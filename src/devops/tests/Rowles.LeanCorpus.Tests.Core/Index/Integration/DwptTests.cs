@@ -235,6 +235,76 @@ public sealed class DwptTests
     }
 
     /// <summary>
+    /// Regression for 4.0.0: once the shared memory budget was reached while a flush was in
+    /// flight, every concurrent producer detached its own near-empty DWPT after each wait,
+    /// so segments decayed to a single document. A budget-triggered flush now detaches the
+    /// largest DWPT and leaves small ones to grow while flush bytes are pending.
+    /// </summary>
+    [Fact(DisplayName = "DWPT Pool: Concurrent Producers Over Budget Do Not Flush Near-Empty Segments", Timeout = 60_000)]
+    public void DwptPool_ConcurrentProducersOverBudget_DoNotFlushNearEmptySegments()
+    {
+        const int producers = 4;
+        const int documentsPerProducer = 2_000;
+        const int nearEmptyDocCount = 16;
+        var dir = RepositoryTemporaryStorage.NewPath("tests");
+        Directory.CreateDirectory(dir);
+
+        try
+        {
+            var mmap = new MMapDirectory(dir);
+            var config = new IndexWriterConfig
+            {
+                IndexingConcurrency = producers,
+                RamBufferSizeMB = 4,
+                MaxBufferedDocs = 0,
+                MergePolicy = NoMergePolicy.Instance,
+                // Physical flushes slower than ingestion keep flush bytes pending: the
+                // condition under which 4.0.0 flushed a near-empty DWPT after every wait.
+                PhysicalFlushStarted = () => Thread.Sleep(5),
+            };
+
+            IReadOnlyList<SegmentInfo> segments;
+            using (var writer = new IndexWriter(mmap, config))
+            {
+                Parallel.For(0, producers, new ParallelOptions { MaxDegreeOfParallelism = producers }, producer =>
+                {
+                    for (int i = 0; i < documentsPerProducer; i++)
+                        writer.AddDocument(CreateBudgetDocument(producer * documentsPerProducer + i));
+                });
+                writer.Commit();
+                segments = writer.GetNrtSegments();
+            }
+
+            Assert.Equal(producers * documentsPerProducer, segments.Sum(static segment => segment.DocCount));
+            Assert.True(segments.Count > producers, $"Expected budget-triggered flushes, got {segments.Count} segments.");
+            // Commit flushes whatever each DWPT still holds, and a budget flush with nothing in
+            // flight may take a DWPT that has only just been refilled, so a few small segments
+            // per DWPT are legitimate. 4.0.0 produced hundreds of single-document segments here.
+            int nearEmpty = segments.Count(static segment => segment.DocCount < nearEmptyDocCount);
+            Assert.True(
+                nearEmpty <= 2 * producers,
+                $"{nearEmpty} of {segments.Count} segments hold fewer than {nearEmptyDocCount} documents " +
+                $"(doc counts: {string.Join(", ", segments.Select(static segment => segment.DocCount))}).");
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    private static LeanDocument CreateBudgetDocument(int i)
+    {
+        // Deterministic varied text: enough distinct terms and stored bytes to reach the budget.
+        var words = new string[80];
+        for (int w = 0; w < words.Length; w++)
+            words[w] = "w" + ((i * 31 + w * 17) % 4_000).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var doc = new LeanDocument();
+        doc.Add(new StringField("id", i.ToString(System.Globalization.CultureInfo.InvariantCulture), stored: true));
+        doc.Add(new TextField("body", string.Join(' ', words), stored: true));
+        return doc;
+    }
+
+    /// <summary>
     /// Verifies the DWPT: Estimated Ram Bytes Increases With Documents scenario.
     /// </summary>
     [Fact(DisplayName = "DWPT: Estimated Ram Bytes Increases With Documents")]

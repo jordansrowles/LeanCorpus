@@ -313,8 +313,25 @@ internal static class DwptManager
 
     /// <summary>
     /// The sole automatic-flush policy. Blocks invoke it only after the entire block has
-    /// been accepted, preserving parent-child adjacency in the detached snapshot.
+    /// been accepted, preserving parent-child adjacency in the detached snapshot. A DWPT is
+    /// only ever detached while its monitor is held, so every DWPT selected here is at a
+    /// document or block boundary.
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A per-DWPT limit (<see cref="IndexWriterConfig.RamPerThreadHardLimitMB"/> or
+    /// <see cref="IndexWriterConfig.MaxBufferedDocs"/>) flushes the DWPT that reached it.
+    /// </para>
+    /// <para>
+    /// When the shared retained-memory budget is reached, the largest buffered DWPT is
+    /// flushed rather than the caller's DWPT, and producers wait for flush progress. Bytes
+    /// that are already pending flush cannot be released by detaching more work, so while
+    /// a flush is in flight a DWPT smaller than <see cref="MinimumBudgetFlushBytes"/> is
+    /// left to grow. Flushing the caller's DWPT regardless of its size made concurrent
+    /// producers detach near-empty DWPTs after every wait, producing single-document
+    /// segments.
+    /// </para>
+    /// </remarks>
     private static void EvaluateAutomaticFlush(
         IndexWriter writer,
         DocumentsWriterPerThread dwpt,
@@ -328,26 +345,14 @@ internal static class DwptManager
         long hardLimit = writer.Config.RamPerThreadHardLimitMB > 0
             ? (long)(writer.Config.RamPerThreadHardLimitMB * 1024 * 1024)
             : long.MaxValue;
-        long sharedLimit = writer.Config.RamBufferSizeMB > 0
-            ? (long)(writer.Config.RamBufferSizeMB * 1024 * 1024)
-            : long.MaxValue;
-        long queuedLimit = writer.Config.MaxQueuedBytes > 0 ? writer.Config.MaxQueuedBytes : long.MaxValue;
-        bool flush = observedDwptBytes >= hardLimit
-            || activeBytes + pendingBytes >= Math.Min(sharedLimit, queuedLimit)
-            || (writer.Config.MaxBufferedDocs > 0 && observedDocCount >= writer.Config.MaxBufferedDocs);
-        if (!flush)
+        long budget = RetainedMemoryBudget(writer.Config);
+
+        if (ReachesPerDwptLimit(writer.Config, hardLimit, observedDwptBytes, observedDocCount))
+            DetachAtPerDwptLimit(writer, dwpt, hardLimit);
+        else if (activeBytes + pendingBytes >= budget)
+            FlushLargestForBudget(writer, budget);
+        else
             return;
-
-        DwptFlushSnapshot? snapshot = null;
-        lock (dwpt)
-        {
-            if (dwpt.DocCount == 0)
-                return;
-
-            snapshot = DetachFlushSnapshot(writer, dwpt);
-        }
-
-        writer.FlushCoordinator.Submit(snapshot, writer.CommitGeneration);
 
         while (IsRetainedMemoryOverBudget(writer))
         {
@@ -358,15 +363,97 @@ internal static class DwptManager
         }
     }
 
-    private static bool IsRetainedMemoryOverBudget(IndexWriter writer)
+    private static bool ReachesPerDwptLimit(IndexWriterConfig config, long hardLimit, long bytes, int docCount)
+        => bytes >= hardLimit || (config.MaxBufferedDocs > 0 && docCount >= config.MaxBufferedDocs);
+
+    /// <summary>
+    /// Smallest DWPT, in estimated bytes, that a budget-triggered flush detaches while
+    /// another flush is already in flight: half of an equal share of the budget.
+    /// </summary>
+    internal static long MinimumBudgetFlushBytes(long budget, int poolLength)
+        => budget == long.MaxValue ? long.MaxValue : budget / (2L * Math.Max(1, poolLength));
+
+    /// <summary>
+    /// Detaches a DWPT that reached a per-DWPT limit. The limit is re-checked under the
+    /// DWPT's monitor: another producer may have flushed it since this producer observed
+    /// the limit, and detaching the documents added since would produce a tiny segment.
+    /// </summary>
+    private static void DetachAtPerDwptLimit(IndexWriter writer, DocumentsWriterPerThread dwpt, long hardLimit)
     {
-        long sharedLimit = writer.Config.RamBufferSizeMB > 0
-            ? (long)(writer.Config.RamBufferSizeMB * 1024 * 1024)
-            : long.MaxValue;
-        long queuedLimit = writer.Config.MaxQueuedBytes > 0 ? writer.Config.MaxQueuedBytes : long.MaxValue;
-        long effectiveLimit = Math.Min(sharedLimit, queuedLimit);
-        return Volatile.Read(ref writer.ActiveDwptBytes) + Volatile.Read(ref writer.PendingFlushBytes) >= effectiveLimit;
+        DwptFlushSnapshot snapshot;
+        lock (dwpt)
+        {
+            if (dwpt.DocCount == 0
+                || !ReachesPerDwptLimit(writer.Config, hardLimit, dwpt.EstimatedRamBytes, dwpt.DocCount))
+                return;
+
+            snapshot = DetachFlushSnapshot(writer, dwpt);
+        }
+
+        writer.FlushCoordinator.Submit(snapshot, writer.CommitGeneration);
     }
+
+    /// <summary>
+    /// Detaches the largest non-empty DWPT. The choice is made from unlocked reads, because
+    /// skipping DWPTs that are momentarily held by a producer can miss the largest one or
+    /// find none at all; only the chosen DWPT is locked, and its state is re-checked there.
+    /// With no flush in flight it is detached whatever its size, so a writer over budget
+    /// always makes progress; otherwise it must reach <see cref="MinimumBudgetFlushBytes"/>.
+    /// </summary>
+    private static void FlushLargestForBudget(IndexWriter writer, long budget)
+    {
+        var pool = writer.DwptPool;
+        if (pool is null)
+            return;
+
+        DocumentsWriterPerThread? largest = null;
+        long largestBytes = 0;
+        foreach (var candidate in pool)
+        {
+            // Racy reads are acceptable for choosing a candidate: both counters are only
+            // advanced under the candidate's monitor and are re-checked below.
+            long bytes = candidate.EstimatedRamBytes;
+            if (Volatile.Read(ref candidate.DocCount) > 0 && (largest is null || bytes > largestBytes))
+            {
+                largest = candidate;
+                largestBytes = bytes;
+            }
+        }
+
+        if (largest is null)
+            return;
+
+        long minimumBytes = MinimumBudgetFlushBytes(budget, pool.Length);
+        DwptFlushSnapshot snapshot;
+        lock (largest)
+        {
+            if (largest.DocCount == 0)
+                return;
+
+            // Read pending bytes under the monitor rather than when the budget was first
+            // observed, so producers that cross the budget together see each other's flushes.
+            bool flushInFlight = Volatile.Read(ref writer.PendingFlushBytes) > 0;
+            if (flushInFlight && largest.EstimatedRamBytes < minimumBytes)
+                return;
+
+            snapshot = DetachFlushSnapshot(writer, largest);
+        }
+
+        writer.FlushCoordinator.Submit(snapshot, writer.CommitGeneration);
+    }
+
+    private static long RetainedMemoryBudget(IndexWriterConfig config)
+    {
+        long sharedLimit = config.RamBufferSizeMB > 0
+            ? (long)(config.RamBufferSizeMB * 1024 * 1024)
+            : long.MaxValue;
+        long queuedLimit = config.MaxQueuedBytes > 0 ? config.MaxQueuedBytes : long.MaxValue;
+        return Math.Min(sharedLimit, queuedLimit);
+    }
+
+    private static bool IsRetainedMemoryOverBudget(IndexWriter writer)
+        => Volatile.Read(ref writer.ActiveDwptBytes) + Volatile.Read(ref writer.PendingFlushBytes)
+            >= RetainedMemoryBudget(writer.Config);
 
     private static DwptFlushSnapshot DetachFlushSnapshot(IndexWriter writer, DocumentsWriterPerThread dwpt)
     {

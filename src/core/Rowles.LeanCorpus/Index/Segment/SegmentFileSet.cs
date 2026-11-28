@@ -72,11 +72,35 @@ internal sealed class SegmentFileSet
         bool includeTemporary = true)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(directoryPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(segmentId);
         return FromFileNames(
             segmentId,
-            FileOpenRetry.EnumerateFiles(directoryPath, "*"),
+            FileOpenRetry.EnumerateFiles(directoryPath, EnumerationPattern(segmentId)),
             catalog,
             includeTemporary);
+    }
+
+    /// <summary>
+    /// Returns the search pattern used to enumerate a segment's files.
+    /// </summary>
+    /// <remarks>
+    /// Every owned name starts with the segment ID (see <see cref="IsOwnedFileName"/>), so a
+    /// prefix pattern lets the enumerator reject other segments' entries before building a
+    /// path for each. The enumerator still reads every directory entry. FromFileNames applies
+    /// the exact ownership rule, so wider matches (<c>seg_1*</c> matches <c>seg_10.pos</c>) and
+    /// platform short-name matches are filtered out. A segment ID read from a damaged commit
+    /// can contain wildcards, directory separators or a root, which would change the
+    /// directory searched or be rejected as a pattern; such IDs enumerate every file, as
+    /// before, and own none of them.
+    /// </remarks>
+    internal static string EnumerationPattern(string segmentId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(segmentId);
+        bool plainName = segmentId.AsSpan().IndexOfAny('*', '?') < 0
+            && segmentId.AsSpan().IndexOfAny('/', '\\') < 0
+            && !Path.IsPathRooted(segmentId)
+            && string.Equals(Path.GetFileName(segmentId), segmentId, StringComparison.Ordinal);
+        return plainName ? segmentId + "*" : "*";
     }
 
     internal static SegmentFileSet FromFileNames(

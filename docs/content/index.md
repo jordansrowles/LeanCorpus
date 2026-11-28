@@ -11,7 +11,7 @@ _layout: landing
 LeanCorpus is a full-text search library for .NET. It runs inside your application, keeps its index in immutable segment files on local disk, and has no runtime dependencies. It targets `net10.0` and `net11.0` and supports Native AOT.
 
 ```bash
-dotnet add package LeanCorpus --version 4.0.0
+dotnet add package LeanCorpus --version 4.0.1
 ```
 
 <p class="lc-hero-actions">
@@ -126,7 +126,7 @@ CodecKit for custom storage formats. Pluggable compression (LZ4, Snappy, Zstanda
 
 | Package | Repository version | NuGet | Description |
 |---|---|---|---|
-| **LeanCorpus** | 4.0.0 | [![NuGet](https://img.shields.io/nuget/v/LeanCorpus?style=flat)](https://www.nuget.org/packages/LeanCorpus/) | Core library. Zero dependencies. |
+| **LeanCorpus** | 4.0.1 | [![NuGet](https://img.shields.io/nuget/v/LeanCorpus?style=flat)](https://www.nuget.org/packages/LeanCorpus/) | Core library. Zero dependencies. |
 | **Rowles.Text** | 2.0.0 | [![NuGet](https://img.shields.io/nuget/v/Rowles.Text?style=flat)](https://www.nuget.org/packages/Rowles.Text/) | Standalone tokenisers, filters, stemmers and analysers. |
 | **LeanCorpus.SourceGen** | 1.1.0 | [![NuGet](https://img.shields.io/nuget/v/LeanCorpus.SourceGen?style=flat)](https://www.nuget.org/packages/LeanCorpus.SourceGen/) | Roslyn source generator for typed document mapping |
 | **LeanCorpus.Compression.LZ4** | 2.0.0 | [![NuGet](https://img.shields.io/nuget/v/LeanCorpus.Compression.LZ4?style=flat)](https://www.nuget.org/packages/LeanCorpus.Compression.LZ4/) | LZ4 stored-field compression |
