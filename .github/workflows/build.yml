@@ -177,6 +177,11 @@ jobs:
       - name: Configure container checkout ownership
         shell: bash
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      # Emscripten's emcc is a Python script and the Playwright image has no Python.
+      - name: Install Python for Emscripten
+        if: matrix.compilation == 'aot'
+        shell: bash
+        run: apt-get update && apt-get install -y --no-install-recommends python3
       - name: Install WASM AOT workloads
         if: matrix.compilation == 'aot'
         shell: pwsh
@@ -193,6 +198,8 @@ jobs:
       - name: Run published engine browser contracts
         shell: pwsh
         env:
+          # Firefox refuses to start when $HOME is not owned by the container user.
+          HOME: /root
           LEANCORPUS_BROWSER_ENGINE: ${{ matrix.engine }}
           LEANCORPUS_BROWSER_AOT: ${{ matrix.compilation == 'aot' && 'true' || 'false' }}
         run: ./devops test browser --ci --framework '${{ matrix.framework }}' --timeout 1800s --hang-timeout 600s
@@ -202,6 +209,7 @@ jobs:
         with:
           name: browser-${{ matrix.engine }}-${{ matrix.framework }}-${{ matrix.compilation }}
           path: |
+            artifacts/build/runs
             artifacts/test/runs
             artifacts/browser/site
           if-no-files-found: warn
