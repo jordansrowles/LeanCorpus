@@ -40,7 +40,32 @@ public static class IndexRecovery
         Action<RecoveryResult>? beforeMutation)
     {
         catalog ??= CodecCatalog.Default;
+        using var activity = Diagnostics.LeanCorpusActivitySource.Source.StartActivity(
+            Diagnostics.LeanCorpusActivitySource.Recovery);
+        activity?.SetTag("index.recovery.cleanup_orphans", cleanupOrphans);
+        var trace = new RecoveryTrace(activity);
+        try
+        {
+            var result = RecoverLatestCommitCore(directoryPath, cleanupOrphans, catalog, beforeMutation, trace);
+            activity?.SetTag("index.recovery.outcome", result is null ? "empty" : "selected");
+            return result;
+        }
+        catch (Exception) when (trace.RefusalOutcome is not null)
+        {
+            activity?.SetTag("index.recovery.outcome", trace.RefusalOutcome);
+            Diagnostics.LeanCorpusMaintenanceMetrics.RecordRecoveryRefusal(trace.RefusalOutcome);
+            throw;
+        }
+    }
 
+    private static RecoveryResult? RecoverLatestCommitCore(
+        string directoryPath,
+        bool cleanupOrphans,
+        CodecCatalog catalog,
+        Action<RecoveryResult>? beforeMutation,
+        RecoveryTrace trace)
+    {
+        var activity = trace.Activity;
         if (cleanupOrphans)
         {
             RecoveryResult? committed = null;
@@ -48,7 +73,8 @@ public static class IndexRecovery
             for (int index = 0; index < existingCommits.Count; index++)
             {
                 var (generation, file) = existingCommits[index];
-                committed = TryLoadCommit(directoryPath, file, generation, catalog, wasFallback: index > 0);
+                committed = TryLoadCommit(directoryPath, file, generation, catalog, wasFallback: index > 0, out var rejection);
+                StopIfUndecidable(directoryPath, rejection, trace);
                 if (committed is not null)
                     break;
             }
@@ -58,9 +84,12 @@ public static class IndexRecovery
             {
                 string name = Path.GetFileName(pending);
                 if (int.TryParse(name.AsSpan("segments_".Length, name.Length - "segments_".Length - ".pending".Length), out int generation)
-                    && !FileOpenRetry.FileExists(Path.Combine(directoryPath, $"segments_{generation}"))
-                    && TryLoadCommit(directoryPath, pending, generation, catalog, wasFallback: false) is { } candidate)
+                    && !FileOpenRetry.FileExists(Path.Combine(directoryPath, $"segments_{generation}")))
                 {
+                    var candidate = TryLoadCommit(directoryPath, pending, generation, catalog, wasFallback: false, out var pendingRejection);
+                    StopIfUndecidable(directoryPath, pendingRejection, trace);
+                    if (candidate is null)
+                        continue;
                     using var directory = new MMapDirectory(directoryPath);
                     if (committed is not null)
                         VectorMutationGuard.EnsureCanRewrite(directory, committed.SegmentInfos);
@@ -78,16 +107,29 @@ public static class IndexRecovery
         }
 
         var commitFiles = FindCommitFiles(directoryPath);
+        activity?.SetTag("index.recovery.commit_count", commitFiles.Count);
         if (commitFiles.Count == 0)
             return null;
 
         // Try each commit from newest to oldest
+        List<CommitRejection>? rejections = null;
         for (int commitIndex = 0; commitIndex < commitFiles.Count; commitIndex++)
         {
             var (generation, filePath) = commitFiles[commitIndex];
-            var result = TryLoadCommit(directoryPath, filePath, generation, catalog, wasFallback: commitIndex > 0);
+            var result = TryLoadCommit(directoryPath, filePath, generation, catalog, wasFallback: commitIndex > 0, out var rejection);
+            if (rejection is not null)
+            {
+                RecordRejection(activity, rejection);
+                StopIfUndecidable(directoryPath, rejection, trace);
+                (rejections ??= []).Add(rejection);
+            }
             if (result is not null)
             {
+                activity?.SetTag("index.commit_generation", result.Generation);
+                activity?.SetTag("index.recovery.fallback", result.WasFallback);
+                activity?.SetTag("index.recovery.rejected_commits", rejections?.Count ?? 0);
+                if (result.WasFallback)
+                    Diagnostics.LeanCorpusMaintenanceMetrics.RecordRecoveryFallback();
                 if (cleanupOrphans)
                     CleanupOrphanedSegments(directoryPath, result.SegmentInfos, catalog);
                 return result;
@@ -96,8 +138,41 @@ public static class IndexRecovery
 
         // Commit files exist but none validated. The index is corrupt: refuse to open
         // silently as an empty index, which would mask data loss.
+        activity?.SetTag("index.recovery.rejected_commits", rejections?.Count ?? 0);
+        trace.RefusalOutcome = "corrupt";
         throw new InvalidDataException(
-            $"Index at '{directoryPath}' is corrupt: {commitFiles.Count} commit file(s) found but none reference a valid set of segment files.");
+            $"Index at '{directoryPath}' is corrupt: {commitFiles.Count} commit file(s) found but none reference a valid set of segment files. "
+            + "Rejected: " + string.Join("; ", rejections?.Select(static rejection => rejection.Describe()) ?? []) + ".");
+    }
+
+    // A mapping failure means the file was never examined. Falling back would select an older commit
+    // on a resource limit and, on the writer side, delete the newer commit's segments as orphans.
+    private static void StopIfUndecidable(string directoryPath, CommitRejection? rejection, RecoveryTrace trace)
+    {
+        if (rejection is not { Reason: RecoveryRejectionReason.MappingFailed })
+            return;
+
+        trace.RefusalOutcome = "mapping_failed";
+        throw new IOException(
+            $"Index at '{directoryPath}' could not be validated: {rejection.Describe()}. No commit was selected and no "
+            + "files were changed. Release other searchers or free memory and retry.",
+            rejection.Exception);
+    }
+
+    private static void RecordRejection(System.Diagnostics.Activity? activity, CommitRejection rejection)
+    {
+        Diagnostics.LeanCorpusMaintenanceMetrics.RecordRecoveryRejection(rejection.ReasonTag);
+        System.Diagnostics.Debug.WriteLine($"LeanCorpus recovery rejected {rejection.Describe()}");
+        activity?.AddEvent(new System.Diagnostics.ActivityEvent(
+            "index.recovery.commit_rejected",
+            tags: new System.Diagnostics.ActivityTagsCollection
+            {
+                { "index.commit_generation", rejection.Generation },
+                { "index.recovery.reason", rejection.ReasonTag },
+                { "index.file_name", rejection.FileName },
+                { "exception.type", rejection.Exception?.GetType().Name },
+                { "exception.message", rejection.Exception?.Message }
+            }));
     }
 
     /// <summary>
@@ -128,7 +203,8 @@ public static class IndexRecovery
 
     /// <summary>
     /// Tries to load and validate a specific commit file.
-    /// Returns null if the file is corrupt or references missing or unreadable segments.
+    /// Returns null if the file is corrupt or references missing or unreadable segments, with the
+    /// first reason in <paramref name="rejection"/>.
     /// Validates required logical structure and codec bodies for every referenced segment.
     /// </summary>
     private static RecoveryResult? TryLoadCommit(
@@ -136,34 +212,46 @@ public static class IndexRecovery
         string commitFilePath,
         int generation,
         CodecCatalog catalog,
-        bool wasFallback)
+        bool wasFallback,
+        out CommitRejection? rejection)
     {
+        string commitFileName = Path.GetFileName(commitFilePath);
+        string currentFile = commitFileName;
+        rejection = null;
         try
         {
             var json = CommitFileFormat.TryReadJson(commitFilePath);
             if (json is null)
-                return null;
+                return Reject(out rejection, generation, RecoveryRejectionReason.InvalidData, commitFileName, "unreadable commit frame");
             var commitData = JsonSerializer.Deserialize(json, LeanCorpusJsonContext.Default.CommitData);
             if (commitData is null || commitData.Segments is null)
-                return null;
+                return Reject(out rejection, generation, RecoveryRejectionReason.InvalidData, commitFileName, "commit has no segment list");
 
-            try { commitData.Validate(); } catch (InvalidDataException) { return null; }
+            try { commitData.Validate(); }
+            catch (InvalidDataException exception)
+            {
+                return Reject(out rejection, generation, RecoveryRejectionReason.InvalidData, commitFileName, exception: exception);
+            }
 
             if (commitData.Generation != generation)
-                return null;
+                return Reject(out rejection, generation, RecoveryRejectionReason.InvalidData, commitFileName,
+                    $"commit records generation {commitData.Generation}");
 
             var validSegments = new List<string>(commitData.Segments.Count);
             var resolvedSegments = new List<Segment.SegmentInfo>(commitData.Segments.Count);
             for (int i = 0; i < commitData.Segments.Count; i++)
             {
                 string segId = commitData.Segments[i];
-                var segmentInfo = Segment.SegmentInfo.ReadFrom(Path.Combine(directoryPath, segId + ".seg"));
+                currentFile = segId + ".seg";
+                var segmentInfo = Segment.SegmentInfo.ReadFrom(Path.Combine(directoryPath, currentFile));
                 if (!string.Equals(segmentInfo.SegmentId, segId, StringComparison.Ordinal))
-                    return null;
+                    return Reject(out rejection, generation, RecoveryRejectionReason.InvalidData, currentFile,
+                        $"segment metadata names '{segmentInfo.SegmentId}'");
                 commitData.GetSegmentState(i)?.ApplyTo(segmentInfo);
 
-                if (!ValidateSegment(directoryPath, segmentInfo, catalog))
-                    return null;
+                var segmentRejection = ValidateSegment(directoryPath, segmentInfo, catalog);
+                if (segmentRejection is { } failed)
+                    return Reject(out rejection, generation, failed.Reason, failed.FileName, failed.Detail, failed.Exception);
                 validSegments.Add(segId);
                 resolvedSegments.Add(segmentInfo);
             }
@@ -179,29 +267,34 @@ public static class IndexRecovery
                 WasFallback = wasFallback
             };
         }
-        catch (JsonException)
+        catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException)
         {
-            return null;
-        }
-        catch (IOException)
-        {
-            return null;
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return null;
+            return Reject(out rejection, generation, Classify(exception), MappedFileName(exception) ?? currentFile, exception: exception);
         }
     }
 
-    private static bool ValidateSegment(string directoryPath, Segment.SegmentInfo segInfo, CodecCatalog catalog)
+    private static RecoveryResult? Reject(
+        out CommitRejection? rejection,
+        int generation,
+        RecoveryRejectionReason reason,
+        string? fileName,
+        string? detail = null,
+        Exception? exception = null)
     {
+        rejection = new CommitRejection(generation, reason, fileName, detail, exception);
+        return null;
+    }
+
+    private static SegmentRejection? ValidateSegment(string directoryPath, Segment.SegmentInfo segInfo, CodecCatalog catalog)
+    {
+        string currentFile = segInfo.SegmentId + ".seg";
         try
         {
             string segId = segInfo.SegmentId;
             var basePath = Path.Combine(directoryPath, segId);
 
             if (!Segment.DeletionStateValidator.Validate(basePath, segInfo).IsValid)
-                return false;
+                return new SegmentRejection(RecoveryRejectionReason.InvalidData, currentFile, "deletion state is invalid", null);
 
             using var directory = new MMapDirectory(directoryPath);
             using Segment.ISegmentFileSource source = segInfo.IsCompoundFile
@@ -228,16 +321,80 @@ public static class IndexRecovery
                 if (IsRecoverableQueryAccelerator(descriptor))
                     continue;
 
+                currentFile = fileName;
                 ValidateCodecFile(source.OpenInput(fileName), descriptor, segInfo.DocCount);
             }
 
-            return true;
+            return null;
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException
             or UnauthorizedAccessException or JsonException)
         {
-            return false;
+            return new SegmentRejection(Classify(ex), MappedFileName(ex) ?? currentFile, null, ex);
         }
+    }
+
+    private static RecoveryRejectionReason Classify(Exception exception) => exception switch
+    {
+        IndexInputMappingException => RecoveryRejectionReason.MappingFailed,
+        FileNotFoundException or DirectoryNotFoundException => RecoveryRejectionReason.MissingFile,
+        // Every codec frame error code describes the file's contents (magic, lengths, checksum, version).
+        CodecFileException or EndOfStreamException or InvalidDataException or JsonException => RecoveryRejectionReason.InvalidData,
+        UnauthorizedAccessException => RecoveryRejectionReason.AccessDenied,
+        _ => RecoveryRejectionReason.IoError
+    };
+
+    private static string? MappedFileName(Exception exception)
+        => exception is IndexInputMappingException mapping ? Path.GetFileName(mapping.FilePath) : null;
+
+    /// <summary>Why recovery did not select a commit. Values are a bounded telemetry vocabulary.</summary>
+    internal enum RecoveryRejectionReason
+    {
+        /// <summary>A referenced file or directory does not exist.</summary>
+        MissingFile,
+        /// <summary>A file was read and its contents are invalid, truncated or unsupported.</summary>
+        InvalidData,
+        /// <summary>A file opened but could not be memory-mapped; its contents were never examined.</summary>
+        MappingFailed,
+        /// <summary>The process was denied access to a file.</summary>
+        AccessDenied,
+        /// <summary>Any other input or output failure.</summary>
+        IoError
+    }
+
+    private sealed record SegmentRejection(RecoveryRejectionReason Reason, string? FileName, string? Detail, Exception? Exception);
+
+    internal sealed record CommitRejection(
+        int Generation,
+        RecoveryRejectionReason Reason,
+        string? FileName,
+        string? Detail,
+        Exception? Exception)
+    {
+        internal string ReasonTag => Reason switch
+        {
+            RecoveryRejectionReason.MissingFile => "missing_file",
+            RecoveryRejectionReason.InvalidData => "invalid_data",
+            RecoveryRejectionReason.MappingFailed => "mapping_failed",
+            RecoveryRejectionReason.AccessDenied => "access_denied",
+            _ => "io_error"
+        };
+
+        internal string Describe()
+        {
+            string? detail = Detail ?? Exception?.Message;
+            string file = FileName is null ? "" : $", {FileName}";
+            return detail is null
+                ? $"segments_{Generation} ({ReasonTag}{file})"
+                : $"segments_{Generation} ({ReasonTag}{file}: {detail})";
+        }
+    }
+
+    // Carries the recovery activity and, when recovery refuses the index, the bounded refusal outcome.
+    private sealed class RecoveryTrace(System.Diagnostics.Activity? activity)
+    {
+        internal System.Diagnostics.Activity? Activity { get; } = activity;
+        internal string? RefusalOutcome { get; set; }
     }
 
     // A Float32 vector graph (ADR052) is rebuildable: a corrupt one falls back to exact search.

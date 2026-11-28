@@ -93,13 +93,32 @@ public sealed unsafe class IndexInput : IDisposable
         using var measurement = Diagnostics.FileSystemMeasurement.Start("mmap.open");
         _measurementContext = measurement?.Context ?? default;
         var fs = (FileStream)FileOpenRetry.OpenReadDelete(filePath);
-        _mmf = MemoryMappedFile.CreateFromFile(fs, null, 0,
-            MemoryMappedFileAccess.Read, HandleInheritability.None, leaveOpen: false);
+        // Once the file is open, a mapping failure is a resource or platform limit, not evidence
+        // about the file's contents. Report it distinctly so recovery does not treat it as corruption.
+        try
+        {
+            if (MappingFaultForTesting.Value?.Invoke(filePath) is { } fault)
+                throw fault;
+            _mmf = MemoryMappedFile.CreateFromFile(fs, null, 0,
+                MemoryMappedFileAccess.Read, HandleInheritability.None, leaveOpen: false);
+        }
+        catch (IOException exception)
+        {
+            fs.Dispose();
+            throw new IndexInputMappingException(filePath, _length, exception);
+        }
         Diagnostics.FileSystemDiagnostics.RecordMemoryMappedFileCreation();
         const long allocationGranularity = 64 * 1024;
         long viewOffset = offset - offset % allocationGranularity;
         long pointerDelta = offset - viewOffset;
-        _accessor = _mmf.CreateViewAccessor(viewOffset, checked(pointerDelta + _length), MemoryMappedFileAccess.Read);
+        try
+        {
+            _accessor = _mmf.CreateViewAccessor(viewOffset, checked(pointerDelta + _length), MemoryMappedFileAccess.Read);
+        }
+        catch (IOException exception)
+        {
+            throw new IndexInputMappingException(filePath, _length, exception);
+        }
         Diagnostics.FileSystemDiagnostics.RecordMemoryMappedViewCreation();
         _ptr = null;
         _accessor.SafeMemoryMappedViewHandle.AcquirePointer(ref _ptr);
@@ -123,6 +142,12 @@ public sealed unsafe class IndexInput : IDisposable
         _mappingIdentity = owner._mappingIdentity;
         Diagnostics.FileSystemDiagnostics.RecordIndexInputOpen();
     }
+
+    /// <summary>
+    /// Test-only fault injection: when set for the current asynchronous flow, returns an exception
+    /// to raise in place of creating the mapping for the given path, or <see langword="null"/>.
+    /// </summary>
+    internal static readonly AsyncLocal<Func<string, IOException?>?> MappingFaultForTesting = new();
 
     internal object MappingIdentity => _mappingIdentity;
     internal bool ResourcesReleased => Volatile.Read(ref _resourcesReleased) != 0;

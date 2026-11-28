@@ -15,6 +15,7 @@ internal static class LeanCorpusActivitySource
     internal const string Flush = "leancorpus.index.flush";
     internal const string Merge = "leancorpus.index.merge";
     internal const string FormatInspect = "leancorpus.index.format.inspect";
+    internal const string Recovery = "leancorpus.index.recovery";
     internal const string CodecMigrationPlan = "leancorpus.index.codec_migration.plan";
     internal const string CodecMigrationMigrate = "leancorpus.index.codec_migration.migrate";
     internal const string BackupManifest = "leancorpus.index.backup.manifest";
