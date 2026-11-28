@@ -178,6 +178,7 @@ public sealed class BrowserTestWorkflowContractTests
         // Emscripten needs Python and Firefox needs a $HOME owned by the container user.
         Assert.Contains("apt-get install -y --no-install-recommends python3", engineBrowser, StringComparison.Ordinal);
         Assert.Contains("HOME: /root", engineBrowser, StringComparison.Ordinal);
+        Assert.Contains("git config --system --add safe.directory", engineBrowser, StringComparison.Ordinal);
         foreach (string suiteKey in configuration.TestSuites.Where(static pair => pair.Value.RequiresBrowser).Select(static pair => pair.Key))
         {
             Assert.True(assignments.TryGetValue(suiteKey, out string[]? jobNames),

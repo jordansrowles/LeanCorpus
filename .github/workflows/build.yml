@@ -174,9 +174,10 @@ jobs:
         with: { dotnet-version: '10.0.x' }
       - uses: actions/setup-dotnet@v5
         with: { dotnet-version: '11.0.x' }
+      # System scope: the browser test step overrides HOME, which hides global git configuration.
       - name: Configure container checkout ownership
         shell: bash
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+        run: git config --system --add safe.directory "$GITHUB_WORKSPACE"
       # Emscripten's emcc is a Python script and the Playwright image has no Python.
       - name: Install Python for Emscripten
         if: matrix.compilation == 'aot'
