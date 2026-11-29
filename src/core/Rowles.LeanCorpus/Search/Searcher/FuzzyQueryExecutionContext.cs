@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Rowles.LeanCorpus.Codecs.Fst;
+using Rowles.LeanCorpus.Codecs.TermDictionary;
 using Rowles.LeanCorpus.Index.Segment;
 using Rowles.LeanCorpus.Search.Queries;
 
@@ -244,28 +245,7 @@ internal sealed class FuzzyQueryExecutionContext(
             int distanceComparison = left.Distance.CompareTo(right.Distance);
             return distanceComparison != 0
                 ? distanceComparison
-                : CompareUtf8Order(left.Term, right.Term);
+                : TermOrder.CompareUtf8Order(left.Term, right.Term);
         }
     }
-
-    /// <summary>
-    /// Orders two strings exactly as their UTF-8 encodings compare bytewise (Unicode scalar order),
-    /// without encoding them. UTF-16 order differs only where a surrogate meets U+E000 to U+FFFF,
-    /// so those code units are remapped before comparison.
-    /// </summary>
-    internal static int CompareUtf8Order(string left, string right)
-    {
-        int length = Math.Min(left.Length, right.Length);
-        for (int i = 0; i < length; i++)
-        {
-            char a = left[i], b = right[i];
-            if (a != b)
-                return ScalarOrderKey(a) - ScalarOrderKey(b);
-        }
-
-        return left.Length - right.Length;
-    }
-
-    private static int ScalarOrderKey(char c)
-        => c < 0xD800 ? c : c >= 0xE000 ? c - 0x800 : c + 0x2000;
 }

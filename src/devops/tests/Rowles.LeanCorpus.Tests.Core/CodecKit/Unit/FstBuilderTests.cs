@@ -565,6 +565,77 @@ public sealed class FstBuilderTests
     public void FlushCapacityEstimate_IsBounded(int termCount, int expected)
         => Assert.Equal(expected, Rowles.LeanCorpus.Index.Indexer.SegmentFlusher.EstimateFstCapacity(termCount));
 
+    [Theory(DisplayName = "Build: Non-Increasing Outputs With A Shared Prefix Round Trip")]
+    [InlineData("ab", 100L, "ac", 5L)]       // sibling keys, second output smaller
+    [InlineData("ab", 100L, "ac", 0L)]       // second output zero
+    [InlineData("abc", 500L, "abd", 7L)]     // deeper shared prefix
+    [InlineData("a", 90L, "ab", 10L)]        // key that extends the previous key
+    public void Build_NonIncreasingOutputsWithSharedPrefix_RoundTrip(string first, long firstOutput, string second, long secondOutput)
+    {
+        var (data, count) = BuildFst((first, firstOutput), (second, secondOutput));
+        Assert.Equal(2, count);
+
+        var reader = FstReader.Open(data);
+        Assert.True(reader.TryGetOutput(Utf8(first), out long gotFirst));
+        Assert.Equal(firstOutput, gotFirst);
+        Assert.True(reader.TryGetOutput(Utf8(second), out long gotSecond));
+        Assert.Equal(secondOutput, gotSecond);
+    }
+
+    [Fact(DisplayName = "Build: Supplementary Key After Full-Width Key With Smaller Output Round Trips")]
+    public void Build_UtfEightOrderedKeysWithDecreasingOutputs_RoundTrip()
+    {
+        // UTF-8 byte order puts U+FF58 (EF BD 98) before U+1D465 (F0 9D 91 A5), and the two keys have
+        // no common prefix, so also add keys that do share one. Outputs only ever go down.
+        var entries = new (string Key, long Output)[]
+        {
+            ("x\uFF58", 4_000),
+            ("x\U0001D465", 900),
+            ("x\U0001F600", 30),
+        };
+        Array.Sort(entries, (a, b) => ByteArrayComparer.Instance.Compare(Utf8(a.Key), Utf8(b.Key)));
+
+        var (data, count) = BuildFst(entries);
+        Assert.Equal(entries.Length, count);
+
+        var reader = FstReader.Open(data);
+        foreach (var (key, expected) in entries)
+        {
+            Assert.True(reader.TryGetOutput(Utf8(key), out long got), $"missing key '{key}'");
+            Assert.Equal(expected, got);
+        }
+    }
+
+    [Fact(DisplayName = "Build: Random Non-Monotonic Outputs Round Trip")]
+    public void Build_RandomNonMonotonicOutputs_RoundTrip()
+    {
+        var random = new Random(20261129); // NOSONAR: deterministic test data, not security-sensitive.
+        for (int round = 0; round < 200; round++)
+        {
+            var keys = new SortedSet<byte[]>(ByteArrayComparer.Instance);
+            int target = random.Next(2, 60);
+            while (keys.Count < target)
+            {
+                var key = new byte[random.Next(1, 6)];
+                for (int i = 0; i < key.Length; i++)
+                    key[i] = (byte)('a' + random.Next(3)); // small alphabet forces shared prefixes
+                keys.Add(key);
+            }
+
+            var expected = keys.Select(k => (Key: k, Output: (long)random.Next(0, 100_000))).ToArray();
+            var builder = new FstBuilder();
+            foreach (var (key, output) in expected)
+                builder.Add(key, output);
+
+            var reader = FstReader.Open(builder.Finish());
+            foreach (var (key, output) in expected)
+            {
+                Assert.True(reader.TryGetOutput(key, out long got), $"round {round}: missing key {Convert.ToHexString(key)}");
+                Assert.Equal(output, got);
+            }
+        }
+    }
+
     private sealed class ByteArrayComparer : IComparer<byte[]>
     {
         public static readonly ByteArrayComparer Instance = new();

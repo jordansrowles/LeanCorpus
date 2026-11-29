@@ -73,7 +73,7 @@ internal static class StreamingPostingsMerger
 
                 participants.Clear();
                 while (heap.Count > 0 && heap.TryPeek(out _, out var topPriority) &&
-                       string.CompareOrdinal(topPriority.Term, currentTerm) == 0)
+                       TermOrder.CompareUtf8Order(topPriority.Term, currentTerm) == 0)
                 {
                     participants.Add(heap.Dequeue());
                 }
@@ -193,7 +193,7 @@ internal static class StreamingPostingsMerger
         internal static readonly TermAndIndexComparer Instance = new();
         public int Compare((string Term, int Idx) x, (string Term, int Idx) y)
         {
-            int c = string.CompareOrdinal(x.Term, y.Term);
+            int c = TermOrder.CompareUtf8Order(x.Term, y.Term);
             return c != 0 ? c : x.Idx.CompareTo(y.Idx);
         }
     }
