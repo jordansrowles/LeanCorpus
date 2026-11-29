@@ -326,7 +326,7 @@
         "dependencies": {
           "BenchmarkDotNet": "[0.16.0-preview.2, )",
           "BenchmarkDotNet.Annotations": "[0.16.0-preview.2, )",
-          "LeanCorpus": "[4.0.1, )",
+          "LeanCorpus": "[4.0.2, )",
           "Lucene.Net": "[4.8.0-beta00018, )",
           "Lucene.Net.Analysis.Common": "[4.8.0-beta00018, )",
           "Lucene.Net.Facet": "[4.8.0-beta00018, )",
@@ -705,7 +705,7 @@
         "dependencies": {
           "BenchmarkDotNet": "[0.16.0-preview.2, )",
           "BenchmarkDotNet.Annotations": "[0.16.0-preview.2, )",
-          "LeanCorpus": "[4.0.1, )",
+          "LeanCorpus": "[4.0.2, )",
           "Lucene.Net": "[4.8.0-beta00018, )",
           "Lucene.Net.Analysis.Common": "[4.8.0-beta00018, )",
           "Lucene.Net.Facet": "[4.8.0-beta00018, )",

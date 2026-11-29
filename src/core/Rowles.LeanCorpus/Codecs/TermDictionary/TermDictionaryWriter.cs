@@ -36,8 +36,8 @@ internal static class TermDictionaryWriter
 
     private static byte[] BuildFst(List<string> sortedTerms, Dictionary<string, long> postingsOffsets)
     {
-        // The caller passes terms ordered by StringComparer.Ordinal, but FstBuilder enforces
-        // strict UTF-8 byte order which differs on surrogates. Re-encode and sort here.
+        // Callers may pass terms in StringComparer.Ordinal (UTF-16) order, but FstBuilder enforces
+        // strict UTF-8 byte order, which differs on surrogates. Re-encode and sort here.
         int n = sortedTerms.Count;
         if (n == 0)
             return new FstBuilder().Finish();

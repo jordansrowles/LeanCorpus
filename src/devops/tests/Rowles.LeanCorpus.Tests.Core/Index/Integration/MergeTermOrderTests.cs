@@ -88,14 +88,14 @@ public sealed class MergeTermOrderTests : IClassFixture<TestDirectoryFixture>
         {
             Add(writer, "a", FullWidthX);
             Add(writer, "b", ItalicX);
-            writer.Commit();
+            await writer.CommitAsync(TestContext.Current.CancellationToken);
             Add(writer, "c", ItalicX);
-            writer.Commit();
+            await writer.CommitAsync(TestContext.Current.CancellationToken);
 
             // Two committed segments reach the throttle, so this call waits for the background merge.
             // A failed merge marks the writer unusable and this call throws.
             Add(writer, "d", ItalicX);
-            writer.Commit();
+            await writer.CommitAsync(TestContext.Current.CancellationToken);
 
             var merge = writer.MergeTask;
             if (merge is not null)
