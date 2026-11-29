@@ -320,7 +320,7 @@ internal sealed class PackageConsumerValidationService(
                 case "compression":
                     await RunCompressionScenarioAsync(consumer, consumerDll, scenario, primary, packageIndex, policy, request.PackageDirectory, externalSources,
                         scenarioDirectory, cacheDirectory, runDirectory, childExitCodes, artifacts, cancellationToken).ConfigureAwait(false);
-                    row = row with { Runtime = $"passed-round-trip-marker-and-rejects-core-{scenario.CoreBaselineVersion}" };
+                    row = row with { Runtime = $"passed-round-trip-marker-and-rejects-core-{scenario.IncompatibleCoreVersion}" };
                     break;
                 case "server-local":
                     await RunServerLocalScenarioAsync(consumerDll, scenario, packageIndex, cacheDirectory, scenarioDirectory, runDirectory,
@@ -413,7 +413,7 @@ internal sealed class PackageConsumerValidationService(
             throw new InvalidDataException("Compression consumer project does not contain the expected pinned Core package reference.");
         }
         await File.WriteAllTextAsync(consumer.ProjectPath,
-            projectXml.Replace(pinnedCoreReference, $"Include=\"{scenario.CorePackageId}\" Version=\"[{scenario.CoreBaselineVersion}]\"", StringComparison.Ordinal),
+            projectXml.Replace(pinnedCoreReference, $"Include=\"{scenario.CorePackageId}\" Version=\"[{scenario.IncompatibleCoreVersion}]\"", StringComparison.Ordinal),
             new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false), cancellationToken).ConfigureAwait(false);
         var negativeConfig = Path.Combine(workingDirectory, "Negative.NuGet.Config");
         PackageConsumerNuGetConfig.Write(negativeConfig, packageDirectory, externalSources, policy, allowExternalCore: true);
@@ -425,7 +425,7 @@ internal sealed class PackageConsumerValidationService(
         var negativeText = negativeStdout + Environment.NewLine + negativeStderr;
         if (negative.Outcome == OutcomeKind.Success || !negativeText.Contains("NU1605", StringComparison.Ordinal) && !negativeText.Contains("NU1107", StringComparison.Ordinal))
         {
-            throw new InvalidDataException($"Expected the incompatible Core {scenario.CoreBaselineVersion} restore to fail with NU1605/NU1107; see the negative restore logs.");
+            throw new InvalidDataException($"Expected the incompatible Core {scenario.IncompatibleCoreVersion} restore to fail with NU1605/NU1107; see the negative restore logs.");
         }
         _ = scenario;
         _ = primary;

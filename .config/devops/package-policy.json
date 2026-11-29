@@ -28,7 +28,8 @@
       "LeanCorpus.Compression.Snappy",
       "LeanCorpus.Compression.Zstandard"
     ],
-    "coreDependencyVersionRange": "[4.0.0,5.0.0)"
+    "coreDependencyVersionRange": "[4.0.0,5.0.0)",
+    "incompatibleCoreVersion": "3.1.1"
   },
   "packages": [
     {
@@ -36,7 +37,7 @@
       "projectPath": "src/core/Rowles.LeanCorpus/Rowles.LeanCorpus.csproj",
       "kind": "library",
       "expectedFrameworks": ["net10.0", "net11.0"],
-      "baselineVersion": "3.1.1",
+      "baselineVersion": "4.0.1",
       "enableApiCompatibility": true,
       "strictBaseline": false,
       "requireXmlDocs": true,

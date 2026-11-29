@@ -12,7 +12,7 @@ internal sealed record ConsumerScenario(
     IReadOnlyList<string> ExternalReferences,
     string RuntimeKind,
     string CorePackageId,
-    string CoreBaselineVersion,
+    string IncompatibleCoreVersion,
     string? AnalyzerPackageId);
 
 internal static class ConsumerScenarioCatalog
@@ -52,8 +52,6 @@ internal static class ConsumerScenarioCatalog
         var byId = policy.Packages.ToDictionary(static entry => entry.PackageId, StringComparer.Ordinal);
         if (!byId.TryGetValue(policy.CompressionContract.CorePackageId, out var core))
             throw new InvalidDataException($"Package policy is missing contract Core package '{policy.CompressionContract.CorePackageId}'.");
-        if (string.IsNullOrWhiteSpace(core.BaselineVersion))
-            throw new InvalidDataException($"Package policy Core package '{core.PackageId}' requires a baselineVersion for the compression compatibility consumer.");
 
         var scenarios = new List<ConsumerScenario>();
         foreach (var entry in policy.Packages)
@@ -87,7 +85,7 @@ internal static class ConsumerScenarioCatalog
             {
                 scenarios.Add(new ConsumerScenario(name, entry.PackageId, packageIds, internalIds, kind, framework,
                     implementation.Sdk, implementation.ExtraProperties, implementation.ExternalReferences,
-                    implementation.RuntimeKind, core.PackageId, core.BaselineVersion,
+                    implementation.RuntimeKind, core.PackageId, policy.CompressionContract.IncompatibleCoreVersion,
                     entry.Kind == "analyzer" ? entry.PackageId : null));
             }
         }

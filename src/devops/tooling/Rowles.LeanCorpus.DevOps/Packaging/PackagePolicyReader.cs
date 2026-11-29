@@ -15,7 +15,8 @@ internal sealed record CompressionPackageContract(
     string PackageGroup,
     string CorePackageId,
     IReadOnlyList<string> RequiredPackageIds,
-    string CoreDependencyVersionRange)
+    string CoreDependencyVersionRange,
+    string IncompatibleCoreVersion)
 {
     public IReadOnlyList<string> CodecPackageIds
         => RequiredPackageIds.Where(packageId => !packageId.Equals(CorePackageId, StringComparison.Ordinal)).ToArray();
@@ -199,9 +200,10 @@ internal static class PackagePolicyReader
     {
         if (contract.Version != 1 || string.IsNullOrWhiteSpace(contract.PackageGroup) ||
             string.IsNullOrWhiteSpace(contract.CorePackageId) || contract.RequiredPackageIds is not { Count: > 1 } ||
-            string.IsNullOrWhiteSpace(contract.CoreDependencyVersionRange))
+            string.IsNullOrWhiteSpace(contract.CoreDependencyVersionRange) ||
+            string.IsNullOrWhiteSpace(contract.IncompatibleCoreVersion))
         {
-            throw new InvalidDataException("The compression contract must use version 1 and define its group, Core package, package IDs and Core dependency range.");
+            throw new InvalidDataException("The compression contract must use version 1 and define its group, Core package, package IDs, Core dependency range and incompatible Core version.");
         }
         if (contract.RequiredPackageIds.Any(string.IsNullOrWhiteSpace) ||
             contract.RequiredPackageIds.Distinct(StringComparer.Ordinal).Count() != contract.RequiredPackageIds.Count)
@@ -229,8 +231,13 @@ internal static class PackagePolicyReader
             }
         }
 
+        if (!Version.TryParse(contract.IncompatibleCoreVersion, out var incompatible) || incompatible >= minimum)
+        {
+            throw new InvalidDataException($"Compression contract incompatibleCoreVersion '{contract.IncompatibleCoreVersion}' must be a published Core version below the Core dependency range '{contract.CoreDependencyVersionRange}', so the consumer check can prove the codecs reject it.");
+        }
+
         return new CompressionPackageContract(contract.Version, contract.PackageGroup, contract.CorePackageId,
-            contract.RequiredPackageIds.ToArray(), contract.CoreDependencyVersionRange);
+            contract.RequiredPackageIds.ToArray(), contract.CoreDependencyVersionRange, contract.IncompatibleCoreVersion);
     }
 
     private static (Version Minimum, Version Maximum) ParseCoreVersionRange(string range)
@@ -299,6 +306,8 @@ internal static class PackagePolicyReader
         public List<string>? RequiredPackageIds { get; init; }
 
         public string? CoreDependencyVersionRange { get; init; }
+
+        public string? IncompatibleCoreVersion { get; init; }
     }
 
     private sealed class PolicyEntry

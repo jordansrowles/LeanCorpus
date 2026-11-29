@@ -34,6 +34,20 @@ public sealed class ConsumerScenarioCatalogTests
     }
 
     [Fact]
+    public void IncompatibleCoreVersionComesFromTheCompressionContractNotTheApiBaseline()
+    {
+        var repositoryRoot = FindRepositoryRoot();
+        var policy = PackagePolicyReader.Read(Path.Combine(repositoryRoot, ".config/devops/package-policy.json"), repositoryRoot);
+        var rebaselined = policy.Packages.Select(entry => entry.PackageId == "LeanCorpus"
+            ? entry with { BaselineVersion = null }
+            : entry).ToArray();
+
+        var scenarios = ConsumerScenarioCatalog.Create(policy with { Packages = rebaselined }, "compression", repositoryRoot);
+
+        Assert.All(scenarios, scenario => Assert.Equal(policy.CompressionContract.IncompatibleCoreVersion, scenario.IncompatibleCoreVersion));
+    }
+
+    [Fact]
     public void ConsumerFrameworkCasesFollowEachPolicyPackageTarget()
     {
         var repositoryRoot = FindRepositoryRoot();

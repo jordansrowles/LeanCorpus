@@ -21,6 +21,8 @@ public sealed class PackagePolicyReaderTests
         Assert.Equal(13, policy.ReleaseContract.RequiredPackageIds.Count);
         Assert.Equal(4, policy.CompressionContract.RequiredPackageIds.Count);
         Assert.Equal("[4.0.0,5.0.0)", policy.CompressionContract.CoreDependencyVersionRange);
+        Assert.Equal("3.1.1", policy.CompressionContract.IncompatibleCoreVersion);
+        Assert.Equal("4.0.1", policy.Packages[0].BaselineVersion);
     }
 
     [Fact]
@@ -73,6 +75,27 @@ public sealed class PackagePolicyReaderTests
         var exception = Assert.Throws<InvalidDataException>(() => PackagePolicyReader.Parse(document.ToJsonString(), repositoryRoot));
 
         Assert.Contains("does not cover the current Core package version", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("not-a-version")]
+    [InlineData("4.0.0")]
+    [InlineData("4.0.1")]
+    public void RejectsAnIncompatibleCoreVersionThatIsMissingOrInsideTheCompressionRange(string? incompatible)
+    {
+        var repositoryRoot = FindRepositoryRoot();
+        var document = ReadPolicyDocument(repositoryRoot);
+        var contract = document["compressionContract"]!.AsObject();
+        if (incompatible is null)
+            contract.Remove("incompatibleCoreVersion");
+        else
+            contract["incompatibleCoreVersion"] = incompatible;
+
+        var exception = Assert.Throws<InvalidDataException>(() => PackagePolicyReader.Parse(document.ToJsonString(), repositoryRoot));
+
+        Assert.Contains("incompatible", exception.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     private static JsonObject ReadPolicyDocument(string repositoryRoot)

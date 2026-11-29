@@ -45,7 +45,7 @@ public sealed class PackageArchiveInspectorTests
 
     private static CompressionPackageContract CompressionContract => new(1, "compression", "LeanCorpus",
         ["LeanCorpus", "LeanCorpus.Compression.LZ4", "LeanCorpus.Compression.Snappy", "LeanCorpus.Compression.Zstandard"],
-        "[4.0.0,5.0.0)");
+        "[4.0.0,5.0.0)", "3.1.1");
 
     private static TemporaryPackage CreatePackage(bool addUnexpectedAsset)
     {

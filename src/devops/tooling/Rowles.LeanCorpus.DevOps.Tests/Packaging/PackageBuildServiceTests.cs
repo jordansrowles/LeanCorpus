@@ -190,7 +190,8 @@ public sealed class PackageBuildServiceTests
                     packageGroup = "compression",
                     corePackageId = "LeanCorpus",
                     requiredPackageIds = new[] { "LeanCorpus", "LeanCorpus.Compression.LZ4", "LeanCorpus.Compression.Snappy", "LeanCorpus.Compression.Zstandard" },
-                    coreDependencyVersionRange = "[4.0.0,5.0.0)"
+                    coreDependencyVersionRange = "[4.0.0,5.0.0)",
+                    incompatibleCoreVersion = "3.1.1"
                 },
                 packages
             }));
