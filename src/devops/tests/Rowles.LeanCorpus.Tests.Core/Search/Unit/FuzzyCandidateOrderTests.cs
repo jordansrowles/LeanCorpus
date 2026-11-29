@@ -1,5 +1,5 @@
 using System.Text;
-using Rowles.LeanCorpus.Search.Searcher;
+using Rowles.LeanCorpus.Codecs.TermDictionary;
 
 namespace Rowles.LeanCorpus.Tests.Core.Search;
 
@@ -26,8 +26,8 @@ public sealed class FuzzyCandidateOrderTests
     [InlineData("x\U0001f600", "x￯")]
     public void MatchesUtf8ByteOrderForFixedPairs(string left, string right)
     {
-        Assert.Equal(Utf8Sign(left, right), Math.Sign(FuzzyQueryExecutionContext.CompareUtf8Order(left, right)));
-        Assert.Equal(Utf8Sign(right, left), Math.Sign(FuzzyQueryExecutionContext.CompareUtf8Order(right, left)));
+        Assert.Equal(Utf8Sign(left, right), Math.Sign(TermOrder.CompareUtf8Order(left, right)));
+        Assert.Equal(Utf8Sign(right, left), Math.Sign(TermOrder.CompareUtf8Order(right, left)));
     }
 
     [Fact]
@@ -37,7 +37,7 @@ public sealed class FuzzyCandidateOrderTests
         for (int i = 0; i < 5_000; i++)
         {
             string left = Generate(random), right = Generate(random);
-            Assert.Equal(Utf8Sign(left, right), Math.Sign(FuzzyQueryExecutionContext.CompareUtf8Order(left, right)));
+            Assert.Equal(Utf8Sign(left, right), Math.Sign(TermOrder.CompareUtf8Order(left, right)));
         }
     }
 

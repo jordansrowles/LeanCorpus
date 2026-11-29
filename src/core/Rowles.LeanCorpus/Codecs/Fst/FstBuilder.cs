@@ -382,8 +382,7 @@ public sealed class FstBuilder
         // Remaining output goes on the first new arc or the final output
         if (prefixLength < key.Length)
         {
-            long currentOutput = _frontier[prefixLength].GetOutputForLabel(key[prefixLength]);
-            _frontier[prefixLength].SetOutputForLabel(key[prefixLength], currentOutput + output);
+            _frontier[prefixLength].SetOutputForLabel(key[prefixLength], output);
         }
         else
         {
