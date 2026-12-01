@@ -29,6 +29,8 @@ public sealed unsafe class IndexInput : IDisposable
     private readonly IndexInput? _sharedMappingOwner;
     private readonly object _mappingIdentity;
     private readonly long _length;
+    // Bytes covered by the owned view, for the mapped-bytes gauge; zero when no mapping is owned.
+    private readonly long _mappedViewBytes;
     private long _position;
     private volatile bool _disposed;
     private int _resourcesReleased;
@@ -83,6 +85,7 @@ public sealed unsafe class IndexInput : IDisposable
             _mmf = null;
             _accessor = null;
             _ptr = null;
+            Diagnostics.StoreTelemetry.RecordInputOpened(sharedSlice: false);
             return;
         }
 
@@ -93,6 +96,7 @@ public sealed unsafe class IndexInput : IDisposable
         using var measurement = Diagnostics.FileSystemMeasurement.Start("mmap.open");
         _measurementContext = measurement?.Context ?? default;
         var fs = (FileStream)FileOpenRetry.OpenReadDelete(filePath);
+        long mappingStartedAt = System.Diagnostics.Stopwatch.GetTimestamp();
         // Once the file is open, a mapping failure is a resource or platform limit, not evidence
         // about the file's contents. Report it distinctly so recovery does not treat it as corruption.
         try
@@ -120,9 +124,12 @@ public sealed unsafe class IndexInput : IDisposable
             throw new IndexInputMappingException(filePath, _length, exception);
         }
         Diagnostics.FileSystemDiagnostics.RecordMemoryMappedViewCreation();
+        _mappedViewBytes = pointerDelta + _length;
+        Diagnostics.StoreTelemetry.RecordMappingCreated(_mappedViewBytes, mappingStartedAt);
         _ptr = null;
         _accessor.SafeMemoryMappedViewHandle.AcquirePointer(ref _ptr);
         _ptr += _accessor.PointerOffset + pointerDelta;
+        Diagnostics.StoreTelemetry.RecordInputOpened(sharedSlice: false);
     }
 
     private IndexInput(
@@ -141,6 +148,7 @@ public sealed unsafe class IndexInput : IDisposable
         _measurementContext = owner._measurementContext;
         _mappingIdentity = owner._mappingIdentity;
         Diagnostics.FileSystemDiagnostics.RecordIndexInputOpen();
+        Diagnostics.StoreTelemetry.RecordInputOpened(sharedSlice: true);
     }
 
     /// <summary>
@@ -869,6 +877,7 @@ public sealed unsafe class IndexInput : IDisposable
                 CleanupStageTestHook?.Invoke(IndexInputCleanupStage.DisposeAccessor);
                 _accessor!.Dispose();
                 Volatile.Write(ref _accessorDisposed, 1);
+                Diagnostics.StoreTelemetry.RecordMappingReleased(_mappedViewBytes);
             }
             catch (Exception exception)
             {
@@ -931,8 +940,11 @@ public sealed unsafe class IndexInput : IDisposable
 
         bool ownerLeaseReleased = !_ownerLease.HasValue || Volatile.Read(ref _ownerLeaseReleased) != 0;
         bool fileLeaseReleased = _fileLease is null || Volatile.Read(ref _fileLeaseReleased) != 0;
-        if (nativeResourcesReleased && ownerLeaseReleased && fileLeaseReleased)
-            Volatile.Write(ref _resourcesReleased, 1);
+        if (nativeResourcesReleased && ownerLeaseReleased && fileLeaseReleased &&
+            Interlocked.Exchange(ref _resourcesReleased, 1) == 0)
+        {
+            Diagnostics.StoreTelemetry.RecordInputReleased(sharedSlice: _sharedMappingOwner is not null);
+        }
 
         if (failures is { Count: 1 })
             ExceptionDispatchInfo.Capture(failures[0]).Throw();
@@ -990,6 +1002,7 @@ public sealed unsafe class IndexInput : IDisposable
         {
             _input = input;
             _scope = input._operations.Enter(input);
+            Diagnostics.FileSystemDiagnostics.RecordReadSession();
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]

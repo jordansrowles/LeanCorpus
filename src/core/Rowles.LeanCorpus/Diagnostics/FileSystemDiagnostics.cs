@@ -27,6 +27,8 @@ public static class FileSystemDiagnostics
     private static long s_memoryMappedViewCreationCount;
     private static long s_activeLifetimeLeases;
     private static long s_maximumActiveLifetimeLeases;
+    private static long s_lifetimeLeaseAcquisitions;
+    private static long s_readSessions;
     private static int s_detailedMeasurementScopes;
 
     /// <summary>Returns a point-in-time snapshot of filesystem counters.</summary>
@@ -53,13 +55,15 @@ public static class FileSystemDiagnostics
         MemoryMappedFileCreationCount = Interlocked.Read(ref s_memoryMappedFileCreationCount),
         MemoryMappedViewCreationCount = Interlocked.Read(ref s_memoryMappedViewCreationCount),
         ActiveLifetimeLeases = Interlocked.Read(ref s_activeLifetimeLeases),
-        MaximumActiveLifetimeLeases = Interlocked.Read(ref s_maximumActiveLifetimeLeases)
+        MaximumActiveLifetimeLeases = Interlocked.Read(ref s_maximumActiveLifetimeLeases),
+        LifetimeLeaseAcquisitionCount = Interlocked.Read(ref s_lifetimeLeaseAcquisitions),
+        ReadSessionCount = Interlocked.Read(ref s_readSessions)
     };
 
     /// <summary>
-    /// Enables detailed dirty-tracker, atomic-writer, input, mapping, and lifetime-lease counters
-    /// until the returned scope is disposed. The counters are disabled by default to keep hot
-    /// indexing and search paths free of extra global atomics.
+    /// Enables detailed dirty-tracker, atomic-writer, input, mapping, lifetime-lease and read-session
+    /// counters, and file lifetime registry lock-hold timing, until the returned scope is disposed.
+    /// They are disabled by default to keep hot indexing and search paths free of extra global atomics.
     /// </summary>
     public static IDisposable BeginDetailedMeasurement()
     {
@@ -77,11 +81,15 @@ public static class FileSystemDiagnostics
     internal static (long Count, long DelayMilliseconds) GetRetrySnapshot()
         => (Interlocked.Read(ref s_retryCount), Interlocked.Read(ref s_retryDelayMilliseconds));
 
-    internal static void RecordRetry(int delayMilliseconds)
+    internal static void RecordRetry(string operation, int delayMilliseconds)
     {
         Interlocked.Increment(ref s_retryCount);
         Interlocked.Add(ref s_retryDelayMilliseconds, delayMilliseconds);
+        StoreTelemetry.RecordRetry(operation, delayMilliseconds);
     }
+
+    /// <summary>Gets whether a detailed measurement scope is open.</summary>
+    internal static bool IsDetailedMeasurementEnabled => Volatile.Read(ref s_detailedMeasurementScopes) != 0;
 
     internal static long StartSync() => Stopwatch.GetTimestamp();
 
@@ -161,6 +169,7 @@ public static class FileSystemDiagnostics
         if (Volatile.Read(ref s_detailedMeasurementScopes) == 0)
             return false;
 
+        Interlocked.Increment(ref s_lifetimeLeaseAcquisitions);
         long active = Interlocked.Increment(ref s_activeLifetimeLeases);
         long maximum = Volatile.Read(ref s_maximumActiveLifetimeLeases);
         while (active > maximum)
@@ -175,6 +184,17 @@ public static class FileSystemDiagnostics
     }
 
     internal static void RecordLifetimeLeaseReleased() => Interlocked.Decrement(ref s_activeLifetimeLeases);
+
+    /// <summary>
+    /// Counts one scoped read session. Sessions amortise drain synchronisation over a decoded block
+    /// (ADR027); comparing them with lease acquisitions shows whether hot decoders use them. Primitive
+    /// per-call drain entries are deliberately not counted, to keep the hottest reads untouched.
+    /// </summary>
+    internal static void RecordReadSession()
+    {
+        if (Volatile.Read(ref s_detailedMeasurementScopes) != 0)
+            Interlocked.Increment(ref s_readSessions);
+    }
 
     private static double ToMilliseconds(long ticks) => ticks * 1000d / Stopwatch.Frequency;
 
@@ -253,4 +273,10 @@ public readonly record struct FileSystemDiagnosticsSnapshot(
 
     /// <summary>Gets the process-wide high-water mark for active long-lived operation leases.</summary>
     public long MaximumActiveLifetimeLeases { get; init; }
+
+    /// <summary>Gets the number of long-lived operation leases acquired.</summary>
+    public long LifetimeLeaseAcquisitionCount { get; init; }
+
+    /// <summary>Gets the number of scoped read sessions opened by internal decoders.</summary>
+    public long ReadSessionCount { get; init; }
 }

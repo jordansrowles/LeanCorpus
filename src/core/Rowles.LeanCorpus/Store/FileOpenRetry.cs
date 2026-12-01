@@ -41,7 +41,7 @@ internal static class FileOpenRetry
             }
             catch (Exception ex) when (ShouldRetry(ex, ref retries))
             {
-                DelayBeforeRetry();
+                DelayBeforeRetry("open");
             }
         }
     }
@@ -64,7 +64,7 @@ internal static class FileOpenRetry
             }
             catch (Exception ex) when (ShouldRetry(ex, ref retries))
             {
-                DelayBeforeRetry();
+                DelayBeforeRetry("open");
             }
         }
     }
@@ -168,13 +168,15 @@ internal static class FileOpenRetry
             {
                 File.Delete(path);
                 DirtyFileTracker.Delete(path);
+                Diagnostics.StoreTelemetry.RecordDelete("deleted", startedAt);
                 return;
             }
-            catch (Exception ex) when (ShouldRetry(ex, ref retries)) { DelayBeforeRetry(); }
-            catch (FileNotFoundException) { return; }
-            catch (DirectoryNotFoundException) { return; }
+            catch (Exception ex) when (ShouldRetry(ex, ref retries)) { DelayBeforeRetry("delete"); }
+            catch (FileNotFoundException) { Diagnostics.StoreTelemetry.RecordDelete("missing", startedAt); return; }
+            catch (DirectoryNotFoundException) { Diagnostics.StoreTelemetry.RecordDelete("missing", startedAt); return; }
             catch (Exception ex)
             {
+                Diagnostics.StoreTelemetry.RecordDelete("failure", startedAt);
                 Diagnostics.LeanCorpusActivitySource.TraceFileSystemFailure(
                     ex, "file.delete", path, null, TransientMaxRetries - retries, Stopwatch.GetElapsedTime(startedAt));
                 throw;
@@ -197,7 +199,7 @@ internal static class FileOpenRetry
                 File.Move(sourcePath, destPath, overwrite);
                 return DirtyFileTracker.Move(sourcePath, destPath);
             }
-            catch (Exception ex) when (ShouldRetry(ex, ref retries)) { DelayBeforeRetry(); }
+            catch (Exception ex) when (ShouldRetry(ex, ref retries)) { DelayBeforeRetry("move"); }
             catch (Exception ex)
             {
                 Diagnostics.LeanCorpusActivitySource.TraceFileSystemFailure(
@@ -221,7 +223,7 @@ internal static class FileOpenRetry
                 Directory.Move(sourcePath, destPath);
                 return;
             }
-            catch (Exception ex) when (ShouldRetry(ex, ref retries)) { DelayBeforeRetry(); }
+            catch (Exception ex) when (ShouldRetry(ex, ref retries)) { DelayBeforeRetry("move_directory"); }
         }
     }
 
@@ -240,7 +242,7 @@ internal static class FileOpenRetry
                 DirtyFileTracker.MarkWritten(destPath);
                 return;
             }
-            catch (Exception ex) when (ShouldRetry(ex, ref retries)) { DelayBeforeRetry(); }
+            catch (Exception ex) when (ShouldRetry(ex, ref retries)) { DelayBeforeRetry("copy"); }
         }
     }
 
@@ -309,7 +311,7 @@ internal static class FileOpenRetry
                 DirtyFileTracker.ForgetDirectory(path);
                 return;
             }
-            catch (Exception ex) when (ShouldRetry(ex, ref retries)) { DelayBeforeRetry(); }
+            catch (Exception ex) when (ShouldRetry(ex, ref retries)) { DelayBeforeRetry("delete_directory"); }
             catch (DirectoryNotFoundException) { return; }
         }
     }
@@ -355,11 +357,12 @@ internal static class FileOpenRetry
         return true;
     }
 
-    private static void DelayBeforeRetry()
+    /// <param name="operation">A bounded operation name for telemetry, such as <c>open</c> or <c>move</c>.</param>
+    private static void DelayBeforeRetry(string operation)
     {
         using var measurement = Diagnostics.FileSystemMeasurement.Start("retry");
         measurement?.SetTag("delay_ms", TransientRetryDelayMs);
-        Diagnostics.FileSystemDiagnostics.RecordRetry(TransientRetryDelayMs);
+        Diagnostics.FileSystemDiagnostics.RecordRetry(operation, TransientRetryDelayMs);
         Thread.Sleep(TransientRetryDelayMs);
     }
 

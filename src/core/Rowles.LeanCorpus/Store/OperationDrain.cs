@@ -99,11 +99,16 @@ internal sealed class OperationDrain : ILifetimeLeaseOwner
             }
             else
             {
+                long waitStartedAt = 0;
                 while (Volatile.Read(ref _state) != DisposeRequested)
                 {
+                    if (!waited)
+                        waitStartedAt = System.Diagnostics.Stopwatch.GetTimestamp();
                     waited = true;
                     Monitor.Wait(_waitLock);
                 }
+                if (waited)
+                    Diagnostics.StoreTelemetry.RecordDrainWait(waitStartedAt);
 
                 if (_disposalSucceeded)
                     return null;
@@ -178,23 +183,37 @@ internal sealed class OperationDrain : ILifetimeLeaseOwner
         if (Volatile.Read(ref _state) == DisposeRequested)
             return true;
 
-        lock (_waitLock)
+        long waitStartedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+        bool waited = false;
+        try
         {
-            if (timeout == Timeout.InfiniteTimeSpan)
+            lock (_waitLock)
             {
+                if (timeout == Timeout.InfiniteTimeSpan)
+                {
+                    while (Volatile.Read(ref _state) != DisposeRequested)
+                    {
+                        waited = true;
+                        Monitor.Wait(_waitLock);
+                    }
+                    return true;
+                }
+
+                long deadline = Environment.TickCount64 + checked((long)Math.Ceiling(timeout.TotalMilliseconds));
                 while (Volatile.Read(ref _state) != DisposeRequested)
-                    Monitor.Wait(_waitLock);
+                {
+                    waited = true;
+                    long remaining = deadline - Environment.TickCount64;
+                    if (remaining <= 0 || !Monitor.Wait(_waitLock, TimeSpan.FromMilliseconds(remaining)))
+                        return Volatile.Read(ref _state) == DisposeRequested;
+                }
                 return true;
             }
-
-            long deadline = Environment.TickCount64 + checked((long)Math.Ceiling(timeout.TotalMilliseconds));
-            while (Volatile.Read(ref _state) != DisposeRequested)
-            {
-                long remaining = deadline - Environment.TickCount64;
-                if (remaining <= 0 || !Monitor.Wait(_waitLock, TimeSpan.FromMilliseconds(remaining)))
-                    return Volatile.Read(ref _state) == DisposeRequested;
-            }
-            return true;
+        }
+        finally
+        {
+            if (waited)
+                Diagnostics.StoreTelemetry.RecordDrainWait(waitStartedAt);
         }
     }
 

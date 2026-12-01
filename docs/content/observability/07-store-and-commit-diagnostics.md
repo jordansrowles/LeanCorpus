@@ -92,8 +92,10 @@ data survives a physical power loss also depends on the storage stack beneath th
 
 ## Metrics
 
-These instruments are published on the `Rowles.LeanCorpus` meter. Tag values come from fixed lists;
-paths, file names, segment IDs and generations are never tags.
+These commit instruments are published on the `Rowles.LeanCorpus` meter. Tag values come from fixed
+lists; paths, file names, segment IDs and generations are never tags. The
+[instrument inventory](08-instrument-inventory.md) lists every instrument, including the Store's
+input, mapping, lease, deletion, output and retry instruments, with its recording point and cost.
 
 | Instrument | Kind | Unit | Tags |
 |---|---|---|---|

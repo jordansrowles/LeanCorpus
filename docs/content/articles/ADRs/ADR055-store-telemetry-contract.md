@@ -85,6 +85,26 @@ exception messages and machine identity never become tags; they belong in diagno
 Recording points are coarse (one phase, one physical persistence request, one compound pack) and
 instruments do no work without an enabled listener.
 
+Below the commit, the Store reports logical inputs by kind (`mapped` or `shared_slice`), physical
+mappings and mapped bytes, mapping creation time, disposals that waited for operations to drain,
+file leases, deletes by result and deferrals, retries by operation, and buffered outputs with their
+bytes, buffer flushes and preallocation. Cost rules decide how each is measured:
+
+- Nothing is recorded per primitive read or write. Bytes read are not counted at all, because reads
+  are pointer reads from a mapping; the mapped footprint is reported instead.
+- The file lifetime registry lock is timed only when an acquisition actually waits (`TryEnter`
+  first). Hold time costs two timestamps per acquisition, so it is recorded only during
+  `FileSystemDiagnostics.BeginDetailedMeasurement()`, as are read-session and lease-acquisition counts.
+- Current lease, pending-delete and tracked-file totals are observable gauges, computed only when a
+  listener collects. The registry list is copied under its lock and each directory is read under its
+  own, so collection never holds both and never touches the filesystem.
+- Output sizes need one length query per close and are read only when a listener wants them.
+
+Every instrument on the meter is listed with its kind, unit, tags, level, recording point and cost in
+the observability instrument inventory. An architecture test fails when an instrument is added
+without an entry, when an entry names a missing instrument, or when one name is registered with two
+kinds or units.
+
 Metric names and descriptions do not claim more than the protocol establishes. A completed durable
 commit means LeanCorpus's durable commit path finished, not that the data survives every physical
 power loss.
@@ -108,6 +128,9 @@ power loss.
   unsupported directory persistence instead of hiding it.
 - The commit activity gains `index.commit.durable`, `index.commit.compound`, `store.kind`,
   `index.commit.succeeded` and, on failure, `index.commit.failed_phase` tags.
+- `FileSystemDiagnosticsSnapshot` gains `ReadSessionCount` and `LifetimeLeaseAcquisitionCount`.
+- Existing maintenance instruments are now documented. One, `leancorpus.index.position_contract.legacy_segments`,
+  predates the policy and tags its own segment count; it is left unchanged for compatibility.
 - Durable commits now read each candidate's length during selection rather than after its flush;
   the set of files flushed and the bytes reported are unchanged.
 - No index format, codec or commit metadata changes; no migration is required.

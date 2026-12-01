@@ -55,7 +55,7 @@ internal static class PlatformFileSystem
                 retries--;
                 using var measurement = Diagnostics.FileSystemMeasurement.Start("retry");
                 measurement?.SetTag("delay_ms", SyncRetryDelayMilliseconds);
-                Diagnostics.FileSystemDiagnostics.RecordRetry(SyncRetryDelayMilliseconds);
+                Diagnostics.FileSystemDiagnostics.RecordRetry("sync", SyncRetryDelayMilliseconds);
                 delay(SyncRetryDelayMilliseconds);
             }
         }

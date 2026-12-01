@@ -18,6 +18,9 @@ public sealed class IndexOutput : IDisposable, ISequentialIndexOutput
     private readonly bool _dropPageCache;
     private int _bufferPosition;
     private int _disposed;
+    private readonly long _preallocationSize;
+    private int _bufferFlushes;
+    private long _bufferFlushTicks;
 
     /// <summary>Current logical write position (buffered + flushed).</summary>
     public long Position
@@ -63,6 +66,8 @@ public sealed class IndexOutput : IDisposable, ISequentialIndexOutput
         _bufferPosition = 0;
         _durable = durable;
         _dropPageCache = dropPageCache && OperatingSystem.IsLinux();
+        _preallocationSize = preallocationSize;
+        Diagnostics.StoreTelemetry.RecordOutputOpened();
     }
 
     /// <summary>
@@ -246,7 +251,11 @@ public sealed class IndexOutput : IDisposable, ISequentialIndexOutput
     {
         if (_bufferPosition > 0)
         {
+            // One timestamp pair per 64 KiB buffer; recorded once on close (ADR055).
+            long startedAt = System.Diagnostics.Stopwatch.GetTimestamp();
             _stream.Write(_buffer!, 0, _bufferPosition);
+            _bufferFlushTicks += System.Diagnostics.Stopwatch.GetTimestamp() - startedAt;
+            _bufferFlushes++;
             _bufferPosition = 0;
         }
     }
@@ -276,8 +285,16 @@ public sealed class IndexOutput : IDisposable, ISequentialIndexOutput
             var buffer = Interlocked.Exchange(ref _buffer, null);
             if (buffer is not null)
                 ArrayPool<byte>.Shared.Return(buffer);
+            long bytesWritten = Diagnostics.StoreTelemetry.IsOutputSizeMeasured ? SafeLength(_stream) : 0;
             _stream.Dispose();
+            Diagnostics.StoreTelemetry.RecordOutputClosed(bytesWritten, _bufferFlushes, _bufferFlushTicks, _preallocationSize);
         }
+    }
+
+    private static long SafeLength(FileStream stream)
+    {
+        try { return stream.Length; }
+        catch (Exception exception) when (exception is IOException or ObjectDisposedException) { return 0; }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

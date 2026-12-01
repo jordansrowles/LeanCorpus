@@ -367,11 +367,15 @@ public sealed class CommitDiagnosticsTests : IDisposable
 
         var allowedTagValues = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal)
         {
+            // The documented vocabulary (docs/content/observability/08-instrument-inventory.md).
             ["phase"] = Enum.GetValues<CommitPhase>().Select(static phase => CommitPhaseNames.Get(phase)).ToHashSet(StringComparer.Ordinal),
-            ["operation"] = Enum.GetValues<CommitOperation>().Select(static operation => CommitPhaseNames.Get(operation)).ToHashSet(StringComparer.Ordinal),
-            ["result"] = ["success", "failure", "unsupported", "skipped_unsupported"],
+            ["operation"] = Enum.GetValues<CommitOperation>().Select(static operation => CommitPhaseNames.Get(operation))
+                .Concat(["open", "delete", "move", "copy", "move_directory", "delete_directory", "sync"])
+                .ToHashSet(StringComparer.Ordinal),
+            ["result"] = ["success", "failure", "unsupported", "skipped_unsupported", "deleted", "missing"],
             ["target"] = ["file", "directory"],
             ["origin"] = ["flush", "merge", "migration"],
+            ["kind"] = ["mapped", "shared_slice"],
             ["durable"] = ["True", "False"],
         };
         foreach (var (instrument, tags) in observed)
