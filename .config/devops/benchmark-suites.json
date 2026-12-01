@@ -16,6 +16,7 @@
     "docvalues-write": "BinaryDocValuesWriteBenchmarks -- binary payload-offset accounting and block write",
     "hybrid": "HybridSearchBenchmarks",
     "diagnostics": "DiagnosticsBenchmarks",
+    "store-telemetry": "StoreTelemetryOverheadBenchmarks -- Store and commit telemetry cost with no listener, metrics and detailed measurement (explicit only)",
     "tv-highlighter": "TermVectorHighlighterBenchmarks",
     "searcher-mgr": "SearcherManagerBenchmarks",
     "aggregation": "AggregationBenchmarks and spatial aggregation benchmarks",
@@ -206,6 +207,16 @@
       "ExplicitOnly": true,
       "RegisteredClasses": [
         "DiagnosticsBenchmarks"
+      ]
+    },
+    "store-telemetry": {
+      "DisplayName": "Store telemetry overhead",
+      "Aliases": [
+        "storetelemetry"
+      ],
+      "ExplicitOnly": true,
+      "RegisteredClasses": [
+        "StoreTelemetryOverheadBenchmarks"
       ]
     },
     "tv-highlighter": {
