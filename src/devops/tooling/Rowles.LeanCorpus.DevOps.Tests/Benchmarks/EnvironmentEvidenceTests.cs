@@ -104,17 +104,17 @@ public sealed class EnvironmentEvidenceTests : IDisposable
         string path = Path.Combine(_directory, EnvironmentEvidence.FileName);
 
         Assert.Null(EnvironmentEvidence.Validate(path));
-        using (var document = JsonDocument.Parse(File.ReadAllBytes(path)))
+        using (var document = JsonDocument.Parse(await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken)))
         {
             Assert.Equal("dirty", document.RootElement.GetProperty("source").GetProperty("workingTree").GetString());
             Assert.Equal("linux-boot", document.RootElement.GetProperty("environmentInstanceSource").GetString());
         }
 
-        File.WriteAllText(path, """{"schemaVersion":1,"environmentInstanceId":"x","environmentInstanceSource":"override","launchId":"y"}""");
+        await File.WriteAllTextAsync(path, """{"schemaVersion":1,"environmentInstanceId":"x","environmentInstanceSource":"override","launchId":"y"}""", TestContext.Current.CancellationToken);
         Assert.Contains("'source'", EnvironmentEvidence.Validate(path), StringComparison.Ordinal);
-        File.WriteAllText(path, """{"schemaVersion":2}""");
+        await File.WriteAllTextAsync(path, """{"schemaVersion":2}""", TestContext.Current.CancellationToken);
         Assert.Contains("schema version 1", EnvironmentEvidence.Validate(path), StringComparison.Ordinal);
-        File.WriteAllText(path, "not json");
+        await File.WriteAllTextAsync(path, "not json", TestContext.Current.CancellationToken);
         Assert.Contains("could not be read", EnvironmentEvidence.Validate(path), StringComparison.Ordinal);
     }
 

@@ -54,9 +54,9 @@ public sealed class StoreInstrumentTests : IDisposable
         var observed = _measurements.ToArray();
         Assert.Contains(observed, static m => m.Is("leancorpus.store.inputs.opened", "kind", "mapped"));
         Assert.Contains(observed, static m => m.Is("leancorpus.store.inputs.opened", "kind", "shared_slice"));
-        Assert.Contains(observed, static m => m.Is("leancorpus.store.inputs.active", "kind", "shared_slice") && m.Value == -1);
-        Assert.Contains(observed, static m => m.Instrument == "leancorpus.store.mapped_bytes.active" && m.Value == length);
-        Assert.Contains(observed, static m => m.Instrument == "leancorpus.store.mapped_bytes.active" && m.Value == -length);
+        Assert.Contains(observed, static m => m.Is("leancorpus.store.inputs.active", "kind", "shared_slice") && m.HasValue(-1));
+        Assert.Contains(observed, static m => m.Instrument == "leancorpus.store.mapped_bytes.active" && m.HasValue(length));
+        Assert.Contains(observed, static m => m.Instrument == "leancorpus.store.mapped_bytes.active" && m.HasValue(-length));
         Assert.Contains(observed, static m => m.Instrument == "leancorpus.store.mappings.created");
         Assert.Contains(observed, static m => m.Instrument == "leancorpus.store.mapping.duration");
         Assert.Contains(observed, static m => m.Instrument == "leancorpus.store.file_leases.acquired");
@@ -72,9 +72,9 @@ public sealed class StoreInstrumentTests : IDisposable
 
         var observed = _measurements.ToArray();
         Assert.Contains(observed, static m => m.Instrument == "leancorpus.store.outputs.opened");
-        Assert.Contains(observed, static m => m.Instrument == "leancorpus.store.output.bytes" && m.Value == written);
-        Assert.Contains(observed, static m => m.Instrument == "leancorpus.store.output.preallocated_bytes" && m.Value == preallocation);
-        Assert.Contains(observed, static m => m.Instrument == "leancorpus.store.output.preallocated_written_bytes" && m.Value == written);
+        Assert.Contains(observed, static m => m.Instrument == "leancorpus.store.output.bytes" && m.HasValue(written));
+        Assert.Contains(observed, static m => m.Instrument == "leancorpus.store.output.preallocated_bytes" && m.HasValue(preallocation));
+        Assert.Contains(observed, static m => m.Instrument == "leancorpus.store.output.preallocated_written_bytes" && m.HasValue(written));
         Assert.Contains(observed, static m => m.Instrument == "leancorpus.store.output.buffer_flushes" && m.Value >= 3);
     }
 
@@ -131,7 +131,7 @@ public sealed class StoreInstrumentTests : IDisposable
         FileSystemDiagnostics.RecordRetry("move_directory", 7);
 
         Assert.Contains(_measurements, static m => m.Is("leancorpus.store.retries", "operation", "move_directory"));
-        Assert.Contains(_measurements, static m => m.Is("leancorpus.store.retry.delay", "operation", "move_directory") && m.Value == 7);
+        Assert.Contains(_measurements, static m => m.Is("leancorpus.store.retry.delay", "operation", "move_directory") && m.HasValue(7));
     }
 
     [Fact(DisplayName = "Store Instruments: Detailed Measurement Times Registry Lock Holds And Counts Read Sessions")]
@@ -163,5 +163,9 @@ public sealed class StoreInstrumentTests : IDisposable
     {
         internal bool Is(string instrument, string tag, string value)
             => Instrument == instrument && Tags.Any(pair => pair.Key == tag && Equals(pair.Value, value));
+
+        // Measurements are whole-number counts, so the exact value is compared bit for bit.
+        internal bool HasValue(double expected)
+            => BitConverter.DoubleToInt64Bits(Value) == BitConverter.DoubleToInt64Bits(expected);
     }
 }

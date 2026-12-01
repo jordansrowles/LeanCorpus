@@ -212,7 +212,7 @@ public sealed class StoreSnapshotTests : IDisposable
     {
         using var directory = new MMapDirectory(_dir);
         for (int i = 0; i < 4; i++)
-            File.WriteAllBytes(Path.Combine(_dir, $"churn{i}.bin"), new byte[8192]);
+            await File.WriteAllBytesAsync(Path.Combine(_dir, $"churn{i}.bin"), new byte[8192], TestContext.Current.CancellationToken);
 
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(2));
         var churn = Enumerable.Range(0, 4).Select(i => Task.Run(() =>
