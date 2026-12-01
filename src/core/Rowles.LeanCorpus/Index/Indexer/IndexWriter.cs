@@ -424,6 +424,7 @@ public sealed partial class IndexWriter : IDisposable
                         FileCatalog = _config.CodecCatalog,
                         BuildVectorGraphs = _config.BuildHnswOnFlush,
                         Metrics = _config.Metrics,
+                        PackStatistics = CompoundPacks,
                         MergeCancellation = _mergeCts.Token
                     };
                     int localOrdinal = ReserveSegmentOrdinalRange(sourceSegments.Count + 8);
@@ -1124,6 +1125,45 @@ public sealed partial class IndexWriter : IDisposable
 
     /// <summary>Gets the content token for the latest locally published commit.</summary>
     public long CurrentContentToken => Volatile.Read(ref _contentToken);
+
+    /// <summary>
+    /// Gets a bounded breakdown of this writer's most recent commit-publishing operation: phase
+    /// timings, durability candidates and persistence requests, directory barrier results,
+    /// compound packing and the reopen durability baseline. <see langword="null"/> until the first
+    /// <see cref="Commit"/>, <see cref="PrepareCommit"/>, compaction or forced merge. A failed
+    /// operation is reported with the evidence of the phases it completed.
+    /// </summary>
+    public Diagnostics.CommitDiagnostics? LastCommitDiagnostics => Volatile.Read(ref _lastCommitDiagnostics);
+
+    private Diagnostics.CommitDiagnostics? _lastCommitDiagnostics;
+    private IReadOnlyList<Diagnostics.StoreCheckpointRecord> _lastCommitCheckpoints = [];
+
+    /// <summary>The writer's running compound packing totals (flushes and merges).</summary>
+    internal Diagnostics.CompoundPackAccumulator CompoundPacks { get; } = new();
+
+    /// <summary>The pack totals when the previous commit-publishing operation finished.</summary>
+    internal Diagnostics.CompoundPackTotals PackTotalsAtLastOperation { get; set; }
+
+    /// <summary>The commit-publishing operation in progress, owned by the write lock holder.</summary>
+    internal Diagnostics.CommitDiagnosticsContext? ActiveCommit { get; set; }
+
+    /// <summary>The reopen durability baseline established when the writer opened its index.</summary>
+    internal Diagnostics.DurabilityBaselineDiagnostics DurabilityBaseline { get; set; } =
+        new(OpenedGeneration: -1, Required: false, FilesExamined: 0, FilesRegistered: 0, ConsumedByOperation: false);
+
+    /// <summary>Whether a durable commit has yet to persist the reopen durability baseline.</summary>
+    internal bool DurabilityBaselinePending { get; set; }
+
+    /// <summary>Checkpoints reached by the most recent commit-publishing operation, in order.</summary>
+    internal IReadOnlyList<Diagnostics.StoreCheckpointRecord> LastCommitCheckpoints => Volatile.Read(ref _lastCommitCheckpoints);
+
+    internal void PublishCommitDiagnostics(
+        Diagnostics.CommitDiagnostics diagnostics,
+        IReadOnlyList<Diagnostics.StoreCheckpointRecord> checkpoints)
+    {
+        Volatile.Write(ref _lastCommitCheckpoints, checkpoints);
+        Volatile.Write(ref _lastCommitDiagnostics, diagnostics);
+    }
 
     internal MMapDirectory Directory => _directory;
     internal IndexWriterConfig Config => _config;

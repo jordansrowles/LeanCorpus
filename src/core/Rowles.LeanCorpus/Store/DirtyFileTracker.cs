@@ -101,26 +101,34 @@ internal static class DirtyFileTracker
     /// Establishes the one-time baseline required when a process first opens an existing commit.
     /// A generation already made durable by this process does not need to be registered again.
     /// </summary>
-    internal static void RequireDurabilityBaseline(
+    /// <returns>Whether a baseline was required and how many inherited files it examined and registered.</returns>
+    internal static DurabilityBaselineResult RequireDurabilityBaseline(
         string directoryPath,
         int generation,
         IEnumerable<string> referencedFileNames)
     {
         string directory = CanonicaliseDirectory(directoryPath);
         var state = s_directories.GetOrAdd(directory, static _ => new DirectoryDirtyState());
+        int examined = 0;
+        int registered = 0;
         lock (state.SyncRoot)
         {
             if (state.DurableGeneration >= generation)
-                return;
+                return new DurabilityBaselineResult(Required: false, FilesExamined: 0, FilesRegistered: 0);
 
             foreach (string fileName in referencedFileNames)
             {
+                examined++;
                 if (state.Files.ContainsKey(fileName))
                     continue;
                 Diagnostics.FileSystemDiagnostics.RecordDirtyRegistration();
                 state.Files[fileName] = new Entry(++state.NextVersion);
+                registered++;
             }
         }
+
+        Diagnostics.StoreTelemetry.RecordDurabilityBaseline(registered);
+        return new DurabilityBaselineResult(Required: true, examined, registered);
     }
 
     internal static void MarkDurableGeneration(string directoryPath, int generation)
@@ -163,6 +171,7 @@ internal static class DirtyFileTracker
         Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
 
     internal readonly record struct DirtyFile(string Path, long Version);
+    internal readonly record struct DurabilityBaselineResult(bool Required, int FilesExamined, int FilesRegistered);
     private readonly record struct Entry(long Version);
 
     private sealed class DirectoryDirtyState

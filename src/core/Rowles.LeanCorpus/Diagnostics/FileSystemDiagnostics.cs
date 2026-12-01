@@ -73,6 +73,10 @@ public static class FileSystemDiagnostics
         Interlocked.Increment(ref s_filesCreated);
     }
 
+    /// <summary>Reads the process-wide retry totals without allocating a full snapshot.</summary>
+    internal static (long Count, long DelayMilliseconds) GetRetrySnapshot()
+        => (Interlocked.Read(ref s_retryCount), Interlocked.Read(ref s_retryDelayMilliseconds));
+
     internal static void RecordRetry(int delayMilliseconds)
     {
         Interlocked.Increment(ref s_retryCount);

@@ -1,0 +1,119 @@
+---
+adr: ADR055
+title: "Store and commit telemetry is one explicit, bounded contract"
+date: 2026-12-01
+status: Accepted
+version-added: v5.0.0
+summary: "Commit phases, durability fan-out, compound packing, publication and the reopen durability baseline are observed through writer-owned diagnostics, a permanent checkpoint vocabulary and low-cardinality instruments on the existing meter."
+areas: [store, index, diagnostics, durability]
+extends: [ADR029]
+relates-to: [ADR024, ADR027, ADR054]
+---
+
+# ADR055: Store and commit telemetry is one explicit, bounded contract
+
+- **Date:** 2026-12-01
+- **Status:** Accepted
+
+## Context
+
+The durability spikes behind Discussion #95 and the #61 Store work showed that wall-clock commit
+times compare badly across machines, while structural effects compare well. Compound files, for
+example, reduce the number of files a durable commit flushes by roughly the same proportion on
+every host, even when total commit time does not improve. Answering those questions needed
+branch-only instrumentation each time: total commit time, a sync-time aggregate and process-wide
+`FileSystemDiagnostics` counters could not say how much of a commit was packing, data-file
+persistence, publication or the one-time baseline after a reopen.
+
+Later work also needs a shared vocabulary. Chaos testing (#126) must block, fault or interrupt the
+Store at the same semantic boundaries that diagnostics describe, rather than at failpoints of its
+own.
+
+## Decision
+
+### Writer-owned commit diagnostics
+
+Every commit-publishing operation (`Commit`, `PrepareCommit`, publishing a prepared commit,
+`Compact` and `ForceMerge`) runs with one explicit diagnostics context owned by the write-lock
+holder. Code that does the work receives it directly. `AsyncLocal` is not used, so evidence is not
+lost when work moves between threads.
+
+The context records, in protocol order, the phases `Flush`, `ApplyDeletes`, `Merge`,
+`MetadataPreparation`, `DurabilitySelection`, `DataFilePersistence`,
+`PrePublicationDirectoryPersistence`, `MarkerWrite`, `MarkerPersistence`, `Publication`,
+`PostPublicationDirectoryPersistence` and `Cleanup`. A phase the operation does not perform is
+`NotApplicable`, never a zero. A failure closes the open phase as `Failed`, marks the phases the
+operation would still have performed as `NotReached`, and keeps everything that completed.
+
+`IndexWriter.LastCommitDiagnostics` exposes the result as a public, immutable record. It reports:
+
+- durability candidates (files and bytes selected) separately from persistence requests (made,
+  succeeded, missing, bytes and time), so object fan-out and byte volume can be compared;
+- the pre- and post-publication directory barrier results, including `Unsupported` and
+  `SkippedUnsupported` on volumes that cannot persist directories;
+- compound packing completed during the operation separately from packing completed by background
+  flushes and merges since the previous operation, from an explicit per-writer accumulator;
+- the reopen durability baseline (ADR029): the generation opened, whether a baseline was required,
+  the inherited files examined and registered, and whether this operation persisted it;
+- process-wide retry deltas, documented as an upper bound because other indexes can contribute.
+
+An operation that ends without writing a commit marker, such as a compaction with nothing to merge,
+does not replace the previous diagnostics.
+
+### Permanent checkpoint vocabulary
+
+An internal `StoreCheckpoint` enumeration names the Store's semantic boundaries:
+`SegmentFilesComplete`, `CompoundTemporaryClosed`, `CompoundPublished`,
+`CompoundLooseMembersDeleted`, `DurabilityCandidatesSelected`, `DataFilesPersisted`,
+`CommitMarkerTemporaryWritten`, `CommitMarkerTemporaryPersisted`, `BeforeCommitPublication`,
+`AfterCommitPublication`, `AfterPublicationDirectoryPersist` and `CommitReturned`. Reaching a
+checkpoint performs no filesystem work, carries no file identity and never changes ordering.
+Checkpoints are reported to an explicit sink, not as one tracing span each. A prepared commit's
+pending-marker rename is timed as `Publication` but does not reach the publication checkpoints,
+because readers cannot observe it.
+
+The vocabulary is permanent. A new value needs evidence that it is a stable product boundary.
+Chaos tooling consumes these checkpoints through internal test seams and does not redefine them.
+
+### Low-cardinality instruments
+
+Store and commit instruments live on the existing `Rowles.LeanCorpus` meter. No second meter is
+introduced. Tags take bounded values only: phase and operation names, `target` (`file`,
+`directory`), `result` (`success`, `failure`, `unsupported`, `skipped_unsupported`), `origin`
+(`flush`, `merge`, `migration`) and `durable`. Paths, file names, segment IDs, generations,
+exception messages and machine identity never become tags; they belong in diagnostics and evidence.
+Recording points are coarse (one phase, one physical persistence request, one compound pack) and
+instruments do no work without an enabled listener.
+
+Metric names and descriptions do not claim more than the protocol establishes. A completed durable
+commit means LeanCorpus's durable commit path finished, not that the data survives every physical
+power loss.
+
+## Rationale
+
+- An explicit context is the only correlation that survives detached flushes and thread changes;
+  one small allocation per commit is negligible next to the commit itself.
+- Separating selection from execution, and objects from bytes, is what made the spike findings
+  reproducible. Folding them into one sync time would lose exactly that signal.
+- Explicit `NotApplicable` and `NotReached` states stop a missing phase from reading as a fast one.
+- Attributing packing through a writer accumulator avoids a fragile global observer and states
+  plainly when packing cost was paid outside the measured commit.
+- Reusing the existing meter keeps one OpenTelemetry source for applications to subscribe to.
+
+## Consequences
+
+- `IndexWriter` gains `LastCommitDiagnostics` and the `Rowles.LeanCorpus.Diagnostics` namespace
+  gains `CommitDiagnostics` and its supporting public types.
+- `DirectoryFsync.Sync` returns the platform result so callers with explicit diagnostics can record
+  unsupported directory persistence instead of hiding it.
+- The commit activity gains `index.commit.durable`, `index.commit.compound`, `store.kind`,
+  `index.commit.succeeded` and, on failure, `index.commit.failed_phase` tags.
+- Durable commits now read each candidate's length during selection rather than after its flush;
+  the set of files flushed and the bytes reported are unchanged.
+- No index format, codec or commit metadata changes; no migration is required.
+
+## Changes
+
+| Date | Type | Change | Reference |
+| --- | --- | --- | --- |
+| 2026-12-01 | Accepted | Original decision accepted. | `5.0/store-telemetry` |

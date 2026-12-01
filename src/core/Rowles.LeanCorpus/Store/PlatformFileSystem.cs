@@ -15,7 +15,9 @@ internal enum DirectorySyncResult
     Failed,
     Succeeded,
     Unsupported,
-    SkippedUnsupported
+    SkippedUnsupported,
+    /// <summary>No directory was given, so no barrier ran.</summary>
+    NotAttempted
 }
 
 /// <summary>Selects the filesystem implementation once for the current process.</summary>

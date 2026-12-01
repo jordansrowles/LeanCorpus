@@ -10,20 +10,22 @@ internal static class IndexAtomicFileWriter
     public static void WriteText(string path, string contents, bool durable)
         => WriteText(path, contents, durable, syncDirectory: true);
 
-    internal static void WriteText(string path, string contents, bool durable, bool syncDirectory)
+    internal static void WriteText(string path, string contents, bool durable, bool syncDirectory,
+        IAtomicWriteObserver? observer = null)
     {
         Write(path, durable, syncDirectory, stream =>
         {
             using var writer = new StreamWriter(stream, Encoding.UTF8, leaveOpen: true);
             writer.Write(contents);
             writer.Flush();
-        });
+        }, observer);
     }
 
     public static void Write(string path, bool durable, Action<Stream> write)
         => Write(path, durable, syncDirectory: true, write);
 
-    internal static void Write(string path, bool durable, bool syncDirectory, Action<Stream> write)
+    internal static void Write(string path, bool durable, bool syncDirectory, Action<Stream> write,
+        IAtomicWriteObserver? observer = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         ArgumentNullException.ThrowIfNull(write);
@@ -37,16 +39,34 @@ internal static class IndexAtomicFileWriter
         var tempPath = string.Concat(path, ".", Guid.NewGuid().ToString("N"), ".tmp");
         try
         {
+            observer?.OnStageStarted(AtomicWriteStage.TemporaryWrite);
             using (var stream = FileOpenRetry.CreateTrackedIndexFile(tempPath))
             {
                 write(stream);
+                // Arguments after ?. are evaluated only when an observer is present.
+                observer?.OnTemporaryWritten(stream.Length);
+                observer?.OnStageCompleted(AtomicWriteStage.TemporaryWrite);
+
                 if (durable)
+                {
+                    observer?.OnStageStarted(AtomicWriteStage.TemporaryPersist);
                     FileOpenRetry.FlushToDisk(stream);
+                }
             }
+            if (durable)
+                observer?.OnStageCompleted(AtomicWriteStage.TemporaryPersist);
+
+            observer?.OnStageStarted(AtomicWriteStage.Publication);
             var publishedFile = FileOpenRetry.Move(tempPath, path, overwrite: true);
+            observer?.OnStageCompleted(AtomicWriteStage.Publication);
 
             if (durable && syncDirectory)
-                DirectoryFsync.Sync(Path.GetDirectoryName(path) ?? string.Empty, strict: true);
+            {
+                observer?.OnStageStarted(AtomicWriteStage.DirectoryPersist);
+                var result = DirectoryFsync.Sync(Path.GetDirectoryName(path) ?? string.Empty, strict: true);
+                observer?.OnDirectoryPersisted(result);
+                observer?.OnStageCompleted(AtomicWriteStage.DirectoryPersist);
+            }
 
             if (durable)
                 DirtyFileTracker.MarkSynced(publishedFile);
@@ -57,4 +77,35 @@ internal static class IndexAtomicFileWriter
             throw;
         }
     }
+}
+
+/// <summary>A stage of an atomic write, reported to an explicit observer.</summary>
+internal enum AtomicWriteStage
+{
+    /// <summary>Creating and writing the temporary file.</summary>
+    TemporaryWrite,
+
+    /// <summary>Flushing the temporary file to storage and closing it.</summary>
+    TemporaryPersist,
+
+    /// <summary>Renaming the temporary file over the destination.</summary>
+    Publication,
+
+    /// <summary>Persisting the directory entry after the rename.</summary>
+    DirectoryPersist,
+}
+
+/// <summary>
+/// Observes one atomic write. Callers that own explicit diagnostics, such as a commit, pass an
+/// observer; every other caller passes none and pays nothing.
+/// </summary>
+internal interface IAtomicWriteObserver
+{
+    void OnStageStarted(AtomicWriteStage stage);
+
+    void OnStageCompleted(AtomicWriteStage stage);
+
+    void OnTemporaryWritten(long bytes);
+
+    void OnDirectoryPersisted(DirectorySyncResult result);
 }

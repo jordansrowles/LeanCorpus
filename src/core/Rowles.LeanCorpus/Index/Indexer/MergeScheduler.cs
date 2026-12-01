@@ -92,6 +92,7 @@ internal static class MergeScheduler
                 FileCatalog = writer.Config.CodecCatalog,
                 BuildVectorGraphs = writer.Config.BuildHnswOnFlush,
                 Metrics = writer.Config.Metrics,
+                PackStatistics = writer.CompoundPacks,
                 MergeCancellation = writer.MergeCts.Token
             };
             var merged = merger.MergeAll(sources.ToList(), ref nextOrdinal, commitGeneration);

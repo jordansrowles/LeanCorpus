@@ -19,9 +19,10 @@ internal static class DirectoryFsync
     /// </summary>
     /// <param name="directoryPath">The absolute path of the directory to flush.</param>
     /// <param name="strict">When true, fsync failures are surfaced as <see cref="IOException"/>.</param>
-    public static void Sync(string directoryPath, bool strict = false)
+    /// <returns>What the platform reported, so a caller with explicit diagnostics can record it.</returns>
+    public static DirectorySyncResult Sync(string directoryPath, bool strict = false)
     {
-        if (string.IsNullOrEmpty(directoryPath)) return;
+        if (string.IsNullOrEmpty(directoryPath)) return DirectorySyncResult.NotAttempted;
         using var measurement = Diagnostics.FileSystemMeasurement.Start("directory.sync");
         long startedAt = Diagnostics.FileSystemDiagnostics.StartSync();
         long directoryStartedAt = Diagnostics.FileSystemDiagnostics.StartDirectorySync();
@@ -31,7 +32,7 @@ internal static class DirectoryFsync
             if (strict)
             {
                 result = PlatformFileSystem.SyncDirectory(directoryPath);
-                return;
+                return result;
             }
 
             try { result = PlatformFileSystem.SyncDirectory(directoryPath); }
@@ -39,12 +40,14 @@ internal static class DirectoryFsync
             catch (DirectoryNotFoundException ex) { Diagnostics.LeanCorpusActivitySource.TraceSwallowed(ex, "directory fsync (non-strict)"); }
             catch (UnauthorizedAccessException ex) { Diagnostics.LeanCorpusActivitySource.TraceSwallowed(ex, "directory fsync (non-strict)"); }
             catch (IOException ex) { Diagnostics.LeanCorpusActivitySource.TraceSwallowed(ex, "directory fsync (non-strict)"); }
+            return result;
         }
         finally
         {
             measurement?.SetTag("result", result.ToString());
             Diagnostics.FileSystemDiagnostics.RecordDirectorySync(directoryStartedAt, result);
             Diagnostics.FileSystemDiagnostics.RecordSync(startedAt);
+            Diagnostics.StoreTelemetry.RecordDirectoryPersistence(result, directoryStartedAt);
         }
     }
 
@@ -59,16 +62,19 @@ internal static class DirectoryFsync
         using var measurement = Diagnostics.FileSystemMeasurement.Start("file.sync");
         long startedAt = Diagnostics.FileSystemDiagnostics.StartSync();
         long fileStartedAt = Diagnostics.FileSystemDiagnostics.StartFileSync();
+        bool succeeded = false;
         try
         {
             if (strict)
             {
                 SyncFileCore(filePath);
+                succeeded = true;
                 return;
             }
             try
             {
                 SyncFileCore(filePath);
+                succeeded = true;
             }
             catch (FileNotFoundException ex) { Diagnostics.LeanCorpusActivitySource.TraceSwallowed(ex, "fsync (non-strict)"); }
             catch (DirectoryNotFoundException ex) { Diagnostics.LeanCorpusActivitySource.TraceSwallowed(ex, "fsync (non-strict)"); }
@@ -79,6 +85,7 @@ internal static class DirectoryFsync
         {
             Diagnostics.FileSystemDiagnostics.RecordFileSync(fileStartedAt);
             Diagnostics.FileSystemDiagnostics.RecordSync(startedAt);
+            Diagnostics.StoreTelemetry.RecordFilePersistence(succeeded, fileStartedAt);
         }
     }
 

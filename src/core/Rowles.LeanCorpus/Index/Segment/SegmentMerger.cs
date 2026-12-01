@@ -36,6 +36,9 @@ public sealed class SegmentMerger
     /// <summary>Metrics for merged vector graph builds. Default: <see cref="Diagnostics.NullMetricsCollector.Instance"/>.</summary>
     internal Diagnostics.IMetricsCollector Metrics { get; init; } = Diagnostics.NullMetricsCollector.Instance;
 
+    /// <summary>The owning writer's compound packing totals, when the merge belongs to a writer.</summary>
+    internal Diagnostics.CompoundPackAccumulator? PackStatistics { get; init; }
+
     /// <summary>Cancels a merged vector graph build between insertions, for example on writer disposal.</summary>
     internal CancellationToken MergeCancellation { get; init; }
 
@@ -264,7 +267,7 @@ public sealed class SegmentMerger
                     ? new SegmentMergeVectorWriter.GraphSettings(_graphConfig, _graphSeed, Metrics, MergeCancellation)
                     : null);
             SegmentMergeSpatialWriter.Write(plan, columns, spatial);
-            return SegmentMergeFinaliser.Finish(plan, vectorFields, _directory, FileCatalog, _useCompoundFile);
+            return SegmentMergeFinaliser.Finish(plan, vectorFields, _directory, FileCatalog, _useCompoundFile, PackStatistics);
         }
         catch
         {

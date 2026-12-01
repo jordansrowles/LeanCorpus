@@ -138,11 +138,17 @@ internal static class FileOpenRetry
         using var measurement = Diagnostics.FileSystemMeasurement.Start("file.flush");
         long startedAt = Diagnostics.FileSystemDiagnostics.StartSync();
         long fileStartedAt = Diagnostics.FileSystemDiagnostics.StartFileSync();
-        try { ((FileStream)stream).Flush(flushToDisk: true); }
+        bool succeeded = false;
+        try
+        {
+            ((FileStream)stream).Flush(flushToDisk: true);
+            succeeded = true;
+        }
         finally
         {
             Diagnostics.FileSystemDiagnostics.RecordFileSync(fileStartedAt);
             Diagnostics.FileSystemDiagnostics.RecordSync(startedAt);
+            Diagnostics.StoreTelemetry.RecordFilePersistence(succeeded, fileStartedAt);
         }
     }
 

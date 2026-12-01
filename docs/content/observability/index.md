@@ -44,3 +44,5 @@ to inspect its signals locally.
 ## Index diagnostics
 
 [Index size and statistics](06-index-size-and-statistics.md) covers per-segment disk use and the collection statistics persisted for scoring.
+
+[Store and commit diagnostics](07-store-and-commit-diagnostics.md) breaks each commit into phases and reports durability fan-out, directory barriers, compound packing and the reopen durability baseline.

@@ -14,7 +14,7 @@ LeanCorpus exposes activities and metrics through the standard BCL APIs. Export 
 | Activity | Tags |
 |---|---|
 | `leancorpus.search` | `query.type`, `search.total_hits`, `search.cache_hit` |
-| `leancorpus.index.commit` | `index.commit_generation`, `index.segment_count` |
+| `leancorpus.index.commit` | `index.commit_generation`, `index.segment_count`, `index.commit.durable`, `index.commit.compound`, `store.kind`, `index.commit.succeeded`, `index.commit.failed_phase` |
 | `leancorpus.index.flush` | `index.segment_id`, `index.doc_count` |
 | `leancorpus.index.merge` | `index.segments_merged` |
 | `leancorpus.index.recovery` | `index.recovery.outcome`, `index.recovery.cleanup_orphans`, `index.recovery.commit_count`, `index.recovery.rejected_commits`, `index.recovery.fallback`, `index.commit_generation` |
@@ -25,7 +25,7 @@ Activities are only allocated when a listener is attached.
 
 ## Metrics
 
-`leancorpus.search.duration`, `leancorpus.search.count`, `leancorpus.cache.hits`, `leancorpus.cache.misses`, `leancorpus.index.flush.duration`, `leancorpus.index.merge.duration`, `leancorpus.index.merge.segments`, `leancorpus.index.commit.duration`, `leancorpus.store.sync.duration`, `leancorpus.store.sync.bytes`, `leancorpus.store.sync.files`, `leancorpus.vector.search.exact_scans`, `leancorpus.vector.search.exact_scanned_vectors`, `leancorpus.vector.search.retired_hnsw_exact_scans`, `leancorpus.vector.search.routes`, `leancorpus.vector.graph.wasted_evaluations`, `leancorpus.vector.graph.wasted_duration`, `leancorpus.vector.graph.builds_skipped`, `leancorpus.hnsw.search.duration`, `leancorpus.hnsw.search.nodes_visited`, `leancorpus.hnsw.search.scanned_vectors`, `leancorpus.hnsw.search.exhaustive_fallbacks`, `leancorpus.hnsw.search.selective_filter_scans`, `leancorpus.hnsw.search.selective_filter_vectors_scanned`, `leancorpus.hnsw.build.duration`, `leancorpus.hnsw.build.nodes`, `leancorpus.index.recovery.commit_rejections`, `leancorpus.index.recovery.fallbacks`, `leancorpus.index.recovery.refusals`.
+`leancorpus.search.duration`, `leancorpus.search.count`, `leancorpus.cache.hits`, `leancorpus.cache.misses`, `leancorpus.index.flush.duration`, `leancorpus.index.merge.duration`, `leancorpus.index.merge.segments`, `leancorpus.index.commit.duration`, `leancorpus.store.sync.duration`, `leancorpus.store.sync.bytes`, `leancorpus.store.sync.files`, `leancorpus.vector.search.exact_scans`, `leancorpus.vector.search.exact_scanned_vectors`, `leancorpus.vector.search.retired_hnsw_exact_scans`, `leancorpus.vector.search.routes`, `leancorpus.vector.graph.wasted_evaluations`, `leancorpus.vector.graph.wasted_duration`, `leancorpus.vector.graph.builds_skipped`, `leancorpus.hnsw.search.duration`, `leancorpus.hnsw.search.nodes_visited`, `leancorpus.hnsw.search.scanned_vectors`, `leancorpus.hnsw.search.exhaustive_fallbacks`, `leancorpus.hnsw.search.selective_filter_scans`, `leancorpus.hnsw.search.selective_filter_vectors_scanned`, `leancorpus.hnsw.build.duration`, `leancorpus.hnsw.build.nodes`, `leancorpus.index.recovery.commit_rejections`, `leancorpus.index.recovery.fallbacks`, `leancorpus.index.recovery.refusals`, and the Store and commit instruments listed in [Store and commit diagnostics](07-store-and-commit-diagnostics.md#metrics).
 
 The `index.recovery` counters report commits that recovery rejected (tag
 `reason`: `missing_file`, `invalid_data`, `mapping_failed`, `access_denied` or
@@ -33,7 +33,10 @@ The `index.recovery` counters report commits that recovery rejected (tag
 refused to open the index (tag `outcome`: `corrupt` or `mapping_failed`).
 Paths, file names and messages appear only on the trace events.
 
-The `store.sync` instruments time and count durable file synchronisation. The
+The `store.sync` instruments time and count the data files each durable commit
+synchronises. The commit phase, durability fan-out, persistence and compound
+packing instruments are described in
+[Store and commit diagnostics](07-store-and-commit-diagnostics.md). The
 vector counters report intentional exact scans. The retired-HNSW counter
 identifies exact scans where a historical `.hnsw` graph was present and ignored.
 `leancorpus.vector.search.routes` counts Float32 vector query segments by the
