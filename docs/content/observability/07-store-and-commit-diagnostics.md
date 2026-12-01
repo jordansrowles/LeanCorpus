@@ -182,6 +182,35 @@ Tag values:
 Derive shares such as "share of commit time spent persisting files" from the phase histogram;
 LeanCorpus does not classify commits itself.
 
+## Benchmark evidence
+
+Store results depend on the machine as much as on the code, so DevOps benchmark runs record where
+they ran. Every run under `artifacts/benchmark/runs/<run-id>/` has an `environment.json`:
+
+| Section | Contents |
+|---|---|
+| `source` | Commit, branch and whether the working tree was clean |
+| `runtime` | Benchmark target framework, selected SDK, runtime identifier, and the DevOps host's own runtime |
+| `operatingSystem`, `hardware` | OS, architectures, logical processors, CPU model, memory, host fingerprint |
+| `storage` | Filesystem, volume, size and free space where the benchmark data lives |
+| `virtualisation` | `virtual`, `bare-metal` or `unknown`, the hypervisor and firmware vendor |
+| `runner` | `local` or `github-actions`, with the runner image where known |
+
+Anything that cannot be determined is written as `unknown`. `environmentInstanceId` identifies one
+machine allocation and `launchId` one run, so an analysis can treat repeated launches on the same
+machine as related rather than independent. Set `LEANCORPUS_ENVIRONMENT_INSTANCE_ID` to name the
+allocation yourself, for example on a hosted runner.
+
+`./devops benchmark --suite storage` runs the Store benchmarks together: memory-mapped I/O, compound
+reads, flush, merge, the commit durability matrix and reader lifecycle. The commit matrix covers
+fresh, repeated and reopened indexes, and writes one Store evidence record per iteration to
+`core/<n>/store-evidence/*.ndjson`: the commits' diagnostics as above, a lifecycle label
+(`fresh`, `reopened-first`, `reopened-steady` or `reopened`) and filesystem counter deltas. A
+malformed record fails the run.
+
+`./devops benchmark --suite store-telemetry` measures what this telemetry itself costs: each
+recording point with no listener, with a metrics listener and with detailed measurement.
+
 ## See also
 
 - [OpenTelemetry](04-opentelemetry.md)

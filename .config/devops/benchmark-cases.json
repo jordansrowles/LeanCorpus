@@ -4857,6 +4857,62 @@
     },
     {
       "project": "core",
+      "benchmarkClass": "WindowsFileSystemBenchmarks",
+      "benchmarkMethod": "ReopenedCommits",
+      "reason": "Unqualified: this discovered method has no reviewed workload, operation and result-quality contract. It is excluded from competitive claims until its semantic case family and correctness proof are added.",
+      "expiresOn": "2027-01-31"
+    },
+    {
+      "project": "core",
+      "benchmarkClass": "StoreTelemetryOverheadBenchmarks",
+      "benchmarkMethod": "PrimitiveReads",
+      "reason": "Unqualified: this discovered method has no reviewed workload, operation and result-quality contract. It is excluded from competitive claims until its semantic case family and correctness proof are added.",
+      "expiresOn": "2027-01-31"
+    },
+    {
+      "project": "core",
+      "benchmarkClass": "StoreTelemetryOverheadBenchmarks",
+      "benchmarkMethod": "ReadSessionDecode",
+      "reason": "Unqualified: this discovered method has no reviewed workload, operation and result-quality contract. It is excluded from competitive claims until its semantic case family and correctness proof are added.",
+      "expiresOn": "2027-01-31"
+    },
+    {
+      "project": "core",
+      "benchmarkClass": "StoreTelemetryOverheadBenchmarks",
+      "benchmarkMethod": "SharedSlices",
+      "reason": "Unqualified: this discovered method has no reviewed workload, operation and result-quality contract. It is excluded from competitive claims until its semantic case family and correctness proof are added.",
+      "expiresOn": "2027-01-31"
+    },
+    {
+      "project": "core",
+      "benchmarkClass": "StoreTelemetryOverheadBenchmarks",
+      "benchmarkMethod": "DrainLeases",
+      "reason": "Unqualified: this discovered method has no reviewed workload, operation and result-quality contract. It is excluded from competitive claims until its semantic case family and correctness proof are added.",
+      "expiresOn": "2027-01-31"
+    },
+    {
+      "project": "core",
+      "benchmarkClass": "StoreTelemetryOverheadBenchmarks",
+      "benchmarkMethod": "RegistryLeases",
+      "reason": "Unqualified: this discovered method has no reviewed workload, operation and result-quality contract. It is excluded from competitive claims until its semantic case family and correctness proof are added.",
+      "expiresOn": "2027-01-31"
+    },
+    {
+      "project": "core",
+      "benchmarkClass": "StoreTelemetryOverheadBenchmarks",
+      "benchmarkMethod": "BufferedOutput",
+      "reason": "Unqualified: this discovered method has no reviewed workload, operation and result-quality contract. It is excluded from competitive claims until its semantic case family and correctness proof are added.",
+      "expiresOn": "2027-01-31"
+    },
+    {
+      "project": "core",
+      "benchmarkClass": "StoreTelemetryOverheadBenchmarks",
+      "benchmarkMethod": "Commit",
+      "reason": "Unqualified: this discovered method has no reviewed workload, operation and result-quality contract. It is excluded from competitive claims until its semantic case family and correctness proof are added.",
+      "expiresOn": "2027-01-31"
+    },
+    {
+      "project": "core",
       "benchmarkClass": "WindowsStoragePathBenchmarks",
       "benchmarkMethod": "CompoundSlices_IndependentMappings",
       "reason": "Unqualified: this discovered method has no reviewed workload, operation and result-quality contract. It is excluded from competitive claims until its semantic case family and correctness proof are added.",

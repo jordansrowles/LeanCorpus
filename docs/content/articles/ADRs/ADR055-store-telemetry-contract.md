@@ -131,6 +131,28 @@ Metric names and descriptions do not claim more than the protocol establishes. A
 commit means LeanCorpus's durable commit path finished, not that the data survives every physical
 power loss.
 
+### Overhead and benchmark evidence
+
+The explicit `store-telemetry` benchmark suite measures each new recording point with no listener,
+with a metrics listener and with detailed measurement, so the disabled-path cost can be compared
+across commits and the observation cost against it.
+
+Filesystem results mean little without the machine that produced them. Every managed benchmark run
+writes a versioned `environment.json` beside `run.json`: source state, target framework and SDK, operating
+system, processors and memory, the filesystem and volume holding the benchmark data, virtualisation
+and runner metadata. A value that cannot be determined is written as `unknown`, never omitted.
+Observations nest as environment instance, launch, workload cell and observation:
+`environmentInstanceId` names one machine allocation (an explicit
+`LEANCORPUS_ENVIRONMENT_INSTANCE_ID`, otherwise a hash of the Linux machine and boot IDs, otherwise
+the launch itself), so repeated launches on one allocation are not treated as independent samples.
+
+Benchmarks that commit may also write Store evidence records: per workload cell, the commit
+diagnostics, a lifecycle label derived from them (`fresh`, `reopened-first`, `reopened-steady`,
+`reopened`) and filesystem counter deltas. They are written outside the measured region and
+schema-checked by DevOps, which fails the run on a malformed record. The lifecycle label belongs to
+the benchmark; Core reports only the facts it is derived from. The explicit `storage` suite selects
+the existing Store benchmarks together.
+
 ## Rationale
 
 - An explicit context is the only correlation that survives detached flushes and thread changes;
@@ -160,6 +182,8 @@ power loss.
   predates the policy and tags its own segment count; it is left unchanged for compatibility.
 - Durable commits now read each candidate's length during selection rather than after its flush;
   the set of files flushed and the bytes reported are unchanged.
+- Benchmark runs gain `environment.json` and, where a benchmark writes them, `store-evidence/*.ndjson`
+  records. These are evidence formats with their own schema versions, not index formats.
 - No index format, codec or commit metadata changes; no migration is required.
 
 ## Changes

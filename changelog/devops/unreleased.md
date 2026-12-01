@@ -1,5 +1,10 @@
 # LeanCorpus DevOps: unreleased
 
+## Added
+
+- `./devops benchmark` writes a versioned `environment.json` to every run directory, recording the source state, benchmark target framework and selected SDK, operating system, processors and memory, the filesystem and volume holding the benchmark data, virtualisation and runner metadata, with `unknown` for anything that cannot be determined. `environmentInstanceId` identifies the machine allocation (`LEANCORPUS_ENVIRONMENT_INSTANCE_ID`, otherwise a hash of the Linux machine and boot IDs) so repeated launches on one machine are not mistaken for independent samples, and benchmark children receive it.
+- `./devops benchmark` collects and schema-checks Store evidence records that benchmarks write under `store-evidence/`, lists them as run artifacts, and fails the run on a malformed record.
+
 ## Changed
 
 - `./devops pack --validate-packages` checks the LeanCorpus API against the published 4.0.1 package instead of 3.1.1, so a 4.0.x patch that removes or changes an API shipped in 4.0.0 now fails validation. The compression consumer check takes the Core version the codecs must reject from a new `incompatibleCoreVersion` field in the compression contract of `.config/devops/package-policy.json` (still 3.1.1), so the two settings no longer share one value. ([afd094024](https://github.com/jordansrowles/LeanCorpus/commit/afd094024bb0c439749939851c4319bd34a9686d))
