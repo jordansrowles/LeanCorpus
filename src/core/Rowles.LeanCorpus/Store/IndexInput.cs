@@ -31,6 +31,8 @@ public sealed unsafe class IndexInput : IDisposable
     private readonly long _length;
     // Bytes covered by the owned view, for the mapped-bytes gauge; zero when no mapping is owned.
     private readonly long _mappedViewBytes;
+    // Shared slices currently open over this mapping owner, for Store snapshots.
+    private int _activeSharedSlices;
     private long _position;
     private volatile bool _disposed;
     private int _resourcesReleased;
@@ -158,6 +160,19 @@ public sealed unsafe class IndexInput : IDisposable
     internal static readonly AsyncLocal<Func<string, IOException?>?> MappingFaultForTesting = new();
 
     internal object MappingIdentity => _mappingIdentity;
+
+    /// <summary>
+    /// Reads this input's lifetime state for a Store snapshot. Only fields are read; no filesystem
+    /// work happens, so it is safe under the directory's tracking lock.
+    /// </summary>
+    internal IndexInputDiagnosticState GetDiagnosticState() => new(
+        _filePath,
+        _fileOffset,
+        _length,
+        OwnsMappedView ? _mappedViewBytes : 0,
+        Volatile.Read(ref _activeSharedSlices),
+        _operations.ActiveCount,
+        ResourcesReleased);
     internal bool ResourcesReleased => Volatile.Read(ref _resourcesReleased) != 0;
     internal bool OwnsMappedView => _accessor is not null && Volatile.Read(ref _accessorDisposed) == 0;
     internal Action<IndexInputCleanupStage>? CleanupStageTestHook { get; set; }
@@ -196,7 +211,9 @@ public sealed unsafe class IndexInput : IDisposable
         var ownerLease = mappingOwner.AcquireLifetimeLease();
         try
         {
-            return new IndexInput(this, mappingOwner, offset, length, ownerLease);
+            var slice = new IndexInput(this, mappingOwner, offset, length, ownerLease);
+            Interlocked.Increment(ref mappingOwner._activeSharedSlices);
+            return slice;
         }
         catch
         {
@@ -943,6 +960,8 @@ public sealed unsafe class IndexInput : IDisposable
         if (nativeResourcesReleased && ownerLeaseReleased && fileLeaseReleased &&
             Interlocked.Exchange(ref _resourcesReleased, 1) == 0)
         {
+            if (_sharedMappingOwner is not null)
+                Interlocked.Decrement(ref _sharedMappingOwner._activeSharedSlices);
             Diagnostics.StoreTelemetry.RecordInputReleased(sharedSlice: _sharedMappingOwner is not null);
         }
 
@@ -1136,3 +1155,13 @@ internal enum IndexInputCleanupStage : byte
     ReleaseOwnerLease,
     ReleaseFileLease
 }
+
+/// <summary>A copy of one input's lifetime state, taken for a Store snapshot.</summary>
+internal readonly record struct IndexInputDiagnosticState(
+    string? FilePath,
+    long FileOffset,
+    long Length,
+    long MappedBytes,
+    int SharedSlices,
+    int ActiveOperations,
+    bool Released);

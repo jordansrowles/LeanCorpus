@@ -80,6 +80,23 @@ internal static class FileLifetimeRegistry
     private static int RegisteredDirectoryCountUnderLock => s_directories.Count;
 
     /// <summary>
+    /// Remembers what the platform last reported for a registered directory's persistence barrier,
+    /// so a snapshot can state the observed capability without probing. Unregistered directories,
+    /// such as backup targets, are not remembered.
+    /// </summary>
+    internal static void RecordDirectoryPersistence(string directoryPath, DirectorySyncResult result)
+    {
+        if (result is not (DirectorySyncResult.Succeeded or DirectorySyncResult.Unsupported or DirectorySyncResult.SkippedUnsupported))
+            return;
+
+        string canonicalPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directoryPath));
+        DirectoryState? state;
+        lock (s_lock)
+            s_directories.TryGetValue(canonicalPath, out state);
+        state?.RecordDirectoryPersistence(result);
+    }
+
+    /// <summary>
     /// Sums lease, pending-delete and tracked-file counts across every registered directory for the
     /// Store gauges. The directory list is copied under the registry lock, then each directory is read
     /// under its own lock, so collection never holds both and never touches the filesystem.
@@ -120,6 +137,7 @@ internal static class FileLifetimeRegistry
         private readonly Lock _lock = new();
         private int _owners;
         private int _pendingFinaliserCallbacks;
+        private int _directoryPersistence;
         internal Action? BeforeEvictionForTesting { get; set; }
         internal Action? BeforeFinaliserDeleteCallbackForTesting { get; set; }
         internal Action? AfterFinaliserDeleteCallbackForTesting { get; set; }
@@ -405,6 +423,25 @@ internal static class FileLifetimeRegistry
             }
         }
 
+        internal void RecordDirectoryPersistence(DirectorySyncResult result)
+            => Volatile.Write(ref _directoryPersistence, result == DirectorySyncResult.Succeeded ? 1 : 2);
+
+        /// <summary>The directory persistence capability last observed: 0 unknown, 1 supported, 2 unsupported.</summary>
+        internal int ObservedDirectoryPersistence => Volatile.Read(ref _directoryPersistence);
+
+        /// <summary>Copies each tracked file's lease and pending-delete state under the lock.</summary>
+        internal FileLifetimeEntry[] CaptureEntries()
+        {
+            using (EnterLock())
+            {
+                var entries = new FileLifetimeEntry[_files.Count];
+                int index = 0;
+                foreach (var (filePath, state) in _files)
+                    entries[index++] = new FileLifetimeEntry(filePath, state.LeaseCount, state.DeletePending, state.FinaliserCallbacks);
+                return entries;
+            }
+        }
+
         internal (int FileLeases, int PendingDeletes) GetResourceSnapshot()
         {
             using (EnterLock())
@@ -456,6 +493,8 @@ internal static class FileLifetimeRegistry
         internal bool DeletePending;
     }
 }
+
+internal readonly record struct FileLifetimeEntry(string FilePath, int Leases, bool DeletePending, int FinaliserCallbacks);
 
 internal readonly record struct FileLifetimeProcessTotals(int Directories, int FileLeases, int PendingDeletes, int TrackedFiles);
 

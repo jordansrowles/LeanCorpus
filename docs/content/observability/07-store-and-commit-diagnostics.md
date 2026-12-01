@@ -90,6 +90,62 @@ A successful durable commit means LeanCorpus's durable commit path completed: th
 the marker were flushed and the directory barriers ran or were reported unsupported. Whether the
 data survives a physical power loss also depends on the storage stack beneath the filesystem.
 
+## Store snapshot
+
+`MMapDirectory.CaptureDiagnostics` and `IndexWriter.CaptureStoreDiagnostics` capture what the Store
+holds right now. Use them when a process keeps files open longer than expected, deletes stay pending,
+or memory-mapped bytes grow.
+
+```csharp
+var snapshot = writer.CaptureStoreDiagnostics(new StoreSnapshotOptions { IncludeFiles = true });
+Console.WriteLine(snapshot.Format());
+```
+
+```text
+Directory: MMapDirectory
+Open inputs: 3
+Active mappings: 3 (1843200 bytes)
+Shared slices: 14
+File leases: 17
+Pending deletes: 1
+Directory persistence: Supported
+Last commit:
+  operation: Commit, generation 184, durable: True
+  ...
+Files:
+  seg_12.cfs: mappings 1, shared slices 14, leases 15, operations 14
+  seg_9.cfs: mappings 0, shared slices 0, leases 1, operations 0, delete pending
+```
+
+The snapshot counts inputs opened through that directory instance, their physical mappings, shared
+slices such as compound members, file leases from every reader of the directory, and deletes waiting
+for their last lease. `IncludeFiles` lists each physical file, grouping a compound container's member
+slices under its one mapping. File names appear only with `IncludeFiles` and the directory path only
+with `IncludePaths`.
+
+`DirectoryPersistence` reports what this process has observed when persisting the directory
+(`Unknown` until the first durable barrier), without probing.
+
+Capturing copies Store state under each lock with field reads only and does no filesystem work, so it
+is safe on a busy index. It is not transactional: counts from different parts can disagree slightly
+while other threads open and close inputs.
+
+## Store trace
+
+Set `IndexWriterConfig.StoreTraceLevel` to keep a bounded trace of what the Store did:
+
+| Level | Keeps |
+|---|---|
+| `Summary` (default) | The last commit's diagnostics only. Adds no work to flushes, packs or merges. |
+| `Checkpoints` | A 512-entry ring of Store checkpoints from commits, flushes, compound packs and merges. |
+| `Verbose` | The checkpoint ring plus one event per data file a durable commit persists, with its name, size and time. |
+
+The checkpoints are `SegmentFilesComplete`, `CompoundTemporaryClosed`, `CompoundPublished`,
+`CompoundLooseMembersDeleted`, `DurabilityCandidatesSelected`, `DataFilesPersisted`,
+`CommitMarkerTemporaryWritten`, `CommitMarkerTemporaryPersisted`, `BeforeCommitPublication`,
+`AfterCommitPublication`, `AfterPublicationDirectoryPersist` and `CommitReturned`. When the ring is
+full the oldest events are dropped and `DroppedTraceEvents` counts them.
+
 ## Metrics
 
 These commit instruments are published on the `Rowles.LeanCorpus` meter. Tag values come from fixed

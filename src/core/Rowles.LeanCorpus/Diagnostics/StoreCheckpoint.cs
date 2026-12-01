@@ -2,14 +2,15 @@ namespace Rowles.LeanCorpus.Diagnostics;
 
 /// <summary>
 /// Semantic boundaries in the Store lifecycle (ADR055). The vocabulary is permanent: commit
-/// diagnostics, the bounded Store trace and later chaos tooling all name the same points.
+/// diagnostics, the bounded Store trace and test tooling all name the same points, and a value is
+/// added only for a stable product boundary.
 /// </summary>
 /// <remarks>
 /// A checkpoint describes a boundary that has been reached. Reaching one performs no
 /// filesystem inspection, carries no file identity and never changes commit ordering.
 /// Add a value only for a stable product boundary, never for one experiment.
 /// </remarks>
-internal enum StoreCheckpoint
+public enum StoreCheckpoint
 {
     /// <summary>Every codec file of a new segment has been written and closed.</summary>
     SegmentFilesComplete,

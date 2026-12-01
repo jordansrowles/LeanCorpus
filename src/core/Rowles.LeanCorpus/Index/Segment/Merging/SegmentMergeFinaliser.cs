@@ -9,7 +9,8 @@ internal static class SegmentMergeFinaliser
 {
     internal static SegmentInfo Finish(SegmentMergePlan plan, List<VectorFieldInfo> mergedVectorFields,
         MMapDirectory directory, CodecCatalog catalog, bool useCompoundFile,
-        Diagnostics.CompoundPackAccumulator? packStatistics = null)
+        Diagnostics.CompoundPackAccumulator? packStatistics = null,
+        Diagnostics.IStoreCheckpointSink? checkpoints = null)
     {
         LiveDocs? mergedLiveDocs = null;
         if (plan.SoftDeletes.Count > 0)
@@ -38,8 +39,9 @@ internal static class SegmentMergeFinaliser
             MaxSequenceNumber = plan.MaximumSequenceNumber,
             EarliestSoftDeleteTimestamp = mergedLiveDocs?.EarliestSoftDeleteTimestamp,
         };
+        checkpoints?.Reach(Diagnostics.StoreCheckpoint.SegmentFilesComplete);
         if (useCompoundFile && SegmentFileSet.Pack(directory.DirectoryPath, plan.SegmentId, catalog,
-                Diagnostics.CompoundPackOrigin.Merge, packStatistics))
+                Diagnostics.CompoundPackOrigin.Merge, packStatistics, checkpoints))
             mergedInfo.IsCompoundFile = true;
         SegmentFlusher.RefreshSegmentSize(mergedInfo, directory.DirectoryPath, catalog);
 

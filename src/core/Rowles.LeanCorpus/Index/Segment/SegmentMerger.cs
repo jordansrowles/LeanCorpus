@@ -39,6 +39,9 @@ public sealed class SegmentMerger
     /// <summary>The owning writer's compound packing totals, when the merge belongs to a writer.</summary>
     internal Diagnostics.CompoundPackAccumulator? PackStatistics { get; init; }
 
+    /// <summary>The owning writer's Store trace, when it keeps one.</summary>
+    internal Diagnostics.IStoreCheckpointSink? Checkpoints { get; init; }
+
     /// <summary>Cancels a merged vector graph build between insertions, for example on writer disposal.</summary>
     internal CancellationToken MergeCancellation { get; init; }
 
@@ -267,7 +270,7 @@ public sealed class SegmentMerger
                     ? new SegmentMergeVectorWriter.GraphSettings(_graphConfig, _graphSeed, Metrics, MergeCancellation)
                     : null);
             SegmentMergeSpatialWriter.Write(plan, columns, spatial);
-            return SegmentMergeFinaliser.Finish(plan, vectorFields, _directory, FileCatalog, _useCompoundFile, PackStatistics);
+            return SegmentMergeFinaliser.Finish(plan, vectorFields, _directory, FileCatalog, _useCompoundFile, PackStatistics, Checkpoints);
         }
         catch
         {

@@ -93,6 +93,7 @@ internal static class MergeScheduler
                 BuildVectorGraphs = writer.Config.BuildHnswOnFlush,
                 Metrics = writer.Config.Metrics,
                 PackStatistics = writer.CompoundPacks,
+                Checkpoints = writer.Trace,
                 MergeCancellation = writer.MergeCts.Token
             };
             var merged = merger.MergeAll(sources.ToList(), ref nextOrdinal, commitGeneration);

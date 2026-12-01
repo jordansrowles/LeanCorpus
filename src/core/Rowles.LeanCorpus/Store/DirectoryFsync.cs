@@ -48,6 +48,7 @@ internal static class DirectoryFsync
             Diagnostics.FileSystemDiagnostics.RecordDirectorySync(directoryStartedAt, result);
             Diagnostics.FileSystemDiagnostics.RecordSync(startedAt);
             Diagnostics.StoreTelemetry.RecordDirectoryPersistence(result, directoryStartedAt);
+            FileLifetimeRegistry.RecordDirectoryPersistence(directoryPath, result);
         }
     }
 

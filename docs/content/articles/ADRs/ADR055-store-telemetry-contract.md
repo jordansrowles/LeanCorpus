@@ -62,18 +62,40 @@ does not replace the previous diagnostics.
 
 ### Permanent checkpoint vocabulary
 
-An internal `StoreCheckpoint` enumeration names the Store's semantic boundaries:
+A public `StoreCheckpoint` enumeration names the Store's semantic boundaries:
 `SegmentFilesComplete`, `CompoundTemporaryClosed`, `CompoundPublished`,
 `CompoundLooseMembersDeleted`, `DurabilityCandidatesSelected`, `DataFilesPersisted`,
 `CommitMarkerTemporaryWritten`, `CommitMarkerTemporaryPersisted`, `BeforeCommitPublication`,
 `AfterCommitPublication`, `AfterPublicationDirectoryPersist` and `CommitReturned`. Reaching a
 checkpoint performs no filesystem work, carries no file identity and never changes ordering.
-Checkpoints are reported to an explicit sink, not as one tracing span each. A prepared commit's
+Checkpoints are reported to an explicit, internal sink, not as one tracing span each; the
+enumeration is public because the Store trace reports it. A prepared commit's
 pending-marker rename is timed as `Publication` but does not reach the publication checkpoints,
 because readers cannot observe it.
 
 The vocabulary is permanent. A new value needs evidence that it is a stable product boundary.
 Chaos tooling consumes these checkpoints through internal test seams and does not redefine them.
+
+### Store snapshots and the bounded trace
+
+`MMapDirectory.CaptureDiagnostics` returns a point-in-time `StoreDiagnosticSnapshot`: inputs opened
+through the directory, the mappings and shared slices they hold, operation leases, file leases,
+pending deletes, tracked files, the directory persistence capability this process has observed
+(`Unknown`, `Supported` or `Unsupported`, without probing) and process retry totals. With
+`IncludeFiles`, each physical file is listed with its leases, pending-delete state, mapping owners,
+shared slices and mapped bytes, so a compound container's member slices appear under its single
+mapping. Paths appear only with `IncludePaths`. `IndexWriter.CaptureStoreDiagnostics` adds the last
+commit, the reopen baseline and the trace.
+
+A snapshot is observational. The directory's tracked inputs and the lifetime registry are each
+copied under their own lock with field reads only; grouping and formatting happen after the locks
+are released, and no filesystem work happens during capture.
+
+`IndexWriterConfig.StoreTraceLevel` selects how much the writer keeps. `Summary`, the default, keeps
+only the last commit and passes no sink, so flushes, packs and merges do no extra work.
+`Checkpoints` keeps a 512-entry ring of checkpoints from commits, flushes, packs and merges, with the
+number dropped. `Verbose` adds one event per data file a durable commit persists, with its name, size
+and time. The ring is bounded; there is no unbounded event history.
 
 ### Low-cardinality instruments
 
@@ -128,6 +150,11 @@ power loss.
   unsupported directory persistence instead of hiding it.
 - The commit activity gains `index.commit.durable`, `index.commit.compound`, `store.kind`,
   `index.commit.succeeded` and, on failure, `index.commit.failed_phase` tags.
+- `MMapDirectory` gains `CaptureDiagnostics`, `IndexWriter` gains `CaptureStoreDiagnostics`, and
+  `IndexWriterConfig` gains `StoreTraceLevel`.
+- Outputs created through `CreateOutput` and inputs opened as independent slices outside the
+  directory are not tracked by the directory, so a snapshot does not list them; the process-wide
+  instruments still count them.
 - `FileSystemDiagnosticsSnapshot` gains `ReadSessionCount` and `LifetimeLeaseAcquisitionCount`.
 - Existing maintenance instruments are now documented. One, `leancorpus.index.position_contract.legacy_segments`,
   predates the policy and tags its own segment count; it is left unchanged for compatibility.

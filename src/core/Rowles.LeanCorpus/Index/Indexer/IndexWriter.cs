@@ -118,6 +118,9 @@ public sealed partial class IndexWriter : IDisposable
 
         _directory = directory;
         _config = config;
+        _storeTrace = config.StoreTraceLevel == Diagnostics.StoreTraceLevel.Summary
+            ? null
+            : new Diagnostics.StoreTrace(config.StoreTraceLevel);
         _resolvedIndexingConcurrency = config.IndexingConcurrency == 0
             ? Math.Max(1, Environment.ProcessorCount)
             : config.IndexingConcurrency;
@@ -425,6 +428,7 @@ public sealed partial class IndexWriter : IDisposable
                         BuildVectorGraphs = _config.BuildHnswOnFlush,
                         Metrics = _config.Metrics,
                         PackStatistics = CompoundPacks,
+                        Checkpoints = Trace,
                         MergeCancellation = _mergeCts.Token
                     };
                     int localOrdinal = ReserveSegmentOrdinalRange(sourceSegments.Count + 8);
@@ -1137,6 +1141,31 @@ public sealed partial class IndexWriter : IDisposable
 
     private Diagnostics.CommitDiagnostics? _lastCommitDiagnostics;
     private IReadOnlyList<Diagnostics.StoreCheckpointRecord> _lastCommitCheckpoints = [];
+
+    /// <summary>
+    /// Captures a point-in-time view of this writer's Store state: the directory snapshot, the last
+    /// commit diagnostics, the reopen durability baseline and, when <see cref="IndexWriterConfig.StoreTraceLevel"/>
+    /// keeps one, the bounded Store trace. Capturing is observational and does no filesystem work
+    /// while Store locks are held.
+    /// </summary>
+    /// <param name="options">What to include. File names and paths are omitted by default.</param>
+    public Diagnostics.StoreDiagnosticSnapshot CaptureStoreDiagnostics(Diagnostics.StoreSnapshotOptions? options = null)
+    {
+        var snapshot = _directory.CaptureDiagnostics(options);
+        var (trace, dropped) = Trace?.Snapshot() ?? ([], 0);
+        return snapshot with
+        {
+            LastCommit = LastCommitDiagnostics,
+            DurabilityBaseline = DurabilityBaseline,
+            Trace = trace,
+            DroppedTraceEvents = dropped,
+        };
+    }
+
+    /// <summary>The bounded Store trace, or <see langword="null"/> at <see cref="Diagnostics.StoreTraceLevel.Summary"/>.</summary>
+    internal Diagnostics.StoreTrace? Trace => _storeTrace;
+
+    private Diagnostics.StoreTrace? _storeTrace;
 
     /// <summary>The writer's running compound packing totals (flushes and merges).</summary>
     internal Diagnostics.CompoundPackAccumulator CompoundPacks { get; } = new();

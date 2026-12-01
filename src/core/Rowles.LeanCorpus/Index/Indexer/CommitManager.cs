@@ -100,7 +100,9 @@ internal static class CommitManager
         writer.ActiveCommit = null;
         var diagnostics = context.Complete(writer.DurabilityBaseline, failure);
         writer.PackTotalsAtLastOperation = context.PacksAtEnd;
-        writer.PublishCommitDiagnostics(diagnostics, context.Checkpoints.ToArray());
+        var checkpoints = context.Checkpoints.ToArray();
+        writer.PublishCommitDiagnostics(diagnostics, checkpoints);
+        writer.Trace?.AddCommit(diagnostics.Operation, diagnostics.Generation, diagnostics.StartedAt, checkpoints);
 
         if (activity is null)
             return;
@@ -315,6 +317,7 @@ internal static class CommitManager
         context?.EndPhase(CommitPhase.DurabilitySelection);
         context?.Reach(StoreCheckpoint.DurabilityCandidatesSelected);
         context?.BeginPhase(CommitPhase.DataFilePersistence);
+        bool traceFiles = context is not null && writer.Trace is { RecordsFiles: true };
 
         foreach (var (dirtyFile, length) in candidates)
         {
@@ -328,7 +331,13 @@ internal static class CommitManager
 
             try
             {
+                long fileStartedAt = traceFiles ? Stopwatch.GetTimestamp() : 0;
                 DirectoryFsync.SyncFile(dirtyFile.Path, strict: true);
+                if (traceFiles)
+                {
+                    writer.Trace!.AddFilePersisted(context!.Operation, context.Generation, Path.GetFileName(dirtyFile.Path),
+                        length, Stopwatch.GetTimestamp() - fileStartedAt);
+                }
                 bytes += length;
                 count++;
                 DirtyFileTracker.MarkSynced(dirtyFile);
@@ -597,6 +606,7 @@ internal static class CommitManager
             BuildVectorGraphs = writer.Config.BuildHnswOnFlush,
             Metrics = writer.Config.Metrics,
             PackStatistics = writer.CompoundPacks,
+            Checkpoints = writer.Trace,
             MergeCancellation = writer.MergeCts.Token
         };
         int localOrdinal = writer.ReserveSegmentOrdinal();
@@ -694,6 +704,7 @@ internal static class CommitManager
                 BuildVectorGraphs = writer.Config.BuildHnswOnFlush,
                 Metrics = writer.Config.Metrics,
                 PackStatistics = writer.CompoundPacks,
+                Checkpoints = writer.Trace,
                 MergeCancellation = writer.MergeCts.Token
             };
             lastMerger = merger;

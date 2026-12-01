@@ -467,7 +467,8 @@ internal static class SegmentFlusher
         int commitGeneration,
         long seqStart,
         long seqEnd,
-        Diagnostics.CompoundPackAccumulator? packStatistics = null)
+        Diagnostics.CompoundPackAccumulator? packStatistics = null,
+        Diagnostics.IStoreCheckpointSink? checkpoints = null)
     {
         var segId = $"seg_{ordinal}";
         var segInfo = FlushCore(snapshot, config, directoryPath, segId,
@@ -484,7 +485,7 @@ internal static class SegmentFlusher
             pbs.WriteTo(basePath + ".pbs");
         }
 
-        CompleteSegment(segInfo, config, directoryPath, packStatistics);
+        CompleteSegment(segInfo, config, directoryPath, packStatistics, checkpoints);
 
         SegmentStats segmentStats;
         using (var statisticsDirectory = new MMapDirectory(directoryPath))
@@ -519,10 +520,12 @@ internal static class SegmentFlusher
         SegmentInfo segment,
         IndexWriterConfig config,
         string directoryPath,
-        Diagnostics.CompoundPackAccumulator? packStatistics = null)
+        Diagnostics.CompoundPackAccumulator? packStatistics = null,
+        Diagnostics.IStoreCheckpointSink? checkpoints = null)
     {
+        checkpoints?.Reach(Diagnostics.StoreCheckpoint.SegmentFilesComplete);
         if (config.UseCompoundFile && SegmentFileSet.Pack(directoryPath, segment.SegmentId, config.CodecCatalog,
-                Diagnostics.CompoundPackOrigin.Flush, packStatistics))
+                Diagnostics.CompoundPackOrigin.Flush, packStatistics, checkpoints))
             segment.IsCompoundFile = true;
         RefreshSegmentSize(segment, directoryPath, config.CodecCatalog);
     }

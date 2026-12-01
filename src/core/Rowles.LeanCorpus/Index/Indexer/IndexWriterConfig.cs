@@ -312,6 +312,13 @@ public sealed class IndexWriterConfig
     public Diagnostics.IMetricsCollector Metrics { get; set; } = Diagnostics.NullMetricsCollector.Instance;
 
     /// <summary>
+    /// How much Store evidence the writer keeps for <see cref="IndexWriter.CaptureStoreDiagnostics"/>.
+    /// The default, <see cref="Diagnostics.StoreTraceLevel.Summary"/>, keeps only the last commit's
+    /// diagnostics and adds no work to flushes, packs or merges. The other levels keep a bounded trace.
+    /// </summary>
+    public Diagnostics.StoreTraceLevel StoreTraceLevel { get; set; } = Diagnostics.StoreTraceLevel.Summary;
+
+    /// <summary>
     /// Character-level filters applied to text before tokenisation.
     /// Run in order before the analyser. Their offset maps are composed so indexed UTF-16 token offsets refer
     /// to the original field value. Default: empty (no char filters).
