@@ -53,8 +53,8 @@ internal static class PlatformFileSystem
             catch (Exception ex) when (retries > 0 && fileSystem.IsTransient(ex))
             {
                 retries--;
-                using var measurement = Diagnostics.FileSystemMeasurement.Start("retry");
-                measurement?.SetTag("delay_ms", SyncRetryDelayMilliseconds);
+                using var measurement = Diagnostics.FileSystemMeasurement.Start(Diagnostics.FileSystemMeasurement.Retry);
+                measurement?.SetTag(Diagnostics.FileSystemMeasurement.RetryDelayTag, SyncRetryDelayMilliseconds);
                 Diagnostics.FileSystemDiagnostics.RecordRetry("sync", SyncRetryDelayMilliseconds);
                 delay(SyncRetryDelayMilliseconds);
             }

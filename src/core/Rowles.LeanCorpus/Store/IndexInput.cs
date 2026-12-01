@@ -95,7 +95,7 @@ public sealed unsafe class IndexInput : IDisposable
         // still active. Without this, the merge's CleanupSegmentFiles cannot delete old
         // segment files that are still mapped by a live IndexSearcher, causing orphan
         // files to accumulate on disk and fsync storms that stall the writer.
-        using var measurement = Diagnostics.FileSystemMeasurement.Start("mmap.open");
+        using var measurement = Diagnostics.FileSystemMeasurement.Start(Diagnostics.FileSystemMeasurement.MmapOpen);
         _measurementContext = measurement?.Context ?? default;
         var fs = (FileStream)FileOpenRetry.OpenReadDelete(filePath);
         long mappingStartedAt = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -849,7 +849,7 @@ public sealed unsafe class IndexInput : IDisposable
 
         try
         {
-            using (Diagnostics.FileSystemMeasurement.Start("input.drain"))
+            using (Diagnostics.FileSystemMeasurement.Start(Diagnostics.FileSystemMeasurement.InputDrain))
                 ReleaseResources(fromFinaliser: false);
             _operations.CompleteDisposalSuccessfully(attempt);
             GC.SuppressFinalize(this);
@@ -864,9 +864,9 @@ public sealed unsafe class IndexInput : IDisposable
     private void ReleaseResources(bool fromFinaliser)
     {
         using var finaliserMeasurement = fromFinaliser
-            ? Diagnostics.FileSystemMeasurement.Start("input.finaliser_release", _measurementContext) : null;
+            ? Diagnostics.FileSystemMeasurement.Start(Diagnostics.FileSystemMeasurement.InputFinaliserRelease, _measurementContext) : null;
         using var measurement = _mmf is null ? null : Diagnostics.FileSystemMeasurement.Start(
-            fromFinaliser ? "mmap.finaliser_close" : "mmap.close", _measurementContext);
+            fromFinaliser ? Diagnostics.FileSystemMeasurement.MmapFinaliserClose : Diagnostics.FileSystemMeasurement.MmapClose, _measurementContext);
 
         List<Exception>? failures = null;
         bool pointerReleased = _accessor is null || Volatile.Read(ref _pointerReleased) != 0;

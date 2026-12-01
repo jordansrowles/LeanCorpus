@@ -7,21 +7,28 @@ LeanCorpus exposes activities and metrics through the standard BCL APIs. Export 
 | Kind | Name |
 |---|---|
 | `ActivitySource` | `Rowles.LeanCorpus` |
+| `ActivitySource` (investigation only) | `Rowles.LeanCorpus.FileSystem` |
 | `Meter` | `Rowles.LeanCorpus` |
+
+Subscribe to `Rowles.LeanCorpus` for normal tracing. `Rowles.LeanCorpus.FileSystem` records one span
+per physical file operation and is meant for bounded investigations; the
+[activity inventory](09-activity-inventory.md) lists every span on both sources, the naming
+conventions and how sampling applies.
 
 ## Activities
 
 | Activity | Tags |
 |---|---|
-| `leancorpus.search` | `query.type`, `search.total_hits`, `search.cache_hit` |
+| `leancorpus.search` | `search.query_type`, `search.total_hits`, `search.cache_hit` |
 | `leancorpus.index.commit` | `index.commit_generation`, `index.segment_count`, `index.commit.durable`, `index.commit.compound`, `store.kind`, `index.commit.succeeded`, `index.commit.failed_phase` |
 | `leancorpus.index.flush` | `index.segment_id`, `index.doc_count` |
-| `leancorpus.index.merge` | `index.segments_merged` |
+| `leancorpus.index.merge` | `index.segment_id`, `index.segments_merged`, `index.doc_count`, `index.merge.succeeded` |
 | `leancorpus.index.recovery` | `index.recovery.outcome`, `index.recovery.cleanup_orphans`, `index.recovery.commit_count`, `index.recovery.rejected_commits`, `index.recovery.fallback`, `index.commit_generation` |
 
 Recovery adds an `index.recovery.commit_rejected` event for each commit it does not select, with `index.commit_generation`, `index.recovery.reason`, `index.file_name`, `exception.type` and `exception.message`. The outcome is `selected`, `empty`, `corrupt` or `mapping_failed`.
 
-Activities are only allocated when a listener is attached.
+Activities are only allocated when a listener samples them. The table lists the main spans; the
+activity inventory lists all of them.
 
 ## Metrics
 

@@ -152,6 +152,8 @@ These commit instruments are published on the `Rowles.LeanCorpus` meter. Tag val
 lists; paths, file names, segment IDs and generations are never tags. The
 [instrument inventory](08-instrument-inventory.md) lists every instrument, including the Store's
 input, mapping, lease, deletion, output and retry instruments, with its recording point and cost.
+The [activity inventory](09-activity-inventory.md) does the same for spans, and says which signals
+are operational and which are for investigation.
 
 | Instrument | Kind | Unit | Tags |
 |---|---|---|---|

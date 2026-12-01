@@ -23,7 +23,7 @@ internal static class DirectoryFsync
     public static DirectorySyncResult Sync(string directoryPath, bool strict = false)
     {
         if (string.IsNullOrEmpty(directoryPath)) return DirectorySyncResult.NotAttempted;
-        using var measurement = Diagnostics.FileSystemMeasurement.Start("directory.sync");
+        using var measurement = Diagnostics.FileSystemMeasurement.Start(Diagnostics.FileSystemMeasurement.DirectorySync);
         long startedAt = Diagnostics.FileSystemDiagnostics.StartSync();
         long directoryStartedAt = Diagnostics.FileSystemDiagnostics.StartDirectorySync();
         DirectorySyncResult result = DirectorySyncResult.Failed;
@@ -44,7 +44,7 @@ internal static class DirectoryFsync
         }
         finally
         {
-            measurement?.SetTag("result", result.ToString());
+            measurement?.SetTag(Diagnostics.FileSystemMeasurement.ResultTag, Diagnostics.StoreTelemetry.GetResultName(result));
             Diagnostics.FileSystemDiagnostics.RecordDirectorySync(directoryStartedAt, result);
             Diagnostics.FileSystemDiagnostics.RecordSync(startedAt);
             Diagnostics.StoreTelemetry.RecordDirectoryPersistence(result, directoryStartedAt);
@@ -60,7 +60,7 @@ internal static class DirectoryFsync
     public static void SyncFile(string filePath, bool strict = false)
     {
         if (string.IsNullOrEmpty(filePath)) return;
-        using var measurement = Diagnostics.FileSystemMeasurement.Start("file.sync");
+        using var measurement = Diagnostics.FileSystemMeasurement.Start(Diagnostics.FileSystemMeasurement.FileSync);
         long startedAt = Diagnostics.FileSystemDiagnostics.StartSync();
         long fileStartedAt = Diagnostics.FileSystemDiagnostics.StartFileSync();
         bool succeeded = false;

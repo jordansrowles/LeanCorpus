@@ -29,8 +29,8 @@ internal static class IndexAtomicFileWriter
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         ArgumentNullException.ThrowIfNull(write);
-        using var measurement = Diagnostics.FileSystemMeasurement.Start("file.atomic_write");
-        measurement?.SetTag("durable", durable);
+        using var measurement = Diagnostics.FileSystemMeasurement.Start(Diagnostics.FileSystemMeasurement.FileAtomicWrite);
+        measurement?.SetTag(Diagnostics.FileSystemMeasurement.DurableTag, durable);
         if (durable)
             Diagnostics.FileSystemDiagnostics.RecordImmediateDurableAtomicWrite();
 

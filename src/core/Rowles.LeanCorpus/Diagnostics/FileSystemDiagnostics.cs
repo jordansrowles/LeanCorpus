@@ -73,7 +73,7 @@ public static class FileSystemDiagnostics
 
     internal static void RecordFileCreated()
     {
-        FileSystemMeasurement.Record("file.created");
+        FileSystemMeasurement.Record(FileSystemMeasurement.FileCreated);
         Interlocked.Increment(ref s_filesCreated);
     }
 
@@ -145,21 +145,21 @@ public static class FileSystemDiagnostics
 
     internal static void RecordIndexInputOpen()
     {
-        FileSystemMeasurement.Record("input.open");
+        FileSystemMeasurement.Record(FileSystemMeasurement.InputOpen);
         if (Volatile.Read(ref s_detailedMeasurementScopes) != 0)
             Interlocked.Increment(ref s_indexInputOpenCount);
     }
 
     internal static void RecordMemoryMappedFileCreation()
     {
-        FileSystemMeasurement.Record("mmap.file");
+        FileSystemMeasurement.Record(FileSystemMeasurement.MmapFile);
         if (Volatile.Read(ref s_detailedMeasurementScopes) != 0)
             Interlocked.Increment(ref s_memoryMappedFileCreationCount);
     }
 
     internal static void RecordMemoryMappedViewCreation()
     {
-        FileSystemMeasurement.Record("mmap.view");
+        FileSystemMeasurement.Record(FileSystemMeasurement.MmapView);
         if (Volatile.Read(ref s_detailedMeasurementScopes) != 0)
             Interlocked.Increment(ref s_memoryMappedViewCreationCount);
     }

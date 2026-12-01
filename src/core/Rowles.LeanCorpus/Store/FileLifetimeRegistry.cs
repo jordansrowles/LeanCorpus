@@ -310,7 +310,7 @@ internal static class FileLifetimeRegistry
             {
                 if (_files.TryGetValue(filePath, out var state) && (state.LeaseCount > 0 || state.FinaliserCallbacks > 0))
                 {
-                    Diagnostics.FileSystemMeasurement.Record("delete.deferred");
+                    Diagnostics.FileSystemMeasurement.Record(Diagnostics.FileSystemMeasurement.DeleteDeferred);
                     Diagnostics.StoreTelemetry.RecordDeleteDeferred();
                     state.DeletePending = true;
                     return;
@@ -381,7 +381,7 @@ internal static class FileLifetimeRegistry
 
         private void DeleteDeferredFromFinaliser(string filePath, FileState expectedState, System.Diagnostics.ActivityContext measurementContext)
         {
-            using var measurement = Diagnostics.FileSystemMeasurement.Start("delete.finaliser", measurementContext);
+            using var measurement = Diagnostics.FileSystemMeasurement.Start(Diagnostics.FileSystemMeasurement.DeleteFinaliser, measurementContext);
             try
             {
                 BeforeFinaliserDeleteCallbackForTesting?.Invoke();

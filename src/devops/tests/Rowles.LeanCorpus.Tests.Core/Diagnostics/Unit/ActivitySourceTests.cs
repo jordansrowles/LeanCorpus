@@ -81,8 +81,8 @@ public sealed class ActivitySourceTests : IDisposable
         Assert.Equal(@"C:\index\segments.tmp", tags["filesystem.path"]);
         Assert.Equal(@"C:\index\segments_1", tags["filesystem.destination_path"]);
         Assert.Equal(exception.HResult, tags["exception.hresult"]);
-        Assert.Equal(3, tags["retry.count"]);
-        Assert.Equal(625d, tags["elapsed.ms"]);
+        Assert.Equal(3, tags["filesystem.retry_count"]);
+        Assert.Equal(625d, tags["filesystem.elapsed_ms"]);
     }
 
     /// <summary>
@@ -99,7 +99,7 @@ public sealed class ActivitySourceTests : IDisposable
 
         var activity = Scoped(scope).FirstOrDefault(a => a.OperationName == "leancorpus.search");
         Assert.NotNull(activity);
-        Assert.Equal("TermQuery", activity!.GetTagItem("query.type"));
+        Assert.Equal("TermQuery", activity!.GetTagItem("search.query_type"));
     }
 
     /// <summary>
@@ -155,6 +155,33 @@ public sealed class ActivitySourceTests : IDisposable
         var activity = Scoped(scope).FirstOrDefault(a => a.OperationName == "leancorpus.index.flush");
         Assert.NotNull(activity);
         Assert.NotNull(activity.GetTagItem("index.doc_count"));
+    }
+
+    /// <summary>Verifies a forced merge emits the merge span and records the merge metrics.</summary>
+    [Fact(DisplayName = "Merge: Emits Activity And Records Merge Metrics")]
+    public void Merge_EmitsActivity_AndRecordsMergeMetrics()
+    {
+        using var scope = StartScope();
+        var metrics = new DefaultMetricsCollector();
+        using (var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { Metrics = metrics }))
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                var doc = new LeanDocument();
+                doc.Add(new TextField("body", $"merge activity test {i}"));
+                writer.AddDocument(doc);
+                writer.Commit();
+            }
+            writer.ForceMerge(1);
+        }
+
+        var activity = Assert.Single(Scoped(scope), static a => a.OperationName == "leancorpus.index.merge");
+        Assert.Equal(2, activity.GetTagItem("index.segments_merged"));
+        Assert.Equal(2, activity.GetTagItem("index.doc_count"));
+        Assert.Equal(true, activity.GetTagItem("index.merge.succeeded"));
+        Assert.NotNull(activity.GetTagItem("index.segment_id"));
+        var snapshot = metrics.GetSnapshot();
+        Assert.Equal(1, snapshot.MergeCount);
     }
 
     /// <summary>

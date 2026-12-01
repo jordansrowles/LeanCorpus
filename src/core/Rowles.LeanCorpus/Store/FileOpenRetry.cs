@@ -53,7 +53,7 @@ internal static class FileOpenRetry
     /// </summary>
     internal static Stream OpenReadDelete(string path)
     {
-        using var measurement = Diagnostics.FileSystemMeasurement.Start("file.read_open");
+        using var measurement = Diagnostics.FileSystemMeasurement.Start(Diagnostics.FileSystemMeasurement.FileReadOpen);
         int retries = TransientMaxRetries;
         while (true)
         {
@@ -135,7 +135,7 @@ internal static class FileOpenRetry
     /// <summary>Flushes a facade-created file stream through to durable storage.</summary>
     internal static void FlushToDisk(Stream stream)
     {
-        using var measurement = Diagnostics.FileSystemMeasurement.Start("file.flush");
+        using var measurement = Diagnostics.FileSystemMeasurement.Start(Diagnostics.FileSystemMeasurement.FileFlush);
         long startedAt = Diagnostics.FileSystemDiagnostics.StartSync();
         long fileStartedAt = Diagnostics.FileSystemDiagnostics.StartFileSync();
         bool succeeded = false;
@@ -159,7 +159,7 @@ internal static class FileOpenRetry
     /// </summary>
     internal static void Delete(string path)
     {
-        using var measurement = Diagnostics.FileSystemMeasurement.Start("file.delete");
+        using var measurement = Diagnostics.FileSystemMeasurement.Start(Diagnostics.FileSystemMeasurement.FileDelete);
         int retries = TransientMaxRetries;
         long startedAt = Stopwatch.GetTimestamp();
         while (true)
@@ -189,7 +189,7 @@ internal static class FileOpenRetry
     /// </summary>
     internal static DirtyFileTracker.DirtyFile Move(string sourcePath, string destPath, bool overwrite = false)
     {
-        using var measurement = Diagnostics.FileSystemMeasurement.Start("file.move");
+        using var measurement = Diagnostics.FileSystemMeasurement.Start(Diagnostics.FileSystemMeasurement.FileMove);
         int retries = TransientMaxRetries;
         long startedAt = Stopwatch.GetTimestamp();
         while (true)
@@ -214,7 +214,7 @@ internal static class FileOpenRetry
     /// </summary>
     internal static void MoveDirectory(string sourcePath, string destPath)
     {
-        using var measurement = Diagnostics.FileSystemMeasurement.Start("directory.move");
+        using var measurement = Diagnostics.FileSystemMeasurement.Start(Diagnostics.FileSystemMeasurement.DirectoryMove);
         int retries = TransientMaxRetries;
         while (true)
         {
@@ -232,7 +232,7 @@ internal static class FileOpenRetry
     /// </summary>
     internal static void Copy(string sourcePath, string destPath, bool overwrite = false)
     {
-        using var measurement = Diagnostics.FileSystemMeasurement.Start("file.copy");
+        using var measurement = Diagnostics.FileSystemMeasurement.Start(Diagnostics.FileSystemMeasurement.FileCopy);
         int retries = TransientMaxRetries;
         while (true)
         {
@@ -301,7 +301,7 @@ internal static class FileOpenRetry
     /// </summary>
     internal static void DeleteDirectory(string path, bool recursive)
     {
-        using var measurement = Diagnostics.FileSystemMeasurement.Start("directory.delete");
+        using var measurement = Diagnostics.FileSystemMeasurement.Start(Diagnostics.FileSystemMeasurement.DirectoryDelete);
         int retries = TransientMaxRetries;
         while (true)
         {
@@ -360,8 +360,8 @@ internal static class FileOpenRetry
     /// <param name="operation">A bounded operation name for telemetry, such as <c>open</c> or <c>move</c>.</param>
     private static void DelayBeforeRetry(string operation)
     {
-        using var measurement = Diagnostics.FileSystemMeasurement.Start("retry");
-        measurement?.SetTag("delay_ms", TransientRetryDelayMs);
+        using var measurement = Diagnostics.FileSystemMeasurement.Start(Diagnostics.FileSystemMeasurement.Retry);
+        measurement?.SetTag(Diagnostics.FileSystemMeasurement.RetryDelayTag, TransientRetryDelayMs);
         Diagnostics.FileSystemDiagnostics.RecordRetry(operation, TransientRetryDelayMs);
         Thread.Sleep(TransientRetryDelayMs);
     }
@@ -398,7 +398,7 @@ internal static class FileOpenRetry
             base.Dispose(disposing);
             if (disposing && Interlocked.Exchange(ref _registered, 1) == 0)
             {
-                Diagnostics.FileSystemMeasurement.Record("file.written", bytes);
+                Diagnostics.FileSystemMeasurement.Record(Diagnostics.FileSystemMeasurement.FileWritten, bytes);
                 DirtyFileTracker.MarkWritten(_path);
             }
         }

@@ -238,8 +238,8 @@ internal sealed class PhysicalIndexRuntime : IDisposable, IAsyncDisposable, ILif
     private async Task CompleteCloseAsync()
     {
         long started = Stopwatch.GetTimestamp();
-        using var activity = LeanCorpusActivitySource.Source.StartActivity("leancorpus.index.runtime.close");
-        activity?.SetTag("runtime.id", Id);
+        using var activity = LeanCorpusActivitySource.Source.StartActivity(LeanCorpusActivitySource.RuntimeClose);
+        activity?.SetTag("index.runtime.id", Id);
         try
         {
             await _operationsDrained.Task.ConfigureAwait(false);
@@ -292,7 +292,7 @@ internal sealed class PhysicalIndexRuntime : IDisposable, IAsyncDisposable, ILif
         }
         finally
         {
-            activity?.SetTag("close.duration_ms", Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            activity?.SetTag("index.runtime.close_duration_ms", Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         }
     }
 

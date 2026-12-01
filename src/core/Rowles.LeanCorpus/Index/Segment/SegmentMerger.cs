@@ -253,9 +253,37 @@ public sealed class SegmentMerger
         string newSegId, string basePath, int commitGeneration, VectorQuantisation destinationVectorQuantisation,
         List<SpatialFieldInfo> spatialFields)
     {
-        var plan = SegmentMergePlanner.Build(segments, readers, newSegId, basePath,
-            commitGeneration, _softDeleteRetentionSeconds, destinationVectorQuantisation, spatialFields);
-        if (plan is null) return null;
+        long startedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+        using var activity = Diagnostics.LeanCorpusActivitySource.Source.StartActivity(
+            Diagnostics.LeanCorpusActivitySource.Merge);
+        activity?.SetTag("index.segments_merged", segments.Count);
+        activity?.SetTag("index.segment_id", newSegId);
+        bool succeeded = false;
+        try
+        {
+            var plan = SegmentMergePlanner.Build(segments, readers, newSegId, basePath,
+                commitGeneration, _softDeleteRetentionSeconds, destinationVectorQuantisation, spatialFields);
+            if (plan is null)
+            {
+                succeeded = true;
+                activity?.SetTag("index.doc_count", 0);
+                return null;
+            }
+
+            var merged = WriteMergedSegment(plan);
+            succeeded = true;
+            activity?.SetTag("index.doc_count", merged.DocCount);
+            Metrics.RecordMerge(System.Diagnostics.Stopwatch.GetElapsedTime(startedAt), segments.Count);
+            return merged;
+        }
+        finally
+        {
+            activity?.SetTag("index.merge.succeeded", succeeded);
+        }
+    }
+
+    private SegmentInfo WriteMergedSegment(SegmentMergePlan plan)
+    {
         try
         {
             SegmentMergePostingsWriter.Write(plan, FileCatalog);

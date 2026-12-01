@@ -14,3 +14,8 @@
 
 - Recovery stops with an `IOException` naming the index, commit, file and reason when a segment file opens but cannot be memory-mapped, for example because memory or address space is exhausted. It no longer falls back to an older commit, deletes newer segments as orphans, or reports the index as corrupt in that case. ([2ac8d0db4](https://github.com/jordansrowles/LeanCorpus/commit/2ac8d0db4f821549d94870f793c885acba8c5b93))
 - When no commit validates, the corruption message lists each rejected commit's reason (`missing_file`, `invalid_data`, `access_denied` or `io_error`) and file. ([2ac8d0db4](https://github.com/jordansrowles/LeanCorpus/commit/2ac8d0db4f821549d94870f793c885acba8c5b93))
+- Activity naming follows one convention (ADR055). The investigation-only `Rowles.LeanCorpus.FileSystem` spans are renamed to `leancorpus.store.*` with `store.bytes`, `store.retry_delay_ms`, `store.durable` and `store.result` tags, the last now using the persistence metric's `success`, `failure`, `unsupported` and `skipped_unsupported` values. On `Rowles.LeanCorpus`, `query.type`, `runtime.id` and `close.duration_ms` become `search.query_type`, `index.runtime.id` and `index.runtime.close_duration_ms`, and the filesystem failure and swallowed-exception events use `filesystem.retry_count`, `filesystem.elapsed_ms` and `operation.context`.
+
+## Fixed
+
+- Merges emit the documented `leancorpus.index.merge` activity and record `leancorpus.index.merge.duration`, `leancorpus.index.merge.segments` and the metrics snapshot's merge totals, none of which were recorded before.

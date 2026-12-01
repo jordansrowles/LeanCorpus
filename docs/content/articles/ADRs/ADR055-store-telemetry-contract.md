@@ -131,6 +131,32 @@ Metric names and descriptions do not claim more than the protocol establishes. A
 commit means LeanCorpus's durable commit path finished, not that the data survives every physical
 power loss.
 
+### Activities, signal levels and sampling
+
+LeanCorpus has two activity sources. `Rowles.LeanCorpus` is operational: one span per search, flush,
+merge, commit, recovery or maintenance operation, safe to export alongside the meter.
+`Rowles.LeanCorpus.FileSystem`, which the Store measurement work introduced, is for investigation
+only: one span per physical file or directory operation, mapping and retry. It stays a separate
+source so that subscribing to normal tracing never brings that volume with it, but it follows the same
+conventions rather than forming a second telemetry layer.
+
+Span names are `leancorpus.<area>.<operation>` with `search`, `index` or `store` as the area; the
+search span itself is `leancorpus.search`. Every investigation span starts with `leancorpus.store.`. Tag keys and event names carry a namespace
+(`search`, `index`, `store`, `packed_bkd`, `filesystem`, `operation`, or OpenTelemetry's
+`exception`), and `operation.succeeded` is the shared outcome tag for maintenance operations. Unlike
+metric tags, span tags may identify segments, generations, files and paths, because a span records one
+operation. Spans are started only through named constants, every span is listed in the observability
+activity inventory, and an architecture test enforces the naming rules and the inventory.
+
+The operational signals are the meter and the `Rowles.LeanCorpus` source. Detailed measurement, the
+`Checkpoints` and `Verbose` Store trace levels, Store snapshots, the investigation source and
+benchmark Store evidence are investigation tools.
+
+LeanCorpus never samples by itself. Spans are created only when a listener's sampler asks for them,
+so the application's tracer configuration decides and child spans follow their parent. Metrics are
+never sampled; their cost is controlled by instrument level. The Store trace and snapshots are
+bounded, not sampled: the trace is a fixed ring that counts what it drops.
+
 ### Overhead and benchmark evidence
 
 The explicit `store-telemetry` benchmark suite measures each new recording point with no listener,
@@ -184,6 +210,13 @@ the existing Store benchmarks together.
   the set of files flushed and the bytes reported are unchanged.
 - Benchmark runs gain `environment.json` and, where a benchmark writes them, `store-evidence/*.ndjson`
   records. These are evidence formats with their own schema versions, not index formats.
+- The investigation source's spans are renamed to `leancorpus.store.*`, with `store.*` tags and the
+  persistence metric's `result` values. Operational tags `query.type`, `runtime.id` and
+  `close.duration_ms` become `search.query_type`, `index.runtime.id` and
+  `index.runtime.close_duration_ms`, and the filesystem failure and swallowed-exception events use
+  `filesystem.retry_count`, `filesystem.elapsed_ms` and `operation.context`. Merges now emit the
+  documented `leancorpus.index.merge` span and record the merge instruments, and the unused
+  `add_document` and `analyse` span names are removed.
 - No index format, codec or commit metadata changes; no migration is required.
 
 ## Changes
