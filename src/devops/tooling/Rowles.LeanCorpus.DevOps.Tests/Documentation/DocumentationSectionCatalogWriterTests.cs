@@ -71,6 +71,35 @@ public sealed class DocumentationSectionCatalogWriterTests
     }
 
     [Fact]
+    public void GroupsSeveralReleasesOfOneMajorUnderASingleReleaseLine()
+    {
+        using var directory = new TemporaryDirectory();
+        var changelog = Path.Combine(directory.Path, "changelog");
+        var engine = Path.Combine(changelog, "engine");
+        Directory.CreateDirectory(engine);
+        File.WriteAllText(Path.Combine(engine, "unreleased.md"), "# LeanCorpus unreleased\n");
+        File.WriteAllText(Path.Combine(engine, "3.0.0 - 2026-08-25.md"), "# LeanCorpus 3.0.0\n");
+        File.WriteAllText(Path.Combine(engine, "3.1.0 - 2026-09-03.md"), "# LeanCorpus 3.1.0\n");
+        File.WriteAllText(Path.Combine(engine, "3.1.1 - 2026-09-13.md"), "# LeanCorpus 3.1.1\n");
+        File.WriteAllText(Path.Combine(engine, "2.3.0 - 2026-08-08.md"), "# LeanCorpus 2.3.0\n");
+
+        new DocumentationSectionCatalogWriter().Generate(changelog, "Changelog",
+            "Versioned product release notes.", separateServerChangelog: true);
+
+        var toc = File.ReadAllText(Path.Combine(changelog, "toc.yml"));
+        var index = File.ReadAllText(Path.Combine(changelog, "index.md")).ReplaceLineEndings("\n");
+
+        Assert.Equal(1, CountOccurrences(toc, "name: '3.x'"));
+        Assert.Equal(1, CountOccurrences(toc, "name: '2.x'"));
+        Assert.Equal(1, CountOccurrences(index, "### 3.x\n"));
+        Assert.Equal(1, CountOccurrences(index, "### 2.x\n"));
+        AssertInOrder(toc, "name: 'Unreleased'", "name: '3.x'", "name: 'LeanCorpus 3.1.1'",
+            "name: 'LeanCorpus 3.1.0'", "name: 'LeanCorpus 3.0.0'", "name: '2.x'", "name: 'LeanCorpus 2.3.0'");
+        AssertInOrder(index, "### Unreleased\n", "### 3.x\n", "[LeanCorpus 3.1.1]",
+            "[LeanCorpus 3.1.0]", "[LeanCorpus 3.0.0]", "### 2.x\n", "[LeanCorpus 2.3.0]");
+    }
+
+    [Fact]
     public void RejectsChangelogPagesOutsideAReleaseStream()
     {
         using var directory = new TemporaryDirectory();
@@ -82,6 +111,26 @@ public sealed class DocumentationSectionCatalogWriterTests
         var exception = Assert.Throws<InvalidDataException>(() => new DocumentationSectionCatalogWriter().Generate(
             changelog, "Changelog", "Versioned product release notes.", separateServerChangelog: true));
         Assert.Contains("3.1.1 - 2026-09-13.md", exception.Message, StringComparison.Ordinal);
+    }
+
+    private static int CountOccurrences(string text, string value)
+    {
+        var count = 0;
+        for (var start = text.IndexOf(value, StringComparison.Ordinal); start >= 0;
+            start = text.IndexOf(value, start + value.Length, StringComparison.Ordinal))
+            count++;
+        return count;
+    }
+
+    private static void AssertInOrder(string text, params string[] values)
+    {
+        var position = -1;
+        foreach (var value in values)
+        {
+            var next = text.IndexOf(value, position + 1, StringComparison.Ordinal);
+            Assert.True(next > position, $"'{value}' is missing or out of order.");
+            position = next;
+        }
     }
 
     private sealed class TemporaryDirectory : IDisposable

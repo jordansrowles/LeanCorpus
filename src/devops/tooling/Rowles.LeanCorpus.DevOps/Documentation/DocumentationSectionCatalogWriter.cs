@@ -256,9 +256,13 @@ internal sealed class DocumentationSectionCatalogWriter
             .ToArray();
     }
 
+    /// <summary>
+    /// Groups a stream's pages by release line: one "N.x" group per major version, with
+    /// "Unreleased" first. The key drops the minor and patch so patch releases share their major's group.
+    /// </summary>
     private static ReleaseGroup[] CreateReleaseGroups(IReadOnlyList<CatalogPage> pages)
     {
-        return pages.GroupBy(static page => VersionOrder.Parse(page.FileName))
+        return pages.GroupBy(static page => VersionOrder.Parse(page.FileName) with { Minor = 0, Patch = 0 })
             .Select(static group => new ReleaseGroup(
                 group.Key.Kind switch
                 {

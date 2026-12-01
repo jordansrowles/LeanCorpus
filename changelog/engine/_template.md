@@ -1,5 +1,7 @@
 <!-- filename: `version - YYYY-mm-dd` -->
 
+# LeanCorpus <version>
+
 ### Added
 ### Changed
 ### Fixed
