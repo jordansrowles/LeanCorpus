@@ -5,7 +5,7 @@ namespace Rowles.LeanCorpus.DevOps.Tests.Benchmarks;
 
 public sealed class EnvironmentEvidenceTests : IDisposable
 {
-    private readonly string _directory = Path.Combine(Path.GetTempPath(), "leancorpus-environment-evidence-" + Guid.NewGuid().ToString("N"));
+    private readonly string _directory = RepositoryTemporaryStorage.NewPath("devops-tests", "environment evidence ");
 
     public EnvironmentEvidenceTests() => Directory.CreateDirectory(_directory);
 

@@ -7,7 +7,7 @@ public sealed class StoreEvidenceFilesTests : IDisposable
     private const string ValidRecord =
         """{"schemaVersion":1,"environmentInstanceId":"abc","benchmark":"WindowsFileSystemBenchmarks","scenario":"reopened","iteration":0,"parameters":{"DurableCommits":"true"},"commits":[{"phases":[],"durability":{}}],"lifecycles":["reopened-first"],"fileSystem":{},"physicalFiles":3}""";
 
-    private readonly string _run = Path.Combine(Path.GetTempPath(), "leancorpus-store-evidence-" + Guid.NewGuid().ToString("N"));
+    private readonly string _run = RepositoryTemporaryStorage.NewPath("devops-tests", "store evidence ");
     private readonly string _project;
 
     public StoreEvidenceFilesTests()
