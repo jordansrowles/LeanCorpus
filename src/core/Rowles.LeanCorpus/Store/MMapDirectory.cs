@@ -199,6 +199,116 @@ public sealed class MMapDirectory : LeanDirectory, IDisposable
         }
     }
 
+    /// <summary>
+    /// Captures a point-in-time view of this directory's Store state: inputs opened through it, the
+    /// mappings and shared slices they hold, and the directory's file leases and pending deletes
+    /// (ADR055). Each part is copied under its own lock with no filesystem work; the result is
+    /// observational and may be slightly inconsistent while other threads open and close inputs.
+    /// </summary>
+    /// <param name="options">What to include. File names and paths are omitted by default.</param>
+    public Diagnostics.StoreDiagnosticSnapshot CaptureDiagnostics(Diagnostics.StoreSnapshotOptions? options = null)
+    {
+        options ??= Diagnostics.StoreSnapshotOptions.Default;
+        using var operation = _operations.Enter(this);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        var inputs = new List<IndexInputDiagnosticState>();
+        lock (_trackLock)
+        {
+            foreach (var reference in _trackedInputs)
+            {
+                if (reference.TryGetTarget(out var input))
+                {
+                    var state = input.GetDiagnosticState();
+                    if (!state.Released)
+                        inputs.Add(state);
+                }
+            }
+        }
+
+        var registry = _fileLifetimes.GetDiagnostics(registeredStates: 0);
+        var entries = options.IncludeFiles ? _fileLifetimes.CaptureEntries() : null;
+        var retries = Diagnostics.FileSystemDiagnostics.GetRetrySnapshot();
+
+        int mappings = 0, sharedSlices = 0, operations = 0;
+        long mappedBytes = 0;
+        foreach (var input in inputs)
+        {
+            if (input.MappedBytes > 0)
+                mappings++;
+            mappedBytes += input.MappedBytes;
+            sharedSlices += input.SharedSlices;
+            operations += input.ActiveOperations;
+        }
+
+        return new Diagnostics.StoreDiagnosticSnapshot
+        {
+            CapturedAt = DateTimeOffset.UtcNow,
+            DirectoryImplementation = nameof(MMapDirectory),
+            DirectoryPath = options.IncludePaths ? DirectoryPath : null,
+            OpenInputs = inputs.Count,
+            ActiveMappings = mappings,
+            MappedBytes = mappedBytes,
+            SharedSlices = sharedSlices,
+            ActiveOperationLeases = operations,
+            FileLeases = registry.FileLeases,
+            PendingDeletes = registry.PendingDeletes,
+            TrackedFiles = registry.TrackedFiles,
+            PendingFinaliserCallbacks = registry.PendingFinaliserCallbacks,
+            DirectoryPersistence = _fileLifetimes.ObservedDirectoryPersistence switch
+            {
+                1 => Diagnostics.DirectoryPersistenceCapability.Supported,
+                2 => Diagnostics.DirectoryPersistenceCapability.Unsupported,
+                _ => Diagnostics.DirectoryPersistenceCapability.Unknown,
+            },
+            ProcessRetryCount = retries.Count,
+            ProcessRetryDelay = TimeSpan.FromMilliseconds(retries.DelayMilliseconds),
+            Files = entries is null ? [] : GroupFiles(inputs, entries),
+        };
+    }
+
+    /// <summary>
+    /// Groups inputs by the physical file they map, so a compound container's shared member slices
+    /// appear under its one mapping, and joins each file's lease and pending-delete state.
+    /// </summary>
+    private static Diagnostics.StoreFileDiagnostics[] GroupFiles(
+        List<IndexInputDiagnosticState> inputs,
+        FileLifetimeEntry[] entries)
+    {
+        var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var files = new Dictionary<string, (int Leases, bool DeletePending, int Owners, int Slices, int Operations, long Bytes)>(comparer);
+        foreach (var entry in entries)
+            files[Path.GetFileName(entry.FilePath)] = (entry.Leases, entry.DeletePending, 0, 0, 0, 0);
+
+        foreach (var input in inputs)
+        {
+            if (input.FilePath is null)
+                continue;
+            string name = Path.GetFileName(input.FilePath);
+            var current = files.GetValueOrDefault(name);
+            files[name] = current with
+            {
+                Owners = current.Owners + 1,
+                Slices = current.Slices + input.SharedSlices,
+                Operations = current.Operations + input.ActiveOperations,
+                Bytes = current.Bytes + input.MappedBytes,
+            };
+        }
+
+        return files
+            .OrderBy(static file => file.Key, StringComparer.Ordinal)
+            .Select(static file => new Diagnostics.StoreFileDiagnostics(
+                file.Key,
+                file.Key.EndsWith(".cfs", StringComparison.OrdinalIgnoreCase),
+                file.Value.Leases,
+                file.Value.DeletePending,
+                file.Value.Owners,
+                file.Value.Slices,
+                file.Value.Operations,
+                file.Value.Bytes))
+            .ToArray();
+    }
+
     // Directory-wide file references can include independent embedded readers.
     internal (int FileLeases, int PendingDeletes) GetFileResourceSnapshot() => _fileLifetimes.GetResourceSnapshot();
     internal void CompletePendingDeletes() => _fileLifetimes.CompletePendingDeletes();

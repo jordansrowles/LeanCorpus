@@ -6,7 +6,12 @@ using Rowles.LeanCorpus.Store;
 
 namespace Rowles.LeanCorpus.Benchmarks;
 
-/// <summary>Measures the issue #59 durability and physical-file-count matrix on Windows.</summary>
+/// <summary>
+/// Measures the issue #59 durability and physical-file-count matrix (written for Windows, runs on every
+/// platform). Fresh, repeated and reopened commits cover the lifecycle cells of Discussion #95; each
+/// iteration's commit diagnostics and filesystem deltas are written as Store evidence (ADR055) from
+/// iteration cleanup, outside the measured region.
+/// </summary>
 [MemoryDiagnoser]
 [HtmlExporter]
 [JsonExporterAttribute.Full]
@@ -20,6 +25,8 @@ public class WindowsFileSystemBenchmarks
     private FileSystemDiagnosticsSnapshot _before;
     private string _scenario = string.Empty;
     private IDisposable? _detailedDiagnostics;
+    private readonly List<CommitDiagnostics> _commits = new(capacity: 8);
+    private int _iteration;
 
     public static IEnumerable<int> DocCounts => BenchmarkData.GetDocCounts(BenchmarkData.DefaultDocCount);
 
@@ -35,11 +42,38 @@ public class WindowsFileSystemBenchmarks
     [GlobalSetup]
     public void GlobalSetup() => _documents = BenchmarkData.BuildDocuments(DocumentCount);
 
-    [IterationSetup]
+    [IterationSetup(Targets = new[] { nameof(FreshCommit), nameof(RepeatedSmallCommits) })]
     public void IterationSetup()
     {
         _path = Path.Combine(BenchmarkHelpers.TempRoot, $"windows-filesystem-{Guid.NewGuid():N}");
+        BeginMeasurement();
+    }
+
+    /// <summary>
+    /// Builds the index the reopened scenario opens, outside the measured region, then forgets this
+    /// process's durability record for it so the measured writer behaves as a new process would.
+    /// </summary>
+    [IterationSetup(Target = nameof(ReopenedCommits))]
+    public void ReopenedIterationSetup()
+    {
+        _path = Path.Combine(BenchmarkHelpers.TempRoot, $"windows-filesystem-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(_path);
+        using (var directory = new MMapDirectory(_path))
+        using (var writer = CreateWriter(directory))
+        {
+            for (int i = 0; i < _documents.Length; i++)
+                writer.AddDocument(CreateDocument(i, _documents[i]));
+            writer.Commit();
+        }
+
+        DirtyFileTracker.ForgetDirectory(_path);
+        BeginMeasurement();
+    }
+
+    private void BeginMeasurement()
+    {
         _metrics = new DefaultMetricsCollector();
+        _commits.Clear();
         _detailedDiagnostics = FileSystemDiagnostics.BeginDetailedMeasurement();
         _before = FileSystemDiagnostics.GetSnapshot();
     }
@@ -75,6 +109,22 @@ public class WindowsFileSystemBenchmarks
             $"retries={after.RetryCount - _before.RetryCount} " +
             $"retry_delay_ms={after.RetryDelayMilliseconds - _before.RetryDelayMilliseconds} " +
             $"files_created={after.FilesCreated - _before.FilesCreated} physical_files={physicalFiles}");
+        StoreEvidenceWriter.Append(new StoreEvidenceRecord(
+            StoreEvidenceWriter.SchemaVersion,
+            StoreEvidenceWriter.EnvironmentInstanceId,
+            nameof(WindowsFileSystemBenchmarks),
+            _scenario,
+            _iteration++,
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [nameof(DocumentCount)] = DocumentCount.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                [nameof(DurableCommits)] = DurableCommits ? "true" : "false",
+                [nameof(UseCompoundFile)] = UseCompoundFile ? "true" : "false",
+            },
+            [.. _commits],
+            [.. _commits.Select(StoreEvidenceWriter.ClassifyLifecycle)],
+            StoreFileSystemDelta.Between(_before, after),
+            physicalFiles));
         _detailedDiagnostics?.Dispose();
         _detailedDiagnostics = null;
         RecentFeatureBenchmarkIndex.Delete(_path);
@@ -92,6 +142,7 @@ public class WindowsFileSystemBenchmarks
         for (int i = 0; i < _documents.Length; i++)
             writer.AddDocument(CreateDocument(i, _documents[i]));
         writer.Commit();
+        _commits.Add(writer.LastCommitDiagnostics!);
         return _documents.Length;
     }
 
@@ -108,6 +159,7 @@ public class WindowsFileSystemBenchmarks
         for (int i = 0; i < baselineCount; i++)
             writer.AddDocument(CreateDocument(i, _documents[i]));
         writer.Commit();
+        _commits.Add(writer.LastCommitDiagnostics!);
 
         int indexed = baselineCount;
         for (int i = 0; i < 2; i++)
@@ -116,10 +168,35 @@ public class WindowsFileSystemBenchmarks
             writer.AddDocument(CreateDocument(indexed, _documents[sourceIndex]));
             indexed++;
             writer.Commit();
+            _commits.Add(writer.LastCommitDiagnostics!);
         }
 
         writer.Commit();
+        _commits.Add(writer.LastCommitDiagnostics!);
         return indexed;
+    }
+
+    /// <summary>
+    /// Opens an existing index as a new process would and commits twice: the first commit persists the
+    /// reopen durability baseline (reopened-first), the second does not (reopened-steady).
+    /// </summary>
+    [Benchmark]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public int ReopenedCommits()
+    {
+        _scenario = "reopened";
+        using var directory = new MMapDirectory(_path);
+        using var writer = CreateWriter(directory);
+
+        int next = _documents.Length;
+        for (int i = 0; i < 2; i++)
+        {
+            writer.AddDocument(CreateDocument(next + i, _documents[i % _documents.Length]));
+            writer.Commit();
+            _commits.Add(writer.LastCommitDiagnostics!);
+        }
+
+        return 2;
     }
 
     private IndexWriter CreateWriter(MMapDirectory directory) => new(directory, new IndexWriterConfig

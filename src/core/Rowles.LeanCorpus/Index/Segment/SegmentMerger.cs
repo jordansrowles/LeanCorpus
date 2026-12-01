@@ -36,6 +36,12 @@ public sealed class SegmentMerger
     /// <summary>Metrics for merged vector graph builds. Default: <see cref="Diagnostics.NullMetricsCollector.Instance"/>.</summary>
     internal Diagnostics.IMetricsCollector Metrics { get; init; } = Diagnostics.NullMetricsCollector.Instance;
 
+    /// <summary>The owning writer's compound packing totals, when the merge belongs to a writer.</summary>
+    internal Diagnostics.CompoundPackAccumulator? PackStatistics { get; init; }
+
+    /// <summary>The owning writer's Store trace, when it keeps one.</summary>
+    internal Diagnostics.IStoreCheckpointSink? Checkpoints { get; init; }
+
     /// <summary>Cancels a merged vector graph build between insertions, for example on writer disposal.</summary>
     internal CancellationToken MergeCancellation { get; init; }
 
@@ -247,9 +253,37 @@ public sealed class SegmentMerger
         string newSegId, string basePath, int commitGeneration, VectorQuantisation destinationVectorQuantisation,
         List<SpatialFieldInfo> spatialFields)
     {
-        var plan = SegmentMergePlanner.Build(segments, readers, newSegId, basePath,
-            commitGeneration, _softDeleteRetentionSeconds, destinationVectorQuantisation, spatialFields);
-        if (plan is null) return null;
+        long startedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+        using var activity = Diagnostics.LeanCorpusActivitySource.Source.StartActivity(
+            Diagnostics.LeanCorpusActivitySource.Merge);
+        activity?.SetTag("index.segments_merged", segments.Count);
+        activity?.SetTag("index.segment_id", newSegId);
+        bool succeeded = false;
+        try
+        {
+            var plan = SegmentMergePlanner.Build(segments, readers, newSegId, basePath,
+                commitGeneration, _softDeleteRetentionSeconds, destinationVectorQuantisation, spatialFields);
+            if (plan is null)
+            {
+                succeeded = true;
+                activity?.SetTag("index.doc_count", 0);
+                return null;
+            }
+
+            var merged = WriteMergedSegment(plan);
+            succeeded = true;
+            activity?.SetTag("index.doc_count", merged.DocCount);
+            Metrics.RecordMerge(System.Diagnostics.Stopwatch.GetElapsedTime(startedAt), segments.Count);
+            return merged;
+        }
+        finally
+        {
+            activity?.SetTag("index.merge.succeeded", succeeded);
+        }
+    }
+
+    private SegmentInfo WriteMergedSegment(SegmentMergePlan plan)
+    {
         try
         {
             SegmentMergePostingsWriter.Write(plan, FileCatalog);
@@ -264,7 +298,7 @@ public sealed class SegmentMerger
                     ? new SegmentMergeVectorWriter.GraphSettings(_graphConfig, _graphSeed, Metrics, MergeCancellation)
                     : null);
             SegmentMergeSpatialWriter.Write(plan, columns, spatial);
-            return SegmentMergeFinaliser.Finish(plan, vectorFields, _directory, FileCatalog, _useCompoundFile);
+            return SegmentMergeFinaliser.Finish(plan, vectorFields, _directory, FileCatalog, _useCompoundFile, PackStatistics, Checkpoints);
         }
         catch
         {

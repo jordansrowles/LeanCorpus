@@ -15,8 +15,6 @@ public class IndexingPhasedBenchmarks
 {
     private static readonly string[] PhaseNames =
     [
-        Diagnostics.LeanCorpusActivitySource.AddDocument,
-        Diagnostics.LeanCorpusActivitySource.Analyse,
         Diagnostics.LeanCorpusActivitySource.Flush,
         Diagnostics.LeanCorpusActivitySource.Commit,
         Diagnostics.LeanCorpusActivitySource.Merge,

@@ -554,7 +554,7 @@ public sealed partial class IndexSearcher : IDisposable
 
         using var activity = Diagnostics.LeanCorpusActivitySource.Source
             .StartActivity(Diagnostics.LeanCorpusActivitySource.Search);
-        activity?.SetTag("query.type", query.GetType().Name);
+        activity?.SetTag("search.query_type", query.GetType().Name);
 
         // Check query cache
         if (_queryCache is not null)
@@ -933,7 +933,7 @@ public sealed partial class IndexSearcher : IDisposable
 
         using var activity = Diagnostics.LeanCorpusActivitySource.Source
             .StartActivity(Diagnostics.LeanCorpusActivitySource.Search);
-        activity?.SetTag("query.type", query.GetType().Name);
+        activity?.SetTag("search.query_type", query.GetType().Name);
 
         if (_queryCache is not null)
         {
@@ -1036,7 +1036,7 @@ public sealed partial class IndexSearcher : IDisposable
 
         using var activity = Diagnostics.LeanCorpusActivitySource.Source
             .StartActivity(Diagnostics.LeanCorpusActivitySource.Search);
-        activity?.SetTag("query.type", query.GetType().Name);
+        activity?.SetTag("search.query_type", query.GetType().Name);
         if (options.Timeout.HasValue)
             activity?.SetTag("search.timeout_ms", (long)options.Timeout.Value.TotalMilliseconds);
 

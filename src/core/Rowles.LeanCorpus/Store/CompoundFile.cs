@@ -11,6 +11,19 @@ internal static class CompoundFileWriter
     internal const int MaxEntries = 4096;
 
     internal static bool Pack(string directoryPath, string destinationFileName, IEnumerable<string> fileNames)
+        => Pack(directoryPath, destinationFileName, fileNames, Diagnostics.CompoundPackOrigin.Flush, statistics: null, checkpoints: null);
+
+    /// <summary>
+    /// Packs the supplied files and reports the work to the shared meter, to the owning writer's
+    /// <paramref name="statistics"/> and to an explicit <paramref name="checkpoints"/> sink.
+    /// </summary>
+    internal static bool Pack(
+        string directoryPath,
+        string destinationFileName,
+        IEnumerable<string> fileNames,
+        Diagnostics.CompoundPackOrigin origin,
+        Diagnostics.CompoundPackAccumulator? statistics,
+        Diagnostics.IStoreCheckpointSink? checkpoints)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(directoryPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(destinationFileName);
@@ -36,12 +49,15 @@ internal static class CompoundFileWriter
         var entries = new Entry[sourceFiles.Length];
         // Keep Windows compound writes incremental rather than eagerly extending every output.
         // Retain reservation on POSIX, where it avoids fragmented merge output.
+        long startedAt = System.Diagnostics.Stopwatch.GetTimestamp();
         long expectedLength = OperatingSystem.IsWindows()
             ? 0
             : GetExpectedLength(directoryPath, sourceFiles);
         try
         {
             long directoryOffset;
+            long inputBytes = 0;
+            long outputBytes;
             using (var output = new IndexOutput(temporaryPath, preallocationSize: expectedLength))
             {
                 output.WriteInt32(Magic);
@@ -72,6 +88,7 @@ internal static class CompoundFileWriter
                             copied += read;
                         }
                         entries[i] = entries[i] with { Length = copied };
+                        inputBytes += copied;
                     }
                 }
                 finally
@@ -79,6 +96,7 @@ internal static class CompoundFileWriter
                     ArrayPool<byte>.Shared.Return(buffer);
                 }
 
+                outputBytes = output.Position;
                 output.Seek(directoryOffset);
                 foreach (var entry in entries)
                 {
@@ -88,9 +106,17 @@ internal static class CompoundFileWriter
                 }
             }
 
+            checkpoints?.Reach(Diagnostics.StoreCheckpoint.CompoundTemporaryClosed);
             FileOpenRetry.Move(temporaryPath, cfsPath, overwrite: true);
+            checkpoints?.Reach(Diagnostics.StoreCheckpoint.CompoundPublished);
             foreach (var name in sourceFiles)
                 FileOpenRetry.Delete(Path.Combine(directoryPath, name));
+            checkpoints?.Reach(Diagnostics.StoreCheckpoint.CompoundLooseMembersDeleted);
+
+            var measurement = new Diagnostics.CompoundPackMeasurement(
+                sourceFiles.Length, inputBytes, outputBytes, System.Diagnostics.Stopwatch.GetTimestamp() - startedAt);
+            Diagnostics.StoreTelemetry.RecordCompoundPack(origin, measurement);
+            statistics?.Add(measurement);
             return true;
         }
         catch

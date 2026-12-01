@@ -226,7 +226,7 @@ internal sealed class FlushCoordinator
             _writer.Config.PhysicalFlushStarted?.Invoke();
             return SegmentFlusher.FlushFromSnapshot(snapshot, _writer.Config,
                 _writer.Directory.DirectoryPath, state.SegmentOrdinal,
-                state.CommitGeneration, state.SeqStart, state.SeqEnd);
+                state.CommitGeneration, state.SeqStart, state.SeqEnd, _writer.CompoundPacks, _writer.Trace);
         }
         catch (Exception ex)
         {

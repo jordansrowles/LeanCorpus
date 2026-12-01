@@ -15,7 +15,9 @@ internal enum DirectorySyncResult
     Failed,
     Succeeded,
     Unsupported,
-    SkippedUnsupported
+    SkippedUnsupported,
+    /// <summary>No directory was given, so no barrier ran.</summary>
+    NotAttempted
 }
 
 /// <summary>Selects the filesystem implementation once for the current process.</summary>
@@ -51,9 +53,9 @@ internal static class PlatformFileSystem
             catch (Exception ex) when (retries > 0 && fileSystem.IsTransient(ex))
             {
                 retries--;
-                using var measurement = Diagnostics.FileSystemMeasurement.Start("retry");
-                measurement?.SetTag("delay_ms", SyncRetryDelayMilliseconds);
-                Diagnostics.FileSystemDiagnostics.RecordRetry(SyncRetryDelayMilliseconds);
+                using var measurement = Diagnostics.FileSystemMeasurement.Start(Diagnostics.FileSystemMeasurement.Retry);
+                measurement?.SetTag(Diagnostics.FileSystemMeasurement.RetryDelayTag, SyncRetryDelayMilliseconds);
+                Diagnostics.FileSystemDiagnostics.RecordRetry("sync", SyncRetryDelayMilliseconds);
                 delay(SyncRetryDelayMilliseconds);
             }
         }

@@ -16,7 +16,7 @@ public sealed class FileSystemMeasurementTests
         var events = new List<Activity>();
         using var listener = new ActivityListener
         {
-            ShouldListenTo = source => source.Name == "Rowles.LeanCorpus.FileSystem",
+            ShouldListenTo = source => source.Name == FileSystemMeasurement.SourceName,
             Sample = (ref ActivityCreationOptions<ActivityContext> options) => ActivitySamplingResult.AllData,
             ActivityStopped = activity =>
             {
@@ -33,15 +33,16 @@ public sealed class FileSystemMeasurementTests
         Assert.True(File.Exists(path));
         FileOpenRetry.Delete(path);
 
-        Assert.Contains(events, activity => activity.OperationName == "file.written" &&
-            Equals(activity.GetTagItem("bytes"), 137L));
-        Assert.Single(events, activity => activity.OperationName == "file.flush");
-        Assert.Single(events, activity => activity.OperationName == "file.sync");
-        Assert.Single(events, activity => activity.OperationName == "directory.sync");
-        Assert.Single(events, activity => activity.OperationName == "file.atomic_write" &&
-            Equals(activity.GetTagItem("durable"), true));
-        Assert.Single(events, activity => activity.OperationName == "file.read_open");
-        Assert.Single(events, activity => activity.OperationName == "file.delete");
+        Assert.Contains(events, activity => activity.OperationName == FileSystemMeasurement.FileWritten &&
+            Equals(activity.GetTagItem(FileSystemMeasurement.BytesTag), 137L));
+        Assert.Single(events, activity => activity.OperationName == FileSystemMeasurement.FileFlush);
+        Assert.Single(events, activity => activity.OperationName == FileSystemMeasurement.FileSync);
+        Assert.Single(events, activity => activity.OperationName == FileSystemMeasurement.DirectorySync &&
+            activity.GetTagItem(FileSystemMeasurement.ResultTag) is "success" or "unsupported" or "skipped_unsupported");
+        Assert.Single(events, activity => activity.OperationName == FileSystemMeasurement.FileAtomicWrite &&
+            Equals(activity.GetTagItem(FileSystemMeasurement.DurableTag), true));
+        Assert.Single(events, activity => activity.OperationName == FileSystemMeasurement.FileReadOpen);
+        Assert.Single(events, activity => activity.OperationName == FileSystemMeasurement.FileDelete);
     }
     [Fact]
     public void Measurement_excludes_another_trace_and_retains_failed_write_bytes()
@@ -160,12 +161,12 @@ public sealed class FileSystemMeasurementTests
         directory.FileLifetimeStateForTesting.AfterFinaliserDeleteCallbackForTesting = () => deleted.TrySetResult();
         using var listener = new ActivityListener
         {
-            ShouldListenTo = source => source.Name == "Rowles.LeanCorpus.FileSystem",
+            ShouldListenTo = source => source.Name == FileSystemMeasurement.SourceName,
             Sample = (ref ActivityCreationOptions<ActivityContext> options) =>
                 options.Parent.TraceId == traceId ? ActivitySamplingResult.AllData : ActivitySamplingResult.None,
             ActivityStopped = activity =>
             {
-                if (activity.OperationName == "delete.finaliser" && activity.TraceId == traceId)
+                if (activity.OperationName == FileSystemMeasurement.DeleteFinaliser && activity.TraceId == traceId)
                     completed.TrySetResult();
             }
         };

@@ -33,7 +33,9 @@ Windows and Linux before comparing timings. Runtime versions and assembly hashes
 are recorded separately, since platform builds need not have identical binaries.
 
 The test uses trace-correlated listeners for existing Core maintenance activities
-and the opt-in `Rowles.LeanCorpus.FileSystem` source. Reports retain file/directory
+and the opt-in, investigation-only `Rowles.LeanCorpus.FileSystem` source, whose spans are
+named `leancorpus.store.*` (see the [activity inventory](../../observability/09-activity-inventory.md)).
+Report categories drop that prefix, so they read `file.sync`, `mmap.open` and so on. Reports retain file/directory
 syncs, stream flushes, atomic writes, physical files created, tracked output bytes,
 physical backup/restore copy bytes, read-open and move/delete operations, retry delay, mapping
 opens and deferred deletion. Harness timers separate source commits, backup,
@@ -51,7 +53,8 @@ failed attempts; bytes include data written or transferred before a rejected
 checksum. Tracked output bytes are final stream lengths, not cumulative writes,
 and exclude test sentinel/corruption writes. Read opens use `file.read_open`;
 `file.delete` measures deletion only. The
-`directory.sync` result distinguishes supported, unsupported and skipped barriers.
+`directory.sync` result (`success`, `failure`, `unsupported` or `skipped_unsupported`) distinguishes
+supported, unsupported and skipped barriers. Harness timers use their own test source.
 Retries are measured as events and actual elapsed sleeps. A run with no retry
 category recorded observed zero retries, rather than an estimated retry cost.
 

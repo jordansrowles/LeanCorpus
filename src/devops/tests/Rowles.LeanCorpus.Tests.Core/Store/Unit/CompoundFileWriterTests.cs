@@ -79,5 +79,49 @@ public sealed class CompoundFileWriterTests : IDisposable
         Assert.Single(Directory.GetFiles(_path));
     }
 
+    [Fact]
+    public void Pack_ReportsCheckpointsInOrderAndMeasuresTheWork()
+    {
+        string[] names = ["a.payload", "b.payload", "c.payload"];
+        for (int i = 0; i < names.Length; i++)
+            File.WriteAllBytes(Path.Combine(_path, names[i]), new byte[(i + 1) * 100]);
+        var checkpoints = new RecordingCheckpointSink();
+        var statistics = new CompoundPackAccumulator();
+
+        Assert.True(CompoundFileWriter.Pack(_path, "measured.cfs", names, CompoundPackOrigin.Merge, statistics, checkpoints));
+
+        Assert.Equal(
+        [
+            StoreCheckpoint.CompoundTemporaryClosed,
+            StoreCheckpoint.CompoundPublished,
+            StoreCheckpoint.CompoundLooseMembersDeleted,
+        ], checkpoints.Reached);
+        var totals = statistics.Snapshot();
+        Assert.Equal(1, totals.Packs);
+        Assert.Equal(3, totals.Members);
+        Assert.Equal(600, totals.InputBytes);
+        Assert.Equal(new FileInfo(Path.Combine(_path, "measured.cfs")).Length, totals.OutputBytes);
+        Assert.True(totals.Elapsed > TimeSpan.Zero);
+    }
+
+    [Fact]
+    public void Pack_EmptySources_ReportsNoWork()
+    {
+        var checkpoints = new RecordingCheckpointSink();
+        var statistics = new CompoundPackAccumulator();
+
+        Assert.False(CompoundFileWriter.Pack(_path, "empty.cfs", [], CompoundPackOrigin.Flush, statistics, checkpoints));
+
+        Assert.Empty(checkpoints.Reached);
+        Assert.Equal(default, statistics.Snapshot());
+    }
+
     public void Dispose() => TestDirectoryFixture.TryDeleteDirectory(_path);
+
+    private sealed class RecordingCheckpointSink : IStoreCheckpointSink
+    {
+        public List<StoreCheckpoint> Reached { get; } = [];
+
+        public void Reach(StoreCheckpoint checkpoint) => Reached.Add(checkpoint);
+    }
 }
