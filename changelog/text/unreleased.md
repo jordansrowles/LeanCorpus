@@ -11,6 +11,10 @@
 
 - Japanese codec files are memory mapped, and embedded codecs are read directly from the assembly image.
 
+## Fixed
+
+- Reject MeCab matrices that exceed the codec section limit before allocation, reject invalid embedded-stream positions, and prevent embedded lexicon reads after disposal.
+
 ## Deprecated
 
 - `ChineseLexicon.Default`: register a language pack or a custom lexicon instead. The legacy fallback remains available and reports its use through `IsFallback` and a trace warning.

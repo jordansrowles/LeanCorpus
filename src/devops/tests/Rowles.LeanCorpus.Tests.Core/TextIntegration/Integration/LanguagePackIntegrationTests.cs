@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Analysis.Tokenisers.Japanese;
 using System.Security.Cryptography;
 using Rowles.LeanCorpus.Analysis;
 using Rowles.LeanCorpus.Analysis.Analysers;
@@ -38,6 +39,82 @@ public sealed class LanguagePackIntegrationTests : IClassFixture<TestDirectoryFi
         AnalyserFactory.CreateWithLexicon(code, LexiconFixtures.Pack(code)).Analyse(text, sink);
 
         Assert.Equal(expected, sink.Tokens.Select(static token => $"{token.Text} {token.StartOffset} {token.EndOffset}"));
+    }
+
+    [Fact]
+    public void EmbeddedStorage_RejectsAPositionBeyondTheStream_AndClosesIt()
+    {
+        var stream = Assert.IsAssignableFrom<UnmanagedMemoryStream>(LexiconFixtures.OpenPack("ja"));
+        stream.Position = stream.Length + 1;
+        Assert.Throws<InvalidDataException>(() => LexiconStorage.FromStream(stream));
+        Assert.False(stream.CanRead);
+    }
+
+    [Theory]
+    [InlineData(65536, 65536)]
+    [InlineData(32768, 32768)]
+    public void Compiler_RejectsMatrixDimensionsThatExceedTheCodecLimit(int forward, int backward)
+    {
+        string temporary = Path.Combine(_fixture.Path, $"matrix_limit_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(temporary);
+        try
+        {
+            foreach (string file in Directory.GetFiles(Path.Combine(LexiconFixtures.Root, "ja-mecab")))
+                File.Copy(file, Path.Combine(temporary, Path.GetFileName(file)));
+            File.WriteAllText(Path.Combine(temporary, "matrix.def"), $"{forward} {backward}\n");
+            using var output = new MemoryStream();
+            var error = Assert.Throws<InvalidDataException>(() =>
+                MeCabDictionaryCompiler.Compile(temporary, output, LexiconFixtures.CompilerOptions("ja")));
+            Assert.Contains("matrix.def", error.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(temporary, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void EmbeddedStorage_RejectsReadsAfterDisposal()
+    {
+        var stream = Assert.IsAssignableFrom<UnmanagedMemoryStream>(LexiconFixtures.OpenPack("ja"));
+        using var storage = LexiconStorage.FromStream(stream);
+        Assert.Equal("JLC1"u8.ToArray(), storage.Read(0, 4).ToArray());
+        storage.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => storage.Read(0, 4));
+    }
+
+    [Theory]
+    [InlineData(-1L, 1)]
+    [InlineData(0L, -1)]
+    [InlineData(long.MaxValue, 1)]
+    [InlineData(0L, int.MaxValue)]
+    public void EmbeddedStorage_RejectsOutOfBoundsReads(long offset, int count)
+    {
+        using var storage = LexiconStorage.FromStream(LexiconFixtures.OpenPack("ja"));
+        Assert.Throws<EndOfStreamException>(() => storage.Read(offset, count));
+        Assert.Empty(storage.Read(storage.Length, 0).ToArray());
+        Assert.Throws<EndOfStreamException>(() => storage.Read(storage.Length, 1));
+    }
+
+    [Fact]
+    public async Task DictionaryLease_ReleasesTheLockWhenATokenSinkThrows()
+    {
+        using var dictionary = new JapaneseDictionary(new MemoryStream(LexiconFixtures.Codec("ja")));
+        var tokeniser = new JapaneseTokeniser(dictionary);
+        Assert.Throws<InvalidOperationException>(() => tokeniser.Tokenise("日本語", new ThrowingSink()));
+        await Task.Run(dictionary.Dispose, TestContext.Current.CancellationToken)
+            .WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        Assert.Throws<ObjectDisposedException>(() => tokeniser.Tokenise("日本語", new ThrowingSink()));
+        // The failed entry on a disposed dictionary must also release its read lock.
+        await Task.Run(dictionary.Dispose, TestContext.Current.CancellationToken)
+            .WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+    }
+
+    private sealed class ThrowingSink : ISpanTokenSink
+    {
+        public void Add(ReadOnlySpan<char> text, int startOffset, int endOffset,
+            string type = Token.DefaultType, int positionIncrement = 1, byte[]? payload = null)
+            => throw new InvalidOperationException("Test sink failure.");
     }
 
     [Fact(DisplayName = "Language packs: the compiler gives Core and Rowles.Text the same bytes")]

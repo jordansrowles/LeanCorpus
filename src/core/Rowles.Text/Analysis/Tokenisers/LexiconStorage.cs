@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 
 #if ROWLES_TEXT
@@ -48,7 +49,17 @@ internal abstract class LexiconStorage : IDisposable
     {
         ArgumentNullException.ThrowIfNull(stream);
         if (stream is UnmanagedMemoryStream unmanaged && unmanaged.CanRead)
-            return new UnmanagedStreamStorage(unmanaged);
+        {
+            try
+            {
+                return new UnmanagedStreamStorage(unmanaged);
+            }
+            catch
+            {
+                stream.Dispose();
+                throw;
+            }
+        }
 
         try
         {
@@ -78,32 +89,49 @@ internal abstract class LexiconStorage : IDisposable
         }
     }
 
+    // ADR056 requires in-place resource reads. The stream owns the pointer and remains open
+    // until the dictionary's write lock excludes all tokenisation leases. Every slice is
+    // range checked before pointer arithmetic, and no writable pointer escapes this class.
+    [SuppressMessage("Security", "S6640:Unsafe code blocks should not be used",
+        Justification = "ADR056 zero-copy resource access: owned stream, checked slices and dictionary lifetime leases protect the read-only pointer.")]
     private sealed unsafe class UnmanagedStreamStorage : LexiconStorage
     {
         private readonly UnmanagedMemoryStream _stream;
         private readonly byte* _start;
         private readonly long _length;
+        private bool _disposed;
 
         internal UnmanagedStreamStorage(UnmanagedMemoryStream stream)
         {
             _stream = stream;
-            _start = stream.PositionPointer;
             _length = stream.Length - stream.Position;
+            if (_length < 0)
+                throw new InvalidDataException("Lexicon stream position exceeds its length.");
+            _start = stream.PositionPointer;
         }
 
         internal override long Length => _length;
 
         internal override ReadOnlySpan<byte> Read(long offset, int count)
         {
+            ObjectDisposedException.ThrowIf(_disposed, this);
             if (offset < 0 || count < 0 || offset > _length - count)
                 throw new EndOfStreamException();
             return new ReadOnlySpan<byte>(_start + offset, count);
         }
 
-        public override void Dispose() => _stream.Dispose();
+        public override void Dispose()
+        {
+            if (_disposed)
+                return;
+            _disposed = true;
+            _stream.Dispose();
+        }
     }
 
 #if ROWLES_TEXT
+    [SuppressMessage("Security", "S6640:Unsafe code blocks should not be used",
+        Justification = "ADR056 zero-copy file access: acquired view handle, checked slices and dictionary lifetime leases protect the read-only pointer.")]
     private sealed unsafe class MappedFileStorage : LexiconStorage
     {
         private readonly MemoryMappedFile _file;
@@ -132,7 +160,15 @@ internal abstract class LexiconStorage : IDisposable
             try
             {
                 var view = file.CreateViewAccessor(0, length, MemoryMappedFileAccess.Read);
-                return new MappedFileStorage(file, view, length);
+                try
+                {
+                    return new MappedFileStorage(file, view, length);
+                }
+                catch
+                {
+                    view.Dispose();
+                    throw;
+                }
             }
             catch
             {

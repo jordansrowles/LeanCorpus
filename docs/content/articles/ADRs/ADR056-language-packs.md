@@ -72,6 +72,11 @@ per entry, which UniDic and mecab-ko-dic cannot use.
 7. **Data is read in place.** An embedded resource is an `UnmanagedMemoryStream` over the loaded
    assembly; codec sections are read from it directly, and files are memory mapped (LeanCorpus
    borrows from its Store input). Text lexicons are parsed once into compact sorted key tables.
+   The resource and mapped-file storage classes require a reviewed exception to Sonar S6640:
+   their private pointers expose only range-checked, read-only spans, and tokenisation holds a
+   lifetime lease until every borrowed span is finished. Disposal excludes active leases before
+   closing the stream or mapping. The scoped S2222 exception documents the read lock transferred
+   to that synchronous `using` lease; regression tests cover release when a token sink throws.
 8. **Sources are pinned, never committed.** `src/core/langs/lexicons.json` pins each upstream URL,
    SHA-256, licence, and each pack resource's identity and SHA-256. `./devops lexicon build`
    downloads, verifies, compiles and checks the result; packs build without data but refuse to

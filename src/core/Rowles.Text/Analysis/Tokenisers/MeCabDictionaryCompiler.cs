@@ -250,7 +250,13 @@ public static class MeCabDictionaryCompiler
             throw new InvalidDataException("matrix.def has an invalid header.");
         }
 
-        var costs = new short[checked(forward * backward)];
+        // The codec reader exposes each section as a span, including the eight-byte header.
+        // Validate in 64 bits before allocating or calculating any 32-bit matrix offsets.
+        long entryCount = (long)forward * backward;
+        if (entryCount > (int.MaxValue - 8) / sizeof(short))
+            throw new InvalidDataException("matrix.def exceeds the codec section size limit.");
+
+        var costs = new short[(int)entryCount];
         while (reader.TryReadInt(out int left))
         {
             if (!reader.TryReadInt(out int right) || !reader.TryReadInt(out int cost))

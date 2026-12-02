@@ -20,6 +20,8 @@
 
 ## Fixed
 
+- Reject MeCab matrices that exceed the codec section limit before allocation, reject invalid embedded-stream positions, and prevent embedded lexicon reads after disposal.
+
 - Japanese dictionary lookups borrow codec sections while holding the dictionary lifetime lock, avoiding repeated copies of the target maps, entries and connection-cost matrix.
 
 - Merges emit the documented `leancorpus.index.merge` activity and record `leancorpus.index.merge.duration`, `leancorpus.index.merge.segments` and the metrics snapshot's merge totals, none of which were recorded before. ([eb1277b25](https://github.com/jordansrowles/LeanCorpus/commit/eb1277b259e8f21f554a14a9e2aba3adc8592cf8))

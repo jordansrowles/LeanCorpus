@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -179,6 +180,10 @@ internal sealed class LatticeDictionary : IDisposable
         return data[(offset + 1)..];
     }
 
+    // Both tokenisers immediately put this lease in a using declaration. Ownership of the
+    // read lock transfers to UseLease.Dispose; the rejected-entry path releases it here.
+    [SuppressMessage("Reliability", "S2222:Locks should be released on all paths",
+        Justification = "The returned synchronous using lease releases the read lock in Dispose, including when the token sink throws.")]
     internal UseLease EnterUse()
     {
         _lifetime.EnterReadLock();
