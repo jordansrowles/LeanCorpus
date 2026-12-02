@@ -3,7 +3,7 @@
 ## Install
 
 ```bash
-dotnet add package LeanCorpus --version 4.0.2
+dotnet add package LeanCorpus --version 4.1.0
 ```
 
 Targets `net10.0` and `net11.0`.
