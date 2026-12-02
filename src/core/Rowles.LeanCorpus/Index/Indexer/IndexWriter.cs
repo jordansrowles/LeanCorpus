@@ -692,7 +692,7 @@ public sealed partial class IndexWriter : IDisposable
                 running = _mergeTasks.Where(static task => !task.IsCompleted).ToArray();
             if (running.Length == 0)
                 break;
-            try { Task.WaitAll(running); }
+            try { Task.WaitAll(running, CancellationToken.None); }
             catch (AggregateException) { /* Expected: merge task cancelled during shutdown */ }
             catch (ObjectDisposedException) { /* CTS already disposed */ }
             catch (TaskSchedulerException) { /* Task was rejected by scheduler during shutdown */ }

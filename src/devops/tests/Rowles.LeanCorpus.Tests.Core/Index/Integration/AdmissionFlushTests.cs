@@ -85,7 +85,7 @@ public sealed class AdmissionFlushTests : IClassFixture<TestDirectoryFixture>
         }, TestContext.Current.CancellationToken)).ToArray();
         await Task.WhenAll(producers);
 
-        writer.Commit();
+        await writer.CommitAsync(TestContext.Current.CancellationToken);
         Assert.Equal(Producers * 50, writer.CommittedSegments.Sum(static segment => segment.LiveDocCount));
     }
 
