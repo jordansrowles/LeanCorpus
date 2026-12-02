@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <Import Project="..\LanguagePack.props" />
+
+  <PropertyGroup>
+    <PackageId>Rowles.LeanCorpus.Chinese</PackageId>
+    <Version>1.0.0</Version>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageLicenseFile>LICENCE</PackageLicenseFile>
+    <RepositoryUrl>https://github.com/jordansrowles/LeanCorpus</RepositoryUrl>
+    <Description>Chinese lexicon data for LeanCorpus and Rowles.Text analysis: jieba's dictionary (MIT), for zh word segmentation.</Description>
+    <PackageTags>chinese;zh;segmentation;jieba;lexicon;text;analysis</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <LexiconResource Include="zh.dict.txt" />
+  </ItemGroup>
+
+  <Import Project="..\LanguagePack.targets" />
+
+</Project>

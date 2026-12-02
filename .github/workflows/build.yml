@@ -128,6 +128,17 @@ jobs:
       - name: Fetch pinned Snowball word lists
         shell: pwsh
         run: pwsh -NoProfile -File ./devops.ps1 snowball fetch-data
+      - name: Cache pinned lexicon sources
+        uses: actions/cache@v4
+        with:
+          path: artifacts/lexicons/downloads
+          key: lexicon-sources-${{ hashFiles('src/core/langs/lexicons.json') }}
+      - name: Build language pack data
+        shell: pwsh
+        run: |
+          $managedHost = if ($IsWindows) { './devops.exe' } else { './devops' }
+          & $managedHost lexicon build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify generated Snowball ports and analysis identities
         shell: pwsh
         run: pwsh -NoProfile -File ./devops.ps1 snowball verify
@@ -234,6 +245,17 @@ jobs:
       - name: Fetch pinned Snowball word lists
         shell: pwsh
         run: pwsh -NoProfile -File ./devops.ps1 snowball fetch-data
+      - name: Cache pinned lexicon sources
+        uses: actions/cache@v4
+        with:
+          path: artifacts/lexicons/downloads
+          key: lexicon-sources-${{ hashFiles('src/core/langs/lexicons.json') }}
+      - name: Build language pack data
+        shell: pwsh
+        run: |
+          $managedHost = if ($IsWindows) { './devops.exe' } else { './devops' }
+          & $managedHost lexicon build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Collect MTP coverage
         shell: pwsh
         run: ./devops coverage --framework net10.0 --clean
@@ -273,6 +295,17 @@ jobs:
       - name: Fetch pinned Snowball word lists
         shell: pwsh
         run: pwsh -NoProfile -File ./devops.ps1 snowball fetch-data
+      - name: Cache pinned lexicon sources
+        uses: actions/cache@v4
+        with:
+          path: artifacts/lexicons/downloads
+          key: lexicon-sources-${{ hashFiles('src/core/langs/lexicons.json') }}
+      - name: Build language pack data
+        shell: pwsh
+        run: |
+          $managedHost = if ($IsWindows) { './devops.exe' } else { './devops' }
+          & $managedHost lexicon build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build solution
         shell: pwsh
         run: |
@@ -361,6 +394,17 @@ jobs:
       - name: Bootstrap managed DevOps host
         shell: pwsh
         run: pwsh -NoProfile -File ./devops.ps1 bootstrap
+      - name: Cache pinned lexicon sources
+        uses: actions/cache@v4
+        with:
+          path: artifacts/lexicons/downloads
+          key: lexicon-sources-${{ hashFiles('src/core/langs/lexicons.json') }}
+      - name: Build language pack data
+        shell: pwsh
+        run: |
+          $managedHost = if ($IsWindows) { './devops.exe' } else { './devops' }
+          & $managedHost lexicon build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Validate shipping package APIs and archives
         shell: pwsh
         run: |
@@ -388,6 +432,17 @@ jobs:
       - name: Bootstrap managed DevOps host
         shell: pwsh
         run: pwsh -NoProfile -File ./devops.ps1 bootstrap
+      - name: Cache pinned lexicon sources
+        uses: actions/cache@v4
+        with:
+          path: artifacts/lexicons/downloads
+          key: lexicon-sources-${{ hashFiles('src/core/langs/lexicons.json') }}
+      - name: Build language pack data
+        shell: pwsh
+        run: |
+          $managedHost = if ($IsWindows) { './devops.exe' } else { './devops' }
+          & $managedHost lexicon build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Validate generated package consumers
         shell: pwsh
         run: |
@@ -433,6 +488,17 @@ jobs:
       - name: Bootstrap managed DevOps host
         shell: pwsh
         run: pwsh -NoProfile -File ./devops.ps1 bootstrap
+      - name: Cache pinned lexicon sources
+        uses: actions/cache@v4
+        with:
+          path: artifacts/lexicons/downloads
+          key: lexicon-sources-${{ hashFiles('src/core/langs/lexicons.json') }}
+      - name: Build language pack data
+        shell: pwsh
+        run: |
+          $managedHost = if ($IsWindows) { './devops.exe' } else { './devops' }
+          & $managedHost lexicon build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Run platform smoke and Native AOT
         shell: pwsh
         run: |

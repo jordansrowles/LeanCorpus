@@ -5,6 +5,10 @@
   <Project Path="core/Rowles.LeanCorpus.SourceGen/Rowles.LeanCorpus.SourceGen.csproj" />
   <Project Path="core/Rowles.LeanCorpus/Rowles.LeanCorpus.csproj" />
   <Project Path="core/Rowles.Text/Rowles.Text.csproj" />
+  <Project Path="core/langs/Rowles.LeanCorpus.Chinese/Rowles.LeanCorpus.Chinese.csproj" />
+  <Project Path="core/langs/Rowles.LeanCorpus.Japanese/Rowles.LeanCorpus.Japanese.csproj" />
+  <Project Path="core/langs/Rowles.LeanCorpus.Korean/Rowles.LeanCorpus.Korean.csproj" />
+  <Project Path="core/langs/Rowles.LeanCorpus.SouthEastAsian/Rowles.LeanCorpus.SouthEastAsian.csproj" />
   <Project Path="devops/benchmarks/Rowles.LeanCorpus.Benchmark.Workloads/Rowles.LeanCorpus.Benchmark.Workloads.csproj" />
   <Project Path="devops/benchmarks/Rowles.LeanCorpus.Benchmarks.Compression/Rowles.LeanCorpus.Benchmarks.Compression.csproj" />
   <Project Path="devops/benchmarks/Rowles.LeanCorpus.Benchmarks/Rowles.LeanCorpus.Benchmarks.csproj" />
@@ -25,6 +29,7 @@
   <Project Path="devops/tooling/Rowles.LeanCorpus.DevOps.ProcessTestChild/Rowles.LeanCorpus.DevOps.ProcessTestChild.csproj" />
   <Project Path="devops/tooling/Rowles.LeanCorpus.DevOps.Tests/Rowles.LeanCorpus.DevOps.Tests.csproj" />
   <Project Path="devops/tooling/Rowles.LeanCorpus.DevOps/Rowles.LeanCorpus.DevOps.csproj" />
+  <Project Path="devops/tooling/Rowles.LeanCorpus.LexiconTool/Rowles.LeanCorpus.LexiconTool.csproj" />
   <Project Path="examples/e2e/Rowles.LeanCorpus.Example.LinuxKernelCodeSearch/Rowles.LeanCorpus.Example.LinuxKernelCodeSearch.csproj" />
   <Project Path="server/Rowles.LeanCorpus.OrchardCore.Search/Rowles.LeanCorpus.OrchardCore.Search.csproj" />
   <Project Path="server/Rowles.LeanCorpus.Server.Abstractions/Rowles.LeanCorpus.Server.Abstractions.csproj" />

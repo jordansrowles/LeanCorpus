@@ -1,0 +1,25 @@
+# Test lexicon in jieba format: word, frequency, optional part-of-speech tag.
+敏捷 120 a
+的 3000 uj
+狐狸 200 n
+跳过 80 v
+了 2000 ul
+懒惰 60 a
+狗 150 n
+孩子 400 n
+孩子们 90 n
+们 300 k
+从 900 p
+窗户 110 n
+里 700 f
+观看 70 v
+安静 130 a
+下午 250 t
+阳光 180 n
+中华 50 nz
+中华人民共和国 40 ns
+人民 300 n
+共和国 60 n
+我们 800 r
+零频词 0 x
+没有频率

@@ -1,0 +1,20 @@
+using Rowles.LeanCorpus.Analysis;
+using Rowles.LeanCorpus.Analysis.Analysers;
+using Rowles.LeanCorpus.Chinese;
+
+AnalyserFactory.UseLexicon(ChineseLexiconPack.LanguageCode, ChineseLexiconPack.Open, ChineseLexiconPack.Identity);
+string identity = AnalyserFactory.GetDefaultAnalysisId("zh");
+if (!identity.StartsWith("rowles-analysis/zh-lexicon/", StringComparison.Ordinal) || !identity.Contains("+" + ChineseLexiconPack.Identity, StringComparison.Ordinal))
+    throw new InvalidDataException($"Unexpected analysis identity: {identity}");
+var sink = new MaterialisingSink();
+AnalyserFactory.Create("zh").Analyse("我来到北京清华大学", sink);
+if (!sink.Tokens.SequenceEqual(["来到", "北京", "清华大学"]))
+    throw new InvalidDataException($"Unexpected token sequence: {string.Join(",", sink.Tokens)}");
+Console.WriteLine("LEXICON ok zh " + string.Join("|", sink.Tokens));
+
+sealed class MaterialisingSink : ISpanTokenSink
+{
+    public List<string> Tokens { get; } = [];
+    public void Add(ReadOnlySpan<char> text, int startOffset, int endOffset, string type = Token.DefaultType,
+        int positionIncrement = 1, byte[]? payload = null) => Tokens.Add(text.ToString());
+}

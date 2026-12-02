@@ -1,0 +1,20 @@
+using Rowles.LeanCorpus.Analysis;
+using Rowles.LeanCorpus.Analysis.Analysers;
+using Rowles.LeanCorpus.Japanese;
+
+AnalyserFactory.UseLexicon(JapaneseLexiconPack.LanguageCode, JapaneseLexiconPack.Open, JapaneseLexiconPack.Identity);
+string identity = AnalyserFactory.GetDefaultAnalysisId("ja");
+if (!identity.StartsWith("rowles-analysis/ja-lexicon/", StringComparison.Ordinal) || !identity.Contains("+" + JapaneseLexiconPack.Identity, StringComparison.Ordinal))
+    throw new InvalidDataException($"Unexpected analysis identity: {identity}");
+var sink = new MaterialisingSink();
+AnalyserFactory.Create("ja").Analyse("私は東京大学の学生です", sink);
+if (!sink.Tokens.SequenceEqual(["東京大学", "学生"]))
+    throw new InvalidDataException($"Unexpected token sequence: {string.Join(",", sink.Tokens)}");
+Console.WriteLine("LEXICON ok ja " + string.Join("|", sink.Tokens));
+
+sealed class MaterialisingSink : ISpanTokenSink
+{
+    public List<string> Tokens { get; } = [];
+    public void Add(ReadOnlySpan<char> text, int startOffset, int endOffset, string type = Token.DefaultType,
+        int positionIncrement = 1, byte[]? payload = null) => Tokens.Add(text.ToString());
+}

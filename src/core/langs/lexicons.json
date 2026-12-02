@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "sources": [
+    {
+      "name": "jieba",
+      "version": "67fa2e3",
+      "url": "https://raw.githubusercontent.com/fxsjy/jieba/67fa2e36e72f69d9134b8a1037b83fbb070b9775/jieba/dict.txt",
+      "sha256": "7197c3211ddd98962b036cdf40324d1ea2bfaa12bd028e68faa70111a88e12a8",
+      "licence": "MIT"
+    },
+    {
+      "name": "icu-thaidict",
+      "version": "79.1",
+      "url": "https://raw.githubusercontent.com/unicode-org/icu/release-79.1/icu4c/source/data/brkitr/dictionaries/thaidict.txt",
+      "sha256": "3166abde40c0f44ab91c28f5ce96d7d1472cb7882e1c0bda0a72f8f69dba4274",
+      "licence": "Unicode-3.0"
+    },
+    {
+      "name": "icu-laodict",
+      "version": "79.1",
+      "url": "https://raw.githubusercontent.com/unicode-org/icu/release-79.1/icu4c/source/data/brkitr/dictionaries/laodict.txt",
+      "sha256": "3c876934a3fa81031d2333525eafaca6a7c9f842e3b98f18c38880420afb5d36",
+      "licence": "Unicode-3.0 AND BSD-2-Clause"
+    },
+    {
+      "name": "icu-burmesedict",
+      "version": "79.1",
+      "url": "https://raw.githubusercontent.com/unicode-org/icu/release-79.1/icu4c/source/data/brkitr/dictionaries/burmesedict.txt",
+      "sha256": "61d8abc3d9102b2f9bf0c9f44db0d7ab89b18172d8cd26832e4c83174bd8673b",
+      "licence": "Unicode-3.0 AND BSD-3-Clause"
+    },
+    {
+      "name": "icu-khmerdict",
+      "version": "79.1",
+      "url": "https://raw.githubusercontent.com/unicode-org/icu/release-79.1/icu4c/source/data/brkitr/dictionaries/khmerdict.txt",
+      "sha256": "87bee2d17cd5148aa36957eb05409eefc124de8ad519b81b789298ef3e60b5d9",
+      "licence": "Unicode-3.0"
+    },
+    {
+      "name": "mecab-naist-jdic",
+      "version": "0.6.3b-20111013",
+      "url": "https://deb.debian.org/debian/pool/main/m/mecab-naist-jdic/mecab-naist-jdic_0.6.3.b-20111013.orig.tar.gz",
+      "sha256": "cb37700dc9a77b953f2bf3b15b49cfecd67848530a2cf8abcb09b594ca5628cc",
+      "licence": "BSD-3-Clause",
+      "archive": "mecab-naist-jdic-0.6.3b-20111013",
+      "encoding": "euc-jp"
+    },
+    {
+      "name": "mecab-ko-dic",
+      "version": "2.1.1-20180720",
+      "url": "https://bitbucket.org/eunjeon/mecab-ko-dic/downloads/mecab-ko-dic-2.1.1-20180720.tar.gz",
+      "sha256": "fd62d3d6d8fa85145528065fabad4d7cb20f6b2201e71be4081a4e9701a5b330",
+      "licence": "Apache-2.0",
+      "archive": "mecab-ko-dic-2.1.1-20180720",
+      "encoding": "utf-8",
+      "decompositions": true
+    }
+  ],
+  "packs": [
+    {
+      "id": "Rowles.LeanCorpus.Chinese",
+      "resources": [
+        { "language": "zh", "source": "jieba", "resource": "zh.dict.txt", "identity": "jieba/67fa2e3+sha256:7197c3211ddd9896", "sha256": "7197c3211ddd98962b036cdf40324d1ea2bfaa12bd028e68faa70111a88e12a8" }
+      ]
+    },
+    {
+      "id": "Rowles.LeanCorpus.Japanese",
+      "resources": [
+        { "language": "ja", "source": "mecab-naist-jdic", "resource": "ja.jlc", "identity": "mecab-naist-jdic/0.6.3b-20111013+sha256:11bbabef26884a4a", "sha256": "6fac85e5d9d9f21f0531c295870be5aa799cc072e71352b904b2acdea5d3c252" }
+      ]
+    },
+    {
+      "id": "Rowles.LeanCorpus.Korean",
+      "resources": [
+        { "language": "ko", "source": "mecab-ko-dic", "resource": "ko.jlc", "identity": "mecab-ko-dic/2.1.1-20180720+sha256:0d3b770531d13b3c", "sha256": "d9efbd0cc6a9a79e9ed5c89c8323c5cbe3eb8fb8513777838c74c25b67db5ef5" }
+      ]
+    },
+    {
+      "id": "Rowles.LeanCorpus.SouthEastAsian",
+      "resources": [
+        { "language": "th", "source": "icu-thaidict", "resource": "th.dict.txt", "identity": "icu-thaidict/79.1+sha256:3166abde40c0f44a", "sha256": "3166abde40c0f44ab91c28f5ce96d7d1472cb7882e1c0bda0a72f8f69dba4274" },
+        { "language": "lo", "source": "icu-laodict", "resource": "lo.dict.txt", "identity": "icu-laodict/79.1+sha256:3c876934a3fa8103", "sha256": "3c876934a3fa81031d2333525eafaca6a7c9f842e3b98f18c38880420afb5d36" },
+        { "language": "my", "source": "icu-burmesedict", "resource": "my.dict.txt", "identity": "icu-burmesedict/79.1+sha256:61d8abc3d9102b2f", "sha256": "61d8abc3d9102b2f9bf0c9f44db0d7ab89b18172d8cd26832e4c83174bd8673b" },
+        { "language": "km", "source": "icu-khmerdict", "resource": "km.dict.txt", "identity": "icu-khmerdict/79.1+sha256:87bee2d17cd5148a", "sha256": "87bee2d17cd5148aa36957eb05409eefc124de8ad519b81b789298ef3e60b5d9" }
+      ]
+    }
+  ]
+}

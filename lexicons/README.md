@@ -2,6 +2,13 @@
 
 The `lexicons` directory contains optional language data used by text-analysis components. Some files are human-readable source or runtime data; the Japanese `.jlc` file is a generated binary runtime asset.
 
+> [!IMPORTANT]
+> `chinese-dict.txt` and `japanese.jlc` do not meet the language pack licence policy (ADR056) and
+> are kept only as test data for the existing `zh` and `ja` identities. They are not in any
+> package. For Chinese, Japanese, Korean, Thai, Lao, Burmese and Khmer, use the language packs
+> (`Rowles.LeanCorpus.Chinese`, `.Japanese`, `.Korean` and `.SouthEastAsian`), whose data is built
+> from pinned, permissively licensed sources by `./devops lexicon build` and is never committed.
+
 ## Choose a workflow
 
 | I want to... | Start here |
@@ -17,8 +24,8 @@ The `lexicons` directory contains optional language data used by text-analysis c
 | --- | ---: | --- | --- |
 | `kstem-dict.txt` | About 27,500 entries | `KStemmer` and `KStemLexicon` | Derived from the Lucene.NET KStem word list, Apache 2.0 |
 | `thai-dict.txt` | About 200 entries | `ThaiTokeniser` | Minimal starter data; larger ICU data uses the Unicode licence |
-| `chinese-dict.txt` | About 2,500 entries | `ChineseLexiconTokeniser` | Derived from CC-CEDICT data, BSD |
-| `japanese.jlc` | 325,871 surface forms | `JapaneseTokeniser` | Converted from Lucene.NET Kuromoji data, Apache 2.0 |
+| `chinese-dict.txt` | About 2,500 entries | `ChineseLexiconTokeniser` | Derived from CC-CEDICT data, CC BY-SA 3.0 (not BSD, as this table used to say) |
+| `japanese.jlc` | 325,871 surface forms | `JapaneseTokeniser` | Converted from Lucene.NET Kuromoji data, which is mecab-ipadic; its licence adds a condition from ICOT beyond the Apache 2.0 terms of the Lucene code |
 | `en_US.aff`, `en_US.dic` | About 49,000 entries | Hunspell benchmarks (`HunspellDictionary`) | Debian `hunspell-en-us` 1:2020.12.07-4, SCOWL-derived; copyright and permission notice in `en_US.copyright` |
 
 ### Hunspell `en_US`

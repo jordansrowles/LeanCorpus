@@ -2,6 +2,8 @@
 
 ## Added
 
+- Optional language-pack registration and lexicon-bound analysis identities, with Chinese word-graph segmentation, Japanese and Korean lattice dictionaries, Thai, Lao, Burmese and Khmer segmentation, and a deterministic MeCab compiler. The shared analysis API adds `LanguageLexicon` and `AnalyserFactory.CreateWithLexicon`; existing pipelines and identities remain unchanged until a lexicon is selected.
+
 - Recovery telemetry: a `leancorpus.index.recovery` activity with an `index.recovery.commit_rejected` event per rejected commit, and `leancorpus.index.recovery.commit_rejections`, `leancorpus.index.recovery.fallbacks` and `leancorpus.index.recovery.refusals` counters with bounded `reason` and `outcome` tags. ([2ac8d0db4](https://github.com/jordansrowles/LeanCorpus/commit/2ac8d0db4f821549d94870f793c885acba8c5b93))
 
 - `IndexWriter.LastCommitDiagnostics` reports the most recent commit, prepared commit, compaction or forced merge as phases in protocol order, with durability candidates kept separate from persistence requests (files and bytes), pre- and post-publication directory barrier results including unsupported volumes, compound packing during and before the operation, the reopen durability baseline, and process-wide retry deltas. A failed operation keeps the evidence of the phases it completed and names the phase that failed. ([dfd624fa7](https://github.com/jordansrowles/LeanCorpus/commit/dfd624fa7bfbaa26734eb2e22ce65f1594a9a971))
@@ -18,4 +20,10 @@
 
 ## Fixed
 
+- Japanese dictionary lookups borrow codec sections while holding the dictionary lifetime lock, avoiding repeated copies of the target maps, entries and connection-cost matrix.
+
 - Merges emit the documented `leancorpus.index.merge` activity and record `leancorpus.index.merge.duration`, `leancorpus.index.merge.segments` and the metrics snapshot's merge totals, none of which were recorded before. ([eb1277b25](https://github.com/jordansrowles/LeanCorpus/commit/eb1277b259e8f21f554a14a9e2aba3adc8592cf8))
+
+## Deprecated
+
+- `ChineseLexicon.Default`: use explicit language-pack or file registration. The legacy fallback remains available and reports its use through `IsFallback` and a trace warning.

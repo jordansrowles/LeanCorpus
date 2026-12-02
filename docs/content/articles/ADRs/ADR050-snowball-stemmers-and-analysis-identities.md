@@ -4,7 +4,7 @@ title: "Snowball stemmers and analysis identities"
 date: 2026-11-20
 status: Accepted
 version-added: v4.0.0
-last-updated: 2026-11-22
+last-updated: 2026-12-01
 summary: "The nine Snowball-language stemmers are generated from pinned official Snowball 3.2.0 sources and must match the reference exactly. Each default language pipeline has an identity that changes exactly when its output can change, and the factory can replace or remove a language's stemmer."
 areas: [analysis, stemmers, devops]
 relates-to: [ADR021]
@@ -69,7 +69,14 @@ LeanCorpus does not commit copyleft data.
      4.0 versions follow them: `zh`, `ja` and `ko` were `0.1.0` (1.1.1 to 1.4.2), `0.1.1` (2.0.0
      to 2.1.1), `0.1.2` (2.2.0) and `0.2.0` (2.3.0 to 3.1.1), and are `0.3.0` in 4.0; `sk` was
      `0.1.0` (2.2.0 to 3.1.1) and is `0.2.0` in 4.0, which also carries the Slovak stemmer rework.
-     The Snowball line has no identity before 4.0.
+     The Snowball line has no identity before 4.0. `th`, `lo`, `my` and `km` joined the factory
+     at `0.1.0` (ADR056).
+   - **Lexicon pipelines** (`zh-lexicon`, `ja-lexicon`, `ko-lexicon`, `th-lexicon`, `lo-lexicon`,
+     `my-lexicon`, `km-lexicon`, kind `lexicon`): the pipeline a language uses with a registered
+     lexicon, on the Rowles line. Its full identity appends the lexicon's identity
+     (`rowles-analysis/zh-lexicon/0.1.0+jieba/...`), and its fingerprint is taken over small
+     committed test lexicons, so it follows the algorithm while the appended identity follows
+     the data (ADR056).
 
    `analysis-versions.json` records each language's version, generated-code hash and a
    fingerprint of the default pipeline's output over a fixed corpus. The generated
@@ -116,3 +123,4 @@ no output change ships under an old identity.
 | 2026-11-21 | Clarified | Stated the limits of fixture provenance checks. | `#131` |
 | 2026-11-21 | Amended | Corrected the pre-4.0 output claim; identities are recorded and enforced per index (ADR051). | `#131` |
 | 2026-11-22 | Amended | Rowles-line versions follow the pre-4.0 output eras; the code hash covers the runtime; the fingerprint corpus is pinned; added `--code-only`; `sk` is `0.2.0`. | `#131` |
+| 2026-12-01 | Amended | Added `th`, `lo`, `my` and `km` at `0.1.0`, and lexicon pipeline entries whose identity appends the registered lexicon's. | `#142` |

@@ -1,0 +1,137 @@
+using System.Security.Cryptography;
+using System.Text;
+using Rowles.LeanCorpus.Analysis;
+using Rowles.LeanCorpus.Analysis.Analysers;
+using Rowles.LeanCorpus.Analysis.Tokenisers;
+using Rowles.LeanCorpus.Tests.Analysis;
+using Rowles.LeanCorpus.Tests.Shared.Infrastructure;
+using Xunit;
+
+namespace Rowles.Text.Tests;
+
+/// <summary>Lexicon registration and lexicon identities (ADR056).</summary>
+[Category(TestCategory.Unit)]
+[Area(TestArea.Analysers)]
+[Collection(LexiconRegistryCollection.Name)]
+public sealed class LanguageLexiconTests : IDisposable
+{
+    public LanguageLexiconTests() => AnalyserFactory.ResetLexicons();
+
+    public void Dispose() => AnalyserFactory.ResetLexicons();
+
+    [Fact]
+    public void Registration_SwitchesTheDefaultPipelineAndIdentity()
+    {
+        string before = AnalyserFactory.GetDefaultAnalysisId("zh");
+        var lexicon = LexiconFixtures.Fixture("zh");
+
+        AnalyserFactory.UseLexicon(lexicon);
+
+        string expected = AnalyserFactory.GetAnalysisId("zh", lexicon);
+        Assert.Equal("rowles-analysis/zh/0.3.0", before);
+        Assert.StartsWith("rowles-analysis/zh-lexicon/", expected, StringComparison.Ordinal);
+        Assert.EndsWith("+fixture-zh", expected, StringComparison.Ordinal);
+        Assert.Equal(expected, AnalyserFactory.GetDefaultAnalysisId("zh-Hans"));
+        Assert.Equal(expected, AnalysisIdentity.Of(AnalyserFactory.Create("ZH")));
+        Assert.Same(lexicon, AnalyserFactory.GetLexicon("zh-CN"));
+
+        const string text = "敏捷的狐狸跳过了懒惰的狗";
+        Assert.Equal(Describe(AnalyserFactory.CreateWithLexicon("zh", lexicon), text), Describe(AnalyserFactory.Create("zh"), text));
+        // The stemmer overload keeps the registered tokeniser.
+        Assert.Equal(Describe(AnalyserFactory.Create("zh"), text), Describe(AnalyserFactory.Create("zh", stemmer: null), text));
+        // Other languages are unaffected.
+        Assert.Equal("rowles-analysis/ja/0.3.0", AnalyserFactory.GetDefaultAnalysisId("ja"));
+    }
+
+    [Fact]
+    public void Registration_IsOncePerLanguage()
+    {
+        AnalyserFactory.UseLexicon(LexiconFixtures.Fixture("th"));
+
+        // The same identity again does nothing; a different one is refused.
+        AnalyserFactory.UseLexicon(LanguageLexicon.FromFile("th", Path.Combine(LexiconFixtures.Root, "th.txt"), "fixture-th"));
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            AnalyserFactory.UseLexicon(LanguageLexicon.FromFile("th", Path.Combine(LexiconFixtures.Root, "th.txt"), "other")));
+        Assert.Contains("fixture-th", exception.Message, StringComparison.Ordinal);
+
+        AnalyserFactory.ResetLexicons();
+        Assert.Null(AnalyserFactory.GetLexicon("th"));
+        Assert.Equal("rowles-analysis/th/0.1.0", AnalyserFactory.GetDefaultAnalysisId("th"));
+    }
+
+    [Fact]
+    public void Registration_ValidatesTheDataBeforeRegistering()
+    {
+        var malformed = LanguageLexicon.FromStream("zh", () => new MemoryStream(Encoding.UTF8.GetBytes("狗 many\n")), "bad");
+
+        Assert.Throws<InvalidDataException>(() => AnalyserFactory.UseLexicon(malformed));
+        Assert.Null(AnalyserFactory.GetLexicon("zh"));
+        Assert.Throws<InvalidDataException>(() => AnalyserFactory.UseLexicon(
+            "ja", () => new MemoryStream(Encoding.UTF8.GetBytes("not a codec")), "bad"));
+    }
+
+    [Fact]
+    public void Lexicon_ValidatesItsLanguageAndIdentity()
+    {
+        Assert.Throws<NotSupportedException>(() => LanguageLexicon.FromStream("en", () => Stream.Null, "x"));
+        Assert.Throws<ArgumentException>(() => LanguageLexicon.FromStream("zh", () => Stream.Null, "has space"));
+        Assert.Throws<ArgumentException>(() => LanguageLexicon.FromStream("zh", () => Stream.Null, ""));
+        Assert.Throws<ArgumentException>(() => LanguageLexicon.FromStream("zh", () => Stream.Null, new string('x', LanguageLexicon.MaxIdentityLength + 1)));
+        Assert.Throws<ArgumentNullException>(() => LanguageLexicon.FromStream("zh", null!, "x"));
+        Assert.Throws<ArgumentException>(() => AnalyserFactory.CreateWithLexicon("zh", LexiconFixtures.Fixture("th")));
+        Assert.Throws<ArgumentException>(() => AnalyserFactory.GetAnalysisId("ja", LexiconFixtures.Fixture("ko")));
+        Assert.Equal("zh", LanguageLexicon.FromStream("ZH-Hant-TW", () => Stream.Null, "x").LanguageCode);
+    }
+
+    [Fact]
+    public void FileLexicon_DefaultIdentity_IsTheContentHashOrTheCodecIdentity()
+    {
+        string text = Path.Combine(LexiconFixtures.Root, "zh.txt");
+        string hash = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(text)))[..16];
+        Assert.Equal($"sha256:{hash}", LanguageLexicon.FromFile("zh", text).Identity);
+
+        string codec = Path.Combine(RepositoryTemporaryStorage.GetAreaRoot("tests"), $"lexicon_{Guid.NewGuid():N}.jlc");
+        File.WriteAllBytes(codec, LexiconFixtures.Codec("ja"));
+        try
+        {
+            var lexicon = LanguageLexicon.FromFile("ja", codec);
+            Assert.StartsWith("fixture-ja/1+sha256:", lexicon.Identity, StringComparison.Ordinal);
+            Assert.Equal(["日本語", "窓"], Analyse(AnalyserFactory.CreateWithLexicon("ja", lexicon), "日本語の窓から"));
+        }
+        finally
+        {
+            // The lexicon keeps the file open for the life of the process on some platforms.
+            try { File.Delete(codec); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    [Fact]
+    public void LexiconPipelines_UseTheLanguagesStopWordsWithoutStemming()
+    {
+        // の and から are Japanese stop words.
+        Assert.Equal(["日本語", "窓"], Analyse(AnalyserFactory.CreateWithLexicon("ja", LexiconFixtures.Fixture("ja")), "日本語の窓から"));
+        Assert.Equal(["ภาษา", "ไทย"], Analyse(AnalyserFactory.CreateWithLexicon("th", LexiconFixtures.Fixture("th")), "ภาษาไทย"));
+        Assert.Equal(["ภาษาไทย"], Analyse(AnalyserFactory.Create("th"), "ภาษาไทย"));
+    }
+
+    private static string[] Analyse(IAnalyser analyser, string text)
+    {
+        var sink = new MaterialisingTokenSink();
+        analyser.Analyse(text, sink);
+        return sink.Tokens.Select(static token => token.Text).ToArray();
+    }
+
+    private static string[] Describe(IAnalyser analyser, string text)
+    {
+        var sink = new MaterialisingTokenSink();
+        analyser.Analyse(text, sink);
+        return sink.Tokens.Select(static token => $"{token.Text} {token.StartOffset} {token.EndOffset} {token.PositionIncrement}").ToArray();
+    }
+}
+
+/// <summary>Serialises tests that register process-wide lexicons.</summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class LexiconRegistryCollection
+{
+    public const string Name = "Lexicon registry";
+}

@@ -142,6 +142,101 @@
       "fingerprintVersion": "0.3.0"
     },
     {
+      "code": "th",
+      "line": "rowles",
+      "version": "0.1.0",
+      "stemmer": "none (Thai runs kept whole by IcuTokeniser)",
+      "fingerprint": "1332d0f1bd8733b3e066d9b225de8eb40a5b83f5186598ce894b5ebac27b7a11",
+      "fingerprintVersion": "0.1.0"
+    },
+    {
+      "code": "lo",
+      "line": "rowles",
+      "version": "0.1.0",
+      "stemmer": "none (Lao runs kept whole by IcuTokeniser)",
+      "fingerprint": "0a9819a4ea6c595db29be464618fc52858787eb972358b5352c5644ee8ecbb8c",
+      "fingerprintVersion": "0.1.0"
+    },
+    {
+      "code": "my",
+      "line": "rowles",
+      "version": "0.1.0",
+      "stemmer": "none (Burmese runs kept whole by IcuTokeniser)",
+      "fingerprint": "d9f04910032dfe9587a8b7627c40dd53ffe8fbe6b752eefbb57e057c1120a702",
+      "fingerprintVersion": "0.1.0"
+    },
+    {
+      "code": "km",
+      "line": "rowles",
+      "version": "0.1.0",
+      "stemmer": "none (Khmer runs kept whole by IcuTokeniser)",
+      "fingerprint": "3047583780d1d9be4c0d9f8c37b645bc012ef2ad87b3e6195773eab64d44d735",
+      "fingerprintVersion": "0.1.0"
+    },
+    {
+      "code": "zh-lexicon",
+      "line": "rowles",
+      "version": "0.1.0",
+      "stemmer": "none (ChineseWordGraphTokeniser over a registered jieba-format lexicon)",
+      "fingerprint": "90dc4d5c81fd59d66f0958ded635b8dd2b3bb9851530cdd3f622e74d1c535807",
+      "fingerprintVersion": "0.1.0",
+      "kind": "lexicon"
+    },
+    {
+      "code": "ja-lexicon",
+      "line": "rowles",
+      "version": "0.1.0",
+      "stemmer": "none (lattice segmentation over a registered codec)",
+      "fingerprint": "9d1cd1ffc9737aba3027a6dc4dcf2c832ee3ace0e150a053cea196445a15d35f",
+      "fingerprintVersion": "0.1.0",
+      "kind": "lexicon"
+    },
+    {
+      "code": "ko-lexicon",
+      "line": "rowles",
+      "version": "0.1.0",
+      "stemmer": "none (lattice segmentation with decomposition over a registered mecab-ko-dic codec)",
+      "fingerprint": "e39717c15d00a53556d6923aeeadea04c8faafe44b0f8e4e79a71699811ef2f5",
+      "fingerprintVersion": "0.1.0",
+      "kind": "lexicon"
+    },
+    {
+      "code": "th-lexicon",
+      "line": "rowles",
+      "version": "0.1.0",
+      "stemmer": "none (ScriptDictionaryTokeniser over a registered word list)",
+      "fingerprint": "7f4336a15dc902661f7ea5a31548e8326a0517a15d3395a28e68aad83132f3bd",
+      "fingerprintVersion": "0.1.0",
+      "kind": "lexicon"
+    },
+    {
+      "code": "lo-lexicon",
+      "line": "rowles",
+      "version": "0.1.0",
+      "stemmer": "none (ScriptDictionaryTokeniser over a registered word list)",
+      "fingerprint": "51cfda1a57be7c95f87f9745b4123872adfb2877efdd05d7d0968727d56d1ff2",
+      "fingerprintVersion": "0.1.0",
+      "kind": "lexicon"
+    },
+    {
+      "code": "my-lexicon",
+      "line": "rowles",
+      "version": "0.1.0",
+      "stemmer": "none (ScriptDictionaryTokeniser over a registered word list)",
+      "fingerprint": "d4ad44f42ad705af437f7c740618f35fa7959628b4bb057245570f57409597fc",
+      "fingerprintVersion": "0.1.0",
+      "kind": "lexicon"
+    },
+    {
+      "code": "km-lexicon",
+      "line": "rowles",
+      "version": "0.1.0",
+      "stemmer": "none (ScriptDictionaryTokeniser over a registered word list)",
+      "fingerprint": "293f7b08e8557eb867ff9915262209e1a5e956452dda3cd4c7c595831c1db67d",
+      "fingerprintVersion": "0.1.0",
+      "kind": "lexicon"
+    },
+    {
       "code": "standard",
       "line": "rowles",
       "version": "0.1.0",
@@ -164,5 +259,5 @@
       "kind": "analyser"
     }
   ],
-  "fingerprintCorpusSha256": "03830c56c030a11e0bcf5b16d960cb29649eefc0b733eb97735bcb4f1ad5b3bb"
+  "fingerprintCorpusSha256": "99e576ae450a67f8cfc4cae299484e8f6725421a9549cae8231362c1504a1c03"
 }

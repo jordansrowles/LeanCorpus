@@ -25,6 +25,10 @@
     <ProjectReference Include="..\..\..\core\Rowles.LeanCorpus.Compression.Snappy\Rowles.LeanCorpus.Compression.Snappy.csproj" />
     <ProjectReference Include="..\..\..\core\Rowles.LeanCorpus.Compression.Zstandard\Rowles.LeanCorpus.Compression.Zstandard.csproj" />
     <ProjectReference Include="..\..\tooling\Rowles.LeanCorpus.Cli\Rowles.LeanCorpus.Cli.csproj" />
+    <ProjectReference Include="..\..\..\core\langs\Rowles.LeanCorpus.Chinese\Rowles.LeanCorpus.Chinese.csproj" />
+    <ProjectReference Include="..\..\..\core\langs\Rowles.LeanCorpus.Japanese\Rowles.LeanCorpus.Japanese.csproj" />
+    <ProjectReference Include="..\..\..\core\langs\Rowles.LeanCorpus.Korean\Rowles.LeanCorpus.Korean.csproj" />
+    <ProjectReference Include="..\..\..\core\langs\Rowles.LeanCorpus.SouthEastAsian\Rowles.LeanCorpus.SouthEastAsian.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -38,6 +42,7 @@
     <Compile Include="..\fixtures\snowball\reference\**\*.cs" LinkBase="TextIntegration\Snowball\Reference" />
     <Compile Include="..\fixtures\snowball\SnowballFixtures.cs" Link="TextIntegration\Snowball\SnowballFixtures.cs" />
     <Compile Include="..\fixtures\snowball\SnowballReference.cs" Link="TextIntegration\Snowball\SnowballReference.cs" />
+    <Compile Include="..\fixtures\analysis\LexiconFixtures.cs" Link="TextIntegration\Analysis\LexiconFixtures.cs" />
     <Compile Include="..\Rowles.LeanCorpus.Tests.Shared\Fixtures\TestDirectoryFixture.cs"
              Link="Foundation\Infrastructure\TestDirectoryFixture.cs" />
     <Compile Include="..\Rowles.LeanCorpus.Tests.Shared\Fixtures\HistoricalCodecFixtures.cs"

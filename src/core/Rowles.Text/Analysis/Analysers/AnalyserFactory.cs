@@ -15,6 +15,114 @@ public static class AnalyserFactory
     public static OwnedJapaneseAnalyser CreateOwnedJapaneseAnalyser(string dictionaryPath)
         => new(dictionaryPath);
 
+    private static readonly Lock LexiconLock = new();
+    private static readonly Dictionary<string, LanguageLexicon> Lexicons = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Registers a lexicon, such as a language pack's data, as the default for its language, so
+    /// <see cref="Create(string)"/> and <see cref="GetDefaultAnalysisId"/> use it.
+    /// </summary>
+    /// <param name="languageCode">A BCP 47 language tag: zh, ja, ko, th, lo, my or km.</param>
+    /// <param name="open">Opens the data. Called once; the stream is disposed after use.</param>
+    /// <param name="identity">The data's identity, such as a language pack's <c>Identity</c>.</param>
+    /// <exception cref="ArgumentNullException">Thrown when an argument is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="identity"/> is invalid.</exception>
+    /// <exception cref="NotSupportedException">Thrown when the language does not take a lexicon.</exception>
+    /// <exception cref="InvalidDataException">Thrown when the data is malformed.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when a lexicon with a different identity is already registered.</exception>
+    /// <remarks>See <see cref="UseLexicon(LanguageLexicon)"/>.</remarks>
+    /// <example>
+    /// <code>
+    /// // Before creating analysers, with the Rowles.LeanCorpus.Chinese package:
+    /// AnalyserFactory.UseLexicon("zh", ChineseLexiconPack.Open, ChineseLexiconPack.Identity);
+    /// </code>
+    /// </example>
+    public static void UseLexicon(string languageCode, Func<Stream> open, string identity)
+        => UseLexicon(LanguageLexicon.FromStream(languageCode, open, identity));
+
+    /// <summary>Registers a lexicon as the default for its language.</summary>
+    /// <param name="lexicon">The lexicon. Its data is loaded and validated now.</param>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="lexicon"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidDataException">Thrown when the data is malformed.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when a lexicon with a different identity is already registered.</exception>
+    /// <remarks>
+    /// <para>Register before creating analysers. From then on, <see cref="Create(string)"/> for the
+    /// language builds the lexicon's tokeniser and declares
+    /// <see cref="GetAnalysisId(string, LanguageLexicon)"/>, which includes the lexicon's identity. An
+    /// index that recorded the previous identity refuses the change unless it is accepted or the
+    /// field is reindexed. Analysers created earlier keep their pipeline.</para>
+    /// <para>A language has one registered lexicon for the life of the process. Registering the
+    /// same identity again does nothing; a different identity throws.</para>
+    /// </remarks>
+    public static void UseLexicon(LanguageLexicon lexicon)
+    {
+        ArgumentNullException.ThrowIfNull(lexicon);
+        lock (LexiconLock)
+        {
+            if (Lexicons.TryGetValue(lexicon.LanguageCode, out var existing))
+            {
+                if (string.Equals(existing.Identity, lexicon.Identity, StringComparison.Ordinal))
+                    return;
+
+                throw new InvalidOperationException(
+                    $"A '{lexicon.LanguageCode}' lexicon is already registered ({existing.Identity}); it cannot be replaced by {lexicon.Identity}.");
+            }
+
+            lexicon.EnsureLoaded();
+            Lexicons.Add(lexicon.LanguageCode, lexicon);
+        }
+    }
+
+    /// <summary>Gets the lexicon registered for a language, or <see langword="null"/>.</summary>
+    /// <param name="languageCode">A BCP 47 language tag.</param>
+    /// <returns>The registered lexicon, or <see langword="null"/> when there is none.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="languageCode"/> is <see langword="null"/>.</exception>
+    public static LanguageLexicon? GetLexicon(string languageCode)
+    {
+        ArgumentNullException.ThrowIfNull(languageCode);
+        string tag = languageCode.Split('-')[0].ToLowerInvariant();
+        lock (LexiconLock)
+            return Lexicons.GetValueOrDefault(tag);
+    }
+
+    /// <summary>
+    /// Creates the analyser for a language with an explicit lexicon, without registering it.
+    /// </summary>
+    /// <param name="languageCode">A BCP 47 language tag whose primary subtag matches the lexicon's.</param>
+    /// <param name="lexicon">The lexicon.</param>
+    /// <returns>An analyser that declares <see cref="GetAnalysisId(string, LanguageLexicon)"/>.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when an argument is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">Thrown when the lexicon is for another language.</exception>
+    /// <exception cref="InvalidDataException">Thrown when the lexicon data is malformed.</exception>
+    /// <remarks>
+    /// The pipeline is the language's lexicon tokeniser, lower-casing and the language's stop words,
+    /// without stemming.
+    /// </remarks>
+    public static IAnalyser CreateWithLexicon(string languageCode, LanguageLexicon lexicon)
+    {
+        var language = ResolveWithLexicon(languageCode, lexicon);
+        return new LanguageAnalyser(lexicon.CreateTokeniser(), language.StopWords, stemmer: null, keywordMarker: null, LexiconIdentityOf(language, lexicon));
+    }
+
+    /// <summary>Returns the identity of the pipeline <see cref="CreateWithLexicon(string, LanguageLexicon)"/> builds.</summary>
+    /// <param name="languageCode">A BCP 47 language tag whose primary subtag matches the lexicon's.</param>
+    /// <param name="lexicon">The lexicon.</param>
+    /// <returns>
+    /// The identity, such as <c>rowles-analysis/zh-lexicon/0.1.0+jieba/67fa2e3+sha256:7197c3211ddd9896</c>:
+    /// the lexicon pipeline's identity, then <c>+</c> and the lexicon's identity.
+    /// </returns>
+    /// <exception cref="ArgumentNullException">Thrown when an argument is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">Thrown when the lexicon is for another language.</exception>
+    public static string GetAnalysisId(string languageCode, LanguageLexicon lexicon)
+        => LexiconIdentityOf(ResolveWithLexicon(languageCode, lexicon), lexicon);
+
+    /// <summary>Clears registered lexicons. Tests only.</summary>
+    internal static void ResetLexicons()
+    {
+        lock (LexiconLock)
+            Lexicons.Clear();
+    }
+
     /// <summary>
     /// Creates the default analyser for the specified language.
     /// </summary>
@@ -22,7 +130,7 @@ public static class AnalyserFactory
     /// A BCP 47 language tag. The primary subtag is used; region and script
     /// subtags are stripped (so <c>"pt-BR"</c> resolves to Portuguese,
     /// <c>"zh-Hans"</c> to Chinese, <c>"en-GB"</c> to English).
-    /// Supported primary subtags: en, fr, de, es, it, pt, nl, ru, ar, sk, zh, ja, ko.
+    /// Supported primary subtags: en, fr, de, es, it, pt, nl, ru, ar, sk, zh, ja, ko, th, lo, my, km.
     /// </param>
     /// <returns>A configured analyser for the language.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="languageCode"/> is <see langword="null"/>.</exception>
@@ -32,7 +140,11 @@ public static class AnalyserFactory
     /// then stem: en, fr, de, es, it, pt, nl, ru and ar use the official Snowball 3.2.0 algorithms
     /// (English is Porter2), and sk uses <see cref="SlovakStemmer"/>. Chinese uses lexicon
     /// segmentation, Japanese uses dictionary-backed Viterbi segmentation, and Korean keeps Hangul word
-    /// runs intact; these three do not stem. For Arabic, upstream hamza normalisation is recommended.</para>
+    /// runs intact; these three do not stem. Thai, Lao, Burmese and Khmer keep each run of their script
+    /// as one token and remove no stop words. For Arabic, upstream hamza normalisation is recommended.</para>
+    /// <para>When a lexicon is registered for the language with <see cref="UseLexicon(LanguageLexicon)"/>,
+    /// the pipeline uses the lexicon's tokeniser instead (zh, ja, ko, th, lo, my and km), and its
+    /// identity includes the lexicon's.</para>
     /// <para>To keep a language's tokeniser and stop words but change or disable stemming, use
     /// <see cref="Create(string, ISpanStemmer?)"/>. <see cref="GetDefaultAnalysisId"/> identifies the
     /// default pipeline, so callers can tell when a reindex is needed.</para>
@@ -40,6 +152,10 @@ public static class AnalyserFactory
     public static IAnalyser Create(string languageCode)
     {
         var language = Resolve(languageCode);
+        var lexicon = RegisteredLexicon(language.Tag);
+        if (lexicon is not null)
+            return new LanguageAnalyser(lexicon.CreateTokeniser(), language.StopWords, stemmer: null, keywordMarker: null, LexiconIdentityOf(language, lexicon));
+
         return new LanguageAnalyser(language.Tokeniser(), language.StopWords, language.DefaultStemmer(), keywordMarker: null, IdentityOf(language));
     }
 
@@ -93,14 +209,44 @@ public static class AnalyserFactory
     /// reported no identities, and their output matches none of these: 4.0 also keeps position gaps
     /// where stop words are removed. The identity describes only the built-in default pipeline.</para>
     /// </remarks>
-    public static string GetDefaultAnalysisId(string languageCode) => IdentityOf(Resolve(languageCode));
+    public static string GetDefaultAnalysisId(string languageCode)
+    {
+        var language = Resolve(languageCode);
+        var lexicon = RegisteredLexicon(language.Tag);
+        return lexicon is null ? IdentityOf(language) : LexiconIdentityOf(language, lexicon);
+    }
 
     private static string IdentityOf(LanguageDefinition language)
         => AnalysisIdentities.Find(language.Tag)
             ?? throw new InvalidOperationException($"No analysis identity is defined for '{language.Tag}'.");
 
+    private static string LexiconIdentityOf(LanguageDefinition language, LanguageLexicon lexicon)
+    {
+        string pipeline = AnalysisIdentities.Find(language.Tag + "-lexicon")
+            ?? throw new InvalidOperationException($"No lexicon analysis identity is defined for '{language.Tag}'.");
+        return pipeline + "+" + lexicon.Identity;
+    }
+
+    private static LanguageLexicon? RegisteredLexicon(string tag)
+    {
+        lock (LexiconLock)
+            return Lexicons.GetValueOrDefault(tag);
+    }
+
+    private static LanguageDefinition ResolveWithLexicon(string languageCode, LanguageLexicon lexicon)
+    {
+        ArgumentNullException.ThrowIfNull(lexicon);
+        var language = Resolve(languageCode);
+        if (!string.Equals(language.Tag, lexicon.LanguageCode, StringComparison.Ordinal))
+            throw new ArgumentException($"The lexicon is for '{lexicon.LanguageCode}', not '{language.Tag}'.", nameof(lexicon));
+        return language;
+    }
+
     private static IAnalyser Build(LanguageDefinition language, ISpanStemmer? stemmer)
-        => new LanguageAnalyser(language.Tokeniser(), language.StopWords, stemmer);
+    {
+        var lexicon = RegisteredLexicon(language.Tag);
+        return new LanguageAnalyser(lexicon?.CreateTokeniser() ?? language.Tokeniser(), language.StopWords, stemmer);
+    }
 
     private static LanguageDefinition Resolve(string languageCode)
     {
@@ -120,10 +266,13 @@ public static class AnalyserFactory
             "nl" => new(tag, static () => new Tokeniser(), StopWords.Dutch, static () => new DutchStemmer()),
             "ru" => new(tag, static () => new Tokeniser(), StopWords.Russian, static () => new RussianStemmer()),
             "ar" => new(tag, static () => new Tokeniser(), StopWords.Arabic, static () => new ArabicStemmer()),
+#pragma warning disable CS0618 // The built-in fallback stays the default until a lexicon is registered.
             "zh" => new(tag, static () => new ChineseLexiconTokeniser(ChineseLexicon.Default), StopWords.Chinese, static () => null),
+#pragma warning restore CS0618
             "ja" => new(tag, static () => new JapaneseTokeniser(), StopWords.Japanese, static () => null),
             "ko" => new(tag, static () => new CJKBigramTokeniser(), StopWords.Korean, static () => null),
             "sk" => new(tag, static () => new Tokeniser(), StopWords.Slovak, static () => new SlovakStemmer()),
+            "th" or "lo" or "my" or "km" => new(tag, static () => new IcuTokeniser(), [], static () => null),
             _ => throw new NotSupportedException(
                 $"Language '{languageCode}' is not supported. Supported: {string.Join(", ", SupportedLanguages)}.")
         };
@@ -141,6 +290,6 @@ public static class AnalyserFactory
     /// </summary>
     public static IReadOnlyList<string> SupportedLanguages { get; } =
     [
-        "en", "fr", "de", "es", "it", "pt", "nl", "ru", "ar", "zh", "ja", "ko", "sk"
+        "en", "fr", "de", "es", "it", "pt", "nl", "ru", "ar", "zh", "ja", "ko", "sk", "th", "lo", "my", "km"
     ];
 }

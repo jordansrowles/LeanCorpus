@@ -66,11 +66,64 @@ Every pipeline tokenises, lowercases and removes the language's stop words, then
 | `zh` | `ChineseLexiconTokeniser` | None | `rowles-analysis/zh/0.3.0` |
 | `ja` | `JapaneseTokeniser` | None | `rowles-analysis/ja/0.3.0` |
 | `ko` | `CJKBigramTokeniser` | None | `rowles-analysis/ko/0.3.0` |
+| `th` | `IcuTokeniser` | None | `rowles-analysis/th/0.1.0` |
+| `lo` | `IcuTokeniser` | None | `rowles-analysis/lo/0.1.0` |
+| `my` | `IcuTokeniser` | None | `rowles-analysis/my/0.1.0` |
+| `km` | `IcuTokeniser` | None | `rowles-analysis/km/0.1.0` |
 <!-- analysis-languages:end -->
 
 Chinese uses lexicon-based longest-match segmentation, Japanese uses
 dictionary-backed Viterbi segmentation, and Korean keeps Hangul word runs
-intact. For Arabic, upstream hamza normalisation is recommended.
+intact. Thai, Lao, Burmese and Khmer keep each run of their script as one token
+and remove no stop words. For Arabic, upstream hamza normalisation is recommended.
+
+### Language packs
+
+Lexicon data for these languages ships in optional packages that hold data only and reference
+neither LeanCorpus nor Rowles.Text, so one package works with either:
+
+| Package | Languages | Data | Licence |
+|---|---|---|---|
+| `Rowles.LeanCorpus.Chinese` | `zh` | jieba `dict.txt`, 349,046 words with frequencies | MIT |
+| `Rowles.LeanCorpus.Japanese` | `ja` | NAIST-jdic 0.6.3b-20111013, compiled | BSD-3-Clause |
+| `Rowles.LeanCorpus.Korean` | `ko` | mecab-ko-dic 2.1.1-20180720, compiled | Apache-2.0 |
+| `Rowles.LeanCorpus.SouthEastAsian` | `th`, `lo`, `my`, `km` | ICU 79.1 break-iterator word lists | Unicode v3 (Lao also BSD-2-Clause, Burmese BSD-3-Clause) |
+
+Register a pack once, before creating analysers:
+
+```csharp
+AnalyserFactory.UseLexicon(ChineseLexiconPack.LanguageCode, ChineseLexiconPack.Open, ChineseLexiconPack.Identity);
+
+var analyser = AnalyserFactory.Create("zh"); // now uses ChineseWordGraphTokeniser over jieba
+```
+
+From then on `Create(code)` builds the language's lexicon pipeline: the lexicon's tokeniser,
+lower-casing and the language's stop words, without stemming. The registration lasts for the
+process and can be made once per language; registering the same identity again does nothing.
+Without a registration nothing changes: every existing pipeline keeps its tokens and identity.
+
+Use `LanguageLexicon` for your own data, or to build an analyser without registering:
+
+```csharp
+// A UniDic copy compiled with MeCabDictionaryCompiler (see Tokenisers):
+var unidic = LanguageLexicon.FromFile("ja", "/data/unidic-cwj-3.1.0.jlc");
+var analyser = AnalyserFactory.Create("ja", unidic);
+```
+
+`zh` takes a jieba-format dictionary, `ja` and `ko` a `.jlc` codec, and `th`, `lo`, `my` and `km`
+a word list. Pack data is read in place from the assembly image, and codec files are memory
+mapped.
+
+With a lexicon, the analysis identity is the lexicon pipeline's identity followed by the
+lexicon's, for example `rowles-analysis/zh-lexicon/0.1.0+jieba/67fa2e3+sha256:7197c3211ddd9896`
+(`AnalyserFactory.GetAnalysisId(code, lexicon)`, or `GetDefaultAnalysisId(code)` once
+registered). An index written under another identity refuses the change until it is reindexed or
+the change is accepted (see [Index enforcement](#index-enforcement)).
+
+Without a registered lexicon, `zh` still falls back to a 41-word list when no
+`lexicons/chinese-dict.txt` file is found, under the same identity. `ChineseLexicon.IsFallback`
+and a `Trace` warning now report it, `ChineseLexicon.Default` is obsolete, and the fallback will be
+removed in the next major version.
 
 ### Changing or disabling the stemmer
 
@@ -148,6 +201,26 @@ fields analysed by an earlier release with `en`, `fr`, `de`, `es`, `it`, `pt`, `
 `ins` and `vom`. Slovak (`sk`) fields need reindexing too: the 4.0 Slovak stemmer writes every
 stem with a hard final consonant and joins more forms of one word, so `mesto` and `meste`, `kosť`
 and `kosti`, `štát` and `štátu`, or `nový` and `najnovší`, now share a term.
+
+### Tokenisation changes when selecting a pack
+
+The existing Chinese, Japanese and Korean regression texts illustrate the opt-in changes:
+
+| Language | Legacy pipeline | Pack pipeline |
+| --- | --- | --- |
+| Chinese | Many single-character tokens, such as `敏`, `捷`, `狐`, `狸` | Dictionary words such as `敏捷` and `狐狸` |
+| Japanese | 15 tokens on the existing sample | The same 15 tokens with NAIST-jdic on that sample; other inputs can differ |
+| Korean | 12 whitespace-separated Hangul runs | 19 morphemes; endings may remain until part-of-speech filtering is added |
+
+The Thai, Lao, Burmese and Khmer samples split into 7, 8, 7 and 6 tokens respectively with the
+ICU word lists. The algorithms use those lists; they do not implement ICU's complete break
+iterator. Korean part-of-speech filters, user dictionaries and further decompounding modes are
+tracked in [#143](https://github.com/jordansrowles/LeanCorpus/issues/143).
+
+Explicit per-analyser selection uses `AnalyserFactory.CreateWithLexicon(code, lexicon)`. It does
+not register a process-wide default. Existing `IcuTokeniser` instances keep their configured
+behaviour and do not consult the lexicon registry.
+
 
 ## Per-field override
 

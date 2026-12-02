@@ -36,7 +36,11 @@ internal static class ConsumerScenarioCatalog
             ["studio"] = new("studio", "studio", "Microsoft.NET.Sdk.Web", "<AddRazorSupportForMvc>true</AddRazorSupportForMvc>",
                 [], "single", false, false),
             ["orchard-search"] = new("orchard-search", "orchard", "Microsoft.NET.Sdk.Web", string.Empty,
-                ["OrchardCore.Application.Cms.Targets"], "single", false, false)
+                ["OrchardCore.Application.Cms.Targets"], "single", false, false),
+            ["lexicon-chinese"] = new("lexicon-chinese", "lexicon-chinese", "Microsoft.NET.Sdk", string.Empty, [], "single", true, true),
+            ["lexicon-japanese"] = new("lexicon-japanese", "lexicon-japanese", "Microsoft.NET.Sdk", string.Empty, [], "single", true, true),
+            ["lexicon-korean"] = new("lexicon-korean", "lexicon-korean", "Microsoft.NET.Sdk", string.Empty, [], "single", true, true),
+            ["lexicon-southeastasian"] = new("lexicon-southeastasian", "lexicon-southeastasian", "Microsoft.NET.Sdk", string.Empty, [], "single", true, true)
         };
 
     public static bool IsSupportedRole(string? role)

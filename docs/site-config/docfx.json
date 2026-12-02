@@ -19,6 +19,22 @@
           "src": "../../src/core/Rowles.LeanCorpus.Compression.Zstandard"
         },
         {
+          "files": [ "Rowles.LeanCorpus.Chinese.csproj" ],
+          "src": "../../src/core/langs/Rowles.LeanCorpus.Chinese"
+        },
+        {
+          "files": [ "Rowles.LeanCorpus.Japanese.csproj" ],
+          "src": "../../src/core/langs/Rowles.LeanCorpus.Japanese"
+        },
+        {
+          "files": [ "Rowles.LeanCorpus.Korean.csproj" ],
+          "src": "../../src/core/langs/Rowles.LeanCorpus.Korean"
+        },
+        {
+          "files": [ "Rowles.LeanCorpus.SouthEastAsian.csproj" ],
+          "src": "../../src/core/langs/Rowles.LeanCorpus.SouthEastAsian"
+        },
+        {
           "files": [ "Rowles.LeanCorpus.SourceGen.csproj" ],
           "src": "../../src/core/Rowles.LeanCorpus.SourceGen"
         }

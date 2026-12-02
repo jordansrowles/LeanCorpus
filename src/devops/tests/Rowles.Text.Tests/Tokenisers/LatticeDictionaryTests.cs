@@ -1,0 +1,194 @@
+using System.Buffers.Binary;
+using System.Security.Cryptography;
+using System.Text;
+using Rowles.LeanCorpus.Analysis;
+using Rowles.LeanCorpus.Analysis.Tokenisers;
+using Rowles.LeanCorpus.Analysis.Tokenisers.Japanese;
+using Rowles.LeanCorpus.Tests.Analysis;
+using Rowles.LeanCorpus.Tests.Shared.Infrastructure;
+using Xunit;
+
+namespace Rowles.Text.Tests;
+
+/// <summary>
+/// The MeCab dictionary compiler, the version 2 lattice codec and the Korean tokeniser (ADR056).
+/// </summary>
+[Category(TestCategory.Unit)]
+[Area(TestArea.Tokenisers)]
+public sealed class LatticeDictionaryTests
+{
+    [Fact]
+    public void Compiler_IsDeterministic_AndRecordsItsIdentity()
+    {
+        string source = Path.Combine(LexiconFixtures.Root, "ja-mecab");
+        using var first = new MemoryStream();
+        using var second = new MemoryStream();
+        string identity = MeCabDictionaryCompiler.Compile(source, first, LexiconFixtures.CompilerOptions("ja"));
+        string again = MeCabDictionaryCompiler.Compile(source, second, LexiconFixtures.CompilerOptions("ja"));
+
+        Assert.Equal(identity, again);
+        Assert.Equal(first.ToArray(), second.ToArray());
+        Assert.Matches("^fixture-ja/1\\+sha256:[0-9a-f]{16}$", identity);
+        Assert.Equal("JLC1"u8.ToArray(), first.ToArray()[..4]);
+        Assert.Equal(2, BinaryPrimitives.ReadInt32LittleEndian(first.ToArray().AsSpan(4)));
+
+        using var dictionary = new JapaneseDictionary(new MemoryStream(first.ToArray()));
+        Assert.Equal(identity, dictionary.Identity);
+
+        // The same bytes in both builds and on every platform (LeanCorpus checks the same hashes).
+        Assert.Equal(LexiconFixtures.JapaneseFixtureCodecSha256, Convert.ToHexStringLower(SHA256.HashData(first.ToArray())));
+        Assert.Equal(LexiconFixtures.KoreanFixtureCodecSha256, Convert.ToHexStringLower(SHA256.HashData(LexiconFixtures.Codec("ko"))));
+    }
+
+    [Fact]
+    public void Compiler_IdentityFollowsTheSourcesAndOptions()
+    {
+        string source = Path.Combine(LexiconFixtures.Root, "ja-mecab");
+        string plain = MeCabDictionaryCompiler.Compile(source, new MemoryStream(), LexiconFixtures.CompilerOptions("ja"));
+        string decomposed = MeCabDictionaryCompiler.Compile(source, new MemoryStream(), new MeCabCompilerOptions
+        {
+            Name = "fixture-ja",
+            Version = "1",
+            Decompositions = true,
+        });
+
+        Assert.NotEqual(plain, decomposed);
+    }
+
+    [Fact]
+    public void Compiler_DiscardsEmptySurfaceRows_AsMeCabDoes()
+    {
+        string source = Path.Combine(LexiconFixtures.Root, "ja-mecab");
+        string temporary = Path.Combine(RepositoryTemporaryStorage.GetAreaRoot("tests"), $"empty_surface_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(temporary);
+        try
+        {
+            foreach (string file in Directory.GetFiles(source))
+                File.Copy(file, Path.Combine(temporary, Path.GetFileName(file)));
+            // UniDic 3.1.0 contains an empty surface among its punctuation entries.
+            File.WriteAllText(Path.Combine(temporary, "empty.csv"), ",1,2,100,ignored\n");
+            using var output = new MemoryStream();
+            MeCabDictionaryCompiler.Compile(temporary, output, LexiconFixtures.CompilerOptions("ja"));
+            using var dictionary = new JapaneseDictionary(new MemoryStream(output.ToArray()));
+            using var original = new JapaneseDictionary(new MemoryStream(LexiconFixtures.Codec("ja")));
+
+            Assert.Equal(original.Lattice.KnownKeys.Count, dictionary.Lattice.KnownKeys.Count);
+            Assert.Equal(original.Lattice.Metadata["entries"], dictionary.Lattice.Metadata["entries"]);
+            Assert.Equal(Texts(new JapaneseTokeniser(original), "日本語の窓から"),
+                Texts(new JapaneseTokeniser(dictionary), "日本語の窓から"));
+        }
+        finally
+        {
+            Directory.Delete(temporary, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Version2Codec_KeepsSeparateContextIds_AndQuotedSurfaces()
+    {
+        using var dictionary = new JapaneseDictionary(new MemoryStream(LexiconFixtures.Codec("ja")));
+        var lattice = dictionary.Lattice;
+
+        Assert.Equal(JapaneseLanguageCodec.Version2, lattice.Version);
+        var tea = lattice.GetKnownEntry(FindEntry(lattice, "お茶"));
+        Assert.Equal(1, tea.LeftId);
+        Assert.Equal(2, tea.RightId);
+        Assert.Equal(900, tea.WordCost);
+        // A CSV surface in double quotes may contain a comma.
+        Assert.True(FindEntry(lattice, "一,二") >= 0);
+    }
+
+    [Fact]
+    public void Version2Codec_Tokenises()
+    {
+        using var dictionary = new JapaneseDictionary(new MemoryStream(LexiconFixtures.Codec("ja")));
+        var tokeniser = new JapaneseTokeniser(dictionary);
+
+        Assert.Equal(["日本語", "の", "窓", "から"], Texts(tokeniser, "日本語の窓から"));
+        // NUMERIC has no unk.def entry, so it uses DEFAULT's; the group keeps the digits together.
+        Assert.Equal(["2024"], Texts(tokeniser, "2024"));
+        // KANJI has LENGTH 2 and no grouping, so unknown kanji form words of one or two characters.
+        var cats = Texts(tokeniser, "猫猫猫");
+        Assert.Equal(2, cats.Length);
+        Assert.Equal("猫猫猫", string.Concat(cats));
+    }
+
+    [Fact]
+    public void KoreanTokeniser_DecomposesCompoundsAndInflections()
+    {
+        using var dictionary = new KoreanDictionary(new MemoryStream(LexiconFixtures.Codec("ko")));
+        var tokeniser = new KoreanTokeniser(dictionary);
+
+        var tokens = Tokens(tokeniser, "가곡역에서 친구를 만났습니다. 스타트렉");
+        Assert.Equal(
+            ["가곡 0 2", "역 2 3", "에서 3 5", "친구 6 8", "를 8 9", "만나 10 12", "았 10 12", "습니다 12 15", "스타 17 21", "트렉 17 21"],
+            tokens.Select(static token => $"{token.Text} {token.StartOffset} {token.EndOffset}"));
+        Assert.All(tokens, static token => Assert.Equal(KoreanTokeniser.KoreanType, token.Type));
+        Assert.StartsWith("fixture-ko/1+sha256:", dictionary.Identity, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Codec_RejectsCorruptionAndUnknownVersions()
+    {
+        byte[] codec = LexiconFixtures.Codec("ja");
+
+        byte[] corrupt = (byte[])codec.Clone();
+        corrupt[^20] ^= 0xFF;
+        Assert.Throws<InvalidDataException>(() => new JapaneseDictionary(new MemoryStream(corrupt)));
+
+        byte[] future = (byte[])codec.Clone();
+        BinaryPrimitives.WriteInt32LittleEndian(future.AsSpan(4), 3);
+        var exception = Assert.Throws<InvalidDataException>(() => new JapaneseDictionary(new MemoryStream(future)));
+        Assert.Contains("version 3", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Compiler_RejectsIncompleteSourcesAndBadLabels()
+    {
+        string source = Path.Combine(LexiconFixtures.Root, "ja-mecab");
+        Assert.Throws<ArgumentException>(() => MeCabDictionaryCompiler.Compile(source, new MemoryStream(), new MeCabCompilerOptions
+        {
+            Name = "bad name",
+            Version = "1",
+        }));
+        Assert.Throws<DirectoryNotFoundException>(() => MeCabDictionaryCompiler.Compile(
+            Path.Combine(LexiconFixtures.Root, "missing"), new MemoryStream(), LexiconFixtures.CompilerOptions("ja")));
+        Assert.Throws<InvalidDataException>(() => MeCabDictionaryCompiler.Compile(
+            LexiconFixtures.Root, new MemoryStream(), LexiconFixtures.CompilerOptions("ja")));
+    }
+
+    [Fact]
+    public void Version1Codec_StillReads()
+    {
+        using var dictionary = new JapaneseDictionary(JapaneseTokeniser.DefaultDictionaryPath);
+
+        Assert.Equal(JapaneseLanguageCodec.Version1, dictionary.Lattice.Version);
+        Assert.Null(dictionary.Identity);
+        Assert.Equal(4, Texts(new JapaneseTokeniser(dictionary), "私は学生です").Length);
+    }
+
+    private static int FindEntry(LatticeDictionary lattice, string surface)
+    {
+        var cursor = lattice.KnownKeys.CreateCursor();
+        foreach (char character in surface)
+        {
+            if (!cursor.Move(character))
+                return -1;
+        }
+
+        if (!cursor.TryGetMatch(out int sourceId))
+            return -1;
+        lattice.GetKnownRange(sourceId, out int start, out _);
+        return start;
+    }
+
+    private static List<Token> Tokens(ISpanTokeniser tokeniser, string text)
+    {
+        var sink = new MaterialisingTokenSink();
+        tokeniser.Tokenise(text, sink);
+        return sink.Tokens;
+    }
+
+    private static string[] Texts(ISpanTokeniser tokeniser, string text)
+        => Tokens(tokeniser, text).Select(static token => token.Text).ToArray();
+}
