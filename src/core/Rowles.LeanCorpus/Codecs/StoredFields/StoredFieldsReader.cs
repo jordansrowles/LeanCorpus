@@ -1,5 +1,6 @@
 ﻿using System.Buffers;
 using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using System.Text;
 using Rowles.LeanCorpus.Codecs.CodecKit;
 using Rowles.LeanCorpus.Store;
@@ -25,13 +26,21 @@ internal sealed class StoredFieldsReader : IDisposable
     private readonly long _bodyEnd;
     private readonly IDisposable _fdtFrame;
 
-    private const int MaxCachedBlockCount = 8;
-    private const int MaxCachedBlockBytes = 2 * 1024 * 1024;
-    private const int MaxCachedBytes = 16 * 1024 * 1024;
+    // The cache is bounded by bytes only: a block count cap evicted cyclic working sets of small
+    // blocks long before the byte budget was reached (#145).
+    internal const int MaxCachedBlockBytes = 2 * 1024 * 1024;
+    internal const int MaxCachedBytes = 16 * 1024 * 1024;
     private const int MaxInitialFieldCapacity = 16;
     private const int MaxInitialValueCapacity = 8;
-    private readonly Lock _blockCachePublicationLock = new();
-    private BlockCacheSnapshot _blockCache = BlockCacheSnapshot.Empty;
+    // Hits read _cachedBlocks without locking. Insertion, FIFO eviction and byte accounting hold
+    // _blockCacheLock. A block in _cacheOrder that is no longer cached is skipped on eviction.
+    private readonly Lock _blockCacheLock = new();
+    private readonly ConcurrentDictionary<int, DecompressedBlock> _cachedBlocks = new();
+    private readonly Queue<(int BlockIndex, DecompressedBlock Block)> _cacheOrder = new();
+    private long _cachedBytes;
+    // Single-flight: concurrent misses on one block share a single decompression.
+    private readonly ConcurrentDictionary<int, Lazy<DecompressedBlock>> _pendingBlocks = new();
+    private int _decompressionCount;
     private int _disposeStarted;
 
     /// <summary>Maximum decompressed byte size for a single stored fields block (256 MB).</summary>
@@ -456,26 +465,28 @@ internal sealed class StoredFieldsReader : IDisposable
         return block.Data.AsSpan(start, checked(end - start));
     }
 
+    /// <summary>Blocks decompressed since open; test observation for single-flight loading.</summary>
+    internal int DecompressionCount => Volatile.Read(ref _decompressionCount);
+
+    /// <summary>Decompressed bytes currently retained by the block cache.</summary>
+    internal long CachedBytes
+    {
+        get
+        {
+            lock (_blockCacheLock)
+                return _cachedBytes;
+        }
+    }
+
+    /// <summary>Blocks currently retained by the block cache.</summary>
+    internal int CachedBlockCount => _cachedBlocks.Count;
+
     private void RemoveCachedBlock(int blockIndex, DecompressedBlock block)
     {
-        lock (_blockCachePublicationLock)
+        lock (_blockCacheLock)
         {
-            var cache = _blockCache;
-            if (!cache.Blocks.TryGetValue(blockIndex, out var cached) || !ReferenceEquals(cached, block))
-                return;
-
-            var blocks = new Dictionary<int, DecompressedBlock>(cache.Blocks);
-            blocks.Remove(blockIndex);
-            var order = new List<int>(Math.Max(0, cache.InsertionOrder.Length - 1));
-            foreach (int cachedBlockIndex in cache.InsertionOrder)
-            {
-                if (cachedBlockIndex != blockIndex)
-                    order.Add(cachedBlockIndex);
-            }
-
-            Volatile.Write(
-                ref _blockCache,
-                new BlockCacheSnapshot(blocks, order.ToArray(), cache.CachedBytes - cached.CacheSize));
+            if (_cachedBlocks.TryRemove(new KeyValuePair<int, DecompressedBlock>(blockIndex, block)))
+                _cachedBytes -= block.CacheSize;
         }
     }
 
@@ -502,38 +513,48 @@ internal sealed class StoredFieldsReader : IDisposable
 
     private DecompressedBlock GetBlock(int blockIndex)
     {
-        var cache = Volatile.Read(ref _blockCache);
-        if (cache.Blocks.TryGetValue(blockIndex, out var cached))
+        if (_cachedBlocks.TryGetValue(blockIndex, out var cached))
             return cached;
 
-        var loaded = DecompressBlock(blockIndex);
+        var pending = _pendingBlocks.GetOrAdd(
+            blockIndex,
+            static (index, reader) => new Lazy<DecompressedBlock>(
+                () => reader.DecompressBlock(index), LazyThreadSafetyMode.ExecutionAndPublication),
+            this);
+        try
+        {
+            // A load that finished between the first lookup and GetOrAdd published before it
+            // removed its pending entry, so the block is visible here.
+            if (_cachedBlocks.TryGetValue(blockIndex, out cached))
+                return cached;
+            return PublishBlock(blockIndex, pending.Value);
+        }
+        finally
+        {
+            _pendingBlocks.TryRemove(new KeyValuePair<int, Lazy<DecompressedBlock>>(blockIndex, pending));
+        }
+    }
+
+    private DecompressedBlock PublishBlock(int blockIndex, DecompressedBlock loaded)
+    {
         if (loaded.CacheSize > MaxCachedBlockBytes || Volatile.Read(ref _disposeStarted) != 0)
             return loaded;
 
-        lock (_blockCachePublicationLock)
+        lock (_blockCacheLock)
         {
             if (Volatile.Read(ref _disposeStarted) != 0)
                 return loaded;
-
-            cache = _blockCache;
-            if (cache.Blocks.TryGetValue(blockIndex, out cached))
+            if (_cachedBlocks.TryGetValue(blockIndex, out var cached))
                 return cached;
 
-            var blocks = new Dictionary<int, DecompressedBlock>(cache.Blocks)
+            _cachedBlocks[blockIndex] = loaded;
+            _cacheOrder.Enqueue((blockIndex, loaded));
+            _cachedBytes += loaded.CacheSize;
+            while (_cachedBytes > MaxCachedBytes && _cacheOrder.TryDequeue(out var oldest))
             {
-                [blockIndex] = loaded
-            };
-            var order = new List<int>(cache.InsertionOrder) { blockIndex };
-            long cachedBytes = cache.CachedBytes + loaded.CacheSize;
-            while (blocks.Count > MaxCachedBlockCount || cachedBytes > MaxCachedBytes)
-            {
-                int oldest = order[0];
-                order.RemoveAt(0);
-                if (blocks.Remove(oldest, out var removed))
-                    cachedBytes -= removed.CacheSize;
+                if (_cachedBlocks.TryRemove(new KeyValuePair<int, DecompressedBlock>(oldest.BlockIndex, oldest.Block)))
+                    _cachedBytes -= oldest.Block.CacheSize;
             }
-
-            Volatile.Write(ref _blockCache, new BlockCacheSnapshot(blocks, order.ToArray(), cachedBytes));
         }
 
         return loaded;
@@ -541,6 +562,7 @@ internal sealed class StoredFieldsReader : IDisposable
 
     private DecompressedBlock DecompressBlock(int blockIndex)
     {
+        Interlocked.Increment(ref _decompressionCount);
         int docCount;
         int rawLength;
         int compLength;
@@ -622,7 +644,12 @@ internal sealed class StoredFieldsReader : IDisposable
         if (Interlocked.Exchange(ref _disposeStarted, 1) != 0)
             return;
 
-        Volatile.Write(ref _blockCache, BlockCacheSnapshot.Empty);
+        lock (_blockCacheLock)
+        {
+            _cachedBlocks.Clear();
+            _cacheOrder.Clear();
+            _cachedBytes = 0;
+        }
         _fdtInput.Dispose();
         _fdtFrame.Dispose();
     }
@@ -630,20 +657,6 @@ internal sealed class StoredFieldsReader : IDisposable
     private sealed record DecompressedBlock(byte[] Data, int[] IntraOffsets)
     {
         internal long CacheSize => Data.Length + (long)IntraOffsets.Length * sizeof(int);
-    }
-
-    private sealed class BlockCacheSnapshot(
-        Dictionary<int, DecompressedBlock> blocks,
-        int[] insertionOrder,
-        long cachedBytes)
-    {
-        internal static readonly BlockCacheSnapshot Empty = new([], [], 0);
-
-        internal Dictionary<int, DecompressedBlock> Blocks { get; } = blocks;
-
-        internal int[] InsertionOrder { get; } = insertionOrder;
-
-        internal long CachedBytes { get; } = cachedBytes;
     }
 
     private ref struct DocumentCursor
