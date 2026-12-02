@@ -157,7 +157,8 @@ public sealed class CommitDiagnosticsTests : IDisposable
         int packs = second.CompoundPackingBeforeOperation.Packs + second.CompoundPackingDuringOperation.Packs;
         Assert.True(packs >= 3, $"Expected at least three packs for six documents at two per flush, saw {packs}.");
         Assert.Equal(2, second.Generation);
-        Assert.True(first.CompoundPackingDuringOperation.Packs >= 1);
+        // The first background flush can finish before Commit starts as well as during it.
+        Assert.Equal(1, first.CompoundPackingBeforeOperation.Packs + first.CompoundPackingDuringOperation.Packs);
     }
 
     [Fact(DisplayName = "Commit Diagnostics: Reopen Baseline Is Reported And Consumed By The First Durable Commit")]
