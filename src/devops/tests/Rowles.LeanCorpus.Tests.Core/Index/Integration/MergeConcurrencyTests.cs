@@ -111,6 +111,36 @@ public sealed class MergeConcurrencyTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(Enumerable.Range(0, 50), IdsInDocOrder(path).Order());
     }
 
+    [Fact(DisplayName = "Merge Cascade: Frequent Commits Do Not Deadlock With Cascading Merges")]
+    public void Cascade_DoesNotDeadlockWithFrequentCommits()
+    {
+        // A commit schedules merges while holding the write lock, and a cascade schedules them
+        // from a merge continuation; both must take the writer's locks in the same order.
+        string path = SubDir("cascade-commits");
+        using var directory = new MMapDirectory(path);
+        using var writer = new IndexWriter(directory, new IndexWriterConfig
+        {
+            MergePolicy = new TieredMergePolicy(2),
+            MaxConcurrentMerges = 2,
+            DurableCommits = false,
+        });
+        const int commits = 300;
+        var loop = Task.Run(() =>
+        {
+            for (int i = 0; i < commits; i++)
+            {
+                writer.AddDocument(Doc(i));
+                writer.Commit();
+            }
+        }, TestContext.Current.CancellationToken);
+
+        Assert.True(loop.Wait(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken),
+            "Commits stopped making progress while background merges cascaded.");
+        writer.WaitForMerges(TestContext.Current.CancellationToken);
+        writer.Commit();
+        Assert.Equal(Enumerable.Range(0, commits), IdsInDocOrder(path).Order());
+    }
+
     [Fact(DisplayName = "Merge Cascade: Commit Returns While A Background Merge Runs")]
     public void Commit_ReturnsWhileBackgroundMergeRuns()
     {

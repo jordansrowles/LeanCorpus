@@ -8,6 +8,9 @@ internal static class MergeScheduler
 {
     public static void ScheduleBackgroundMerge(IndexWriter writer)
     {
+        // Lock order is WriteLock, then MergeLock. Commit calls this while holding WriteLock, and a
+        // cascade calls it from a merge continuation, so taking MergeLock first would deadlock them.
+        lock (writer.WriteLock)
         lock (writer.MergeLock)
         {
             writer.MergeTasks.RemoveAll(static task => task.IsCompleted);
@@ -25,7 +28,6 @@ internal static class MergeScheduler
                 FileSnapshotLease sourceFiles;
                 int outputOrdinal;
                 int commitGeneration;
-                lock (writer.WriteLock)
                 {
                     if (writer.PreparedGeneration >= 0)
                         break;
@@ -60,7 +62,14 @@ internal static class MergeScheduler
                     writer.Config.Metrics.RecordMergeBacklog(pendingBytes, TimeSpan.Zero);
                     // RunMerge must release the snapshot even when cancellation precedes execution.
                     Interlocked.Increment(ref writer.RunningMergeCount);
-                    var task = Task.Run(() => RunMerge(writer, sources, sourceFiles, outputOrdinal, commitGeneration))
+                    // A merge runs for seconds to minutes, so it gets its own thread (bounded by
+                    // MaxConcurrentMerges) rather than waiting for a thread-pool thread behind the
+                    // application's work; the cascade continuation runs on the same thread.
+                    var task = Task.Factory.StartNew(
+                            () => RunMerge(writer, sources, sourceFiles, outputOrdinal, commitGeneration),
+                            CancellationToken.None,
+                            TaskCreationOptions.LongRunning,
+                            TaskScheduler.Default)
                         .ContinueWith(
                             static (merge, state) => CascadeAfterAdoption((IndexWriter)state!, merge),
                             writer,
