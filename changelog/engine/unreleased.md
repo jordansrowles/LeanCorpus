@@ -2,7 +2,7 @@
 
 ## Added
 
-- Optional language-pack registration and lexicon-bound analysis identities, with Chinese word-graph segmentation, Japanese and Korean lattice dictionaries, Thai, Lao, Burmese and Khmer segmentation, and a deterministic MeCab compiler. The shared analysis API adds `LanguageLexicon` and `AnalyserFactory.CreateWithLexicon`; existing pipelines and identities remain unchanged until a lexicon is selected.
+- Optional language-pack registration and lexicon-bound analysis identities, with Chinese word-graph segmentation, Japanese and Korean lattice dictionaries, Thai, Lao, Burmese and Khmer segmentation, and a deterministic MeCab compiler. The shared analysis API adds `LanguageLexicon` and `AnalyserFactory.CreateWithLexicon`; existing pipelines and identities remain unchanged until a lexicon is selected. Runtime pack identities follow the loaded DLL; registration loads outside the global lock, mapped view streams use copied buffers, and malformed lexicon data fails before use. ([51e4838ff](https://github.com/jordansrowles/LeanCorpus/commit/51e4838ff), [dee58d28d](https://github.com/jordansrowles/LeanCorpus/commit/dee58d28d9cb6306cacacc92384e25a3f88a89be))
 
 - Recovery telemetry: a `leancorpus.index.recovery` activity with an `index.recovery.commit_rejected` event per rejected commit, and `leancorpus.index.recovery.commit_rejections`, `leancorpus.index.recovery.fallbacks` and `leancorpus.index.recovery.refusals` counters with bounded `reason` and `outcome` tags. ([2ac8d0db4](https://github.com/jordansrowles/LeanCorpus/commit/2ac8d0db4f821549d94870f793c885acba8c5b93))
 
@@ -20,12 +20,9 @@
 
 ## Fixed
 
-- Reject MeCab matrices that exceed the codec section limit before allocation, reject invalid embedded-stream positions, and prevent embedded lexicon reads after disposal.
-
-- Japanese dictionary lookups borrow codec sections while holding the dictionary lifetime lock, avoiding repeated copies of the target maps, entries and connection-cost matrix.
-
+- Japanese dictionary lookups borrow codec sections while holding the dictionary lifetime lock, avoiding repeated copies of the target maps, entries and connection-cost matrix. ([51e4838ff](https://github.com/jordansrowles/LeanCorpus/commit/51e4838ff))
 - Merges emit the documented `leancorpus.index.merge` activity and record `leancorpus.index.merge.duration`, `leancorpus.index.merge.segments` and the metrics snapshot's merge totals, none of which were recorded before. ([eb1277b25](https://github.com/jordansrowles/LeanCorpus/commit/eb1277b259e8f21f554a14a9e2aba3adc8592cf8))
 
 ## Deprecated
 
-- `ChineseLexicon.Default`: use explicit language-pack or file registration. The legacy fallback remains available and reports its use through `IsFallback` and a trace warning.
+- `ChineseLexicon.Default`: use explicit language-pack or file registration. The legacy fallback remains available and reports its use through `IsFallback` and a trace warning. ([51e4838ff](https://github.com/jordansrowles/LeanCorpus/commit/51e4838ff))
