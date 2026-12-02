@@ -871,6 +871,8 @@ public sealed class DevOpsWorkbenchTests
         public int ValidateConfiguration(ConfigValidateCommandOptions options) => 0;
         public int BackupRestoreMatrix(BackupRestoreMatrixCommandOptions options) => 0;
         public int Snowball(SnowballCommandOptions options) => 0;
+
+        public int Lexicon(LexiconCommandOptions options) => 0;
     }
 
     private sealed class GatedDataForgeProcessRunner(string childPath, string temporaryRoot) : IProcessRunner

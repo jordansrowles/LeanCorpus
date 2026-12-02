@@ -1,0 +1,27 @@
+<Project>
+  <!--
+    Pack data is built from pinned upstream sources by './devops lexicon build' into
+    artifacts/lexicons/packs/<pack id>/. A build without it still compiles, and the pack's Open
+    method then throws; packing without it fails, so no package ships without its data.
+  -->
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)LexiconPackResource.cs" Link="LexiconPackResource.cs" />
+    <None Include="licences/**" Pack="true" PackagePath="licences/" />
+    <None Include="README.md" Pack="true" PackagePath="/" />
+    <None Include="$(MSBuildThisFileDirectory)../../../LICENCE" Pack="true" PackagePath="/" />
+  </ItemGroup>
+
+  <Target Name="EmbedLexiconData" BeforeTargets="AssignTargetPaths">
+    <ItemGroup>
+      <EmbeddedResource Include="$(LexiconDataDirectory)%(LexiconResource.Identity)"
+                        Condition="Exists('$(LexiconDataDirectory)%(LexiconResource.Identity)')"
+                        LogicalName="$(MSBuildProjectName).%(LexiconResource.Identity)"
+                        WithCulture="false" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="RequireLexiconDataForPack" BeforeTargets="GenerateNuspec">
+    <Error Condition="!Exists('$(LexiconDataDirectory)%(LexiconResource.Identity)')"
+           Text="$(MSBuildProjectName) has no '%(LexiconResource.Identity)' lexicon data. Run './devops lexicon build' before packing." />
+  </Target>
+</Project>

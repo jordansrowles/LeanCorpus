@@ -27,6 +27,10 @@
     <ProjectReference Include="..\..\..\core\Rowles.LeanCorpus.Compression.LZ4\Rowles.LeanCorpus.Compression.LZ4.csproj" />
     <ProjectReference Include="..\..\..\core\Rowles.LeanCorpus.Compression.Snappy\Rowles.LeanCorpus.Compression.Snappy.csproj" />
     <ProjectReference Include="..\..\..\core\Rowles.LeanCorpus.Compression.Zstandard\Rowles.LeanCorpus.Compression.Zstandard.csproj" />
+    <ProjectReference Include="..\..\..\core\langs\Rowles.LeanCorpus.Chinese\Rowles.LeanCorpus.Chinese.csproj" />
+    <ProjectReference Include="..\..\..\core\langs\Rowles.LeanCorpus.Japanese\Rowles.LeanCorpus.Japanese.csproj" />
+    <ProjectReference Include="..\..\..\core\langs\Rowles.LeanCorpus.Korean\Rowles.LeanCorpus.Korean.csproj" />
+    <ProjectReference Include="..\..\..\core\langs\Rowles.LeanCorpus.SouthEastAsian\Rowles.LeanCorpus.SouthEastAsian.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <Import Project="..\LanguagePack.props" />
+
+  <PropertyGroup>
+    <PackageId>Rowles.LeanCorpus.SouthEastAsian</PackageId>
+    <Version>1.0.0</Version>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageLicenseFile>LICENCE</PackageLicenseFile>
+    <RepositoryUrl>https://github.com/jordansrowles/LeanCorpus</RepositoryUrl>
+    <Description>Thai, Lao, Burmese and Khmer lexicon data for LeanCorpus and Rowles.Text analysis: the ICU break-iterator word lists (Unicode licence), for th, lo, my and km word segmentation.</Description>
+    <PackageTags>thai;lao;burmese;khmer;segmentation;icu;lexicon;text;analysis</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <LexiconResource Include="th.dict.txt" />
+    <LexiconResource Include="lo.dict.txt" />
+    <LexiconResource Include="my.dict.txt" />
+    <LexiconResource Include="km.dict.txt" />
+  </ItemGroup>
+
+  <Import Project="..\LanguagePack.targets" />
+
+</Project>

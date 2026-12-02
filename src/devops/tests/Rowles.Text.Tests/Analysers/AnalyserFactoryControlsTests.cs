@@ -7,6 +7,7 @@ using Rowles.LeanCorpus.Analysis.Analysers;
 using Rowles.LeanCorpus.Analysis.Filters;
 using Rowles.LeanCorpus.Analysis.Stemmers;
 using Rowles.LeanCorpus.Analysis.Tokenisers;
+using Rowles.LeanCorpus.Tests.Analysis;
 using Rowles.LeanCorpus.Tests.Shared.Infrastructure;
 using Rowles.LeanCorpus.Tests.Stemming;
 using Xunit;
@@ -31,7 +32,7 @@ public sealed class AnalyserFactoryControlsTests
     [Fact]
     public void NullStemmer_KeepsTheGermanPipelineWithoutStemming()
     {
-        var tokens = Analyse(AnalyserFactory.Create("de", stemmer: null), "Tomaten und Zwiebeln");
+        var tokens = Analyse(AnalyserFactory.Create("de", null), "Tomaten und Zwiebeln");
 
         Assert.Equal(["tomaten", "zwiebeln"], tokens.Select(static token => token.Text));
         Assert.Equal([0, 12], tokens.Select(static token => token.StartOffset));
@@ -136,6 +137,9 @@ public sealed class AnalyserFactoryControlsTests
         Assert.Equal("rowles-analysis/sk/0.2.0", AnalyserFactory.GetDefaultAnalysisId("sk"));
         foreach (var code in new[] { "zh", "ja", "ko" })
             Assert.Equal($"rowles-analysis/{code}/0.3.0", AnalyserFactory.GetDefaultAnalysisId(code));
+        // Thai, Lao, Burmese and Khmer joined the factory with lexicon-free pipelines (ADR056).
+        foreach (var code in new[] { "th", "lo", "my", "km" })
+            Assert.Equal($"rowles-analysis/{code}/0.1.0", AnalyserFactory.GetDefaultAnalysisId(code));
 
         Assert.Equal(AnalyserFactory.GetDefaultAnalysisId("de"), AnalyserFactory.GetDefaultAnalysisId("de-DE"));
         Assert.Equal(AnalyserFactory.GetDefaultAnalysisId("pt"), AnalyserFactory.GetDefaultAnalysisId("PT-br"));
@@ -147,15 +151,26 @@ public sealed class AnalyserFactoryControlsTests
     public void DefaultIdentities_MatchTheCommittedManifest()
     {
         var manifest = ReadVersions();
-        var languages = manifest.Where(static pair => !pair.Value.IsAnalyser).ToDictionary(static pair => pair.Key, static pair => pair.Value);
+        var languages = manifest.Where(static pair => pair.Value.Kind is null).ToDictionary(static pair => pair.Key, static pair => pair.Value);
         Assert.Equal(AnalyserFactory.SupportedLanguages.Order(StringComparer.Ordinal), languages.Keys.Order(StringComparer.Ordinal));
         foreach (var (code, entry) in languages)
             Assert.Equal($"rowles-analysis/{code}/{entry.Version}", AnalyserFactory.GetDefaultAnalysisId(code));
 
         // Built-in analysers outside the factory (ADR051) carry identities from the same manifest.
-        Assert.Equal(BuiltInAnalysers.Keys.Order(StringComparer.Ordinal), manifest.Where(static pair => pair.Value.IsAnalyser).Select(static pair => pair.Key).Order(StringComparer.Ordinal));
+        Assert.Equal(BuiltInAnalysers.Keys.Order(StringComparer.Ordinal), manifest.Where(static pair => pair.Value.Kind == "analyser").Select(static pair => pair.Key).Order(StringComparer.Ordinal));
         foreach (var (code, create) in BuiltInAnalysers)
             Assert.Equal($"rowles-analysis/{code}/{manifest[code].Version}", AnalysisIdentity.Of(create()));
+
+        // Every language that takes a lexicon has a lexicon pipeline, whose identity ends with the lexicon's (ADR056).
+        Assert.Equal(LanguageLexicon.SupportedLanguages.Select(static code => code + "-lexicon").Order(StringComparer.Ordinal),
+            manifest.Where(static pair => pair.Value.Kind == "lexicon").Select(static pair => pair.Key).Order(StringComparer.Ordinal));
+        foreach (var code in LanguageLexicon.SupportedLanguages)
+        {
+            var lexicon = LexiconFixtures.Fixture(code);
+            string expected = $"rowles-analysis/{code}-lexicon/{manifest[code + "-lexicon"].Version}+fixture-{code}";
+            Assert.Equal(expected, AnalyserFactory.GetAnalysisId(code, lexicon));
+            Assert.Equal(expected, AnalysisIdentity.Of(AnalyserFactory.CreateWithLexicon(code, lexicon)));
+        }
     }
 
     /// <summary>
@@ -169,6 +184,8 @@ public sealed class AnalyserFactoryControlsTests
         var actual = AnalyserFactory.SupportedLanguages
             .Select(static code => (Code: code, Fingerprint: Fingerprint(AnalyserFactory.Create(code), code)))
             .Concat(BuiltInAnalysers.Select(static pair => (Code: pair.Key, Fingerprint: Fingerprint(pair.Value(), "en"))))
+            .Concat(LanguageLexicon.SupportedLanguages.Select(static code =>
+                (Code: code + "-lexicon", Fingerprint: Fingerprint(AnalyserFactory.CreateWithLexicon(code, LexiconFixtures.Fixture(code)), code))))
             .ToDictionary(static pair => pair.Code, static pair => pair.Fingerprint, StringComparer.Ordinal);
         if (Environment.GetEnvironmentVariable(FingerprintUpdateVariable) == "1")
         {
@@ -326,6 +343,10 @@ public sealed class AnalyserFactoryControlsTests
             "zh" => "的一是不了人我在有他这中大来上国个到说们为子和你地出道也时年",
             "ja" => "あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをんアイウエオカキクケコ日本語",
             "ko" => "가나다라마바사아자차카타파하고노도로모보소오조초코토포호",
+            "th" => "กขคงจฉชซญดตถทนบปผพฟมยรลวสหอฮะาิีึืุูเแโใไ่้๊๋็์๑๒",
+            "lo" => "ກຂຄງຈສຊຍດຕຖທນບປຜຝພຟມຢຣລວຫອຮະາິີຶືຸູເແໂໃໄ່້໊໋໑໒",
+            "my" => "ကခဂဃငစဆဇဈညဋဌဍဎဏတထဒဓနပဖဗဘမယရလဝသဟဠအါာိီုူေဲံ့း္်ျြွှ၁၂",
+            "km" => "កខគឃងចឆជឈញដឋឌឍណតថទធនបផពភមយរលវសហឡអាិីឹឺុូួើឿៀេែៃោៅំះ់៌្១២",
             _ => "abcdefghijklmnopqrstuvwxyzàâäçéèêëîïôöùûüßñáíóúãõ'",
         };
         var random = new Random(code.Aggregate(123, static (seed, ch) => unchecked((seed * 31) + ch))); // NOSONAR: deterministic corpus, not security.
@@ -388,7 +409,7 @@ public sealed class AnalyserFactoryControlsTests
                 language.GetProperty("version").GetString()!,
                 language.TryGetProperty("fingerprint", out var fingerprint) ? fingerprint.GetString() : null,
                 language.TryGetProperty("fingerprintVersion", out var version) ? version.GetString() : null,
-                language.TryGetProperty("kind", out var kind) && kind.GetString() == "analyser");
+                language.TryGetProperty("kind", out var kind) ? kind.GetString() : null);
         }
         return result;
     }
@@ -410,9 +431,12 @@ public sealed class AnalyserFactoryControlsTests
 
     private static ISpanTokeniser Tokeniser(string code) => code switch
     {
+#pragma warning disable CS0618 // The default zh pipeline still uses the obsolete fallback list.
         "zh" => new ChineseLexiconTokeniser(ChineseLexicon.Default),
+#pragma warning restore CS0618
         "ja" => new JapaneseTokeniser(),
         "ko" => new CJKBigramTokeniser(),
+        "th" or "lo" or "my" or "km" => new IcuTokeniser(),
         _ => new Tokeniser(),
     };
 
@@ -430,7 +454,7 @@ public sealed class AnalyserFactoryControlsTests
         token.PositionIncrement.ToString(CultureInfo.InvariantCulture),
         token.PositionLength.ToString(CultureInfo.InvariantCulture));
 
-    private sealed record VersionEntry(string Version, string? Fingerprint, string? FingerprintVersion, bool IsAnalyser);
+    private sealed record VersionEntry(string Version, string? Fingerprint, string? FingerprintVersion, string? Kind);
 
     private sealed class UpperCaseStemmer : IShareableSpanStemmer
     {

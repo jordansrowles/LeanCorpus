@@ -1,0 +1,18 @@
+<Project>
+  <!-- Shared settings for the data-only language packs (ADR056). A pack references nothing. -->
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IsAotCompatible>true</IsAotCompatible>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+    <Authors>Jordan Rowles</Authors>
+    <PackageProjectUrl>https://leancorpus.com</PackageProjectUrl>
+    <RepositoryType>git</RepositoryType>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <LexiconDataDirectory>$(ArtifactsPath)/lexicons/packs/$(MSBuildProjectName)/</LexiconDataDirectory>
+  </PropertyGroup>
+</Project>

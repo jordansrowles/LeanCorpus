@@ -36,6 +36,7 @@ public sealed class CommandLineContractTests
         Assert.Contains("ui", output.ToString(), StringComparison.OrdinalIgnoreCase);
         Assert.Contains("test", output.ToString(), StringComparison.OrdinalIgnoreCase);
         Assert.Contains("aot", output.ToString(), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("lexicon", output.ToString(), StringComparison.OrdinalIgnoreCase);
         var helpLines = output.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
         Assert.Contains(helpLines, line => line.TrimStart().StartsWith("test ", StringComparison.OrdinalIgnoreCase));
         Assert.Empty(error.ToString());
@@ -135,6 +136,19 @@ public sealed class CommandLineContractTests
 
         Assert.Equal(0, exitCode);
         Assert.Equal(new ReportCommandOptions("files", 3, "docs/**", true, true), Assert.IsType<ReportCommandOptions>(Assert.Single(handler.Calls)));
+    }
+
+    [Fact]
+    public void LexiconBuildAcceptsRepeatedPacks()
+    {
+        var handler = new RecordingCommandHandler();
+
+        var exitCode = Invoke(["lexicon", "build", "--pack", "Rowles.LeanCorpus.Chinese", "--pack", "Rowles.LeanCorpus.Korean"], handler);
+
+        Assert.Equal(0, exitCode);
+        var options = Assert.IsType<LexiconCommandOptions>(Assert.Single(handler.Calls));
+        Assert.Equal("build", options.Action);
+        Assert.Equal(["Rowles.LeanCorpus.Chinese", "Rowles.LeanCorpus.Korean"], options.Packs);
     }
 
     [Fact]
@@ -1400,6 +1414,12 @@ public sealed class CommandLineContractTests
         }
 
         public int Snowball(SnowballCommandOptions options)
+        {
+            Calls.Add(options);
+            return 0;
+        }
+
+        public int Lexicon(LexiconCommandOptions options)
         {
             Calls.Add(options);
             return 0;

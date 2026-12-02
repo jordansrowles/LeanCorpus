@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <Import Project="..\LanguagePack.props" />
+
+  <PropertyGroup>
+    <PackageId>Rowles.LeanCorpus.Korean</PackageId>
+    <Version>1.0.0</Version>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageLicenseFile>LICENCE</PackageLicenseFile>
+    <RepositoryUrl>https://github.com/jordansrowles/LeanCorpus</RepositoryUrl>
+    <Description>Korean lexicon data for LeanCorpus and Rowles.Text analysis: mecab-ko-dic (Apache 2.0), compiled for ko morphological analysis.</Description>
+    <PackageTags>korean;ko;morphological;mecab-ko-dic;lexicon;text;analysis</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <LexiconResource Include="ko.jlc" />
+  </ItemGroup>
+
+  <Import Project="..\LanguagePack.targets" />
+
+</Project>

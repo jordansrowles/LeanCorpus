@@ -115,6 +115,17 @@ jobs:
       - name: Fetch pinned Snowball word lists
         shell: pwsh
         run: pwsh -NoProfile -File ./devops.ps1 snowball fetch-data
+      - name: Cache pinned lexicon sources
+        uses: actions/cache@v4
+        with:
+          path: artifacts/lexicons/downloads
+          key: lexicon-sources-${{ hashFiles('src/core/langs/lexicons.json') }}
+      - name: Build language pack data
+        shell: pwsh
+        run: |
+          $managedHost = if ($IsWindows) { './devops.exe' } else { './devops' }
+          & $managedHost lexicon build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build prepared test output
         shell: pwsh
@@ -209,6 +220,17 @@ jobs:
       - name: Fetch pinned Snowball word lists
         shell: pwsh
         run: pwsh -NoProfile -File ./devops.ps1 snowball fetch-data
+      - name: Cache pinned lexicon sources
+        uses: actions/cache@v4
+        with:
+          path: artifacts/lexicons/downloads
+          key: lexicon-sources-${{ hashFiles('src/core/langs/lexicons.json') }}
+      - name: Build language pack data
+        shell: pwsh
+        run: |
+          $managedHost = if ($IsWindows) { './devops.exe' } else { './devops' }
+          & $managedHost lexicon build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build prepared test output
         shell: pwsh

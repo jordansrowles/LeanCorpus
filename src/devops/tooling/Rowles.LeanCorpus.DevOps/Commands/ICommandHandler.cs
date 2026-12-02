@@ -43,4 +43,6 @@ internal interface ICommandHandler
     int BackupRestoreMatrix(BackupRestoreMatrixCommandOptions options);
 
     int Snowball(SnowballCommandOptions options);
+
+    int Lexicon(LexiconCommandOptions options);
 }

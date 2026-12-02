@@ -1,0 +1,20 @@
+using Rowles.LeanCorpus.Analysis;
+using Rowles.LeanCorpus.Analysis.Analysers;
+using Rowles.LeanCorpus.Korean;
+
+AnalyserFactory.UseLexicon(KoreanLexiconPack.LanguageCode, KoreanLexiconPack.Open, KoreanLexiconPack.Identity);
+string identity = AnalyserFactory.GetDefaultAnalysisId("ko");
+if (!identity.StartsWith("rowles-analysis/ko-lexicon/", StringComparison.Ordinal) || !identity.Contains("+" + KoreanLexiconPack.Identity, StringComparison.Ordinal))
+    throw new InvalidDataException($"Unexpected analysis identity: {identity}");
+var sink = new MaterialisingSink();
+AnalyserFactory.Create("ko").Analyse("가곡역에서 친구를", sink);
+if (!sink.Tokens.SequenceEqual(["가곡", "역", "친구"]))
+    throw new InvalidDataException($"Unexpected token sequence: {string.Join(",", sink.Tokens)}");
+Console.WriteLine("LEXICON ok ko " + string.Join("|", sink.Tokens));
+
+sealed class MaterialisingSink : ISpanTokenSink
+{
+    public List<string> Tokens { get; } = [];
+    public void Add(ReadOnlySpan<char> text, int startOffset, int endOffset, string type = Token.DefaultType,
+        int positionIncrement = 1, byte[]? payload = null) => Tokens.Add(text.ToString());
+}

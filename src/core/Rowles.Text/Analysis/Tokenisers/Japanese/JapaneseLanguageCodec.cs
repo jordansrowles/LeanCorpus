@@ -1,76 +1,84 @@
 using System.Buffers.Binary;
 
-#if !ROWLES_TEXT
-using Rowles.LeanCorpus.Store;
-using Rowles.LeanCorpus.Util;
-#endif
-
 namespace Rowles.LeanCorpus.Analysis.Tokenisers.Japanese;
 
+/// <summary>
+/// Reads a lattice-dictionary codec (<c>.jlc</c>): a section table followed by checksummed sections.
+/// </summary>
+/// <remarks>
+/// <para>Version 1 holds one context ID per entry and an FST of surface forms, the IPADIC layout.
+/// Version 2 holds separate left and right context IDs, sorted UTF-16 surface keys, a character
+/// definition with any number of classes, decompositions and metadata, which UniDic and
+/// mecab-ko-dic need. <see cref="MeCabDictionaryCompiler"/> writes version 2; both are read.</para>
+/// <para>Sections are read in place from the storage, so an embedded or mapped codec is not
+/// copied.</para>
+/// </remarks>
 internal sealed class JapaneseLanguageCodec : IDisposable
 {
-    internal const int Version = 1;
+    internal const int Version1 = 1;
+    internal const int Version2 = 2;
     internal const int EntrySize = 32;
+    internal const int HeaderSize = 12;
 
-    private static ReadOnlySpan<byte> Magic => "JLC1"u8;
+    internal static ReadOnlySpan<byte> Magic => "JLC1"u8;
 
-#if ROWLES_TEXT
-    private readonly byte[] _input;
-#else
-    private readonly IndexInput _input;
-#endif
-    private readonly SectionDescriptor[] _sections;
+    private readonly LexiconStorage _storage;
+    private readonly SectionDescriptor?[] _sections = new SectionDescriptor?[32];
     private bool _disposed;
 
-#if ROWLES_TEXT
-    private JapaneseLanguageCodec(byte[] input, SectionDescriptor[] sections)
-#else
-    private JapaneseLanguageCodec(IndexInput input, SectionDescriptor[] sections)
-#endif
+    private JapaneseLanguageCodec(LexiconStorage storage, SectionDescriptor[] sections, int version)
     {
-        _input = input;
-        _sections = sections;
+        _storage = storage;
+        foreach (var section in sections)
+            _sections[(int)section.Id] = section;
+        Version = version;
     }
+
+    internal int Version { get; }
 
     internal static JapaneseLanguageCodec Open(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        return Open(LexiconStorage.OpenFile(path));
+    }
 
-#if ROWLES_TEXT
-        var input = File.ReadAllBytes(path);
-#else
-        var input = new IndexInput(path);
-#endif
+    /// <summary>Opens a codec and takes ownership of <paramref name="storage"/>.</summary>
+    internal static JapaneseLanguageCodec Open(LexiconStorage storage)
+    {
         try
         {
-            if (GetLength(input) < 12)
+            if (!BitConverter.IsLittleEndian)
+                throw new PlatformNotSupportedException("Lattice dictionaries are read in place and need a little-endian platform.");
+            if (storage.Length < HeaderSize)
                 throw new InvalidDataException("Japanese language codec is too small.");
 
-            long position = 0;
-            if (!ReadSpan(input, 4, ref position).SequenceEqual(Magic))
+            var header = storage.Read(0, HeaderSize);
+            if (!header[..4].SequenceEqual(Magic))
                 throw new InvalidDataException("Invalid Japanese language codec magic.");
 
-            int version = ReadInt32(input, ref position);
-            if (version != Version)
+            int version = BinaryPrimitives.ReadInt32LittleEndian(header[4..]);
+            if (version is not (Version1 or Version2))
                 throw new InvalidDataException(
-                    $"Unsupported Japanese language codec version {version}; expected {Version}.");
+                    $"Unsupported Japanese language codec version {version}; expected {Version1} or {Version2}.");
 
-            int sectionCount = ReadInt32(input, ref position);
+            int sectionCount = BinaryPrimitives.ReadInt32LittleEndian(header[8..]);
             if (sectionCount <= 0 || sectionCount > 32)
                 throw new InvalidDataException("Japanese language codec section count is invalid.");
 
-            long headerLength = checked(12L + ((long)sectionCount * EntrySize));
-            if (headerLength > GetLength(input))
+            long headerLength = checked(HeaderSize + ((long)sectionCount * EntrySize));
+            if (headerLength > storage.Length)
                 throw new InvalidDataException("Japanese language codec table is truncated.");
 
+            var table = storage.Read(HeaderSize, sectionCount * EntrySize);
             var sections = new SectionDescriptor[sectionCount];
             uint seen = 0;
             for (int i = 0; i < sectionCount; i++)
             {
-                int rawId = ReadInt32(input, ref position);
-                _ = ReadInt32(input, ref position);
-                long offset = ReadInt64(input, ref position);
-                long length = ReadInt64(input, ref position);
+                var entry = table.Slice(i * EntrySize, EntrySize);
+                int rawId = BinaryPrimitives.ReadInt32LittleEndian(entry);
+                long offset = BinaryPrimitives.ReadInt64LittleEndian(entry[8..]);
+                long length = BinaryPrimitives.ReadInt64LittleEndian(entry[16..]);
+                uint checksum = BinaryPrimitives.ReadUInt32LittleEndian(entry[24..]);
 
                 if (rawId < 1 || rawId > 31)
                     throw new InvalidDataException($"Japanese language codec section id {rawId} is invalid.");
@@ -80,11 +88,11 @@ internal sealed class JapaneseLanguageCodec : IDisposable
                     throw new InvalidDataException($"Japanese language codec section id {rawId} is duplicated.");
                 seen |= bit;
 
-                if (offset < headerLength || length < 0 || offset > GetLength(input) - length)
+                if (offset < headerLength || length < 0 || offset > storage.Length - length)
                     throw new InvalidDataException($"Japanese language codec section id {rawId} is outside the file.");
+                if (length > int.MaxValue)
+                    throw new InvalidDataException($"Japanese language codec section {(JapaneseCodecSection)rawId} is too large.");
 
-                uint checksum = unchecked((uint)ReadInt32(input, ref position));
-                _ = ReadInt32(input, ref position);
                 sections[i] = new SectionDescriptor((JapaneseCodecSection)rawId, offset, length, checksum);
             }
 
@@ -96,48 +104,29 @@ internal sealed class JapaneseLanguageCodec : IDisposable
                     throw new InvalidDataException("Japanese language codec sections overlap.");
                 previousEnd = section.Offset + section.Length;
 
-                if (section.Length > int.MaxValue)
-                    throw new InvalidDataException($"Japanese language codec section {section.Id} is too large.");
-
-                long sectionPosition = section.Offset;
-#if ROWLES_TEXT
-                uint actual = JapaneseCrc32.Compute(ReadSpan(input, (int)section.Length, ref sectionPosition));
-#else
-                uint actual = Crc32.Compute(ReadSpan(input, (int)section.Length, ref sectionPosition));
-#endif
+                uint actual = JapaneseCrc32.Compute(storage.Read(section.Offset, (int)section.Length));
                 if (actual != section.Checksum)
                     throw new InvalidDataException($"Japanese language codec section {section.Id} failed its checksum.");
             }
 
-            ValidateRequiredSections(sections);
-            return new JapaneseLanguageCodec(input, sections);
+            ValidateRequiredSections(sections, version);
+            return new JapaneseLanguageCodec(storage, sections, version);
         }
         catch
         {
-#if !ROWLES_TEXT
-            input.Dispose();
-#endif
+            storage.Dispose();
             throw;
         }
     }
 
+    internal bool HasSection(JapaneseCodecSection id) => _sections[(int)id] is not null;
+
     internal ReadOnlySpan<byte> GetSection(JapaneseCodecSection id)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        foreach (var section in _sections)
-        {
-            if (section.Id != id)
-                continue;
-
-#if ROWLES_TEXT
-            return _input.AsSpan(checked((int)section.Offset), checked((int)section.Length));
-#else
-            long position = section.Offset;
-            return ReadSpan(_input, (int)section.Length, ref position);
-#endif
-        }
-
-        throw new InvalidDataException($"Japanese language codec section {id} is missing.");
+        var section = _sections[(int)id]
+            ?? throw new InvalidDataException($"Japanese language codec section {id} is missing.");
+        return _storage.Read(section.Offset, (int)section.Length);
     }
 
     public void Dispose()
@@ -146,47 +135,30 @@ internal sealed class JapaneseLanguageCodec : IDisposable
             return;
 
         _disposed = true;
-#if !ROWLES_TEXT
-        _input.Dispose();
-#endif
+        _storage.Dispose();
     }
 
-#if ROWLES_TEXT
-    private static long GetLength(byte[] input) => input.LongLength;
-    private static ReadOnlySpan<byte> ReadSpan(byte[] input, int count, scoped ref long position)
-    {
-        if (position < 0 || position > input.LongLength - count) throw new EndOfStreamException();
-        var span = input.AsSpan((int)position, count); position += count; return span;
-    }
-    private static int ReadInt32(byte[] input, ref long position)
-        => BinaryPrimitives.ReadInt32LittleEndian(ReadSpan(input, sizeof(int), ref position));
-    private static long ReadInt64(byte[] input, ref long position)
-        => BinaryPrimitives.ReadInt64LittleEndian(ReadSpan(input, sizeof(long), ref position));
-#else
-    private static long GetLength(IndexInput input) => input.Length;
-    private static ReadOnlySpan<byte> ReadSpan(IndexInput input, int count, scoped ref long position) => input.ReadSpan(count, ref position);
-    private static int ReadInt32(IndexInput input, ref long position)
-        => BinaryPrimitives.ReadInt32LittleEndian(ReadSpan(input, sizeof(int), ref position));
+    internal static JapaneseCodecSection[] RequiredSections(int version) => version == Version1
+        ?
+        [
+            JapaneseCodecSection.Fst, JapaneseCodecSection.KnownTargetOffsets, JapaneseCodecSection.KnownEntries,
+            JapaneseCodecSection.UnknownTargetOffsets, JapaneseCodecSection.UnknownEntries,
+            JapaneseCodecSection.CharacterDefinition, JapaneseCodecSection.ConnectionCosts,
+        ]
+        :
+        [
+            JapaneseCodecSection.KnownTargetOffsets, JapaneseCodecSection.KnownEntries,
+            JapaneseCodecSection.UnknownTargetOffsets, JapaneseCodecSection.UnknownEntries,
+            JapaneseCodecSection.CharacterDefinition, JapaneseCodecSection.ConnectionCosts,
+            JapaneseCodecSection.KnownKeys, JapaneseCodecSection.KnownKeyOffsets,
+            JapaneseCodecSection.Decompositions, JapaneseCodecSection.Metadata,
+        ];
 
-    private static long ReadInt64(IndexInput input, ref long position)
-        => BinaryPrimitives.ReadInt64LittleEndian(ReadSpan(input, sizeof(long), ref position));
-#endif
-
-    private static void ValidateRequiredSections(SectionDescriptor[] sections)
+    private static void ValidateRequiredSections(SectionDescriptor[] sections, int version)
     {
-        foreach (JapaneseCodecSection required in Enum.GetValues<JapaneseCodecSection>())
+        foreach (var required in RequiredSections(version))
         {
-            bool found = false;
-            foreach (var section in sections)
-            {
-                if (section.Id == required)
-                {
-                    found = true;
-                    break;
-                }
-            }
-
-            if (!found)
+            if (!Array.Exists(sections, section => section.Id == required))
                 throw new InvalidDataException($"Japanese language codec section {required} is missing.");
         }
     }
@@ -200,11 +172,24 @@ internal sealed class JapaneseLanguageCodec : IDisposable
 
 internal enum JapaneseCodecSection
 {
+    /// <summary>Version 1: FST from UTF-8 surface forms to key indexes.</summary>
     Fst = 1,
     KnownTargetOffsets = 2,
     KnownEntries = 3,
     UnknownTargetOffsets = 4,
     UnknownEntries = 5,
     CharacterDefinition = 6,
-    ConnectionCosts = 7
+    ConnectionCosts = 7,
+
+    /// <summary>Version 2: UTF-16 surface forms in ordinal order.</summary>
+    KnownKeys = 8,
+
+    /// <summary>Version 2: <c>int32</c> character offsets of each key, plus the total.</summary>
+    KnownKeyOffsets = 9,
+
+    /// <summary>Version 2: component surfaces of decomposable entries, as UTF-16 counts and strings.</summary>
+    Decompositions = 10,
+
+    /// <summary>Version 2: UTF-8 <c>key=value</c> lines, including <c>identity</c>.</summary>
+    Metadata = 11,
 }
