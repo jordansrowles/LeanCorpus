@@ -77,10 +77,14 @@ public sealed class LatticeDictionaryTests
     {
         using var dictionary = new JapaneseDictionary(new MemoryStream(LexiconFixtures.Codec("ja")));
         var tokeniser = new JapaneseTokeniser(dictionary);
-        Assert.Throws<InvalidOperationException>(() => tokeniser.Tokenise("日本語", new ThrowingSink()));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Task.Run(() => tokeniser.Tokenise("日本語", new ThrowingSink()), TestContext.Current.CancellationToken)
+                .WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
         await Task.Run(dictionary.Dispose, TestContext.Current.CancellationToken)
             .WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
-        Assert.Throws<ObjectDisposedException>(() => tokeniser.Tokenise("日本語", new ThrowingSink()));
+        await Assert.ThrowsAsync<ObjectDisposedException>(() =>
+            Task.Run(() => tokeniser.Tokenise("日本語", new ThrowingSink()), TestContext.Current.CancellationToken)
+                .WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
         // The failed entry on a disposed dictionary must also release its read lock.
         await Task.Run(dictionary.Dispose, TestContext.Current.CancellationToken)
             .WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
