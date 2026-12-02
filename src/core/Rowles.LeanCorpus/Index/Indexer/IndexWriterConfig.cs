@@ -131,7 +131,8 @@ public sealed class IndexWriterConfig
 
     /// <summary>
     /// Maximum number of documents admitted into DWPT buffers before producers apply backpressure.
-    /// A full limit triggers a DWPT flush snapshot to release admission slots; it does not cap
+    /// A full limit detaches the largest buffered DWPT as a flush snapshot to release admission slots;
+    /// other producers wait rather than flushing their own buffers. It does not cap
     /// physical flushes already in progress. A positive value also sets the async command-channel
     /// capacity, counted in commands rather than documents; when the document limit is disabled, that
     /// channel uses its default capacity of 4096. A queued command references its caller's documents
@@ -139,7 +140,7 @@ public sealed class IndexWriterConfig
     /// documents waiting in the channel are bounded by the caller's in-flight adds, not by this limit.
     /// Ordered lists larger than this limit are admitted as sequential chunks of at most this size.
     /// Set to 0 to disable the document admission limit (not recommended).
-    /// Default: 2 × MaxBufferedDocs.
+    /// Default: 20,000.
     /// </summary>
     public int MaxQueuedDocs { get; set; } = 20_000;
 

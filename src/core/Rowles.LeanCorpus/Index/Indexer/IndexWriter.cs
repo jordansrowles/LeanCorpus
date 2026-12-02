@@ -683,10 +683,20 @@ public sealed partial class IndexWriter : IDisposable
     private void DisposeResources(ref Exception? failure)
     {
         CaptureDisposeFailure(ref failure, _mergeCts.Cancel, "dispose-cancel-merges");
-        try { _mergeTask?.Wait(); }
-        catch (AggregateException) { /* Expected: merge task cancelled during shutdown */ }
-        catch (ObjectDisposedException) { /* CTS already disposed */ }
-        catch (TaskSchedulerException) { /* Task was rejected by scheduler during shutdown */ }
+        // Cascading merges add tasks after the last scheduling commit, so wait for every task
+        // added before cancellation rather than the last scheduled batch.
+        while (true)
+        {
+            Task[] running;
+            lock (_mergeLock)
+                running = _mergeTasks.Where(static task => !task.IsCompleted).ToArray();
+            if (running.Length == 0)
+                break;
+            try { Task.WaitAll(running); }
+            catch (AggregateException) { /* Expected: merge task cancelled during shutdown */ }
+            catch (ObjectDisposedException) { /* CTS already disposed */ }
+            catch (TaskSchedulerException) { /* Task was rejected by scheduler during shutdown */ }
+        }
         CaptureDisposeFailure(ref failure, _mergeCts.Dispose, "dispose-merge-cancellation");
         CaptureDisposeFailure(ref failure, () => CommitManager.DiscardUnpublishedMergeOutput(this),
             "dispose-unpublished-merge-output");
@@ -1254,6 +1264,8 @@ public sealed partial class IndexWriter : IDisposable
     internal HashSet<string> ReservedMergeSegments => _reservedMergeSegments;
     /// <summary>Total bytes of segments reserved by scheduled merges; updated with <see cref="Interlocked"/>.</summary>
     internal long ReservedMergeBytes;
+    /// <summary>Background merges scheduled and not yet finished; bounds <see cref="IndexWriterConfig.MaxConcurrentMerges"/>.</summary>
+    internal int RunningMergeCount;
     internal HashSet<string> ObsoleteMergeSegments => _obsoleteMergeSegments;
     /// <summary>Merge outputs adopted since the last published commit; guarded by the write lock.</summary>
     internal HashSet<string> UnpublishedMergeOutputs => _unpublishedMergeOutputs;

@@ -52,6 +52,8 @@ In standard .NET the module initialiser registers automatically. In Native AOT, 
 
 The stored-fields format remains v5 with unchanged body layouts. Existing 3.1.1 stored-fields v3 files still migrate to v5 through the coordinated `.fdt`/`.fdx` rewrite; this limit correction introduces no additional migration.
 
+Each segment's stored-fields reader keeps recently decompressed blocks in a cache bounded by bytes: up to 16 MiB per reader, and blocks larger than 2 MiB are not cached. Blocks leave the cache in the order they entered it. Concurrent reads of the same uncached block share one decompression.
+
 Retrieval cost scales with the raw bytes in the selected block. Current readers understand the byte-bounded v4 and v5 layouts and continue to read stored-fields versions 1 through 4. Builds predating v4 reject v4 segments, and v4 readers reject v5 segments rather than mis-mapping documents.
 
 ## Trade-offs

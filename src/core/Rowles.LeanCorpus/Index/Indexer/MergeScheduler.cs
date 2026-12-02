@@ -12,7 +12,14 @@ internal static class MergeScheduler
         {
             writer.MergeTasks.RemoveAll(static task => task.IsCompleted);
 
-            while (writer.MergeTasks.Count < writer.Config.MaxConcurrentMerges)
+            // Disposal cancels before it waits for MergeTasks under this lock, so a merge scheduled
+            // after cancellation is never added, and one added before is always waited for.
+            if (writer.MergeCts.IsCancellationRequested)
+                return;
+
+            // RunningMergeCount, not MergeTasks.Count, bounds concurrency: a finishing merge's task is
+            // still incomplete while its continuation schedules the cascade.
+            while (Volatile.Read(ref writer.RunningMergeCount) < writer.Config.MaxConcurrentMerges)
             {
                 SegmentInfo[] sources;
                 FileSnapshotLease sourceFiles;
@@ -52,11 +59,19 @@ internal static class MergeScheduler
                     long pendingBytes = sources.Sum(static segment => segment.TotalBytes);
                     writer.Config.Metrics.RecordMergeBacklog(pendingBytes, TimeSpan.Zero);
                     // RunMerge must release the snapshot even when cancellation precedes execution.
-                    var task = Task.Run(() => RunMerge(writer, sources, sourceFiles, outputOrdinal, commitGeneration));
+                    Interlocked.Increment(ref writer.RunningMergeCount);
+                    var task = Task.Run(() => RunMerge(writer, sources, sourceFiles, outputOrdinal, commitGeneration))
+                        .ContinueWith(
+                            static (merge, state) => CascadeAfterAdoption((IndexWriter)state!, merge),
+                            writer,
+                            CancellationToken.None,
+                            TaskContinuationOptions.ExecuteSynchronously,
+                            TaskScheduler.Default);
                     writer.MergeTasks.Add(task);
                 }
                 catch
                 {
+                    Interlocked.Decrement(ref writer.RunningMergeCount);
                     sourceFiles.Dispose();
                     foreach (var source in sources)
                         writer.ReservedMergeSegments.Remove(source.SegmentId);
@@ -71,7 +86,31 @@ internal static class MergeScheduler
         }
     }
 
-    private static void RunMerge(
+    /// <summary>
+    /// Adopting a merge changes the segment set, so the policy may select another merge (for example
+    /// of merged outputs) without waiting for the next commit.
+    /// </summary>
+    private static void CascadeAfterAdoption(IndexWriter writer, Task<bool> merge)
+    {
+        if (merge.Status != TaskStatus.RanToCompletion || !merge.Result || writer.MergeCts.IsCancellationRequested)
+            return;
+
+        try
+        {
+            ScheduleBackgroundMerge(writer);
+        }
+        catch (Exception ex) when (ex is ObjectDisposedException or OperationCanceledException)
+        {
+            // The writer closed between adoption and scheduling.
+        }
+        catch (Exception ex)
+        {
+            Diagnostics.LeanCorpusActivitySource.TraceSwallowed(ex, "background-merge-cascade");
+        }
+    }
+
+    /// <summary>Runs one background merge; returns <see langword="true"/> when its output was adopted.</summary>
+    private static bool RunMerge(
         IndexWriter writer,
         SegmentInfo[] sources,
         FileSnapshotLease sourceFiles,
@@ -81,7 +120,7 @@ internal static class MergeScheduler
         try
         {
             if (writer.MergeCts.IsCancellationRequested)
-                return;
+                return false;
 
             writer.Config.MergeStarting?.Invoke();
             int nextOrdinal = outputOrdinal;
@@ -101,19 +140,23 @@ internal static class MergeScheduler
             };
             var merged = merger.MergeAll(sources.ToList(), ref nextOrdinal, commitGeneration);
             if (merged is null)
-                return;
+                return false;
 
-            if (!TryAdopt(writer, sources, merged))
-                DiscardRejectedOutput(merger, merged);
+            if (TryAdopt(writer, sources, merged))
+                return true;
+            DiscardRejectedOutput(merger, merged);
+            return false;
         }
         catch (OperationCanceledException) when (writer.MergeCts.IsCancellationRequested)
         {
             // Disposal stopped the merge at a checkpoint; the merger has already deleted its partial output.
+            return false;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Diagnostics.LeanCorpusActivitySource.TraceSwallowed(ex, "background-merge");
             writer.MarkIndexingFailed(ex);
+            return false;
         }
         finally
         {
@@ -123,6 +166,7 @@ internal static class MergeScheduler
                 foreach (var source in sources)
                     writer.ReservedMergeSegments.Remove(source.SegmentId);
                 Interlocked.Add(ref writer.ReservedMergeBytes, -SumBytes(sources));
+                Interlocked.Decrement(ref writer.RunningMergeCount);
             }
         }
     }

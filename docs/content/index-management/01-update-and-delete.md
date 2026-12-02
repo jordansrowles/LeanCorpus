@@ -109,6 +109,29 @@ writer.ForceMerge(maxSegments: 1);
 
 `ForceMerge` consolidates segments down to `maxSegments`. A single-segment merge eliminates all deleted documents and produces the smallest possible index. Merges are I/O-intensive, so call it during maintenance windows, not on every commit.
 
+`ForceMerge` splits the segments into at most `maxSegments` contiguous groups of similar document count and merges the groups concurrently, up to `MaxConcurrentMerges`. Contiguous groups keep global document order. If a held snapshot protects some segments, those segments are left in place and the remaining ones are merged.
+
+`ForceMerge` and `Compact` publish a commit before they delete anything:
+
+- The merged segments, pending deletions and any background merges adopted since the last commit become durable as a new commit generation, under the same durability rules as `Commit()`.
+- Segments that were merged away are deleted only after that commit is published, and only if no commit kept by the `DeletionPolicy` and no held snapshot still references them. A crash at any point leaves the previous commit or the new one readable.
+- A call that changes nothing writes nothing. If publication fails, retrying the call or calling `Commit()` publishes the merged state.
+- Both throw `InvalidOperationException` while a prepared commit is pending; call `Commit()` or `Rollback()` first.
+
+## Background merges and disposal
+
+Background merges run after commits and continue on their own: when a merge's output is adopted, the merge policy is consulted again without waiting for another commit. Merged output is not durable until the next `Commit()`, `ForceMerge` or `Compact`.
+
+`Dispose()` does not commit. It cancels running merges, which stop at their next checkpoint, and deletes merge output that no commit references. To keep the result of background merges, wait for them and commit before disposing:
+
+```csharp
+writer.WaitForMerges(cancellationToken);
+writer.Commit();
+writer.Dispose();
+```
+
+`WaitForMerges` returns when no background merge is running, including merges scheduled while it waits. Cancelling the wait does not cancel the merges.
+
 
 ## See also
 
