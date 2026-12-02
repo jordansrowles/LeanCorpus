@@ -5,8 +5,8 @@ using Rowles.LeanCorpus.Tests.Shared.Fixtures;
 namespace Rowles.LeanCorpus.Tests.Core.Codecs;
 
 /// <summary>
-/// Stored-fields block cache: a byte budget is the only bound, a cyclic working set that fits the
-/// budget is served without decompressing again, and concurrent misses share one decompression.
+/// Stored-fields block cache: bounded by 16 blocks and 16 MiB, a cyclic working set within both
+/// bounds is served without decompressing again, and concurrent misses share one decompression.
 /// </summary>
 [Category(TestCategory.Unit)]
 [Area(TestArea.CodecKit)]
@@ -19,7 +19,7 @@ public sealed class StoredFieldsBlockCacheTests : IClassFixture<TestDirectoryFix
     [Fact(DisplayName = "Stored Fields Cache: Cyclic Working Set Above Eight Blocks Is Served From Cache")]
     public void CyclicWorkingSetAboveEightBlocks_IsServedFromCache()
     {
-        const int Blocks = 32;
+        const int Blocks = StoredFieldsReader.MaxCachedBlocks;
         using var reader = Open("cyclic", documents: Blocks, payloadBytes: 64);
 
         for (int pass = 0; pass < 3; pass++)
@@ -32,12 +32,29 @@ public sealed class StoredFieldsBlockCacheTests : IClassFixture<TestDirectoryFix
         Assert.Equal(Blocks, reader.CachedBlockCount);
     }
 
+    [Fact(DisplayName = "Stored Fields Cache: Retained Blocks Never Exceed The Count Cap")]
+    public void RetainedBlocks_NeverExceedCountCap()
+    {
+        const int Blocks = 64;
+        using var reader = Open("count", documents: Blocks, payloadBytes: 64);
+
+        for (int docId = 0; docId < Blocks; docId++)
+        {
+            Assert.Equal(Value(docId, 64), reader.ReadDocumentValues(docId)["body"][0].StringValue);
+            Assert.True(reader.CachedBlockCount <= StoredFieldsReader.MaxCachedBlocks,
+                $"Cache retained {reader.CachedBlockCount} blocks after document {docId}.");
+        }
+
+        Assert.Equal(StoredFieldsReader.MaxCachedBlocks, reader.CachedBlockCount);
+        Assert.Equal(Blocks, reader.DecompressionCount);
+    }
+
     [Fact(DisplayName = "Stored Fields Cache: Retained Bytes Never Exceed The Budget")]
     public void RetainedBytes_NeverExceedBudget()
     {
-        // About 64 KiB per block: the budget holds roughly 256 of the 400 blocks.
-        const int Blocks = 400;
-        const int Payload = 64 * 1024;
+        // About 1.5 MiB per block: the byte budget holds about ten blocks, fewer than the count cap.
+        const int Blocks = 24;
+        const int Payload = 1536 * 1024;
         using var reader = Open("budget", documents: Blocks, payloadBytes: Payload);
 
         for (int docId = 0; docId < Blocks; docId++)
@@ -47,8 +64,7 @@ public sealed class StoredFieldsBlockCacheTests : IClassFixture<TestDirectoryFix
                 $"Cache retained {reader.CachedBytes} bytes after document {docId}.");
         }
 
-        Assert.True(reader.CachedBlockCount > 8);
-        Assert.True(reader.CachedBlockCount < Blocks);
+        Assert.True(reader.CachedBlockCount < StoredFieldsReader.MaxCachedBlocks);
         Assert.True(reader.CachedBytes > StoredFieldsReader.MaxCachedBytes - 2 * Payload);
     }
 
