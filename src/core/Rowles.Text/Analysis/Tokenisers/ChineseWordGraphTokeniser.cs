@@ -231,6 +231,8 @@ internal sealed class ChineseWordGraph
             entries.Add(new(word.ToString(), frequency));
         }
 
+        if (entries.Count == 0)
+            throw new InvalidDataException("The Chinese dictionary contains no words.");
         return Build(entries);
     }
 

@@ -19,6 +19,30 @@ public sealed class LanguagePackBoundaryTests
         .ToArray();
 
     [Fact]
+    public void Pack_identities_are_runtime_properties()
+    {
+        (Type Pack, string[] Names)[] packs =
+        [
+            (typeof(Rowles.LeanCorpus.Chinese.ChineseLexiconPack), ["Identity"]),
+            (typeof(Rowles.LeanCorpus.Japanese.JapaneseLexiconPack), ["Identity"]),
+            (typeof(Rowles.LeanCorpus.Korean.KoreanLexiconPack), ["Identity"]),
+            (typeof(Rowles.LeanCorpus.SouthEastAsian.SouthEastAsianLexiconPack),
+                ["ThaiIdentity", "LaoIdentity", "BurmeseIdentity", "KhmerIdentity"]),
+        ];
+        foreach (var (pack, names) in packs)
+        {
+            foreach (string name in names)
+            {
+                Assert.False(pack.GetField(name)?.IsLiteral ?? false, $"{pack.Name}.{name} must not be inlined into consumers.");
+                var property = pack.GetProperty(name);
+                Assert.NotNull(property);
+                Assert.True(property.GetMethod!.IsStatic);
+                Assert.Null(property.SetMethod);
+            }
+        }
+    }
+
+    [Fact]
     public void Language_packs_reference_nothing()
     {
         Assert.Equal(4, PackProjects.Length);

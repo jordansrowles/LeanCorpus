@@ -38,13 +38,16 @@ per entry, which UniDic and mecab-ko-dic cannot use.
    `.SouthEastAsian` (under `src/core/langs/`) embed their lexicons as manifest resources and
    reference nothing. Neither LeanCorpus nor Rowles.Text references a pack, so both keep zero
    dependencies and one package per language serves both. A pack exposes a static class with
-   `Open()` (a stream over the embedded resource) and `Identity`.
+   `Open()` (a stream over the embedded resource) and a runtime `Identity` property. Identities
+   must not be constants inlined into applications that may run with an upgraded pack DLL.
 2. **Registration is explicit.** The shared analysis source adds `LanguageLexicon`
    (`FromStream`, `FromFile`) and `AnalyserFactory.UseLexicon`, `GetLexicon`,
    `CreateWithLexicon(code, lexicon)` and `GetAnalysisId(code, lexicon)`:
    `AnalyserFactory.UseLexicon("zh", ChineseLexiconPack.Open, ChineseLexiconPack.Identity)`. There
    is no reflection or assembly scanning. Registration loads and validates the data, is once per
-   language per process, and is idempotent for the same identity. Files stay supported, which is
+   language per process, and is idempotent for the same identity. Loading and identity resolution
+   happen outside the registry lock, with registration rechecked before publishing the candidate.
+   Files stay supported, which is
    how UniDic is used.
 3. **The lexicon is part of the identity.** With a lexicon, a language's pipeline is
    `rowles-analysis/<code>-lexicon/<version>+<lexicon identity>`. The `<code>-lexicon` entries live
@@ -71,7 +74,11 @@ per entry, which UniDic and mecab-ko-dic cannot use.
    Lao, Burmese and Khmer into the fewest dictionary words without splitting a grapheme cluster.
 7. **Data is read in place.** An embedded resource is an `UnmanagedMemoryStream` over the loaded
    assembly; codec sections are read from it directly, and files are memory mapped (LeanCorpus
-   borrows from its Store input). Text lexicons are parsed once into compact sorted key tables.
+   borrows from its Store input). Streams without an unmanaged address, including SafeBuffer-backed
+   mapped views, use a copied buffer. Text lexicons are parsed once into compact sorted key tables.
+   `LanguageLexicon` retains its data until collection/finalisation, or for the process lifetime
+   when registered. Deterministic file release uses the disposable dictionary APIs instead.
+   First-load exceptions are cached; retrying requires a fresh lexicon instance.
    The resource and mapped-file storage classes require a reviewed exception to Sonar S6640:
    their private pointers expose only range-checked, read-only spans, and tokenisation holds a
    lifetime lease until every borrowed span is finished. Disposal excludes active leases before

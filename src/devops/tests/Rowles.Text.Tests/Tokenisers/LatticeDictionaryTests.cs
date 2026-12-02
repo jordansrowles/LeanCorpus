@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Analysis.Analysers;
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
@@ -17,6 +18,90 @@ namespace Rowles.Text.Tests;
 [Area(TestArea.Tokenisers)]
 public sealed class LatticeDictionaryTests
 {
+    [Theory]
+    [InlineData("ja", "日本語の窓から", "日本語|窓")]
+    [InlineData("ko", "가곡역", "가곡|역")]
+    public void Review_MappedViewStreamsUseTheCopyFallback(string code, string text, string expected)
+    {
+        byte[] bytes = LexiconFixtures.Codec(code);
+        using var mapping = System.IO.MemoryMappedFiles.MemoryMappedFile.CreateNew(null, bytes.Length);
+        using (var output = mapping.CreateViewStream())
+            output.Write(bytes);
+        using var view = mapping.CreateViewStream(0, bytes.Length, System.IO.MemoryMappedFiles.MemoryMappedFileAccess.Read);
+        var lexicon = LanguageLexicon.FromStream(code, () => view, "mapped-fixture");
+        var sink = new MaterialisingTokenSink();
+        AnalyserFactory.CreateWithLexicon(code, lexicon).Analyse(text, sink);
+        Assert.Equal(expected.Split('|'), sink.Tokens.Select(static token => token.Text));
+        Assert.False(view.CanRead);
+    }
+
+    [Theory]
+    [InlineData("zh", "")]
+    [InlineData("zh", "# comment\n  \n")]
+    [InlineData("th", "")]
+    [InlineData("th", "# comment\n  \n")]
+    public void Review_EmptyStreamDataIsInvalidData(string code, string content)
+    {
+        var lexicon = LanguageLexicon.FromStream(code,
+            () => new MemoryStream(System.Text.Encoding.UTF8.GetBytes(content)), "empty-fixture");
+        Assert.Throws<InvalidDataException>(() => AnalyserFactory.CreateWithLexicon(code, lexicon));
+    }
+
+    [Theory]
+    [InlineData("count")]
+    [InlineData("empty-component")]
+    [InlineData("truncated-component")]
+    [InlineData("odd-section")]
+    public void Review_CrcValidMalformedDecompositionsAreRejectedAtOpen(string corruption)
+    {
+        byte[] bytes = (byte[])LexiconFixtures.Codec("ko").Clone();
+        int sections = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(8));
+        for (int i = 0; i < sections; i++)
+        {
+            var descriptor = bytes.AsSpan(JapaneseLanguageCodec.HeaderSize + i * JapaneseLanguageCodec.EntrySize,
+                JapaneseLanguageCodec.EntrySize);
+            if (System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(descriptor) != (int)JapaneseCodecSection.Decompositions)
+                continue;
+            int offset = checked((int)System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(descriptor[8..]));
+            int length = checked((int)System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(descriptor[16..]));
+            if (corruption == "odd-section")
+            {
+                length--;
+                System.Buffers.Binary.BinaryPrimitives.WriteInt64LittleEndian(descriptor[16..], length);
+            }
+            else
+            {
+                int field = corruption == "count" ? offset : offset + sizeof(char);
+                ushort value = corruption == "truncated-component" ? ushort.MaxValue : (ushort)0;
+                System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(field), value);
+            }
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(descriptor[24..],
+                JapaneseCrc32.Compute(bytes.AsSpan(offset, length)));
+        }
+        using var stream = new MemoryStream(bytes);
+        var error = Assert.Throws<InvalidDataException>(() => new KoreanDictionary(stream));
+        Assert.Contains("decomposition", error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Review_LoadFailuresAreCached_AndAFreshInstanceCanRetry()
+    {
+        int opens = 0;
+        Stream Open()
+        {
+            if (++opens == 1)
+                throw new IOException("Transient fixture failure.");
+            return new MemoryStream("狗 1\n"u8.ToArray());
+        }
+        var first = LanguageLexicon.FromStream("zh", Open, "retry-fixture");
+        Assert.Throws<IOException>(() => AnalyserFactory.CreateWithLexicon("zh", first));
+        Assert.Throws<IOException>(() => AnalyserFactory.CreateWithLexicon("zh", first));
+        Assert.Equal(1, opens);
+        var retry = LanguageLexicon.FromStream("zh", Open, "retry-fixture");
+        Assert.NotNull(AnalyserFactory.CreateWithLexicon("zh", retry));
+        Assert.Equal(2, opens);
+    }
+
     [Fact]
     public void EmbeddedStorage_RejectsAPositionBeyondTheStream_AndClosesIt()
     {

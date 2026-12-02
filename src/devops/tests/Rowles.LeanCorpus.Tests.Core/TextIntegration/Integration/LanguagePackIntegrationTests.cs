@@ -22,11 +22,18 @@ namespace Rowles.LeanCorpus.Tests.Core;
 /// </summary>
 [Category(TestCategory.Integration)]
 [Area(TestArea.TextIntegration)]
-public sealed class LanguagePackIntegrationTests : IClassFixture<TestDirectoryFixture>
+[Collection(LanguagePackRegistryCollection.Name)]
+public sealed class LanguagePackIntegrationTests : IClassFixture<TestDirectoryFixture>, IDisposable
 {
     private readonly TestDirectoryFixture _fixture;
 
-    public LanguagePackIntegrationTests(TestDirectoryFixture fixture) => _fixture = fixture;
+    public LanguagePackIntegrationTests(TestDirectoryFixture fixture)
+    {
+        _fixture = fixture;
+        AnalyserFactory.ResetLexicons();
+    }
+
+    public void Dispose() => AnalyserFactory.ResetLexicons();
 
     public static TheoryData<string> Languages() => new(LexiconFixtures.Languages);
 
@@ -39,6 +46,167 @@ public sealed class LanguagePackIntegrationTests : IClassFixture<TestDirectoryFi
         AnalyserFactory.CreateWithLexicon(code, LexiconFixtures.Pack(code)).Analyse(text, sink);
 
         Assert.Equal(expected, sink.Tokens.Select(static token => $"{token.Text} {token.StartOffset} {token.EndOffset}"));
+    }
+
+    [Theory]
+    [InlineData("ja", "日本語の窓から", "日本語|窓")]
+    [InlineData("ko", "가곡역", "가곡|역")]
+    public void Review_MappedViewStreamsUseTheCopyFallback(string code, string text, string expected)
+    {
+        byte[] bytes = LexiconFixtures.Codec(code);
+        using var mapping = System.IO.MemoryMappedFiles.MemoryMappedFile.CreateNew(null, bytes.Length);
+        using (var output = mapping.CreateViewStream())
+            output.Write(bytes);
+        using var view = mapping.CreateViewStream(0, bytes.Length, System.IO.MemoryMappedFiles.MemoryMappedFileAccess.Read);
+        var lexicon = LanguageLexicon.FromStream(code, () => view, "mapped-fixture");
+        var sink = new MaterialisingTokenSink();
+        AnalyserFactory.CreateWithLexicon(code, lexicon).Analyse(text, sink);
+        Assert.Equal(expected.Split('|'), sink.Tokens.Select(static token => token.Text));
+        Assert.False(view.CanRead);
+    }
+
+    [Theory]
+    [InlineData("zh", "")]
+    [InlineData("zh", "# comment\n  \n")]
+    [InlineData("th", "")]
+    [InlineData("th", "# comment\n  \n")]
+    public void Review_EmptyStreamDataIsInvalidData(string code, string content)
+    {
+        var lexicon = LanguageLexicon.FromStream(code,
+            () => new MemoryStream(System.Text.Encoding.UTF8.GetBytes(content)), "empty-fixture");
+        Assert.Throws<InvalidDataException>(() => AnalyserFactory.CreateWithLexicon(code, lexicon));
+    }
+
+    [Theory]
+    [InlineData("count")]
+    [InlineData("empty-component")]
+    [InlineData("truncated-component")]
+    [InlineData("odd-section")]
+    public void Review_CrcValidMalformedDecompositionsAreRejectedAtOpen(string corruption)
+    {
+        byte[] bytes = (byte[])LexiconFixtures.Codec("ko").Clone();
+        int sections = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(8));
+        for (int i = 0; i < sections; i++)
+        {
+            var descriptor = bytes.AsSpan(JapaneseLanguageCodec.HeaderSize + i * JapaneseLanguageCodec.EntrySize,
+                JapaneseLanguageCodec.EntrySize);
+            if (System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(descriptor) != (int)JapaneseCodecSection.Decompositions)
+                continue;
+            int offset = checked((int)System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(descriptor[8..]));
+            int length = checked((int)System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(descriptor[16..]));
+            if (corruption == "odd-section")
+            {
+                length--;
+                System.Buffers.Binary.BinaryPrimitives.WriteInt64LittleEndian(descriptor[16..], length);
+            }
+            else
+            {
+                int field = corruption == "count" ? offset : offset + sizeof(char);
+                ushort value = corruption == "truncated-component" ? ushort.MaxValue : (ushort)0;
+                System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(field), value);
+            }
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(descriptor[24..],
+                JapaneseCrc32.Compute(bytes.AsSpan(offset, length)));
+        }
+        using var stream = new MemoryStream(bytes);
+        var error = Assert.Throws<InvalidDataException>(() => new KoreanDictionary(stream));
+        Assert.Contains("decomposition", error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Review_RegistrationLoadingDoesNotBlockOtherLanguages()
+    {
+        using var release = new ManualResetEventSlim();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancellation = TestContext.Current.CancellationToken;
+        var lexicon = LanguageLexicon.FromStream("zh", () =>
+        {
+            entered.SetResult();
+            if (!release.Wait(TimeSpan.FromSeconds(60), cancellation))
+                throw new TimeoutException("The fixture load was not released.");
+            return new MemoryStream("狗 1\n"u8.ToArray());
+        }, "blocked-fixture");
+        var registration = Task.Run(() => AnalyserFactory.UseLexicon(lexicon), cancellation);
+        Task? unrelated = null;
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellation);
+            unrelated = Task.Run(() =>
+            {
+                Assert.NotNull(AnalyserFactory.Create("en"));
+                Assert.NotEmpty(AnalyserFactory.GetDefaultAnalysisId("en"));
+            }, cancellation);
+            await unrelated.WaitAsync(TimeSpan.FromSeconds(10), cancellation);
+        }
+        finally
+        {
+            release.Set();
+            await registration.WaitAsync(TimeSpan.FromSeconds(10), cancellation);
+            if (unrelated is not null)
+                await unrelated.WaitAsync(TimeSpan.FromSeconds(10), cancellation);
+        }
+    }
+
+    [Fact]
+    public async Task Review_RegistrationRechecksAfterLoading()
+    {
+        using var release = new ManualResetEventSlim();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancellation = TestContext.Current.CancellationToken;
+        var delayed = LanguageLexicon.FromStream("zh", () =>
+        {
+            entered.SetResult();
+            if (!release.Wait(TimeSpan.FromSeconds(60), cancellation))
+                throw new TimeoutException("The fixture load was not released.");
+            return new MemoryStream("狗 1\n"u8.ToArray());
+        }, "delayed-fixture");
+        var registration = Task.Run(() => AnalyserFactory.UseLexicon(delayed), cancellation);
+        Task? winner = null;
+        Exception? registrationFailure;
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellation);
+            winner = Task.Run(() => AnalyserFactory.UseLexicon("zh",
+                () => new MemoryStream("猫 1\n"u8.ToArray()), "winning-fixture"), cancellation);
+            await winner.WaitAsync(TimeSpan.FromSeconds(10), cancellation);
+        }
+        finally
+        {
+            release.Set();
+            registrationFailure = await Record.ExceptionAsync(() =>
+                registration.WaitAsync(TimeSpan.FromSeconds(10), cancellation));
+            if (winner is not null)
+                await Record.ExceptionAsync(() => winner.WaitAsync(TimeSpan.FromSeconds(10), cancellation));
+        }
+        Assert.IsType<InvalidOperationException>(registrationFailure);
+        Assert.Equal("winning-fixture", AnalyserFactory.GetLexicon("zh")!.Identity);
+    }
+
+    [Fact]
+    public void Review_DuplicateExplicitRegistrationDoesNotOpenUnusedData()
+    {
+        AnalyserFactory.UseLexicon("zh", () => new MemoryStream("狗 1\n"u8.ToArray()), "duplicate-fixture");
+        AnalyserFactory.UseLexicon("zh", () => throw new IOException("Unused duplicate was opened."), "duplicate-fixture");
+        Assert.Equal("duplicate-fixture", AnalyserFactory.GetLexicon("zh")!.Identity);
+    }
+
+    [Fact]
+    public void Review_LoadFailuresAreCached_AndAFreshInstanceCanRetry()
+    {
+        int opens = 0;
+        Stream Open()
+        {
+            if (++opens == 1)
+                throw new IOException("Transient fixture failure.");
+            return new MemoryStream("狗 1\n"u8.ToArray());
+        }
+        var first = LanguageLexicon.FromStream("zh", Open, "retry-fixture");
+        Assert.Throws<IOException>(() => AnalyserFactory.CreateWithLexicon("zh", first));
+        Assert.Throws<IOException>(() => AnalyserFactory.CreateWithLexicon("zh", first));
+        Assert.Equal(1, opens);
+        var retry = LanguageLexicon.FromStream("zh", Open, "retry-fixture");
+        Assert.NotNull(AnalyserFactory.CreateWithLexicon("zh", retry));
+        Assert.Equal(2, opens);
     }
 
     [Fact]
@@ -205,4 +373,10 @@ public sealed class LanguagePackIntegrationTests : IClassFixture<TestDirectoryFi
         Directory.CreateDirectory(path);
         return path;
     }
+}
+
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class LanguagePackRegistryCollection
+{
+    public const string Name = "Language pack registry";
 }

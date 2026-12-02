@@ -12,6 +12,13 @@ namespace Rowles.LeanCorpus.Analysis.Analysers;
 /// <para>The data is loaded once, on first use, and kept for the life of the lexicon. Register a
 /// lexicon with <see cref="AnalyserFactory.UseLexicon(LanguageLexicon)"/>, or pass it to
 /// <see cref="AnalyserFactory.CreateWithLexicon(string, LanguageLexicon)"/>.</para>
+/// <para>File-backed Japanese and Korean codecs keep their mapping open until the lexicon and
+/// its analysers become collectible and the storage is finalised. Registered lexicons remain
+/// reachable for the process lifetime. This class has no deterministic release operation; use an
+/// application-owned <see cref="JapaneseDictionary"/> or <see cref="KoreanDictionary"/> and its
+/// tokeniser when the file must be closed at a known point.</para>
+/// <para>The first load result, including any exception, is cached. After correcting a file or
+/// recovering from a transient I/O failure, create a new lexicon instance to retry.</para>
 /// <para>The format follows the language:</para>
 /// <list type="table">
 ///   <item><term><c>zh</c></term><description>A jieba-format dictionary: word, frequency and optional tag per line (<see cref="ChineseWordGraphTokeniser"/>).</description></item>
@@ -57,7 +64,7 @@ public sealed class LanguageLexicon
     /// Creates a lexicon whose data is read from a stream, such as a language pack's embedded resource.
     /// </summary>
     /// <param name="languageCode">A BCP 47 language tag; the primary subtag selects the format.</param>
-    /// <param name="open">Opens the data. Called once, on first use; the lexicon disposes the stream.</param>
+    /// <param name="open">Opens the data. Called once, on first use. Ownership transfers to the lexicon: addressable unmanaged streams are retained; other streams are copied and disposed.</param>
     /// <param name="identity">
     /// The data's identity: 1 to <see cref="MaxIdentityLength"/> characters, without whitespace or
     /// control characters. Change it whenever the data changes.

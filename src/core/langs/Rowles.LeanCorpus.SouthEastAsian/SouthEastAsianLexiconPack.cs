@@ -18,16 +18,16 @@ namespace Rowles.LeanCorpus.SouthEastAsian;
 public static class SouthEastAsianLexiconPack
 {
     /// <summary>The identity of the Thai word list.</summary>
-    public const string ThaiIdentity = "icu-thaidict/79.1+sha256:3166abde40c0f44a";
+    public static string ThaiIdentity { get; } = "icu-thaidict/79.1+sha256:3166abde40c0f44a";
 
     /// <summary>The identity of the Lao word list.</summary>
-    public const string LaoIdentity = "icu-laodict/79.1+sha256:3c876934a3fa8103";
+    public static string LaoIdentity { get; } = "icu-laodict/79.1+sha256:3c876934a3fa8103";
 
     /// <summary>The identity of the Burmese word list.</summary>
-    public const string BurmeseIdentity = "icu-burmesedict/79.1+sha256:61d8abc3d9102b2f";
+    public static string BurmeseIdentity { get; } = "icu-burmesedict/79.1+sha256:61d8abc3d9102b2f";
 
     /// <summary>The identity of the Khmer word list.</summary>
-    public const string KhmerIdentity = "icu-khmerdict/79.1+sha256:87bee2d17cd5148a";
+    public static string KhmerIdentity { get; } = "icu-khmerdict/79.1+sha256:87bee2d17cd5148a";
 
     /// <summary>Gets the languages this pack serves: th, lo, my and km.</summary>
     public static IReadOnlyList<string> LanguageCodes { get; } = ["th", "lo", "my", "km"];

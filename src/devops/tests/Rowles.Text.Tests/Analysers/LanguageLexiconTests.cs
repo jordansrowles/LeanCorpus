@@ -20,6 +20,83 @@ public sealed class LanguageLexiconTests : IDisposable
     public void Dispose() => AnalyserFactory.ResetLexicons();
 
     [Fact]
+    public async Task Review_RegistrationLoadingDoesNotBlockOtherLanguages()
+    {
+        using var release = new ManualResetEventSlim();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancellation = TestContext.Current.CancellationToken;
+        var lexicon = LanguageLexicon.FromStream("zh", () =>
+        {
+            entered.SetResult();
+            if (!release.Wait(TimeSpan.FromSeconds(60), cancellation))
+                throw new TimeoutException("The fixture load was not released.");
+            return new MemoryStream("狗 1\n"u8.ToArray());
+        }, "blocked-fixture");
+        var registration = Task.Run(() => AnalyserFactory.UseLexicon(lexicon), cancellation);
+        Task? unrelated = null;
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellation);
+            unrelated = Task.Run(() =>
+            {
+                Assert.NotNull(AnalyserFactory.Create("en"));
+                Assert.NotEmpty(AnalyserFactory.GetDefaultAnalysisId("en"));
+            }, cancellation);
+            await unrelated.WaitAsync(TimeSpan.FromSeconds(10), cancellation);
+        }
+        finally
+        {
+            release.Set();
+            await registration.WaitAsync(TimeSpan.FromSeconds(10), cancellation);
+            if (unrelated is not null)
+                await unrelated.WaitAsync(TimeSpan.FromSeconds(10), cancellation);
+        }
+    }
+
+    [Fact]
+    public async Task Review_RegistrationRechecksAfterLoading()
+    {
+        using var release = new ManualResetEventSlim();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancellation = TestContext.Current.CancellationToken;
+        var delayed = LanguageLexicon.FromStream("zh", () =>
+        {
+            entered.SetResult();
+            if (!release.Wait(TimeSpan.FromSeconds(60), cancellation))
+                throw new TimeoutException("The fixture load was not released.");
+            return new MemoryStream("狗 1\n"u8.ToArray());
+        }, "delayed-fixture");
+        var registration = Task.Run(() => AnalyserFactory.UseLexicon(delayed), cancellation);
+        Task? winner = null;
+        Exception? registrationFailure;
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellation);
+            winner = Task.Run(() => AnalyserFactory.UseLexicon("zh",
+                () => new MemoryStream("猫 1\n"u8.ToArray()), "winning-fixture"), cancellation);
+            await winner.WaitAsync(TimeSpan.FromSeconds(10), cancellation);
+        }
+        finally
+        {
+            release.Set();
+            registrationFailure = await Record.ExceptionAsync(() =>
+                registration.WaitAsync(TimeSpan.FromSeconds(10), cancellation));
+            if (winner is not null)
+                await Record.ExceptionAsync(() => winner.WaitAsync(TimeSpan.FromSeconds(10), cancellation));
+        }
+        Assert.IsType<InvalidOperationException>(registrationFailure);
+        Assert.Equal("winning-fixture", AnalyserFactory.GetLexicon("zh")!.Identity);
+    }
+
+    [Fact]
+    public void Review_DuplicateExplicitRegistrationDoesNotOpenUnusedData()
+    {
+        AnalyserFactory.UseLexicon("zh", () => new MemoryStream("狗 1\n"u8.ToArray()), "duplicate-fixture");
+        AnalyserFactory.UseLexicon("zh", () => throw new IOException("Unused duplicate was opened."), "duplicate-fixture");
+        Assert.Equal("duplicate-fixture", AnalyserFactory.GetLexicon("zh")!.Identity);
+    }
+
+    [Fact]
     public void Registration_SwitchesTheDefaultPipelineAndIdentity()
     {
         string before = AnalyserFactory.GetDefaultAnalysisId("zh");

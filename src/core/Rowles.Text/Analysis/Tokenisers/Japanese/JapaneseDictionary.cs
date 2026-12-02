@@ -28,8 +28,9 @@ public sealed class JapaneseDictionary : IDisposable
     /// Opens and validates a Japanese language codec from a stream, which the dictionary then owns.
     /// </summary>
     /// <param name="stream">
-    /// The codec. An embedded resource stream (<see cref="UnmanagedMemoryStream"/>) is read in place;
-    /// any other stream is read into memory. The dictionary disposes it.
+    /// The codec. An addressable unmanaged stream, including an embedded resource, is read in place;
+    /// other streams (including SafeBuffer-backed mapped views) are copied into memory.
+    /// The dictionary owns the stream and disposes it after copying or when the dictionary closes.
     /// </param>
     /// <exception cref="ArgumentNullException">The stream is <see langword="null"/>.</exception>
     /// <exception cref="InvalidDataException">The codec is malformed or unsupported.</exception>

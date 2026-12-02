@@ -23,7 +23,7 @@ public static class AnalyserFactory
     /// <see cref="Create(string)"/> and <see cref="GetDefaultAnalysisId"/> use it.
     /// </summary>
     /// <param name="languageCode">A BCP 47 language tag: zh, ja, ko, th, lo, my or km.</param>
-    /// <param name="open">Opens the data. Called once; the stream is disposed after use.</param>
+    /// <param name="open">Opens the data at most once if loading is needed. Stream ownership transfers to the lexicon.</param>
     /// <param name="identity">The data's identity, such as a language pack's <c>Identity</c>.</param>
     /// <exception cref="ArgumentNullException">Thrown when an argument is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">Thrown when <paramref name="identity"/> is invalid.</exception>
@@ -57,20 +57,33 @@ public static class AnalyserFactory
     public static void UseLexicon(LanguageLexicon lexicon)
     {
         ArgumentNullException.ThrowIfNull(lexicon);
+        // Identity resolution can itself open and validate a file codec. Neither that work nor
+        // data loading may hold the registry lock needed by unrelated analyser creation.
+        string identity = lexicon.Identity;
         lock (LexiconLock)
         {
-            if (Lexicons.TryGetValue(lexicon.LanguageCode, out var existing))
-            {
-                if (string.Equals(existing.Identity, lexicon.Identity, StringComparison.Ordinal))
-                    return;
-
-                throw new InvalidOperationException(
-                    $"A '{lexicon.LanguageCode}' lexicon is already registered ({existing.Identity}); it cannot be replaced by {lexicon.Identity}.");
-            }
-
-            lexicon.EnsureLoaded();
-            Lexicons.Add(lexicon.LanguageCode, lexicon);
+            if (IsLexiconRegistered(lexicon.LanguageCode, identity))
+                return;
         }
+
+        lexicon.EnsureLoaded();
+        lock (LexiconLock)
+        {
+            // Another registration may have completed while this candidate was loading.
+            if (!IsLexiconRegistered(lexicon.LanguageCode, identity))
+                Lexicons.Add(lexicon.LanguageCode, lexicon);
+        }
+    }
+
+    // Called only while holding LexiconLock. Registered identities are already resolved.
+    private static bool IsLexiconRegistered(string languageCode, string identity)
+    {
+        if (!Lexicons.TryGetValue(languageCode, out var existing))
+            return false;
+        if (string.Equals(existing.Identity, identity, StringComparison.Ordinal))
+            return true;
+        throw new InvalidOperationException(
+            $"A '{languageCode}' lexicon is already registered ({existing.Identity}); it cannot be replaced by {identity}.");
     }
 
     /// <summary>Gets the lexicon registered for a language, or <see langword="null"/>.</summary>

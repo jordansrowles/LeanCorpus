@@ -234,7 +234,7 @@ public sealed class ScriptDictionaryTokeniser : IShareableSpanTokeniser
 
         char current = input[position];
         char previous = input[position - 1];
-        if (previous is '္' or '្' or '‍')
+        if (previous is '္' or '្')
             return false;
 
         return CharUnicodeInfo.GetUnicodeCategory(current) is not
@@ -290,6 +290,8 @@ internal sealed class ScriptWordList
                 words.Add(text.ToString());
         }
 
+        if (words.Count == 0)
+            throw new InvalidDataException("The script word list contains no words.");
         return Build(script, words);
     }
 

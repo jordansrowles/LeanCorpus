@@ -107,12 +107,21 @@ Use `LanguageLexicon` for your own data, or to build an analyser without registe
 ```csharp
 // A UniDic copy compiled with MeCabDictionaryCompiler (see Tokenisers):
 var unidic = LanguageLexicon.FromFile("ja", "/data/unidic-cwj-3.1.0.jlc");
-var analyser = AnalyserFactory.Create("ja", unidic);
+var analyser = AnalyserFactory.CreateWithLexicon("ja", unidic);
 ```
 
 `zh` takes a jieba-format dictionary, `ja` and `ko` a `.jlc` codec, and `th`, `lo`, `my` and `km`
 a word list. Pack data is read in place from the assembly image, and codec files are memory
-mapped.
+mapped. Pack identities are runtime properties, so upgrading a pack DLL cannot leave an
+identity constant embedded in the application. Registration loads outside the registry lock;
+unrelated languages can still create analysers while a dictionary loads.
+
+`LanguageLexicon` retains mapped Japanese and Korean files until it and its analysers become
+collectible and the storage is finalised. Registered lexicons remain for the process lifetime.
+For deterministic release, own a disposable `JapaneseDictionary` or `KoreanDictionary` and its
+tokeniser instead. Streams without an unmanaged address, including mapped view streams, are
+copied and closed after loading. First-load failures are cached; create a fresh `LanguageLexicon`
+after correcting the source or recovering from an I/O error.
 
 With a lexicon, the analysis identity is the lexicon pipeline's identity followed by the
 lexicon's, for example `rowles-analysis/zh-lexicon/0.1.0+jieba/67fa2e3+sha256:7197c3211ddd9896`

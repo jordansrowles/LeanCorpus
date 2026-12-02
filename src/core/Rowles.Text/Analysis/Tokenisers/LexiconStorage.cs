@@ -15,7 +15,7 @@ namespace Rowles.LeanCorpus.Analysis.Tokenisers;
 /// <remarks>
 /// An embedded resource is an <see cref="UnmanagedMemoryStream"/> over the loaded assembly image,
 /// so it is read without a copy, which matters most in the browser. Files are memory mapped
-/// (LeanCorpus uses its Store input for this). Any other stream is copied once into an array.
+/// (LeanCorpus uses its Store input for this). Streams without an unmanaged address are copied once into an array.
 /// </remarks>
 internal abstract class LexiconStorage : IDisposable
 {
@@ -53,6 +53,11 @@ internal abstract class LexiconStorage : IDisposable
             try
             {
                 return new UnmanagedStreamStorage(unmanaged);
+            }
+            catch (NotSupportedException)
+            {
+                // SafeBuffer-backed streams, including mapped views, have no PositionPointer.
+                // Keep ownership and use the ordinary stream-copy path below.
             }
             catch
             {

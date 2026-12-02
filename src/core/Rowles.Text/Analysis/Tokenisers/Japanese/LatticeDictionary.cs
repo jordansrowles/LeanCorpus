@@ -267,9 +267,13 @@ internal sealed class LatticeDictionary : IDisposable
 
     private void ValidateEntryFields(JapaneseCodecSection sectionId, int entryCount)
     {
-        int decompositionLength = Version == JapaneseLanguageCodec.Version1
-            ? 0
-            : _codec.GetSection(JapaneseCodecSection.Decompositions).Length / sizeof(char);
+        var decompositionBytes = Version == JapaneseLanguageCodec.Version1
+            ? ReadOnlySpan<byte>.Empty
+            : _codec.GetSection(JapaneseCodecSection.Decompositions);
+        if (decompositionBytes.Length % sizeof(char) != 0)
+            throw new InvalidDataException("Lattice dictionary decomposition section has an invalid length.");
+        var decompositions = MemoryMarshal.Cast<byte, char>(decompositionBytes);
+        int decompositionLength = decompositions.Length;
         var entries = _codec.GetSection(sectionId);
         for (int i = 0; i < entryCount; i++)
         {
@@ -282,6 +286,24 @@ internal sealed class LatticeDictionary : IDisposable
 
             if (entry.Decomposition >= decompositionLength || (entry.Decomposition < 0) != (entry.DecompositionKind == 0))
                 throw new InvalidDataException($"Lattice dictionary section {sectionId} contains an invalid decomposition.");
+            if (entry.Decomposition >= 0)
+                ValidateDecomposition(decompositions, entry.Decomposition);
+        }
+    }
+
+    private static void ValidateDecomposition(ReadOnlySpan<char> data, int offset)
+    {
+        int count = data[offset++];
+        if (count == 0)
+            throw new InvalidDataException("Lattice dictionary decomposition has no components.");
+        for (int i = 0; i < count; i++)
+        {
+            if (offset >= data.Length)
+                throw new InvalidDataException("Lattice dictionary decomposition is truncated.");
+            int length = data[offset++];
+            if (length == 0 || length > data.Length - offset)
+                throw new InvalidDataException("Lattice dictionary decomposition has an invalid component length.");
+            offset += length;
         }
     }
 

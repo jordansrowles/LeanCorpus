@@ -19,7 +19,7 @@ public static class ChineseLexiconPack
     public const string LanguageCode = "zh";
 
     /// <summary>The lexicon's identity: the jieba revision and the SHA-256 of the dictionary.</summary>
-    public const string Identity = "jieba/67fa2e3+sha256:7197c3211ddd9896";
+    public static string Identity { get; } = "jieba/67fa2e3+sha256:7197c3211ddd9896";
 
     /// <summary>Opens the dictionary. The caller owns the stream.</summary>
     /// <returns>A stream over the embedded dictionary, read in place.</returns>

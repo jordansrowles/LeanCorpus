@@ -19,7 +19,7 @@ public static class KoreanLexiconPack
     public const string LanguageCode = "ko";
 
     /// <summary>The lexicon's identity, as the compiler recorded it in the codec.</summary>
-    public const string Identity = "mecab-ko-dic/2.1.1-20180720+sha256:0d3b770531d13b3c";
+    public static string Identity { get; } = "mecab-ko-dic/2.1.1-20180720+sha256:0d3b770531d13b3c";
 
     /// <summary>Opens the codec. The caller owns the stream.</summary>
     /// <returns>A stream over the embedded codec, read in place.</returns>

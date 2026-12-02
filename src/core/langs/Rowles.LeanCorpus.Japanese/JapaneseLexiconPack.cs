@@ -21,7 +21,7 @@ public static class JapaneseLexiconPack
     public const string LanguageCode = "ja";
 
     /// <summary>The lexicon's identity, as the compiler recorded it in the codec.</summary>
-    public const string Identity = "mecab-naist-jdic/0.6.3b-20111013+sha256:11bbabef26884a4a";
+    public static string Identity { get; } = "mecab-naist-jdic/0.6.3b-20111013+sha256:11bbabef26884a4a";
 
     /// <summary>Opens the codec. The caller owns the stream.</summary>
     /// <returns>A stream over the embedded codec, read in place.</returns>
