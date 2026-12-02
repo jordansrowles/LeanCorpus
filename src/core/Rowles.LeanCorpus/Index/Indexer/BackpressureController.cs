@@ -6,30 +6,35 @@ namespace Rowles.LeanCorpus.Index.Indexer;
 /// </summary>
 internal static class BackpressureController
 {
+    private static readonly TimeSpan AdmissionRetryInterval = TimeSpan.FromMilliseconds(10);
+
     public static void AcquireBackpressureSlot(IndexWriter writer)
     {
         var semaphore = writer.BackpressureSemaphore;
         if (semaphore is null) return;
         try
         {
-            if (semaphore.Wait(0, writer.ShutdownToken)) return;
-
-            if (Interlocked.CompareExchange(ref writer.FlushElection, 1, 0) == 0)
+            // Exhaustion detaches only the largest DWPT, as the memory budget does. Flushing the
+            // whole pool turned every exhaustion into one small segment per DWPT (#145). One
+            // producer is elected to flush; the others retry, so a flush that frees fewer slots
+            // than there are waiters cannot leave a waiter blocked with nothing scheduled.
+            while (!semaphore.Wait(0, writer.ShutdownToken))
             {
-                try
+                if (Interlocked.CompareExchange(ref writer.FlushElection, 1, 0) == 0)
                 {
-                    lock (writer.WriteLock)
+                    try
                     {
-                        DwptManager.FlushDwptPool(writer);
+                        DwptManager.FlushLargestForAdmission(writer);
+                    }
+                    finally
+                    {
+                        Volatile.Write(ref writer.FlushElection, 0);
                     }
                 }
-                finally
-                {
-                    Volatile.Write(ref writer.FlushElection, 0);
-                }
-            }
 
-            semaphore.Wait(writer.ShutdownToken);
+                if (semaphore.Wait(AdmissionRetryInterval, writer.ShutdownToken))
+                    return;
+            }
         }
         catch (OperationCanceledException) when (writer.IsClosing)
         {
