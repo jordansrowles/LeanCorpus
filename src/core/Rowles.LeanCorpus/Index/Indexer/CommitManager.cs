@@ -572,8 +572,6 @@ internal static class CommitManager
 
     private static int CompactCore(IndexWriter writer, CommitDiagnosticsContext context)
     {
-        var dirPath = writer.Directory.DirectoryPath;
-
         context.BeginPhase(CommitPhase.Flush);
         DwptManager.FlushDwptPool(writer);
         DwptManager.WaitForPendingFlushes(writer);
@@ -581,7 +579,7 @@ internal static class CommitManager
         ApplyPendingDeletes(writer, context);
 
         if (writer.CommittedSegments.Count <= 1)
-            return 0;
+            return PublishIfChanged(writer, context, 0);
 
         var segmentsToMerge = writer.CommittedSegments.ToList();
         var protectedSegments = SnapshotManager.GetSnapshotProtectedSegments(writer);
@@ -591,7 +589,7 @@ internal static class CommitManager
             .ToList();
 
         if (mergeable.Count < 2)
-            return 0;
+            return PublishIfChanged(writer, context, 0);
 
         int mergeableCount = mergeable.Count;
 
@@ -617,12 +615,47 @@ internal static class CommitManager
         {
             // All docs in the source segments are dead. Preserve source
             // segments rather than silently dropping them.
-            return 0;
+            return PublishIfChanged(writer, context, 0);
         }
 
         foreach (var seg in mergeable)
             writer.CommittedSegments.Remove(seg);
         writer.CommittedSegments.Add(merged);
+        writer.ContentChangedSinceCommit = true;
+
+        PublishMaintenanceCommit(writer, context, mergeable);
+        return mergeableCount;
+    }
+
+    /// <summary>
+    /// Publishes adopted background merges and flushed segments when a maintenance operation had
+    /// nothing of its own to merge, so the work is not discarded when the writer is disposed.
+    /// </summary>
+    private static int PublishIfChanged(IndexWriter writer, CommitDiagnosticsContext context, int result)
+    {
+        if (writer.ContentChangedSinceCommit)
+            PublishMaintenanceCommit(writer, context, []);
+        return result;
+    }
+
+    /// <summary>
+    /// Publishes the writer's current segment set for Compact and ForceMerge, then retires consumed
+    /// segments. Consumed segments join the obsolete set, which is deleted only after publication and
+    /// only when no retained commit or held snapshot still references them (ADR036).
+    /// </summary>
+    private static void PublishMaintenanceCommit(
+        IndexWriter writer,
+        CommitDiagnosticsContext context,
+        IReadOnlyList<SegmentInfo> consumed)
+    {
+        var dirPath = writer.Directory.DirectoryPath;
+        var activeSegments = new HashSet<string>(
+            writer.CommittedSegments.Select(static s => s.SegmentId), StringComparer.Ordinal);
+        foreach (var seg in consumed)
+        {
+            if (!activeSegments.Contains(seg.SegmentId))
+                writer.ObsoleteMergeSegments.Add(seg.SegmentId);
+        }
 
         writer.ContentToken++;
         writer.CommitGeneration++;
@@ -631,23 +664,14 @@ internal static class CommitManager
         WriteCommitStats(writer);
         context.EndPhase(CommitPhase.MetadataPreparation);
         WriteCommitFile(writer);
-        context.BeginPhase(CommitPhase.Cleanup);
-        writer.Config.DeletionPolicy.OnCommit(dirPath, writer.CommitGeneration, protectedSegments);
+        writer.ContentChangedSinceCommit = false;
 
-        var activeSegments = new HashSet<string>(
-            writer.CommittedSegments.Select(static s => s.SegmentId), StringComparer.Ordinal);
-        foreach (var seg in segmentsToMerge)
-        {
-            if (!activeSegments.Contains(seg.SegmentId) &&
-                !protectedSegments.Contains(seg.SegmentId))
-            {
-                merger.CleanupSegmentFiles(seg);
-            }
-        }
+        context.BeginPhase(CommitPhase.Cleanup);
+        writer.Config.DeletionPolicy.OnCommit(dirPath, writer.CommitGeneration,
+            SnapshotManager.GetSnapshotProtectedSegments(writer));
+        CleanupObsoleteMergeSegments(writer);
         PruneDeletionGenerations(writer);
         context.EndPhase(CommitPhase.Cleanup);
-
-        return mergeableCount;
     }
 
     public static int ForceMerge(IndexWriter writer, int maxSegments)
@@ -667,7 +691,6 @@ internal static class CommitManager
     private static int ForceMergeCore(IndexWriter writer, CommitDiagnosticsContext context, int maxSegments)
     {
         int totalMerged = 0;
-        var dirPath = writer.Directory.DirectoryPath;
 
         context.BeginPhase(CommitPhase.Flush);
         DwptManager.FlushDwptPool(writer);
@@ -678,7 +701,6 @@ internal static class CommitManager
         var protectedSegments = SnapshotManager.GetSnapshotProtectedSegments(writer);
 
         var allConsumed = new List<SegmentInfo>();
-        SegmentMerger? lastMerger = null;
 
         while (writer.CommittedSegments.Count > maxSegments)
         {
@@ -707,7 +729,6 @@ internal static class CommitManager
                 Checkpoints = writer.Trace,
                 MergeCancellation = writer.MergeCts.Token
             };
-            lastMerger = merger;
             int localOrdinal = writer.ReserveSegmentOrdinal();
             var merged = merger.MergeAll(toMerge, ref localOrdinal, writer.CommitGeneration);
             context.EndPhase(CommitPhase.Merge);
@@ -723,40 +744,16 @@ internal static class CommitManager
             foreach (var seg in toMerge)
                 writer.CommittedSegments.Remove(seg);
             writer.CommittedSegments.Add(merged);
+            writer.ContentChangedSinceCommit = true;
 
             allConsumed.AddRange(toMerge);
             totalMerged += toMerge.Count;
         }
 
         if (totalMerged > 0)
-        {
-            context.BeginPhase(CommitPhase.Cleanup);
-            // Clean up files for segments that were consumed by merges and
-            // are no longer referenced by any active segment.
-            var activeSegments = new HashSet<string>(
-                writer.CommittedSegments.Select(static s => s.SegmentId), StringComparer.Ordinal);
-            foreach (var seg in allConsumed)
-            {
-                if (!activeSegments.Contains(seg.SegmentId) &&
-                    !protectedSegments.Contains(seg.SegmentId))
-                {
-                    lastMerger!.CleanupSegmentFiles(seg);
-                }
-            }
-            context.EndPhase(CommitPhase.Cleanup);
-
-            writer.ContentToken++;
-            writer.CommitGeneration++;
-            context.Generation = writer.CommitGeneration;
-            context.BeginPhase(CommitPhase.MetadataPreparation);
-            WriteCommitStats(writer);
-            context.EndPhase(CommitPhase.MetadataPreparation);
-            WriteCommitFile(writer);
-            context.BeginPhase(CommitPhase.Cleanup);
-            writer.Config.DeletionPolicy.OnCommit(dirPath, writer.CommitGeneration, protectedSegments);
-            PruneDeletionGenerations(writer);
-            context.EndPhase(CommitPhase.Cleanup);
-        }
+            PublishMaintenanceCommit(writer, context, allConsumed);
+        else
+            PublishIfChanged(writer, context, 0);
 
         return totalMerged;
     }
