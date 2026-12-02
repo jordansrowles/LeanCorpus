@@ -45,6 +45,9 @@ public sealed class SegmentMerger
     /// <summary>Cancels a merged vector graph build between insertions, for example on writer disposal.</summary>
     internal CancellationToken MergeCancellation { get; init; }
 
+    /// <summary>Test-only callback invoked at each cancellation checkpoint with the stage name.</summary>
+    internal Action<string>? CheckpointReached { get; init; }
+
     /// <summary>Default merge threshold: when this many segments exist, merge.</summary>
     public const int DefaultMergeThreshold = 10;
 
@@ -286,18 +289,24 @@ public sealed class SegmentMerger
     {
         try
         {
-            SegmentMergePostingsWriter.Write(plan, FileCatalog);
+            Checkpoint("postings");
+            SegmentMergePostingsWriter.Write(plan, FileCatalog, () => Checkpoint("postings"));
             var columns = new SegmentMergeDocValuesWriter.State(plan.TotalDocs);
             var vectors = new SegmentMergeVectorWriter.State(plan.TotalDocs);
             using var spatial = new SegmentMergeSpatialWriter.State(plan.TotalDocs);
-            SegmentMergeStoredPayloadWriter.Write(plan, FileCatalog, columns, vectors, spatial);
-            SegmentMergeDocValuesWriter.Write(plan, columns);
+            Checkpoint("stored");
+            SegmentMergeStoredPayloadWriter.Write(plan, FileCatalog, columns, vectors, spatial, () => Checkpoint("stored"));
+            Checkpoint("doc-values");
+            SegmentMergeDocValuesWriter.Write(plan, columns, () => Checkpoint("doc-values"));
+            Checkpoint("vectors");
             var vectorWriter = new SegmentMergeVectorWriter();
             var vectorFields = vectorWriter.Write(plan, vectors,
                 BuildVectorGraphs
                     ? new SegmentMergeVectorWriter.GraphSettings(_graphConfig, _graphSeed, Metrics, MergeCancellation)
                     : null);
+            Checkpoint("spatial");
             SegmentMergeSpatialWriter.Write(plan, columns, spatial);
+            Checkpoint("finalise");
             return SegmentMergeFinaliser.Finish(plan, vectorFields, _directory, FileCatalog, _useCompoundFile, PackStatistics, Checkpoints);
         }
         catch
@@ -305,6 +314,16 @@ public sealed class SegmentMerger
             SegmentMergeFinaliser.Cleanup(_directory, plan.SegmentId, FileCatalog);
             throw;
         }
+    }
+
+    /// <summary>
+    /// Merge cancellation checkpoint. Throws <see cref="OperationCanceledException"/> when the writer is
+    /// being disposed; <see cref="WriteMergedSegment"/> then deletes the partial output.
+    /// </summary>
+    private void Checkpoint(string stage)
+    {
+        CheckpointReached?.Invoke(stage);
+        MergeCancellation.ThrowIfCancellationRequested();
     }
 
     internal void CleanupSegmentFiles(SegmentInfo seg)

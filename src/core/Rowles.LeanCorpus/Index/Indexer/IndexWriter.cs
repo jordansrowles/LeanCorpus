@@ -59,6 +59,7 @@ public sealed partial class IndexWriter : IDisposable
     private readonly List<Task> _mergeTasks = [];
     private readonly HashSet<string> _reservedMergeSegments = new(StringComparer.Ordinal);
     private readonly HashSet<string> _obsoleteMergeSegments = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _unpublishedMergeOutputs = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource _mergeCts = new();
     private readonly CancellationTokenSource _shutdownCts = new();
     private readonly CancellationToken _shutdownToken;
@@ -517,6 +518,36 @@ public sealed partial class IndexWriter : IDisposable
         }
     }
 
+    /// <summary>
+    /// Blocks until no background merge is running, including merges scheduled while waiting.
+    /// Merged segments are not published until the next commit, <see cref="ForceMerge"/> or
+    /// <see cref="Compact"/>.
+    /// </summary>
+    /// <param name="cancellationToken">Stops waiting; running merges continue.</param>
+    /// <exception cref="OperationCanceledException">The wait was cancelled.</exception>
+    /// <exception cref="ObjectDisposedException">The writer is closing or disposed.</exception>
+    public void WaitForMerges(CancellationToken cancellationToken = default)
+    {
+        ThrowIfClosingOrDisposed();
+        while (true)
+        {
+            Task[] running;
+            lock (_mergeLock)
+                running = _mergeTasks.Where(static task => !task.IsCompleted).ToArray();
+            if (running.Length == 0)
+                return;
+
+            try
+            {
+                Task.WaitAll(running, cancellationToken);
+            }
+            catch (AggregateException)
+            {
+                // Background merges record their own failures on the writer; a cancelled merge is not an error.
+            }
+        }
+    }
+
     public int Compact()
     {
         EnterIndexingOperation();
@@ -657,6 +688,8 @@ public sealed partial class IndexWriter : IDisposable
         catch (ObjectDisposedException) { /* CTS already disposed */ }
         catch (TaskSchedulerException) { /* Task was rejected by scheduler during shutdown */ }
         CaptureDisposeFailure(ref failure, _mergeCts.Dispose, "dispose-merge-cancellation");
+        CaptureDisposeFailure(ref failure, () => CommitManager.DiscardUnpublishedMergeOutput(this),
+            "dispose-unpublished-merge-output");
 
         CaptureDisposeFailure(ref failure, () => _asyncWriteAvailable?.Dispose(), "dispose-async-write-wake");
 
@@ -1238,6 +1271,8 @@ public sealed partial class IndexWriter : IDisposable
     internal List<Task> MergeTasks => _mergeTasks;
     internal HashSet<string> ReservedMergeSegments => _reservedMergeSegments;
     internal HashSet<string> ObsoleteMergeSegments => _obsoleteMergeSegments;
+    /// <summary>Merge outputs adopted since the last published commit; guarded by the write lock.</summary>
+    internal HashSet<string> UnpublishedMergeOutputs => _unpublishedMergeOutputs;
     internal int ResolvedIndexingConcurrency => _resolvedIndexingConcurrency;
 
     internal List<SegmentInfo> CommittedSegments => _committedSegments;

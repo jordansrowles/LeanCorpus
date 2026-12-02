@@ -94,7 +94,8 @@ internal static class MergeScheduler
                 Metrics = writer.Config.Metrics,
                 PackStatistics = writer.CompoundPacks,
                 Checkpoints = writer.Trace,
-                MergeCancellation = writer.MergeCts.Token
+                MergeCancellation = writer.MergeCts.Token,
+                CheckpointReached = writer.Config.MergeCheckpoint
             };
             var merged = merger.MergeAll(sources.ToList(), ref nextOrdinal, commitGeneration);
             if (merged is null)
@@ -102,6 +103,10 @@ internal static class MergeScheduler
 
             if (!TryAdopt(writer, sources, merged))
                 DiscardRejectedOutput(merger, merged);
+        }
+        catch (OperationCanceledException) when (writer.MergeCts.IsCancellationRequested)
+        {
+            // Disposal stopped the merge at a checkpoint; the merger has already deleted its partial output.
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -147,6 +152,7 @@ internal static class MergeScheduler
                 sources.Select(static source => source.SegmentId), StringComparer.Ordinal);
             writer.CommittedSegments.RemoveAll(segment => sourceIds.Contains(segment.SegmentId));
             writer.CommittedSegments.Add(merged);
+            writer.UnpublishedMergeOutputs.Add(merged.SegmentId);
             foreach (string sourceId in sourceIds)
                 writer.ObsoleteMergeSegments.Add(sourceId);
             writer.ContentChangedSinceCommit = true;

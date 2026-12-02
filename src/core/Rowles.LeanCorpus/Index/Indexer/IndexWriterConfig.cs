@@ -219,6 +219,12 @@ public sealed class IndexWriterConfig
     /// <summary>Test-only barrier after merge source ownership has been acquired.</summary>
     internal Action? MergeStarting { get; set; }
 
+    /// <summary>
+    /// Test-only callback invoked at each merge cancellation checkpoint with the stage name
+    /// (<c>postings</c>, <c>stored</c>, <c>doc-values</c>, <c>vectors</c>, <c>spatial</c> or <c>finalise</c>).
+    /// </summary>
+    internal Action<string>? MergeCheckpoint { get; set; }
+
     /// <summary>Test-only callback invoked while coordinator submission owns its ordering gate.</summary>
     internal Action? FlushSubmissionReserved { get; set; }
 

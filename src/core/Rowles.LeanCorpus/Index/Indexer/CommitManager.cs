@@ -272,7 +272,47 @@ internal static class CommitManager
         }
 
         if (!pending)
+        {
             writer.AnalysisIdentities.OnCommitted(hasSegments: writer.CommittedSegments.Count > 0);
+            writer.UnpublishedMergeOutputs.Clear();
+        }
+    }
+
+    /// <summary>
+    /// Deletes merge output that was adopted but never published, and merge sources that no
+    /// retained commit or held snapshot references (ADR057). Runs during disposal after merges
+    /// have stopped. Leaves everything to reopen recovery while a prepared commit is pending.
+    /// </summary>
+    internal static void DiscardUnpublishedMergeOutput(IndexWriter writer)
+    {
+        lock (writer.WriteLock)
+        {
+            if (writer.PreparedGeneration >= 0)
+                return;
+
+            var candidates = new HashSet<string>(writer.UnpublishedMergeOutputs, StringComparer.Ordinal);
+            candidates.UnionWith(writer.ObsoleteMergeSegments);
+            if (candidates.Count == 0)
+                return;
+
+            var retained = IndexRecovery.GetRetainedSegmentIds(writer.Directory.DirectoryPath);
+            retained.UnionWith(SnapshotManager.GetSnapshotProtectedSegments(writer));
+            foreach (string segmentId in candidates)
+            {
+                if (retained.Contains(segmentId))
+                    continue;
+                try
+                {
+                    DeleteSegmentFiles(segmentId, writer.Directory, writer.Config.CodecCatalog);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    Diagnostics.LeanCorpusActivitySource.TraceSwallowed(ex, "dispose-unpublished-merge-output");
+                }
+            }
+            writer.UnpublishedMergeOutputs.Clear();
+            writer.ObsoleteMergeSegments.Clear();
+        }
     }
 
     private static void SyncChangedFiles(IndexWriter writer, CommitDiagnosticsContext? context)
@@ -605,7 +645,8 @@ internal static class CommitManager
             Metrics = writer.Config.Metrics,
             PackStatistics = writer.CompoundPacks,
             Checkpoints = writer.Trace,
-            MergeCancellation = writer.MergeCts.Token
+            MergeCancellation = writer.MergeCts.Token,
+                CheckpointReached = writer.Config.MergeCheckpoint
         };
         int localOrdinal = writer.ReserveSegmentOrdinal();
         var merged = merger.MergeAll(mergeable, ref localOrdinal, writer.CommitGeneration);
@@ -621,6 +662,7 @@ internal static class CommitManager
         foreach (var seg in mergeable)
             writer.CommittedSegments.Remove(seg);
         writer.CommittedSegments.Add(merged);
+        writer.UnpublishedMergeOutputs.Add(merged.SegmentId);
         writer.ContentChangedSinceCommit = true;
 
         PublishMaintenanceCommit(writer, context, mergeable);
@@ -727,7 +769,8 @@ internal static class CommitManager
                 Metrics = writer.Config.Metrics,
                 PackStatistics = writer.CompoundPacks,
                 Checkpoints = writer.Trace,
-                MergeCancellation = writer.MergeCts.Token
+                MergeCancellation = writer.MergeCts.Token,
+                CheckpointReached = writer.Config.MergeCheckpoint
             };
             int localOrdinal = writer.ReserveSegmentOrdinal();
             var merged = merger.MergeAll(toMerge, ref localOrdinal, writer.CommitGeneration);
@@ -744,6 +787,7 @@ internal static class CommitManager
             foreach (var seg in toMerge)
                 writer.CommittedSegments.Remove(seg);
             writer.CommittedSegments.Add(merged);
+            writer.UnpublishedMergeOutputs.Add(merged.SegmentId);
             writer.ContentChangedSinceCommit = true;
 
             allConsumed.AddRange(toMerge);
