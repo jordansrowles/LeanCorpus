@@ -154,6 +154,52 @@ public sealed class MergeLifecycleTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(Expected(2 * BatchSize), Ids(path));
     }
 
+    [Theory(DisplayName = "Merge Lifecycle: Reserved Merge Bytes Return To Zero After Completion, Cancellation And Failure")]
+    [InlineData("complete")]
+    [InlineData("cancel")]
+    [InlineData("fail")]
+    public void ReservedMergeBytes_ReturnToZero(string outcome)
+    {
+        string path = SubDir($"reserved-bytes-{outcome}");
+        long observed = 0;
+        var config = Config(new TieredMergePolicy(2));
+        var directory = new MMapDirectory(path);
+        var writer = new IndexWriter(directory, config);
+        try
+        {
+            config.MergeCheckpoint = stage =>
+            {
+                if (stage != "stored")
+                    return;
+                Interlocked.Exchange(ref observed, Interlocked.Read(ref writer.ReservedMergeBytes));
+                if (outcome == "cancel")
+                    writer.MergeCts.Cancel();
+                else if (outcome == "fail")
+                    throw new IOException("injected merge failure");
+            };
+            Seed(writer, batches: 2);
+            writer.WaitForMerges(TestContext.Current.CancellationToken);
+
+            Assert.True(Interlocked.Read(ref observed) > 0, "The merge did not reserve its source bytes.");
+            Assert.Equal(0, Interlocked.Read(ref writer.ReservedMergeBytes));
+            Assert.False(writer.ShouldThrottleForMerge());
+        }
+        finally
+        {
+            try
+            {
+                writer.Dispose();
+            }
+            catch (Exception ex) when (outcome == "fail" && ex is IOException)
+            {
+                // The injected failure is reported again by disposal.
+            }
+            directory.Dispose();
+        }
+
+        Assert.Equal(Expected(2 * BatchSize), Ids(path));
+    }
+
     [Fact(DisplayName = "Merge Lifecycle: WaitForMerges Rejects A Disposed Writer")]
     public void WaitForMerges_RejectsDisposedWriter()
     {

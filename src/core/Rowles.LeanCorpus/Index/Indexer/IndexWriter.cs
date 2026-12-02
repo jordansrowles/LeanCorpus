@@ -944,37 +944,19 @@ public sealed partial class IndexWriter : IDisposable
         }
     }
 
+    /// <summary>
+    /// Per-document check, so it reads counters without locking: the committed segment count (an
+    /// atomic read of the list size, which may lag one mutation), the published pending flush count
+    /// and the bytes of segments reserved by running merges.
+    /// </summary>
     internal bool ShouldThrottleForMerge()
     {
-        SegmentInfo[] committedSegments;
-        lock (_writeLock)
-        {
-            if (_config.MergeThrottleSegments > 0 &&
-                _committedSegments.Count + _flushCoordinator.PendingCount >= _config.MergeThrottleSegments)
-                return true;
+        if (_config.MergeThrottleSegments > 0 &&
+            _committedSegments.Count + _flushCoordinator.PendingCountUnlocked >= _config.MergeThrottleSegments)
+            return true;
 
-            if (_config.MaxPendingMergeBytes <= 0)
-                return false;
-
-            committedSegments = _committedSegments.ToArray();
-        }
-
-        HashSet<string> reservedMergeSegments;
-        lock (_mergeLock)
-        {
-            if (_reservedMergeSegments.Count == 0)
-                return false;
-
-            reservedMergeSegments = new HashSet<string>(_reservedMergeSegments, StringComparer.Ordinal);
-        }
-
-        long pendingBytes = 0;
-        foreach (var segment in committedSegments)
-        {
-            if (reservedMergeSegments.Contains(segment.SegmentId))
-                pendingBytes += segment.TotalBytes;
-        }
-        return pendingBytes >= _config.MaxPendingMergeBytes;
+        return _config.MaxPendingMergeBytes > 0 &&
+            Interlocked.Read(ref ReservedMergeBytes) >= _config.MaxPendingMergeBytes;
     }
 
     internal void ThrottleMerge()
@@ -1270,6 +1252,8 @@ public sealed partial class IndexWriter : IDisposable
     internal ref Task? MergeTask => ref _mergeTask;
     internal List<Task> MergeTasks => _mergeTasks;
     internal HashSet<string> ReservedMergeSegments => _reservedMergeSegments;
+    /// <summary>Total bytes of segments reserved by scheduled merges; updated with <see cref="Interlocked"/>.</summary>
+    internal long ReservedMergeBytes;
     internal HashSet<string> ObsoleteMergeSegments => _obsoleteMergeSegments;
     /// <summary>Merge outputs adopted since the last published commit; guarded by the write lock.</summary>
     internal HashSet<string> UnpublishedMergeOutputs => _unpublishedMergeOutputs;

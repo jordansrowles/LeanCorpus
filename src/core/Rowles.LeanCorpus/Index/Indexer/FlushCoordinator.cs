@@ -11,6 +11,8 @@ internal sealed class FlushCoordinator
     private readonly IndexWriter _writer;
     private readonly Lock _gate = new();
     private readonly List<FlushPendingState> _pending = [];
+    // Published copy of _pending.Count for the per-document merge throttle, which must not take _gate.
+    private int _pendingCountSnapshot;
     private int _activeExecutions;
 
     internal FlushCoordinator(IndexWriter writer) => _writer = writer;
@@ -39,6 +41,7 @@ internal sealed class FlushCoordinator
                 commitGeneration,
                 seqStart,
                 seqEnd));
+            Volatile.Write(ref _pendingCountSnapshot, _pending.Count);
             _writer.Config.FlushSubmissionReserved?.Invoke();
             StartEligibleExecutions();
             return segmentOrdinal;
@@ -80,7 +83,10 @@ internal sealed class FlushCoordinator
             finally
             {
                 if (published > 0)
+                {
                     _pending.RemoveRange(0, published);
+                    Volatile.Write(ref _pendingCountSnapshot, _pending.Count);
+                }
             }
         }
     }
@@ -146,6 +152,7 @@ internal sealed class FlushCoordinator
                 // All snapshots are terminal and have released their owned memory.
                 // A failed reserved state prevents later work from becoming writer-visible.
                 _pending.Clear();
+                Volatile.Write(ref _pendingCountSnapshot, 0);
             }
 
             failure?.Throw();
@@ -179,6 +186,9 @@ internal sealed class FlushCoordinator
     {
         get { lock (_gate) return _pending.Count; }
     }
+
+    /// <summary>Pending flush count read without the coordinator gate; may lag by one transition.</summary>
+    internal int PendingCountUnlocked => Volatile.Read(ref _pendingCountSnapshot);
 
     internal bool HasPendingFlush
     {

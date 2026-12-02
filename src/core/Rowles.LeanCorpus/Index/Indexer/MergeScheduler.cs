@@ -44,6 +44,7 @@ internal static class MergeScheduler
                         name => sources.Any(source => SegmentReader.IsSegmentFile(source.SegmentId, name)), out _);
                     foreach (var source in sources)
                         writer.ReservedMergeSegments.Add(source.SegmentId);
+                    Interlocked.Add(ref writer.ReservedMergeBytes, SumBytes(sources));
                 }
 
                 try
@@ -59,6 +60,7 @@ internal static class MergeScheduler
                     sourceFiles.Dispose();
                     foreach (var source in sources)
                         writer.ReservedMergeSegments.Remove(source.SegmentId);
+                    Interlocked.Add(ref writer.ReservedMergeBytes, -SumBytes(sources));
                     throw;
                 }
             }
@@ -120,8 +122,17 @@ internal static class MergeScheduler
             {
                 foreach (var source in sources)
                     writer.ReservedMergeSegments.Remove(source.SegmentId);
+                Interlocked.Add(ref writer.ReservedMergeBytes, -SumBytes(sources));
             }
         }
+    }
+
+    private static long SumBytes(SegmentInfo[] segments)
+    {
+        long bytes = 0;
+        foreach (var segment in segments)
+            bytes += segment.TotalBytes;
+        return bytes;
     }
 
     /// <summary>Publishes completed output into the writer's segment set unless it must be rejected.</summary>
