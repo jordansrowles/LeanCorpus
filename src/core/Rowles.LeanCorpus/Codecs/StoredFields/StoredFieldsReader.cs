@@ -480,10 +480,34 @@ internal sealed class StoredFieldsReader : IDisposable
     /// <summary>Blocks currently retained by the block cache.</summary>
     internal int CachedBlockCount => Volatile.Read(ref _blockCache)?.Blocks.Count ?? 0;
 
+    /// <summary>Entries currently retained by the cache's eviction queue.</summary>
+    internal int CacheOrderLength
+    {
+        get
+        {
+            lock (_blockCacheLock)
+                return _blockCache?.Order.Count ?? 0;
+        }
+    }
+
     private void RemoveCachedBlock(int blockIndex, DecompressedBlock block)
     {
         lock (_blockCacheLock)
-            _blockCache?.Remove(blockIndex, block);
+        {
+            var cache = _blockCache;
+            if (cache is null || !cache.Remove(blockIndex, block))
+                return;
+
+            // Corruption must release the queue's reference too. Rebuild the bounded FIFO
+            // in place, preserving newer publications of the same block index.
+            int entries = cache.Order.Count;
+            for (int i = 0; i < entries; i++)
+            {
+                var entry = cache.Order.Dequeue();
+                if (entry.BlockIndex != blockIndex || !ReferenceEquals(entry.Block, block))
+                    cache.Order.Enqueue(entry);
+            }
+        }
     }
 
     private BlockCache GetOrCreateBlockCache()
@@ -741,13 +765,14 @@ internal sealed class StoredFieldsReader : IDisposable
         internal long Bytes;
         internal int Count;
 
-        internal void Remove(int blockIndex, DecompressedBlock block)
+        internal bool Remove(int blockIndex, DecompressedBlock block)
         {
-            if (Blocks.TryRemove(new KeyValuePair<int, DecompressedBlock>(blockIndex, block)))
-            {
-                Bytes -= block.CacheSize;
-                Count--;
-            }
+            if (!Blocks.TryRemove(new KeyValuePair<int, DecompressedBlock>(blockIndex, block)))
+                return false;
+
+            Bytes -= block.CacheSize;
+            Count--;
+            return true;
         }
     }
 }
