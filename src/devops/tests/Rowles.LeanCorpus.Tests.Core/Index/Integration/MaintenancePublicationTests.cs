@@ -158,6 +158,32 @@ public sealed class MaintenancePublicationTests : IClassFixture<TestDirectoryFix
         Assert.Equal(Expected(BatchSize + 1), Ids(path));
     }
 
+    [Theory(DisplayName = "Maintenance: Buffered Documents Are Published When Nothing Merges")]
+    [MemberData(nameof(Operations))]
+    public void BufferedDocuments_ArePublishedWhenNothingMerges(bool forceMerge, bool compound)
+    {
+        string path = SubDir($"buffered-no-merge-{forceMerge}-{compound}");
+        using var directory = new MMapDirectory(path);
+        using var writer = new IndexWriter(directory, Config(compound));
+        // ForceMerge(2) keeps the seeded segment and the flushed one; Compact has nothing to merge
+        // when the flushed segment is the only one.
+        int seeded = forceMerge ? BatchSize : 0;
+        if (forceMerge)
+            Seed(writer, batches: 1);
+        int before = LatestGeneration(path);
+        for (int id = seeded; id < seeded + 3; id++)
+            writer.AddDocument(Doc(id));
+
+        int merged = forceMerge ? writer.ForceMerge(2) : writer.Compact();
+
+        Assert.Equal(0, merged);
+        Assert.True(LatestGeneration(path) > before);
+        Assert.Equal(forceMerge ? 2 : 1, LatestCommitSegments(path).Count);
+        Assert.Equal(Expected(seeded + 3), Ids(path));
+        writer.Rollback();
+        Assert.Equal(Expected(seeded + 3), Ids(path));
+    }
+
     [Theory(DisplayName = "Maintenance: Retry After A Failed Publication Publishes The Merged State")]
     [MemberData(nameof(Operations))]
     public void RetryAfterFailedPublication_PublishesMergedState(bool forceMerge, bool compound)
