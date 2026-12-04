@@ -4,6 +4,7 @@ title: "Language packs are optional data-only packages registered through the sh
 date: 2026-12-01
 status: Accepted
 version-added: v4.1.0
+last-updated: 2026-12-04
 summary: "Lexicon data for Chinese, Japanese, Korean, Thai, Lao, Burmese and Khmer ships in optional packages that reference nothing; applications register a pack explicitly, its identity becomes part of the analysis identity, and MeCab-format dictionaries compile deterministically into a version 2 lattice codec."
 areas: [analysis, packaging, compatibility]
 extends: [ADR021, ADR050]
