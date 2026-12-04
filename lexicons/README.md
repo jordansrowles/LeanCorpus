@@ -6,7 +6,7 @@ The `lexicons` directory contains optional language data used by text-analysis c
 > `chinese-dict.txt` and `japanese.jlc` do not meet the language pack licence policy (ADR056) and
 > are kept only as test data for the existing `zh` and `ja` identities. They are not in any
 > package. For Chinese, Japanese, Korean, Thai, Lao, Burmese and Khmer, use the language packs
-> (`Rowles.LeanCorpus.Chinese`, `.Japanese`, `.Korean` and `.SouthEastAsian`), whose data is built
+> (`LeanCorpus.Chinese`, `.Japanese`, `.Korean` and `.SouthEastAsian`), whose data is built
 > from pinned, permissively licensed sources by `./devops lexicon build` and is never committed.
 
 ## Choose a workflow

@@ -84,10 +84,10 @@ neither LeanCorpus nor Rowles.Text, so one package works with either:
 
 | Package | Languages | Data | Licence |
 |---|---|---|---|
-| `Rowles.LeanCorpus.Chinese` | `zh` | jieba `dict.txt`, 349,046 words with frequencies | MIT |
-| `Rowles.LeanCorpus.Japanese` | `ja` | NAIST-jdic 0.6.3b-20111013, compiled | BSD-3-Clause |
-| `Rowles.LeanCorpus.Korean` | `ko` | mecab-ko-dic 2.1.1-20180720, compiled | Apache-2.0 |
-| `Rowles.LeanCorpus.SouthEastAsian` | `th`, `lo`, `my`, `km` | ICU 79.1 break-iterator word lists | Unicode v3 (Lao also BSD-2-Clause, Burmese BSD-3-Clause) |
+| `LeanCorpus.Chinese` | `zh` | jieba `dict.txt`, 349,046 words with frequencies | MIT |
+| `LeanCorpus.Japanese` | `ja` | NAIST-jdic 0.6.3b-20111013, compiled | BSD-3-Clause |
+| `LeanCorpus.Korean` | `ko` | mecab-ko-dic 2.1.1-20180720, compiled | Apache-2.0 |
+| `LeanCorpus.SouthEastAsian` | `th`, `lo`, `my`, `km` | ICU 79.1 break-iterator word lists | Unicode v3 (Lao also BSD-2-Clause, Burmese BSD-3-Clause) |
 
 Register a pack once, before creating analysers:
 

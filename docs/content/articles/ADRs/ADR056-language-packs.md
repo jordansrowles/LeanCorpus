@@ -36,7 +36,8 @@ per entry, which UniDic and mecab-ko-dic cannot use.
 ## Decision
 
 1. **Packs are data only.** `Rowles.LeanCorpus.Chinese`, `.Japanese`, `.Korean` and
-   `.SouthEastAsian` (under `src/core/langs/`) embed their lexicons as manifest resources and
+   `.SouthEastAsian` (under `src/core/langs/`, published to NuGet as `LeanCorpus.Chinese`,
+   `LeanCorpus.Japanese`, `LeanCorpus.Korean` and `LeanCorpus.SouthEastAsian`) embed their lexicons as manifest resources and
    reference nothing. Neither LeanCorpus nor Rowles.Text references a pack, so both keep zero
    dependencies and one package per language serves both. A pack exposes a static class with
    `Open()` (a stream over the embedded resource) and a runtime `Identity` property. Identities

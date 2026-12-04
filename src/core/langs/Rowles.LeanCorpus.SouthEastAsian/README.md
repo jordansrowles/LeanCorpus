@@ -1,4 +1,4 @@
-# Rowles.LeanCorpus.SouthEastAsian
+# LeanCorpus.SouthEastAsian
 
 Thai, Lao, Burmese and Khmer lexicon data for [LeanCorpus](https://www.nuget.org/packages/LeanCorpus) and
 [Rowles.Text](https://www.nuget.org/packages/Rowles.Text) analysis (`th, lo, my, km`).
