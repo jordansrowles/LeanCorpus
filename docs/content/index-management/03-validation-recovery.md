@@ -75,6 +75,20 @@ if (commit is null)
 
 Finds the newest valid commit, falling back to older generations. Cleans up orphaned segment files and stale temp files. `IndexWriter` runs recovery on open; `SearcherManager` calls it with `cleanupOrphans: false`.
 
+Recovery records why it rejects each commit:
+
+| Reason | Meaning | Recovery |
+|---|---|---|
+| `missing_file` | A referenced file does not exist | Falls back to an older commit |
+| `invalid_data` | A file is invalid, truncated or unsupported | Falls back to an older commit |
+| `access_denied` | The process was denied access to a file | Falls back to an older commit |
+| `io_error` | Any other input or output failure | Falls back to an older commit |
+| `mapping_failed` | A file opened but could not be memory-mapped, for example because memory or address space is exhausted | Stops and throws `IOException`; no commit is selected and no files change |
+
+A mapping failure says nothing about whether the data is valid, so recovery does not fall back or delete newer segments. Release other searchers or free memory, then retry. When every commit is rejected for another reason, recovery throws `InvalidDataException`; its message lists each commit's reason and file.
+
+Each rejection is also reported as an `index.recovery.commit_rejected` event on the `leancorpus.index.recovery` activity and counted by `leancorpus.index.recovery.commit_rejections`. See [OpenTelemetry](../observability/04-opentelemetry.md).
+
 ## Format inventory
 
 ```csharp

@@ -336,6 +336,10 @@ internal sealed class PackageConsumerValidationService(
                     {
                         throw new InvalidDataException("Text consumer output was not deterministic.");
                     }
+                    if (scenario.Kind.StartsWith("lexicon-", StringComparison.Ordinal) && !runtimeOutput.Contains("LEXICON ok", StringComparison.Ordinal))
+                    {
+                        throw new InvalidDataException("Language pack consumer did not register and use its lexicon.");
+                    }
                     if (scenario.Kind == "sourcegen" && !runtimeOutput.Contains("SOURCEGEN Product", StringComparison.Ordinal))
                     {
                         throw new InvalidDataException("SourceGen output did not prove generated mapper use.");

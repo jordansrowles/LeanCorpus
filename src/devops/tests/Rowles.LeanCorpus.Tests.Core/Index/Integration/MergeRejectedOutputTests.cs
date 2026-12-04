@@ -62,15 +62,16 @@ public sealed class MergeRejectedOutputTests : IClassFixture<TestDirectoryFixtur
     public async Task CancellationBeforeAdoption_RemovesCompletedDestination(bool useCompoundFile)
     {
         var policy = new OnceEnabledMergePolicy();
+        var metrics = new MergeBacklogCallback();
         using var directory = new MMapDirectory(NewPath(nameof(CancellationBeforeAdoption_RemovesCompletedDestination), useCompoundFile));
-        var writer = new IndexWriter(directory, Config(policy, metrics: null, useCompoundFile));
+        var writer = new IndexWriter(directory, Config(policy, metrics, useCompoundFile));
         try
         {
             IndexSources(writer);
             var committedIds = SegmentIds(writer);
 
-            // The merge has passed its start check; cancelling here leaves only the adoption check.
-            writer.Config.MergeStarting = writer.MergeCts.Cancel;
+            // The merge output is complete; cancelling here leaves only the adoption check.
+            metrics.MergeCompleted = writer.MergeCts.Cancel;
             policy.Enabled = true;
             MergeScheduler.ScheduleBackgroundMerge(writer);
             Assert.NotNull(writer.MergeTask);
@@ -198,7 +199,8 @@ public sealed class MergeRejectedOutputTests : IClassFixture<TestDirectoryFixtur
         public void RecordCacheHit() { }
         public void RecordCacheMiss() { }
         public void RecordFlush(TimeSpan elapsed) { }
-        public void RecordMerge(TimeSpan elapsed, int segmentsMerged) { }
+        public Action? MergeCompleted { get; set; }
+        public void RecordMerge(TimeSpan elapsed, int segmentsMerged) => MergeCompleted?.Invoke();
         public void RecordCommit(TimeSpan elapsed) { }
         public MetricsSnapshot GetSnapshot() => MetricsSnapshot.Empty;
     }

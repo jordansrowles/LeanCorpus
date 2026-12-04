@@ -122,8 +122,8 @@ needs them.
 ## Backpressure and merge throttling
 
 `MaxQueuedDocs` (default 20,000) caps documents admitted into DWPT buffers.
-When the limit is full, another producer triggers a DWPT flush snapshot and waits
-for an admission slot to be released. Slots are released when snapshots detach,
+When the limit is full, one producer detaches the largest buffered DWPT as a flush
+snapshot and the others wait for an admission slot to be released. Slots are released when snapshots detach,
 before physical flush completion. Async writes also use a command channel sized
 by this value when it is positive; when the document limit is disabled, the
 channel uses its default capacity of 4,096. The separate `RamBufferSizeMB` and `MaxQueuedBytes`

@@ -29,7 +29,11 @@ internal static class StreamingPostingsMerger
         internal required int[] DocIdMap { get; init; }
     }
 
-    internal static Result Merge(IReadOnlyList<Source> sources, string posOutputPath, string dicOutputPath, CodecCatalog? catalog = null)
+    /// <summary>Terms merged between cancellation checkpoints (a power of two).</summary>
+    private const int CheckpointInterval = 4096;
+
+    internal static Result Merge(IReadOnlyList<Source> sources, string posOutputPath, string dicOutputPath,
+        CodecCatalog? catalog = null, Action? checkpoint = null)
     {
         var cursors = new List<Cursor>(sources.Count);
         var cursorNorms = new List<NormsData>(sources.Count);
@@ -65,9 +69,15 @@ internal static class StreamingPostingsMerger
                 heap.Enqueue(i, (cursors[i].CurrentTerm, i));
 
             var participants = new List<int>(cursors.Count);
+            int termsSinceCheckpoint = 0;
 
             while (heap.Count > 0)
             {
+                if (checkpoint is not null && ++termsSinceCheckpoint == CheckpointInterval)
+                {
+                    termsSinceCheckpoint = 0;
+                    checkpoint();
+                }
                 heap.TryPeek(out _, out var minPriority);
                 string currentTerm = minPriority.Term;
 

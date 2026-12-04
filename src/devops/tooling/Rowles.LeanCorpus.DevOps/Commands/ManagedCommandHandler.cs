@@ -622,6 +622,47 @@ internal sealed class ManagedCommandHandler(
         }
     }
 
+    public int Lexicon(LexiconCommandOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        var checkout = RepositoryPaths.Resolve(options.RepositoryPath, Environment.CurrentDirectory, Environment.ProcessPath);
+        if (RejectStaleManagedHost(checkout) is { } staleExitCode)
+            return staleExitCode;
+        if (options.Action != "build")
+            return _renderer.Render(new CommandResult(OutcomeKind.ValidationFailure, $"Unknown lexicon action '{options.Action}'."), output, error);
+
+        string root = checkout.RepositoryRoot;
+        string logs = Path.Combine(root, "artifacts", "lexicons", "logs");
+        Directory.CreateDirectory(logs);
+        var arguments = new List<string>
+        {
+            "run", "--project", Path.Combine(root, "src", "devops", "tooling", "Rowles.LeanCorpus.LexiconTool", "Rowles.LeanCorpus.LexiconTool.csproj"),
+            "--configuration", "Release", "--", "build", "--repository", root,
+        };
+        foreach (var pack in options.Packs)
+        {
+            arguments.Add("--pack");
+            arguments.Add(pack);
+        }
+
+        using var cancellation = CreateCancellationSource();
+        var result = _dataForgeProcessRunnerFactory().RunAsync(new ProcessRequest
+        {
+            ExecutablePath = "dotnet",
+            Arguments = arguments,
+            WorkingDirectory = root,
+            StandardOutputLogPath = Path.Combine(logs, "build.stdout.log"),
+            StandardErrorLogPath = Path.Combine(logs, "build.stderr.log"),
+        }, cancellation.Token).GetAwaiter().GetResult();
+
+        string details = string.Join(Environment.NewLine, result.StandardOutputTail.Concat(result.StandardErrorTail));
+        return result.Outcome == OutcomeKind.Success
+            ? _renderer.Render(new CommandResult(OutcomeKind.Success,
+                "Language pack data is built and verified under artifacts/lexicons/packs.", Details: details), output, error)
+            : _renderer.Render(new CommandResult(result.Outcome,
+                "Could not build the language pack data.", Details: result.Failure is null ? details : result.Failure + Environment.NewLine + details), output, error);
+    }
+
     public int BackupRestoreMatrix(BackupRestoreMatrixCommandOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);

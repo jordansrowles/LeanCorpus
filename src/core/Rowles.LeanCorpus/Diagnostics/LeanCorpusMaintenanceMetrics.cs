@@ -18,6 +18,29 @@ internal static class LeanCorpusMaintenanceMetrics
         LegacyPositionSegments.Add(segmentCount, tags);
     }
 
+    private static readonly Counter<long> RecoveryRejections = Meter.CreateCounter<long>(
+        "leancorpus.index.recovery.commit_rejections",
+        unit: "{commit}",
+        description: "Commits that recovery did not select, by bounded reason.");
+
+    private static readonly Counter<long> RecoveryFallbacks = Meter.CreateCounter<long>(
+        "leancorpus.index.recovery.fallbacks",
+        unit: "{operation}",
+        description: "Recoveries that selected an older commit than the newest commit file.");
+
+    private static readonly Counter<long> RecoveryRefusals = Meter.CreateCounter<long>(
+        "leancorpus.index.recovery.refusals",
+        unit: "{operation}",
+        description: "Recoveries that refused to open the index, by bounded outcome.");
+
+    internal static void RecordRecoveryRejection(string reason)
+        => RecoveryRejections.Add(1, new TagList { { "reason", reason } });
+
+    internal static void RecordRecoveryFallback() => RecoveryFallbacks.Add(1);
+
+    internal static void RecordRecoveryRefusal(string outcome)
+        => RecoveryRefusals.Add(1, new TagList { { "outcome", outcome } });
+
     private static readonly Counter<long> FormatInspectCount = Meter.CreateCounter<long>(
         "leancorpus.index.format.inspect.count",
         unit: "{operation}",

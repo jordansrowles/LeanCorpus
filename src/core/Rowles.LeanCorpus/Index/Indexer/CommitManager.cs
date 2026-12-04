@@ -1,6 +1,8 @@
 using System.Diagnostics;
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Rowles.LeanCorpus.Codecs.CodecKit;
+using Rowles.LeanCorpus.Diagnostics;
 using Rowles.LeanCorpus.Index.Backup;
 using Rowles.LeanCorpus.Index.Compatibility;
 using Rowles.LeanCorpus.Index.Segment;
@@ -23,7 +25,22 @@ internal static class CommitManager
         {
             if (writer.PreparedGeneration >= 0)
             {
-                PublishPreparedCommit(writer);
+                var publishContext = StartDiagnostics(writer, CommitOperation.PublishPreparedCommit, writer.PreparedGeneration);
+                Exception? publishFailure = null;
+                try
+                {
+                    PublishPreparedCommit(writer, publishContext);
+                }
+                catch (Exception exception)
+                {
+                    publishFailure = exception;
+                    throw;
+                }
+                finally
+                {
+                    FinishDiagnostics(writer, publishContext, publishFailure, activity: null);
+                }
+
                 Diagnostics.AsyncIndexingDiagnostics.RecordCommit(writer.CommittedSegments.Count);
                 return;
             }
@@ -31,9 +48,27 @@ internal static class CommitManager
             using var activity = Diagnostics.LeanCorpusActivitySource.Source
                 .StartActivity(Diagnostics.LeanCorpusActivitySource.Commit);
             activity?.SetTag("index.commit_generation", writer.CommitGeneration + 1);
+            activity?.SetTag("index.commit.durable", writer.Config.DurableCommits);
+            activity?.SetTag("index.commit.compound", writer.Config.UseCompoundFile);
+            activity?.SetTag("store.kind", "mmap");
 
+            var context = StartDiagnostics(writer, CommitOperation.Commit, writer.CommitGeneration + 1);
+            Exception? failure = null;
             var sw = Stopwatch.StartNew();
-            CommitCore(writer);
+            try
+            {
+                CommitCore(writer, context);
+            }
+            catch (Exception exception)
+            {
+                failure = exception;
+                throw;
+            }
+            finally
+            {
+                FinishDiagnostics(writer, context, failure, activity);
+            }
+
             sw.Stop();
             writer.Config.Metrics.RecordCommit(sw.Elapsed);
             Diagnostics.AsyncIndexingDiagnostics.RecordCommit(writer.CommittedSegments.Count);
@@ -42,13 +77,55 @@ internal static class CommitManager
         }
     }
 
-    private static void PublishPreparedCommit(IndexWriter writer)
+    /// <summary>Starts writer-owned diagnostics for a commit-publishing operation (ADR055).</summary>
+    private static CommitDiagnosticsContext StartDiagnostics(IndexWriter writer, CommitOperation operation, int generation)
+    {
+        var context = new CommitDiagnosticsContext(
+            operation,
+            generation,
+            writer.Config.DurableCommits,
+            writer.Config.UseCompoundFile,
+            writer.CompoundPacks,
+            writer.PackTotalsAtLastOperation);
+        writer.ActiveCommit = context;
+        return context;
+    }
+
+    /// <summary>Publishes the operation's diagnostics, keeping partial evidence when it failed.</summary>
+    private static void FinishDiagnostics(
+        IndexWriter writer,
+        CommitDiagnosticsContext context,
+        Exception? failure,
+        Activity? activity)
+    {
+        writer.ActiveCommit = null;
+        var diagnostics = context.Complete(writer.DurabilityBaseline, failure);
+        writer.PackTotalsAtLastOperation = context.PacksAtEnd;
+        var checkpoints = context.Checkpoints.ToArray();
+        writer.PublishCommitDiagnostics(diagnostics, checkpoints);
+        writer.Trace?.AddCommit(diagnostics.Operation, diagnostics.Generation, diagnostics.StartedAt, checkpoints);
+
+        if (activity is null)
+            return;
+        activity.SetTag("index.commit.succeeded", diagnostics.Succeeded);
+        if (diagnostics.FailedPhase is { } failedPhase)
+            activity.SetTag("index.commit.failed_phase", CommitPhaseNames.Get(failedPhase));
+    }
+
+    /// <summary>Discards diagnostics for an operation that ended without writing a commit.</summary>
+    private static void AbandonDiagnostics(IndexWriter writer) => writer.ActiveCommit = null;
+
+    private static void PublishPreparedCommit(IndexWriter writer, CommitDiagnosticsContext context)
     {
         var dirPath = writer.Directory.DirectoryPath;
         var pendingPath = Path.Combine(dirPath, $"segments_{writer.PreparedGeneration}.pending");
         var finalPath = Path.Combine(dirPath, $"segments_{writer.PreparedGeneration}");
 
+        context.Reach(StoreCheckpoint.BeforeCommitPublication);
+        context.BeginPhase(CommitPhase.Publication);
         var publishedCommit = FileOpenRetry.Move(pendingPath, finalPath, overwrite: false);
+        context.EndPhase(CommitPhase.Publication);
+        context.Reach(StoreCheckpoint.AfterCommitPublication);
         if (!writer.Config.DurableCommits)
             DirtyFileTracker.Forget(finalPath);
         // The rename is the irreversible publication boundary. Establish the published
@@ -64,21 +141,26 @@ internal static class CommitManager
         {
             if (writer.Config.DurableCommits)
             {
+                context.BeginPhase(CommitPhase.PostPublicationDirectoryPersistence);
                 var publicationSync = writer.Config.PreparedCommitPublicationSync;
                 if (publicationSync is not null)
                     publicationSync(dirPath);
                 else
-                    DirectoryFsync.Sync(dirPath, strict: true);
+                    context.RecordPostPublicationDirectory(DirectoryFsync.Sync(dirPath, strict: true));
+                context.EndPhase(CommitPhase.PostPublicationDirectoryPersistence);
+                context.Reach(StoreCheckpoint.AfterPublicationDirectoryPersist);
                 DirtyFileTracker.MarkSynced(publishedCommit);
                 DirtyFileTracker.MarkDurableGeneration(dirPath, writer.CommitGeneration);
             }
 
+            context.BeginPhase(CommitPhase.Cleanup);
             writer.Config.DeletionPolicy.OnCommit(dirPath, writer.CommitGeneration,
                 SnapshotManager.GetSnapshotProtectedSegments(writer));
             CleanupObsoleteMergeSegments(writer);
             PruneDeletionGenerations(writer);
 
             MergeScheduler.ScheduleBackgroundMerge(writer);
+            context.EndPhase(CommitPhase.Cleanup);
         }
         catch
         {
@@ -89,30 +171,31 @@ internal static class CommitManager
         }
     }
 
-    private static void CommitCore(IndexWriter writer)
+    private static void CommitCore(IndexWriter writer, CommitDiagnosticsContext context)
     {
+        context.BeginPhase(CommitPhase.Flush);
         DwptManager.WaitForPendingFlushes(writer);
         DwptManager.FlushDwptPool(writer);
         DwptManager.WaitForPendingFlushes(writer);
+        context.EndPhase(CommitPhase.Flush);
 
         // Apply pending deletes to all committed segments after flush.
         // This covers both: queued deletes targeting previously committed
         // docs, and deletes queued before any segment existed (preFlushCount
         // was 0, so the old pre-flush pass would have skipped them).
-        if (writer.PendingDeletes.Count > 0)
-            DeletionApplier.ApplyPendingDeletions(
-                writer.DeleteQueue, writer.CommittedSegments,
-                writer.Directory, writer.CommitGeneration,
-                writer.Config.DurableCommits, writer.Config.Metrics,
-                writer.Config.CodecCatalog);
+        ApplyPendingDeletes(writer, context);
 
         if (writer.ContentChangedSinceCommit)
             writer.ContentToken++;
 
         writer.CommitGeneration++;
+        context.Generation = writer.CommitGeneration;
+        context.BeginPhase(CommitPhase.MetadataPreparation);
         WriteCommitStats(writer);
+        context.EndPhase(CommitPhase.MetadataPreparation);
         WriteCommitFile(writer);
         writer.ContentChangedSinceCommit = false;
+        context.BeginPhase(CommitPhase.Cleanup);
         writer.Config.DeletionPolicy.OnCommit(writer.Directory.DirectoryPath, writer.CommitGeneration,
             SnapshotManager.GetSnapshotProtectedSegments(writer));
         CleanupObsoleteMergeSegments(writer);
@@ -121,11 +204,30 @@ internal static class CommitManager
         // Schedule background merge after commit is fully written — segment files must
         // remain intact while WriteCommitStats opens them for scanning.
         MergeScheduler.ScheduleBackgroundMerge(writer);
+        context.EndPhase(CommitPhase.Cleanup);
+    }
+
+    private static void ApplyPendingDeletes(IndexWriter writer, CommitDiagnosticsContext? context)
+    {
+        if (writer.PendingDeletes.Count == 0)
+            return;
+
+        context?.BeginPhase(CommitPhase.ApplyDeletes);
+        DeletionApplier.ApplyPendingDeletions(
+            writer.DeleteQueue, writer.CommittedSegments,
+            writer.Directory, writer.CommitGeneration,
+            writer.Config.DurableCommits, writer.Config.Metrics,
+            writer.Config.CodecCatalog);
+        context?.EndPhase(CommitPhase.ApplyDeletes);
     }
 
     public static void WriteCommitFile(IndexWriter writer, bool pending = false, int? generationOverride = null)
     {
         int gen = generationOverride ?? writer.CommitGeneration;
+        var context = writer.ActiveCommit;
+        if (context is not null)
+            context.WroteCommitMarker = true;
+        context?.BeginPhase(CommitPhase.MetadataPreparation);
         var dirPath = writer.Directory.DirectoryPath;
         var commitFile = Path.Combine(dirPath, $"segments_{gen}");
         if (pending)
@@ -147,34 +249,79 @@ internal static class CommitManager
         var commitJson = JsonSerializer.Serialize(commitData, LeanCorpusJsonContext.Default.CommitData);
 
         var fileContent = CommitFileFormat.Wrap(commitJson);
+        context?.EndPhase(CommitPhase.MetadataPreparation);
 
         writer.Config.CommitBeforePublication?.Invoke(commitFile);
 
         if (writer.Config.DurableCommits)
         {
-            SyncChangedFiles(writer);
-            DirectoryFsync.Sync(dirPath, strict: true);
-            IndexAtomicFileWriter.WriteText(commitFile, fileContent, durable: true);
+            SyncChangedFiles(writer, context);
+            context?.BeginPhase(CommitPhase.PrePublicationDirectoryPersistence);
+            var directoryResult = DirectoryFsync.Sync(dirPath, strict: true);
+            context?.RecordPrePublicationDirectory(directoryResult);
+            context?.EndPhase(CommitPhase.PrePublicationDirectoryPersistence);
+            IndexAtomicFileWriter.WriteText(commitFile, fileContent, durable: true, syncDirectory: true, context);
             if (!pending)
                 DirtyFileTracker.MarkDurableGeneration(dirPath, gen);
         }
         else
         {
-            IndexAtomicFileWriter.WriteText(commitFile, fileContent, durable: false);
+            IndexAtomicFileWriter.WriteText(commitFile, fileContent, durable: false, syncDirectory: true, context);
             // Non-durable commit files are publication markers, not inputs to a later
             // durable commit. Retaining every generation would grow process-wide state.
             DirtyFileTracker.Forget(commitFile);
         }
 
         if (!pending)
+        {
             writer.AnalysisIdentities.OnCommitted(hasSegments: writer.CommittedSegments.Count > 0);
+            writer.UnpublishedMergeOutputs.Clear();
+        }
     }
 
-    private static void SyncChangedFiles(IndexWriter writer)
+    /// <summary>
+    /// Deletes merge output that was adopted but never published, and merge sources that no
+    /// retained commit or held snapshot references (ADR057). Runs during disposal after merges
+    /// have stopped. Leaves everything to reopen recovery while a prepared commit is pending.
+    /// </summary>
+    internal static void DiscardUnpublishedMergeOutput(IndexWriter writer)
+    {
+        lock (writer.WriteLock)
+        {
+            if (writer.PreparedGeneration >= 0)
+                return;
+
+            var candidates = new HashSet<string>(writer.UnpublishedMergeOutputs, StringComparer.Ordinal);
+            candidates.UnionWith(writer.ObsoleteMergeSegments);
+            if (candidates.Count == 0)
+                return;
+
+            var retained = IndexRecovery.GetRetainedSegmentIds(writer.Directory.DirectoryPath);
+            retained.UnionWith(SnapshotManager.GetSnapshotProtectedSegments(writer));
+            foreach (string segmentId in candidates)
+            {
+                if (retained.Contains(segmentId))
+                    continue;
+                try
+                {
+                    DeleteSegmentFiles(segmentId, writer.Directory, writer.Config.CodecCatalog);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    Diagnostics.LeanCorpusActivitySource.TraceSwallowed(ex, "dispose-unpublished-merge-output");
+                }
+            }
+            writer.UnpublishedMergeOutputs.Clear();
+            writer.ObsoleteMergeSegments.Clear();
+        }
+    }
+
+    private static void SyncChangedFiles(IndexWriter writer, CommitDiagnosticsContext? context)
     {
         var stopwatch = Stopwatch.StartNew();
         long bytes = 0;
         int count = 0;
+        context?.BeginPhase(CommitPhase.DurabilitySelection);
 
         string statsFileName = Path.GetFileName(IndexStats.GetStatsPath(
             writer.Directory.DirectoryPath, writer.CommitGeneration));
@@ -187,18 +334,55 @@ internal static class CommitManager
             fileName => fileName.Equals(statsFileName, StringComparison.Ordinal) ||
                         BelongsToCommittedSegment(fileName, segmentIds));
 
+        // Selection and persistence are observed separately (ADR055): candidates are the
+        // dirty files this commit owns, requests are the persistence calls actually made.
+        var candidates = new List<(DirtyFileTracker.DirtyFile File, long Length)>(dirtyFiles.Count);
+        int skippedTemporary = 0;
+        long candidateBytes = 0;
         foreach (var dirtyFile in dirtyFiles)
         {
             var fileName = Path.GetFileName(dirtyFile.Path);
             if (SegmentFileSet.IsTemporaryFileName(fileName, writer.Config.CodecCatalog))
+            {
+                skippedTemporary++;
                 continue;
+            }
+
+            long length = TryGetFileLength(dirtyFile.Path);
+            candidates.Add((dirtyFile, length));
+            if (length > 0)
+                candidateBytes += length;
+        }
+
+        context?.RecordCandidates(candidates.Count, candidateBytes, skippedTemporary);
+        context?.EndPhase(CommitPhase.DurabilitySelection);
+        context?.Reach(StoreCheckpoint.DurabilityCandidatesSelected);
+        context?.BeginPhase(CommitPhase.DataFilePersistence);
+        bool traceFiles = context is not null && writer.Trace is { RecordsFiles: true };
+
+        foreach (var (dirtyFile, length) in candidates)
+        {
+            if (length < 0)
+            {
+                // The file was removed after the dirty snapshot; see the catch below.
+                DirtyFileTracker.MarkSynced(dirtyFile);
+                context?.RecordMissing(requested: false);
+                continue;
+            }
 
             try
             {
+                long fileStartedAt = traceFiles ? Stopwatch.GetTimestamp() : 0;
                 DirectoryFsync.SyncFile(dirtyFile.Path, strict: true);
-                bytes += FileOpenRetry.GetFileLength(dirtyFile.Path);
+                if (traceFiles)
+                {
+                    writer.Trace!.AddFilePersisted(context!.Operation, context.Generation, Path.GetFileName(dirtyFile.Path),
+                        length, Stopwatch.GetTimestamp() - fileStartedAt);
+                }
+                bytes += length;
                 count++;
                 DirtyFileTracker.MarkSynced(dirtyFile);
+                context?.RecordPersisted(length);
             }
             catch (IOException) when (!FileOpenRetry.FileExists(dirtyFile.Path))
             {
@@ -206,11 +390,33 @@ internal static class CommitManager
                 // a process-written file after the dirty snapshot was taken. It is no
                 // longer publishable data, so discard only the observed dirty version.
                 DirtyFileTracker.MarkSynced(dirtyFile);
+                context?.RecordMissing(requested: true);
             }
+        }
+
+        context?.EndPhase(CommitPhase.DataFilePersistence);
+        context?.Reach(StoreCheckpoint.DataFilesPersisted);
+        if (writer.DurabilityBaselinePending)
+        {
+            // The inherited files registered when the writer opened are now persisted.
+            writer.DurabilityBaselinePending = false;
+            context?.MarkBaselineConsumed();
         }
 
         stopwatch.Stop();
         writer.Config.Metrics.RecordFileSync(stopwatch.Elapsed, bytes, count);
+    }
+
+    private static long TryGetFileLength(string path)
+    {
+        try
+        {
+            return FileOpenRetry.GetFileLength(path);
+        }
+        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return -1;
+        }
     }
 
     private static bool BelongsToCommittedSegment(string fileName, HashSet<string> segmentIds)
@@ -299,15 +505,23 @@ internal static class CommitManager
         writer.AnalysisIdentities = AnalysisIdentityTracker.Create(
             config, writer.DefaultAnalyser, recovery.FieldAnalysisIdentities, recovery.SegmentInfos.Count > 0);
 
+        writer.DurabilityBaseline = writer.DurabilityBaseline with { OpenedGeneration = recovery.Generation };
         if (config.DurableCommits)
         {
             var segmentIds = new HashSet<string>(writer.CommittedSegments.Count, StringComparer.Ordinal);
             foreach (var segment in writer.CommittedSegments)
                 segmentIds.Add(segment.SegmentId);
-            DirtyFileTracker.RequireDurabilityBaseline(
+            var baseline = DirtyFileTracker.RequireDurabilityBaseline(
                 dirPath,
                 recovery.Generation,
                 directory.ListAll().Where(fileName => BelongsToCommittedSegment(fileName, segmentIds)));
+            writer.DurabilityBaseline = new DurabilityBaselineDiagnostics(
+                recovery.Generation,
+                baseline.Required,
+                baseline.FilesExamined,
+                baseline.FilesRegistered,
+                ConsumedByOperation: false);
+            writer.DurabilityBaselinePending = baseline.Required;
         }
 
         if (config.TrackSequenceNumbers)
@@ -393,82 +607,105 @@ internal static class CommitManager
                 throw new InvalidOperationException(
                     "Cannot compact while a prepared commit is pending. Call Commit() or Rollback() first.");
 
-            var dirPath = writer.Directory.DirectoryPath;
-
-            DwptManager.FlushDwptPool(writer);
-            DwptManager.WaitForPendingFlushes(writer);
-            if (writer.PendingDeletes.Count > 0)
-                DeletionApplier.ApplyPendingDeletions(
-                    writer.DeleteQueue, writer.CommittedSegments,
-                    writer.Directory, writer.CommitGeneration,
-                    writer.Config.DurableCommits, writer.Config.Metrics,
-                    writer.Config.CodecCatalog);
-
-            if (writer.CommittedSegments.Count <= 1)
-                return 0;
-
-            var segmentsToMerge = writer.CommittedSegments.ToList();
-            var protectedSegments = SnapshotManager.GetSnapshotProtectedSegments(writer);
-
-            var mergeable = segmentsToMerge
-                .Where(s => !protectedSegments.Contains(s.SegmentId))
-                .ToList();
-
-            if (mergeable.Count < 2)
-                return 0;
-
-            int mergeableCount = mergeable.Count;
-
-            var merger = new SegmentMerger(writer.Directory, writer.Config.MergePolicy, writer.Config.PostingsSkipInterval,
-                writer.Config.SoftDeleteRetentionSeconds, writer.Config.HnswBuildConfig,
-                useCompoundFile: writer.Config.UseCompoundFile,
-                destinationVectorQuantisation: writer.Config.VectorQuantisation,
-                hnswSeed: writer.Config.HnswSeed)
-            {
-                FileCatalog = writer.Config.CodecCatalog,
-                BuildVectorGraphs = writer.Config.BuildHnswOnFlush,
-                Metrics = writer.Config.Metrics,
-                MergeCancellation = writer.MergeCts.Token
-            };
-            int localOrdinal = writer.ReserveSegmentOrdinal();
-            var merged = merger.MergeAll(mergeable, ref localOrdinal, writer.CommitGeneration);
-
-            if (merged is null)
-            {
-                // All docs in the source segments are dead. Preserve source
-                // segments rather than silently dropping them.
-                return 0;
-            }
-
-            foreach (var seg in mergeable)
-                writer.CommittedSegments.Remove(seg);
-            writer.CommittedSegments.Add(merged);
-
-            writer.ContentToken++;
-            writer.CommitGeneration++;
-            WriteCommitStats(writer);
-            WriteCommitFile(writer);
-            writer.Config.DeletionPolicy.OnCommit(dirPath, writer.CommitGeneration, protectedSegments);
-
-            var activeSegments = new HashSet<string>(
-                writer.CommittedSegments.Select(static s => s.SegmentId), StringComparer.Ordinal);
-            foreach (var seg in segmentsToMerge)
-            {
-                if (!activeSegments.Contains(seg.SegmentId) &&
-                    !protectedSegments.Contains(seg.SegmentId))
-                {
-                    merger.CleanupSegmentFiles(seg);
-                }
-            }
-            PruneDeletionGenerations(writer);
-
-            return mergeableCount;
+            return RunWithDiagnostics(writer, CommitOperation.Compact, static (w, context) => CompactCore(w, context));
         }
+    }
+
+    private static int CompactCore(IndexWriter writer, CommitDiagnosticsContext context)
+    {
+        context.BeginPhase(CommitPhase.Flush);
+        DwptManager.FlushDwptPool(writer);
+        DwptManager.WaitForPendingFlushes(writer);
+        context.EndPhase(CommitPhase.Flush);
+        ApplyPendingDeletes(writer, context);
+
+        if (writer.CommittedSegments.Count <= 1)
+            return PublishIfChanged(writer, context, 0);
+
+        var segmentsToMerge = writer.CommittedSegments.ToList();
+        var protectedSegments = SnapshotManager.GetSnapshotProtectedSegments(writer);
+
+        var mergeable = segmentsToMerge
+            .Where(s => !protectedSegments.Contains(s.SegmentId))
+            .ToList();
+
+        if (mergeable.Count < 2)
+            return PublishIfChanged(writer, context, 0);
+
+        int mergeableCount = mergeable.Count;
+
+        context.BeginPhase(CommitPhase.Merge);
+        var merger = CreateForegroundMerger(writer);
+        int localOrdinal = writer.ReserveSegmentOrdinal();
+        var merged = merger.MergeAll(mergeable, ref localOrdinal, writer.CommitGeneration);
+        context.EndPhase(CommitPhase.Merge);
+
+        if (merged is null)
+        {
+            // All docs in the source segments are dead. Preserve source
+            // segments rather than silently dropping them.
+            return PublishIfChanged(writer, context, 0);
+        }
+
+        foreach (var seg in mergeable)
+            writer.CommittedSegments.Remove(seg);
+        writer.CommittedSegments.Add(merged);
+        writer.UnpublishedMergeOutputs.Add(merged.SegmentId);
+        writer.ContentChangedSinceCommit = true;
+
+        PublishMaintenanceCommit(writer, context, mergeable);
+        return mergeableCount;
+    }
+
+    /// <summary>
+    /// Publishes adopted background merges and flushed segments when a maintenance operation had
+    /// nothing of its own to merge, so the work is not discarded when the writer is disposed.
+    /// </summary>
+    private static int PublishIfChanged(IndexWriter writer, CommitDiagnosticsContext context, int result)
+    {
+        if (writer.ContentChangedSinceCommit)
+            PublishMaintenanceCommit(writer, context, []);
+        return result;
+    }
+
+    /// <summary>
+    /// Publishes the writer's current segment set for Compact and ForceMerge, then retires consumed
+    /// segments. Consumed segments join the obsolete set, which is deleted only after publication and
+    /// only when no retained commit or held snapshot still references them (ADR036).
+    /// </summary>
+    private static void PublishMaintenanceCommit(
+        IndexWriter writer,
+        CommitDiagnosticsContext context,
+        IReadOnlyList<SegmentInfo> consumed)
+    {
+        var dirPath = writer.Directory.DirectoryPath;
+        var activeSegments = new HashSet<string>(
+            writer.CommittedSegments.Select(static s => s.SegmentId), StringComparer.Ordinal);
+        foreach (var seg in consumed)
+        {
+            if (!activeSegments.Contains(seg.SegmentId))
+                writer.ObsoleteMergeSegments.Add(seg.SegmentId);
+        }
+
+        writer.ContentToken++;
+        writer.CommitGeneration++;
+        context.Generation = writer.CommitGeneration;
+        context.BeginPhase(CommitPhase.MetadataPreparation);
+        WriteCommitStats(writer);
+        context.EndPhase(CommitPhase.MetadataPreparation);
+        WriteCommitFile(writer);
+        writer.ContentChangedSinceCommit = false;
+
+        context.BeginPhase(CommitPhase.Cleanup);
+        writer.Config.DeletionPolicy.OnCommit(dirPath, writer.CommitGeneration,
+            SnapshotManager.GetSnapshotProtectedSegments(writer));
+        CleanupObsoleteMergeSegments(writer);
+        PruneDeletionGenerations(writer);
+        context.EndPhase(CommitPhase.Cleanup);
     }
 
     public static int ForceMerge(IndexWriter writer, int maxSegments)
     {
-        int totalMerged = 0;
         WaitForBackgroundMerges(writer);
         lock (writer.MergeIoLock)
         lock (writer.WriteLock)
@@ -477,89 +714,249 @@ internal static class CommitManager
                 throw new InvalidOperationException(
                     "Cannot force-merge while a prepared commit is pending. Call Commit() or Rollback() first.");
 
-            var dirPath = writer.Directory.DirectoryPath;
-
-            DwptManager.FlushDwptPool(writer);
-            DwptManager.WaitForPendingFlushes(writer);
-            if (writer.PendingDeletes.Count > 0)
-                DeletionApplier.ApplyPendingDeletions(
-                    writer.DeleteQueue, writer.CommittedSegments,
-                    writer.Directory, writer.CommitGeneration,
-                    writer.Config.DurableCommits, writer.Config.Metrics,
-                    writer.Config.CodecCatalog);
-
-            var protectedSegments = SnapshotManager.GetSnapshotProtectedSegments(writer);
-
-            var allConsumed = new List<SegmentInfo>();
-            SegmentMerger? lastMerger = null;
-
-            while (writer.CommittedSegments.Count > maxSegments)
-            {
-                var mergeable = writer.CommittedSegments
-                    .Where(s => !protectedSegments.Contains(s.SegmentId))
-                    .ToList();
-
-                if (mergeable.Count < 2)
-                    break;
-
-                mergeable.Sort(static (a, b) => a.DocCount.CompareTo(b.DocCount));
-                int count = Math.Min(mergeable.Count, writer.CommittedSegments.Count - maxSegments + 1);
-                var toMerge = mergeable.GetRange(0, count);
-
-                var merger = new SegmentMerger(writer.Directory, writer.Config.MergePolicy, writer.Config.PostingsSkipInterval,
-                    writer.Config.SoftDeleteRetentionSeconds, writer.Config.HnswBuildConfig,
-                    useCompoundFile: writer.Config.UseCompoundFile,
-                    destinationVectorQuantisation: writer.Config.VectorQuantisation,
-                    hnswSeed: writer.Config.HnswSeed)
-                {
-                    FileCatalog = writer.Config.CodecCatalog,
-                    BuildVectorGraphs = writer.Config.BuildHnswOnFlush,
-                    Metrics = writer.Config.Metrics,
-                    MergeCancellation = writer.MergeCts.Token
-                };
-                lastMerger = merger;
-                int localOrdinal = writer.ReserveSegmentOrdinal();
-                var merged = merger.MergeAll(toMerge, ref localOrdinal, writer.CommitGeneration);
-
-                if (merged is null)
-                {
-                    // All docs in the source segments are dead (deleted or soft-deleted
-                    // past retention). Preserve source segments rather than silently
-                    // dropping them with no replacement.
-                    break;
-                }
-
-                foreach (var seg in toMerge)
-                    writer.CommittedSegments.Remove(seg);
-                writer.CommittedSegments.Add(merged);
-
-                allConsumed.AddRange(toMerge);
-                totalMerged += toMerge.Count;
-            }
-
-            if (totalMerged > 0)
-            {
-                // Clean up files for segments that were consumed by merges and
-                // are no longer referenced by any active segment.
-                var activeSegments = new HashSet<string>(
-                    writer.CommittedSegments.Select(static s => s.SegmentId), StringComparer.Ordinal);
-                foreach (var seg in allConsumed)
-                {
-                    if (!activeSegments.Contains(seg.SegmentId) &&
-                        !protectedSegments.Contains(seg.SegmentId))
-                    {
-                        lastMerger!.CleanupSegmentFiles(seg);
-                    }
-                }
-
-                writer.ContentToken++;
-                writer.CommitGeneration++;
-                WriteCommitStats(writer);
-                WriteCommitFile(writer);
-                writer.Config.DeletionPolicy.OnCommit(dirPath, writer.CommitGeneration, protectedSegments);
-                PruneDeletionGenerations(writer);
-            }
+            return RunWithDiagnostics(writer, CommitOperation.ForceMerge, (w, context) => ForceMergeCore(w, context, maxSegments));
         }
+    }
+
+    private static int ForceMergeCore(IndexWriter writer, CommitDiagnosticsContext context, int maxSegments)
+    {
+        context.BeginPhase(CommitPhase.Flush);
+        DwptManager.FlushDwptPool(writer);
+        DwptManager.WaitForPendingFlushes(writer);
+        context.EndPhase(CommitPhase.Flush);
+        ApplyPendingDeletes(writer, context);
+
+        var protectedSegments = SnapshotManager.GetSnapshotProtectedSegments(writer);
+        var allConsumed = new List<SegmentInfo>();
+        int totalMerged = writer.CommittedSegments.Exists(segment => protectedSegments.Contains(segment.SegmentId))
+            ? ForceMergeAroundProtected(writer, context, maxSegments, protectedSegments, allConsumed)
+            : ForceMergeBalanced(writer, context, maxSegments, allConsumed);
+
+        if (totalMerged > 0)
+            PublishMaintenanceCommit(writer, context, allConsumed);
+        else
+            PublishIfChanged(writer, context, 0);
+
+        return totalMerged;
+    }
+
+    /// <summary>
+    /// Splits the segment list into at most <paramref name="maxSegments"/> contiguous groups with the
+    /// smallest possible largest group (by document count), merges the groups concurrently up to
+    /// <see cref="IndexWriterConfig.MaxConcurrentMerges"/>, and adopts every output in order.
+    /// Contiguity preserves global document order.
+    /// </summary>
+    private static int ForceMergeBalanced(
+        IndexWriter writer, CommitDiagnosticsContext context, int maxSegments, List<SegmentInfo> consumed)
+    {
+        var segments = writer.CommittedSegments.ToList();
+        if (segments.Count <= maxSegments)
+            return 0;
+
+        var groups = PartitionContiguous(segments, maxSegments);
+        var jobs = groups.Where(static group => group.Count >= 2).ToArray();
+        if (jobs.Length == 0)
+            return 0;
+
+        var outputs = new SegmentInfo?[jobs.Length];
+        var mergers = new SegmentMerger[jobs.Length];
+        var ordinals = jobs.Select(group => writer.ReserveSegmentOrdinalRange(Math.Max(8, group.Count))).ToArray();
+        int commitGeneration = writer.CommitGeneration;
+
+        context.BeginPhase(CommitPhase.Merge);
+        try
+        {
+            Parallel.For(0, jobs.Length,
+                new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, writer.Config.MaxConcurrentMerges) },
+                i =>
+                {
+                    mergers[i] = CreateForegroundMerger(writer);
+                    int ordinal = ordinals[i];
+                    outputs[i] = mergers[i].MergeAll(jobs[i], ref ordinal, commitGeneration);
+                });
+        }
+        catch (AggregateException ex)
+        {
+            // Nothing was adopted: completed outputs are unreferenced and the sources remain live.
+            for (int i = 0; i < jobs.Length; i++)
+            {
+                if (outputs[i] is not { } output)
+                    continue;
+                try
+                {
+                    mergers[i].CleanupSegmentFiles(output);
+                }
+                catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException)
+                {
+                    Diagnostics.LeanCorpusActivitySource.TraceSwallowed(cleanup, "force-merge-output-cleanup");
+                }
+            }
+            var primary = ex.InnerExceptions.FirstOrDefault(static inner => inner is OperationCanceledException)
+                ?? ex.InnerExceptions[0];
+            ExceptionDispatchInfo.Capture(primary).Throw();
+            throw;
+        }
+        finally
+        {
+            context.EndPhase(CommitPhase.Merge);
+        }
+
+        int merged = 0;
+        int job = 0;
+        var adopted = new List<SegmentInfo>(groups.Count);
+        foreach (var group in groups)
+        {
+            if (group.Count < 2)
+            {
+                adopted.AddRange(group);
+                continue;
+            }
+
+            var output = outputs[job++];
+            if (output is null)
+            {
+                // Every document in the group is dead: keep the sources rather than dropping them.
+                adopted.AddRange(group);
+                continue;
+            }
+
+            adopted.Add(output);
+            writer.UnpublishedMergeOutputs.Add(output.SegmentId);
+            consumed.AddRange(group);
+            merged += group.Count;
+        }
+
+        if (merged > 0)
+        {
+            writer.CommittedSegments.Clear();
+            writer.CommittedSegments.AddRange(adopted);
+            writer.ContentChangedSinceCommit = true;
+        }
+        return merged;
+    }
+
+    /// <summary>
+    /// Contiguous partition of <paramref name="segments"/> into at most <paramref name="maxGroups"/>
+    /// groups minimising the largest group's document count. Among partitions with that bound it
+    /// leaves as many segments unmerged as the group limit allows.
+    /// </summary>
+    internal static List<List<SegmentInfo>> PartitionContiguous(IReadOnlyList<SegmentInfo> segments, int maxGroups)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxGroups, 1);
+        static long Weight(SegmentInfo segment) => Math.Max(1, segment.DocCount);
+
+        long low = 0, high = 0;
+        foreach (var segment in segments)
+        {
+            low = Math.Max(low, Weight(segment));
+            high += Weight(segment);
+        }
+        while (low < high)
+        {
+            long bound = low + (high - low) / 2;
+            int needed = 1;
+            long sum = 0;
+            foreach (var segment in segments)
+            {
+                if (sum + Weight(segment) > bound)
+                {
+                    needed++;
+                    sum = 0;
+                }
+                sum += Weight(segment);
+            }
+            if (needed <= maxGroups)
+                high = bound;
+            else
+                low = bound + 1;
+        }
+
+        var groups = new List<List<SegmentInfo>>(maxGroups);
+        var current = new List<SegmentInfo>();
+        long currentSum = 0;
+        for (int i = 0; i < segments.Count; i++)
+        {
+            long weight = Weight(segments[i]);
+            int remaining = segments.Count - i;
+            int groupsAfterCurrent = maxGroups - groups.Count - 1;
+            // Close the group when the bound is reached, or when every remaining segment can stay
+            // on its own: merging more than the limit requires only rewrites data.
+            if (current.Count > 0 && (currentSum + weight > low || remaining <= groupsAfterCurrent))
+            {
+                groups.Add(current);
+                current = [];
+                currentSum = 0;
+            }
+            current.Add(segments[i]);
+            currentSum += weight;
+        }
+        if (current.Count > 0)
+            groups.Add(current);
+        return groups;
+    }
+
+    private static SegmentMerger CreateForegroundMerger(IndexWriter writer)
+        => new(writer.Directory, writer.Config.MergePolicy, writer.Config.PostingsSkipInterval,
+            writer.Config.SoftDeleteRetentionSeconds, writer.Config.HnswBuildConfig,
+            useCompoundFile: writer.Config.UseCompoundFile,
+            destinationVectorQuantisation: writer.Config.VectorQuantisation,
+            hnswSeed: writer.Config.HnswSeed)
+        {
+            FileCatalog = writer.Config.CodecCatalog,
+            BuildVectorGraphs = writer.Config.BuildHnswOnFlush,
+            Metrics = writer.Config.Metrics,
+            PackStatistics = writer.CompoundPacks,
+            Checkpoints = writer.Trace,
+            MergeCancellation = writer.MergeCts.Token,
+            CheckpointReached = writer.Config.MergeCheckpoint
+        };
+
+    /// <summary>
+    /// The 4.0 smallest-first loop, kept for a segment set that contains snapshot-protected
+    /// segments, which cannot be merged.
+    /// </summary>
+    private static int ForceMergeAroundProtected(
+        IndexWriter writer, CommitDiagnosticsContext context, int maxSegments,
+        HashSet<string> protectedSegments, List<SegmentInfo> allConsumed)
+    {
+        int totalMerged = 0;
+        while (writer.CommittedSegments.Count > maxSegments)
+        {
+            var mergeable = writer.CommittedSegments
+                .Where(s => !protectedSegments.Contains(s.SegmentId))
+                .ToList();
+
+            if (mergeable.Count < 2)
+                break;
+
+            mergeable.Sort(static (a, b) => a.DocCount.CompareTo(b.DocCount));
+            int count = Math.Min(mergeable.Count, writer.CommittedSegments.Count - maxSegments + 1);
+            var toMerge = mergeable.GetRange(0, count);
+
+            context.BeginPhase(CommitPhase.Merge);
+            var merger = CreateForegroundMerger(writer);
+            int localOrdinal = writer.ReserveSegmentOrdinal();
+            var merged = merger.MergeAll(toMerge, ref localOrdinal, writer.CommitGeneration);
+            context.EndPhase(CommitPhase.Merge);
+
+            if (merged is null)
+            {
+                // All docs in the source segments are dead (deleted or soft-deleted
+                // past retention). Preserve source segments rather than silently
+                // dropping them with no replacement.
+                break;
+            }
+
+            foreach (var seg in toMerge)
+                writer.CommittedSegments.Remove(seg);
+            writer.CommittedSegments.Add(merged);
+            writer.UnpublishedMergeOutputs.Add(merged.SegmentId);
+            writer.ContentChangedSinceCommit = true;
+
+            allConsumed.AddRange(toMerge);
+            totalMerged += toMerge.Count;
+        }
+
         return totalMerged;
     }
 
@@ -570,32 +967,63 @@ internal static class CommitManager
         lock (writer.WriteLock)
         {
             var (rollbackSegments, rollbackContentToken) = CapturePublishedState(writer);
+            return RunWithDiagnostics(writer, CommitOperation.PrepareCommit, (w, context) =>
+            {
+                context.BeginPhase(CommitPhase.Flush);
+                DwptManager.WaitForPendingFlushes(w);
+                DwptManager.FlushDwptPool(w);
+                DwptManager.WaitForPendingFlushes(w);
+                context.EndPhase(CommitPhase.Flush);
 
-            DwptManager.WaitForPendingFlushes(writer);
-            DwptManager.FlushDwptPool(writer);
-            DwptManager.WaitForPendingFlushes(writer);
+                ApplyPendingDeletes(w, context);
 
-            if (writer.PendingDeletes.Count > 0)
-                DeletionApplier.ApplyPendingDeletions(
-                    writer.DeleteQueue, writer.CommittedSegments,
-                    writer.Directory, writer.CommitGeneration,
-                    writer.Config.DurableCommits, writer.Config.Metrics,
-                    writer.Config.CodecCatalog);
+                if (w.ContentChangedSinceCommit)
+                    w.ContentToken++;
 
-            if (writer.ContentChangedSinceCommit)
-                writer.ContentToken++;
+                int gen = w.CommitGeneration + 1;
+                context.Generation = gen;
+                context.BeginPhase(CommitPhase.MetadataPreparation);
+                WriteCommitStats(w, generationOverride: gen);
+                context.EndPhase(CommitPhase.MetadataPreparation);
+                WriteCommitFile(w, pending: true, generationOverride: gen);
+                w.ContentChangedSinceCommit = false;
 
-            int gen = writer.CommitGeneration + 1;
-            WriteCommitStats(writer, generationOverride: gen);
-            WriteCommitFile(writer, pending: true, generationOverride: gen);
-            writer.ContentChangedSinceCommit = false;
+                w.PreparedGeneration = gen;
+                w.PreparedSegments = rollbackSegments;
+                w.PreparedContentToken = w.ContentToken;
+                w.PreparedRollbackContentToken = rollbackContentToken;
 
-            writer.PreparedGeneration = gen;
-            writer.PreparedSegments = rollbackSegments;
-            writer.PreparedContentToken = writer.ContentToken;
-            writer.PreparedRollbackContentToken = rollbackContentToken;
+                return gen;
+            });
+        }
+    }
 
-            return gen;
+    /// <summary>
+    /// Runs an operation that may publish a commit. Its diagnostics are published when it wrote a
+    /// commit marker or failed, and discarded when it ended without writing one.
+    /// </summary>
+    private static int RunWithDiagnostics(
+        IndexWriter writer,
+        CommitOperation operation,
+        Func<IndexWriter, CommitDiagnosticsContext, int> body)
+    {
+        var context = StartDiagnostics(writer, operation, writer.CommitGeneration + 1);
+        Exception? failure = null;
+        try
+        {
+            return body(writer, context);
+        }
+        catch (Exception exception)
+        {
+            failure = exception;
+            throw;
+        }
+        finally
+        {
+            if (failure is not null || context.WroteCommitMarker)
+                FinishDiagnostics(writer, context, failure, activity: null);
+            else
+                AbandonDiagnostics(writer);
         }
     }
 
@@ -650,12 +1078,18 @@ internal static class CommitManager
         return (publishedSegments, recovery.ContentToken);
     }
 
+    /// <summary>Waits until no background merge is running, including merges cascaded while waiting.</summary>
     private static void WaitForBackgroundMerges(IndexWriter writer)
     {
-        Task? pending;
-        lock (writer.MergeLock)
-            pending = writer.MergeTask;
-        pending?.GetAwaiter().GetResult();
+        while (true)
+        {
+            Task[] running;
+            lock (writer.MergeLock)
+                running = writer.MergeTasks.Where(static task => !task.IsCompleted).ToArray();
+            if (running.Length == 0)
+                return;
+            Task.WhenAll(running).GetAwaiter().GetResult();
+        }
     }
 
     private static void CleanupObsoleteMergeSegments(IndexWriter writer)

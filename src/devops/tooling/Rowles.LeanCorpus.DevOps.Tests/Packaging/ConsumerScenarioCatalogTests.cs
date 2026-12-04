@@ -11,11 +11,15 @@ public sealed class ConsumerScenarioCatalogTests
         var policy = PackagePolicyReader.Read(Path.Combine(repositoryRoot, ".config/devops/package-policy.json"), repositoryRoot);
         var scenarios = ConsumerScenarioCatalog.Create(policy, "all", repositoryRoot);
 
-        Assert.Equal(26, scenarios.Count);
+        Assert.Equal(34, scenarios.Count);
         Assert.Equal(new[] { "net10.0", "net11.0" }, scenarios.Select(static scenario => scenario.Framework).Distinct().Order(StringComparer.Ordinal));
         Assert.Equal(2, scenarios.Count(static scenario => scenario.RuntimeKind == "core"));
         Assert.Equal(6, scenarios.Count(static scenario => scenario.RuntimeKind == "compression"));
         Assert.Equal(2, scenarios.Count(static scenario => scenario.Kind == "sourcegen"));
+        // Each language pack is restored with LeanCorpus, registered and used (ADR056).
+        Assert.Equal(8, scenarios.Count(static scenario => scenario.Kind.StartsWith("lexicon-", StringComparison.Ordinal)));
+        Assert.All(scenarios.Where(static scenario => scenario.Kind.StartsWith("lexicon-", StringComparison.Ordinal)),
+            static scenario => Assert.Equal(["LeanCorpus", scenario.PackageId], scenario.PackageIds));
         Assert.Contains(scenarios, static scenario => scenario.Kind == "server-local-launcher" && scenario.Sdk == "Microsoft.NET.Sdk");
         Assert.Contains(scenarios, static scenario => scenario.Kind == "orchard" && scenario.ExternalReferences.Contains("OrchardCore.Application.Cms.Targets"));
     }

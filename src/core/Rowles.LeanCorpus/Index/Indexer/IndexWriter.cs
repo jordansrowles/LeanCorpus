@@ -59,6 +59,7 @@ public sealed partial class IndexWriter : IDisposable
     private readonly List<Task> _mergeTasks = [];
     private readonly HashSet<string> _reservedMergeSegments = new(StringComparer.Ordinal);
     private readonly HashSet<string> _obsoleteMergeSegments = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _unpublishedMergeOutputs = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource _mergeCts = new();
     private readonly CancellationTokenSource _shutdownCts = new();
     private readonly CancellationToken _shutdownToken;
@@ -118,6 +119,9 @@ public sealed partial class IndexWriter : IDisposable
 
         _directory = directory;
         _config = config;
+        _storeTrace = config.StoreTraceLevel == Diagnostics.StoreTraceLevel.Summary
+            ? null
+            : new Diagnostics.StoreTrace(config.StoreTraceLevel);
         _resolvedIndexingConcurrency = config.IndexingConcurrency == 0
             ? Math.Max(1, Environment.ProcessorCount)
             : config.IndexingConcurrency;
@@ -424,6 +428,8 @@ public sealed partial class IndexWriter : IDisposable
                         FileCatalog = _config.CodecCatalog,
                         BuildVectorGraphs = _config.BuildHnswOnFlush,
                         Metrics = _config.Metrics,
+                        PackStatistics = CompoundPacks,
+                        Checkpoints = Trace,
                         MergeCancellation = _mergeCts.Token
                     };
                     int localOrdinal = ReserveSegmentOrdinalRange(sourceSegments.Count + 8);
@@ -509,6 +515,36 @@ public sealed partial class IndexWriter : IDisposable
         finally
         {
             ExitIndexingOperation();
+        }
+    }
+
+    /// <summary>
+    /// Blocks until no background merge is running, including merges scheduled while waiting.
+    /// Merged segments are not published until the next commit, <see cref="ForceMerge"/> or
+    /// <see cref="Compact"/>.
+    /// </summary>
+    /// <param name="cancellationToken">Stops waiting; running merges continue.</param>
+    /// <exception cref="OperationCanceledException">The wait was cancelled.</exception>
+    /// <exception cref="ObjectDisposedException">The writer is closing or disposed.</exception>
+    public void WaitForMerges(CancellationToken cancellationToken = default)
+    {
+        ThrowIfClosingOrDisposed();
+        while (true)
+        {
+            Task[] running;
+            lock (_mergeLock)
+                running = _mergeTasks.Where(static task => !task.IsCompleted).ToArray();
+            if (running.Length == 0)
+                return;
+
+            try
+            {
+                Task.WaitAll(running, cancellationToken);
+            }
+            catch (AggregateException)
+            {
+                // Background merges record their own failures on the writer; a cancelled merge is not an error.
+            }
         }
     }
 
@@ -647,11 +683,23 @@ public sealed partial class IndexWriter : IDisposable
     private void DisposeResources(ref Exception? failure)
     {
         CaptureDisposeFailure(ref failure, _mergeCts.Cancel, "dispose-cancel-merges");
-        try { _mergeTask?.Wait(); }
-        catch (AggregateException) { /* Expected: merge task cancelled during shutdown */ }
-        catch (ObjectDisposedException) { /* CTS already disposed */ }
-        catch (TaskSchedulerException) { /* Task was rejected by scheduler during shutdown */ }
+        // Cascading merges add tasks after the last scheduling commit, so wait for every task
+        // added before cancellation rather than the last scheduled batch.
+        while (true)
+        {
+            Task[] running;
+            lock (_mergeLock)
+                running = _mergeTasks.Where(static task => !task.IsCompleted).ToArray();
+            if (running.Length == 0)
+                break;
+            try { Task.WaitAll(running, CancellationToken.None); }
+            catch (AggregateException) { /* Expected: merge task cancelled during shutdown */ }
+            catch (ObjectDisposedException) { /* CTS already disposed */ }
+            catch (TaskSchedulerException) { /* Task was rejected by scheduler during shutdown */ }
+        }
         CaptureDisposeFailure(ref failure, _mergeCts.Dispose, "dispose-merge-cancellation");
+        CaptureDisposeFailure(ref failure, () => CommitManager.DiscardUnpublishedMergeOutput(this),
+            "dispose-unpublished-merge-output");
 
         CaptureDisposeFailure(ref failure, () => _asyncWriteAvailable?.Dispose(), "dispose-async-write-wake");
 
@@ -906,37 +954,19 @@ public sealed partial class IndexWriter : IDisposable
         }
     }
 
+    /// <summary>
+    /// Per-document check, so it reads counters without locking: the committed segment count (an
+    /// atomic read of the list size, which may lag one mutation), the published pending flush count
+    /// and the bytes of segments reserved by running merges.
+    /// </summary>
     internal bool ShouldThrottleForMerge()
     {
-        SegmentInfo[] committedSegments;
-        lock (_writeLock)
-        {
-            if (_config.MergeThrottleSegments > 0 &&
-                _committedSegments.Count + _flushCoordinator.PendingCount >= _config.MergeThrottleSegments)
-                return true;
+        if (_config.MergeThrottleSegments > 0 &&
+            _committedSegments.Count + _flushCoordinator.PendingCountUnlocked >= _config.MergeThrottleSegments)
+            return true;
 
-            if (_config.MaxPendingMergeBytes <= 0)
-                return false;
-
-            committedSegments = _committedSegments.ToArray();
-        }
-
-        HashSet<string> reservedMergeSegments;
-        lock (_mergeLock)
-        {
-            if (_reservedMergeSegments.Count == 0)
-                return false;
-
-            reservedMergeSegments = new HashSet<string>(_reservedMergeSegments, StringComparer.Ordinal);
-        }
-
-        long pendingBytes = 0;
-        foreach (var segment in committedSegments)
-        {
-            if (reservedMergeSegments.Contains(segment.SegmentId))
-                pendingBytes += segment.TotalBytes;
-        }
-        return pendingBytes >= _config.MaxPendingMergeBytes;
+        return _config.MaxPendingMergeBytes > 0 &&
+            Interlocked.Read(ref ReservedMergeBytes) >= _config.MaxPendingMergeBytes;
     }
 
     internal void ThrottleMerge()
@@ -1125,6 +1155,70 @@ public sealed partial class IndexWriter : IDisposable
     /// <summary>Gets the content token for the latest locally published commit.</summary>
     public long CurrentContentToken => Volatile.Read(ref _contentToken);
 
+    /// <summary>
+    /// Gets a bounded breakdown of this writer's most recent commit-publishing operation: phase
+    /// timings, durability candidates and persistence requests, directory barrier results,
+    /// compound packing and the reopen durability baseline. <see langword="null"/> until the first
+    /// <see cref="Commit"/>, <see cref="PrepareCommit"/>, compaction or forced merge. A failed
+    /// operation is reported with the evidence of the phases it completed.
+    /// </summary>
+    public Diagnostics.CommitDiagnostics? LastCommitDiagnostics => Volatile.Read(ref _lastCommitDiagnostics);
+
+    private Diagnostics.CommitDiagnostics? _lastCommitDiagnostics;
+    private IReadOnlyList<Diagnostics.StoreCheckpointRecord> _lastCommitCheckpoints = [];
+
+    /// <summary>
+    /// Captures a point-in-time view of this writer's Store state: the directory snapshot, the last
+    /// commit diagnostics, the reopen durability baseline and, when <see cref="IndexWriterConfig.StoreTraceLevel"/>
+    /// keeps one, the bounded Store trace. Capturing is observational and does no filesystem work
+    /// while Store locks are held.
+    /// </summary>
+    /// <param name="options">What to include. File names and paths are omitted by default.</param>
+    public Diagnostics.StoreDiagnosticSnapshot CaptureStoreDiagnostics(Diagnostics.StoreSnapshotOptions? options = null)
+    {
+        var snapshot = _directory.CaptureDiagnostics(options);
+        var (trace, dropped) = Trace?.Snapshot() ?? ([], 0);
+        return snapshot with
+        {
+            LastCommit = LastCommitDiagnostics,
+            DurabilityBaseline = DurabilityBaseline,
+            Trace = trace,
+            DroppedTraceEvents = dropped,
+        };
+    }
+
+    /// <summary>The bounded Store trace, or <see langword="null"/> at <see cref="Diagnostics.StoreTraceLevel.Summary"/>.</summary>
+    internal Diagnostics.StoreTrace? Trace => _storeTrace;
+
+    private Diagnostics.StoreTrace? _storeTrace;
+
+    /// <summary>The writer's running compound packing totals (flushes and merges).</summary>
+    internal Diagnostics.CompoundPackAccumulator CompoundPacks { get; } = new();
+
+    /// <summary>The pack totals when the previous commit-publishing operation finished.</summary>
+    internal Diagnostics.CompoundPackTotals PackTotalsAtLastOperation { get; set; }
+
+    /// <summary>The commit-publishing operation in progress, owned by the write lock holder.</summary>
+    internal Diagnostics.CommitDiagnosticsContext? ActiveCommit { get; set; }
+
+    /// <summary>The reopen durability baseline established when the writer opened its index.</summary>
+    internal Diagnostics.DurabilityBaselineDiagnostics DurabilityBaseline { get; set; } =
+        new(OpenedGeneration: -1, Required: false, FilesExamined: 0, FilesRegistered: 0, ConsumedByOperation: false);
+
+    /// <summary>Whether a durable commit has yet to persist the reopen durability baseline.</summary>
+    internal bool DurabilityBaselinePending { get; set; }
+
+    /// <summary>Checkpoints reached by the most recent commit-publishing operation, in order.</summary>
+    internal IReadOnlyList<Diagnostics.StoreCheckpointRecord> LastCommitCheckpoints => Volatile.Read(ref _lastCommitCheckpoints);
+
+    internal void PublishCommitDiagnostics(
+        Diagnostics.CommitDiagnostics diagnostics,
+        IReadOnlyList<Diagnostics.StoreCheckpointRecord> checkpoints)
+    {
+        Volatile.Write(ref _lastCommitCheckpoints, checkpoints);
+        Volatile.Write(ref _lastCommitDiagnostics, diagnostics);
+    }
+
     internal MMapDirectory Directory => _directory;
     internal IndexWriterConfig Config => _config;
     internal IAnalyser DefaultAnalyser => _defaultAnalyser;
@@ -1168,7 +1262,13 @@ public sealed partial class IndexWriter : IDisposable
     internal ref Task? MergeTask => ref _mergeTask;
     internal List<Task> MergeTasks => _mergeTasks;
     internal HashSet<string> ReservedMergeSegments => _reservedMergeSegments;
+    /// <summary>Total bytes of segments reserved by scheduled merges; updated with <see cref="Interlocked"/>.</summary>
+    internal long ReservedMergeBytes;
+    /// <summary>Background merges scheduled and not yet finished; bounds <see cref="IndexWriterConfig.MaxConcurrentMerges"/>.</summary>
+    internal int RunningMergeCount;
     internal HashSet<string> ObsoleteMergeSegments => _obsoleteMergeSegments;
+    /// <summary>Merge outputs adopted since the last published commit; guarded by the write lock.</summary>
+    internal HashSet<string> UnpublishedMergeOutputs => _unpublishedMergeOutputs;
     internal int ResolvedIndexingConcurrency => _resolvedIndexingConcurrency;
 
     internal List<SegmentInfo> CommittedSegments => _committedSegments;

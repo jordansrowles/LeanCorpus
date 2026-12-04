@@ -63,12 +63,16 @@ internal static class SegmentMergeDocValuesWriter
         }
     }
 
-    internal static void Write(SegmentMergePlan plan, State ctx)
+    internal static void Write(SegmentMergePlan plan, State ctx, Action? checkpoint = null)
     {
         WriteNorms(plan.DocumentMap.Sources, plan.Readers, plan.FieldNames, plan.BasePath, plan.TotalDocs);
+        checkpoint?.Invoke();
         WriteNumericFiles(ctx, plan.BasePath);
+        checkpoint?.Invoke();
         WriteFieldLengths(ctx, plan.BasePath, plan.TotalDocs);
+        checkpoint?.Invoke();
         WriteDocValueColumns(ctx, plan.BasePath);
+        checkpoint?.Invoke();
         WriteParentBitSet(ctx, plan.BasePath);
     }
 

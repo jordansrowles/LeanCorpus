@@ -14,15 +14,18 @@ public sealed class PackagePolicyReaderTests
             repositoryRoot);
 
         Assert.Equal(2, policy.SchemaVersion);
-        Assert.Equal(13, policy.Packages.Count);
+        Assert.Equal(17, policy.Packages.Count);
         Assert.Equal("LeanCorpus", policy.Packages[0].PackageId);
         Assert.Equal(["net10.0", "net11.0"], policy.Packages[0].ExpectedFrameworks);
         Assert.Contains(policy.Packages, package => package.PackageId == "LeanCorpus.SourceGen" && package.Kind == "analyzer");
-        Assert.Equal(13, policy.ReleaseContract.RequiredPackageIds.Count);
+        Assert.Equal(17, policy.ReleaseContract.RequiredPackageIds.Count);
         Assert.Equal(4, policy.CompressionContract.RequiredPackageIds.Count);
         Assert.Equal("[4.0.0,5.0.0)", policy.CompressionContract.CoreDependencyVersionRange);
         Assert.Equal("3.1.1", policy.CompressionContract.IncompatibleCoreVersion);
-        Assert.Equal("4.0.1", policy.Packages[0].BaselineVersion);
+        Assert.Equal("4.0.2", policy.Packages[0].BaselineVersion);
+        Assert.Equal("2.0.0", policy.Packages.Single(package => package.PackageId == "Rowles.Text").BaselineVersion);
+        Assert.All(policy.Packages.Where(package => package.ConsumerScenario.StartsWith("lexicon-", StringComparison.Ordinal)),
+            package => Assert.Equal(["licences"], package.AllowedAssetCategories));
     }
 
     [Fact]

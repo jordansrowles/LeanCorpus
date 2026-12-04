@@ -12,7 +12,10 @@ Tokenisers split raw text into token boundaries. Choose based on the input struc
 | `EdgeNGramTokeniser` | Prefix n-grams; useful for autocomplete-style matching |
 | `CJKBigramTokeniser` | Overlapping bigrams for CJK ideographs with supplementary-plane support |
 | `ChineseLexiconTokeniser` | Greedy longest-match Chinese segmentation with unigram fallback |
+| `ChineseWordGraphTokeniser` | Chinese segmentation by the most probable path through the dictionary word graph, using jieba-format word frequencies (jieba without its HMM) |
 | `JapaneseTokeniser` | Dictionary-backed least-cost segmentation using the versioned Japanese `.jlc` codec. Custom dictionaries are owned by `JapaneseDictionary` and borrowed by the tokeniser |
+| `KoreanTokeniser` | Least-cost lattice segmentation over a compiled mecab-ko-dic codec, with compounds and inflected forms decomposed (Nori's `discard` mode). The dictionary is owned by `KoreanDictionary` |
+| `ScriptDictionaryTokeniser` | Thai, Lao, Burmese or Khmer segmentation into the fewest dictionary words, without splitting a grapheme cluster |
 | `PathTreeTokeniser` | Path hierarchy tokeniser: compound tokens from root to leaf (or leaf to root in suffix mode). Root-aware parsing for drive letters, UNC paths, and scheme URIs |
 | `IcuTokeniser` | Unicode-aware segmentation. Thai opt-in via constructor |
 | `UrlEmailTokeniser` | Preserves URLs, emails, hashtags, and mentions using Unicode-aware word heuristics; it does not claim UAX #29 conformance. Thai opt-in |
@@ -32,6 +35,34 @@ Thai delegation in `IcuTokeniser` and `UrlEmailTokeniser` preserves the nested t
   - With depth payloads: `new PathTreeTokeniser { EmitDepthPayloads = true }` attaches depth metadata for shallow-match boosting.
   - Suffix mode: `new PathTreeTokeniser { SuffixMode = true }` emits leaf-to-root tokens like `["user.cs", "models/user.cs", ...]`.
 - Use `JapaneseTokeniser` for dictionary-backed Japanese segmentation. The default `.jlc` dictionary is shared for the process lifetime.
+- For Chinese, Japanese, Korean, Thai, Lao, Burmese and Khmer, register a language pack instead of
+  building the tokeniser yourself; see [Language packs](01-analysers.md#language-packs).
+
+### Compiling a MeCab dictionary
+
+`MeCabDictionaryCompiler` turns a MeCab-format dictionary (`*.csv`, `matrix.def`, `char.def` and
+`unk.def`), such as UniDic, NAIST-jdic or mecab-ko-dic, into a version 2 `.jlc` codec. The
+output is deterministic, and the codec records an identity derived from every source file:
+
+```csharp
+string identity = MeCabDictionaryCompiler.Compile("unidic-cwj-3.1.0", "unidic.jlc", new MeCabCompilerOptions
+{
+    Name = "unidic-cwj",
+    Version = "3.1.0",
+});
+AnalyserFactory.UseLexicon(LanguageLexicon.FromFile("ja", "unidic.jlc"));
+```
+
+Use `Encoding = Encoding.GetEncoding("euc-jp")` for IPADIC and NAIST-jdic sources (register
+`CodePagesEncodingProvider` first), and `Decompositions = true` for mecab-ko-dic. From a
+repository checkout, run the command-line compiler with:
+
+```bash
+dotnet run --project src/devops/tooling/Rowles.LeanCorpus.LexiconTool --configuration Release -- compile --source /data/unidic-cwj-3.1.0 --output /data/unidic.jlc --name unidic-cwj --version 3.1.0
+```
+
+Compile once and register the result rather than recompiling dictionaries during application
+start-up.
 
 ### Japanese dictionary lifetime
 

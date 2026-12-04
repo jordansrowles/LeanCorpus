@@ -3,8 +3,10 @@
 namespace Rowles.LeanCorpus.Diagnostics;
 
 /// <summary>
-/// Shared <see cref="ActivitySource"/> for LeanCorpus instrumentation.
-/// Activities are only allocated when a listener is attached; zero overhead otherwise.
+/// The operational <see cref="ActivitySource"/> for LeanCorpus (ADR055): one span per search, commit,
+/// flush, merge or maintenance operation, never per file or per read. Activities are only allocated when
+/// a listener samples them. Span names and tags follow the conventions in the observability activity
+/// inventory; per-file Store timings live on the investigation-only <see cref="FileSystemMeasurement"/> source.
 /// </summary>
 internal static class LeanCorpusActivitySource
 {
@@ -15,14 +17,14 @@ internal static class LeanCorpusActivitySource
     internal const string Flush = "leancorpus.index.flush";
     internal const string Merge = "leancorpus.index.merge";
     internal const string FormatInspect = "leancorpus.index.format.inspect";
+    internal const string Recovery = "leancorpus.index.recovery";
+    internal const string RuntimeClose = "leancorpus.index.runtime.close";
     internal const string CodecMigrationPlan = "leancorpus.index.codec_migration.plan";
     internal const string CodecMigrationMigrate = "leancorpus.index.codec_migration.migrate";
     internal const string BackupManifest = "leancorpus.index.backup.manifest";
     internal const string BackupCopy = "leancorpus.index.backup.copy";
     internal const string BackupValidate = "leancorpus.index.backup.validate";
     internal const string BackupRestore = "leancorpus.index.backup.restore";
-    internal const string AddDocument = "leancorpus.index.add_document";
-    internal const string Analyse = "leancorpus.index.analyse";
     internal const string DeleteQueue = "leancorpus.index.delete_queue";
     internal const string DeleteApply = "leancorpus.index.delete_apply";
     internal const string PackedBkdBuild = "leancorpus.index.packed_bkd.build";
@@ -47,7 +49,7 @@ internal static class LeanCorpusActivitySource
                 {
                     { "exception.type", exception.GetType().Name },
                     { "exception.message", exception.Message },
-                    { "context", context }
+                    { "operation.context", context }
                 }));
         }
     }
@@ -77,8 +79,8 @@ internal static class LeanCorpusActivitySource
                     { "filesystem.destination_path", destinationPath },
                     { "exception.type", exception.GetType().Name },
                     { "exception.hresult", exception.HResult },
-                    { "retry.count", retryCount },
-                    { "elapsed.ms", elapsed.TotalMilliseconds }
+                    { "filesystem.retry_count", retryCount },
+                    { "filesystem.elapsed_ms", elapsed.TotalMilliseconds }
                 }));
         }
     }

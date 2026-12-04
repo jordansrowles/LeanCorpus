@@ -1,0 +1,21 @@
+using Rowles.LeanCorpus.Analysis;
+using Rowles.LeanCorpus.Analysis.Analysers;
+using Rowles.LeanCorpus.SouthEastAsian;
+
+foreach (var code in SouthEastAsianLexiconPack.LanguageCodes)
+    AnalyserFactory.UseLexicon(code, () => SouthEastAsianLexiconPack.Open(code), SouthEastAsianLexiconPack.GetIdentity(code));
+string identity = AnalyserFactory.GetDefaultAnalysisId("th");
+if (!identity.StartsWith("rowles-analysis/th-lexicon/", StringComparison.Ordinal) || !identity.Contains("+" + SouthEastAsianLexiconPack.ThaiIdentity, StringComparison.Ordinal))
+    throw new InvalidDataException($"Unexpected analysis identity: {identity}");
+var sink = new MaterialisingSink();
+AnalyserFactory.Create("th").Analyse("ภาษาไทยเป็นภาษาราชการ", sink);
+if (!sink.Tokens.SequenceEqual(["ภาษา", "ไทย", "เป็น", "ภาษา", "ราชการ"]))
+    throw new InvalidDataException($"Unexpected token sequence: {string.Join(",", sink.Tokens)}");
+Console.WriteLine("LEXICON ok th " + string.Join("|", sink.Tokens));
+
+sealed class MaterialisingSink : ISpanTokenSink
+{
+    public List<string> Tokens { get; } = [];
+    public void Add(ReadOnlySpan<char> text, int startOffset, int endOffset, string type = Token.DefaultType,
+        int positionIncrement = 1, byte[]? payload = null) => Tokens.Add(text.ToString());
+}

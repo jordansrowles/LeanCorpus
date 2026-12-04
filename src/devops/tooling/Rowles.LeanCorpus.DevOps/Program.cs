@@ -41,6 +41,7 @@ internal static class Program
         var test = BuildTestCommand(handler, repository);
         var aot = BuildAotCommand(handler, repository);
         var snowball = BuildSnowballCommand(handler, repository);
+        var lexicon = BuildLexiconCommand(handler, repository);
         root.Add(build);
         root.Add(clean);
         root.Add(docs);
@@ -60,6 +61,7 @@ internal static class Program
         root.Add(test);
         root.Add(aot);
         root.Add(snowball);
+        root.Add(lexicon);
 
         return root;
     }
@@ -749,6 +751,22 @@ internal static class Program
             LegacyRoute: true)));
         command.Add(fixtures);
         return command;
+    }
+
+    private static Command BuildLexiconCommand(ICommandHandler handler, Option<string?> repository)
+    {
+        var lexicon = new Command("lexicon", "Build the language pack data from pinned upstream sources.");
+        var pack = new Option<string[]>("--pack")
+        {
+            Description = "Build only this pack, such as Rowles.LeanCorpus.Chinese (repeatable; default: all packs)."
+        };
+        var build = new Command("build",
+            "Download each pinned source (verifying its SHA-256), compile the MeCab dictionaries, and write the pack data under artifacts/lexicons/packs.");
+        build.Add(pack);
+        build.SetAction(result => handler.Lexicon(new LexiconCommandOptions(
+            "build", result.GetValue(pack) ?? [], result.GetValue(repository))));
+        lexicon.Add(build);
+        return lexicon;
     }
 
     private static Command BuildSnowballCommand(ICommandHandler handler, Option<string?> repository)
@@ -1657,6 +1675,8 @@ internal sealed class UnimplementedCommandHandler(TextWriter error) : ICommandHa
     public int BackupRestoreMatrix(BackupRestoreMatrixCommandOptions options) => Missing("test backup-restore-matrix");
 
     public int Snowball(SnowballCommandOptions options) => Missing("snowball");
+
+    public int Lexicon(LexiconCommandOptions options) => Missing("lexicon");
 
     private int Missing(string command)
     {

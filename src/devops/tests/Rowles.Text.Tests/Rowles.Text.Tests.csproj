@@ -27,6 +27,14 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\..\core\Rowles.Text\Rowles.Text.csproj" />
+    <ProjectReference Include="..\..\..\core\langs\Rowles.LeanCorpus.Chinese\Rowles.LeanCorpus.Chinese.csproj" />
+    <ProjectReference Include="..\..\..\core\langs\Rowles.LeanCorpus.Japanese\Rowles.LeanCorpus.Japanese.csproj" />
+    <ProjectReference Include="..\..\..\core\langs\Rowles.LeanCorpus.Korean\Rowles.LeanCorpus.Korean.csproj" />
+    <ProjectReference Include="..\..\..\core\langs\Rowles.LeanCorpus.SouthEastAsian\Rowles.LeanCorpus.SouthEastAsian.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\fixtures\analysis\LexiconFixtures.cs" Link="Analysis\LexiconFixtures.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -62,12 +62,13 @@ Found 1 document(s).
 | --- | --- | --- |
 | Embed indexing and search in a .NET application | `LeanCorpus` | [First index](docs/content/getting-started/01-installation.md) |
 | Tokenise, analyse or stem text without the search engine | `Rowles.Text` | [Rowles.Text README](src/core/Rowles.Text/README.md) |
+| Segment Chinese, Japanese, Korean, Thai, Lao, Burmese or Khmer text with dictionary data | `Rowles.LeanCorpus.Chinese`, `.Japanese`, `.Korean`, `.SouthEastAsian` | [Language packs](docs/content/analysis/01-analysers.md#language-packs) |
 | Generate typed, reflection-free document mappings | `LeanCorpus.SourceGen` | [SourceGen README](src/core/Rowles.LeanCorpus.SourceGen/README.md) |
 | Use fast LZ4 stored-field compression | `LeanCorpus.Compression.LZ4` | [LZ4 README](src/core/Rowles.LeanCorpus.Compression.LZ4/README.md) |
 | Use Snappy stored-field compression | `LeanCorpus.Compression.Snappy` | [Snappy README](src/core/Rowles.LeanCorpus.Compression.Snappy/README.md) |
 | Use Zstandard stored-field compression | `LeanCorpus.Compression.Zstandard` | [Zstandard README](src/core/Rowles.LeanCorpus.Compression.Zstandard/README.md) |
 
-LeanCorpus 4.0.2 uses optional LZ4, Snappy and Zstandard packages 2.0.0. Each supports Core `>= 4.0.0` and `< 5.0.0`; Rowles.Text is 2.0.0.
+LeanCorpus 4.1.0 uses optional LZ4, Snappy and Zstandard packages 2.0.0. Each supports Core `>= 4.0.0` and `< 5.0.0`; Rowles.Text is 2.1.0.
 
 The core package already includes Deflate and Brotli. Add a compression package only when its speed or size trade-off fits your workload.
 

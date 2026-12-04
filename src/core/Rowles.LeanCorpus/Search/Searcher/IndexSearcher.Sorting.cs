@@ -499,7 +499,10 @@ public sealed partial class IndexSearcher
         {
             var reader = _readers[readerOrdinal];
             int localDocId = globalId - _docBases[readerOrdinal];
-            if (reader.TryGetSortedNumericDocValues(fieldName, localDocId, out var values)
+            // Single-valued fields are the common case: read the value in place instead of copying a slice.
+            if (reader.TryGetSingleSortedNumericValue(fieldName, localDocId, out double single, out bool multiValued))
+                return single;
+            if (multiValued && reader.TryGetSortedNumericDocValues(fieldName, localDocId, out var values)
                 && values.Count > 0)
                 return selector == SortValueSelector.Max ? values[^1] : values[0];
             if (reader.TryGetNumericValue(fieldName, localDocId, out double value))
@@ -565,7 +568,9 @@ public sealed partial class IndexSearcher
         {
             var reader = _readers[readerOrdinal];
             int localDocId = globalId - _docBases[readerOrdinal];
-            if (reader.TryGetSortedInt64DocValues(fieldName, localDocId, out var values)
+            if (reader.TryGetSingleSortedInt64Value(fieldName, localDocId, out long single, out bool multiValued))
+                return single;
+            if (multiValued && reader.TryGetSortedInt64DocValues(fieldName, localDocId, out var values)
                 && values.Count > 0)
                 return selector == SortValueSelector.Max ? values[^1] : values[0];
             if (reader.TryGetInt64Value(fieldName, localDocId, out long value))

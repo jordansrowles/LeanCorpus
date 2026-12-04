@@ -23,3 +23,8 @@
 /src/devops/tests/fixtures/snowball/**/*.gz binary
 /src/devops/tests/fixtures/slovak/** text eol=lf
 /src/devops/tests/fixtures/analysis/** text eol=lf
+
+# Keep upstream language-pack notices byte-identical on Windows as well as Unix.
+/src/core/langs/*/licences/** text eol=lf
+# NAIST-jdic's upstream COPYING ends with blank lines; retain them verbatim.
+/src/core/langs/Rowles.LeanCorpus.Japanese/licences/mecab-naist-jdic-COPYING.txt whitespace=-blank-at-eof

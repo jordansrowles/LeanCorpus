@@ -194,7 +194,7 @@ public sealed class ProviderOwnershipTests
             Sample = (ref System.Diagnostics.ActivityCreationOptions<System.Diagnostics.ActivityContext> _) => System.Diagnostics.ActivitySamplingResult.AllData,
             ActivityStopped = activity =>
             {
-                if (activity.OperationName == "leancorpus.index.runtime.close" && activity.GetTagItem("runtime.id") is { } id)
+                if (activity.OperationName == "leancorpus.index.runtime.close" && activity.GetTagItem("index.runtime.id") is { } id)
                 {
                     closes.AddOrUpdate(id.ToString()!, 1, (_, count) => count + 1);
                     observed.GetOrAdd(id.ToString()!, _ => new(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();

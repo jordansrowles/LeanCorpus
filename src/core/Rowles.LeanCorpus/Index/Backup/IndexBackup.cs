@@ -62,8 +62,8 @@ public static class IndexBackup
                 catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
                 {
                     if (attempt >= maxAttempts) throw;
-                    using var retry = FileSystemMeasurement.Start("retry");
-                    retry?.SetTag("delay_ms", 20 * attempt);
+                    using var retry = FileSystemMeasurement.Start(FileSystemMeasurement.Retry);
+                    retry?.SetTag(FileSystemMeasurement.RetryDelayTag, 20 * attempt);
                     Thread.Sleep(20 * attempt);
                 }
                 attempt++;
@@ -930,7 +930,7 @@ public static class IndexBackup
         bool syncDirectory,
         CancellationToken cancellationToken = default)
     {
-        using var measurement = Diagnostics.FileSystemMeasurement.Start("backup.file_copy");
+        using var measurement = Diagnostics.FileSystemMeasurement.Start(Diagnostics.FileSystemMeasurement.BackupFileCopy);
         cancellationToken.ThrowIfCancellationRequested();
         FileOpenRetry.CreateDirectory(Path.GetDirectoryName(targetPath) ?? string.Empty);
         long length = 0;
@@ -963,15 +963,15 @@ public static class IndexBackup
         }
         finally
         {
-            measurement?.SetTag("bytes", length);
+            measurement?.SetTag(Diagnostics.FileSystemMeasurement.BytesTag, length);
             ArrayPool<byte>.Shared.Return(buffer);
         }
     }
 
     private static void WaitForRetry(CancellationToken cancellationToken, int milliseconds)
     {
-        using var retry = FileSystemMeasurement.Start("retry");
-        retry?.SetTag("delay_ms", milliseconds);
+        using var retry = FileSystemMeasurement.Start(FileSystemMeasurement.Retry);
+        retry?.SetTag(FileSystemMeasurement.RetryDelayTag, milliseconds);
         cancellationToken.ThrowIfCancellationRequested();
         if (cancellationToken.WaitHandle.WaitOne(milliseconds))
             throw new OperationCanceledException(cancellationToken);

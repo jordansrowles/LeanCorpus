@@ -1,17 +1,23 @@
 namespace Rowles.LeanCorpus.Analysis.Tokenisers.Japanese;
 
-#if ROWLES_TEXT
+/// <summary>IEEE 802.3 CRC-32 (polynomial <c>0xEDB88320</c>) for lattice-dictionary codec sections.</summary>
 internal static class JapaneseCrc32
 {
     private static readonly uint[] Table = BuildTable();
 
-    internal static uint Compute(ReadOnlySpan<byte> data)
+    /// <summary>The state to start an incremental checksum from.</summary>
+    internal const uint Initial = 0xFFFFFFFFu;
+
+    internal static uint Compute(ReadOnlySpan<byte> data) => Finish(Update(Initial, data));
+
+    internal static uint Update(uint state, ReadOnlySpan<byte> data)
     {
-        uint value = 0xFFFFFFFFu;
         foreach (byte item in data)
-            value = Table[(value ^ item) & 0xFF] ^ (value >> 8);
-        return value ^ 0xFFFFFFFFu;
+            state = Table[(state ^ item) & 0xFF] ^ (state >> 8);
+        return state;
     }
+
+    internal static uint Finish(uint state) => state ^ 0xFFFFFFFFu;
 
     private static uint[] BuildTable()
     {
@@ -26,4 +32,3 @@ internal static class JapaneseCrc32
         return table;
     }
 }
-#endif

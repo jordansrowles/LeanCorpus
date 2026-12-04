@@ -29,6 +29,7 @@ internal static class FileLifetimeRegistry
 
     internal static DirectoryState RegisterDirectory(string directoryPath)
     {
+        Diagnostics.StoreTelemetry.EnsureObservableInstruments();
         string canonicalPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directoryPath));
         lock (s_lock)
         {
@@ -78,6 +79,46 @@ internal static class FileLifetimeRegistry
 
     private static int RegisteredDirectoryCountUnderLock => s_directories.Count;
 
+    /// <summary>
+    /// Remembers what the platform last reported for a registered directory's persistence barrier,
+    /// so a snapshot can state the observed capability without probing. Unregistered directories,
+    /// such as backup targets, are not remembered.
+    /// </summary>
+    internal static void RecordDirectoryPersistence(string directoryPath, DirectorySyncResult result)
+    {
+        if (result is not (DirectorySyncResult.Succeeded or DirectorySyncResult.Unsupported or DirectorySyncResult.SkippedUnsupported))
+            return;
+
+        string canonicalPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directoryPath));
+        DirectoryState? state;
+        lock (s_lock)
+            s_directories.TryGetValue(canonicalPath, out state);
+        state?.RecordDirectoryPersistence(result);
+    }
+
+    /// <summary>
+    /// Sums lease, pending-delete and tracked-file counts across every registered directory for the
+    /// Store gauges. The directory list is copied under the registry lock, then each directory is read
+    /// under its own lock, so collection never holds both and never touches the filesystem.
+    /// </summary>
+    internal static FileLifetimeProcessTotals GetProcessTotals()
+    {
+        DirectoryState[] states;
+        lock (s_lock)
+            states = [.. s_directories.Values];
+
+        int leases = 0, pendingDeletes = 0, trackedFiles = 0;
+        foreach (var state in states)
+        {
+            var snapshot = state.GetDiagnostics(registeredStates: 0);
+            leases += snapshot.FileLeases;
+            pendingDeletes += snapshot.PendingDeletes;
+            trackedFiles += snapshot.TrackedFiles;
+        }
+
+        return new FileLifetimeProcessTotals(states.Length, leases, pendingDeletes, trackedFiles);
+    }
+
     private static void TryEvict(DirectoryState state)
     {
         lock (s_lock)
@@ -96,10 +137,39 @@ internal static class FileLifetimeRegistry
         private readonly Lock _lock = new();
         private int _owners;
         private int _pendingFinaliserCallbacks;
+        private int _directoryPersistence;
         internal Action? BeforeEvictionForTesting { get; set; }
         internal Action? BeforeFinaliserDeleteCallbackForTesting { get; set; }
         internal Action? AfterFinaliserDeleteCallbackForTesting { get; set; }
         internal string DirectoryPath => _directoryPath;
+
+        /// <summary>
+        /// Enters the directory lock, timing the wait only when another holder made it wait, and
+        /// timing the hold only during detailed measurement (ADR055).
+        /// </summary>
+        private RegistryLockScope EnterLock()
+        {
+            if (!_lock.TryEnter())
+            {
+                long waitStartedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+                _lock.Enter();
+                Diagnostics.StoreTelemetry.RecordRegistryLockWait(waitStartedAt);
+            }
+
+            return new RegistryLockScope(
+                _lock,
+                Diagnostics.FileSystemDiagnostics.IsDetailedMeasurementEnabled ? System.Diagnostics.Stopwatch.GetTimestamp() : 0);
+        }
+
+        private readonly ref struct RegistryLockScope(Lock gate, long heldSince)
+        {
+            public void Dispose()
+            {
+                if (heldSince != 0)
+                    Diagnostics.StoreTelemetry.RecordRegistryLockHold(heldSince);
+                gate.Exit();
+            }
+        }
 
         internal DirectoryState(string directoryPath, StringComparer comparer)
         {
@@ -109,12 +179,12 @@ internal static class FileLifetimeRegistry
 
         internal void AddOwner()
         {
-            lock (_lock) checked { _owners++; }
+            using (EnterLock()) checked { _owners++; }
         }
 
         internal void ReleaseOwner()
         {
-            lock (_lock)
+            using (EnterLock())
             {
                 if (_owners <= 0)
                     throw new InvalidOperationException("The file-lifetime directory owner count is already zero.");
@@ -124,7 +194,7 @@ internal static class FileLifetimeRegistry
 
         internal bool IsEvictable()
         {
-            lock (_lock)
+            using (EnterLock())
             {
                 if (_owners != 0 || _files.Count != 0 || _pendingFinaliserCallbacks != 0)
                     return false;
@@ -135,7 +205,7 @@ internal static class FileLifetimeRegistry
 
         internal FileLifetimeRegistryDiagnostics GetDiagnostics(int registeredStates)
         {
-            lock (_lock)
+            using (EnterLock())
                 return new(registeredStates, _owners, _files.Values.Sum(static state => state.LeaseCount),
                     _files.Values.Count(static state => state.DeletePending), _pendingFinaliserCallbacks, _files.Count);
         }
@@ -143,7 +213,7 @@ internal static class FileLifetimeRegistry
         internal void PrepareForWrite(string fileName)
         {
             string filePath = GetPath(fileName);
-            lock (_lock)
+            using (EnterLock())
             {
                 if (_files.TryGetValue(filePath, out FileState? state))
                 {
@@ -161,11 +231,12 @@ internal static class FileLifetimeRegistry
         {
             var filePath = GetPath(fileName);
             FileLease lease;
-            lock (_lock)
+            using (EnterLock())
             {
                 GetOrAdd(filePath).LeaseCount++;
                 lease = new FileLease(this, filePath);
             }
+            Diagnostics.StoreTelemetry.RecordFileLeasesAcquired(1);
 
             if (File.Exists(filePath))
                 return lease;
@@ -184,11 +255,12 @@ internal static class FileLifetimeRegistry
             foreach (var fileName in fileNames)
                 paths[index++] = GetPath(fileName);
 
-            lock (_lock)
+            using (EnterLock())
             {
                 foreach (var filePath in paths)
                     GetOrAdd(filePath).LeaseCount++;
             }
+            Diagnostics.StoreTelemetry.RecordFileLeasesAcquired(paths.Length);
 
             var lease = new FileSnapshotLease(this, paths);
             foreach (var filePath in paths)
@@ -212,11 +284,12 @@ internal static class FileLifetimeRegistry
                 .ToArray();
             var selectedPaths = inventory.Where(includeFile).Select(GetPath).ToArray();
 
-            lock (_lock)
+            using (EnterLock())
             {
                 foreach (var filePath in selectedPaths)
                     GetOrAdd(filePath).LeaseCount++;
             }
+            Diagnostics.StoreTelemetry.RecordFileLeasesAcquired(selectedPaths.Length);
 
             var lease = new FileSnapshotLease(this, selectedPaths);
             foreach (var filePath in selectedPaths)
@@ -233,11 +306,12 @@ internal static class FileLifetimeRegistry
         {
             var filePath = GetPath(fileName);
             bool evict;
-            lock (_lock)
+            using (EnterLock())
             {
                 if (_files.TryGetValue(filePath, out var state) && (state.LeaseCount > 0 || state.FinaliserCallbacks > 0))
                 {
-                    Diagnostics.FileSystemMeasurement.Record("delete.deferred");
+                    Diagnostics.FileSystemMeasurement.Record(Diagnostics.FileSystemMeasurement.DeleteDeferred);
+                    Diagnostics.StoreTelemetry.RecordDeleteDeferred();
                     state.DeletePending = true;
                     return;
                 }
@@ -253,7 +327,7 @@ internal static class FileLifetimeRegistry
         internal void Release(string filePath)
         {
             bool evict;
-            lock (_lock)
+            using (EnterLock())
             {
                 if (!_files.TryGetValue(filePath, out var state))
                     return;
@@ -272,7 +346,7 @@ internal static class FileLifetimeRegistry
         internal void ReleaseFromFinaliser(string filePath, System.Diagnostics.ActivityContext measurementContext = default)
         {
             FileState? callbackState = null;
-            lock (_lock)
+            using (EnterLock())
             {
                 if (!_files.TryGetValue(filePath, out var state))
                     return;
@@ -307,11 +381,11 @@ internal static class FileLifetimeRegistry
 
         private void DeleteDeferredFromFinaliser(string filePath, FileState expectedState, System.Diagnostics.ActivityContext measurementContext)
         {
-            using var measurement = Diagnostics.FileSystemMeasurement.Start("delete.finaliser", measurementContext);
+            using var measurement = Diagnostics.FileSystemMeasurement.Start(Diagnostics.FileSystemMeasurement.DeleteFinaliser, measurementContext);
             try
             {
                 BeforeFinaliserDeleteCallbackForTesting?.Invoke();
-                lock (_lock)
+                using (EnterLock())
                 {
                     if (_files.TryGetValue(filePath, out var state) && ReferenceEquals(state, expectedState)
                         && state.LeaseCount == 0 && state.DeletePending
@@ -321,7 +395,7 @@ internal static class FileLifetimeRegistry
             }
             finally
             {
-                lock (_lock)
+                using (EnterLock())
                 {
                     FinishFinaliserCallback(expectedState);
                     if (_files.TryGetValue(filePath, out FileState? current)
@@ -342,16 +416,35 @@ internal static class FileLifetimeRegistry
 
         internal string[] GetPendingDeletionFiles(IReadOnlyList<string> paths)
         {
-            lock (_lock)
+            using (EnterLock())
             {
                 return paths.Where(path => _files.TryGetValue(path, out var state) && state.DeletePending)
                     .Select(Path.GetFileName).Where(static name => name is not null).Select(static name => name!).ToArray();
             }
         }
 
+        internal void RecordDirectoryPersistence(DirectorySyncResult result)
+            => Volatile.Write(ref _directoryPersistence, result == DirectorySyncResult.Succeeded ? 1 : 2);
+
+        /// <summary>The directory persistence capability last observed: 0 unknown, 1 supported, 2 unsupported.</summary>
+        internal int ObservedDirectoryPersistence => Volatile.Read(ref _directoryPersistence);
+
+        /// <summary>Copies each tracked file's lease and pending-delete state under the lock.</summary>
+        internal FileLifetimeEntry[] CaptureEntries()
+        {
+            using (EnterLock())
+            {
+                var entries = new FileLifetimeEntry[_files.Count];
+                int index = 0;
+                foreach (var (filePath, state) in _files)
+                    entries[index++] = new FileLifetimeEntry(filePath, state.LeaseCount, state.DeletePending, state.FinaliserCallbacks);
+                return entries;
+            }
+        }
+
         internal (int FileLeases, int PendingDeletes) GetResourceSnapshot()
         {
-            lock (_lock)
+            using (EnterLock())
                 return (_files.Values.Sum(static state => state.LeaseCount),
                     _files.Values.Count(static state => state.DeletePending));
         }
@@ -359,7 +452,7 @@ internal static class FileLifetimeRegistry
         internal void CompletePendingDeletes()
         {
             var failures = new List<Exception>();
-            lock (_lock)
+            using (EnterLock())
             {
                 foreach (var entry in _files.Where(static entry => entry.Value.DeletePending && entry.Value.LeaseCount == 0 && entry.Value.FinaliserCallbacks == 0).ToArray())
                 {
@@ -400,6 +493,10 @@ internal static class FileLifetimeRegistry
         internal bool DeletePending;
     }
 }
+
+internal readonly record struct FileLifetimeEntry(string FilePath, int Leases, bool DeletePending, int FinaliserCallbacks);
+
+internal readonly record struct FileLifetimeProcessTotals(int Directories, int FileLeases, int PendingDeletes, int TrackedFiles);
 
 internal sealed record FileLifetimeRegistryDiagnostics(
     int RegisteredDirectoryStates,

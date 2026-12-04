@@ -842,6 +842,13 @@ internal sealed class BenchmarkCommandService(
                     ["dotnet-sdk-roll-forward"] = sdk.RollForward ?? "default"
                 }, runToken).ConfigureAwait(false);
 
+            // Environment evidence (ADR055): what machine and storage stack produced these results.
+            var environment = EnvironmentEvidence.Capture(manifest.RunId, provenance.Commit, provenance.Branch, provenance.Dirty,
+                sdk.SelectedVersion, plan.Framework, artifactPaths.RepositoryRoot);
+            await environment.WriteAsync(runDirectory, runToken).ConfigureAwait(false);
+            artifacts.Add(EnvironmentEvidence.FileName);
+            _environmentInstanceId = environment.EnvironmentInstanceId;
+
             var referenceIdentity = plan.Dataset == "wikipedia"
                 ? await VerifyWikipediaReferenceAsync(request.Checkout, plan, runDirectory, artifacts, childExitCodes, runToken).ConfigureAwait(false)
                 : null;
@@ -978,7 +985,8 @@ internal sealed class BenchmarkCommandService(
                     continue;
                 }
 
-                var resultError = ValidateResults(invocation.ProjectKey, projectDirectory);
+                var resultError = ValidateResults(invocation.ProjectKey, projectDirectory)
+                    ?? StoreEvidenceFiles.Collect(runDirectory, projectDirectory, artifacts);
                 if (resultError is not null)
                 {
                     results.Add(new BenchmarkProjectResult(invocationName, "Incomplete", process.RawExitCode,
@@ -1132,9 +1140,13 @@ internal sealed class BenchmarkCommandService(
             ["BENCH_SOURCE_COMMIT"] = manifest.SourceCommit ?? options.SourceCommit ?? string.Empty,
             ["BENCH_SOURCE_REF"] = options.SourceRef ?? manifest.SourceBranch ?? string.Empty,
             ["BENCH_SOURCE_MANIFEST"] = sourceManifest,
-            [TieredPgoVariable] = TieredPgoValue
+            [TieredPgoVariable] = TieredPgoValue,
+            [EnvironmentEvidence.InstanceOverrideVariable] = _environmentInstanceId ?? string.Empty
         };
     }
+
+    // Set once the run's environment evidence is captured, so children record the same instance.
+    private string? _environmentInstanceId;
 
     private static IReadOnlyList<string> BuildDotNetBuildArguments(BenchmarkInvocation invocation, BenchmarkExecutionPlan plan)
         => ["build", invocation.ProjectPath, "-c", "Release", "-f", plan.Framework, "--disable-build-servers", "-m:1", "-p:UseSharedCompilation=false", "--tl:off"];

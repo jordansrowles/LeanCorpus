@@ -59,11 +59,20 @@ internal sealed class SegmentFileSet
         => Files.Where(static file => file.IsImmutableCodec).Select(static file => file.FileName);
 
     /// <summary>Packs the segment's immutable codec members using the Store container writer.</summary>
-    internal static bool Pack(string directoryPath, string segmentId, CodecCatalog? catalog = null)
+    internal static bool Pack(
+        string directoryPath,
+        string segmentId,
+        CodecCatalog? catalog = null,
+        Diagnostics.CompoundPackOrigin origin = Diagnostics.CompoundPackOrigin.Flush,
+        Diagnostics.CompoundPackAccumulator? statistics = null,
+        Diagnostics.IStoreCheckpointSink? checkpoints = null)
         => CompoundFileWriter.Pack(
             directoryPath,
             segmentId + ".cfs",
-            Enumerate(directoryPath, segmentId, catalog, includeTemporary: false).ImmutableCodecFileNames);
+            Enumerate(directoryPath, segmentId, catalog, includeTemporary: false).ImmutableCodecFileNames,
+            origin,
+            statistics,
+            checkpoints);
 
     internal static SegmentFileSet Enumerate(
         string directoryPath,

@@ -36,8 +36,17 @@ public sealed class SegmentMerger
     /// <summary>Metrics for merged vector graph builds. Default: <see cref="Diagnostics.NullMetricsCollector.Instance"/>.</summary>
     internal Diagnostics.IMetricsCollector Metrics { get; init; } = Diagnostics.NullMetricsCollector.Instance;
 
+    /// <summary>The owning writer's compound packing totals, when the merge belongs to a writer.</summary>
+    internal Diagnostics.CompoundPackAccumulator? PackStatistics { get; init; }
+
+    /// <summary>The owning writer's Store trace, when it keeps one.</summary>
+    internal Diagnostics.IStoreCheckpointSink? Checkpoints { get; init; }
+
     /// <summary>Cancels a merged vector graph build between insertions, for example on writer disposal.</summary>
     internal CancellationToken MergeCancellation { get; init; }
+
+    /// <summary>Test-only callback invoked at each cancellation checkpoint with the stage name.</summary>
+    internal Action<string>? CheckpointReached { get; init; }
 
     /// <summary>Default merge threshold: when this many segments exist, merge.</summary>
     public const int DefaultMergeThreshold = 10;
@@ -247,30 +256,74 @@ public sealed class SegmentMerger
         string newSegId, string basePath, int commitGeneration, VectorQuantisation destinationVectorQuantisation,
         List<SpatialFieldInfo> spatialFields)
     {
-        var plan = SegmentMergePlanner.Build(segments, readers, newSegId, basePath,
-            commitGeneration, _softDeleteRetentionSeconds, destinationVectorQuantisation, spatialFields);
-        if (plan is null) return null;
+        long startedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+        using var activity = Diagnostics.LeanCorpusActivitySource.Source.StartActivity(
+            Diagnostics.LeanCorpusActivitySource.Merge);
+        activity?.SetTag("index.segments_merged", segments.Count);
+        activity?.SetTag("index.segment_id", newSegId);
+        bool succeeded = false;
         try
         {
-            SegmentMergePostingsWriter.Write(plan, FileCatalog);
+            var plan = SegmentMergePlanner.Build(segments, readers, newSegId, basePath,
+                commitGeneration, _softDeleteRetentionSeconds, destinationVectorQuantisation, spatialFields);
+            if (plan is null)
+            {
+                succeeded = true;
+                activity?.SetTag("index.doc_count", 0);
+                return null;
+            }
+
+            var merged = WriteMergedSegment(plan);
+            succeeded = true;
+            activity?.SetTag("index.doc_count", merged.DocCount);
+            Metrics.RecordMerge(System.Diagnostics.Stopwatch.GetElapsedTime(startedAt), segments.Count);
+            return merged;
+        }
+        finally
+        {
+            activity?.SetTag("index.merge.succeeded", succeeded);
+        }
+    }
+
+    private SegmentInfo WriteMergedSegment(SegmentMergePlan plan)
+    {
+        try
+        {
+            Checkpoint("postings");
+            SegmentMergePostingsWriter.Write(plan, FileCatalog, () => Checkpoint("postings"));
             var columns = new SegmentMergeDocValuesWriter.State(plan.TotalDocs);
             var vectors = new SegmentMergeVectorWriter.State(plan.TotalDocs);
             using var spatial = new SegmentMergeSpatialWriter.State(plan.TotalDocs);
-            SegmentMergeStoredPayloadWriter.Write(plan, FileCatalog, columns, vectors, spatial);
-            SegmentMergeDocValuesWriter.Write(plan, columns);
+            Checkpoint("stored");
+            SegmentMergeStoredPayloadWriter.Write(plan, FileCatalog, columns, vectors, spatial, () => Checkpoint("stored"));
+            Checkpoint("doc-values");
+            SegmentMergeDocValuesWriter.Write(plan, columns, () => Checkpoint("doc-values"));
+            Checkpoint("vectors");
             var vectorWriter = new SegmentMergeVectorWriter();
             var vectorFields = vectorWriter.Write(plan, vectors,
                 BuildVectorGraphs
                     ? new SegmentMergeVectorWriter.GraphSettings(_graphConfig, _graphSeed, Metrics, MergeCancellation)
                     : null);
+            Checkpoint("spatial");
             SegmentMergeSpatialWriter.Write(plan, columns, spatial);
-            return SegmentMergeFinaliser.Finish(plan, vectorFields, _directory, FileCatalog, _useCompoundFile);
+            Checkpoint("finalise");
+            return SegmentMergeFinaliser.Finish(plan, vectorFields, _directory, FileCatalog, _useCompoundFile, PackStatistics, Checkpoints);
         }
         catch
         {
             SegmentMergeFinaliser.Cleanup(_directory, plan.SegmentId, FileCatalog);
             throw;
         }
+    }
+
+    /// <summary>
+    /// Merge cancellation checkpoint. Throws <see cref="OperationCanceledException"/> when the writer is
+    /// being disposed; <see cref="WriteMergedSegment"/> then deletes the partial output.
+    /// </summary>
+    private void Checkpoint(string stage)
+    {
+        CheckpointReached?.Invoke(stage);
+        MergeCancellation.ThrowIfCancellationRequested();
     }
 
     internal void CleanupSegmentFiles(SegmentInfo seg)

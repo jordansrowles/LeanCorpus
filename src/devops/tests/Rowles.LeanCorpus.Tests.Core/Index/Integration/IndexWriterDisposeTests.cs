@@ -213,7 +213,12 @@ public sealed class IndexWriterDisposeTests : IClassFixture<TestDirectoryFixture
         Exception? testFailure = null;
         try
         {
-            lock (writer.WriteLock)
+            // Holding every DWPT keeps the consumer inside its first indexing operation; adding a
+            // document takes no writer-wide lock that the test could hold instead.
+            var pool = writer.DwptPool!;
+            foreach (var dwpt in pool)
+                Monitor.Enter(dwpt);
+            try
             {
                 first = writer.AddDocumentAsync(CreateDocument("first")).AsTask();
 
@@ -239,6 +244,11 @@ public sealed class IndexWriterDisposeTests : IClassFixture<TestDirectoryFixture
                     SpinWait.SpinUntil(() => writer.IsClosing, TimeSpan.FromSeconds(5)),
                     "Writer disposal did not begin.");
             }
+            finally
+            {
+                for (int i = pool.Length - 1; i >= 0; i--)
+                    Monitor.Exit(pool[i]);
+            }
 
             await dispose.WaitAsync(TestContext.Current.CancellationToken);
             await first!.WaitAsync(TestContext.Current.CancellationToken);
@@ -261,7 +271,7 @@ public sealed class IndexWriterDisposeTests : IClassFixture<TestDirectoryFixture
                 bool disposalFinished = WaitForTaskCompletion(dispose, cleanupTimeout);
                 if (!disposalFinished || dispose is null || dispose.IsFaulted || dispose.IsCanceled)
                 {
-                    // The lock scope has ended before cleanup. This direct call is the
+                    // The DWPT scope has ended before cleanup. This direct call is the
                     // final fallback if the scheduled disposal never ran or failed.
                     writer.Dispose();
                     if (dispose is not null && !WaitForTaskCompletion(dispose, cleanupTimeout))

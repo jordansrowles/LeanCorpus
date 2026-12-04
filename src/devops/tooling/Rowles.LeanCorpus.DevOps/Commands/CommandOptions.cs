@@ -173,4 +173,10 @@ internal sealed record SnowballCommandOptions(
     string? RepositoryPath = null,
     bool CodeOnly = false);
 
+/// <summary>Options for <c>lexicon build</c>.</summary>
+internal sealed record LexiconCommandOptions(
+    string Action,
+    IReadOnlyList<string> Packs,
+    string? RepositoryPath = null);
+
 internal sealed record BackupRestoreMatrixCommandOptions(BackupRestoreMatrixOptions MatrixOptions, string? RepositoryPath = null);

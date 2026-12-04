@@ -10,6 +10,7 @@ namespace Rowles.LeanCorpus.Tests.Core.Index.Chaos.StateMachine;
 internal sealed class BackupRestoreMeasurement : IDisposable
 {
     private static readonly AsyncLocal<BackupRestoreMeasurement?> Ambient = new();
+    private static readonly ActivitySource HarnessSource = new("Rowles.LeanCorpus.Tests.BackupRestore");
     private readonly Activity _root;
     private readonly ActivityListener _listener;
     private readonly Stopwatch _elapsed = Stopwatch.StartNew();
@@ -39,7 +40,7 @@ internal sealed class BackupRestoreMeasurement : IDisposable
             .SetParentId(ActivityTraceId.CreateRandom(), ActivitySpanId.CreateRandom()).Start();
         _listener = new ActivityListener
         {
-            ShouldListenTo = source => source.Name is "Rowles.LeanCorpus.FileSystem" or "Rowles.LeanCorpus",
+            ShouldListenTo = source => source.Name is FileSystemMeasurement.SourceName or "Rowles.LeanCorpus" || source == HarnessSource,
             Sample = (ref ActivityCreationOptions<ActivityContext> options) =>
                 options.Parent.TraceId == _root.TraceId ? ActivitySamplingResult.AllData : ActivitySamplingResult.None,
             ActivityStopped = Record
@@ -50,7 +51,7 @@ internal sealed class BackupRestoreMeasurement : IDisposable
     }
 
     internal static Activity? Time(string category) => Current is null
-        ? null : FileSystemMeasurement.Start("harness." + category);
+        ? null : HarnessSource.StartActivity("harness." + category);
 
     internal static Activity? Operation(string operation)
     {
@@ -82,9 +83,11 @@ internal sealed class BackupRestoreMeasurement : IDisposable
     {
         if (activity.TraceId != _root.TraceId)
             return;
-        string category = activity.OperationName;
+        // Report categories omit the shared span prefix, so reports stay comparable with earlier runs.
+        string category = activity.OperationName.StartsWith(FileSystemMeasurement.Prefix, StringComparison.Ordinal)
+            ? activity.OperationName[FileSystemMeasurement.Prefix.Length..] : activity.OperationName;
         if (category == "file.atomic_write")
-            category = activity.GetTagItem("durable") is true ? "durable.atomic_write" : "nondurable.atomic_write";
+            category = activity.GetTagItem(FileSystemMeasurement.DurableTag) is true ? "durable.atomic_write" : "nondurable.atomic_write";
         if (category == "backup.file_copy")
         {
             bool restore = false;
@@ -98,11 +101,11 @@ internal sealed class BackupRestoreMeasurement : IDisposable
                 _categories[category] = total = new CategoryTotal();
             total.Count++;
             total.ElapsedMilliseconds += activity.Duration.TotalMilliseconds;
-            if (activity.GetTagItem("bytes") is long bytes)
+            if (activity.GetTagItem(FileSystemMeasurement.BytesTag) is long bytes)
                 total.Bytes += bytes;
-            if (activity.GetTagItem("delay_ms") is int delay)
+            if (activity.GetTagItem(FileSystemMeasurement.RetryDelayTag) is int delay)
                 total.RetryDelayMilliseconds += delay;
-            if (activity.GetTagItem("result") is string result)
+            if (activity.GetTagItem(FileSystemMeasurement.ResultTag) is string result)
                 total.Results[result] = total.Results.GetValueOrDefault(result) + 1;
         }
     }
