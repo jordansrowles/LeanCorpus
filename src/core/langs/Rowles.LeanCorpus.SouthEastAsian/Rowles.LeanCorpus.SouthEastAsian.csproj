@@ -3,7 +3,7 @@
   <Import Project="..\LanguagePack.props" />
 
   <PropertyGroup>
-    <PackageId>Rowles.LeanCorpus.SouthEastAsian</PackageId>
+    <PackageId>LeanCorpus.SouthEastAsian</PackageId>
     <Version>1.0.0</Version>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageLicenseFile>LICENCE</PackageLicenseFile>

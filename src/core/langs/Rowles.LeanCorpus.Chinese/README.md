@@ -1,4 +1,4 @@
-# Rowles.LeanCorpus.Chinese
+# LeanCorpus.Chinese
 
 Chinese lexicon data for [LeanCorpus](https://www.nuget.org/packages/LeanCorpus) and
 [Rowles.Text](https://www.nuget.org/packages/Rowles.Text) analysis (`zh`).

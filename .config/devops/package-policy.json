@@ -5,10 +5,10 @@
     "requiredPackageIds": [
       "LeanCorpus",
       "Rowles.Text",
-      "Rowles.LeanCorpus.Chinese",
-      "Rowles.LeanCorpus.Japanese",
-      "Rowles.LeanCorpus.Korean",
-      "Rowles.LeanCorpus.SouthEastAsian",
+      "LeanCorpus.Chinese",
+      "LeanCorpus.Japanese",
+      "LeanCorpus.Korean",
+      "LeanCorpus.SouthEastAsian",
       "LeanCorpus.SourceGen",
       "LeanCorpus.Compression.LZ4",
       "LeanCorpus.Compression.Snappy",
@@ -63,7 +63,7 @@
       "consumerScenario": "text"
     },
     {
-      "packageId": "Rowles.LeanCorpus.Chinese",
+      "packageId": "LeanCorpus.Chinese",
       "projectPath": "src/core/langs/Rowles.LeanCorpus.Chinese/Rowles.LeanCorpus.Chinese.csproj",
       "kind": "library",
       "expectedFrameworks": ["net10.0", "net11.0"],
@@ -76,7 +76,7 @@
       "consumerScenario": "lexicon-chinese"
     },
     {
-      "packageId": "Rowles.LeanCorpus.Japanese",
+      "packageId": "LeanCorpus.Japanese",
       "projectPath": "src/core/langs/Rowles.LeanCorpus.Japanese/Rowles.LeanCorpus.Japanese.csproj",
       "kind": "library",
       "expectedFrameworks": ["net10.0", "net11.0"],
@@ -89,7 +89,7 @@
       "consumerScenario": "lexicon-japanese"
     },
     {
-      "packageId": "Rowles.LeanCorpus.Korean",
+      "packageId": "LeanCorpus.Korean",
       "projectPath": "src/core/langs/Rowles.LeanCorpus.Korean/Rowles.LeanCorpus.Korean.csproj",
       "kind": "library",
       "expectedFrameworks": ["net10.0", "net11.0"],
@@ -102,7 +102,7 @@
       "consumerScenario": "lexicon-korean"
     },
     {
-      "packageId": "Rowles.LeanCorpus.SouthEastAsian",
+      "packageId": "LeanCorpus.SouthEastAsian",
       "projectPath": "src/core/langs/Rowles.LeanCorpus.SouthEastAsian/Rowles.LeanCorpus.SouthEastAsian.csproj",
       "kind": "library",
       "expectedFrameworks": ["net10.0", "net11.0"],
