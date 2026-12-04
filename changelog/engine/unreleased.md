@@ -1,11 +1,12 @@
 # LeanCorpus 4.1.0 (unreleased)
 
-LeanCorpus 4.1.0 makes `ForceMerge`, `Compact` and `Dispose` safe against crashes and stalls, merges faster after bulk ingest, and removes per-document allocations from numeric sorting and repeated stored-field decompression. The index format is unchanged: 4.0 indexes open without migration, and 4.0.2 opens indexes written by 4.1.0.
+LeanCorpus 4.1.0 makes `ForceMerge`, `Compact` and `Dispose` safe against crashes and stalls, merges faster after bulk ingest, and removes per-document allocations from numeric sorting and repeated stored-field decompression. It adds optional Chinese, Japanese, Korean and South-East Asian language packs, commit and Store diagnostics and telemetry, and classified recovery failures. The index format is unchanged: 4.0 indexes open without migration, and 4.0.2 opens indexes written by 4.1.0.
 
 ### Package versions
 
 - LeanCorpus: `4.0.2` to `4.1.0` ([697643b56](https://github.com/jordansrowles/LeanCorpus/commit/697643b561d6916d7f6641952e978b8226655c72))
-- Rowles.Text: `2.0.0` to `2.1.0`, for the language packs listed under Added.
+- Rowles.Text: `2.0.0` to `2.1.0`, for the language packs listed under Added. ([51e4838ff](https://github.com/jordansrowles/LeanCorpus/commit/51e4838ff428ea65aea4f4808785f0e27935efcb))
+- Rowles.LeanCorpus.Chinese, Rowles.LeanCorpus.Japanese, Rowles.LeanCorpus.Korean and Rowles.LeanCorpus.SouthEastAsian: new at `1.0.0`. They hold data only, reference neither LeanCorpus nor Rowles.Text, and work with either. ([51e4838ff](https://github.com/jordansrowles/LeanCorpus/commit/51e4838ff428ea65aea4f4808785f0e27935efcb))
 - LeanCorpus.Compression.LZ4, Snappy and Zstandard stay at `2.0.0`; they support LeanCorpus `[4.0.0,5.0.0)`.
 
 ## Added

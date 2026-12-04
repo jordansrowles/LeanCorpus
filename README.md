@@ -62,6 +62,7 @@ Found 1 document(s).
 | --- | --- | --- |
 | Embed indexing and search in a .NET application | `LeanCorpus` | [First index](docs/content/getting-started/01-installation.md) |
 | Tokenise, analyse or stem text without the search engine | `Rowles.Text` | [Rowles.Text README](src/core/Rowles.Text/README.md) |
+| Segment Chinese, Japanese, Korean, Thai, Lao, Burmese or Khmer text with dictionary data | `Rowles.LeanCorpus.Chinese`, `.Japanese`, `.Korean`, `.SouthEastAsian` | [Language packs](docs/content/analysis/01-analysers.md#language-packs) |
 | Generate typed, reflection-free document mappings | `LeanCorpus.SourceGen` | [SourceGen README](src/core/Rowles.LeanCorpus.SourceGen/README.md) |
 | Use fast LZ4 stored-field compression | `LeanCorpus.Compression.LZ4` | [LZ4 README](src/core/Rowles.LeanCorpus.Compression.LZ4/README.md) |
 | Use Snappy stored-field compression | `LeanCorpus.Compression.Snappy` | [Snappy README](src/core/Rowles.LeanCorpus.Compression.Snappy/README.md) |

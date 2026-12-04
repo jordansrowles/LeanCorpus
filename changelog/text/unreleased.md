@@ -1,5 +1,12 @@
 # Rowles.Text 2.1.0 (unreleased)
 
+Rowles.Text 2.1.0 adds optional Chinese, Japanese, Korean and South-East Asian language packs, per-analyser lexicons, and dictionary segmentation for Thai, Lao, Burmese and Khmer. Existing pipelines and analysis identities are unchanged until a lexicon is registered.
+
+### Package versions
+
+- Rowles.Text: `2.0.0` to `2.1.0` ([51e4838ff](https://github.com/jordansrowles/LeanCorpus/commit/51e4838ff428ea65aea4f4808785f0e27935efcb))
+- Rowles.LeanCorpus.Chinese, Rowles.LeanCorpus.Japanese, Rowles.LeanCorpus.Korean and Rowles.LeanCorpus.SouthEastAsian: new at `1.0.0`. They hold data only, reference neither Rowles.Text nor LeanCorpus, and work with either. ([51e4838ff](https://github.com/jordansrowles/LeanCorpus/commit/51e4838ff428ea65aea4f4808785f0e27935efcb))
+
 ## Added
 
 - Optional data-only Chinese, Japanese, Korean and South-East Asian language packs, shared with LeanCorpus through explicit `AnalyserFactory.UseLexicon` registration and runtime identity properties that follow the loaded pack DLL. Pack pipelines declare identities containing the lexicon identity; existing pipelines and identities remain unchanged without registration. ([51e4838ff](https://github.com/jordansrowles/LeanCorpus/commit/51e4838ff428ea65aea4f4808785f0e27935efcb), [dee58d28d](https://github.com/jordansrowles/LeanCorpus/commit/dee58d28d9cb6306cacacc92384e25a3f88a89be))
