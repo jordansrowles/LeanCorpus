@@ -2,8 +2,8 @@
 adr: ADR056
 title: "Language packs are optional data-only packages registered through the shared analysis source"
 date: 2026-12-01
-status: Proposed
-version-added: v5.0.0
+status: Accepted
+version-added: v4.1.0
 summary: "Lexicon data for Chinese, Japanese, Korean, Thai, Lao, Burmese and Khmer ships in optional packages that reference nothing; applications register a pack explicitly, its identity becomes part of the analysis identity, and MeCab-format dictionaries compile deterministically into a version 2 lattice codec."
 areas: [analysis, packaging, compatibility]
 extends: [ADR021, ADR050]
@@ -13,7 +13,7 @@ relates-to: [ADR051]
 # ADR056: Language packs are optional data-only packages registered through the shared analysis source
 
 - **Date:** 2026-12-01
-- **Status:** Proposed
+- **Status:** Accepted
 
 ## Context
 
@@ -123,3 +123,4 @@ while making every build reproducible.
 | Date | Type | Change | Reference |
 | --- | --- | --- | --- |
 | 2026-12-01 | Proposed | Original proposal recorded. | `#142` |
+| 2026-12-04 | Accepted | Accepted for the LeanCorpus 4.1.0 and Rowles.Text 2.1.0 release, which ships the four packs at 1.0.0. | `#145` |

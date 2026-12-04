@@ -3,7 +3,7 @@ adr: ADR055
 title: "Store and commit telemetry is one explicit, bounded contract"
 date: 2026-12-01
 status: Accepted
-version-added: v5.0.0
+version-added: v4.1.0
 summary: "Commit phases, durability fan-out, compound packing, publication and the reopen durability baseline are observed through writer-owned diagnostics, a permanent checkpoint vocabulary and low-cardinality instruments on the existing meter."
 areas: [store, index, diagnostics, durability]
 extends: [ADR029]

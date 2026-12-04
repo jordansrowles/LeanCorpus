@@ -3,7 +3,7 @@ adr: ADR054
 title: "Recovery classifies commit rejections and reports them"
 date: 2026-11-28
 status: Accepted
-version-added: v5.0.0
+version-added: v4.1.0
 summary: "Recovery records a bounded reason for every commit it rejects, stops instead of falling back when a file could not be mapped, and reports rejections through the LeanCorpus activity source and meter."
 areas: [index, recovery, store, diagnostics]
 relates-to: [ADR025, ADR026, ADR029, ADR052]
