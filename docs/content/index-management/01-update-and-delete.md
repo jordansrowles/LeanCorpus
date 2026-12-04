@@ -113,7 +113,7 @@ writer.ForceMerge(maxSegments: 1);
 
 `ForceMerge` and `Compact` publish a commit before they delete anything:
 
-- The merged segments, pending deletions and any background merges adopted since the last commit become durable as a new commit generation, under the same durability rules as `Commit()`.
+- Documents added since the last commit are flushed and become durable alongside merged segments, pending deletions and adopted background merges as a new commit generation, under the same durability rules as `Commit()`. Like `Commit()`, these calls publish changes that `Rollback()` can no longer discard.
 - Segments that were merged away are deleted only after that commit is published, and only if no commit kept by the `DeletionPolicy` and no held snapshot still references them. A crash at any point leaves the previous commit or the new one readable.
 - A call that changes nothing writes nothing. If publication fails, retrying the call or calling `Commit()` publishes the merged state.
 - Both throw `InvalidOperationException` while a prepared commit is pending; call `Commit()` or `Rollback()` first.

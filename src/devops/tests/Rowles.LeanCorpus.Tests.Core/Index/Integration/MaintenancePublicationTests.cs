@@ -138,6 +138,26 @@ public sealed class MaintenancePublicationTests : IClassFixture<TestDirectoryFix
         Assert.Same(diagnostics, writer.LastCommitDiagnostics);
     }
 
+    [Theory(DisplayName = "Maintenance: Buffered Documents Become Durable And Cannot Be Rolled Back")]
+    [MemberData(nameof(Operations))]
+    public void BufferedDocuments_ArePublishedAndSurviveRollback(bool forceMerge, bool compound)
+    {
+        string path = SubDir($"buffered-{forceMerge}-{compound}");
+        using var directory = new MMapDirectory(path);
+        using var writer = new IndexWriter(directory, Config(compound));
+        Seed(writer, batches: 1);
+        int before = LatestGeneration(path);
+        writer.AddDocument(Doc(BatchSize));
+        Assert.Equal(Expected(BatchSize), Ids(path));
+
+        Maintain(writer, forceMerge);
+
+        Assert.True(LatestGeneration(path) > before);
+        Assert.Equal(Expected(BatchSize + 1), Ids(path));
+        writer.Rollback();
+        Assert.Equal(Expected(BatchSize + 1), Ids(path));
+    }
+
     [Theory(DisplayName = "Maintenance: Retry After A Failed Publication Publishes The Merged State")]
     [MemberData(nameof(Operations))]
     public void RetryAfterFailedPublication_PublishesMergedState(bool forceMerge, bool compound)
