@@ -635,20 +635,7 @@ internal static class CommitManager
         int mergeableCount = mergeable.Count;
 
         context.BeginPhase(CommitPhase.Merge);
-        var merger = new SegmentMerger(writer.Directory, writer.Config.MergePolicy, writer.Config.PostingsSkipInterval,
-            writer.Config.SoftDeleteRetentionSeconds, writer.Config.HnswBuildConfig,
-            useCompoundFile: writer.Config.UseCompoundFile,
-            destinationVectorQuantisation: writer.Config.VectorQuantisation,
-            hnswSeed: writer.Config.HnswSeed)
-        {
-            FileCatalog = writer.Config.CodecCatalog,
-            BuildVectorGraphs = writer.Config.BuildHnswOnFlush,
-            Metrics = writer.Config.Metrics,
-            PackStatistics = writer.CompoundPacks,
-            Checkpoints = writer.Trace,
-            MergeCancellation = writer.MergeCts.Token,
-                CheckpointReached = writer.Config.MergeCheckpoint
-        };
+        var merger = CreateForegroundMerger(writer);
         int localOrdinal = writer.ReserveSegmentOrdinal();
         var merged = merger.MergeAll(mergeable, ref localOrdinal, writer.CommitGeneration);
         context.EndPhase(CommitPhase.Merge);
