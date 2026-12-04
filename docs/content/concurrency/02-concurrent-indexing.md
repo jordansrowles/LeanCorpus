@@ -17,9 +17,11 @@ writer.AddDocumentsConcurrent(docs);
 ```
 
 `MaxQueuedDocs` (default `20_000`) caps the number of documents admitted into the
-DWPT buffers. When the cap is reached, producers trigger a DWPT flush snapshot and
-wait for an admission slot to be released. The slot is released when the snapshot
-is detached, before its physical flush finishes. Async writes also use a bounded
+DWPT buffers. When the cap is reached, one producer detaches the largest buffered
+DWPT as a flush snapshot and the others wait for an admission slot to be released.
+The slot is released when the snapshot is detached, before its physical flush
+finishes. Only the largest DWPT is flushed, so reaching the cap does not turn every
+DWPT into its own small segment. Async writes also use a bounded
 command channel sized by this value when it is positive, or by its default
 capacity of 4,096 when the document limit is disabled. `MaxBufferedDocs`, `RamBufferSizeMB` and
 `MaxQueuedBytes` provide separate automatic-flush limits. A capacity of one can
@@ -48,6 +50,26 @@ var config = new IndexWriterConfig { IndexingConcurrency = 4 };
 `InitialiseDwptPool` is deprecated in favour of `IndexingConcurrency`, and
 `AddDocumentLockFree` is deprecated because it has no distinct lock-free
 execution path.
+
+## Tune bulk ingest
+
+The defaults favour bounded memory and predictable segment counts. Measure before
+changing them; on a shared four-core machine, raising merge concurrency or
+disabling the document-count trigger made a 300,000-document build slower, because
+merging, not adding, dominated the total time.
+
+| Setting | Default | When to change it |
+| --- | --- | --- |
+| `IndexingConcurrency` | `0` (processor count) | Match the number of threads that add documents. More producers than idle cores adds contention without throughput. |
+| `MaxConcurrentFlushes` | `1` | Raise to at most half the cores when producers wait on flushes and spare cores exist. Flushes already overlap with adding. |
+| `MaxBufferedDocs` | `10,000` | Set to `0` for RAM-driven flushing and fewer, larger segments. Larger segments make later merges more expensive. |
+| `MaxConcurrentMerges` | `1` | Raise only on machines with idle cores and fast storage. `ForceMerge` merges its groups concurrently up to this value. |
+| `RamBufferSizeMB` | `512` | The memory bound for buffered and pending flush data together. |
+
+Background merges continue after each commit and cascade without waiting for the
+next one. For a one-off bulk build, add the documents, call `Commit()`, then
+`ForceMerge(n)`: it waits for running merges and merges the remaining segments in
+balanced, concurrent groups.
 
 ## See also
 

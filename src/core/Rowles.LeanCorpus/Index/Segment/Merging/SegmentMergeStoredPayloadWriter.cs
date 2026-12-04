@@ -6,9 +6,12 @@ namespace Rowles.LeanCorpus.Index.Segment.Merging;
 /// <summary>Owns per-document stored payload streaming.</summary>
 internal static class SegmentMergeStoredPayloadWriter
 {
+    /// <summary>Documents copied between cancellation checkpoints (a power of two).</summary>
+    private const int CheckpointInterval = 1024;
+
     internal static void Write(SegmentMergePlan plan, CodecCatalog catalog,
         SegmentMergeDocValuesWriter.State columns, SegmentMergeVectorWriter.State vectors,
-        SegmentMergeSpatialWriter.State spatial)
+        SegmentMergeSpatialWriter.State spatial, Action? checkpoint = null)
     {
         bool anyTermVectors = plan.Readers.Values.Any(reader => reader.HasTermVectors);
         using var storedWriter = new StoredFieldsStreamWriter(
@@ -23,6 +26,8 @@ internal static class SegmentMergeStoredPayloadWriter
         }
         for (int newDocId = 0; newDocId < plan.TotalDocs; newDocId++)
         {
+            if (checkpoint is not null && (newDocId & (CheckpointInterval - 1)) == CheckpointInterval - 1)
+                checkpoint();
             var document = plan.DocumentMap.Documents[newDocId];
             storedWriter.AddDocument(document.Reader.GetStoredFieldValues(document.OldDocId));
             if (termVectorWriter is not null)

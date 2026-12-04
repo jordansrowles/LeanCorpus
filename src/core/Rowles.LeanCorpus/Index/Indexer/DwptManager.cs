@@ -350,7 +350,7 @@ internal static class DwptManager
         if (ReachesPerDwptLimit(writer.Config, hardLimit, observedDwptBytes, observedDocCount))
             DetachAtPerDwptLimit(writer, dwpt, hardLimit);
         else if (activeBytes + pendingBytes >= budget)
-            FlushLargestForBudget(writer, budget);
+            FlushLargest(writer, MinimumBudgetFlushBytes(budget, writer.DwptPool?.Length ?? 1));
         else
             return;
 
@@ -400,11 +400,22 @@ internal static class DwptManager
     /// With no flush in flight it is detached whatever its size, so a writer over budget
     /// always makes progress; otherwise it must reach <see cref="MinimumBudgetFlushBytes"/>.
     /// </summary>
-    private static void FlushLargestForBudget(IndexWriter writer, long budget)
+    /// <summary>
+    /// Admission backpressure: detaches the DWPT holding the most buffered bytes so its documents
+    /// release their slots. Returns <see langword="false"/> when every DWPT is empty, which means
+    /// the slots are held by producers that have not added their documents yet.
+    /// </summary>
+    internal static bool FlushLargestForAdmission(IndexWriter writer) => FlushLargest(writer, minimumBytesWhileFlushing: 0);
+
+    /// <summary>
+    /// Detaches the largest non-empty DWPT. While another flush is in flight, a DWPT smaller than
+    /// <paramref name="minimumBytesWhileFlushing"/> is left to grow.
+    /// </summary>
+    private static bool FlushLargest(IndexWriter writer, long minimumBytesWhileFlushing)
     {
         var pool = writer.DwptPool;
         if (pool is null)
-            return;
+            return false;
 
         DocumentsWriterPerThread? largest = null;
         long largestBytes = 0;
@@ -421,25 +432,25 @@ internal static class DwptManager
         }
 
         if (largest is null)
-            return;
+            return false;
 
-        long minimumBytes = MinimumBudgetFlushBytes(budget, pool.Length);
         DwptFlushSnapshot snapshot;
         lock (largest)
         {
             if (largest.DocCount == 0)
-                return;
+                return false;
 
             // Read pending bytes under the monitor rather than when the budget was first
             // observed, so producers that cross the budget together see each other's flushes.
             bool flushInFlight = Volatile.Read(ref writer.PendingFlushBytes) > 0;
-            if (flushInFlight && largest.EstimatedRamBytes < minimumBytes)
-                return;
+            if (flushInFlight && largest.EstimatedRamBytes < minimumBytesWhileFlushing)
+                return false;
 
             snapshot = DetachFlushSnapshot(writer, largest);
         }
 
         writer.FlushCoordinator.Submit(snapshot, writer.CommitGeneration);
+        return true;
     }
 
     private static long RetainedMemoryBudget(IndexWriterConfig config)

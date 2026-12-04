@@ -94,6 +94,38 @@ public sealed class StoredFieldsCorruptionTests : IClassFixture<TestDirectoryFix
         Assert.Equal("second", reader.ReadDocumentValues(1)["id"][0].StringValue);
     }
 
+    [Theory(DisplayName = "Stored Fields: Repeated Corrupt Reads Do Not Retain Eviction Queue Entries")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RepeatedCorruptReads_DoNotRetainEvictionQueueEntries(bool hasField)
+    {
+        string path = CreateIndex([CreateStringDocument("corrupt"), CreateStringDocument("valid")], blockSize: 1);
+        long blockOffset = ReadBlockOffsets(path + ".fdx")[0];
+        long rawDataOffset = ReadRawDataOffset(path + ".fdt", blockOffset);
+        WriteByte(path + ".fdt", rawDataOffset + ValueKindOffset(), byte.MaxValue);
+
+        using var reader = StoredFieldsReader.Open(path + ".fdt", path + ".fdx");
+        Assert.Equal(0, reader.CacheOrderLength);
+        Assert.Equal("valid", reader.ReadDocumentValues(1)["id"][0].StringValue);
+        long validBytes = reader.CachedBytes;
+
+        for (int attempt = 0; attempt < 100; attempt++)
+        {
+            if (hasField)
+                Assert.Throws<InvalidDataException>(() => reader.HasField(0, "id"));
+            else
+                Assert.Throws<InvalidDataException>(() => reader.ReadDocumentValues(0));
+        }
+
+        Assert.True(reader.CacheOrderLength <= StoredFieldsReader.MaxCachedBlocks,
+            $"Cache eviction queue retained {reader.CacheOrderLength} entries after corrupt reads.");
+        Assert.Equal(1, reader.CacheOrderLength);
+        Assert.Equal(1, reader.CachedBlockCount);
+        Assert.Equal(validBytes, reader.CachedBytes);
+        Assert.Equal("valid", reader.ReadDocumentValues(1)["id"][0].StringValue);
+        Assert.Equal(101, reader.DecompressionCount);
+    }
+
     [Fact(DisplayName = "Stored Fields: HasField validates values after finding the requested field")]
     public void HasField_RejectsUnknownValueKindAfterMatchingField()
     {
