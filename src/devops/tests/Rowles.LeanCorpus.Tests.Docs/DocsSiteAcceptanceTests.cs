@@ -751,7 +751,9 @@ public sealed class DocsSiteAcceptanceTests
         var diagnosticsDirectory = Path.Combine(repositoryRoot, "artifacts", "docs", "diagnostics", "docs-site-visuals");
         Directory.CreateDirectory(diagnosticsDirectory);
         var actualPath = Path.Combine(diagnosticsDirectory, $"{name}.actual.png");
-        var actual = await page.ScreenshotAsync(new PageScreenshotOptions { FullPage = false });
+        // Finish CSS transitions before capturing: switching the theme fades nav link colours over 0.15 s,
+        // so a capture taken mid-fade varies with runner timing.
+        var actual = await page.ScreenshotAsync(new PageScreenshotOptions { FullPage = false, Animations = ScreenshotAnimations.Disabled });
         await File.WriteAllBytesAsync(actualPath, actual);
 
         if (string.Equals(Environment.GetEnvironmentVariable("LEAN_CORPUS_UPDATE_DOCS_VISUAL_BASELINES"), "1", StringComparison.Ordinal))
