@@ -1,6 +1,7 @@
 ﻿using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.RequestDecompression;
 using Microsoft.AspNetCore.ResponseCompression;
+using Rowles.LeanCorpus.Configuration;
 using Rowles.LeanCorpus.Server.AspNetCore;
 using Rowles.LeanCorpus.Server.AspNetCore.DependencyInjection;
 using Rowles.LeanCorpus.Server.Grpc;
@@ -31,6 +32,7 @@ builder.Services
         builder.Configuration.GetSection("LeanCorpus").Bind(options);
         options.DataRoot = dataRoot;
     })
+    .AddLeanCorpusOptions(builder.Configuration.GetSection("LeanCorpus"))
     .AddLeanCorpusServerAspNetCore()
     .AddLeanCorpusServerSecurity(dataRoot, options => builder.Configuration.GetSection(LeanCorpusSecurityOptions.SectionName).Bind(options))
     .AddLeanCorpusStudio();

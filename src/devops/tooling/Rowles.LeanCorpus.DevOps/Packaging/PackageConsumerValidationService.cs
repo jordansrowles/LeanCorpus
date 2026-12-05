@@ -364,6 +364,14 @@ internal sealed class PackageConsumerValidationService(
                     {
                         throw new InvalidDataException("Client consumer did not round-trip typed messages.");
                     }
+                    if (scenario.Kind == "dependency-injection" && !runtimeOutput.Contains("DI named indexes passed", StringComparison.Ordinal))
+                    {
+                        throw new InvalidDataException("Dependency injection consumer did not open, use and close its indexes.");
+                    }
+                    if (scenario.Kind == "options" && !runtimeOutput.Contains("OPTIONS named settings passed", StringComparison.Ordinal))
+                    {
+                        throw new InvalidDataException("Options consumer did not bind and validate named index settings.");
+                    }
                     row = row with { Runtime = "passed" };
                     break;
             }

@@ -12,6 +12,8 @@
           href: getting-started/03-configuration.md
         - name: Configuration reference
           href: getting-started/05-configuration-reference.md
+        - name: Index handles, dependency injection and options
+          href: getting-started/06-hosting.md
     - name: Concepts
       href: concepts/index.md
       items:

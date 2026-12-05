@@ -1,4 +1,5 @@
-﻿using System.Collections.Concurrent;
+using Rowles.LeanCorpus.DependencyInjection;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Globalization;
@@ -61,15 +62,33 @@ public sealed class LocalServerCore : IIndexService, IHealthService, IDocumentSe
     }
 
     /// <summary>Opens the local registry at the configured data root.</summary>
-    public static async ValueTask<LocalServerCore> OpenAsync(
+    /// <param name="options">The server options.</param>
+    /// <param name="ports">The policy ports; the Community defaults when <see langword="null"/>.</param>
+    /// <param name="cancellationToken">Cancels opening.</param>
+    public static ValueTask<LocalServerCore> OpenAsync(
         ServerCoreOptions options,
         ServerPortSet? ports = null,
+        CancellationToken cancellationToken = default)
+        => OpenAsync(options, ports, indexes: null, cancellationToken);
+
+    /// <summary>Opens the local registry at the configured data root, opening every index through <paramref name="indexes"/>.</summary>
+    /// <param name="options">The server options.</param>
+    /// <param name="ports">The policy ports; the Community defaults when <see langword="null"/>.</param>
+    /// <param name="indexes">
+    /// Opens and closes the physical indexes. The server closes the indexes it opened when it is disposed; the caller
+    /// keeps ownership of the factory. When <see langword="null"/>, the server owns a private factory.
+    /// </param>
+    /// <param name="cancellationToken">Cancels opening.</param>
+    public static async ValueTask<LocalServerCore> OpenAsync(
+        ServerCoreOptions options,
+        ServerPortSet? ports,
+        ILeanCorpusIndexFactory? indexes,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
         options.Validate();
         LocalIndexRegistry registry = await LocalIndexRegistry
-            .OpenAsync(Path.GetFullPath(options.DataRoot), options, cancellationToken)
+            .OpenAsync(Path.GetFullPath(options.DataRoot), options, cancellationToken, indexes: indexes)
             .ConfigureAwait(false);
         return new LocalServerCore(registry, options, ports ?? ServerPortSet.Community, new LocalIndexExecutor(options));
     }

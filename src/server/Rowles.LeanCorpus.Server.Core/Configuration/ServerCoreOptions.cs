@@ -105,6 +105,13 @@ public sealed class ServerCoreOptions
     /// <summary>Gets or sets how long shutdown waits for active operations to drain.</summary>
     public TimeSpan ShutdownTimeout { get; set; } = TimeSpan.FromSeconds(30);
 
+    /// <summary>
+    /// Gets or sets the engine settings for every index this server opens. When <see langword="null"/>, the process-wide
+    /// <see cref="LeanCorpusDefaults"/> apply. The server still sets each index's schema, analysers, sequence tracking and
+    /// refresh interval itself. Hosts usually set this from <c>LeanCorpus:Defaults</c> through LeanCorpus.Options.
+    /// </summary>
+    public LeanCorpusConfigurationProfile? EngineProfile { get; set; }
+
     /// <summary>Gets or sets the internal commit observer used by the local registry.</summary>
     internal ILocalCommitObserver? CommitObserver { get; set; }
 

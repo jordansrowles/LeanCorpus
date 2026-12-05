@@ -23,4 +23,6 @@ AddLeanCorpusServerAspNetCore registers the Core service interfaces used by the 
 
 Without AddLeanCorpusServerSecurity, Core keeps its anonymous default so that a host can supply its own identity through ServerPortSet. To put index management inside an existing application instead of hosting Studio, use the Admin UI package described on the [Studio](06-studio.md) page.
 
+AddLeanCorpusServerCore configures ServerCoreOptions through IOptions and validates it when the host starts, so invalid options stop the host before any storage opens. The core opens asynchronously when the host starts and closes when it stops; resolve LocalServerCore or the service interfaces only after start. Every index opens through the shared ILeanCorpusIndexFactory from LeanCorpus.DI. To take engine settings from configuration, add `AddLeanCorpusOptions(configuration.GetSection("LeanCorpus"))`: LeanCorpus:Defaults then applies to every index the server opens, or set ServerCoreOptions.EngineProfile in code. The server's own schema, analysers, sequence tracking and refresh interval always apply. See [Index handles, dependency injection and options](../getting-started/06-hosting.md).
+
 The host owns the Core instance and its physical index handles. Do not pass IndexWriter, SearcherManager, directory or merge objects through the embedding boundary.

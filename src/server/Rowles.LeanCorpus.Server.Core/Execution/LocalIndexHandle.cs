@@ -1,4 +1,5 @@
-﻿using Rowles.LeanCorpus.Index;
+﻿using Rowles.LeanCorpus.DependencyInjection;
+using Rowles.LeanCorpus.Index;
 using Rowles.LeanCorpus.Index.Backup;
 using Rowles.LeanCorpus.Index.Segment;
 using Rowles.LeanCorpus.Search.Searcher;
@@ -18,6 +19,9 @@ public sealed class LocalIndexHandle : IAsyncDisposable, IDisposable
     private readonly SemaphoreSlim _transition = new(1, 1);
     private readonly SemaphoreSlim _operationGate = new(1, 1);
     private readonly TaskCompletionSource _closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly ILeanCorpusIndexFactory _indexes;
+    private readonly IAsyncDisposable? _ownedIndexes;
+    private readonly LeanCorpusConfigurationProfile? _engineProfile;
     private IndexRuntime _runtime;
     private int _disposed;
     private int _installing;
@@ -25,24 +29,57 @@ public sealed class LocalIndexHandle : IAsyncDisposable, IDisposable
     private int _unusable;
     private string? _lastInstallError;
 
-    internal LocalIndexHandle(
+    private LocalIndexHandle(
+        LocalIndexDescriptor descriptor,
+        string path,
+        TimeSpan commitInterval,
+        TimeSpan refreshInterval,
+        LocalIndexOpenOwnership ownership,
+        ILocalCommitObserver? observer,
+        ICommitInstallOperations? installOperations)
+    {
+        Descriptor = descriptor;
+        _path = path;
+        _commitInterval = commitInterval;
+        _refreshInterval = refreshInterval;
+        _indexes = ownership.Indexes;
+        _ownedIndexes = ownership.Owned;
+        _engineProfile = ownership.EngineProfile;
+        _observer = observer ?? NullLocalCommitObserver.Instance;
+        _installOperations = installOperations ?? DefaultCommitInstallOperations.Instance;
+        _runtime = null!;
+    }
+
+    /// <summary>
+    /// Opens a handle for the physical index at <paramref name="path"/>. The index opens through <paramref name="indexes"/>;
+    /// when it is <see langword="null"/>, the handle owns a private factory and closes it with the handle.
+    /// </summary>
+    internal static async ValueTask<LocalIndexHandle> OpenAsync(
         LocalIndexDescriptor descriptor,
         string path,
         TimeSpan commitInterval,
         TimeSpan refreshInterval,
         LocalIndexOpenMode mode,
         ILocalCommitObserver? observer = null,
-        ICommitInstallOperations? installOperations = null)
+        ICommitInstallOperations? installOperations = null,
+        ILeanCorpusIndexFactory? indexes = null,
+        LeanCorpusConfigurationProfile? engineProfile = null,
+        CancellationToken cancellationToken = default)
     {
-        Descriptor = descriptor;
-        _path = path;
-        _commitInterval = commitInterval;
-        _refreshInterval = refreshInterval;
-        observer ??= NullLocalCommitObserver.Instance;
-        _observer = observer;
-        _installOperations = installOperations ?? DefaultCommitInstallOperations.Instance;
-        _runtime = new IndexRuntime(path, CompiledIndexSchema.Create(descriptor.Schema, descriptor.Topology ?? new(1, 0), descriptor.Settings), commitInterval, refreshInterval, mode,
-            receipt => _observer.OnCommittedAsync(descriptor, receipt));
+        LeanCorpusIndexRegistry? owned = indexes is null ? new LeanCorpusIndexRegistry(new LeanCorpusIndexCollection()) : null;
+        var handle = new LocalIndexHandle(descriptor, path, commitInterval, refreshInterval,
+            new LocalIndexOpenOwnership(indexes ?? owned!, owned, engineProfile), observer, installOperations);
+        try
+        {
+            handle._runtime = await handle.CreateRuntimeAsync(mode, cancellationToken).ConfigureAwait(false);
+            return handle;
+        }
+        catch
+        {
+            if (owned is not null)
+                await owned.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
     }
 
     /// <summary>Gets the server-level descriptor.</summary>
@@ -237,7 +274,7 @@ public sealed class LocalIndexHandle : IAsyncDisposable, IDisposable
                 _installOperations.MoveDirectory(_path, previous);
                 oldRootMoved = true;
                 _installOperations.MoveDirectory(materialised, _path);
-                candidateRuntime = CreateRuntime(LocalIndexOpenMode.ReadOnly);
+                candidateRuntime = await CreateRuntimeAsync(LocalIndexOpenMode.ReadOnly, CancellationToken.None).ConfigureAwait(false);
                 _runtime = candidateRuntime;
                 candidateRuntime = null;
                 Volatile.Write(ref _lastInstallError, null);
@@ -257,10 +294,11 @@ public sealed class LocalIndexHandle : IAsyncDisposable, IDisposable
                     return new CommitRejected(exception.Message);
                 }
 
-                if (!TryRollbackInstall(oldRuntime, previous, oldRootMoved, candidateRuntime, out Exception? rollbackFailure))
+                Exception? rollbackFailure = await TryRollbackInstallAsync(oldRuntime, previous, oldRootMoved, candidateRuntime).ConfigureAwait(false);
+                if (rollbackFailure is not null)
                 {
                     preserveInstallArtifacts = true;
-                    MarkUnusable(exception, rollbackFailure!);
+                    MarkUnusable(exception, rollbackFailure);
                     return new CommitRejected($"Commit installation failed and the local index is unusable: {exception.Message}");
                 }
 
@@ -284,16 +322,17 @@ public sealed class LocalIndexHandle : IAsyncDisposable, IDisposable
         }
     }
 
-    private bool TryRollbackInstall(
+    /// <summary>Restores the previous root and reopens it; returns the failure, or <see langword="null"/> when rollback succeeded.</summary>
+    private async ValueTask<Exception?> TryRollbackInstallAsync(
         IndexRuntime oldRuntime,
         string previous,
         bool oldRootMoved,
-        IndexRuntime? candidateRuntime,
-        out Exception? rollbackFailure)
+        IndexRuntime? candidateRuntime)
     {
         try
         {
-            candidateRuntime?.Dispose();
+            if (candidateRuntime is not null)
+                await candidateRuntime.DisposeAsync().ConfigureAwait(false);
 
             if (oldRootMoved)
             {
@@ -316,15 +355,13 @@ public sealed class LocalIndexHandle : IAsyncDisposable, IDisposable
 
             // Reopening the old root is part of rollback. A directory that is
             // present but cannot be reopened is not a healthy readable copy.
-            _runtime = CreateRuntime(LocalIndexOpenMode.ReadOnly);
-            rollbackFailure = null;
-            return true;
+            _runtime = await CreateRuntimeAsync(LocalIndexOpenMode.ReadOnly, CancellationToken.None).ConfigureAwait(false);
+            return null;
         }
         catch (Exception exception)
         {
-            rollbackFailure = exception;
             try { oldRuntime.MarkDegraded(); } catch { /* the runtime may already be disposed */ }
-            return false;
+            return exception;
         }
     }
 
@@ -361,7 +398,7 @@ public sealed class LocalIndexHandle : IAsyncDisposable, IDisposable
             if (Mode == LocalIndexOpenMode.ReadWrite)
                 _ = _runtime.Commits.Commit(refresh: true);
             await _runtime.DisposeAsync().ConfigureAwait(false);
-            _runtime = CreateRuntime(mode);
+            _runtime = await CreateRuntimeAsync(mode, CancellationToken.None).ConfigureAwait(false);
         }
         finally
         {
@@ -408,6 +445,8 @@ public sealed class LocalIndexHandle : IAsyncDisposable, IDisposable
         try
         {
             await _runtime.DisposeAsync().ConfigureAwait(false);
+            if (_ownedIndexes is not null)
+                await _ownedIndexes.DisposeAsync().ConfigureAwait(false);
             _closed.TrySetResult();
         }
         catch (Exception failure) { _closed.TrySetException(failure); }
@@ -421,9 +460,11 @@ public sealed class LocalIndexHandle : IAsyncDisposable, IDisposable
 
     private void ThrowIfClosing() => ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
 
-    private IndexRuntime CreateRuntime(LocalIndexOpenMode mode) =>
-        new(_path, CompiledIndexSchema.Create(Descriptor.Schema, Descriptor.Topology ?? new(1, 0), Descriptor.Settings), _commitInterval, _refreshInterval, mode,
-            receipt => _observer.OnCommittedAsync(Descriptor, receipt));
+    private ValueTask<IndexRuntime> CreateRuntimeAsync(LocalIndexOpenMode mode, CancellationToken cancellationToken) =>
+        IndexRuntime.OpenAsync(_indexes, _path, CompiledIndexSchema.Create(Descriptor.Schema, Descriptor.Topology ?? new(1, 0), Descriptor.Settings),
+            _commitInterval, _refreshInterval, mode, _engineProfile, receipt => _observer.OnCommittedAsync(Descriptor, receipt), cancellationToken);
+
+    private readonly record struct LocalIndexOpenOwnership(ILeanCorpusIndexFactory Indexes, IAsyncDisposable? Owned, LeanCorpusConfigurationProfile? EngineProfile);
 
     private static void TryDeleteDirectory(string path)
     {

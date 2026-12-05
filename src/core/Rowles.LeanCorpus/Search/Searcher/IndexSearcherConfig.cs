@@ -62,7 +62,9 @@ public sealed class IndexSearcherConfig
     private static T Require<T>(T? value, string name) where T : class
         => value ?? throw new InvalidOperationException($"The global default factory '{name}' returned null.");
 
-    internal void Validate()
+    /// <summary>Validates that property values are individually sensible and mutually consistent.</summary>
+    /// <exception cref="ArgumentException">A property is invalid.</exception>
+    public void Validate()
     {
         if (MaxCachedSegmentReaders < 1)
             throw new ArgumentOutOfRangeException(nameof(MaxCachedSegmentReaders), MaxCachedSegmentReaders,

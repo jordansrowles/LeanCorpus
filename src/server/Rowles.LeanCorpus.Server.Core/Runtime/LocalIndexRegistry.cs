@@ -1,4 +1,5 @@
-﻿using Rowles.LeanCorpus.Server.Core.Storage;
+﻿using Rowles.LeanCorpus.DependencyInjection;
+using Rowles.LeanCorpus.Server.Core.Storage;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
 using Rowles.LeanCorpus.Server.Core.Configuration;
 using Rowles.LeanCorpus.Server.Core.Execution;
@@ -21,12 +22,14 @@ internal sealed class LocalIndexRegistry : IDisposable
         TimeSpan commitInterval,
         TimeSpan refreshInterval,
         ILocalCommitObserver? observer,
-        Func<string, LocalIndexStore>? physicalStoreFactory)
+        Func<string, LocalIndexStore>? physicalStoreFactory,
+        ILeanCorpusIndexFactory? indexes,
+        LeanCorpusConfigurationProfile? engineProfile)
     {
         _indicesPath = Path.Combine(dataRoot, "indices");
         _store = new RegistryStore(dataRoot);
         _physicalStore = physicalStoreFactory?.Invoke(_indicesPath)
-            ?? new LocalIndexStore(_indicesPath, commitInterval, refreshInterval, observer);
+            ?? new LocalIndexStore(_indicesPath, commitInterval, refreshInterval, observer, installOperations: null, indexes: indexes, engineProfile: engineProfile);
         _commitInterval = commitInterval;
         _refreshInterval = refreshInterval;
     }
@@ -35,10 +38,11 @@ internal sealed class LocalIndexRegistry : IDisposable
         string dataRoot,
         ServerCoreOptions options,
         CancellationToken cancellationToken,
-        Func<string, LocalIndexStore>? physicalStoreFactory = null)
+        Func<string, LocalIndexStore>? physicalStoreFactory = null,
+        ILeanCorpusIndexFactory? indexes = null)
     {
         Directory.CreateDirectory(dataRoot);
-        LocalIndexRegistry registry = new(dataRoot, options.CommitInterval, options.RefreshInterval, options.CommitObserver, physicalStoreFactory);
+        LocalIndexRegistry registry = new(dataRoot, options.CommitInterval, options.RefreshInterval, options.CommitObserver, physicalStoreFactory, indexes, options.EngineProfile);
         Directory.CreateDirectory(registry._indicesPath);
 
         try

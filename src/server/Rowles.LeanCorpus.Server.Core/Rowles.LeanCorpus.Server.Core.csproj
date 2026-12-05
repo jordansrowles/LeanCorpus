@@ -26,6 +26,8 @@
 
   <ItemGroup>
     <ProjectReference Include="../../core/Rowles.LeanCorpus/Rowles.LeanCorpus.csproj" />
+    <ProjectReference Include="../../core/Rowles.LeanCorpus.DI/Rowles.LeanCorpus.DI.csproj" />
+    <ProjectReference Include="../../core/Rowles.LeanCorpus.Options/Rowles.LeanCorpus.Options.csproj" />
     <ProjectReference Include="../Rowles.LeanCorpus.Server.Abstractions/Rowles.LeanCorpus.Server.Abstractions.csproj" />
   </ItemGroup>
   <ItemGroup>

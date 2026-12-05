@@ -120,7 +120,8 @@ public sealed class SecurityTests
         string storeText = await File.ReadAllTextAsync(host.Security.StorePath, TestContext.Current.CancellationToken);
         foreach (string secret in new[] { viewerKey, administratorKey })
         {
-            string secretPart = secret[(secret.LastIndexOf('_') + 1)..];
+            // Keys are lcs_{id}_{secret}; the secret is base64url and may itself contain '_'.
+            string secretPart = secret.Split('_', 3)[2];
             Assert.DoesNotContain(secretPart, auditText.ToString(), StringComparison.Ordinal);
             Assert.DoesNotContain(secretPart, storeText, StringComparison.Ordinal);
         }
