@@ -46,7 +46,7 @@ curl -X PUT http://127.0.0.1:5080/v1/indices/books \
 
 Bulk writes accept `Memory` or `LocalFsync` independently of `refresh`. `Memory` acknowledges an accepted local writer operation; `LocalFsync` waits for a local durable commit. `refresh: true` makes committed data visible before the response. Successful writes return a versioned `writeToken`; send that token with `consistency: "ReadYourWrites"` when a search must wait for the write.
 
-Applications should call the Server over gRPC with the `Rowles.LeanCorpus.Client` package, which also provides streaming `Scan` (export every match from one snapshot) and `Ingest` (ordered, acknowledged batch writes). REST is for management, scripts and tooling.
+Applications should call the Server over gRPC with the `LeanCorpus.Client` package, which also provides streaming `Scan` (export every match from one snapshot) and `Ingest` (ordered, acknowledged batch writes). REST is for management, scripts and tooling.
 
 The complete alpha guide is in [`docs/server`](../../docs/content/server/index.md), including schema rules, cursor paging, REST/gRPC examples, Studio and persistence details.
 
@@ -54,15 +54,15 @@ The complete alpha guide is in [`docs/server`](../../docs/content/server/index.m
 
 | Project | Purpose |
 | --- | --- |
-| `Rowles.LeanCorpus.Server.Abstractions` | BCL-only contracts, interception ports and Community defaults |
-| `Rowles.LeanCorpus.Server.Core` | Local registry, schema mapping, writes, search, explain and inspection |
-| `Rowles.LeanCorpus.Server.AspNetCore` | Reusable REST endpoint and dependency-injection integration |
-| `Rowles.LeanCorpus.Server.Grpc` | gRPC service implementations over the Core service interfaces, including `Scan` and `Ingest` streams |
-| `Rowles.LeanCorpus.Server.Security` | Server-owned users, API keys, roles, setup token, exposure guard and JSONL audit log |
-| `Rowles.LeanCorpus.Server.Local` | Reference executable and composition root |
-| `Rowles.LeanCorpus.Client` | gRPC client: generated contract, API key credentials, query builders and stream helpers; no ASP.NET Core dependency |
-| `Rowles.LeanCorpus.AdminUI` | Razor Pages index management library that applications can host under their own prefix, layout and policies |
-| `Rowles.LeanCorpus.Studio` | The Server's management UI: sign-in, setup, users, API keys, audit and the Admin UI pages |
+| `LeanCorpus.Server.Abstractions` | BCL-only contracts, interception ports and Community defaults |
+| `LeanCorpus.Server.Core` | Local registry, schema mapping, writes, search, explain and inspection |
+| `LeanCorpus.Server.AspNetCore` | Reusable REST endpoint and dependency-injection integration |
+| `LeanCorpus.Server.Grpc` | gRPC service implementations over the Core service interfaces, including `Scan` and `Ingest` streams |
+| `LeanCorpus.Server.Security` | Server-owned users, API keys, roles, setup token, exposure guard and JSONL audit log |
+| `LeanCorpus.Server.Local` | Reference executable and composition root |
+| `LeanCorpus.Client` | gRPC client: generated contract, API key credentials, query builders and stream helpers; no ASP.NET Core dependency |
+| `LeanCorpus.AdminUI` | Razor Pages index management library that applications can host under their own prefix, layout and policies |
+| `LeanCorpus.Studio` | The Server's management UI: sign-in, setup, users, API keys, audit and the Admin UI pages |
 
 The Community implementation deliberately has no Enterprise or distributed-server dependency.
 

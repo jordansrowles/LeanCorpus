@@ -20,8 +20,8 @@ Community Server shipped a Blazor placeholder for Studio. An Orchard Core spike 
 
 The management UI is split into two packages.
 
-- **`Rowles.LeanCorpus.AdminUI` (level 2)** is a Razor class library: Razor Pages in the `LeanCorpusAdmin` area plus view components. A host adds it with `AddLeanCorpusAdminUI` and `MapLeanCorpusAdminUI`, and chooses the route prefix, layout and three policies (view, operate, administer). The default policies require an authenticated user. Pages include their own style partial, so they render inside any host layout.
-- **`Rowles.LeanCorpus.Studio` (level 3)** is the Server's own UI: Razor Pages under `/studio` for the overview, sign-in, first-run setup, users, API keys and the audit log. It mounts the Admin UI at `/studio/indices` with the Studio layout and the Server's Viewer, Operator and Administrator policies. It requires Server-owned security ([ADR-S008](ADR-S008-server-owned-security-for-server-local.md)).
+- **`LeanCorpus.AdminUI` (level 2)** is a Razor class library: Razor Pages in the `LeanCorpusAdmin` area plus view components. A host adds it with `AddLeanCorpusAdminUI` and `MapLeanCorpusAdminUI`, and chooses the route prefix, layout and three policies (view, operate, administer). The default policies require an authenticated user. Pages include their own style partial, so they render inside any host layout.
+- **`LeanCorpus.Studio` (level 3)** is the Server's own UI: Razor Pages under `/studio` for the overview, sign-in, first-run setup, users, API keys and the audit log. It mounts the Admin UI at `/studio/indices` with the Studio layout and the Server's Viewer, Operator and Administrator policies. It requires Server-owned security ([ADR-S008](ADR-S008-server-owned-security-for-server-local.md)).
 
 Both packages reference `Server.Abstractions` (Studio also references `Server.Security`) and call the service interfaces in-process. They never reference `Server.Core` or the engine. Core enforces authorisation through the [ADR-S001](ADR-S001-public-server-boundary-and-interception-ports.md) ports for every caller, so a page can never do more than the signed-in user could over gRPC or REST.
 

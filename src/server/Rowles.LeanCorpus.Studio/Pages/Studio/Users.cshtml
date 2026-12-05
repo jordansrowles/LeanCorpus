@@ -6,7 +6,7 @@
 <h1>Users</h1>
 @if (Model.Message is not null)
 {
-    <p class="st-alert st-ok" role="status">@Model.Message</p>
+    <output class="st-alert st-ok">@Model.Message</output>
 }
 @if (Model.Error is not null)
 {
@@ -25,12 +25,12 @@
             <td>
                 <form method="post" asp-page-handler="Role">
                     <input type="hidden" name="userName" value="@user.UserName" />
-                    <select name="role" aria-label="Role for @user.UserName">
+                    <label>Role <select name="role">
                         @foreach (string role in LeanCorpusRoles.All)
                         {
                             <option value="@role" selected="@(role == user.Role)">@role</option>
                         }
-                    </select>
+                    </select></label>
                     <button type="submit">Set role</button>
                 </form>
                 <form method="post" asp-page-handler="Password">

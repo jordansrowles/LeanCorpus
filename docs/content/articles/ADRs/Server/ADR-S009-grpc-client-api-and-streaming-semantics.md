@@ -24,7 +24,7 @@ Applications call the Server over gRPC. REST `/v1` stays for management, scripts
 
 **Failures.** A failed call ends with a non-OK status mapped from the contract failure code (for example NotFound, PermissionDenied, InvalidArgument, FailedPrecondition, Unavailable, Unimplemented). Trailers carry `leancorpus-failure-code`, `leancorpus-retryable` and `leancorpus-request-id`. Per-item outcomes (bulk items, ingest batches) stay in messages.
 
-**Packages.** The contract is generated once, in `Rowles.LeanCorpus.Client`: messages, client stubs and service base classes, API key credentials, query builders and stream helpers, with no ASP.NET Core dependency and Native AOT compatible. `Rowles.LeanCorpus.Server.Grpc` references it and contains only the service implementations. Other languages generate from the published `.proto`.
+**Packages.** The contract is generated once, in `LeanCorpus.Client`: messages, client stubs and service base classes, API key credentials, query builders and stream helpers, with no ASP.NET Core dependency and Native AOT compatible. `LeanCorpus.Server.Grpc` references it and contains only the service implementations. Other languages generate from the published `.proto`.
 
 **Scan** (server streaming) returns every match in a stable order: the requested sort fields, then `_id`, defaulting to `_id` ascending. Score ordering is rejected.
 

@@ -204,7 +204,7 @@ public sealed partial class StudioTests
                 Assert.Equal(HttpStatusCode.Redirect, expired.StatusCode);
                 Assert.StartsWith("/studio/sign-in", expired.Headers.Location!.PathAndQuery, StringComparison.Ordinal);
 
-                string store = File.ReadAllText(host.Security.StorePath);
+                string store = await File.ReadAllTextAsync(host.Security.StorePath, TestContext.Current.CancellationToken);
                 Assert.DoesNotContain("a third long password", store, StringComparison.Ordinal);
                 Assert.Contains("\"passwordHash\": \"AQAAAA", store, StringComparison.Ordinal);
             }
@@ -241,6 +241,10 @@ public sealed partial class StudioTests
         string policy = Assert.Single(response.Headers.GetValues("Content-Security-Policy"));
         Assert.Contains("default-src 'none'", policy, StringComparison.Ordinal);
         Assert.Contains("frame-ancestors 'none'", policy, StringComparison.Ordinal);
+        Assert.DoesNotContain("unsafe-inline", policy, StringComparison.Ordinal);
+        string nonce = NoncePattern().Match(policy).Groups[1].Value;
+        Assert.NotEmpty(nonce);
+        Assert.Contains($"<style nonce=\"{nonce}\">", body, StringComparison.Ordinal);
         Assert.Equal("nosniff", Assert.Single(response.Headers.GetValues("X-Content-Type-Options")));
         Assert.Equal("DENY", Assert.Single(response.Headers.GetValues("X-Frame-Options")));
         Assert.DoesNotContain("<script", body, StringComparison.OrdinalIgnoreCase);
@@ -277,4 +281,7 @@ public sealed partial class StudioTests
 
     [GeneratedRegex("lcs_[0-9a-f]{12}_[A-Za-z0-9_-]{20,}")]
     private static partial Regex ApiKeyPattern();
+
+    [GeneratedRegex("style-src 'nonce-([0-9a-f]{32})'")]
+    private static partial Regex NoncePattern();
 }

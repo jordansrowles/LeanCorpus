@@ -30,7 +30,7 @@ Public contracts remain safe to consume from different hosts. Each host retains 
 
 ## Proposed amendment (2026-12-04)
 
-The AOT boundary covers `Server.Abstractions`, `Server.Core` and the `Rowles.LeanCorpus.Client` gRPC client package, which has no ASP.NET Core dependency. `Rowles.LeanCorpus.AdminUI` and `Rowles.LeanCorpus.Studio` use Razor Pages and cookie authentication and are JIT-only ([ADR-S006](ADR-S006-admin-ui-and-studio-packaging-and-hosting.md)), so the default `Server.Local` host is JIT. A headless AOT host serving only gRPC and REST with API keys remains possible, but needs its own publish-and-run qualification, including the API key authentication handler.
+The AOT boundary covers `Server.Abstractions`, `Server.Core` and the `LeanCorpus.Client` gRPC client package, which has no ASP.NET Core dependency. `LeanCorpus.AdminUI` and `LeanCorpus.Studio` use Razor Pages and cookie authentication and are JIT-only ([ADR-S006](ADR-S006-admin-ui-and-studio-packaging-and-hosting.md)), so the default `Server.Local` host is JIT. A headless AOT host serving only gRPC and REST with API keys remains possible, but needs its own publish-and-run qualification, including the API key authentication handler.
 
 ## Changes
 

@@ -8,7 +8,7 @@
     <h1>Indices</h1>
     @if (Model.Outcome is { } outcome)
     {
-        <div class="lc-alert @(outcome.Succeeded ? "lc-alert-ok" : "lc-alert-error")" role="status">@outcome.Message</div>
+        <output class="lc-alert @(outcome.Succeeded ? "lc-alert-ok" : "lc-alert-error")">@outcome.Message</output>
     }
     @await Component.InvokeAsync("LeanCorpusIndexList", new { model = Model.List })
     @if (Model.Capabilities.CanAdminister)

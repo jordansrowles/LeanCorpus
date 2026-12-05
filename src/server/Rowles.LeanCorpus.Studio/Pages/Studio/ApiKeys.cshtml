@@ -7,14 +7,14 @@
 <h1>API keys</h1>
 @if (Model.Created is { } created)
 {
-    <div class="st-alert st-ok" role="status">
-        <p>Created API key <strong>@created.Summary.Name</strong> (@created.Summary.Role). Copy it now: it is not stored and will not be shown again.</p>
+    <output class="st-alert st-ok">
+        Created API key <strong>@created.Summary.Name</strong> (@created.Summary.Role). Copy it now: it is not stored and will not be shown again.
         <code class="st-secret">@created.Key</code>
-    </div>
+    </output>
 }
 @if (Model.Message is not null)
 {
-    <p class="st-alert st-ok" role="status">@Model.Message</p>
+    <output class="st-alert st-ok">@Model.Message</output>
 }
 @if (Model.Error is not null)
 {

@@ -1,5 +1,5 @@
 @* Component styles, also included by host layouts that want the Admin UI look. Scoped under .lc-admin where possible. *@
-<style>
+<style nonce="@LeanCorpusStyleNonce.Get(Context)">
     .lc-admin a { color: var(--lc-accent, #2754c5); }
     .lc-admin h1 { font-size: 1.4rem; margin: .25rem 0 1rem; }
     .lc-admin h2 { font-size: 1.05rem; margin: 1.5rem 0 .5rem; }
@@ -13,7 +13,7 @@
     .lc-stats dd { margin: 0; font-size: 1.15rem; font-variant-numeric: tabular-nums; }
     .lc-inline { display: inline-flex; gap: .4rem; align-items: center; margin-right: .75rem; }
     .lc-small { width: 4rem; }
-    .lc-alert { padding: .5rem .75rem; border-radius: 4px; margin: .5rem 0 1rem; border: 1px solid var(--lc-line, #d9dde5); }
+    .lc-alert { display: block; padding: .5rem .75rem; border-radius: 4px; margin: .5rem 0 1rem; border: 1px solid var(--lc-line, #d9dde5); }
     .lc-alert-error { border-color: #c0392b; }
     .lc-alert-ok { border-color: #2e8b57; }
     .lc-muted { color: var(--lc-muted, #5b6475); }

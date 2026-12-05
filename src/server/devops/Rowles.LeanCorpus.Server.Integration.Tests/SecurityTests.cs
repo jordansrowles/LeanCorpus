@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
@@ -113,12 +114,14 @@ public sealed class SecurityTests
         Assert.Equal("trace-me", created.CorrelationId);
         Assert.DoesNotContain(records, record => record.Operation == "Search");
 
-        string auditText = string.Concat(Directory.GetFiles(Path.Combine(host.DataRoot, "system", "audit")).Select(File.ReadAllText));
-        string storeText = File.ReadAllText(host.Security.StorePath);
+        StringBuilder auditText = new();
+        foreach (string file in Directory.GetFiles(Path.Combine(host.DataRoot, "system", "audit")))
+            auditText.Append(await File.ReadAllTextAsync(file, TestContext.Current.CancellationToken));
+        string storeText = await File.ReadAllTextAsync(host.Security.StorePath, TestContext.Current.CancellationToken);
         foreach (string secret in new[] { viewerKey, administratorKey })
         {
             string secretPart = secret[(secret.LastIndexOf('_') + 1)..];
-            Assert.DoesNotContain(secretPart, auditText, StringComparison.Ordinal);
+            Assert.DoesNotContain(secretPart, auditText.ToString(), StringComparison.Ordinal);
             Assert.DoesNotContain(secretPart, storeText, StringComparison.Ordinal);
         }
         if (!OperatingSystem.IsWindows())
@@ -206,17 +209,18 @@ public sealed class SecurityTests
     }
 
     [Theory]
-    [InlineData("http://127.0.0.1:5080", false)]
-    [InlineData("http://[::1]:5080", false)]
-    [InlineData("http://localhost:5080", false)]
-    [InlineData("https://0.0.0.0:5443", false)]
-    [InlineData("http://0.0.0.0:5080", true)]
-    [InlineData("http://*:5080", true)]
-    [InlineData("http://+:5080", true)]
-    [InlineData("http://192.168.1.10:5080", true)]
-    [InlineData("http://[::]:5080", true)]
-    public void ExposureGuardRefusesPlainHttpBeyondLoopback(string listener, bool insecure)
+    [InlineData("http", "127.0.0.1:5080", false)]
+    [InlineData("http", "[::1]:5080", false)]
+    [InlineData("http", "localhost:5080", false)]
+    [InlineData("https", "0.0.0.0:5443", false)]
+    [InlineData("http", "0.0.0.0:5080", true)]
+    [InlineData("http", "*:5080", true)]
+    [InlineData("http", "+:5080", true)]
+    [InlineData("http", "192.168.1.10:5080", true)]
+    [InlineData("http", "[::]:5080", true)]
+    public void ExposureGuardRefusesPlainHttpBeyondLoopback(string scheme, string authority, bool insecure)
     {
+        string listener = $"{scheme}://{authority}";
         Assert.Equal(insecure, ListenerExposureGuard.FindInsecureListeners([listener]).Count == 1);
         if (insecure)
         {

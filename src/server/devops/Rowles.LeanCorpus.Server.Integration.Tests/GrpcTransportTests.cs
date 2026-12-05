@@ -225,7 +225,7 @@ public sealed class GrpcTransportTests
 
         // A resumed scan reads a fresh snapshot after the cursor, so it sees the later writes.
         List<string> resumed = [];
-        await foreach (ScanBatch batch in client.ScanAsync(new ScanRequest { IndexName = "books", Query = Queries.QueryString("streaming"), BatchSize = 100, SearchAfterJson = DocumentJson.FromJson(resumeCursor!) }, cancellationToken: Ct))
+        await foreach (ScanBatch batch in client.ScanAsync(new ScanRequest { IndexName = "books", Query = Queries.QueryString("streaming"), BatchSize = 100, SearchAfterJson = DocumentJson.FromJson(resumeCursor!) }).WithCancellation(Ct))
             resumed.AddRange(batch.Hits.Select(hit => hit.DocumentId));
         Assert.Equal(280 - 120, resumed.Count);
         Assert.Equal("book-0120", resumed[0]);
@@ -239,7 +239,7 @@ public sealed class GrpcTransportTests
             BatchSize = 64,
             IncludeDocuments = false,
             Sort = { new SortDefinition { Field = "serial", Direction = SortDirection.Descending } },
-        }, cancellationToken: Ct))
+        }).WithCancellation(Ct))
         {
             Assert.All(batch.Hits, hit => Assert.True(hit.DocumentJson.IsEmpty));
             bySerial.AddRange(batch.Hits.Select(hit => hit.DocumentId));
@@ -249,7 +249,7 @@ public sealed class GrpcTransportTests
 
         RpcException tooLarge = await Assert.ThrowsAsync<RpcException>(async () =>
         {
-            await foreach (ScanBatch _ in client.ScanAsync(new ScanRequest { IndexName = "books", Query = Queries.QueryString("streaming"), BatchSize = 100_000 }, cancellationToken: Ct))
+            await foreach (ScanBatch _ in client.ScanAsync(new ScanRequest { IndexName = "books", Query = Queries.QueryString("streaming"), BatchSize = 100_000 }).WithCancellation(Ct))
             {
             }
         });
@@ -266,7 +266,7 @@ public sealed class GrpcTransportTests
             await IndexBooksAsync(client, 0, 10);
             RpcException expired = await Assert.ThrowsAsync<RpcException>(async () =>
             {
-                await foreach (ScanBatch _ in client.ScanAsync(new ScanRequest { IndexName = "books", Query = Queries.QueryString("streaming") }, maximumResumes: 2, cancellationToken: Ct))
+                await foreach (ScanBatch _ in client.ScanAsync(new ScanRequest { IndexName = "books", Query = Queries.QueryString("streaming") }, maximumResumes: 2).WithCancellation(Ct))
                 {
                 }
             });
@@ -307,7 +307,7 @@ public sealed class GrpcTransportTests
         {
             try
             {
-                await foreach (ScanBatch batch in scanner.ScanAsync(new ScanRequest(small) { BatchSize = 50 }, cancellationToken: Ct))
+                await foreach (ScanBatch batch in scanner.ScanAsync(new ScanRequest(small) { BatchSize = 50 }).WithCancellation(Ct))
                     total += batch.Hits.Count;
             }
             catch (RpcException exception) when (Failure(exception).Code == "scan_limit_reached")
@@ -340,7 +340,7 @@ public sealed class GrpcTransportTests
         }
 
         List<IngestAck> acks = [];
-        await foreach (IngestAck ack in client.IngestAsync(Batches(), maximumInFlight: 2, cancellationToken: Ct))
+        await foreach (IngestAck ack in client.IngestAsync(Batches(), maximumInFlight: 2).WithCancellation(Ct))
             acks.Add(ack);
 
         Assert.Equal(["batch-0", "batch-1", "batch-2", "batch-3", "batch-4", "batch-5"], acks.Select(ack => ack.BatchId));
@@ -391,7 +391,7 @@ public sealed class GrpcTransportTests
         await IndexBooksAsync(operatorClient, 0, 5);
         Assert.Equal(5, (await viewer.Search.SearchAsync(new SearchRequest { IndexName = "books", Query = Queries.QueryString("streaming") }, cancellationToken: Ct)).TotalHits);
         int scanned = 0;
-        await foreach (ScanBatch batch in viewer.ScanAsync(new ScanRequest { IndexName = "books", Query = Queries.QueryString("streaming") }, cancellationToken: Ct))
+        await foreach (ScanBatch batch in viewer.ScanAsync(new ScanRequest { IndexName = "books", Query = Queries.QueryString("streaming") }).WithCancellation(Ct))
             scanned += batch.Hits.Count;
         Assert.Equal(5, scanned);
 

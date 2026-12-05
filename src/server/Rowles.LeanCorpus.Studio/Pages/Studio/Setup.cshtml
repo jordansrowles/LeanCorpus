@@ -11,7 +11,7 @@
 }
 <form method="post" class="st-form">
     <input type="hidden" name="Token" value="@Model.Token" />
-    <label>User name <input name="UserName" value="@Model.UserName" autocomplete="username" required autofocus /></label>
+    <label>User name <input name="UserName" value="@Model.UserName" autocomplete="username" required /></label>
     <label>Password (at least @Model.MinimumPasswordLength characters) <input name="Password" type="password" autocomplete="new-password" minlength="@Model.MinimumPasswordLength" required /></label>
     <label>Confirm password <input name="ConfirmPassword" type="password" autocomplete="new-password" required /></label>
     <div><button type="submit">Create administrator</button></div>

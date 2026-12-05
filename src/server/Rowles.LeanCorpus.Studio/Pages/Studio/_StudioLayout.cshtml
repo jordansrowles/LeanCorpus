@@ -14,7 +14,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="referrer" content="no-referrer" />
     <title>@ViewData["Title"] - LeanCorpus Studio</title>
-    <style>
+    <style nonce="@LeanCorpusStyleNonce.Get(Context)">
         :root { color-scheme: light dark; --lc-fg: #1d2330; --lc-muted: #5b6475; --lc-line: #d9dde5; --lc-bg: #fff; --lc-panel: #f5f6f8; --lc-accent: #2754c5; }
         @@media (prefers-color-scheme: dark) { :root { --lc-fg: #e3e6ec; --lc-muted: #9aa3b2; --lc-line: #343a46; --lc-bg: #161a21; --lc-panel: #1d222b; --lc-accent: #7ea2ff; } }
         * { box-sizing: border-box; }
@@ -43,7 +43,7 @@
         .st-table th, .st-table td { text-align: left; padding: .35rem .6rem; border-bottom: 1px solid var(--lc-line); vertical-align: top; }
         .st-table th { color: var(--lc-muted); font-weight: 500; }
         .st-table form { display: inline-flex; gap: .3rem; margin: 0 .4rem .2rem 0; }
-        .st-alert { padding: .5rem .75rem; border-radius: 4px; margin: .5rem 0 1rem; border: 1px solid var(--lc-line); }
+        .st-alert { display: block; padding: .5rem .75rem; border-radius: 4px; margin: .5rem 0 1rem; border: 1px solid var(--lc-line); }
         .st-error { border-color: #c0392b; }
         .st-ok { border-color: #2e8b57; }
         .st-muted { color: var(--lc-muted); }

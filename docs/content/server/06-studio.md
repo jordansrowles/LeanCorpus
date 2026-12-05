@@ -28,11 +28,11 @@ Pages a role cannot use are hidden and refused. Studio calls the same service in
 
 ## Security
 
-Accounts are ASP.NET Core Identity users. Sign-in uses Identity's application cookie, HttpOnly and SameSite Strict, which expires after a sliding eight hours. Identity checks the user's security stamp on every request, so changing a user's role or password signs out their existing sessions at once. Five failed sign-ins in a row lock the account for five minutes, and an administrator password reset clears the lockout. Every form carries an antiforgery token. Pages send a Content-Security-Policy that forbids scripts, framing and foreign form targets, and Studio ships no client script.
+Accounts are ASP.NET Core Identity users. Sign-in uses Identity's application cookie, HttpOnly and SameSite Strict, which expires after a sliding eight hours. Identity checks the user's security stamp on every request, so changing a user's role or password signs out their existing sessions at once. Five failed sign-ins in a row lock the account for five minutes, and an administrator password reset clears the lockout. Every form carries an antiforgery token. Pages send a Content-Security-Policy that forbids scripts, framing and foreign form targets, and allows the pages' style blocks only through a nonce issued for each response. Studio ships no client script.
 
 ## Admin UI in your own application
 
-The index pages come from the `Rowles.LeanCorpus.AdminUI` package, which an application can host itself over an embedded Server Core:
+The index pages come from the `LeanCorpus.AdminUI` package, which an application can host itself over an embedded Server Core:
 
 ~~~csharp
 builder.Services.AddLeanCorpusAdminUI(options =>
@@ -47,4 +47,4 @@ builder.Services.AddLeanCorpusAdminUI(options =>
 app.MapLeanCorpusAdminUI();
 ~~~
 
-The application supplies identity and the three policies; the defaults only require an authenticated user. The pages include their own styles, so they render inside the host layout.
+The application supplies identity and the three policies; the defaults only require an authenticated user. The pages include their own styles, so they render inside the host layout. If the host sends a Content-Security-Policy, it can allow those style blocks without `'unsafe-inline'` by putting a per-request nonce in `style-src` and storing the same value in `HttpContext.Items[LeanCorpusStyleNonce.ItemKey]` before the page renders.

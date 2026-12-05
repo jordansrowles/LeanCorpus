@@ -6,7 +6,7 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>Rowles.LeanCorpus.Server.Local</AssemblyName>
     <RootNamespace>Rowles.LeanCorpus.Server.Local</RootNamespace>
-    <PackageId>Rowles.LeanCorpus.Server.Local</PackageId>
+    <PackageId>LeanCorpus.Server.Local</PackageId>
     <Version>0.1.0-alpha.1</Version>
     <Authors>Jordan Rowles</Authors>
     <PackageReadmeFile>README.md</PackageReadmeFile>

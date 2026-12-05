@@ -19,7 +19,7 @@ relates-to: [ADR-S006, ADR-S009]
 
 ## Decision
 
-`Rowles.LeanCorpus.Server.Security` supplies identity for `Server.Local`. It plugs into the [ADR-S001](ADR-S001-public-server-boundary-and-interception-ports.md) authentication and authorisation ports, so Core enforces it for gRPC, REST and Studio alike.
+`LeanCorpus.Server.Security` supplies identity for `Server.Local`. It plugs into the [ADR-S001](ADR-S001-public-server-boundary-and-interception-ports.md) authentication and authorisation ports, so Core enforces it for gRPC, REST and Studio alike.
 
 | Area | Decision |
 | --- | --- |

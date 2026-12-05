@@ -1,6 +1,6 @@
 # Orchard Core search provider
 
-`Rowles.LeanCorpus.OrchardCore.Search` adds an embedded LeanCorpus indexing provider, Orchard's generic search service, and a native LeanCorpus query source. It stores each tenant's indexes locally and does not call an external service.
+`LeanCorpus.OrchardCore.Search` adds an embedded LeanCorpus indexing provider, Orchard's generic search service, and a native LeanCorpus query source. It stores each tenant's indexes locally and does not call an external service.
 
 The package is an optional Orchard Core module. It targets .NET 10 and .NET 11 and is built against Orchard Core 3.0.1. Building from source requires the .NET 11 SDK and preview C# compiler. The provider is released as `0.1.0-alpha.1`.
 
