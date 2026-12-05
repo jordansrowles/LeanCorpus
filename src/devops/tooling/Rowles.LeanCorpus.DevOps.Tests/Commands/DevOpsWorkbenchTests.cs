@@ -850,6 +850,7 @@ public sealed class DevOpsWorkbenchTests
 
     private sealed class RecordingCommandHandler : ICommandHandler
     {
+        public int Lab(LabCommandOptions options) => 0;
         public int Build(BuildCommandOptions options) => 0;
         public int Clean(CleanCommandOptions options) => 0;
         public int Docs(DocsCommandOptions options) => 0;

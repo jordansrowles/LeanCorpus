@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "name": "integrated-qualification",
+  "labs": [
+    {
+      "definition": "gc-qualification.lab.json"
+    },
+    {
+      "definition": "vector-qualification.lab.json"
+    }
+  ]
+}

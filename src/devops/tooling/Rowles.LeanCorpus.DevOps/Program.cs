@@ -7,7 +7,7 @@ using Rowles.LeanCorpus.DevOps.Testing;
 
 namespace Rowles.LeanCorpus.DevOps;
 
-internal static class Program
+internal static partial class Program
 {
     public static int Main(string[] args)
         => CommandLineApplication.Run(args, Console.Out, Console.Error);
@@ -62,6 +62,7 @@ internal static class Program
         root.Add(aot);
         root.Add(snowball);
         root.Add(lexicon);
+        root.Add(BuildLabCommand(handler, repository));
 
         return root;
     }
@@ -1634,6 +1635,7 @@ internal static class CommandLineApplication
 
 internal sealed class UnimplementedCommandHandler(TextWriter error) : ICommandHandler
 {
+    public int Lab(LabCommandOptions options) => Missing("lab");
     public int Build(BuildCommandOptions options) => Missing("build");
 
     public int Clean(CleanCommandOptions options) => Missing("clean");

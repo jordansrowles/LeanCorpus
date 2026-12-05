@@ -4,4 +4,8 @@
     <AssemblyName>devops-process-test-child</AssemblyName>
     <UseAppHost>true</UseAppHost>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Rowles.LeanCorpus.DevOps/Labs/LabProtocol.cs" Link="LabProtocol.cs" />
+    <Compile Include="../../benchmarks/Rowles.LeanCorpus.Lab.Workload/RuntimeAttestation.cs" Link="RuntimeAttestation.cs" />
+  </ItemGroup>
 </Project>

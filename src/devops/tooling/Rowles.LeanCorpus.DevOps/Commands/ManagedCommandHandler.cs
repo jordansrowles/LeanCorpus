@@ -19,7 +19,7 @@ using Spectre.Console;
 
 namespace Rowles.LeanCorpus.DevOps.Commands;
 
-internal sealed class ManagedCommandHandler(
+internal sealed partial class ManagedCommandHandler(
     TextWriter output,
     TextWriter error,
     CancellationToken operationCancellationToken = default,

@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "name": "gc-qualification",
+  "labs": [
+    {
+      "definition": "gc-qualification.lab.json"
+    }
+  ]
+}

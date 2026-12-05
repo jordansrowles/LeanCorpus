@@ -10,6 +10,7 @@
   <Project Path="core/langs/Rowles.LeanCorpus.Korean/Rowles.LeanCorpus.Korean.csproj" />
   <Project Path="core/langs/Rowles.LeanCorpus.SouthEastAsian/Rowles.LeanCorpus.SouthEastAsian.csproj" />
   <Project Path="devops/benchmarks/Rowles.LeanCorpus.Benchmark.Workloads/Rowles.LeanCorpus.Benchmark.Workloads.csproj" />
+  <Project Path="devops/benchmarks/Rowles.LeanCorpus.Lab.Workload/Rowles.LeanCorpus.Lab.Workload.csproj" />
   <Project Path="devops/benchmarks/Rowles.LeanCorpus.Benchmarks.Compression/Rowles.LeanCorpus.Benchmarks.Compression.csproj" />
   <Project Path="devops/benchmarks/Rowles.LeanCorpus.Benchmarks/Rowles.LeanCorpus.Benchmarks.csproj" />
   <Project Path="devops/benchmarks/Rowles.LeanCorpus.Profiling/Rowles.LeanCorpus.Profiling.csproj" />
