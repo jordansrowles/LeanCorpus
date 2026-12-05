@@ -275,7 +275,15 @@ public sealed class LocalServerCore : IIndexService, IHealthService, IDocumentSe
         if (!TryGetEntry(request.IndexName, out IndexRuntimeEntry? entry))
             return Failure<RefreshIndexResponse>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
 
-        entry!.Runtime.Commit(refresh: true);
+        try
+        {
+            entry!.Runtime.CommitOrThrow(refresh: true);
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            await PublishAuditAsync(start.Context, false, "storage_error", cancellationToken).ConfigureAwait(false);
+            return Failure<RefreshIndexResponse>(start.Context, new ApiFailure("storage_error", "The local index storage operation failed."));
+        }
         using SearcherLease lease = entry.Runtime.Searchers.AcquireLease();
         await PublishAuditAsync(start.Context, true, null, cancellationToken).ConfigureAwait(false);
         return Success(start.Context, new RefreshIndexResponse(request.IndexName, lease.CommitGeneration));
@@ -285,7 +293,7 @@ public sealed class LocalServerCore : IIndexService, IHealthService, IDocumentSe
     public ValueTask<ServiceResult<IndexMaintenanceResponse>> CommitAsync(string indexName, CancellationToken cancellationToken = default) =>
         RunMaintenanceAsync(OperationKind.CommitIndex, indexName, "commit", static runtime =>
         {
-            runtime.Commit(refresh: true);
+            runtime.CommitOrThrow(refresh: true);
             return 0;
         }, cancellationToken);
 
@@ -327,6 +335,11 @@ public sealed class LocalServerCore : IIndexService, IHealthService, IDocumentSe
         {
             await PublishAuditAsync(start.Context, false, "invalid_operation", cancellationToken).ConfigureAwait(false);
             return Failure<IndexMaintenanceResponse>(start.Context, new ApiFailure("invalid_operation", exception.Message));
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            await PublishAuditAsync(start.Context, false, "storage_error", cancellationToken).ConfigureAwait(false);
+            return Failure<IndexMaintenanceResponse>(start.Context, new ApiFailure("storage_error", "The local index storage operation failed."));
         }
         using SearcherLease afterLease = entry.Runtime.Searchers.AcquireLease();
         // Count the segments the published reader serves. The on-disk size report also counts superseded
@@ -791,6 +804,8 @@ public sealed class LocalServerCore : IIndexService, IHealthService, IDocumentSe
 
     private async ValueTask PublishAuditAsync(OperationContext context, bool success, string? failureCode, CancellationToken cancellationToken) =>
         await _ports.Audit.PublishAsync(new AuditEvent(context, success, failureCode), cancellationToken).ConfigureAwait(false);
+
+    internal LocalIndexHandle? GetHandleForTesting(string indexName) => TryGetEntry(indexName, out IndexRuntimeEntry? entry) ? entry!.Handle : null;
 
     private bool TryGetEntry(string indexName, out IndexRuntimeEntry? entry)
     {

@@ -122,6 +122,10 @@ public sealed class LeanCorpusClient : IDisposable
     /// Streams ingest batches and yields one acknowledgement per batch, in order. Up to
     /// <paramref name="maximumInFlight"/> batches are sent ahead of their acknowledgements.
     /// </summary>
+    /// <remarks>
+    /// If enumerating <paramref name="batches"/> throws, the call is cancelled and that exception is rethrown to the
+    /// caller. Batches already acknowledged stay applied; resend the rest with their idempotency keys.
+    /// </remarks>
     public async IAsyncEnumerable<IngestAck> IngestAsync(
         IAsyncEnumerable<IngestBatch> batches,
         int maximumInFlight = 4,
@@ -135,28 +139,71 @@ public sealed class LeanCorpusClient : IDisposable
         Task sender = SendAsync();
         try
         {
-            await foreach (IngestAck ack in call.ResponseStream.ReadAllAsync(stop.Token).ConfigureAwait(false))
+            IAsyncEnumerator<IngestAck> responses = call.ResponseStream.ReadAllAsync(stop.Token).GetAsyncEnumerator(stop.Token);
+            try
             {
-                window.Release();
-                yield return ack;
+                while (true)
+                {
+                    bool more;
+                    try
+                    {
+                        more = await responses.MoveNextAsync().ConfigureAwait(false);
+                    }
+                    catch (Exception) when (stop.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+                    {
+                        // Only a failed producer cancels the call while the caller has not: surface its exception
+                        // instead of the cancellation it caused.
+                        await sender.ConfigureAwait(false);
+                        throw;
+                    }
+                    if (!more)
+                        break;
+                    window.Release();
+                    yield return responses.Current;
+                }
+            }
+            finally
+            {
+                await responses.DisposeAsync().ConfigureAwait(false);
             }
             await sender.ConfigureAwait(false);
         }
         finally
         {
             await stop.CancelAsync().ConfigureAwait(false);
-            try { await sender.ConfigureAwait(false); }
-            catch (OperationCanceledException) { }
-            catch (RpcException) { }
+            // The sender's outcome was already observed above, or the caller abandoned the stream.
+            await sender.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             window.Dispose();
         }
 
         async Task SendAsync()
         {
-            await foreach (IngestBatch batch in batches.WithCancellation(stop.Token).ConfigureAwait(false))
+            IAsyncEnumerator<IngestBatch> producer = batches.GetAsyncEnumerator(stop.Token);
+            try
             {
-                await window.WaitAsync(stop.Token).ConfigureAwait(false);
-                await call.RequestStream.WriteAsync(batch, stop.Token).ConfigureAwait(false);
+                while (true)
+                {
+                    bool more;
+                    try
+                    {
+                        more = await producer.MoveNextAsync().ConfigureAwait(false);
+                    }
+                    catch (Exception) when (!stop.IsCancellationRequested)
+                    {
+                        // The request stream would never complete: the server would wait for another batch and the
+                        // reader for another acknowledgement. Cancelling the call ends both.
+                        await stop.CancelAsync().ConfigureAwait(false);
+                        throw;
+                    }
+                    if (!more)
+                        break;
+                    await window.WaitAsync(stop.Token).ConfigureAwait(false);
+                    await call.RequestStream.WriteAsync(producer.Current, stop.Token).ConfigureAwait(false);
+                }
+            }
+            finally
+            {
+                await producer.DisposeAsync().ConfigureAwait(false);
             }
             await call.RequestStream.CompleteAsync().ConfigureAwait(false);
         }

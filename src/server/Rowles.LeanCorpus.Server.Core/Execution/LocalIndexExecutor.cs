@@ -284,9 +284,14 @@ public sealed class LocalIndexExecutor(ServerCoreOptions options) : ILocalIndexE
     }
 
     /// <summary>
-    /// Opens a point-in-time scan: one operation lease and one searcher lease are held until the cursor is disposed,
+    /// Opens a point-in-time scan: a physical runtime pin and one searcher lease are held until the cursor is disposed,
     /// and every batch pages with search-after over that same snapshot.
     /// </summary>
+    /// <remarks>
+    /// The index's exclusive operation gate is held only while the pin and lease are taken. A cursor can stay open for
+    /// the whole scan duration, for example while a gRPC stream waits on HTTP/2 back-pressure, and holding the gate
+    /// for that time would block every search and write on the index.
+    /// </remarks>
     internal async ValueTask<IScanCursor> OpenScanAsync(LocalIndexHandle index, ScanRequest request, Action onClosed, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(index);
@@ -311,15 +316,33 @@ public sealed class LocalIndexExecutor(ServerCoreOptions options) : ILocalIndexE
         if (request.SearchAfter is { Count: > 0 } && !TryDecodeSearchAfter(request.SearchAfter, sorts, out after))
             throw new LocalExecutionException(new ApiFailure("invalid_search_after", "Search-after is not a valid cursor for the requested sort order."));
 
-        IDisposable operation = await index.EnterOperationAsync(cancellationToken).ConfigureAwait(false);
+        IDisposable pin;
+        SearcherLease lease;
+        using (await index.EnterOperationAsync(cancellationToken).ConfigureAwait(false))
+        {
+            IndexRuntime admitted = index.Runtime;
+            pin = admitted.EnterPhysicalOperation();
+            try
+            {
+                lease = admitted.Searchers.AcquireLease();
+            }
+            catch
+            {
+                pin.Dispose();
+                throw;
+            }
+        }
+
         try
         {
-            SearcherLease lease = runtime.Searchers.AcquireLease();
-            return new LocalScanCursor(lease, operation, query!, sorts, after, request, DateTimeOffset.UtcNow + _options.MaximumScanDuration, onClosed);
+            return new LocalScanCursor(lease, pin, query!, sorts, after, request, DateTimeOffset.UtcNow + _options.MaximumScanDuration, onClosed);
         }
         catch
         {
-            operation.Dispose();
+            // Counting can fail, for example on an expansion limit or a read failure. A leaked lease would pin its
+            // generation and stop the physical runtime from closing.
+            try { lease.Dispose(); }
+            finally { pin.Dispose(); }
             throw;
         }
     }
@@ -327,7 +350,7 @@ public sealed class LocalIndexExecutor(ServerCoreOptions options) : ILocalIndexE
     private sealed class LocalScanCursor : IScanCursor
     {
         private readonly SearcherLease _lease;
-        private readonly IDisposable _operation;
+        private readonly IDisposable _pin;
         private readonly Query _query;
         private readonly List<SortField> _sorts;
         private readonly ScanRequest _request;
@@ -337,10 +360,10 @@ public sealed class LocalIndexExecutor(ServerCoreOptions options) : ILocalIndexE
         private bool _exhausted;
         private int _disposed;
 
-        internal LocalScanCursor(SearcherLease lease, IDisposable operation, Query query, List<SortField> sorts, SearchAfterValue[]? after, ScanRequest request, DateTimeOffset deadline, Action onClosed)
+        internal LocalScanCursor(SearcherLease lease, IDisposable pin, Query query, List<SortField> sorts, SearchAfterValue[]? after, ScanRequest request, DateTimeOffset deadline, Action onClosed)
         {
             _lease = lease;
-            _operation = operation;
+            _pin = pin;
             _query = query;
             _sorts = sorts;
             _after = after;
@@ -393,7 +416,7 @@ public sealed class LocalIndexExecutor(ServerCoreOptions options) : ILocalIndexE
             }
             finally
             {
-                try { _operation.Dispose(); }
+                try { _pin.Dispose(); }
                 finally { _onClosed(); }
             }
             return ValueTask.CompletedTask;

@@ -369,6 +369,76 @@ public sealed class GrpcTransportTests
     }
 
     [Fact]
+    public async Task AStalledScanStreamDoesNotBlockSearchesOrWritesOnItsIndex()
+    {
+        await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http2, configureCore: options => options.MaximumConcurrentScans = 1);
+        using LeanCorpusClient client = host.CreateGrpcClient();
+        CreateIndexRequest index = BooksIndex();
+        index.Schema.Fields.Add(new FieldDefinition { Name = "padding", Type = FieldType.Text, Indexed = false, Stored = true });
+        await client.Indices.CreateIndexAsync(index, cancellationToken: Ct);
+
+        // About 8 MiB of stored documents, far more than the HTTP/2 flow-control windows: once the client stops
+        // reading, the server's scan writer waits on back-pressure with its cursor open.
+        const int documents = 2000;
+        string padding = new('p', 4096);
+        for (int offset = 0; offset < documents; offset += 100)
+        {
+            BulkDocumentsRequest bulk = new() { IndexName = "books", Refresh = offset + 100 >= documents };
+            for (int i = offset; i < offset + 100; i++)
+                bulk.Operations.Add(DocumentJson.Index($"book-{i:D4}", $$"""{"title":"Streaming book {{i}}","isbn":"isbn-{{i}}","serial":{{i}},"padding":"{{padding}}"}"""));
+            BulkDocumentsResponse response = await client.Documents.BulkDocumentsAsync(bulk, cancellationToken: Ct);
+            Assert.All(response.Items, item => Assert.True(item.Accepted, item.Failure?.Message));
+        }
+
+        using AsyncServerStreamingCall<ScanBatch> stalled = client.Search.Scan(
+            new ScanRequest { IndexName = "books", Query = Queries.QueryString("streaming"), BatchSize = 50 }, cancellationToken: Ct);
+        Assert.True(await stalled.ResponseStream.MoveNext(Ct));
+        int scanned = stalled.ResponseStream.Current.Hits.Count;
+
+        // The stalled cursor still holds the only scan slot, so the stream really is stalled server-side.
+        RpcException limited = await Assert.ThrowsAsync<RpcException>(async () =>
+        {
+            using AsyncServerStreamingCall<ScanBatch> second = client.Search.Scan(new ScanRequest { IndexName = "books", Query = Queries.QueryString("streaming") }, cancellationToken: Ct);
+            await second.ResponseStream.MoveNext(Ct);
+        });
+        Assert.Equal("scan_limit_reached", Failure(limited).Code);
+
+        TimeSpan bound = TimeSpan.FromSeconds(30);
+        SearchResponse found = await client.Search.SearchAsync(new SearchRequest { IndexName = "books", Query = Queries.Term("isbn", "isbn-7") }, cancellationToken: Ct).ResponseAsync.WaitAsync(bound, Ct);
+        Assert.Equal(1, found.TotalHits);
+        BulkDocumentsRequest late = new() { IndexName = "books", Refresh = true };
+        late.Operations.Add(Book(5000));
+        BulkDocumentsResponse written = await client.Documents.BulkDocumentsAsync(late, cancellationToken: Ct).ResponseAsync.WaitAsync(bound, Ct);
+        Assert.True(written.Items[0].Accepted);
+
+        // Reading again, the stream finishes its own snapshot, without the later write.
+        while (await stalled.ResponseStream.MoveNext(Ct))
+            scanned += stalled.ResponseStream.Current.Hits.Count;
+        Assert.Equal(documents, scanned);
+    }
+
+    [Fact]
+    public async Task IngestSurfacesAProducerFailureInsteadOfWaitingForever()
+    {
+        await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http2);
+        using LeanCorpusClient client = host.CreateGrpcClient();
+        await client.Indices.CreateIndexAsync(BooksIndex(), cancellationToken: Ct);
+
+        static async IAsyncEnumerable<IngestBatch> FailingProducer()
+        {
+            IngestBatch message = new() { BatchId = "batch-0", IndexName = "books", IdempotencyKey = "producer-0" };
+            message.Operations.Add(Book(1));
+            yield return message;
+            await Task.Yield();
+            throw new InvalidOperationException("controlled producer failure");
+        }
+
+        InvalidOperationException failure = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await client.IngestAsync(FailingProducer(), cancellationToken: Ct).ToListAsync(cancellationToken: Ct).AsTask().WaitAsync(TimeSpan.FromSeconds(30), Ct));
+        Assert.Equal("controlled producer failure", failure.Message);
+    }
+
+    [Fact]
     public async Task GrpcCallsAuthenticateWithApiKeysAndReportFailuresInTrailers()
     {
         await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http2, secured: true);
