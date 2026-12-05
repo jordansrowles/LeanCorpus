@@ -530,6 +530,9 @@ public sealed class DocsSiteAcceptanceTests
     {
         await using var site = await BrowserSite.StartAsync();
         var page = await site.NewPageAsync();
+        // Only local resources are under test. Abort external requests, such as the README's badge images,
+        // so a slow third-party host cannot hold NetworkIdle open past the navigation timeout.
+        await page.RouteAsync("**/*", route => site.IsSameOrigin(route.Request.Url) ? route.ContinueAsync() : route.AbortAsync());
         var browserErrors = new List<string>();
         page.PageError += (_, message) => browserErrors.Add(message);
         page.Response += (_, response) =>
