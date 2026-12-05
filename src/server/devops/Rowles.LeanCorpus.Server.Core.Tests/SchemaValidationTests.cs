@@ -78,6 +78,70 @@ public sealed class SchemaValidationTests
         }
     }
 
+    [Fact]
+    public async Task CustomAnalysisChainsAreBuiltFromRegisteredComponents()
+    {
+        string root = TemporaryRoot();
+        try
+        {
+            using LocalServerCore server = await LocalServerCore.OpenAsync(new ServerCoreOptions { DataRoot = root });
+            Dictionary<string, AnalysisDefinition> analysis = new()
+            {
+                ["folded"] = new AnalysisDefinition("whitespace", ["html_strip"], ["lowercase", "accent_folding"])
+            };
+            CreateIndexRequest create = new(
+                "custom",
+                new IndexSchema([new IndexFieldDefinition("body", IndexFieldType.Text, true, true, Analyser: "folded")], analysis),
+                new IndexTopologySettings(1, 0),
+                new MutableIndexSettings(null, null, "body", null));
+            Assert.True((await server.CreateAsync(create)).IsSuccess);
+
+            using JsonDocument document = JsonDocument.Parse("{\"body\":\"<b>Caf\u00e9</b> R\u00c9SUM\u00c9 hello-world\"}");
+            Assert.True((await server.BulkAsync(new BulkDocumentsRequest("custom",
+                [new BulkDocumentOperation(DocumentOperationKind.Index, "one", document.RootElement.Clone())], Refresh: true))).IsSuccess);
+
+            // Accent folding and lowercasing come from the chain; the whitespace tokeniser keeps "hello-world" whole and
+            // the HTML is stripped. StandardAnalyser, which F1 silently substituted, would fail the first and third checks.
+            foreach ((string term, int expected) in new[] { ("cafe", 1), ("resume", 1), ("hello-world", 1), ("hello", 0), ("b", 0) })
+            {
+                var result = await server.SearchAsync("custom", new Rowles.LeanCorpus.Server.Abstractions.Contracts.Search.SearchRequest(
+                    new Rowles.LeanCorpus.Server.Abstractions.Contracts.Search.TermQueryDefinition("body", term)));
+                Assert.True(expected == result.Value!.Hits.Count, $"term '{term}': expected {expected} hits, got {result.Value.Hits.Count}");
+            }
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Theory]
+    [InlineData("missing", "lowercase", "html_strip")]
+    [InlineData("whitespace", "missing", "html_strip")]
+    [InlineData("whitespace", "lowercase", "missing")]
+    public async Task UnknownAnalysisComponentsAreRejected(string tokeniser, string tokenFilter, string characterFilter)
+    {
+        string root = TemporaryRoot();
+        try
+        {
+            using LocalServerCore server = await LocalServerCore.OpenAsync(new ServerCoreOptions { DataRoot = root });
+            CreateIndexRequest request = new(
+                "invalid",
+                new IndexSchema(
+                    [new IndexFieldDefinition("body", IndexFieldType.Text, true, true, Analyser: "chain")],
+                    new Dictionary<string, AnalysisDefinition> { ["chain"] = new(tokeniser, [characterFilter], [tokenFilter]) }),
+                new IndexTopologySettings(1, 0),
+                new MutableIndexSettings(null, null, null, null));
+            var result = await server.CreateAsync(request);
+            Assert.Equal("invalid_schema", result.Failure?.Code);
+            Assert.Contains("missing", result.Failure!.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
     private static string TemporaryRoot() => RepositoryTemporaryStorage.NewPath("server-tests", "lean-corpus-server-schema-");
     private static void DeleteRoot(string root) { if (Directory.Exists(root)) Directory.Delete(root, true); }
 }

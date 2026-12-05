@@ -1,4 +1,6 @@
+using System.Buffers;
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using Google.Protobuf;
 using Google.Protobuf.WellKnownTypes;
@@ -8,223 +10,464 @@ using Rowles.LeanCorpus.Server.Abstractions.Contracts.Documents;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Inspection;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Search;
-using GrpcContracts = Rowles.LeanCorpus.Server.Grpc.Contracts;
-using ContractExplainResponse = Rowles.LeanCorpus.Server.Abstractions.Contracts.Search.ExplainResponse;
-using ContractHealthResponse = Rowles.LeanCorpus.Server.Abstractions.Contracts.Inspection.HealthResponse;
-using ContractInspectionResponse = Rowles.LeanCorpus.Server.Abstractions.Contracts.Inspection.InspectionResponse;
-using ContractReadinessResponse = Rowles.LeanCorpus.Server.Abstractions.Contracts.Inspection.ReadinessResponse;
-using ContractSearchResponse = Rowles.LeanCorpus.Server.Abstractions.Contracts.Search.SearchResponse;
+using V1 = Rowles.LeanCorpus.Grpc.V1;
 
 namespace Rowles.LeanCorpus.Server.Grpc;
 
+/// <summary>Maps between the typed version-one protobuf contract and the transport-neutral Abstractions contracts.</summary>
 internal static class GrpcContractMapper
 {
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    internal const string FailureCodeTrailer = "leancorpus-failure-code";
+    internal const string RetryableTrailer = "leancorpus-retryable";
+    internal const string RequestIdTrailer = "leancorpus-request-id";
 
-    internal static T FromStruct<T>(Struct? value, string missingMessage)
+    // ---- Failures ----
+
+    /// <summary>Returns the value of a successful result, or throws the failure as a gRPC status with trailers.</summary>
+    internal static T Unwrap<T>(ServiceResult<T> result)
     {
-        if (value is null)
-            throw InvalidArgument(missingMessage);
-        try
-        {
-            return JsonSerializer.Deserialize<T>(JsonFormatter.Default.Format(value), JsonOptions)
-                ?? throw new JsonException(missingMessage);
-        }
-        catch (JsonException exception)
-        {
-            throw InvalidArgument(exception.Message);
-        }
+        if (result.Failure is { } failure)
+            throw ToRpcException(failure, result.Metadata.RequestId);
+        return result.Value!;
     }
 
-    internal static JsonElement ToJsonElement(Struct value)
+    internal static RpcException ToRpcException(ApiFailure failure, string? requestId)
     {
-        using JsonDocument document = JsonDocument.Parse(JsonFormatter.Default.Format(value));
-        return document.RootElement.Clone();
+        Metadata trailers = new()
+        {
+            { FailureCodeTrailer, failure.Code },
+            { RetryableTrailer, failure.Retryable ? "true" : "false" },
+        };
+        if (!string.IsNullOrEmpty(requestId))
+            trailers.Add(RequestIdTrailer, requestId);
+        return new RpcException(new Status(StatusFor(failure.Code), failure.Message), trailers);
     }
 
-    internal static IReadOnlyList<object?>? FromList(ListValue? value)
+    /// <summary>Maps contract failure codes to gRPC status codes, mirroring the REST status mapping.</summary>
+    internal static StatusCode StatusFor(string code) => code switch
     {
-        if (value is null || value.Values.Count == 0)
+        "index_not_found" => StatusCode.NotFound,
+        "index_exists" => StatusCode.AlreadyExists,
+        "idempotency_conflict" or "scan_expired" => StatusCode.Aborted,
+        "unauthenticated" => StatusCode.Unauthenticated,
+        "forbidden" or "inspection_denied" or "feature_unavailable" => StatusCode.PermissionDenied,
+        "route_unavailable" or "consistency_unavailable" or "consistency_wait_cancelled" or "server_stopping" => StatusCode.Unavailable,
+        "consistency_wait_timeout" => StatusCode.DeadlineExceeded,
+        "document_too_large" or "scan_limit_reached" => StatusCode.ResourceExhausted,
+        "confirmation_required" or "write_token_required" => StatusCode.FailedPrecondition,
+        "unsupported_query" or "unsupported_search" or "unsupported_facet" or "highlights_not_supported" or "explain_not_supported"
+            or "inspection_not_supported" or "durability_not_supported" or "scan_not_supported" => StatusCode.Unimplemented,
+        _ when code.StartsWith("invalid_", StringComparison.Ordinal) => StatusCode.InvalidArgument,
+        "unknown_field" or "multi_value_not_allowed" or "schema_validation" or "query_too_complex" => StatusCode.InvalidArgument,
+        _ => StatusCode.Internal,
+    };
+
+    internal static RpcException InvalidArgument(string message) =>
+        ToRpcException(new ApiFailure("invalid_request", message), null);
+
+    internal static V1.ContractFailure? ToGrpc(ApiFailure? failure)
+    {
+        if (failure is null)
             return null;
-        return JsonSerializer.Deserialize<object?[]>(JsonFormatter.Default.Format(value), JsonOptions);
+        V1.ContractFailure mapped = new() { Code = failure.Code, Message = failure.Message, Retryable = failure.Retryable };
+        if (failure.Details is not null)
+        {
+            foreach ((string key, string value) in failure.Details)
+                mapped.Details[key] = value;
+        }
+        return mapped;
     }
 
-    internal static TEnum ParseEnum<TEnum>(string value, TEnum? defaultValue = null) where TEnum : struct, System.Enum
+    internal static V1.ResponseMetadata ToGrpc(ResponseMetadata metadata) => new()
     {
-        if (string.IsNullOrWhiteSpace(value) && defaultValue.HasValue)
-            return defaultValue.Value;
-        if (System.Enum.TryParse(value, ignoreCase: true, out TEnum parsed) && System.Enum.IsDefined(parsed))
-            return parsed;
-        throw InvalidArgument($"'{value}' is not a valid {typeof(TEnum).Name} value.");
+        RequestId = metadata.RequestId,
+        ApiVersion = metadata.ApiVersion,
+        GeneratedUtc = metadata.GeneratedUtc.ToString("O", CultureInfo.InvariantCulture),
+    };
+
+    // ---- Queries ----
+
+    internal static QueryDefinition ToContract(V1.Query? query, string missingMessage = "A query is required.")
+    {
+        if (query is null)
+            throw InvalidArgument(missingMessage);
+        return query.KindCase switch
+        {
+            V1.Query.KindOneofCase.QueryString => new QueryStringDefinition(query.QueryString.Text, query.QueryString.HasDefaultField ? query.QueryString.DefaultField : null),
+            V1.Query.KindOneofCase.Term => new TermQueryDefinition(query.Term.Field, query.Term.Value),
+            V1.Query.KindOneofCase.Boolean => new BooleanQueryDefinition(
+                Clauses(query.Boolean.Must),
+                Clauses(query.Boolean.Should),
+                Clauses(query.Boolean.MustNot),
+                query.Boolean.HasMinimumShouldMatch ? query.Boolean.MinimumShouldMatch : null),
+            V1.Query.KindOneofCase.Phrase => new PhraseQueryDefinition(query.Phrase.Field, query.Phrase.Terms.ToArray(), query.Phrase.Slop),
+            V1.Query.KindOneofCase.Prefix => new PrefixQueryDefinition(query.Prefix.Field, query.Prefix.Prefix),
+            V1.Query.KindOneofCase.Wildcard => new WildcardQueryDefinition(query.Wildcard.Field, query.Wildcard.Pattern),
+            V1.Query.KindOneofCase.Regexp => new RegexpQueryDefinition(query.Regexp.Field, query.Regexp.Pattern),
+            V1.Query.KindOneofCase.SpanNear => new SpanNearQueryDefinition(
+                query.SpanNear.Clauses.Select(clause => ToContract(clause)).ToArray(), query.SpanNear.Slop, query.SpanNear.InOrder),
+            V1.Query.KindOneofCase.Vector => new VectorQueryDefinition(
+                query.Vector.Field,
+                query.Vector.Vector.ToArray(),
+                query.Vector.CandidateCount,
+                query.Vector.Filter is null ? null : ToContract(query.Vector.Filter)),
+            _ => throw InvalidArgument(missingMessage),
+        };
+
+        static QueryDefinition[]? Clauses(IReadOnlyCollection<V1.Query> clauses) =>
+            clauses.Count == 0 ? null : clauses.Select(clause => ToContract(clause)).ToArray();
     }
 
-    internal static Rowles.LeanCorpus.Server.Abstractions.Contracts.Search.SortDefinition ToContract(GrpcContracts.SortDefinition value) =>
-        new(value.Field, ParseEnum<SortDirection>(value.Direction, SortDirection.Descending));
+    internal static SortDefinition ToContract(V1.SortDefinition value) =>
+        new(value.Field, value.Direction == V1.SortDirection.Ascending ? SortDirection.Ascending : SortDirection.Descending);
 
-    internal static Rowles.LeanCorpus.Server.Abstractions.Contracts.Search.FacetDefinition ToContract(GrpcContracts.FacetDefinition value) =>
+    internal static FacetDefinition ToContract(V1.FacetDefinition value) =>
         new(
             value.Name,
             value.Field,
-            ParseEnum<FacetKind>(value.Kind),
+            value.Kind == V1.FacetKind.Range ? FacetKind.Range : FacetKind.Terms,
             value.HasSize ? value.Size : null,
-            value.Ranges.Select(range => new Rowles.LeanCorpus.Server.Abstractions.Contracts.Search.FacetRange(
-                range.Key,
-                range.HasFrom ? range.From : null,
-                range.HasTo ? range.To : null)).ToArray());
+            value.Ranges.Select(range => new FacetRange(range.Key, range.HasFrom ? range.From : null, range.HasTo ? range.To : null)).ToArray());
 
-    internal static GrpcContracts.ListIndexesResponse ToGrpc(ServiceResult<IReadOnlyList<IndexSummary>> result)
+    internal static RequestedConsistency ToContract(V1.ReadConsistency value) => value switch
     {
-        GrpcContracts.ListIndexesResponse response = new() { Metadata = ToGrpc(result.Metadata), Failure = ToGrpc(result.Failure) };
-        if (result.Value is not null)
-            response.Indices.AddRange(result.Value.Select(ToGrpc));
-        return response;
+        V1.ReadConsistency.Local => RequestedConsistency.Local,
+        V1.ReadConsistency.Primary => RequestedConsistency.Primary,
+        V1.ReadConsistency.Replica => RequestedConsistency.Replica,
+        V1.ReadConsistency.ReadYourWrites => RequestedConsistency.ReadYourWrites,
+        _ => throw InvalidArgument($"'{value}' is not a valid read consistency."),
+    };
+
+    internal static WriteToken? ToContract(V1.WriteToken? token) => token is null
+        ? null
+        : new WriteToken(token.Version, token.IndexId, token.SequenceNumber, token.HasCommitGeneration ? token.CommitGeneration : null, token.HasContentToken ? token.ContentToken : null);
+
+    internal static SearchRequest ToContract(V1.SearchRequest request) => new(
+        ToContract(request.Query),
+        request.HasSize ? request.Size : 10,
+        ReadCursor(request.SearchAfterJson),
+        request.Sort.Select(ToContract).ToArray(),
+        request.Facets.Select(ToContract).ToArray(),
+        ToContract(request.Consistency),
+        !request.HasIncludeDocuments || request.IncludeDocuments,
+        request.IncludeHighlights,
+        ToContract(request.ReadToken));
+
+    internal static ScanRequest ToContract(V1.ScanRequest request) => new(
+        ToContract(request.Query),
+        request.BatchSize == 0 ? 500 : request.BatchSize,
+        request.Sort.Count == 0 ? null : request.Sort.Select(ToContract).ToArray(),
+        ReadCursor(request.SearchAfterJson),
+        !request.HasIncludeDocuments || request.IncludeDocuments);
+
+    // ---- Schema and settings ----
+
+    internal static IndexSchema ToContract(V1.IndexSchema? schema)
+    {
+        if (schema is null)
+            throw InvalidArgument("An index schema is required.");
+        IndexFieldDefinition[] fields = schema.Fields.Select(field => new IndexFieldDefinition(
+            field.Name,
+            ToContract(field.Type),
+            field.Indexed,
+            field.Stored,
+            field.MultiValued,
+            field.HasAnalyser ? field.Analyser : null,
+            field.HasVectorDimensions ? field.VectorDimensions : null)).ToArray();
+        Dictionary<string, AnalysisDefinition> analysis = schema.Analysis.ToDictionary(
+            pair => pair.Key,
+            pair => new AnalysisDefinition(pair.Value.Tokeniser, pair.Value.CharacterFilters.ToArray(), pair.Value.TokenFilters.ToArray()),
+            StringComparer.Ordinal);
+        return new IndexSchema(fields, analysis);
     }
 
-    internal static GrpcContracts.IndexMutationResponse ToGrpc(ServiceResult<IndexSummary> result) => new()
+    internal static MutableIndexSettings ToContract(V1.IndexSettings? settings) => settings is null
+        ? new MutableIndexSettings(null, null, null, null)
+        : new MutableIndexSettings(
+            settings.RefreshInterval?.ToTimeSpan(),
+            settings.CommitInterval?.ToTimeSpan(),
+            settings.HasDefaultField ? settings.DefaultField : null,
+            settings.HasMaximumQueryClauses ? settings.MaximumQueryClauses : null);
+
+    private static IndexFieldType ToContract(V1.FieldType type) => type switch
     {
-        Metadata = ToGrpc(result.Metadata),
-        Index = result.Value is null ? null : ToGrpc(result.Value),
-        Failure = ToGrpc(result.Failure)
+        V1.FieldType.Text => IndexFieldType.Text,
+        V1.FieldType.Keyword => IndexFieldType.Keyword,
+        V1.FieldType.Int64 => IndexFieldType.Int64,
+        V1.FieldType.Double => IndexFieldType.Double,
+        V1.FieldType.Boolean => IndexFieldType.Boolean,
+        V1.FieldType.DateTime => IndexFieldType.DateTime,
+        V1.FieldType.Binary => IndexFieldType.Binary,
+        V1.FieldType.Vector => IndexFieldType.Vector,
+        _ => throw InvalidArgument($"'{type}' is not a valid field type."),
     };
 
-    internal static GrpcContracts.DeleteIndexResponse ToGrpc(ServiceResult<bool> result) => new()
+    private static V1.FieldType ToGrpc(IndexFieldType type) => type switch
     {
-        Metadata = ToGrpc(result.Metadata),
-        Deleted = result.Value,
-        Failure = ToGrpc(result.Failure)
+        IndexFieldType.Text => V1.FieldType.Text,
+        IndexFieldType.Keyword => V1.FieldType.Keyword,
+        IndexFieldType.Int64 => V1.FieldType.Int64,
+        IndexFieldType.Double => V1.FieldType.Double,
+        IndexFieldType.Boolean => V1.FieldType.Boolean,
+        IndexFieldType.DateTime => V1.FieldType.DateTime,
+        IndexFieldType.Binary => V1.FieldType.Binary,
+        IndexFieldType.Vector => V1.FieldType.Vector,
+        _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
     };
 
-    internal static GrpcContracts.RefreshIndexResponse ToGrpc(ServiceResult<Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing.RefreshIndexResponse> result) => new()
+    internal static V1.IndexSchema ToGrpc(IndexSchema schema)
     {
-        Metadata = ToGrpc(result.Metadata),
-        IndexName = result.Value?.IndexName ?? string.Empty,
-        CommitGeneration = result.Value?.CommitGeneration ?? 0,
-        Failure = ToGrpc(result.Failure)
-    };
-
-    internal static GrpcContracts.BulkDocumentsResponse ToGrpc(ServiceResult<Rowles.LeanCorpus.Server.Abstractions.Contracts.Documents.BulkDocumentsResponse> result)
-    {
-        GrpcContracts.BulkDocumentsResponse response = new()
+        V1.IndexSchema mapped = new();
+        foreach (IndexFieldDefinition field in schema.Fields)
         {
-            Metadata = ToGrpc(result.Metadata),
-            Acknowledged = result.Value?.Acknowledged ?? false,
-            Failure = ToGrpc(result.Failure)
-        };
-        if (result.Value?.CommitGeneration is long generation)
-            response.CommitGeneration = generation;
-        if (result.Value?.WriteToken is { } token)
-            response.WriteToken = ToGrpc(token);
-        if (result.Value is not null)
-        {
-            response.Items.AddRange(result.Value.Items.Select(item => new GrpcContracts.BulkDocumentResult
+            V1.FieldDefinition definition = new()
             {
-                DocumentId = item.DocumentId,
-                Accepted = item.Accepted,
-                Failure = ToGrpc(item.Failure)
-            }));
+                Name = field.Name,
+                Type = ToGrpc(field.Type),
+                Indexed = field.Indexed,
+                Stored = field.Stored,
+                MultiValued = field.MultiValued,
+            };
+            if (field.Analyser is not null) definition.Analyser = field.Analyser;
+            if (field.VectorDimensions is { } dimensions) definition.VectorDimensions = dimensions;
+            mapped.Fields.Add(definition);
         }
-        return response;
+        foreach ((string name, AnalysisDefinition analysis) in schema.Analysis)
+        {
+            V1.AnalysisDefinition definition = new() { Tokeniser = analysis.Tokeniser };
+            definition.CharacterFilters.AddRange(analysis.CharacterFilters);
+            definition.TokenFilters.AddRange(analysis.TokenFilters);
+            mapped.Analysis.Add(name, definition);
+        }
+        return mapped;
     }
 
-    internal static GrpcContracts.SearchResponse ToGrpc(ServiceResult<ContractSearchResponse> result)
+    internal static V1.IndexSettings ToGrpc(MutableIndexSettings settings)
     {
-        GrpcContracts.SearchResponse response = new()
+        V1.IndexSettings mapped = new()
         {
-            Metadata = ToGrpc(result.Metadata),
-            Failure = ToGrpc(result.Failure)
+            RefreshInterval = settings.RefreshInterval is { } refresh ? Duration.FromTimeSpan(refresh) : null,
+            CommitInterval = settings.CommitInterval is { } commit ? Duration.FromTimeSpan(commit) : null,
         };
-        if (result.Value is not { } value)
-            return response;
+        if (settings.DefaultField is not null) mapped.DefaultField = settings.DefaultField;
+        if (settings.MaximumQueryClauses is { } clauses) mapped.MaximumQueryClauses = clauses;
+        return mapped;
+    }
 
-        response.TotalHits = value.TotalHits;
-        response.TotalHitsRelation = value.TotalHitsRelation.ToString();
-        response.ScoringModel = value.ScoringModel.ToString();
-        response.ShardsTotal = value.Shards.Total;
-        response.ShardsSuccessful = value.Shards.Successful;
-        response.ShardsFailed = value.Shards.Failed;
-        response.ShardsSkipped = value.Shards.Skipped;
-        response.TookMilliseconds = value.Timing.TookMilliseconds;
-        response.IsPartial = value.IsPartial;
-        response.Hits.AddRange(value.Hits.Select(hit => new GrpcContracts.SearchHit
+    // ---- Documents ----
+
+    internal static DocumentOperationKind ToContract(V1.DocumentOperationKind kind) => kind switch
+    {
+        V1.DocumentOperationKind.DocumentOperationIndex => DocumentOperationKind.Index,
+        V1.DocumentOperationKind.DocumentOperationUpdate => DocumentOperationKind.Update,
+        V1.DocumentOperationKind.DocumentOperationDelete => DocumentOperationKind.Delete,
+        _ => throw InvalidArgument($"'{kind}' is not a valid document operation."),
+    };
+
+    internal static RequestedWriteDurability ToContract(V1.WriteDurability durability) => durability switch
+    {
+        V1.WriteDurability.Memory => RequestedWriteDurability.Memory,
+        V1.WriteDurability.LocalFsync => RequestedWriteDurability.LocalFsync,
+        V1.WriteDurability.Quorum => RequestedWriteDurability.Quorum,
+        V1.WriteDurability.Replicated => RequestedWriteDurability.Replicated,
+        _ => throw InvalidArgument($"'{durability}' is not a valid write durability."),
+    };
+
+    internal static BulkDocumentsRequest ToContract(string indexName, IEnumerable<V1.DocumentOperation> operations, bool refresh, string idempotencyKey, V1.WriteDurability durability) => new(
+        indexName,
+        operations.Select(operation => new BulkDocumentOperation(
+            ToContract(operation.Kind),
+            operation.DocumentId,
+            ReadDocument(operation.DocumentJson, operation.DocumentId),
+            string.IsNullOrWhiteSpace(operation.IdempotencyKey) ? null : operation.IdempotencyKey)).ToArray(),
+        refresh,
+        string.IsNullOrWhiteSpace(idempotencyKey) ? null : idempotencyKey,
+        ToContract(durability));
+
+    private static JsonElement? ReadDocument(ByteString json, string documentId)
+    {
+        if (json.IsEmpty)
+            return null;
+        try
         {
-            DocumentId = hit.DocumentId,
-            Score = hit.Score,
-            Document = hit.Document is { } document ? ToStruct(document) : null,
-            SortValues = ToList(hit.SortValues)
-        }));
-        if (value.NextSearchAfter is not null)
-            response.NextSearchAfter = ToList(value.NextSearchAfter);
+            using JsonDocument document = JsonDocument.Parse(json.Memory);
+            return document.RootElement.Clone();
+        }
+        catch (JsonException exception)
+        {
+            throw ToRpcException(new ApiFailure("invalid_document", $"Document '{documentId}' is not valid JSON: {exception.Message}"), null);
+        }
+    }
+
+    internal static V1.DocumentResult ToGrpc(BulkDocumentResult item) => new()
+    {
+        DocumentId = item.DocumentId,
+        Accepted = item.Accepted,
+        Failure = ToGrpc(item.Failure),
+    };
+
+    internal static V1.WriteToken? ToGrpc(WriteToken? token)
+    {
+        if (token is null)
+            return null;
+        V1.WriteToken mapped = new() { Version = token.Version, IndexId = token.IndexId, SequenceNumber = token.SequenceNumber };
+        if (token.CommitGeneration is { } generation) mapped.CommitGeneration = generation;
+        if (token.ContentToken is { } content) mapped.ContentToken = content;
+        return mapped;
+    }
+
+    // ---- JSON payloads ----
+
+    internal static ByteString ToBytes(JsonElement? value) =>
+        value is { } element ? ByteString.CopyFromUtf8(element.GetRawText()) : ByteString.Empty;
+
+    /// <summary>Writes a cursor or sort-value list as JSON without reflection, so Int64 values stay exact.</summary>
+    internal static ByteString WriteCursor(IReadOnlyList<object?>? values)
+    {
+        if (values is null)
+            return ByteString.Empty;
+        ArrayBufferWriter<byte> buffer = new();
+        using (Utf8JsonWriter writer = new(buffer))
+        {
+            writer.WriteStartArray();
+            foreach (object? value in values)
+            {
+                switch (value)
+                {
+                    case null: writer.WriteNullValue(); break;
+                    case string text: writer.WriteStringValue(text); break;
+                    case bool flag: writer.WriteBooleanValue(flag); break;
+                    case int number: writer.WriteNumberValue(number); break;
+                    case long number: writer.WriteNumberValue(number); break;
+                    case float number: writer.WriteNumberValue(number); break;
+                    case double number: writer.WriteNumberValue(number); break;
+                    case decimal number: writer.WriteNumberValue(number); break;
+                    case JsonElement element: element.WriteTo(writer); break;
+                    default: writer.WriteStringValue(Convert.ToString(value, CultureInfo.InvariantCulture)); break;
+                }
+            }
+            writer.WriteEndArray();
+        }
+        return ByteString.CopyFrom(buffer.WrittenSpan);
+    }
+
+    /// <summary>Reads a cursor written by <see cref="WriteCursor"/> into the JSON element values the executor decodes.</summary>
+    internal static IReadOnlyList<object?>? ReadCursor(ByteString json)
+    {
+        if (json.IsEmpty)
+            return null;
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(json.Memory);
+            if (document.RootElement.ValueKind != JsonValueKind.Array)
+                throw ToRpcException(new ApiFailure("invalid_search_after", "Search-after must be a JSON array."), null);
+            return document.RootElement.EnumerateArray()
+                .Select(static element => element.ValueKind == JsonValueKind.Null ? null : (object?)element.Clone())
+                .ToArray();
+        }
+        catch (JsonException exception)
+        {
+            throw ToRpcException(new ApiFailure("invalid_search_after", $"Search-after is not valid JSON: {exception.Message}"), null);
+        }
+    }
+
+    // ---- Responses ----
+
+    internal static V1.IndexSummary ToGrpc(IndexSummary value) => new()
+    {
+        IndexName = value.IndexName,
+        IndexId = value.IndexId,
+        SchemaHash = value.SchemaHash,
+        DocumentCount = value.DocumentCount,
+        CreatedUtc = value.CreatedUtc.ToString("O", CultureInfo.InvariantCulture),
+    };
+
+    internal static V1.SearchHit ToGrpc(SearchHit hit) => new()
+    {
+        DocumentId = hit.DocumentId,
+        Score = hit.Score,
+        DocumentJson = ToBytes(hit.Document),
+        SortValuesJson = WriteCursor(hit.SortValues),
+    };
+
+    internal static V1.SearchResponse ToGrpc(ResponseMetadata metadata, SearchResponse value)
+    {
+        V1.SearchResponse response = new()
+        {
+            Metadata = ToGrpc(metadata),
+            TotalHits = value.TotalHits,
+            TotalHitsRelation = value.TotalHitsRelation.ToString(),
+            ScoringModel = value.ScoringModel.ToString(),
+            ShardsTotal = value.Shards.Total,
+            ShardsSuccessful = value.Shards.Successful,
+            ShardsFailed = value.Shards.Failed,
+            ShardsSkipped = value.Shards.Skipped,
+            TookMilliseconds = value.Timing.TookMilliseconds,
+            IsPartial = value.IsPartial,
+            NextSearchAfterJson = WriteCursor(value.NextSearchAfter),
+        };
+        response.Hits.AddRange(value.Hits.Select(ToGrpc));
         if (value.Facets is not null)
         {
             response.Facets.AddRange(value.Facets.Select(facet =>
             {
-                GrpcContracts.FacetResult mapped = new() { Name = facet.Name, Completeness = facet.Completeness.ToString() };
-                mapped.Buckets.AddRange(facet.Buckets.Select(bucket => new GrpcContracts.FacetBucket { Key = bucket.Key, Count = bucket.Count }));
+                V1.FacetResult mapped = new() { Name = facet.Name, Completeness = facet.Completeness.ToString() };
+                mapped.Buckets.AddRange(facet.Buckets.Select(bucket => new V1.FacetBucket { Key = bucket.Key, Count = bucket.Count }));
                 return mapped;
             }));
         }
         return response;
     }
 
-    internal static GrpcContracts.ExplainResponse ToGrpc(ServiceResult<ContractExplainResponse> result) => new()
+    internal static V1.ExplainNode ToGrpc(ExplainResponse value)
     {
-        Metadata = ToGrpc(result.Metadata),
-        Explanation = result.Value is null ? null : ToGrpc(result.Value),
-        Failure = ToGrpc(result.Failure)
+        V1.ExplainNode result = new() { IsMatch = value.IsMatch, Description = value.Description };
+        if (value.Score is float score)
+            result.Score = score;
+        if (value.Details is not null)
+            result.Details.AddRange(value.Details.Select(ToGrpc));
+        return result;
+    }
+
+    internal static V1.MaintenanceResponse ToGrpc(ResponseMetadata metadata, IndexMaintenanceResponse value) => new()
+    {
+        Metadata = ToGrpc(metadata),
+        IndexName = value.IndexName,
+        Operation = value.Operation,
+        CommitGeneration = value.CommitGeneration,
+        SegmentsBefore = value.SegmentsBefore,
+        SegmentsAfter = value.SegmentsAfter,
+        MergedSegments = value.MergedSegments,
+        ElapsedMilliseconds = value.ElapsedMilliseconds,
     };
 
-    internal static GrpcContracts.IndexSchemaResponse ToGrpc(ServiceResult<Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing.IndexSchemaResponse> result) => new()
+    internal static V1.InspectionResponse ToGrpc(ResponseMetadata metadata, InspectionResponse value)
     {
-        Metadata = ToGrpc(result.Metadata),
-        IndexName = result.Value?.IndexName ?? string.Empty,
-        Schema = result.Value is null ? null : ToStruct(result.Value.Schema),
-        SchemaHash = result.Value?.SchemaHash ?? string.Empty,
-        Settings = result.Value is null ? null : ToStruct(result.Value.Settings),
-        Failure = ToGrpc(result.Failure)
-    };
-
-    internal static GrpcContracts.IndexStatisticsResponse ToGrpc(ServiceResult<Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing.IndexStatisticsResponse> result) => new()
-    {
-        Metadata = ToGrpc(result.Metadata),
-        IndexName = result.Value?.IndexName ?? string.Empty,
-        SchemaHash = result.Value?.SchemaHash ?? string.Empty,
-        DocumentCount = result.Value?.DocumentCount ?? 0,
-        DeletedDocumentCount = result.Value?.DeletedDocumentCount ?? 0,
-        StorageBytes = result.Value?.StorageBytes ?? 0,
-        SegmentCount = result.Value?.SegmentCount ?? 0,
-        CommitGeneration = result.Value?.CommitGeneration ?? 0,
-        Failure = ToGrpc(result.Failure)
-    };
-
-    internal static GrpcContracts.InspectionResponse ToGrpc(ServiceResult<ContractInspectionResponse> result)
-    {
-        GrpcContracts.InspectionResponse response = new()
+        V1.InspectionResponse response = new()
         {
-            Metadata = ToGrpc(result.Metadata),
-            Resource = result.Value?.Resource.ToString() ?? string.Empty,
-            Data = result.Value is null ? null : Value.Parser.ParseJson(result.Value.Data.GetRawText()),
-            IsTruncated = result.Value?.IsTruncated ?? false,
-            Failure = ToGrpc(result.Failure)
+            Metadata = ToGrpc(metadata),
+            Resource = value.Resource.ToString(),
+            DataJson = ByteString.CopyFrom(Encoding.UTF8.GetBytes(value.Data.GetRawText())),
+            IsTruncated = value.IsTruncated,
         };
-        if (result.Value?.MetadataEpoch is long epoch)
+        if (value.MetadataEpoch is long epoch)
             response.MetadataEpoch = epoch;
         return response;
     }
 
-    internal static GrpcContracts.HealthResponse ToGrpc(ServiceResult<ContractHealthResponse> result)
+    internal static V1.HealthResponse ToGrpc(ResponseMetadata metadata, HealthResponse value)
     {
-        GrpcContracts.HealthResponse response = new()
+        V1.HealthResponse response = new()
         {
-            Metadata = ToGrpc(result.Metadata),
-            IsHealthy = result.Value?.IsHealthy ?? false,
-            Status = result.Value?.Status ?? string.Empty,
-            ObservedUtc = result.Value?.ObservedUtc.ToString("O", CultureInfo.InvariantCulture) ?? string.Empty,
-            Reason = result.Value?.Reason ?? string.Empty,
-            Failure = ToGrpc(result.Failure)
+            Metadata = ToGrpc(metadata),
+            IsHealthy = value.IsHealthy,
+            Status = value.Status,
+            ObservedUtc = value.ObservedUtc.ToString("O", CultureInfo.InvariantCulture),
+            Reason = value.Reason ?? string.Empty,
         };
-        if (result.Value?.Indices is not null)
+        if (value.Indices is not null)
         {
-            response.Indices.AddRange(result.Value.Indices.Select(index => new GrpcContracts.IndexHealthSummary
+            response.Indices.AddRange(value.Indices.Select(index => new V1.IndexHealthSummary
             {
                 IndexName = index.IndexName,
                 IndexId = index.IndexId,
@@ -239,77 +482,18 @@ internal static class GrpcContractMapper
                 IsInstalling = index.IsInstalling,
                 IsUsable = index.IsUsable,
                 IsDegraded = index.IsDegraded,
-                LastInstallError = index.LastInstallError ?? string.Empty
+                LastInstallError = index.LastInstallError ?? string.Empty,
             }));
         }
         return response;
     }
 
-    internal static GrpcContracts.ReadinessResponse ToGrpc(ServiceResult<ContractReadinessResponse> result) => new()
+    internal static V1.ReadinessResponse ToGrpc(ResponseMetadata metadata, ReadinessResponse value) => new()
     {
-        Metadata = ToGrpc(result.Metadata),
-        IsReady = result.Value?.IsReady ?? false,
-        Status = result.Value?.Status ?? string.Empty,
-        ObservedUtc = result.Value?.ObservedUtc.ToString("O", CultureInfo.InvariantCulture) ?? string.Empty,
-        Reason = result.Value?.Reason ?? string.Empty,
-        Failure = ToGrpc(result.Failure)
+        Metadata = ToGrpc(metadata),
+        IsReady = value.IsReady,
+        Status = value.Status,
+        ObservedUtc = value.ObservedUtc.ToString("O", CultureInfo.InvariantCulture),
+        Reason = value.Reason ?? string.Empty,
     };
-
-    private static GrpcContracts.ResponseMetadata ToGrpc(ResponseMetadata metadata) => new()
-    {
-        RequestId = metadata.RequestId,
-        ApiVersion = metadata.ApiVersion,
-        ObservedUtc = metadata.GeneratedUtc.ToString("O", CultureInfo.InvariantCulture)
-    };
-
-    internal static WriteToken? ToContract(GrpcContracts.WriteToken? token) => token is null || string.IsNullOrWhiteSpace(token.IndexId)
-        ? null
-        : new WriteToken(token.Version, token.IndexId, token.SequenceNumber,
-            token.HasCommitGeneration ? token.CommitGeneration : null,
-            token.HasContentToken ? token.ContentToken : null);
-
-    private static GrpcContracts.WriteToken ToGrpc(WriteToken token)
-    {
-        GrpcContracts.WriteToken value = new() { Version = token.Version, IndexId = token.IndexId, SequenceNumber = token.SequenceNumber };
-        if (token.CommitGeneration is long generation) value.CommitGeneration = generation;
-        if (token.ContentToken is long contentToken) value.ContentToken = contentToken;
-        return value;
-    }
-
-    private static GrpcContracts.ContractFailure? ToGrpc(ApiFailure? failure) => failure is null ? null : new GrpcContracts.ContractFailure
-    {
-        Code = failure.Code,
-        Message = failure.Message,
-        Retryable = failure.Retryable,
-        Details = failure.Details is null ? null : ToStruct(failure.Details)
-    };
-
-    private static GrpcContracts.IndexSummary ToGrpc(IndexSummary value) => new()
-    {
-        IndexName = value.IndexName,
-        IndexId = value.IndexId,
-        SchemaHash = value.SchemaHash,
-        DocumentCount = value.DocumentCount,
-        CreatedUtc = value.CreatedUtc.ToString("O", CultureInfo.InvariantCulture)
-    };
-
-    private static GrpcContracts.ExplainNode ToGrpc(ContractExplainResponse value)
-    {
-        GrpcContracts.ExplainNode result = new() { IsMatch = value.IsMatch, Description = value.Description };
-        if (value.Score is float score)
-            result.Score = score;
-        if (value.Details is not null)
-            result.Details.AddRange(value.Details.Select(ToGrpc));
-        return result;
-    }
-
-    private static Struct ToStruct<T>(T value) => Struct.Parser.ParseJson(JsonSerializer.Serialize(value, JsonOptions));
-
-    private static Struct ToStruct(JsonElement value) => Struct.Parser.ParseJson(value.GetRawText());
-
-    private static ListValue? ToList(IReadOnlyList<object?>? value) => value is null
-        ? null
-        : ListValue.Parser.ParseJson(JsonSerializer.Serialize(value, JsonOptions));
-
-    private static RpcException InvalidArgument(string message) => new(new Status(StatusCode.InvalidArgument, message));
 }

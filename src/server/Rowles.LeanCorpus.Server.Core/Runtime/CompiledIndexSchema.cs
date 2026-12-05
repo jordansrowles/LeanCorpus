@@ -67,12 +67,14 @@ internal sealed class CompiledIndexSchema
 
     private static IAnalyser ResolveAnalyser(string? name, ServerIndexSchema schema)
     {
+        // Custom chains are built from the code-owned component registry (F1). Schema names win over built-in names.
+        if (!string.IsNullOrWhiteSpace(name)
+            && schema.Analysis.TryGetValue(name, out Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing.AnalysisDefinition? definition))
+            return AnalysisComponentRegistry.Create(name, definition);
         if (string.IsNullOrWhiteSpace(name) || string.Equals(name, "standard", StringComparison.OrdinalIgnoreCase))
             return new StandardAnalyser();
         if (string.Equals(name, "keyword", StringComparison.OrdinalIgnoreCase))
             return new KeywordAnalyser();
-        if (schema.Analysis.ContainsKey(name))
-            return new StandardAnalyser();
         return AnalyserFactory.Create(name);
     }
 }

@@ -1,0 +1,33 @@
+@page "/studio/audit"
+@model AuditModel
+@using Rowles.LeanCorpus.Server.Security.Audit
+@{
+    ViewData["Title"] = "Audit log";
+}
+<h1>Audit log</h1>
+<form method="get" class="st-row">
+    <label>Subject <input name="Subject" value="@Model.Subject" /></label>
+    <label>Operation <input name="Operation" value="@Model.Operation" /></label>
+    <label>Index <input name="IndexName" value="@Model.IndexName" /></label>
+    <label><span><input type="checkbox" name="FailuresOnly" value="true" checked="@Model.FailuresOnly" /> Failures only</span></label>
+    <button type="submit">Filter</button>
+</form>
+<p class="st-muted">Newest first, at most 500 records. Searches and other reads are recorded only when <code>LeanCorpus:Security:AuditReads</code> is enabled.</p>
+<table class="st-table">
+    <thead><tr><th>Time (UTC)</th><th>Operation</th><th>Index</th><th>Subject</th><th>Transport</th><th>Result</th><th>Detail</th><th>Correlation</th></tr></thead>
+    <tbody>
+    @foreach (AuditRecord record in Model.Records)
+    {
+        <tr>
+            <td>@record.TimeUtc.ToString("yyyy-MM-dd HH:mm:ss")</td>
+            <td>@record.Operation</td>
+            <td>@record.IndexName</td>
+            <td>@record.Subject</td>
+            <td>@record.Transport</td>
+            <td>@(record.Succeeded ? "ok" : record.FailureCode ?? "failed")</td>
+            <td>@record.Detail</td>
+            <td><code>@record.CorrelationId</code></td>
+        </tr>
+    }
+    </tbody>
+</table>

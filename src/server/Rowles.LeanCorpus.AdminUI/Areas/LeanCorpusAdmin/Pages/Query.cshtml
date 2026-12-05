@@ -1,0 +1,47 @@
+@page "{name}"
+@model QueryPageModel
+@using System.Text.Json
+@{
+    ViewData["Title"] = $"Query {Model.Name}";
+    JsonSerializerOptions pretty = new(JsonSerializerDefaults.Web) { WriteIndented = true };
+}
+<partial name="_LeanCorpusAdminStyles" />
+<div class="lc-admin">
+    <p><a href="@Model.DetailsUrl">@Model.Name</a> / Query console</p>
+    <h1>Query console</h1>
+    <form method="post" class="lc-form">
+        <label>Query (JSON) <textarea name="QueryJson" rows="8" spellcheck="false">@Model.QueryJson</textarea></label>
+        <label>Hits <input type="number" name="Size" value="@Model.Size" min="1" max="100" class="lc-small" /></label>
+        <label>Explain document ID (optional) <input type="text" name="ExplainDocumentId" value="@Model.ExplainDocumentId" /></label>
+        <div><button type="submit">Search</button></div>
+    </form>
+    @if (Model.Result is { } result)
+    {
+        @if (result.Error is not null)
+        {
+            <div class="lc-alert lc-alert-error" role="alert">@result.Error</div>
+        }
+        @if (result.Response is { } response)
+        {
+            <h2>@response.TotalHits.ToString("N0") hits (@response.TotalHitsRelation)</h2>
+            <table class="lc-table">
+                <thead><tr><th>Document</th><th class="lc-num">Score</th><th>Stored fields</th></tr></thead>
+                <tbody>
+                @foreach (var hit in response.Hits)
+                {
+                    <tr>
+                        <td>@hit.DocumentId</td>
+                        <td class="lc-num">@hit.Score.ToString("0.####")</td>
+                        <td><pre>@(hit.Document is { } document ? JsonSerializer.Serialize(document, pretty) : "")</pre></td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        }
+        @if (result.Explanation is { } explanation)
+        {
+            <h2>Explanation</h2>
+            <pre>@JsonSerializer.Serialize(explanation, pretty)</pre>
+        }
+    }
+</div>

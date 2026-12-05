@@ -52,6 +52,8 @@ internal static class IndexSchemaValidator
                 throw new ArgumentException("Analysis definitions require a name and tokeniser.", nameof(schema));
             if (name.Length > 128 || name.Any(char.IsControl) || name is ServerDocumentMapper.DocumentIdField or ServerDocumentMapper.RawDocumentField)
                 throw new ArgumentException($"Analysis name '{name}' is invalid.", nameof(schema));
+            if (AnalysisComponentRegistry.Validate(name, definition) is { } problem)
+                throw new ArgumentException(problem, nameof(schema));
         }
 
         if (settings?.DefaultField is { } defaultField)

@@ -1,6 +1,6 @@
 # Community Server
 
-LeanCorpus Community Server `0.1.0-alpha.1` is a local, single-node server over the existing LeanCorpus engine. It has no licence, account, cluster or external-service dependency.
+LeanCorpus Community Server `0.1.0-alpha.1` is a local, single-node server over the existing LeanCorpus engine. It is secure by default, with Server-owned users, API keys and roles, and has no licence, cluster or external-service dependency.
 
 The supported journey is:
 

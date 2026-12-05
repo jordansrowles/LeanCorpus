@@ -1,0 +1,92 @@
+@using Microsoft.AspNetCore.Authorization
+@using System.Security.Claims
+@inject IAuthorizationService Authorisation
+@{
+    bool signedIn = User.Identity?.IsAuthenticated == true;
+    bool viewer = signedIn && (await Authorisation.AuthorizeAsync(User, LeanCorpusSecurityServiceCollectionExtensions.ViewerPolicy)).Succeeded;
+    bool administrator = signedIn && (await Authorisation.AuthorizeAsync(User, LeanCorpusSecurityServiceCollectionExtensions.AdministratorPolicy)).Succeeded;
+    string? role = User.FindFirst(ClaimTypes.Role)?.Value;
+}
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>@ViewData["Title"] - LeanCorpus Studio</title>
+    <style nonce="@LeanCorpusStyleNonce.Get(Context)">
+        :root { color-scheme: light dark; --lc-fg: #1d2330; --lc-muted: #5b6475; --lc-line: #d9dde5; --lc-bg: #fff; --lc-panel: #f5f6f8; --lc-accent: #2754c5; }
+        @@media (prefers-color-scheme: dark) { :root { --lc-fg: #e3e6ec; --lc-muted: #9aa3b2; --lc-line: #343a46; --lc-bg: #161a21; --lc-panel: #1d222b; --lc-accent: #7ea2ff; } }
+        * { box-sizing: border-box; }
+        body { margin: 0; font: 14px/1.5 system-ui, sans-serif; color: var(--lc-fg); background: var(--lc-bg); }
+        header { display: flex; gap: 1rem; align-items: center; padding: .6rem 1.5rem; border-bottom: 1px solid var(--lc-line); }
+        header .brand { font-weight: 600; color: inherit; text-decoration: none; }
+        header .who { margin-left: auto; color: var(--lc-muted); display: flex; gap: .75rem; align-items: center; }
+        header form { margin: 0; }
+        .shell { display: grid; grid-template-columns: 13rem minmax(0, 1fr); min-height: calc(100vh - 3rem); }
+        nav.side { padding: 1rem .75rem; border-right: 1px solid var(--lc-line); background: var(--lc-panel); }
+        nav.side a { display: block; padding: .4rem .6rem; border-radius: 4px; color: inherit; text-decoration: none; }
+        nav.side a:hover { background: color-mix(in srgb, var(--lc-accent) 14%, transparent); }
+        nav.side .group { margin: 1rem .6rem .3rem; color: var(--lc-muted); font-size: .8em; text-transform: uppercase; letter-spacing: .04em; }
+        main { padding: 1.25rem 2rem 3rem; max-width: 76rem; }
+        main.narrow { max-width: 26rem; margin: 3rem auto; padding: 1.5rem; border: 1px solid var(--lc-line); border-radius: 6px; }
+        h1 { font-size: 1.4rem; margin: .25rem 0 1rem; }
+        h2 { font-size: 1.05rem; margin: 1.5rem 0 .5rem; }
+        a { color: var(--lc-accent); }
+        button { font: inherit; padding: .3rem .8rem; cursor: pointer; }
+        input, select { font: inherit; padding: .35rem; }
+        .st-form { display: grid; gap: .6rem; margin: 0 0 1.25rem; }
+        .st-form label { display: grid; gap: .25rem; font-weight: 500; }
+        .st-row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; }
+        .st-row label { display: grid; gap: .2rem; }
+        .st-table { border-collapse: collapse; width: 100%; }
+        .st-table th, .st-table td { text-align: left; padding: .35rem .6rem; border-bottom: 1px solid var(--lc-line); vertical-align: top; }
+        .st-table th { color: var(--lc-muted); font-weight: 500; }
+        .st-table form { display: inline-flex; gap: .3rem; margin: 0 .4rem .2rem 0; }
+        .st-alert { display: block; padding: .5rem .75rem; border-radius: 4px; margin: .5rem 0 1rem; border: 1px solid var(--lc-line); }
+        .st-error { border-color: #c0392b; }
+        .st-ok { border-color: #2e8b57; }
+        .st-muted { color: var(--lc-muted); }
+        .st-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: .75rem; }
+        .st-card { border: 1px solid var(--lc-line); border-radius: 6px; padding: .75rem 1rem; }
+        .st-card dt { color: var(--lc-muted); font-size: .85em; }
+        .st-card dd { margin: 0; font-size: 1.3rem; font-variant-numeric: tabular-nums; }
+        code.st-secret { display: block; padding: .6rem; border: 1px solid #2e8b57; border-radius: 4px; overflow-wrap: anywhere; user-select: all; }
+        @@media (max-width: 760px) { .shell { display: block; } nav.side { border-right: 0; border-bottom: 1px solid var(--lc-line); } }
+    </style>
+</head>
+<body>
+    <header>
+        <a class="brand" href="/studio">LeanCorpus Studio</a>
+        <span class="st-muted">Community Server</span>
+        @if (signedIn)
+        {
+            <span class="who">
+                <span>@User.Identity!.Name (@role)</span>
+                <form method="post" action="/studio/sign-out">@Html.AntiForgeryToken()<button type="submit">Sign out</button></form>
+            </span>
+        }
+    </header>
+    @if (viewer)
+    {
+        <div class="shell">
+            <nav class="side" aria-label="Studio navigation">
+                <a href="/studio">Overview</a>
+                <a href="/studio/indices">Indices</a>
+                @if (administrator)
+                {
+                    <div class="group">Security</div>
+                    <a href="/studio/users">Users</a>
+                    <a href="/studio/api-keys">API keys</a>
+                    <a href="/studio/audit">Audit log</a>
+                }
+            </nav>
+            <main>@RenderBody()</main>
+        </div>
+    }
+    else
+    {
+        <main class="narrow">@RenderBody()</main>
+    }
+</body>
+</html>

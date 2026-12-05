@@ -1,0 +1,26 @@
+@page "{name}"
+@model DocumentsPageModel
+@{
+    ViewData["Title"] = $"Documents {Model.Name}";
+}
+<partial name="_LeanCorpusAdminStyles" />
+<div class="lc-admin">
+    <p><a href="@Model.DetailsUrl">@Model.Name</a> / Index a document</p>
+    <h1>Index a document</h1>
+    @if (Model.Outcome is { } outcome)
+    {
+        <output class="lc-alert @(outcome.Succeeded ? "lc-alert-ok" : "lc-alert-error")">@outcome.Message</output>
+    }
+    @if (Model.Capabilities.CanOperate)
+    {
+        <form method="post" class="lc-form">
+            <label>Document ID <input type="text" name="DocumentId" value="@Model.DocumentId" required /></label>
+            <label>Document (JSON object) <textarea name="DocumentJson" rows="10" spellcheck="false">@Model.DocumentJson</textarea></label>
+            <div><button type="submit">Index document</button></div>
+        </form>
+    }
+    else
+    {
+        <p class="lc-muted">Your role cannot write documents.</p>
+    }
+</div>

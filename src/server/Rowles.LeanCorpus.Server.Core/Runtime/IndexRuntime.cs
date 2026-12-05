@@ -82,7 +82,16 @@ internal sealed class IndexRuntime : IDisposable, IAsyncDisposable
 
     internal void ClearDegraded() => Interlocked.And(ref _flags, ~(int)LocalRuntimeFlags.Degraded);
 
-    internal bool Commit(bool refresh) => Commits.Commit(refresh) is CommitPublished;
+    /// <summary>
+    /// Commits through the coordinator and throws when the commit fails, so a caller can never report an unpublished
+    /// commit as a success.
+    /// </summary>
+    /// <exception cref="IOException">The coordinator reported <see cref="CommitFailed"/>.</exception>
+    internal void CommitOrThrow(bool refresh)
+    {
+        if (Commits.Commit(refresh) is CommitFailed failed)
+            throw new IOException(failed.Message, failed.Exception);
+    }
 
     internal LocalCommitReceipt? CommitCore(bool refresh, PhysicalIndexRuntime.OperationLease? admittedOperation = null)
     {
@@ -124,6 +133,28 @@ internal sealed class IndexRuntime : IDisposable, IAsyncDisposable
                 }
             }
             return new LocalCommitReceipt(first, last, generation, contentToken, true, visible);
+        }
+    }
+
+    /// <summary>Commits pending writes, force-merges to at most <paramref name="maxSegments"/> segments, commits and refreshes.</summary>
+    /// <returns>The number of source segments consumed by the merge.</returns>
+    /// <remarks>
+    /// Pending writes are committed through the coordinator, which publishes their receipt: sequence waiters complete
+    /// and the commit observer is notified, exactly as for any other commit.
+    /// </remarks>
+    internal int ForceMerge(int maxSegments)
+    {
+        if (Mode != LocalIndexOpenMode.ReadWrite)
+            throw new InvalidOperationException("The local index is read-only.");
+        using PhysicalIndexRuntime.OperationLease operation = _physical.EnterOperation();
+        if (Commits.CommitUnderOperation(refresh: false, operation) is CommitFailed failed)
+            throw new IOException(failed.Message, failed.Exception);
+        lock (_writeLock)
+        {
+            int merged = Writer.ForceMerge(maxSegments);
+            _physical.CommitUnderOperation(operation, refresh: false);
+            _physical.RefreshUnderOperation(operation);
+            return merged;
         }
     }
 

@@ -43,7 +43,7 @@ internal static class PackageConsumerProjectWriter
         File.WriteAllText(projectPath, projectXml, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
         File.WriteAllText(programPath, source, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
 
-        if (scenario.Kind == "studio")
+        if (scenario.Kind is "studio" or "admin-ui")
         {
             var pages = Path.Combine(scenarioDirectory, "Pages");
             Directory.CreateDirectory(pages);

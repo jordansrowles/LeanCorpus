@@ -28,7 +28,7 @@ using Rowles.LeanCorpus.Diagnostics;
 namespace Rowles.LeanCorpus.Server.Core.Services;
 
 /// <summary>Implements the transport-neutral Community Server operations.</summary>
-public sealed class LocalServerCore : IIndexService, IHealthService, IDocumentService, ISearchService, IInspectionService, IDisposable
+public sealed class LocalServerCore : IIndexService, IHealthService, IDocumentService, ISearchService, IScanService, IInspectionService, IIndexMaintenanceService, IDisposable
 {
     private static readonly ActivitySource ActivitySource = new("Rowles.LeanCorpus.Server");
     private static readonly Meter ServerMeter = new("Rowles.LeanCorpus.Server", "0.1.0-alpha.1");
@@ -46,6 +46,7 @@ public sealed class LocalServerCore : IIndexService, IHealthService, IDocumentSe
     private readonly object _operationLock = new();
     private readonly object _shutdownLock = new();
     private readonly ManualResetEventSlim _operationsDrained = new(initialState: true);
+    private int _openScans;
     private int _activeOperations;
     private int _draining;
     private int _disposed;
@@ -217,7 +218,7 @@ public sealed class LocalServerCore : IIndexService, IHealthService, IDocumentSe
             stats.LiveDocCount,
             Math.Max(0, stats.TotalDocCount - stats.LiveDocCount),
             size.TotalSizeBytes,
-            size.SegmentCount,
+            lease.Searcher.GetSegmentReaders().Count,
             lease.CommitGeneration);
         return Success(start.Context, response);
     }
@@ -274,10 +275,79 @@ public sealed class LocalServerCore : IIndexService, IHealthService, IDocumentSe
         if (!TryGetEntry(request.IndexName, out IndexRuntimeEntry? entry))
             return Failure<RefreshIndexResponse>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
 
-        entry!.Runtime.Commit(refresh: true);
+        try
+        {
+            entry!.Runtime.CommitOrThrow(refresh: true);
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            await PublishAuditAsync(start.Context, false, "storage_error", cancellationToken).ConfigureAwait(false);
+            return Failure<RefreshIndexResponse>(start.Context, new ApiFailure("storage_error", "The local index storage operation failed."));
+        }
         using SearcherLease lease = entry.Runtime.Searchers.AcquireLease();
         await PublishAuditAsync(start.Context, true, null, cancellationToken).ConfigureAwait(false);
         return Success(start.Context, new RefreshIndexResponse(request.IndexName, lease.CommitGeneration));
+    }
+
+    /// <inheritdoc />
+    public ValueTask<ServiceResult<IndexMaintenanceResponse>> CommitAsync(string indexName, CancellationToken cancellationToken = default) =>
+        RunMaintenanceAsync(OperationKind.CommitIndex, indexName, "commit", static runtime =>
+        {
+            runtime.CommitOrThrow(refresh: true);
+            return 0;
+        }, cancellationToken);
+
+    /// <inheritdoc />
+    public ValueTask<ServiceResult<IndexMaintenanceResponse>> ForceMergeAsync(string indexName, int maxSegments, CancellationToken cancellationToken = default) =>
+        maxSegments < 1
+            ? ValueTask.FromResult(ServiceResult<IndexMaintenanceResponse>.Failed(
+                new ResponseMetadata(Guid.NewGuid().ToString("N"), ServerApiVersions.V1, DateTimeOffset.UtcNow),
+                new ApiFailure("invalid_operation", "maxSegments must be at least 1.")))
+            : RunMaintenanceAsync(OperationKind.ForceMergeIndex, indexName, "forcemerge", runtime => runtime.ForceMerge(maxSegments), cancellationToken);
+
+    private async ValueTask<ServiceResult<IndexMaintenanceResponse>> RunMaintenanceAsync(
+        OperationKind kind,
+        string indexName,
+        string operationName,
+        Func<IndexRuntime, int> action,
+        CancellationToken cancellationToken)
+    {
+        using OperationStart start = await BeginAsync(kind, indexName, null, null, cancellationToken).ConfigureAwait(false);
+        if (start.Failure is { } authenticationFailure)
+            return Failure<IndexMaintenanceResponse>(start.Context, authenticationFailure);
+        if (await AuthoriseAsync(start.Context, EndpointAccess.Administrative, cancellationToken).ConfigureAwait(false) is { } failure)
+            return Failure<IndexMaintenanceResponse>(start.Context, failure);
+        if (await RequireLocalFeatureAsync(start.Context, cancellationToken).ConfigureAwait(false) is { } featureFailure)
+            return Failure<IndexMaintenanceResponse>(start.Context, featureFailure);
+        if (!TryGetEntry(indexName, out IndexRuntimeEntry? entry))
+            return Failure<IndexMaintenanceResponse>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
+
+        Stopwatch stopwatch = Stopwatch.StartNew();
+        int before;
+        using (SearcherLease beforeLease = entry!.Runtime.Searchers.AcquireLease())
+            before = beforeLease.Searcher.GetSegmentReaders().Count;
+        int merged;
+        try
+        {
+            merged = action(entry.Runtime);
+        }
+        catch (InvalidOperationException exception)
+        {
+            await PublishAuditAsync(start.Context, false, "invalid_operation", cancellationToken).ConfigureAwait(false);
+            return Failure<IndexMaintenanceResponse>(start.Context, new ApiFailure("invalid_operation", exception.Message));
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            await PublishAuditAsync(start.Context, false, "storage_error", cancellationToken).ConfigureAwait(false);
+            return Failure<IndexMaintenanceResponse>(start.Context, new ApiFailure("storage_error", "The local index storage operation failed."));
+        }
+        using SearcherLease afterLease = entry.Runtime.Searchers.AcquireLease();
+        // Count the segments the published reader serves. The on-disk size report also counts superseded
+        // segment files that await deletion, which made a completed merge look partial (F12).
+        int after = afterLease.Searcher.GetSegmentReaders().Count;
+        await PublishAuditAsync(start.Context, true, null, cancellationToken).ConfigureAwait(false);
+        return Success(start.Context, new IndexMaintenanceResponse(
+            indexName, operationName, afterLease.CommitGeneration, before, after, merged, stopwatch.Elapsed.TotalMilliseconds));
     }
 
     /// <inheritdoc />
@@ -398,6 +468,50 @@ public sealed class LocalServerCore : IIndexService, IHealthService, IDocumentSe
         catch (ArgumentException exception)
         {
             return Failure<SearchResponse>(start.Context, new ApiFailure("invalid_sort", exception.Message));
+        }
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<ServiceResult<IScanCursor>> OpenScanAsync(string indexName, ScanRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        using OperationStart start = await BeginAsync(OperationKind.Scan, indexName, null, null, cancellationToken).ConfigureAwait(false);
+        if (start.Failure is { } authenticationFailure)
+            return Failure<IScanCursor>(start.Context, authenticationFailure);
+        if (await AuthoriseAsync(start.Context, EndpointAccess.Public, cancellationToken).ConfigureAwait(false) is { } failure)
+            return Failure<IScanCursor>(start.Context, failure);
+        if (await RequireLocalFeatureAsync(start.Context, cancellationToken).ConfigureAwait(false) is { } featureFailure)
+            return Failure<IScanCursor>(start.Context, featureFailure);
+        if (_executor is not LocalIndexExecutor local)
+            return Failure<IScanCursor>(start.Context, new ApiFailure("scan_not_supported", "Scans need the local index executor."));
+        if (!TryGetEntry(indexName, out IndexRuntimeEntry? entry))
+            return Failure<IScanCursor>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
+        if (Interlocked.Increment(ref _openScans) > _options.MaximumConcurrentScans)
+        {
+            Interlocked.Decrement(ref _openScans);
+            return Failure<IScanCursor>(start.Context, new ApiFailure("scan_limit_reached", "Too many scans are open. Retry after one completes.", true));
+        }
+
+        bool opened = false;
+        try
+        {
+            IScanCursor cursor = await local.OpenScanAsync(entry!.Handle, request, () => Interlocked.Decrement(ref _openScans), cancellationToken).ConfigureAwait(false);
+            opened = true;
+            await PublishAuditAsync(start.Context, true, null, cancellationToken).ConfigureAwait(false);
+            return Success(start.Context, cursor);
+        }
+        catch (LocalExecutionException exception)
+        {
+            return Failure<IScanCursor>(start.Context, exception.Failure);
+        }
+        catch (Rowles.LeanCorpus.Search.QueryExpansionLimitException exception)
+        {
+            return Failure<IScanCursor>(start.Context, new ApiFailure("query_too_complex", exception.Message));
+        }
+        finally
+        {
+            if (!opened)
+                Interlocked.Decrement(ref _openScans);
         }
     }
 
@@ -538,12 +652,17 @@ public sealed class LocalServerCore : IIndexService, IHealthService, IDocumentSe
         if (Volatile.Read(ref _draining) != 0)
             return Success(start.Context, new HealthResponse(false, "draining", observedUtc, [], "server is draining."));
 
+        // Callers that cannot read index metadata (for example anonymous probes under Server-owned security) get the
+        // overall status only, without index names or per-index state.
+        bool includeIndices = await CanReadIndexMetadataAsync(start.Context, cancellationToken).ConfigureAwait(false);
         if (!TryEnterOperation())
             return Success(start.Context, new HealthResponse(false, "draining", observedUtc, [], "server is draining."));
 
         try
         {
             (IReadOnlyList<IndexHealthSummary> indices, bool hasUnusable, bool hasDegraded) = ReadIndexHealth();
+            if (!includeIndices)
+                indices = [];
             string status = hasUnusable ? "unhealthy" : hasDegraded ? "degraded" : "healthy";
             string? reason = hasUnusable
                 ? "One or more indexes are unusable."
@@ -660,7 +779,21 @@ public sealed class LocalServerCore : IIndexService, IHealthService, IDocumentSe
     private async ValueTask<ApiFailure?> AuthoriseAsync(OperationContext context, EndpointAccess access, CancellationToken cancellationToken)
     {
         AuthorisationDecision decision = await _ports.Authorisation.AuthoriseAsync(new OperationPermission(context, access), cancellationToken).ConfigureAwait(false);
-        return decision.IsAllowed ? null : new ApiFailure("forbidden", "The caller is not authorised to perform this operation.");
+        if (decision.IsAllowed)
+            return null;
+        ApiFailure failure = context.Caller.IsAuthenticated
+            ? new ApiFailure("forbidden", "The caller is not authorised to perform this operation.")
+            : new ApiFailure("unauthenticated", "Authentication is required for this operation.");
+        // Denials are always audited so that probing and privilege errors are visible to administrators.
+        await PublishAuditAsync(context, false, failure.Code, cancellationToken).ConfigureAwait(false);
+        return failure;
+    }
+
+    private async ValueTask<bool> CanReadIndexMetadataAsync(OperationContext context, CancellationToken cancellationToken)
+    {
+        OperationContext metadata = context with { Operation = OperationKind.ReadIndexMetadata };
+        AuthorisationDecision decision = await _ports.Authorisation.AuthoriseAsync(new OperationPermission(metadata, EndpointAccess.Public), cancellationToken).ConfigureAwait(false);
+        return decision.IsAllowed;
     }
 
     private async ValueTask<ApiFailure?> RequireLocalFeatureAsync(OperationContext context, CancellationToken cancellationToken)
@@ -671,6 +804,8 @@ public sealed class LocalServerCore : IIndexService, IHealthService, IDocumentSe
 
     private async ValueTask PublishAuditAsync(OperationContext context, bool success, string? failureCode, CancellationToken cancellationToken) =>
         await _ports.Audit.PublishAsync(new AuditEvent(context, success, failureCode), cancellationToken).ConfigureAwait(false);
+
+    internal LocalIndexHandle? GetHandleForTesting(string indexName) => TryGetEntry(indexName, out IndexRuntimeEntry? entry) ? entry!.Handle : null;
 
     private bool TryGetEntry(string indexName, out IndexRuntimeEntry? entry)
     {

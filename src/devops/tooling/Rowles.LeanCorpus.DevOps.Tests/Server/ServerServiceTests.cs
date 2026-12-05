@@ -61,7 +61,7 @@ public sealed class ServerServiceTests
         [
             "run", "--project", Path.GetFullPath(Path.Combine(checkout.Root, "src", "server", "Rowles.LeanCorpus.Server.Local", "Rowles.LeanCorpus.Server.Local.csproj")),
             "--framework", "net10.0", "--configuration", "Release", "--no-build", "--no-restore", "--",
-            "--urls=http://0.0.0.0:5080", "--AllowedHosts=*", "--urls=http://127.0.0.1:5081", "--custom", "value with spaces"
+            "--urls=http://0.0.0.0:5080", "--AllowedHosts=*", "--LeanCorpus:Security:AllowInsecureHttp=true", "--urls=http://127.0.0.1:5081", "--custom", "value with spaces"
         ], process.Request!.Arguments);
     }
 

@@ -1,11 +1,15 @@
 using Grpc.Net.Client;
+using Rowles.LeanCorpus.Client;
 using System.Net;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Rowles.LeanCorpus.Server.AspNetCore;
 using Rowles.LeanCorpus.Server.AspNetCore.DependencyInjection;
+using Rowles.LeanCorpus.Server.Core.Configuration;
 using Rowles.LeanCorpus.Server.Grpc;
+using Rowles.LeanCorpus.Server.Security;
+using Rowles.LeanCorpus.Server.Security.DependencyInjection;
 using Rowles.LeanCorpus.Studio;
 
 namespace Rowles.LeanCorpus.Server.Integration.Tests;
@@ -27,14 +31,58 @@ internal sealed class ServerHostScope : IAsyncDisposable
 
     internal Uri Address { get; }
 
+    internal IServiceProvider Services => _application.Services;
+
+    internal LeanCorpusSecurityService Security => _application.Services.GetRequiredService<LeanCorpusSecurityService>();
+
+    /// <summary>Runs an action against the scoped Identity-backed user service.</summary>
+    internal async Task<T> WithUsersAsync<T>(Func<LeanCorpusUserService, Task<T>> action)
+    {
+        await using AsyncServiceScope scope = Services.CreateAsyncScope();
+        return await action(scope.ServiceProvider.GetRequiredService<LeanCorpusUserService>());
+    }
+
+    /// <summary>Creates a local user and fails the test if Identity refuses it.</summary>
+    internal async Task CreateUserAsync(string userName, string password, string role)
+    {
+        SecurityResult result = await WithUsersAsync(users => users.CreateUserAsync(userName, password, role));
+        Assert.True(result.Succeeded, result.Error);
+    }
+
+    /// <summary>Creates an API key with the role and returns an HTTP client that presents it.</summary>
+    internal HttpClient CreateHttpClient(string role, out string apiKey)
+    {
+        (CreatedApiKey? created, string? error) = Security.CreateApiKey($"test-{role}-{Guid.NewGuid():N}", role, "test");
+        Assert.True(created is not null, error);
+        apiKey = created!.Key;
+        HttpClient client = CreateHttpClient();
+        client.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", "ApiKey " + apiKey);
+        return client;
+    }
+
+    internal HttpClient CreateHttpClient(string role) => CreateHttpClient(role, out _);
+
     internal HttpClient CreateHttpClient() => new() { BaseAddress = Address };
 
     internal GrpcChannel CreateGrpcChannel() => GrpcChannel.ForAddress(Address);
 
+    /// <summary>Creates a gRPC client; with a role, it presents a new API key for that role.</summary>
+    internal LeanCorpusClient CreateGrpcClient(string? role = null)
+    {
+        if (role is null)
+            return new LeanCorpusClient(Address);
+        (CreatedApiKey? created, string? error) = Security.CreateApiKey($"grpc-{role}-{Guid.NewGuid():N}", role, "test");
+        Assert.True(created is not null, error);
+        return new LeanCorpusClient(Address, created!.Key);
+    }
+
     internal static async ValueTask<ServerHostScope> StartAsync(
         HttpProtocols protocols,
         string? dataRoot = null,
-        bool deleteRoot = true)
+        bool deleteRoot = true,
+        bool secured = false,
+        Action<LeanCorpusSecurityOptions>? configureSecurity = null,
+        Action<ServerCoreOptions>? configureCore = null)
     {
         string root = dataRoot ?? RepositoryTemporaryStorage.NewPath("server-tests", "lean-corpus-server-integration-");
         WebApplicationBuilder builder = WebApplication.CreateBuilder(new WebApplicationOptions
@@ -50,16 +98,22 @@ internal sealed class ServerHostScope : IAsyncDisposable
                 options.DataRoot = root;
                 options.MaximumBulkOperations = 100;
                 options.MaximumSearchResults = 100;
+                configureCore?.Invoke(options);
             })
-            .AddLeanCorpusServerAspNetCore()
-            .AddLeanCorpusStudio();
+            .AddLeanCorpusServerAspNetCore();
+        // Studio needs the Server-owned security services, so it is only hosted on secured scopes.
+        if (secured)
+            builder.Services.AddLeanCorpusServerSecurity(root, configureSecurity).AddLeanCorpusStudio();
         builder.Services.AddGrpc();
 
         WebApplication application = builder.Build();
         application.UseStaticFiles();
+        if (secured)
+            application.UseLeanCorpusServerSecurity();
         application.MapLeanCorpusServerEndpoints();
         application.MapLeanCorpusServerGrpc();
-        application.MapLeanCorpusStudio();
+        if (secured)
+            application.MapLeanCorpusStudio();
         await application.StartAsync();
 
         IServer server = application.Services.GetRequiredService<IServer>();

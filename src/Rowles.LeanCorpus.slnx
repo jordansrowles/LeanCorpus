@@ -32,11 +32,14 @@
   <Project Path="devops/tooling/Rowles.LeanCorpus.LexiconTool/Rowles.LeanCorpus.LexiconTool.csproj" />
   <Project Path="examples/e2e/Rowles.LeanCorpus.Example.LinuxKernelCodeSearch/Rowles.LeanCorpus.Example.LinuxKernelCodeSearch.csproj" />
   <Project Path="server/Rowles.LeanCorpus.OrchardCore.Search/Rowles.LeanCorpus.OrchardCore.Search.csproj" />
+  <Project Path="server/Rowles.LeanCorpus.AdminUI/Rowles.LeanCorpus.AdminUI.csproj" />
+  <Project Path="server/Rowles.LeanCorpus.Client/Rowles.LeanCorpus.Client.csproj" />
   <Project Path="server/Rowles.LeanCorpus.Server.Abstractions/Rowles.LeanCorpus.Server.Abstractions.csproj" />
   <Project Path="server/Rowles.LeanCorpus.Server.AspNetCore/Rowles.LeanCorpus.Server.AspNetCore.csproj" />
   <Project Path="server/Rowles.LeanCorpus.Server.Core/Rowles.LeanCorpus.Server.Core.csproj" />
   <Project Path="server/Rowles.LeanCorpus.Server.Grpc/Rowles.LeanCorpus.Server.Grpc.csproj" />
   <Project Path="server/Rowles.LeanCorpus.Server.Local/Rowles.LeanCorpus.Server.Local.csproj" />
+  <Project Path="server/Rowles.LeanCorpus.Server.Security/Rowles.LeanCorpus.Server.Security.csproj" />
   <Project Path="server/Rowles.LeanCorpus.Studio/Rowles.LeanCorpus.Studio.csproj" />
   <Project Path="server/devops/Rowles.LeanCorpus.OrchardCore.Search.FunctionalTests/Rowles.LeanCorpus.OrchardCore.Search.FunctionalTests.csproj" />
   <Project Path="server/devops/Rowles.LeanCorpus.OrchardCore.Search.TestHost/Rowles.LeanCorpus.OrchardCore.Search.TestHost.csproj" />
