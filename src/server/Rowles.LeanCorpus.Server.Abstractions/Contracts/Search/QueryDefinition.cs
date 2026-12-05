@@ -27,4 +27,7 @@ namespace Rowles.LeanCorpus.Server.Abstractions.Contracts.Search;
 [JsonDerivedType(typeof(MoreLikeThisQueryDefinition), "moreLikeThis")]
 [JsonDerivedType(typeof(HybridQueryDefinition), "hybrid")]
 [JsonDerivedType(typeof(IntervalsQueryDefinition), "intervals")]
+[JsonDerivedType(typeof(GeoDistanceQueryDefinition), "geoDistance")]
+[JsonDerivedType(typeof(GeoBoundingBoxQueryDefinition), "geoBoundingBox")]
+[JsonDerivedType(typeof(GeoShapeQueryDefinition), "geoShape")]
 public closed record class QueryDefinition;

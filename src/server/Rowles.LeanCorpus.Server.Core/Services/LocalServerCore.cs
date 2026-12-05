@@ -214,7 +214,102 @@ public sealed class LocalServerCore : IIndexService, IHealthService, IDocumentSe
             return Failure<IndexSchemaResponse>(start.Context, failure);
         if (!TryGetEntry(indexName, out IndexRuntimeEntry? entry))
             return Failure<IndexSchemaResponse>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
-        return Success(start.Context, new IndexSchemaResponse(entry!.Registration.Name, entry.Registration.Schema, entry.Registration.SchemaHash, entry.Registration.Settings));
+        return Success(start.Context, new IndexSchemaResponse(
+            entry!.Registration.Name,
+            entry.Registration.Schema,
+            entry.Registration.SchemaHash,
+            entry.Registration.Settings,
+            FieldCapabilityRules.For(entry.Registration.Schema)));
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<ServiceResult<ServerCapabilities>> GetCapabilitiesAsync(CancellationToken cancellationToken = default)
+    {
+        using OperationStart start = await BeginAsync(OperationKind.ReadCapabilities, null, null, null, cancellationToken).ConfigureAwait(false);
+        if (start.Failure is { } authenticationFailure)
+            return Failure<ServerCapabilities>(start.Context, authenticationFailure);
+        return Success(start.Context, ServerCapabilitiesBuilder.Build(_options));
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<ServiceResult<SchemaCompatibilityResponse>> CheckSchemaAsync(UpdateIndexSchemaRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        using OperationStart start = await BeginAsync(OperationKind.ReadIndexMetadata, request.IndexName, null, null, cancellationToken).ConfigureAwait(false);
+        if (start.Failure is { } authenticationFailure)
+            return Failure<SchemaCompatibilityResponse>(start.Context, authenticationFailure);
+        if (await AuthoriseAsync(start.Context, EndpointAccess.Public, cancellationToken).ConfigureAwait(false) is { } failure)
+            return Failure<SchemaCompatibilityResponse>(start.Context, failure);
+        if (!TryGetEntry(request.IndexName, out IndexRuntimeEntry? entry))
+            return Failure<SchemaCompatibilityResponse>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
+        if (CompareSchema(entry!.Registration, request.Schema, out SchemaCompatibilityResponse? comparison) is { } invalid)
+            return Failure<SchemaCompatibilityResponse>(start.Context, invalid);
+        return Success(start.Context, comparison!);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<ServiceResult<SchemaCompatibilityResponse>> UpdateSchemaAsync(UpdateIndexSchemaRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        using OperationStart start = await BeginAsync(OperationKind.UpdateIndexSchema, request.IndexName, null, null, cancellationToken).ConfigureAwait(false);
+        if (start.Failure is { } authenticationFailure)
+            return Failure<SchemaCompatibilityResponse>(start.Context, authenticationFailure);
+        if (await AuthoriseAsync(start.Context, EndpointAccess.Administrative, cancellationToken).ConfigureAwait(false) is { } failure)
+            return Failure<SchemaCompatibilityResponse>(start.Context, failure);
+        if (await RequireLocalFeatureAsync(start.Context, cancellationToken).ConfigureAwait(false) is { } featureFailure)
+            return Failure<SchemaCompatibilityResponse>(start.Context, featureFailure);
+        if (!IndexName.IsValid(request.IndexName))
+            return Failure<SchemaCompatibilityResponse>(start.Context, new ApiFailure("invalid_index_name", "The index name is invalid."));
+        if (!ConfirmationTokens.IsValid(request.ConfirmationToken ?? string.Empty, "update-schema", request.IndexName))
+            return Failure<SchemaCompatibilityResponse>(start.Context, new ApiFailure("confirmation_required", "Changing an index schema requires a valid confirmation token."));
+        if (!TryGetEntry(request.IndexName, out IndexRuntimeEntry? entry))
+            return Failure<SchemaCompatibilityResponse>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
+        if (CompareSchema(entry!.Registration, request.Schema, out SchemaCompatibilityResponse? comparison) is { } invalid)
+            return Failure<SchemaCompatibilityResponse>(start.Context, invalid);
+        if (!comparison!.Compatible)
+        {
+            string blocking = string.Join(" ", comparison.Changes.Where(change => change.RequiresReindex).Select(change => change.Description));
+            await PublishAuditAsync(start.Context, false, "schema_incompatible", cancellationToken).ConfigureAwait(false);
+            return Failure<SchemaCompatibilityResponse>(start.Context, new ApiFailure("schema_incompatible", $"The schema change requires a reindex: {blocking}"));
+        }
+        if (comparison.Changes.Count == 0)
+            return Success(start.Context, comparison);
+
+        try
+        {
+            if (await _registry.UpdateSchemaAsync(request.IndexName, request.Schema, comparison.ProposedSchemaHash, cancellationToken).ConfigureAwait(false) is null)
+                return Failure<SchemaCompatibilityResponse>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
+            await PublishAuditAsync(start.Context, true, null, cancellationToken).ConfigureAwait(false);
+            return Success(start.Context, comparison with { Applied = true });
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            await PublishAuditAsync(start.Context, false, "storage_error", cancellationToken).ConfigureAwait(false);
+            return Failure<SchemaCompatibilityResponse>(start.Context, new ApiFailure("storage_error", "The local index storage operation failed."));
+        }
+    }
+
+    private static ApiFailure? CompareSchema(IndexRegistration registration, IndexSchema? proposed, out SchemaCompatibilityResponse? comparison)
+    {
+        comparison = null;
+        if (proposed is null)
+            return new ApiFailure("invalid_schema", "A proposed schema is required.");
+        try
+        {
+            IndexSchemaValidator.Validate(proposed, registration.Topology, registration.Settings);
+        }
+        catch (ArgumentException exception)
+        {
+            return new ApiFailure("invalid_schema", exception.Message);
+        }
+        IReadOnlyList<SchemaChange> changes = SchemaCompatibility.Compare(registration.Schema, proposed);
+        comparison = new SchemaCompatibilityResponse(
+            registration.Name,
+            SchemaCompatibility.IsCompatible(changes),
+            changes,
+            registration.SchemaHash,
+            SchemaHash.Compute(proposed, registration.Topology));
+        return null;
     }
 
     /// <inheritdoc />

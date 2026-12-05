@@ -521,6 +521,64 @@ public sealed class GrpcTransportTests
     }
 
     [Fact]
+    public async Task FieldTypesCapabilitiesAndSchemaChangesWorkOverGrpc()
+    {
+        await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http2);
+        using LeanCorpusClient client = host.CreateGrpcClient();
+
+        ServerCapabilitiesResponse capabilities = await client.Indices.GetCapabilitiesAsync(new Empty(), cancellationToken: Ct);
+        Assert.Contains(FieldType.GeoShape, capabilities.FieldTypes);
+        Assert.Contains("Intervals", capabilities.QueryKinds);
+        Assert.True(capabilities.Limits["MaximumSearchResults"] > 0);
+
+        CreateIndexRequest create = new()
+        {
+            IndexName = "places",
+            Schema = new IndexSchema
+            {
+                Fields =
+                {
+                    new FieldDefinition { Name = "area", Type = FieldType.GeoShape, Indexed = true, Stored = true },
+                    new FieldDefinition { Name = "seen", Type = FieldType.DateTime, Indexed = true, Stored = true, DateFormat = "epoch_seconds", DateResolution = DateResolution.Days },
+                },
+            },
+        };
+        await client.Indices.CreateIndexAsync(create, cancellationToken: Ct);
+        BulkDocumentsRequest bulk = new() { IndexName = "places", Refresh = true };
+        bulk.Operations.Add(DocumentJson.Index("square", """{"area":{"type":"Polygon","coordinates":[[[0,0],[2,0],[2,2],[0,2],[0,0]]]},"seen":1700000000}"""));
+        bulk.Operations.Add(DocumentJson.Index("far", """{"area":{"type":"Point","coordinates":[40,40]},"seen":1700100000}"""));
+        BulkDocumentsResponse written = await client.Documents.BulkDocumentsAsync(bulk, cancellationToken: Ct);
+        Assert.All(written.Items, item => Assert.True(item.Accepted, item.Failure?.Message));
+
+        SearchResponse inside = await client.Search.SearchAsync(new SearchRequest
+        {
+            IndexName = "places",
+            Query = Queries.GeoShape("area", """{"type":"Point","coordinates":[1,1]}"""),
+        }, cancellationToken: Ct);
+        Assert.Equal("square", Assert.Single(inside.Hits).DocumentId);
+        SearchResponse sameDay = await client.Search.SearchAsync(new SearchRequest { IndexName = "places", Query = Queries.Terms("seen", ["1699999999"]) }, cancellationToken: Ct);
+        Assert.Equal("square", Assert.Single(sameDay.Hits).DocumentId);
+
+        IndexSchemaResponse schema = await client.Indices.GetSchemaAsync(new IndexRequest { IndexName = "places" }, cancellationToken: Ct);
+        Assert.Equal("epoch_seconds", schema.Schema.Fields[1].DateFormat);
+        Assert.True(schema.Capabilities["seen"].Sortable);
+
+        UpdateSchemaRequest update = new() { IndexName = "places", Schema = schema.Schema.Clone() };
+        update.Schema.Fields.Add(new FieldDefinition { Name = "label", Type = FieldType.Keyword, Indexed = true, Stored = true });
+        SchemaCompatibilityResponse check = await client.Indices.CheckSchemaAsync(update, cancellationToken: Ct);
+        Assert.True(check.Compatible);
+        Assert.Equal(SchemaChangeKind.FieldAdded, Assert.Single(check.Changes).Kind);
+        update.ConfirmationToken = ConfirmationTokens.Create("update-schema", "places");
+        Assert.True((await client.Indices.UpdateSchemaAsync(update, cancellationToken: Ct)).Applied);
+
+        UpdateSchemaRequest breaking = update.Clone();
+        breaking.Schema.Fields[1].DateResolution = DateResolution.Milliseconds;
+        RpcException refused = await Assert.ThrowsAsync<RpcException>(() => client.Indices.UpdateSchemaAsync(breaking, cancellationToken: Ct).ResponseAsync);
+        Assert.Equal(StatusCode.FailedPrecondition, refused.StatusCode);
+        Assert.Equal("schema_incompatible", Failure(refused).Code);
+    }
+
+    [Fact]
     public async Task CommitAndForceMergeRunOverGrpc()
     {
         await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http2);

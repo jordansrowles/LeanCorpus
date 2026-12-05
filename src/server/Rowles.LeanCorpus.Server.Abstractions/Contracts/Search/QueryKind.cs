@@ -63,4 +63,13 @@ public enum QueryKind
 
     /// <summary>Positional interval rules.</summary>
     Intervals,
+
+    /// <summary>Geo-point distance.</summary>
+    GeoDistance,
+
+    /// <summary>Geo-point bounding box.</summary>
+    GeoBoundingBox,
+
+    /// <summary>Geo-shape relation.</summary>
+    GeoShape,
 }

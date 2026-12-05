@@ -47,6 +47,9 @@ message Query {
     MoreLikeThisQuery more_like_this = 21;
     HybridQuery hybrid = 22;
     IntervalsQuery intervals = 23;
+    GeoDistanceQuery geo_distance = 24;
+    GeoBoundingBoxQuery geo_bounding_box = 25;
+    GeoShapeQuery geo_shape = 26;
   }
 }
 message QueryStringQuery { string text = 1; optional string default_field = 2; }
@@ -99,6 +102,11 @@ message IntervalsRule {
 // ordered defaults to true; max_gaps defaults to 0 for match and -1 (no limit) for all_of.
 message IntervalsMatchRule { string text = 1; optional bool ordered = 2; optional int32 max_gaps = 3; }
 message IntervalsAnyOfRule { repeated IntervalsRule rules = 1; }
+message GeoDistanceQuery { string field = 1; double latitude = 2; double longitude = 3; double distance_metres = 4; }
+message GeoBoundingBoxQuery { string field = 1; double top = 2; double left = 3; double bottom = 4; double right = 5; }
+enum GeoShapeRelation { GEO_SHAPE_RELATION_INTERSECTS = 0; GEO_SHAPE_RELATION_WITHIN = 1; GEO_SHAPE_RELATION_CONTAINS = 2; GEO_SHAPE_RELATION_DISJOINT = 3; }
+// shape_json is a GeoJSON geometry object as UTF-8 JSON; positions are [lon, lat].
+message GeoShapeQuery { string field = 1; bytes shape_json = 2; GeoShapeRelation relation = 3; }
 message IntervalsAllOfRule { repeated IntervalsRule rules = 1; optional bool ordered = 2; optional int32 max_gaps = 3; }
 
 enum SortDirection { SORT_DIRECTION_DESCENDING = 0; SORT_DIRECTION_ASCENDING = 1; }
@@ -126,6 +134,16 @@ enum FieldType {
   FIELD_TYPE_DATE_TIME = 5;
   FIELD_TYPE_BINARY = 6;
   FIELD_TYPE_VECTOR = 7;
+  FIELD_TYPE_GEO_POINT = 8;
+  FIELD_TYPE_GEO_SHAPE = 9;
+  FIELD_TYPE_IP = 10;
+}
+enum DateResolution {
+  DATE_RESOLUTION_MILLISECONDS = 0;
+  DATE_RESOLUTION_SECONDS = 1;
+  DATE_RESOLUTION_MINUTES = 2;
+  DATE_RESOLUTION_HOURS = 3;
+  DATE_RESOLUTION_DAYS = 4;
 }
 message FieldDefinition {
   string name = 1;
@@ -137,7 +155,17 @@ message FieldDefinition {
   optional int32 vector_dimensions = 7;
   // Keep per-document term vectors, which more-like-this queries read. Indexed text fields only.
   bool term_vectors = 8;
+  // DateTime fields: unset for ISO 8601, "epoch_millis", "epoch_seconds" or a custom .NET exact format.
+  optional string date_format = 9;
+  DateResolution date_resolution = 10;
+  // Keyword fields: "lowercase", "accent_folding", "lowercase_accent_folding" or a keyword-tokeniser analysis chain.
+  optional string normaliser = 11;
+  // Keyword, Boolean, numeric and date fields: unset keeps doc values on.
+  optional bool doc_values = 12;
+  // Indexed text fields: a similarity name such as "bm25l"; unset for BM25.
+  optional string similarity = 13;
 }
+message FieldCapabilities { bool searchable = 1; bool retrievable = 2; bool sortable = 3; bool aggregatable = 4; bool highlightable = 5; bool more_like_this = 6; }
 message AnalysisDefinition { string tokeniser = 1; repeated string character_filters = 2; repeated string token_filters = 3; }
 message IndexSchema { repeated FieldDefinition fields = 1; map<string, AnalysisDefinition> analysis = 2; }
 message IndexSettings {
@@ -169,7 +197,48 @@ message MaintenanceResponse {
   int32 merged_segments = 7;
   double elapsed_milliseconds = 8;
 }
-message IndexSchemaResponse { ResponseMetadata metadata = 1; string index_name = 2; IndexSchema schema = 3; string schema_hash = 4; IndexSettings settings = 5; }
+message IndexSchemaResponse {
+  ResponseMetadata metadata = 1;
+  string index_name = 2;
+  IndexSchema schema = 3;
+  string schema_hash = 4;
+  IndexSettings settings = 5;
+  map<string, FieldCapabilities> capabilities = 6;
+}
+message UpdateSchemaRequest { string index_name = 1; IndexSchema schema = 2; optional string confirmation_token = 3; }
+enum SchemaChangeKind {
+  SCHEMA_CHANGE_KIND_FIELD_ADDED = 0;
+  SCHEMA_CHANGE_KIND_FIELD_REMOVED = 1;
+  SCHEMA_CHANGE_KIND_FIELD_CHANGED = 2;
+  SCHEMA_CHANGE_KIND_ANALYSIS_ADDED = 3;
+  SCHEMA_CHANGE_KIND_ANALYSIS_REMOVED = 4;
+  SCHEMA_CHANGE_KIND_ANALYSIS_CHANGED = 5;
+}
+message SchemaChange { SchemaChangeKind kind = 1; string name = 2; bool requires_reindex = 3; string description = 4; }
+message SchemaCompatibilityResponse {
+  ResponseMetadata metadata = 1;
+  string index_name = 2;
+  bool compatible = 3;
+  repeated SchemaChange changes = 4;
+  string current_schema_hash = 5;
+  string proposed_schema_hash = 6;
+  bool applied = 7;
+}
+// Query and facet kinds are the contract enum names, for example "Match" or "Terms".
+message ServerCapabilitiesResponse {
+  ResponseMetadata metadata = 1;
+  repeated FieldType field_types = 2;
+  repeated string query_kinds = 3;
+  repeated string facet_kinds = 4;
+  repeated string analysers = 5;
+  repeated string tokenisers = 6;
+  repeated string character_filters = 7;
+  repeated string token_filters = 8;
+  repeated string normalisers = 9;
+  repeated string similarities = 10;
+  repeated string date_formats = 11;
+  map<string, int64> limits = 12;
+}
 message IndexStatisticsResponse {
   ResponseMetadata metadata = 1;
   string index_name = 2;
@@ -316,6 +385,11 @@ service IndexService {
   rpc RefreshIndex (IndexRequest) returns (RefreshIndexResponse);
   rpc CommitIndex (IndexRequest) returns (MaintenanceResponse);
   rpc ForceMerge (ForceMergeRequest) returns (MaintenanceResponse);
+  // Compares a proposed schema with the index's schema without changing anything.
+  rpc CheckSchema (UpdateSchemaRequest) returns (SchemaCompatibilityResponse);
+  // Applies a proposed schema when no change needs a reindex; fails with FAILED_PRECONDITION otherwise.
+  rpc UpdateSchema (UpdateSchemaRequest) returns (SchemaCompatibilityResponse);
+  rpc GetCapabilities (google.protobuf.Empty) returns (ServerCapabilitiesResponse);
 }
 service InspectionService { rpc Inspect (InspectionRequest) returns (InspectionResponse); }
 service HealthService {

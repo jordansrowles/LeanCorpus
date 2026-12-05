@@ -118,7 +118,7 @@ public sealed class LocalIndexExecutor(ServerCoreOptions options) : ILocalIndexE
                                 results.Add(new BulkDocumentResult(operation.DocumentId, false, new ApiFailure("invalid_document", "Index and update operations require a JSON object.")));
                                 continue;
                             }
-                            if (!ServerDocumentMapper.TryMap(operation.DocumentId, document, runtime.Schema, _options.MaximumDocumentBytes, out LeanDocument? mapped, out string code, out string message))
+                            if (!ServerDocumentMapper.TryMap(operation.DocumentId, document, runtime.Schema, _options.MaximumDocumentBytes, _options.MaximumGeoShapePoints, out LeanDocument? mapped, out string code, out string message))
                             {
                                 FlushPendingReplacements();
                                 results.Add(new BulkDocumentResult(operation.DocumentId, false, new ApiFailure(code, message)));
@@ -195,7 +195,7 @@ public sealed class LocalIndexExecutor(ServerCoreOptions options) : ILocalIndexE
             if (string.IsNullOrWhiteSpace(operation.DocumentId)
                 || !ids.Add(operation.DocumentId)
                 || operation.Document is not { ValueKind: System.Text.Json.JsonValueKind.Object } document
-                || !ServerDocumentMapper.TryMap(operation.DocumentId, document, runtime.Schema, _options.MaximumDocumentBytes, out LeanDocument? mapped, out _, out _))
+                || !ServerDocumentMapper.TryMap(operation.DocumentId, document, runtime.Schema, _options.MaximumDocumentBytes, _options.MaximumGeoShapePoints, out LeanDocument? mapped, out _, out _))
                 return BulkWritePreparation.Ineligible;
             mappedDocuments.Add(mapped!);
         }
@@ -259,8 +259,8 @@ public sealed class LocalIndexExecutor(ServerCoreOptions options) : ILocalIndexE
             {
                 if (facet.Kind != FacetKind.Terms)
                     throw new LocalExecutionException(new ApiFailure("unsupported_facet", "Only terms facets are available in Community Server 0.1."));
-                if (!runtime.Schema.Fields.TryGetValue(facet.Field, out CompiledFieldDefinition? field) || !field.Source.Indexed || field.Source.Type is IndexFieldType.Text or IndexFieldType.Binary or IndexFieldType.Vector)
-                    throw new LocalExecutionException(new ApiFailure("invalid_facet_field", $"Field '{facet.Field}' cannot be faceted."));
+                if (!runtime.Schema.Fields.TryGetValue(facet.Field, out CompiledFieldDefinition? field) || !field.DocValues)
+                    throw new LocalExecutionException(new ApiFailure("invalid_facet_field", $"Field '{facet.Field}' cannot be faceted; facets need an indexed field with doc values."));
                 fields.Add(facet.Field);
             }
             facetFields = fields.Distinct(StringComparer.Ordinal).ToArray();
@@ -501,6 +501,8 @@ public sealed class LocalIndexExecutor(ServerCoreOptions options) : ILocalIndexE
             if (definition.Field is "_id") { sorts.Add(new SortField(SortFieldType.String, ServerDocumentMapper.DocumentIdField, descending)); continue; }
             if (!schema.Fields.TryGetValue(definition.Field, out CompiledFieldDefinition? field) || !field.Source.Indexed)
                 throw new ArgumentException($"Field '{definition.Field}' is not available for sorting.");
+            if (!field.DocValues)
+                throw new ArgumentException($"Field '{definition.Field}' keeps no doc values and cannot be sorted.");
             sorts.Add(field.Source.Type switch
             {
                 IndexFieldType.Int64 => SortField.Int64(definition.Field, descending),

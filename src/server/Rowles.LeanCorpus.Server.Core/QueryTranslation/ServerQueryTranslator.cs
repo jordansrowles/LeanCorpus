@@ -129,10 +129,10 @@ internal static partial class ServerQueryTranslator
         internal Query Compile(QueryDefinition definition) => definition switch
         {
             QueryStringDefinition queryString => CompileQueryString(queryString),
-            TermQueryDefinition term => new TermQuery(term.Field, term.Value),
+            TermQueryDefinition term => new TermQuery(term.Field, NormaliseTerm(term.Field, term.Value)),
             PhraseQueryDefinition phrase => new PhraseQuery(phrase.Field, phrase.Slop, phrase.Terms.ToArray()),
-            PrefixQueryDefinition prefix => new PrefixQuery(prefix.Field, prefix.Prefix),
-            WildcardQueryDefinition wildcard => new WildcardQuery(wildcard.Field, wildcard.Pattern, options.MaximumWildcardExpansions),
+            PrefixQueryDefinition prefix => new PrefixQuery(prefix.Field, NormaliseTerm(prefix.Field, prefix.Prefix)),
+            WildcardQueryDefinition wildcard => new WildcardQuery(wildcard.Field, NormaliseTerm(wildcard.Field, wildcard.Pattern), options.MaximumWildcardExpansions),
             RegexpQueryDefinition regexp => new RegexpQuery(regexp.Field, regexp.Pattern, System.Text.RegularExpressions.RegexOptions.None, options.MaximumRegexpExpansions),
             BooleanQueryDefinition boolean => CompileBoolean(boolean),
             SpanNearQueryDefinition span => CompileSpan(span),
@@ -447,15 +447,22 @@ internal static partial class ServerQueryTranslator
             return field;
         CompiledFieldDefinition definition = GetField(field, schema);
         if (!definition.Source.Indexed
-            || definition.Source.Type is Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing.IndexFieldType.Binary
-                or Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing.IndexFieldType.Vector
-                or Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing.IndexFieldType.Int64
-                or Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing.IndexFieldType.Double
-                or Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing.IndexFieldType.DateTime
+            || definition.Source.Type is not (Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing.IndexFieldType.Text
+                or Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing.IndexFieldType.Keyword
+                or Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing.IndexFieldType.Boolean)
             || (!allowText && definition.Source.Type == Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing.IndexFieldType.Text))
             throw new QueryTranslationException("invalid_query_field", $"Field '{field}' cannot be queried with this query type.");
         return field;
     }
+
+    /// <summary>Applies a keyword field's normaliser to a query term, so that it matches the indexed form.</summary>
+    /// <remarks>Wildcard metacharacters pass through the built-in normalisers unchanged.</remarks>
+    private static string NormaliseTermFor(string field, string value, CompiledIndexSchema schema) =>
+        !string.Equals(field, ServerDocumentMapper.DocumentIdField, StringComparison.Ordinal)
+        && schema.Fields.TryGetValue(field, out CompiledFieldDefinition? definition)
+        && definition.Normaliser is not null
+            ? FieldValueCodec.NormaliseKeyword(definition, value)
+            : value;
 
     private static string ValidateTextField(string field, CompiledIndexSchema schema)
     {

@@ -58,8 +58,33 @@ public sealed class LeanCorpusIndexGrpcService(IIndexService indices, IIndexMain
             Schema = GrpcContractMapper.ToGrpc(value.Schema),
             SchemaHash = value.SchemaHash,
             Settings = GrpcContractMapper.ToGrpc(value.Settings),
+            Capabilities = { (value.Capabilities ?? new Dictionary<string, IndexFieldCapabilities>()).ToDictionary(pair => pair.Key, pair => GrpcContractMapper.ToGrpc(pair.Value)) },
         };
     }
+
+    /// <inheritdoc />
+    public override async Task<V1.SchemaCompatibilityResponse> CheckSchema(V1.UpdateSchemaRequest request, ServerCallContext context)
+    {
+        ServiceResult<SchemaCompatibilityResponse> result = await indices.CheckSchemaAsync(ToContract(request), context.CancellationToken).ConfigureAwait(false);
+        return GrpcContractMapper.ToGrpc(result.Metadata, GrpcContractMapper.Unwrap(result));
+    }
+
+    /// <inheritdoc />
+    public override async Task<V1.SchemaCompatibilityResponse> UpdateSchema(V1.UpdateSchemaRequest request, ServerCallContext context)
+    {
+        ServiceResult<SchemaCompatibilityResponse> result = await indices.UpdateSchemaAsync(ToContract(request), context.CancellationToken).ConfigureAwait(false);
+        return GrpcContractMapper.ToGrpc(result.Metadata, GrpcContractMapper.Unwrap(result));
+    }
+
+    /// <inheritdoc />
+    public override async Task<V1.ServerCapabilitiesResponse> GetCapabilities(Empty request, ServerCallContext context)
+    {
+        ServiceResult<ServerCapabilities> result = await indices.GetCapabilitiesAsync(context.CancellationToken).ConfigureAwait(false);
+        return GrpcContractMapper.ToGrpc(result.Metadata, GrpcContractMapper.Unwrap(result));
+    }
+
+    private static UpdateIndexSchemaRequest ToContract(V1.UpdateSchemaRequest request) =>
+        new(request.IndexName, GrpcContractMapper.ToContract(request.Schema), request.HasConfirmationToken ? request.ConfirmationToken : null);
 
     /// <inheritdoc />
     public override async Task<V1.IndexStatisticsResponse> GetStatistics(V1.IndexRequest request, ServerCallContext context)

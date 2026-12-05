@@ -2,6 +2,7 @@ using Rowles.LeanCorpus.Analysis.Analysers;
 using System.Collections.Frozen;
 using Rowles.LeanCorpus.Document.Fields;
 using Rowles.LeanCorpus.Index.Indexer;
+using Rowles.LeanCorpus.Search.Scoring;
 using ServerFieldType = Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing.IndexFieldType;
 using ServerIndexSchema = Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing.IndexSchema;
 
@@ -17,7 +18,14 @@ internal sealed class CompiledIndexSchema
         Source = source;
         EngineSchema = engineSchema;
         Fields = fields;
+        Dictionary<string, ISimilarity> similarities = fields
+            .Where(pair => pair.Value.Similarity is not null)
+            .ToDictionary(pair => pair.Key, pair => pair.Value.Similarity!, StringComparer.Ordinal);
+        Similarities = similarities.Count == 0 ? null : similarities;
     }
+
+    /// <summary>Per-field scoring models, or <see langword="null"/> when every field uses the default.</summary>
+    internal IReadOnlyDictionary<string, ISimilarity>? Similarities { get; }
 
     internal ServerIndexSchema Source { get; }
 
@@ -39,7 +47,9 @@ internal sealed class CompiledIndexSchema
             FieldType engineType = !definition.Indexed && definition.Type != ServerFieldType.Binary
                 ? FieldType.Stored
                 : ToEngineType(definition.Type);
-            CompiledFieldDefinition compiled = new(definition, analyser);
+            IAnalyser? normaliser = definition.Type == ServerFieldType.Keyword ? FieldValueCodec.CreateNormaliser(definition.Normaliser, schema) : null;
+            ISimilarity? similarity = definition.Similarity is null ? null : SimilarityCatalogue.Create(definition.Similarity);
+            CompiledFieldDefinition compiled = new(definition, analyser, normaliser, similarity);
             fields.Add(definition.Name, compiled);
             engine.Add(new FieldMapping(definition.Name, engineType)
             {
@@ -62,6 +72,9 @@ internal sealed class CompiledIndexSchema
         ServerFieldType.DateTime => FieldType.Int64,
         ServerFieldType.Binary => FieldType.Binary,
         ServerFieldType.Vector => FieldType.Vector,
+        ServerFieldType.GeoPoint => FieldType.Numeric,
+        ServerFieldType.GeoShape => FieldType.Binary,
+        ServerFieldType.Ip => FieldType.Binary,
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Unknown server field type.")
     };
 
@@ -81,8 +94,19 @@ internal sealed class CompiledIndexSchema
 
 internal sealed class CompiledFieldDefinition(
     Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing.IndexFieldDefinition source,
-    IAnalyser? analyser)
+    IAnalyser? analyser,
+    IAnalyser? normaliser = null,
+    ISimilarity? similarity = null)
 {
     internal Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing.IndexFieldDefinition Source { get; } = source;
     internal IAnalyser? Analyser { get; } = analyser;
+
+    /// <summary>The keyword normaliser, applied to indexed values and query terms.</summary>
+    internal IAnalyser? Normaliser { get; } = normaliser;
+
+    /// <summary>The field's scoring model, or <see langword="null"/> for the default.</summary>
+    internal ISimilarity? Similarity { get; } = similarity;
+
+    /// <summary>Whether the field writes doc values.</summary>
+    internal bool DocValues { get; } = FieldCapabilityRules.HasDocValues(source);
 }

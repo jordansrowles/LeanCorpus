@@ -199,6 +199,42 @@ internal sealed class LocalIndexRegistry : IDisposable
         }
     }
 
+    /// <summary>Applies a compatible schema: the runtime reopens with it first, then the registry records it.</summary>
+    internal async ValueTask<IndexRuntimeEntry?> UpdateSchemaAsync(string name, IndexSchema schema, string schemaHash, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            IndexRuntimeEntry? entry;
+            lock (_entries)
+            {
+                if (!_entries.TryGetValue(name, out entry))
+                    return null;
+            }
+
+            IndexRegistration previous = entry.Registration;
+            await entry.Handle.ReplaceSchemaAsync(schema, schemaHash, cancellationToken).ConfigureAwait(false);
+            lock (_entries)
+                entry.Registration = previous with { Schema = schema, SchemaHash = schemaHash };
+            try
+            {
+                await PersistAsync(cancellationToken).ConfigureAwait(false);
+                return entry;
+            }
+            catch
+            {
+                lock (_entries)
+                    entry.Registration = previous;
+                await entry.Handle.ReplaceSchemaAsync(previous.Schema, previous.SchemaHash, CancellationToken.None).ConfigureAwait(false);
+                throw;
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     public void Dispose()
     {
         // The physical store owns all handles and continues cleanup after an

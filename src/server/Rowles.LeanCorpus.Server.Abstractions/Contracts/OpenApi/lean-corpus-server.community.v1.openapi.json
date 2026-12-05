@@ -13,7 +13,9 @@
     "/v1/indices/{name}/forcemerge": { "post": { "operationId": "forceMergeIndex", "parameters": [{ "name": "maxSegments", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1, "default": 1 } }] } },
     "/v1/indices/{name}/search": { "post": { "operationId": "searchIndex", "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SearchRequest" } } } } } },
     "/v1/indices/{name}/explain": { "post": { "operationId": "explainIndex" } },
-    "/v1/indices/{name}/schema": { "get": { "operationId": "getIndexSchema" } },
+    "/v1/indices/{name}/schema": { "get": { "operationId": "getIndexSchema" }, "put": { "operationId": "updateIndexSchema" } },
+    "/v1/indices/{name}/schema:check": { "post": { "operationId": "checkIndexSchema" } },
+    "/v1/capabilities": { "get": { "operationId": "getCapabilities" } },
     "/v1/indices/{name}/stats": { "get": { "operationId": "getIndexStatistics" } },
     "/v1/indices/{name}/inspection/{resource}": { "get": { "operationId": "inspectIndex" } }
   },

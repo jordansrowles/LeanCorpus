@@ -45,6 +45,16 @@ public static class ServerEndpointRouteBuilderExtensions
             (await service.ExplainAsync(name, request, cancellationToken)).ToHttpResult());
         endpoints.MapGet("/v1/indices/{name}/schema", async (string name, [FromServices] IIndexService service, CancellationToken cancellationToken) =>
             (await service.GetSchemaAsync(name, cancellationToken)).ToHttpResult());
+        endpoints.MapPost("/v1/indices/{name}/schema:check", async (string name, [FromBody] UpdateIndexSchemaRequest request, [FromServices] IIndexService service, CancellationToken cancellationToken) =>
+            (await service.CheckSchemaAsync(request with { IndexName = name }, cancellationToken)).ToHttpResult());
+        endpoints.MapPut("/v1/indices/{name}/schema", async (HttpContext httpContext, string name, [FromBody] UpdateIndexSchemaRequest request, [FromServices] IIndexService service, CancellationToken cancellationToken) =>
+        {
+            string? confirmation = request.ConfirmationToken
+                ?? httpContext.Request.Headers["X-LeanCorpus-Confirm"].FirstOrDefault();
+            return (await service.UpdateSchemaAsync(request with { IndexName = name, ConfirmationToken = confirmation }, cancellationToken)).ToHttpResult();
+        });
+        endpoints.MapGet("/v1/capabilities", async ([FromServices] IIndexService service, CancellationToken cancellationToken) =>
+            (await service.GetCapabilitiesAsync(cancellationToken)).ToHttpResult());
         endpoints.MapPatch("/v1/indices/{name}/settings", async (HttpContext httpContext, string name, [FromBody] UpdateIndexSettingsRequest request, [FromServices] IIndexService service, CancellationToken cancellationToken) =>
         {
             string? confirmation = request.ConfirmationToken

@@ -238,6 +238,88 @@ public sealed class RestAndStudioTests
         settings = new { refreshInterval = (string?)null, commitInterval = (string?)null, defaultField = "title", maximumQueryClauses = (int?)null }
     };
 
+    [Fact]
+    public async Task FieldTypesCapabilitiesAndSchemaChangesWorkOverRest()
+    {
+        await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http1);
+        using HttpClient client = host.CreateHttpClient();
+
+        using JsonDocument capabilities = await GetSuccessAsync(client, "/v1/capabilities");
+        JsonElement value = capabilities.RootElement.GetProperty("value");
+        Assert.Contains(value.GetProperty("similarities").EnumerateArray(), item => item.GetString() == "bm25l");
+        Assert.True(value.GetProperty("limits").GetProperty("MaximumGeoShapePoints").GetInt64() > 0);
+
+        var schema = new
+        {
+            fields = new object[]
+            {
+                new { name = "name", type = 1, indexed = true, stored = true, normaliser = "lowercase" },
+                new { name = "location", type = 8, indexed = true, stored = true },
+                new { name = "client", type = 10, indexed = true, stored = true },
+            },
+            analysis = new Dictionary<string, object>(),
+        };
+        using (await SendSuccessAsync(client, HttpMethod.Put, "/v1/indices/places", new
+        {
+            indexName = "places",
+            schema,
+            topology = new { shardCount = 1, replicaCount = 0 },
+            settings = new { },
+        })) { }
+        using (await SendSuccessAsync(client, HttpMethod.Post, "/v1/indices/places/documents:bulk", new
+        {
+            indexName = "places",
+            refresh = true,
+            operations = new object[]
+            {
+                new { kind = 0, documentId = "london", document = new { name = "London", location = new { lat = 51.5074, lon = -0.1278 }, client = "10.0.0.1" } },
+                new { kind = 0, documentId = "paris", document = new { name = "Paris", location = new { lat = 48.8566, lon = 2.3522 }, client = "10.0.0.9" } },
+            },
+        })) { }
+
+        using JsonDocument near = await SendSuccessAsync(client, HttpMethod.Post, "/v1/indices/places/search", new
+        {
+            query = new { kind = "geoDistance", field = "location", latitude = 51.5, longitude = -0.12, distanceMetres = 50_000 },
+        });
+        Assert.Equal("london", Assert.Single(near.RootElement.GetProperty("value").GetProperty("hits").EnumerateArray()).GetProperty("documentId").GetString());
+        using JsonDocument named = await SendSuccessAsync(client, HttpMethod.Post, "/v1/indices/places/search", new
+        {
+            query = new { kind = "range", field = "client", from = "10.0.0.5" },
+        });
+        Assert.Equal("paris", Assert.Single(named.RootElement.GetProperty("value").GetProperty("hits").EnumerateArray()).GetProperty("documentId").GetString());
+
+        using JsonDocument described = await GetSuccessAsync(client, "/v1/indices/places/schema");
+        Assert.False(described.RootElement.GetProperty("value").GetProperty("capabilities").GetProperty("location").GetProperty("sortable").GetBoolean());
+
+        var extended = new
+        {
+            schema = new
+            {
+                fields = new object[]
+                {
+                    new { name = "name", type = 1, indexed = true, stored = true, normaliser = "lowercase" },
+                    new { name = "location", type = 8, indexed = true, stored = true },
+                    new { name = "client", type = 10, indexed = true, stored = true },
+                    new { name = "rating", type = 3, indexed = true, stored = true },
+                },
+                analysis = new Dictionary<string, object>(),
+            },
+        };
+        using JsonDocument check = await SendSuccessAsync(client, HttpMethod.Post, "/v1/indices/places/schema:check", extended);
+        Assert.True(check.RootElement.GetProperty("value").GetProperty("compatible").GetBoolean());
+        using (await SendFailureAsync(client, HttpMethod.Put, "/v1/indices/places/schema", extended, HttpStatusCode.BadRequest)) { }
+        using HttpRequestMessage apply = new(HttpMethod.Put, "/v1/indices/places/schema") { Content = JsonContent.Create(extended) };
+        apply.Headers.Add("X-LeanCorpus-Confirm", ConfirmationTokens.Create("update-schema", "places"));
+        using JsonDocument applied = await ReadSuccessAsync(await client.SendAsync(apply));
+        Assert.True(applied.RootElement.GetProperty("value").GetProperty("applied").GetBoolean());
+
+        var breaking = new { schema = new { fields = new object[] { new { name = "name", type = 0, indexed = true, stored = true } }, analysis = new Dictionary<string, object>() } };
+        using HttpRequestMessage refuse = new(HttpMethod.Put, "/v1/indices/places/schema") { Content = JsonContent.Create(breaking) };
+        refuse.Headers.Add("X-LeanCorpus-Confirm", ConfirmationTokens.Create("update-schema", "places"));
+        using HttpResponseMessage refused = await client.SendAsync(refuse);
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+    }
+
     private static async Task<JsonDocument> GetSuccessAsync(HttpClient client, string path)
     {
         using HttpResponseMessage response = await client.GetAsync(path);

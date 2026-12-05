@@ -93,6 +93,9 @@ public sealed class ServerCoreOptions
     /// <summary>Gets or sets the maximum number of terms a more-like-this query selects.</summary>
     public int MaximumMoreLikeThisTerms { get; set; } = 100;
 
+    /// <summary>Gets or sets the most positions one geo shape may have, in a document or a query.</summary>
+    public int MaximumGeoShapePoints { get; set; } = 10_000;
+
     /// <summary>Gets or sets the maximum number of queries one hybrid query fuses.</summary>
     public int MaximumHybridQueries { get; set; } = 8;
 
@@ -167,6 +170,7 @@ public sealed class ServerCoreOptions
         ValidatePositive(MaximumMultiMatchFields, nameof(MaximumMultiMatchFields));
         ValidatePositive(MaximumFuzzyExpansions, nameof(MaximumFuzzyExpansions));
         ValidatePositive(MaximumMoreLikeThisTerms, nameof(MaximumMoreLikeThisTerms));
+        ValidatePositive(MaximumGeoShapePoints, nameof(MaximumGeoShapePoints));
         if (MaximumHybridQueries < 2)
             throw new ArgumentOutOfRangeException(nameof(MaximumHybridQueries), "Hybrid queries fuse at least two queries.");
         ValidatePositive(MaximumInspectionItems, nameof(MaximumInspectionItems));

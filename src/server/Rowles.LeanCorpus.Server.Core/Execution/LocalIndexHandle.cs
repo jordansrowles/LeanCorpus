@@ -84,7 +84,7 @@ public sealed class LocalIndexHandle : IAsyncDisposable, IDisposable
     }
 
     /// <summary>Gets the server-level descriptor.</summary>
-    public LocalIndexDescriptor Descriptor { get; }
+    public LocalIndexDescriptor Descriptor { get; private set; }
 
     /// <summary>Gets the runtime for the internal Community composition boundary.</summary>
     internal IndexRuntime Runtime => _runtime;
@@ -400,6 +400,52 @@ public sealed class LocalIndexHandle : IAsyncDisposable, IDisposable
                 _ = _runtime.Commits.Commit(refresh: true);
             await _runtime.DisposeAsync().ConfigureAwait(false);
             _runtime = await CreateRuntimeAsync(mode, CancellationToken.None).ConfigureAwait(false);
+        }
+        finally
+        {
+            _transition.Release();
+            _operationGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Reopens the runtime with a compatible schema. Operations are drained first, as for a mode transition; if the new
+    /// runtime cannot open, the previous schema is reopened and the failure is rethrown.
+    /// </summary>
+    internal async ValueTask ReplaceSchemaAsync(Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing.IndexSchema schema, string schemaHash, CancellationToken cancellationToken)
+    {
+        ThrowIfClosing();
+        LocalIndexDescriptor previous = Descriptor;
+        // Compiling first means that an unusable schema fails before the open runtime is touched.
+        _ = CompiledIndexSchema.Create(schema, previous.Topology ?? new(1, 0), previous.Settings);
+        await _operationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await _transition.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            _operationGate.Release();
+            throw;
+        }
+        try
+        {
+            ThrowIfClosing();
+            LocalIndexOpenMode mode = Mode;
+            if (mode == LocalIndexOpenMode.ReadWrite)
+                _ = _runtime.Commits.Commit(refresh: true);
+            await _runtime.DisposeAsync().ConfigureAwait(false);
+            Descriptor = previous with { Schema = schema, SchemaHash = schemaHash };
+            try
+            {
+                _runtime = await CreateRuntimeAsync(mode, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch
+            {
+                Descriptor = previous;
+                _runtime = await CreateRuntimeAsync(mode, CancellationToken.None).ConfigureAwait(false);
+                throw;
+            }
         }
         finally
         {

@@ -65,7 +65,12 @@ internal sealed class IndexRuntime : IDisposable, IAsyncDisposable
                 .Where(pair => pair.Value.Analyser is not null)
                 .ToDictionary(pair => pair.Key, pair => pair.Value.Analyser!, StringComparer.Ordinal);
         });
-        definition.ConfigureSearchers(config => config.RefreshInterval = refreshInterval);
+        definition.ConfigureSearchers(config =>
+        {
+            config.RefreshInterval = refreshInterval;
+            if (schema.Similarities is { } similarities)
+                config.SearcherConfig.PerFieldSimilarities = similarities;
+        });
 
         LeanCorpusIndexReference index = await indexes.OpenAsync(definition, cancellationToken).ConfigureAwait(false);
         try

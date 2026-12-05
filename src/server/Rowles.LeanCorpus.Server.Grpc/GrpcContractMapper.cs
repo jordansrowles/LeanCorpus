@@ -48,6 +48,7 @@ internal static class GrpcContractMapper
     {
         "index_not_found" or "document_not_found" => StatusCode.NotFound,
         "index_exists" => StatusCode.AlreadyExists,
+        "schema_incompatible" => StatusCode.FailedPrecondition,
         "idempotency_conflict" or "scan_expired" => StatusCode.Aborted,
         "unauthenticated" => StatusCode.Unauthenticated,
         "forbidden" or "inspection_denied" or "feature_unavailable" => StatusCode.PermissionDenied,
@@ -162,11 +163,41 @@ internal static class GrpcContractMapper
                 query.Hybrid.Queries.Select(clause => ToContract(clause)).ToArray(),
                 query.Hybrid.HasRankConstant ? query.Hybrid.RankConstant : 60),
             V1.Query.KindOneofCase.Intervals => new IntervalsQueryDefinition(query.Intervals.Field, ToContract(query.Intervals.Rule)),
+            V1.Query.KindOneofCase.GeoDistance => new GeoDistanceQueryDefinition(
+                query.GeoDistance.Field, query.GeoDistance.Latitude, query.GeoDistance.Longitude, query.GeoDistance.DistanceMetres),
+            V1.Query.KindOneofCase.GeoBoundingBox => new GeoBoundingBoxQueryDefinition(
+                query.GeoBoundingBox.Field, query.GeoBoundingBox.Top, query.GeoBoundingBox.Left, query.GeoBoundingBox.Bottom, query.GeoBoundingBox.Right),
+            V1.Query.KindOneofCase.GeoShape => new GeoShapeQueryDefinition(
+                query.GeoShape.Field,
+                ReadShape(query.GeoShape.ShapeJson),
+                query.GeoShape.Relation switch
+                {
+                    V1.GeoShapeRelation.Intersects => GeoShapeRelation.Intersects,
+                    V1.GeoShapeRelation.Within => GeoShapeRelation.Within,
+                    V1.GeoShapeRelation.Contains => GeoShapeRelation.Contains,
+                    V1.GeoShapeRelation.Disjoint => GeoShapeRelation.Disjoint,
+                    _ => throw InvalidArgument($"'{query.GeoShape.Relation}' is not a shape relation."),
+                }),
             _ => throw InvalidArgument(missingMessage),
         };
 
         static QueryDefinition[]? Clauses(IReadOnlyCollection<V1.Query> clauses) =>
             clauses.Count == 0 ? null : clauses.Select(clause => ToContract(clause)).ToArray();
+    }
+
+    private static JsonElement ReadShape(ByteString json)
+    {
+        if (json.IsEmpty)
+            throw InvalidArgument("A geo-shape query requires shape_json.");
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(json.Memory);
+            return document.RootElement.Clone();
+        }
+        catch (JsonException)
+        {
+            throw InvalidArgument("shape_json is not valid JSON.");
+        }
     }
 
     private static MatchOperator ToContract(V1.MatchOperator value) => value switch
@@ -248,7 +279,12 @@ internal static class GrpcContractMapper
             field.MultiValued,
             field.HasAnalyser ? field.Analyser : null,
             field.HasVectorDimensions ? field.VectorDimensions : null,
-            field.TermVectors)).ToArray();
+            field.TermVectors,
+            field.HasDateFormat ? field.DateFormat : null,
+            ToContract(field.DateResolution),
+            field.HasNormaliser ? field.Normaliser : null,
+            field.HasDocValues ? field.DocValues : null,
+            field.HasSimilarity ? field.Similarity : null)).ToArray();
         Dictionary<string, AnalysisDefinition> analysis = schema.Analysis.ToDictionary(
             pair => pair.Key,
             pair => new AnalysisDefinition(pair.Value.Tokeniser, pair.Value.CharacterFilters.ToArray(), pair.Value.TokenFilters.ToArray()),
@@ -264,6 +300,82 @@ internal static class GrpcContractMapper
             settings.HasDefaultField ? settings.DefaultField : null,
             settings.HasMaximumQueryClauses ? settings.MaximumQueryClauses : null);
 
+    private static DateResolution ToContract(V1.DateResolution resolution) => resolution switch
+    {
+        V1.DateResolution.Milliseconds => DateResolution.Milliseconds,
+        V1.DateResolution.Seconds => DateResolution.Seconds,
+        V1.DateResolution.Minutes => DateResolution.Minutes,
+        V1.DateResolution.Hours => DateResolution.Hours,
+        V1.DateResolution.Days => DateResolution.Days,
+        _ => throw InvalidArgument($"'{resolution}' is not a date resolution."),
+    };
+
+    private static V1.DateResolution ToGrpc(DateResolution resolution) => resolution switch
+    {
+        DateResolution.Seconds => V1.DateResolution.Seconds,
+        DateResolution.Minutes => V1.DateResolution.Minutes,
+        DateResolution.Hours => V1.DateResolution.Hours,
+        DateResolution.Days => V1.DateResolution.Days,
+        _ => V1.DateResolution.Milliseconds,
+    };
+
+    internal static V1.FieldCapabilities ToGrpc(IndexFieldCapabilities capabilities) => new()
+    {
+        Searchable = capabilities.Searchable,
+        Retrievable = capabilities.Retrievable,
+        Sortable = capabilities.Sortable,
+        Aggregatable = capabilities.Aggregatable,
+        Highlightable = capabilities.Highlightable,
+        MoreLikeThis = capabilities.MoreLikeThis,
+    };
+
+    internal static V1.SchemaCompatibilityResponse ToGrpc(ResponseMetadata metadata, SchemaCompatibilityResponse value)
+    {
+        V1.SchemaCompatibilityResponse mapped = new()
+        {
+            Metadata = ToGrpc(metadata),
+            IndexName = value.IndexName,
+            Compatible = value.Compatible,
+            CurrentSchemaHash = value.CurrentSchemaHash,
+            ProposedSchemaHash = value.ProposedSchemaHash,
+            Applied = value.Applied,
+        };
+        mapped.Changes.AddRange(value.Changes.Select(change => new V1.SchemaChange
+        {
+            Kind = change.Kind switch
+            {
+                SchemaChangeKind.FieldRemoved => V1.SchemaChangeKind.FieldRemoved,
+                SchemaChangeKind.FieldChanged => V1.SchemaChangeKind.FieldChanged,
+                SchemaChangeKind.AnalysisAdded => V1.SchemaChangeKind.AnalysisAdded,
+                SchemaChangeKind.AnalysisRemoved => V1.SchemaChangeKind.AnalysisRemoved,
+                SchemaChangeKind.AnalysisChanged => V1.SchemaChangeKind.AnalysisChanged,
+                _ => V1.SchemaChangeKind.FieldAdded,
+            },
+            Name = change.Name,
+            RequiresReindex = change.RequiresReindex,
+            Description = change.Description,
+        }));
+        return mapped;
+    }
+
+    internal static V1.ServerCapabilitiesResponse ToGrpc(ResponseMetadata metadata, ServerCapabilities value)
+    {
+        V1.ServerCapabilitiesResponse mapped = new() { Metadata = ToGrpc(metadata) };
+        mapped.FieldTypes.AddRange(value.FieldTypes.Select(ToGrpc));
+        mapped.QueryKinds.AddRange(value.QueryKinds.Select(kind => kind.ToString()));
+        mapped.FacetKinds.AddRange(value.FacetKinds.Select(kind => kind.ToString()));
+        mapped.Analysers.AddRange(value.Analysers);
+        mapped.Tokenisers.AddRange(value.Tokenisers);
+        mapped.CharacterFilters.AddRange(value.CharacterFilters);
+        mapped.TokenFilters.AddRange(value.TokenFilters);
+        mapped.Normalisers.AddRange(value.Normalisers);
+        mapped.Similarities.AddRange(value.Similarities);
+        mapped.DateFormats.AddRange(value.DateFormats);
+        foreach ((string name, long limit) in value.Limits)
+            mapped.Limits.Add(name, limit);
+        return mapped;
+    }
+
     private static IndexFieldType ToContract(V1.FieldType type) => type switch
     {
         V1.FieldType.Text => IndexFieldType.Text,
@@ -274,6 +386,9 @@ internal static class GrpcContractMapper
         V1.FieldType.DateTime => IndexFieldType.DateTime,
         V1.FieldType.Binary => IndexFieldType.Binary,
         V1.FieldType.Vector => IndexFieldType.Vector,
+        V1.FieldType.GeoPoint => IndexFieldType.GeoPoint,
+        V1.FieldType.GeoShape => IndexFieldType.GeoShape,
+        V1.FieldType.Ip => IndexFieldType.Ip,
         _ => throw InvalidArgument($"'{type}' is not a valid field type."),
     };
 
@@ -287,6 +402,9 @@ internal static class GrpcContractMapper
         IndexFieldType.DateTime => V1.FieldType.DateTime,
         IndexFieldType.Binary => V1.FieldType.Binary,
         IndexFieldType.Vector => V1.FieldType.Vector,
+        IndexFieldType.GeoPoint => V1.FieldType.GeoPoint,
+        IndexFieldType.GeoShape => V1.FieldType.GeoShape,
+        IndexFieldType.Ip => V1.FieldType.Ip,
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
     };
 
@@ -303,8 +421,13 @@ internal static class GrpcContractMapper
                 Stored = field.Stored,
                 MultiValued = field.MultiValued,
                 TermVectors = field.TermVectors,
+                DateResolution = ToGrpc(field.DateResolution),
             };
             if (field.Analyser is not null) definition.Analyser = field.Analyser;
+            if (field.DateFormat is not null) definition.DateFormat = field.DateFormat;
+            if (field.Normaliser is not null) definition.Normaliser = field.Normaliser;
+            if (field.DocValues is { } docValues) definition.DocValues = docValues;
+            if (field.Similarity is not null) definition.Similarity = field.Similarity;
             if (field.VectorDimensions is { } dimensions) definition.VectorDimensions = dimensions;
             mapped.Fields.Add(definition);
         }

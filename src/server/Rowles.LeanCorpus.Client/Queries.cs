@@ -151,6 +151,18 @@ public static class Queries
         return new Query { Hybrid = query };
     }
 
+    /// <summary>Matches geo-point values within <paramref name="distanceMetres"/> of a centre point.</summary>
+    public static Query GeoDistance(string field, double latitude, double longitude, double distanceMetres) =>
+        new() { GeoDistance = new GeoDistanceQuery { Field = field, Latitude = latitude, Longitude = longitude, DistanceMetres = distanceMetres } };
+
+    /// <summary>Matches geo-point values inside a latitude and longitude box.</summary>
+    public static Query GeoBoundingBox(string field, double top, double left, double bottom, double right) =>
+        new() { GeoBoundingBox = new GeoBoundingBoxQuery { Field = field, Top = top, Left = left, Bottom = bottom, Right = right } };
+
+    /// <summary>Matches geo-shape values by their relation to a GeoJSON geometry, for example <c>{"type":"Point","coordinates":[lon,lat]}</c>.</summary>
+    public static Query GeoShape(string field, string geoJson, GeoShapeRelation relation = GeoShapeRelation.Intersects) =>
+        new() { GeoShape = new GeoShapeQuery { Field = field, ShapeJson = Google.Protobuf.ByteString.CopyFromUtf8(geoJson), Relation = relation } };
+
     /// <summary>Matches positional interval rules over one text field.</summary>
     public static Query Intervals(string field, IntervalsRule rule) =>
         new() { Intervals = new IntervalsQuery { Field = field, Rule = rule } };

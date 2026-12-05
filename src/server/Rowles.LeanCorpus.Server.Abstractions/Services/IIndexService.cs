@@ -26,4 +26,13 @@ public interface IIndexService
 
     /// <summary>Refreshes an index.</summary>
     ValueTask<ServiceResult<RefreshIndexResponse>> RefreshAsync(RefreshIndexRequest request, CancellationToken cancellationToken = default);
+
+    /// <summary>Describes the field types, query kinds, analysis components and budgets this server accepts.</summary>
+    ValueTask<ServiceResult<ServerCapabilities>> GetCapabilitiesAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Compares an index's schema with a proposed schema, without changing anything.</summary>
+    ValueTask<ServiceResult<SchemaCompatibilityResponse>> CheckSchemaAsync(UpdateIndexSchemaRequest request, CancellationToken cancellationToken = default);
+
+    /// <summary>Applies a proposed schema when every change is compatible; otherwise fails with <c>schema_incompatible</c>.</summary>
+    ValueTask<ServiceResult<SchemaCompatibilityResponse>> UpdateSchemaAsync(UpdateIndexSchemaRequest request, CancellationToken cancellationToken = default);
 }

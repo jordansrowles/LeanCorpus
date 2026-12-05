@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using Rowles.LeanCorpus.Analysis.Analysers;
 using Rowles.LeanCorpus.Search;
 using Rowles.LeanCorpus.Search.Queries;
@@ -96,7 +97,7 @@ internal static partial class ServerQueryTranslator
                     return true;
 
                 default:
-                    return false;
+                    return ValidateSpatial(definition);
             }
         }
 
@@ -110,14 +111,14 @@ internal static partial class ServerQueryTranslator
             RangeQueryDefinition range => CompileRange(range),
             TermsQueryDefinition terms => CompileTerms(terms),
             ExistsQueryDefinition exists => new FieldExistsQuery(exists.Field),
-            FuzzyQueryDefinition fuzzy => new FuzzyQuery(fuzzy.Field, fuzzy.Value, fuzzy.MaxEdits, options.MaximumFuzzyExpansions),
+            FuzzyQueryDefinition fuzzy => new FuzzyQuery(fuzzy.Field, NormaliseTerm(fuzzy.Field, fuzzy.Value), fuzzy.MaxEdits, options.MaximumFuzzyExpansions),
             DisMaxQueryDefinition disMax => CompileDisMax(disMax),
             ConstantScoreQueryDefinition constant => new ConstantScoreQuery(Compile(constant.Filter), constant.Score),
             FunctionScoreQueryDefinition function => new FunctionScoreQuery(Compile(function.Query), ResolveNumericSource(function.Field), ToScoreMode(function.Mode)),
             MoreLikeThisQueryDefinition moreLikeThis => CompileMoreLikeThis(moreLikeThis),
             HybridQueryDefinition hybrid => CompileHybrid(hybrid),
             IntervalsQueryDefinition intervals => new IntervalsQuery(CompileRule(intervals.Field, intervals.Rule)),
-            _ => null
+            _ => CompileSpatial(definition)
         };
 
         #region Match and multi-match
@@ -228,7 +229,7 @@ internal static partial class ServerQueryTranslator
                 CompiledFieldDefinition definition = GetField(field, schema);
                 analyser = definition.Source.Type == IndexFieldType.Text
                     ? definition.Analyser ?? new StandardAnalyser()
-                    : new KeywordAnalyser();
+                    : definition.Normaliser ?? new KeywordAnalyser();
             }
 
             TokenCollector tokens = TokenCollector.Analyse(analyser, text, options.MaximumQueryTokens);
@@ -257,8 +258,8 @@ internal static partial class ServerQueryTranslator
                 case IndexFieldType.Int64:
                 case IndexFieldType.DateTime:
                 {
-                    long from = definition.From is null ? long.MinValue : ParseInt64Bound(definition.Field, type, definition.From);
-                    long to = definition.To is null ? long.MaxValue : ParseInt64Bound(definition.Field, type, definition.To);
+                    long from = definition.From is null ? long.MinValue : ParseInt64Bound(definition.Field, definition.From);
+                    long to = definition.To is null ? long.MaxValue : ParseInt64Bound(definition.Field, definition.To);
                     if (from > to)
                         throw new QueryTranslationException("invalid_range", "The lower bound is greater than the upper bound.");
                     return new Int64RangeQuery(definition.Field, from, to, definition.IncludeFrom || definition.From is null, definition.IncludeTo || definition.To is null);
@@ -274,9 +275,26 @@ internal static partial class ServerQueryTranslator
                 }
 
                 case IndexFieldType.Keyword:
-                    if (definition.From is not null && definition.To is not null && string.CompareOrdinal(definition.From, definition.To) > 0)
+                {
+                    string? from = definition.From is null ? null : NormaliseTerm(definition.Field, definition.From);
+                    string? to = definition.To is null ? null : NormaliseTerm(definition.Field, definition.To);
+                    if (from is not null && to is not null && string.CompareOrdinal(from, to) > 0)
                         throw new QueryTranslationException("invalid_range", "The lower bound is greater than the upper bound.");
-                    return new TermRangeQuery(definition.Field, definition.From, definition.To, definition.IncludeFrom, definition.IncludeTo);
+                    return new TermRangeQuery(definition.Field, from, to, definition.IncludeFrom, definition.IncludeTo);
+                }
+
+                case IndexFieldType.Ip:
+                {
+                    IPAddress? from = definition.From is null ? null : ParseIp(definition.Field, definition.From);
+                    IPAddress? to = definition.To is null ? null : ParseIp(definition.Field, definition.To);
+                    IPAddress lower = from ?? FieldValueCodec.LowestAddress(to!);
+                    IPAddress upper = to ?? FieldValueCodec.HighestAddress(from!);
+                    if (lower.AddressFamily != upper.AddressFamily)
+                        throw new QueryTranslationException("invalid_range", "Both bounds of an IP range must be IPv4 or both IPv6.");
+                    if (CompareAddresses(lower, upper) > 0)
+                        throw new QueryTranslationException("invalid_range", "The lower bound is greater than the upper bound.");
+                    return new InetAddressRangeQuery(definition.Field, lower, upper, definition.IncludeFrom || from is null, definition.IncludeTo || to is null);
+                }
 
                 default:
                     throw new QueryTranslationException("invalid_query_field", $"Field '{definition.Field}' of type {type} does not support range queries.");
@@ -300,25 +318,36 @@ internal static partial class ServerQueryTranslator
             return type switch
             {
                 IndexFieldType.Keyword or IndexFieldType.Boolean or IndexFieldType.Text =>
-                    new TermInSetQuery(definition.Field, definition.Values.Distinct(StringComparer.Ordinal)),
+                    new TermInSetQuery(definition.Field, definition.Values.Select(value => NormaliseTerm(definition.Field, value)).Distinct(StringComparer.Ordinal)),
                 IndexFieldType.Int64 or IndexFieldType.DateTime =>
-                    new Int64PointInSetQuery(definition.Field, definition.Values.Select(value => ParseInt64Bound(definition.Field, type, value)).Distinct()),
+                    new Int64PointInSetQuery(definition.Field, definition.Values.Select(value => ParseInt64Bound(definition.Field, value)).Distinct()),
+                IndexFieldType.Ip =>
+                    new InetAddressPointInSetQuery(definition.Field, definition.Values.Select(value => ParseIp(definition.Field, value)).Distinct().ToArray()),
                 _ => throw new QueryTranslationException("invalid_query_field", $"Field '{definition.Field}' of type {type} does not support terms queries.")
             };
         }
 
-        private static long ParseInt64Bound(string field, IndexFieldType type, string value)
+        private long ParseInt64Bound(string field, string value)
         {
-            if (type == IndexFieldType.DateTime)
+            if (!string.Equals(field, ServerDocumentMapper.DocumentIdField, StringComparison.Ordinal)
+                && GetField(field, schema).Source is { Type: IndexFieldType.DateTime } dateField)
             {
-                if (!DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset timestamp))
-                    throw new QueryTranslationException("invalid_range", $"'{value}' is not an ISO 8601 date-time for field '{field}'.");
-                return timestamp.ToUnixTimeMilliseconds();
+                if (!FieldValueCodec.TryParseDate(dateField, value, out long milliseconds, out string error))
+                    throw new QueryTranslationException("invalid_range", error);
+                return milliseconds;
             }
             if (!long.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long number))
                 throw new QueryTranslationException("invalid_range", $"'{value}' is not an integer for field '{field}'.");
             return number;
         }
+
+        private static IPAddress ParseIp(string field, string value) =>
+            FieldValueCodec.TryParseIp(value, out IPAddress address)
+                ? address
+                : throw new QueryTranslationException("invalid_range", $"'{value}' is not an IPv4 or IPv6 address for field '{field}'.");
+
+        private static int CompareAddresses(IPAddress left, IPAddress right) =>
+            left.GetAddressBytes().AsSpan().SequenceCompareTo(right.GetAddressBytes());
 
         private static double ParseDoubleBound(string field, string value)
         {
@@ -503,6 +532,8 @@ internal static partial class ServerQueryTranslator
         #endregion
 
         #region Fields
+
+        private string NormaliseTerm(string field, string value) => NormaliseTermFor(field, value, schema);
 
         private void ValidateChildren(IReadOnlyList<QueryDefinition> children, int depth)
         {

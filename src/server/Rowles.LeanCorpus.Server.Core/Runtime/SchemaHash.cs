@@ -16,6 +16,16 @@ internal static class SchemaHash
             // Optional flags are appended only when set, so the hash of a schema that does not use them is unchanged.
             if (field.TermVectors)
                 text.Append("\0tv");
+            if (field.DateFormat is not null)
+                text.Append("\0df=").Append(field.DateFormat);
+            if (field.DateResolution != DateResolution.Milliseconds)
+                text.Append("\0dr=").Append(field.DateResolution);
+            if (field.Normaliser is not null)
+                text.Append("\0nm=").Append(field.Normaliser);
+            if (field.DocValues is { } docValues)
+                text.Append("\0dv=").Append(docValues);
+            if (field.Similarity is not null)
+                text.Append("\0sm=").Append(field.Similarity);
             text.Append('\n');
         }
 

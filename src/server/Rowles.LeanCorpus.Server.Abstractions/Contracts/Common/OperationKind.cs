@@ -51,4 +51,8 @@ public enum OperationKind
     ReadAudit,
     /// <summary>Stream every match of a query from one snapshot.</summary>
     Scan,
+    /// <summary>Applies a compatible schema change to an index.</summary>
+    UpdateIndexSchema,
+    /// <summary>Reads the server's capabilities.</summary>
+    ReadCapabilities,
 }
