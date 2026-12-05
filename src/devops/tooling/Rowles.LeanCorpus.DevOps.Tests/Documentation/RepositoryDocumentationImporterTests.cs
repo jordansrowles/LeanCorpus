@@ -181,7 +181,7 @@ public sealed class RepositoryDocumentationImporterTests
         File.WriteAllText(Path.Combine(root, "server", "unreleased.md"), "# Server next");
         File.WriteAllText(Path.Combine(root, "devops", "unreleased.md"), "# DevOps next");
 
-        new DocumentationSectionCatalogWriter().Generate(root, "Changelog", "Versioned project release notes.", separateServerChangelog: true);
+        new DocumentationSectionCatalogWriter().Generate(root, "Changelog", "Versioned project release notes.", groupByReleaseStream: true);
 
         var index = File.ReadAllText(Path.Combine(root, "index.md"));
         Assert.True(index.IndexOf("## LeanCorpus\n", StringComparison.Ordinal) < index.IndexOf("## Rowles.Text", StringComparison.Ordinal));
@@ -301,6 +301,27 @@ public sealed class RepositoryDocumentationImporterTests
         Assert.False(File.Exists(Path.Combine(staged, "engine", "_template.md")));
         Assert.False(File.Exists(Path.Combine(staged, "_vnext.md")));
         Assert.False(File.Exists(Path.Combine(staged, "stale.md")));
+    }
+
+    [Fact]
+    public void CopiesNestedLanguagePackChangelogsWithTheirRelativePaths()
+    {
+        using var directory = new TemporaryDirectory();
+        var repositoryRoot = directory.Path;
+        var pack = Path.Combine(repositoryRoot, "changelog", "text", "langs", "ja");
+        var content = Path.Combine(repositoryRoot, "artifacts", "docs", "content");
+        var staged = Path.Combine(content, "changelog", "text", "langs", "ja");
+        Directory.CreateDirectory(pack);
+        Directory.CreateDirectory(staged);
+        File.WriteAllText(Path.Combine(pack, "1.0.0 - 2026-12-04.md"), "# LeanCorpus.Japanese 1.0.0");
+        File.WriteAllText(Path.Combine(pack, "_template.md"), "# Template");
+        File.WriteAllText(Path.Combine(staged, "0.9.0 - 2026-11-01.md"), "# Stale pack page");
+
+        new DocumentationContentStager().CopyChangelog(repositoryRoot, content);
+
+        Assert.True(File.Exists(Path.Combine(staged, "1.0.0 - 2026-12-04.md")));
+        Assert.False(File.Exists(Path.Combine(staged, "_template.md")));
+        Assert.False(File.Exists(Path.Combine(staged, "0.9.0 - 2026-11-01.md")));
     }
 
     [Fact]

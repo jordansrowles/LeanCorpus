@@ -295,6 +295,20 @@
           href: changelog/engine/3.1.1 - 2026-09-13.md
         - name: Rowles.Text 2.0.0
           href: changelog/text/2.0.0 - 2026-11-26.md
+        - name: Language packs
+          items:
+            - name: LeanCorpus.Chinese
+              href: changelog/text/langs/zh/1.0.0 - 2026-12-04.md
+            - name: LeanCorpus.Japanese
+              href: changelog/text/langs/ja/1.0.0 - 2026-12-04.md
+            - name: LeanCorpus.Korean
+              href: changelog/text/langs/ko/1.0.0 - 2026-12-04.md
+            - name: LeanCorpus.SouthEastAsian
+              href: changelog/text/langs/sea/1.0.0 - 2026-12-04.md
+        - name: LeanCorpus.DI
+          href: changelog/di/0.1.0-alpha.1 - unreleased.md
+        - name: LeanCorpus.Options
+          href: changelog/options/0.1.0-alpha.1 - unreleased.md
         - name: Community Server
           href: changelog/server/0.1.0-alpha.1 - unreleased.md
         - name: LeanCorpus DevOps

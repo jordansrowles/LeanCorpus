@@ -89,6 +89,9 @@ neither LeanCorpus nor Rowles.Text, so one package works with either:
 | `LeanCorpus.Korean` | `ko` | mecab-ko-dic 2.1.1-20180720, compiled | Apache-2.0 |
 | `LeanCorpus.SouthEastAsian` | `th`, `lo`, `my`, `km` | ICU 79.1 break-iterator word lists | Unicode v3 (Lao also BSD-2-Clause, Burmese BSD-3-Clause) |
 
+Each pack is versioned on its own; see the language pack release notes under
+[Changelog](../changelog/index.md).
+
 Register a pack once, before creating analysers:
 
 ```csharp

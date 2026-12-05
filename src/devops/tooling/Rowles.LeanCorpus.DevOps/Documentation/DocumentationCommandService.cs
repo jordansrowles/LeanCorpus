@@ -237,7 +237,7 @@ internal sealed class DocumentationCommandService(
 
         _stager.CopyChangelog(repository, content);
         _catalogWriter.Generate(Path.Combine(content, "changelog"), "Changelog",
-            "Versioned LeanCorpus, Rowles.Text, Community Server and managed DevOps release notes.", separateServerChangelog: true);
+            "Versioned release notes for LeanCorpus, its dependency injection and options packages, Rowles.Text and its language packs, Community Server and managed DevOps.", groupByReleaseStream: true);
 
         var adrSource = Path.Combine(sourceContent, "articles", "ADRs");
         var adrStaging = Path.Combine(content, "articles", "ADRs");

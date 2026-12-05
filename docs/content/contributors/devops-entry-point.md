@@ -302,6 +302,30 @@ imports repository-owned guides from `docs/site-config/imports.json`, copies
 canonical changelog entries, generates ADR and section indexes/TOCs, derives
 site metadata, and generates benchmark reports from retained runs.
 
+### Changelog streams
+
+`changelog/` is the canonical source; the site copy and its navigation are
+generated. Each folder is one release stream with its own package version:
+
+| Folder | Stream |
+| --- | --- |
+| `engine/` | LeanCorpus |
+| `di/` | `LeanCorpus.DI` |
+| `options/` | `LeanCorpus.Options` |
+| `text/` | Rowles.Text |
+| `text/langs/zh/`, `ja/`, `ko/`, `sea/` | `LeanCorpus.Chinese`, `.Japanese`, `.Korean` and `.SouthEastAsian`, listed under Rowles.Text as Language packs |
+| `server/` | Community Server packages |
+| `devops/` | Managed DevOps |
+
+A page belongs to the stream with the longest matching folder, so a pack
+release never appears in Text's history. Pages outside every stream folder,
+including an unknown folder below `text/langs/`, fail the build, and static
+validation requires a release page (`unreleased.md` or a versioned file) and
+navigation for every stream. Put dictionary data, source version, licence and
+pack identity changes in the pack's stream; tokenisers, lexicon loading and the
+shared analysis API belong to Text and, through source inclusion, LeanCorpus.
+`_template.md` files are not published.
+
 The `build` and `serve` paths then:
 
 1. generate coverage HTML when current-commit source data exists unless `-SkipCoverage` is set;

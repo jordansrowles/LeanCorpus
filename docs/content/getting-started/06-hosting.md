@@ -3,7 +3,9 @@
 `LeanCorpusIndexHandle` owns one index directory: its writer, its searchers and
 a close that waits for work in progress. `LeanCorpus.DI` registers handles with
 Microsoft dependency injection, and `LeanCorpus.Options` binds their settings
-from configuration. Both packages are optional and Native AOT compatible.
+from configuration. Both packages are optional and Native AOT compatible, and
+each has its own release notes: [LeanCorpus.DI](<../changelog/di/0.1.0-alpha.1 - unreleased.md>)
+and [LeanCorpus.Options](<../changelog/options/0.1.0-alpha.1 - unreleased.md>).
 
 ## Opening an index
 
