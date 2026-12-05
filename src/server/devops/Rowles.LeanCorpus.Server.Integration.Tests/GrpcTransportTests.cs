@@ -9,7 +9,7 @@ using Rowles.LeanCorpus.Server.Security;
 
 namespace Rowles.LeanCorpus.Server.Integration.Tests;
 
-[Trait("Area", "Server")]
+[Area(TestArea.Server)]
 public sealed class GrpcTransportTests
 {
     private static CreateIndexRequest BooksIndex(string name = "books") => new()
@@ -477,6 +477,47 @@ public sealed class GrpcTransportTests
 
         RpcException mergeDenied = await Assert.ThrowsAsync<RpcException>(async () => await viewer.Indices.ForceMergeAsync(new ForceMergeRequest { IndexName = "books" }, cancellationToken: Ct));
         Assert.Equal(StatusCode.PermissionDenied, mergeDenied.StatusCode);
+    }
+
+    [Fact]
+    public async Task StructuredQueriesRunOverGrpc()
+    {
+        await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http2);
+        using LeanCorpusClient client = host.CreateGrpcClient();
+        CreateIndexRequest create = BooksIndex();
+        create.Schema.Fields[0].TermVectors = true;
+        await client.Indices.CreateIndexAsync(create, cancellationToken: Ct);
+        IndexSchemaResponse schema = await client.Indices.GetSchemaAsync(new IndexRequest { IndexName = "books" }, cancellationToken: Ct);
+        Assert.True(Assert.Single(schema.Schema.Fields, field => field.Name == "title").TermVectors);
+        await IndexBooksAsync(client, 1, 20);
+
+        async Task<string[]> Ids(Query query) =>
+            (await client.Search.SearchAsync(new SearchRequest { IndexName = "books", Query = query, Size = 50 }, cancellationToken: Ct))
+                .Hits.Select(hit => hit.DocumentId).Order(StringComparer.Ordinal).ToArray();
+
+        Assert.Equal(20, (await Ids(Queries.Match("title", "STREAMING book"))).Length);
+        Assert.Equal(["book-0003"], await Ids(Queries.Match("title", "book 3", MatchOperator.And)));
+        Assert.Equal(["book-0005", "book-0006", "book-0007"], await Ids(Queries.Range("serial", 5L, 7L)));
+        Assert.Equal(["book-0001", "book-0002"], await Ids(Queries.Range("serial", null, 3L, includeTo: false)));
+        Assert.Equal(["book-0004", "book-0009"], await Ids(Queries.Terms("isbn", ["isbn-4", "isbn-9", "isbn-404"])));
+        Assert.Equal(20, (await Ids(Queries.Exists("serial"))).Length);
+        Assert.Equal(["book-0012"], await Ids(Queries.Intervals("title", IntervalRules.Match("book 12"))));
+        Assert.Equal(["book-0012"], await Ids(Queries.ConstantScore(Queries.Fuzzy("isbn", "isbm-12", 1), 3f)));
+
+        string[] hybrid = await Ids(Queries.Hybrid([Queries.Term("isbn", "isbn-2"), Queries.Range("serial", 2L, 2L)]));
+        Assert.Equal(["book-0002"], hybrid);
+        string[] similar = await Ids(Queries.MoreLikeThis("book-0001", ["title"], minWordLength: 1));
+        Assert.NotEmpty(similar);
+        Assert.DoesNotContain("book-0001", similar);
+
+        RpcException missing = await Assert.ThrowsAsync<RpcException>(() =>
+            client.Search.SearchAsync(new SearchRequest { IndexName = "books", Query = Queries.MoreLikeThis("absent", ["title"]) }, cancellationToken: Ct).ResponseAsync);
+        Assert.Equal(StatusCode.NotFound, missing.StatusCode);
+        Assert.Equal("document_not_found", Failure(missing).Code);
+
+        RpcException nested = await Assert.ThrowsAsync<RpcException>(() =>
+            client.Search.SearchAsync(new SearchRequest { IndexName = "books", Query = Queries.Boolean(must: [Queries.Hybrid([Queries.MatchAll(), Queries.MatchNone()])]) }, cancellationToken: Ct).ResponseAsync);
+        Assert.Equal("unsupported_query", Failure(nested).Code);
     }
 
     [Fact]

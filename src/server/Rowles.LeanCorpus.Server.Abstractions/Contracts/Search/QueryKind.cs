@@ -20,5 +20,47 @@ public enum QueryKind
     /// <summary>Proximity clauses.</summary>
     SpanNear,
     /// <summary>Nearest-neighbour vector.</summary>
-    Vector
+    Vector,
+
+    /// <summary>Every document.</summary>
+    MatchAll,
+
+    /// <summary>No documents.</summary>
+    MatchNone,
+
+    /// <summary>Analysed text against one field.</summary>
+    Match,
+
+    /// <summary>Analysed text against several fields.</summary>
+    MultiMatch,
+
+    /// <summary>Typed range.</summary>
+    Range,
+
+    /// <summary>Any of a set of exact values.</summary>
+    Terms,
+
+    /// <summary>Field has a value.</summary>
+    Exists,
+
+    /// <summary>Terms within an edit distance.</summary>
+    Fuzzy,
+
+    /// <summary>Best of several clauses.</summary>
+    DisMax,
+
+    /// <summary>Constant score over a filter.</summary>
+    ConstantScore,
+
+    /// <summary>Score combined with a numeric field.</summary>
+    FunctionScore,
+
+    /// <summary>Documents similar to a document.</summary>
+    MoreLikeThis,
+
+    /// <summary>Reciprocal rank fusion of several queries.</summary>
+    Hybrid,
+
+    /// <summary>Positional interval rules.</summary>
+    Intervals,
 }

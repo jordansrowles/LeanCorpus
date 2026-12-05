@@ -21,7 +21,7 @@ internal static class GrpcContractMapper
     internal const string RetryableTrailer = "leancorpus-retryable";
     internal const string RequestIdTrailer = "leancorpus-request-id";
 
-    // ---- Failures ----
+    #region Failures
 
     /// <summary>Returns the value of a successful result, or throws the failure as a gRPC status with trailers.</summary>
     internal static T Unwrap<T>(ServiceResult<T> result)
@@ -46,7 +46,7 @@ internal static class GrpcContractMapper
     /// <summary>Maps contract failure codes to gRPC status codes, mirroring the REST status mapping.</summary>
     internal static StatusCode StatusFor(string code) => code switch
     {
-        "index_not_found" => StatusCode.NotFound,
+        "index_not_found" or "document_not_found" => StatusCode.NotFound,
         "index_exists" => StatusCode.AlreadyExists,
         "idempotency_conflict" or "scan_expired" => StatusCode.Aborted,
         "unauthenticated" => StatusCode.Unauthenticated,
@@ -85,7 +85,9 @@ internal static class GrpcContractMapper
         GeneratedUtc = metadata.GeneratedUtc.ToString("O", CultureInfo.InvariantCulture),
     };
 
-    // ---- Queries ----
+    #endregion
+
+    #region Queries
 
     internal static QueryDefinition ToContract(V1.Query? query, string missingMessage = "A query is required.")
     {
@@ -111,12 +113,82 @@ internal static class GrpcContractMapper
                 query.Vector.Vector.ToArray(),
                 query.Vector.CandidateCount,
                 query.Vector.Filter is null ? null : ToContract(query.Vector.Filter)),
+            V1.Query.KindOneofCase.MatchAll => new MatchAllQueryDefinition(),
+            V1.Query.KindOneofCase.MatchNone => new MatchNoneQueryDefinition(),
+            V1.Query.KindOneofCase.Match => new MatchQueryDefinition(
+                query.Match.Field,
+                query.Match.Text,
+                ToContract(query.Match.Operator),
+                query.Match.HasMinimumShouldMatch ? query.Match.MinimumShouldMatch : null,
+                query.Match.Fuzziness),
+            V1.Query.KindOneofCase.MultiMatch => new MultiMatchQueryDefinition(
+                query.MultiMatch.Fields.ToArray(),
+                query.MultiMatch.Text,
+                query.MultiMatch.Type == V1.MultiMatchType.CombinedFields ? MultiMatchType.CombinedFields : MultiMatchType.BestFields,
+                ToContract(query.MultiMatch.Operator),
+                query.MultiMatch.TieBreaker),
+            V1.Query.KindOneofCase.Range => new RangeQueryDefinition(
+                query.Range.Field,
+                query.Range.HasFrom ? query.Range.From : null,
+                query.Range.HasTo ? query.Range.To : null,
+                !query.Range.HasIncludeFrom || query.Range.IncludeFrom,
+                !query.Range.HasIncludeTo || query.Range.IncludeTo),
+            V1.Query.KindOneofCase.Terms => new TermsQueryDefinition(query.Terms.Field, query.Terms.Values.ToArray()),
+            V1.Query.KindOneofCase.Exists => new ExistsQueryDefinition(query.Exists.Field),
+            V1.Query.KindOneofCase.Fuzzy => new FuzzyQueryDefinition(query.Fuzzy.Field, query.Fuzzy.Value, query.Fuzzy.HasMaxEdits ? query.Fuzzy.MaxEdits : 2),
+            V1.Query.KindOneofCase.DisMax => new DisMaxQueryDefinition(query.DisMax.Queries.Select(clause => ToContract(clause)).ToArray(), query.DisMax.TieBreaker),
+            V1.Query.KindOneofCase.ConstantScore => new ConstantScoreQueryDefinition(
+                ToContract(query.ConstantScore.Filter, "A constant-score query requires a filter."),
+                query.ConstantScore.HasScore ? query.ConstantScore.Score : 1f),
+            V1.Query.KindOneofCase.FunctionScore => new FunctionScoreQueryDefinition(
+                ToContract(query.FunctionScore.Query, "A function-score query requires a query."),
+                query.FunctionScore.Field,
+                query.FunctionScore.Mode switch
+                {
+                    V1.FunctionScoreMode.Multiply => FunctionScoreMode.Multiply,
+                    V1.FunctionScoreMode.Replace => FunctionScoreMode.Replace,
+                    V1.FunctionScoreMode.Sum => FunctionScoreMode.Sum,
+                    V1.FunctionScoreMode.Max => FunctionScoreMode.Max,
+                    _ => throw InvalidArgument($"'{query.FunctionScore.Mode}' is not a function score mode."),
+                }),
+            V1.Query.KindOneofCase.MoreLikeThis => new MoreLikeThisQueryDefinition(
+                query.MoreLikeThis.DocumentId,
+                query.MoreLikeThis.Fields.ToArray(),
+                query.MoreLikeThis.HasMaxQueryTerms ? query.MoreLikeThis.MaxQueryTerms : 25,
+                query.MoreLikeThis.HasMinTermFrequency ? query.MoreLikeThis.MinTermFrequency : 1,
+                query.MoreLikeThis.HasMinDocumentFrequency ? query.MoreLikeThis.MinDocumentFrequency : 1,
+                query.MoreLikeThis.HasMinWordLength ? query.MoreLikeThis.MinWordLength : 3),
+            V1.Query.KindOneofCase.Hybrid => new HybridQueryDefinition(
+                query.Hybrid.Queries.Select(clause => ToContract(clause)).ToArray(),
+                query.Hybrid.HasRankConstant ? query.Hybrid.RankConstant : 60),
+            V1.Query.KindOneofCase.Intervals => new IntervalsQueryDefinition(query.Intervals.Field, ToContract(query.Intervals.Rule)),
             _ => throw InvalidArgument(missingMessage),
         };
 
         static QueryDefinition[]? Clauses(IReadOnlyCollection<V1.Query> clauses) =>
             clauses.Count == 0 ? null : clauses.Select(clause => ToContract(clause)).ToArray();
     }
+
+    private static MatchOperator ToContract(V1.MatchOperator value) => value switch
+    {
+        V1.MatchOperator.Or => MatchOperator.Or,
+        V1.MatchOperator.And => MatchOperator.And,
+        _ => throw InvalidArgument($"'{value}' is not a match operator."),
+    };
+
+    private static IntervalsRule ToContract(V1.IntervalsRule? rule) => rule?.KindCase switch
+    {
+        V1.IntervalsRule.KindOneofCase.Match => new IntervalsMatchRule(
+            rule.Match.Text,
+            !rule.Match.HasOrdered || rule.Match.Ordered,
+            rule.Match.HasMaxGaps ? rule.Match.MaxGaps : 0),
+        V1.IntervalsRule.KindOneofCase.AnyOf => new IntervalsAnyOfRule(rule.AnyOf.Rules.Select(ToContract).ToArray()),
+        V1.IntervalsRule.KindOneofCase.AllOf => new IntervalsAllOfRule(
+            rule.AllOf.Rules.Select(ToContract).ToArray(),
+            !rule.AllOf.HasOrdered || rule.AllOf.Ordered,
+            rule.AllOf.HasMaxGaps ? rule.AllOf.MaxGaps : -1),
+        _ => throw InvalidArgument("An intervals rule is required."),
+    };
 
     internal static SortDefinition ToContract(V1.SortDefinition value) =>
         new(value.Field, value.Direction == V1.SortDirection.Ascending ? SortDirection.Ascending : SortDirection.Descending);
@@ -160,7 +232,9 @@ internal static class GrpcContractMapper
         ReadCursor(request.SearchAfterJson),
         !request.HasIncludeDocuments || request.IncludeDocuments);
 
-    // ---- Schema and settings ----
+    #endregion
+
+    #region Schema and settings
 
     internal static IndexSchema ToContract(V1.IndexSchema? schema)
     {
@@ -173,7 +247,8 @@ internal static class GrpcContractMapper
             field.Stored,
             field.MultiValued,
             field.HasAnalyser ? field.Analyser : null,
-            field.HasVectorDimensions ? field.VectorDimensions : null)).ToArray();
+            field.HasVectorDimensions ? field.VectorDimensions : null,
+            field.TermVectors)).ToArray();
         Dictionary<string, AnalysisDefinition> analysis = schema.Analysis.ToDictionary(
             pair => pair.Key,
             pair => new AnalysisDefinition(pair.Value.Tokeniser, pair.Value.CharacterFilters.ToArray(), pair.Value.TokenFilters.ToArray()),
@@ -227,6 +302,7 @@ internal static class GrpcContractMapper
                 Indexed = field.Indexed,
                 Stored = field.Stored,
                 MultiValued = field.MultiValued,
+                TermVectors = field.TermVectors,
             };
             if (field.Analyser is not null) definition.Analyser = field.Analyser;
             if (field.VectorDimensions is { } dimensions) definition.VectorDimensions = dimensions;
@@ -254,7 +330,9 @@ internal static class GrpcContractMapper
         return mapped;
     }
 
-    // ---- Documents ----
+    #endregion
+
+    #region Documents
 
     internal static DocumentOperationKind ToContract(V1.DocumentOperationKind kind) => kind switch
     {
@@ -316,7 +394,9 @@ internal static class GrpcContractMapper
         return mapped;
     }
 
-    // ---- JSON payloads ----
+    #endregion
+
+    #region JSON payloads
 
     internal static ByteString ToBytes(JsonElement? value) =>
         value is { } element ? ByteString.CopyFromUtf8(element.GetRawText()) : ByteString.Empty;
@@ -371,7 +451,9 @@ internal static class GrpcContractMapper
         }
     }
 
-    // ---- Responses ----
+    #endregion
+
+    #region Responses
 
     internal static V1.IndexSummary ToGrpc(IndexSummary value) => new()
     {
@@ -496,4 +578,6 @@ internal static class GrpcContractMapper
         ObservedUtc = value.ObservedUtc.ToString("O", CultureInfo.InvariantCulture),
         Reason = value.Reason ?? string.Empty,
     };
+
+    #endregion
 }

@@ -60,6 +60,7 @@ internal sealed class IndexRuntime : IDisposable, IAsyncDisposable
         {
             config.Schema = schema.EngineSchema;
             config.TrackSequenceNumbers = true;
+            config.StoreTermVectors = schema.Fields.Values.Any(field => field.Source.TermVectors);
             config.FieldAnalysers = schema.Fields
                 .Where(pair => pair.Value.Analyser is not null)
                 .ToDictionary(pair => pair.Key, pair => pair.Value.Analyser!, StringComparer.Ordinal);

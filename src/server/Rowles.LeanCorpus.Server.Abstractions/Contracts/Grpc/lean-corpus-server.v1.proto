@@ -33,6 +33,20 @@ message Query {
     RegexpQuery regexp = 7;
     SpanNearQuery span_near = 8;
     VectorQuery vector = 9;
+    MatchAllQuery match_all = 10;
+    MatchNoneQuery match_none = 11;
+    MatchQuery match = 12;
+    MultiMatchQuery multi_match = 13;
+    RangeQuery range = 14;
+    TermsQuery terms = 15;
+    ExistsQuery exists = 16;
+    FuzzyQuery fuzzy = 17;
+    DisMaxQuery dis_max = 18;
+    ConstantScoreQuery constant_score = 19;
+    FunctionScoreQuery function_score = 20;
+    MoreLikeThisQuery more_like_this = 21;
+    HybridQuery hybrid = 22;
+    IntervalsQuery intervals = 23;
   }
 }
 message QueryStringQuery { string text = 1; optional string default_field = 2; }
@@ -44,6 +58,48 @@ message WildcardQuery { string field = 1; string pattern = 2; }
 message RegexpQuery { string field = 1; string pattern = 2; }
 message SpanNearQuery { repeated Query clauses = 1; int32 slop = 2; bool in_order = 3; }
 message VectorQuery { string field = 1; repeated float vector = 2; int32 candidate_count = 3; Query filter = 4; }
+message MatchAllQuery {}
+message MatchNoneQuery {}
+enum MatchOperator { MATCH_OPERATOR_OR = 0; MATCH_OPERATOR_AND = 1; }
+// Analyses text with the field's analyser and matches the resulting terms.
+message MatchQuery { string field = 1; string text = 2; MatchOperator operator = 3; optional int32 minimum_should_match = 4; int32 fuzziness = 5; }
+enum MultiMatchType { MULTI_MATCH_TYPE_BEST_FIELDS = 0; MULTI_MATCH_TYPE_COMBINED_FIELDS = 1; }
+message MultiMatchQuery { repeated string fields = 1; string text = 2; MultiMatchType type = 3; MatchOperator operator = 4; float tie_breaker = 5; }
+// Bounds are interpreted by the field type: integers, invariant numbers, ISO 8601 date-times or keyword terms.
+// An unset bound is open; an unset include flag defaults to true.
+message RangeQuery { string field = 1; optional string from = 2; optional string to = 3; optional bool include_from = 4; optional bool include_to = 5; }
+message TermsQuery { string field = 1; repeated string values = 2; }
+message ExistsQuery { string field = 1; }
+// max_edits defaults to 2 when unset.
+message FuzzyQuery { string field = 1; string value = 2; optional int32 max_edits = 3; }
+message DisMaxQuery { repeated Query queries = 1; float tie_breaker = 2; }
+// score defaults to 1 when unset.
+message ConstantScoreQuery { Query filter = 1; optional float score = 2; }
+enum FunctionScoreMode { FUNCTION_SCORE_MODE_MULTIPLY = 0; FUNCTION_SCORE_MODE_REPLACE = 1; FUNCTION_SCORE_MODE_SUM = 2; FUNCTION_SCORE_MODE_MAX = 3; }
+message FunctionScoreQuery { Query query = 1; string field = 2; FunctionScoreMode mode = 3; }
+// Must be the top-level query. Unset values default to 25, 1, 1 and 3.
+message MoreLikeThisQuery {
+  string document_id = 1;
+  repeated string fields = 2;
+  optional int32 max_query_terms = 3;
+  optional int32 min_term_frequency = 4;
+  optional int32 min_document_frequency = 5;
+  optional int32 min_word_length = 6;
+}
+// Reciprocal rank fusion; must be the top-level query. rank_constant defaults to 60 when unset.
+message HybridQuery { repeated Query queries = 1; optional int32 rank_constant = 2; }
+message IntervalsQuery { string field = 1; IntervalsRule rule = 2; }
+message IntervalsRule {
+  oneof kind {
+    IntervalsMatchRule match = 1;
+    IntervalsAnyOfRule any_of = 2;
+    IntervalsAllOfRule all_of = 3;
+  }
+}
+// ordered defaults to true; max_gaps defaults to 0 for match and -1 (no limit) for all_of.
+message IntervalsMatchRule { string text = 1; optional bool ordered = 2; optional int32 max_gaps = 3; }
+message IntervalsAnyOfRule { repeated IntervalsRule rules = 1; }
+message IntervalsAllOfRule { repeated IntervalsRule rules = 1; optional bool ordered = 2; optional int32 max_gaps = 3; }
 
 enum SortDirection { SORT_DIRECTION_DESCENDING = 0; SORT_DIRECTION_ASCENDING = 1; }
 message SortDefinition { string field = 1; SortDirection direction = 2; }
@@ -79,6 +135,8 @@ message FieldDefinition {
   bool multi_valued = 5;
   optional string analyser = 6;
   optional int32 vector_dimensions = 7;
+  // Keep per-document term vectors, which more-like-this queries read. Indexed text fields only.
+  bool term_vectors = 8;
 }
 message AnalysisDefinition { string tokeniser = 1; repeated string character_filters = 2; repeated string token_filters = 3; }
 message IndexSchema { repeated FieldDefinition fields = 1; map<string, AnalysisDefinition> analysis = 2; }

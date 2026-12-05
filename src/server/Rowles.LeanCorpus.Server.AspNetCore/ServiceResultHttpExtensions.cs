@@ -18,7 +18,7 @@ internal static class ServiceResultHttpExtensions
 
     private static int StatusCode(string code) => code switch
     {
-        "index_not_found" => StatusCodes.Status404NotFound,
+        "index_not_found" or "document_not_found" => StatusCodes.Status404NotFound,
         "index_exists" => StatusCodes.Status409Conflict,
         "idempotency_conflict" => StatusCodes.Status409Conflict,
         "unauthenticated" => StatusCodes.Status401Unauthorized,
@@ -28,6 +28,7 @@ internal static class ServiceResultHttpExtensions
         "unsupported_query" or "unsupported_search" or "unsupported_facet" or "highlights_not_supported" or "explain_not_supported" or "inspection_not_supported" or "durability_not_supported" => StatusCodes.Status422UnprocessableEntity,
         "invalid_index_name" or "invalid_schema" or "invalid_topology" or "invalid_settings" or "invalid_document" or "invalid_document_id" or "invalid_bulk_request" or "invalid_operation" or "invalid_durability" or "unknown_field" or "multi_value_not_allowed" or "schema_validation" or "invalid_search_request" or "invalid_query" or "invalid_query_field" or "invalid_vector" or "query_too_complex" or "invalid_sort" or "invalid_facet_field" or "invalid_search_after" or "invalid_inspection_limit" or "invalid_inspection_resource" or "confirmation_required" or "write_token_required" or "invalid_write_token" or "invalid_explain_request" => StatusCodes.Status400BadRequest,
         "inspection_denied" or "feature_unavailable" => StatusCodes.Status403Forbidden,
+        _ when code.StartsWith("invalid_", StringComparison.Ordinal) => StatusCodes.Status400BadRequest,
         _ => StatusCodes.Status500InternalServerError
     };
 

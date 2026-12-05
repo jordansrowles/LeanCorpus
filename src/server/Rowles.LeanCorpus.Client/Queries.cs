@@ -1,3 +1,4 @@
+using System.Globalization;
 using Rowles.LeanCorpus.Grpc.V1;
 
 namespace Rowles.LeanCorpus.Client;
@@ -52,4 +53,105 @@ public static class Queries
         query.Vector.AddRange(vector);
         return new Query { Vector = query };
     }
+
+    /// <summary>Matches every document.</summary>
+    public static Query MatchAll() => new() { MatchAll = new MatchAllQuery() };
+
+    /// <summary>Matches no documents.</summary>
+    public static Query MatchNone() => new() { MatchNone = new MatchNoneQuery() };
+
+    /// <summary>Analyses <paramref name="text"/> with the field's analyser and matches the resulting terms.</summary>
+    public static Query Match(string field, string text, MatchOperator matchOperator = MatchOperator.Or, int? minimumShouldMatch = null, int fuzziness = 0)
+    {
+        MatchQuery query = new() { Field = field, Text = text, Operator = matchOperator, Fuzziness = fuzziness };
+        if (minimumShouldMatch is { } minimum) query.MinimumShouldMatch = minimum;
+        return new Query { Match = query };
+    }
+
+    /// <summary>Matches analysed text against several text fields.</summary>
+    public static Query MultiMatch(IEnumerable<string> fields, string text, MultiMatchType type = MultiMatchType.BestFields, MatchOperator matchOperator = MatchOperator.Or, float tieBreaker = 0f)
+    {
+        MultiMatchQuery query = new() { Text = text, Type = type, Operator = matchOperator, TieBreaker = tieBreaker };
+        query.Fields.AddRange(fields);
+        return new Query { MultiMatch = query };
+    }
+
+    /// <summary>Matches values between two bounds, interpreted by the field's type; a <see langword="null"/> bound is open.</summary>
+    public static Query Range(string field, string? from = null, string? to = null, bool includeFrom = true, bool includeTo = true)
+    {
+        RangeQuery query = new() { Field = field, IncludeFrom = includeFrom, IncludeTo = includeTo };
+        if (from is not null) query.From = from;
+        if (to is not null) query.To = to;
+        return new Query { Range = query };
+    }
+
+    /// <summary>Matches Int64 values between two bounds; a <see langword="null"/> bound is open.</summary>
+    public static Query Range(string field, long? from, long? to, bool includeFrom = true, bool includeTo = true) =>
+        Range(field, from?.ToString(CultureInfo.InvariantCulture), to?.ToString(CultureInfo.InvariantCulture), includeFrom, includeTo);
+
+    /// <summary>Matches Double values between two bounds; a <see langword="null"/> bound is open.</summary>
+    public static Query Range(string field, double? from, double? to, bool includeFrom = true, bool includeTo = true) =>
+        Range(field, from?.ToString("R", CultureInfo.InvariantCulture), to?.ToString("R", CultureInfo.InvariantCulture), includeFrom, includeTo);
+
+    /// <summary>Matches DateTime values between two instants; a <see langword="null"/> bound is open.</summary>
+    public static Query Range(string field, DateTimeOffset? from, DateTimeOffset? to, bool includeFrom = true, bool includeTo = true) =>
+        Range(field, from?.ToString("O", CultureInfo.InvariantCulture), to?.ToString("O", CultureInfo.InvariantCulture), includeFrom, includeTo);
+
+    /// <summary>Matches documents whose field holds any of the given exact values.</summary>
+    public static Query Terms(string field, IEnumerable<string> values)
+    {
+        TermsQuery query = new() { Field = field };
+        query.Values.AddRange(values);
+        return new Query { Terms = query };
+    }
+
+    /// <summary>Matches documents that have a value in <paramref name="field"/>.</summary>
+    public static Query Exists(string field) => new() { Exists = new ExistsQuery { Field = field } };
+
+    /// <summary>Matches terms within <paramref name="maxEdits"/> edits of <paramref name="value"/>.</summary>
+    public static Query Fuzzy(string field, string value, int maxEdits = 2) =>
+        new() { Fuzzy = new FuzzyQuery { Field = field, Value = value, MaxEdits = maxEdits } };
+
+    /// <summary>Scores each document by its best-matching clause, plus a tie-breaker share of the others.</summary>
+    public static Query DisMax(IEnumerable<Query> queries, float tieBreaker = 0f)
+    {
+        DisMaxQuery query = new() { TieBreaker = tieBreaker };
+        query.Queries.AddRange(queries);
+        return new Query { DisMax = query };
+    }
+
+    /// <summary>Matches what <paramref name="filter"/> matches, with one constant score.</summary>
+    public static Query ConstantScore(Query filter, float score = 1f) =>
+        new() { ConstantScore = new ConstantScoreQuery { Filter = filter, Score = score } };
+
+    /// <summary>Rescores the matches of <paramref name="query"/> with a numeric field value.</summary>
+    public static Query FunctionScore(Query query, string field, FunctionScoreMode mode = FunctionScoreMode.Multiply) =>
+        new() { FunctionScore = new FunctionScoreQuery { Query = query, Field = field, Mode = mode } };
+
+    /// <summary>Finds documents similar to <paramref name="documentId"/>; must be the top-level query.</summary>
+    public static Query MoreLikeThis(string documentId, IEnumerable<string> fields, int maxQueryTerms = 25, int minTermFrequency = 1, int minDocumentFrequency = 1, int minWordLength = 3)
+    {
+        MoreLikeThisQuery query = new()
+        {
+            DocumentId = documentId,
+            MaxQueryTerms = maxQueryTerms,
+            MinTermFrequency = minTermFrequency,
+            MinDocumentFrequency = minDocumentFrequency,
+            MinWordLength = minWordLength,
+        };
+        query.Fields.AddRange(fields);
+        return new Query { MoreLikeThis = query };
+    }
+
+    /// <summary>Fuses the rankings of several queries with reciprocal rank fusion; must be the top-level query.</summary>
+    public static Query Hybrid(IEnumerable<Query> queries, int rankConstant = 60)
+    {
+        HybridQuery query = new() { RankConstant = rankConstant };
+        query.Queries.AddRange(queries);
+        return new Query { Hybrid = query };
+    }
+
+    /// <summary>Matches positional interval rules over one text field.</summary>
+    public static Query Intervals(string field, IntervalsRule rule) =>
+        new() { Intervals = new IntervalsQuery { Field = field, Rule = rule } };
 }

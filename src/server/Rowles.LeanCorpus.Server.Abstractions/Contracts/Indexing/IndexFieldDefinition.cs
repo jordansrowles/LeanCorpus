@@ -8,6 +8,10 @@ namespace Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
 /// <param name="MultiValued">Whether the field accepts multiple values.</param>
 /// <param name="Analyser">Optional named analysis pipeline for text fields.</param>
 /// <param name="VectorDimensions">Required dimension count for vector fields.</param>
+/// <param name="TermVectors">
+/// Whether an indexed text field keeps per-document term vectors, which more-like-this queries read. The engine writes
+/// term vectors for the whole index when any field asks for them.
+/// </param>
 public sealed record IndexFieldDefinition(
     string Name,
     IndexFieldType Type,
@@ -15,4 +19,5 @@ public sealed record IndexFieldDefinition(
     bool Stored,
     bool MultiValued = false,
     string? Analyser = null,
-    int? VectorDimensions = null);
+    int? VectorDimensions = null,
+    bool TermVectors = false);

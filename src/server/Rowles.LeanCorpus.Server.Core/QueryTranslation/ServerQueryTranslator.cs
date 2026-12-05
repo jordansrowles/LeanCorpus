@@ -9,7 +9,7 @@ using Rowles.LeanCorpus.Server.Core.Runtime;
 
 namespace Rowles.LeanCorpus.Server.Core.QueryTranslation;
 
-internal static class ServerQueryTranslator
+internal static partial class ServerQueryTranslator
 {
     internal static bool TryTranslate(
         QueryDefinition definition,
@@ -18,14 +18,15 @@ internal static class ServerQueryTranslator
         string? defaultField,
         int? maximumBooleanClauses,
         out Query? query,
-        out ApiFailure? failure)
+        out ApiFailure? failure,
+        Func<string, int?>? resolveDocument = null)
     {
         query = null;
         failure = null;
         try
         {
             int clauseLimit = Math.Min(options.MaximumBooleanClauses, maximumBooleanClauses ?? options.MaximumBooleanClauses);
-            QueryCompilationContext context = new(schema, options, defaultField, clauseLimit);
+            QueryCompilationContext context = new(schema, options, defaultField, clauseLimit, resolveDocument);
 
             // Validate the complete definition and every parsed text tree before
             // the first executable Query object is constructed.
@@ -50,11 +51,12 @@ internal static class ServerQueryTranslator
         }
     }
 
-    private sealed class QueryCompilationContext(
+    private sealed partial class QueryCompilationContext(
         CompiledIndexSchema schema,
         ServerCoreOptions options,
         string? defaultField,
-        int clauseLimit)
+        int clauseLimit,
+        Func<string, int?>? resolveDocument)
     {
         private readonly QueryCompilationBudget _budget = new(options.MaximumQueryDepth, clauseLimit);
         private readonly Dictionary<QueryStringDefinition, QueryStringPlan> _textPlans = new(ReferenceEqualityComparer.Instance);
@@ -118,6 +120,8 @@ internal static class ServerQueryTranslator
                     break;
 
                 default:
+                    if (ValidateExtended(definition, depth))
+                        break;
                     throw new QueryTranslationException("unsupported_query", $"Query type '{definition.GetType().Name}' is not supported.");
             }
         }
@@ -133,7 +137,7 @@ internal static class ServerQueryTranslator
             BooleanQueryDefinition boolean => CompileBoolean(boolean),
             SpanNearQueryDefinition span => CompileSpan(span),
             VectorQueryDefinition vector => CompileVector(vector),
-            _ => throw new InvalidOperationException($"Unsupported query type '{definition.GetType().Name}'.")
+            _ => CompileExtended(definition) ?? throw new InvalidOperationException($"Unsupported query type '{definition.GetType().Name}'.")
         };
 
         private void ValidateQueryString(QueryStringDefinition definition, int depth)

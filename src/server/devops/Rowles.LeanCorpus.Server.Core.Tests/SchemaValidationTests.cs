@@ -6,7 +6,7 @@ using Rowles.LeanCorpus.Server.Core.Services;
 
 namespace Rowles.LeanCorpus.Server.Core.Tests;
 
-[Trait("Area", "Server")]
+[Area(TestArea.Server)]
 public sealed class SchemaValidationTests
 {
     [Fact]
@@ -68,6 +68,29 @@ public sealed class SchemaValidationTests
             CreateIndexRequest request = new(
                 "invalid",
                 new IndexSchema([new IndexFieldDefinition(fieldName, IndexFieldType.Text, true, true, Analyser: analyser)], new Dictionary<string, AnalysisDefinition>()),
+                new IndexTopologySettings(1, 0),
+                new MutableIndexSettings(null, null, null, null));
+            Assert.Equal("invalid_schema", (await server.CreateAsync(request)).Failure?.Code);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Theory]
+    [InlineData(IndexFieldType.Keyword, true)]
+    [InlineData(IndexFieldType.Int64, true)]
+    [InlineData(IndexFieldType.Text, false)]
+    public async Task TermVectorsAreLimitedToIndexedTextFields(IndexFieldType type, bool indexed)
+    {
+        string root = TemporaryRoot();
+        try
+        {
+            using LocalServerCore server = await LocalServerCore.OpenAsync(new ServerCoreOptions { DataRoot = root });
+            CreateIndexRequest request = new(
+                "vectors",
+                new IndexSchema([new IndexFieldDefinition("field", type, indexed, true, TermVectors: true)], new Dictionary<string, AnalysisDefinition>()),
                 new IndexTopologySettings(1, 0),
                 new MutableIndexSettings(null, null, null, null));
             Assert.Equal("invalid_schema", (await server.CreateAsync(request)).Failure?.Code);

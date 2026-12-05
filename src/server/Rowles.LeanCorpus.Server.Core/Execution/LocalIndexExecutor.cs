@@ -240,11 +240,15 @@ public sealed class LocalIndexExecutor(ServerCoreOptions options) : ILocalIndexE
         if (request.Facets is { Count: > 0 } && request.SearchAfter is { Count: > 0 })
             throw new LocalExecutionException(new ApiFailure("unsupported_search", "Search-after cannot be combined with facets in Community Server 0.1."));
 
-        if (!ServerQueryTranslator.TryTranslate(request.Query, runtime.Schema, _options, index.Descriptor.Settings.DefaultField, index.Descriptor.Settings.MaximumQueryClauses, out Query? query, out ApiFailure? queryFailure))
+        if (IsRankOnly(request.Query) && (request.Sort is { Count: > 0 } || request.SearchAfter is { Count: > 0 } || request.Facets is { Count: > 0 }))
+            throw new LocalExecutionException(new ApiFailure("unsupported_search", "Hybrid and more-like-this queries return a ranked list; they cannot be sorted, paged with search-after or faceted."));
+
+        // The lease is taken before translation so that a more-like-this source document resolves on the searched snapshot.
+        using SearcherLease lease = runtime.Searchers.AcquireLease();
+        if (!ServerQueryTranslator.TryTranslate(request.Query, runtime.Schema, _options, index.Descriptor.Settings.DefaultField, index.Descriptor.Settings.MaximumQueryClauses, out Query? query, out ApiFailure? queryFailure, DocumentResolver(lease)))
             throw new LocalExecutionException(queryFailure!);
         List<SortField> sorts = BuildSorts(request.Sort, runtime.Schema);
         Stopwatch stopwatch = Stopwatch.StartNew();
-        using SearcherLease lease = runtime.Searchers.AcquireLease();
         TopDocs documents;
         IReadOnlyList<EngineFacetResult> engineFacets = [];
         string[] facetFields = [];
@@ -299,6 +303,8 @@ public sealed class LocalIndexExecutor(ServerCoreOptions options) : ILocalIndexE
         if (request.BatchSize < 1 || request.BatchSize > _options.MaximumScanBatchSize)
             throw new LocalExecutionException(new ApiFailure("invalid_scan_request", "The requested batch size is outside the configured limit."));
         IndexRuntime runtime = index.Runtime;
+        if (IsRankOnly(request.Query))
+            throw new LocalExecutionException(new ApiFailure("unsupported_query", "Hybrid and more-like-this queries return a ranked list and cannot be scanned."));
         if (!ServerQueryTranslator.TryTranslate(request.Query, runtime.Schema, _options, index.Descriptor.Settings.DefaultField, index.Descriptor.Settings.MaximumQueryClauses, out Query? query, out ApiFailure? queryFailure))
             throw new LocalExecutionException(queryFailure!);
         List<SortField> sorts;
@@ -434,9 +440,9 @@ public sealed class LocalIndexExecutor(ServerCoreOptions options) : ILocalIndexE
         if (string.IsNullOrWhiteSpace(request.DocumentId))
             throw new LocalExecutionException(new ApiFailure("invalid_document_id", "A document ID is required for explanations."));
         IndexRuntime runtime = index.Runtime;
-        if (!ServerQueryTranslator.TryTranslate(request.Query, runtime.Schema, _options, index.Descriptor.Settings.DefaultField, index.Descriptor.Settings.MaximumQueryClauses, out Query? query, out ApiFailure? queryFailure))
-            throw new LocalExecutionException(queryFailure!);
         using SearcherLease lease = runtime.Searchers.AcquireLease();
+        if (!ServerQueryTranslator.TryTranslate(request.Query, runtime.Schema, _options, index.Descriptor.Settings.DefaultField, index.Descriptor.Settings.MaximumQueryClauses, out Query? query, out ApiFailure? queryFailure, DocumentResolver(lease)))
+            throw new LocalExecutionException(queryFailure!);
         TopDocs matches = lease.Searcher.Search(new TermQuery(ServerDocumentMapper.DocumentIdField, request.DocumentId), _options.MaximumSearchResults);
         ScoreDoc? document = matches.ScoreDocs.FirstOrDefault();
         if (document is null)
@@ -451,6 +457,16 @@ public sealed class LocalIndexExecutor(ServerCoreOptions options) : ILocalIndexE
             throw new NotSupportedException("Explanations are available for term and vector queries only.");
         return ToExplainResponse(explanation);
     }
+
+    /// <summary>Whether the query ranks the whole index itself, so it supports only a top-k score-ordered search.</summary>
+    internal static bool IsRankOnly(QueryDefinition query) => query is HybridQueryDefinition or MoreLikeThisQueryDefinition;
+
+    /// <summary>Resolves a server document ID to its internal document number on one searcher snapshot.</summary>
+    internal static Func<string, int?> DocumentResolver(SearcherLease lease) => documentId =>
+    {
+        TopDocs match = lease.Searcher.Search(new TermQuery(ServerDocumentMapper.DocumentIdField, documentId), 1);
+        return match.ScoreDocs.Length == 0 ? null : match.ScoreDocs[0].DocId;
+    };
 
     private static SearchHit ToSearchHit(
         SearcherLease lease,

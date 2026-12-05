@@ -81,6 +81,21 @@ public sealed class ServerCoreOptions
     /// <summary>Gets or sets the maximum phrase slop accepted by query-string and structured phrase searches.</summary>
     public int MaximumPhraseSlop { get; set; } = PhraseQuery.MaximumSlop;
 
+    /// <summary>Gets or sets the maximum number of values in one terms query.</summary>
+    public int MaximumTermsQueryValues { get; set; } = 1_024;
+
+    /// <summary>Gets or sets the maximum number of fields in one multi-field match query.</summary>
+    public int MaximumMultiMatchFields { get; set; } = 32;
+
+    /// <summary>Gets or sets the maximum number of terms one fuzzy term expands to.</summary>
+    public int MaximumFuzzyExpansions { get; set; } = 50;
+
+    /// <summary>Gets or sets the maximum number of terms a more-like-this query selects.</summary>
+    public int MaximumMoreLikeThisTerms { get; set; } = 100;
+
+    /// <summary>Gets or sets the maximum number of queries one hybrid query fuses.</summary>
+    public int MaximumHybridQueries { get; set; } = 8;
+
     /// <summary>Gets or sets the maximum inspection items returned by one request.</summary>
     public int MaximumInspectionItems { get; set; } = 1_000;
 
@@ -146,6 +161,14 @@ public sealed class ServerCoreOptions
             throw new ArgumentOutOfRangeException(nameof(MaximumFuzzyEdits));
         if (MaximumPhraseSlop is < 0 or > PhraseQuery.MaximumSlop)
             throw new ArgumentOutOfRangeException(nameof(MaximumPhraseSlop));
+        ValidatePositive(MaximumTermsQueryValues, nameof(MaximumTermsQueryValues));
+        if (MaximumTermsQueryValues > TermInSetQuery.MaxTermCount)
+            throw new ArgumentOutOfRangeException(nameof(MaximumTermsQueryValues));
+        ValidatePositive(MaximumMultiMatchFields, nameof(MaximumMultiMatchFields));
+        ValidatePositive(MaximumFuzzyExpansions, nameof(MaximumFuzzyExpansions));
+        ValidatePositive(MaximumMoreLikeThisTerms, nameof(MaximumMoreLikeThisTerms));
+        if (MaximumHybridQueries < 2)
+            throw new ArgumentOutOfRangeException(nameof(MaximumHybridQueries), "Hybrid queries fuse at least two queries.");
         ValidatePositive(MaximumInspectionItems, nameof(MaximumInspectionItems));
         ValidatePositive(MaximumInspectionValueLength, nameof(MaximumInspectionValueLength));
         ValidatePositive(MaximumIdempotencyEntries, nameof(MaximumIdempotencyEntries));

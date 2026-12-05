@@ -40,6 +40,8 @@ internal static class IndexSchemaValidator
                 throw new ArgumentException($"Vector field '{field.Name}' must be indexed.", nameof(schema));
             if (field.Type != IndexFieldType.Vector && field.VectorDimensions is not null)
                 throw new ArgumentException($"Only vector field '{field.Name}' may define dimensions.", nameof(schema));
+            if (field.TermVectors && (field.Type != IndexFieldType.Text || !field.Indexed))
+                throw new ArgumentException($"Only indexed text field '{field.Name}' may keep term vectors.", nameof(schema));
             if (field.Type != IndexFieldType.Text && field.Analyser is not null)
                 throw new ArgumentException($"Only text field '{field.Name}' may define an analyser.", nameof(schema));
             if (field.Analyser is not null && !BuiltInAnalysers.Contains(field.Analyser) && !schema.Analysis.ContainsKey(field.Analyser))
