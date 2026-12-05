@@ -63,7 +63,7 @@ public sealed class LeanCorpusIndexHandleTests
                 previous = index.RuntimeId;
                 using (LeanCorpusIndexOperation operation = index.EnterOperation())
                 {
-                    operation.Writer.AddDocument(Document("handle"));
+                    await operation.Writer.AddDocumentAsync(Document("handle"), Ct);
                     operation.Commit(refresh: true);
                     using SearcherLease lease = operation.AcquireSearcher();
                     Assert.Equal(iteration + 1, lease.Searcher.Search(new TermQuery("body", "handle"), 10, Ct).TotalHits);
@@ -128,7 +128,7 @@ public sealed class LeanCorpusIndexHandleTests
             await using (LeanCorpusIndexHandle writer = Open(path, LeanCorpusIndexCreation.CreateNew))
             using (LeanCorpusIndexOperation operation = writer.EnterOperation())
             {
-                operation.Writer.AddDocument(Document("read only"));
+                await operation.Writer.AddDocumentAsync(Document("read only"), Ct);
                 operation.Commit();
             }
 
@@ -156,8 +156,8 @@ public sealed class LeanCorpusIndexHandleTests
         {
             using (LeanCorpusIndexOperation operation = index.EnterOperation())
             {
-                operation.Writer.AddDocument(Document("first inspected"));
-                operation.Writer.AddDocument(Document("second inspected"));
+                await operation.Writer.AddDocumentAsync(Document("first inspected"), Ct);
+                await operation.Writer.AddDocumentAsync(Document("second inspected"), Ct);
                 operation.Commit();
             }
 
@@ -170,7 +170,7 @@ public sealed class LeanCorpusIndexHandleTests
             // A later commit does not change the snapshot the inspector reads.
             using (LeanCorpusIndexOperation operation = index.EnterOperation())
             {
-                operation.Writer.AddDocument(Document("third inspected"));
+                await operation.Writer.AddDocumentAsync(Document("third inspected"), Ct);
                 operation.Commit(refresh: true);
             }
             Assert.Equal(2, inspector.Overview.DocumentCount);

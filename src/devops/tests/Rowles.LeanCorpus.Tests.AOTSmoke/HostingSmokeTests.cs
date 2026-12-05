@@ -54,7 +54,7 @@ public sealed class HostingSmokeTests
                 {
                     var document = new LeanDocument();
                     document.Add(new TextField("body", "native"));
-                    operation.Writer.AddDocument(document);
+                    await operation.Writer.AddDocumentAsync(document, TestContext.Current.CancellationToken);
                     operation.Commit(refresh: true);
                 }
 
