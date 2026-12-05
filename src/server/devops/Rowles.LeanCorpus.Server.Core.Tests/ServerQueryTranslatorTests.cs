@@ -6,7 +6,7 @@ using Rowles.LeanCorpus.Server.Core.Runtime;
 
 namespace Rowles.LeanCorpus.Server.Core.Tests;
 
-[Trait("Area", "Server")]
+[Area(TestArea.Server)]
 public sealed class ServerQueryTranslatorTests
 {
     [Theory]

@@ -9,7 +9,7 @@ using Rowles.LeanCorpus.Server.Core.Services;
 namespace Rowles.LeanCorpus.Server.Integration.Tests;
 
 /// <summary>The server core opens with the host, validates its options at start and takes engine settings from configuration.</summary>
-[Trait("Area", "Server")]
+[Area(TestArea.Server)]
 public sealed class ServerHostingTests
 {
     [Fact]

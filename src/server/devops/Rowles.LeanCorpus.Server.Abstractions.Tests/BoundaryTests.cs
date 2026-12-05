@@ -6,7 +6,7 @@ using Rowles.LeanCorpus.Server.Abstractions.Serialisation;
 
 namespace Rowles.LeanCorpus.Server.Abstractions.Tests;
 
-[Trait("Area", "Server")]
+[Area(TestArea.Server)]
 public sealed class BoundaryTests
 {
     [Fact]

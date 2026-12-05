@@ -8,7 +8,7 @@ using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
 
 namespace Rowles.LeanCorpus.Server.Integration.Tests;
 
-[Trait("Area", "Server")]
+[Area(TestArea.Server)]
 public sealed class RestAndStudioTests
 {
     [Fact]

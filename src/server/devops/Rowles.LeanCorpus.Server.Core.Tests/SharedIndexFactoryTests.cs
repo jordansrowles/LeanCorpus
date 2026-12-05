@@ -9,7 +9,7 @@ using Rowles.LeanCorpus.Server.Core.Services;
 namespace Rowles.LeanCorpus.Server.Core.Tests;
 
 /// <summary>The server opens its indexes through a shared factory and applies the configured engine settings.</summary>
-[Trait("Area", "Server")]
+[Area(TestArea.Server)]
 public sealed class SharedIndexFactoryTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;

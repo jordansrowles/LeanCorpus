@@ -11,7 +11,7 @@ using Rowles.LeanCorpus.Server.Security.Models;
 
 namespace Rowles.LeanCorpus.Server.Integration.Tests;
 
-[Trait("Area", "Server")]
+[Area(TestArea.Server)]
 public sealed class SecurityTests
 {
     [Fact]

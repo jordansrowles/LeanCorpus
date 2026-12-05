@@ -5,7 +5,7 @@ using Rowles.LeanCorpus.Server.Security;
 
 namespace Rowles.LeanCorpus.Server.Integration.Tests;
 
-[Trait("Area", "Server")]
+[Area(TestArea.Server)]
 public sealed partial class StudioTests
 {
     private const string AdministratorPassword = "studio administrator password";

@@ -13,7 +13,7 @@ using Rowles.LeanCorpus.Server.Core.Services;
 namespace Rowles.LeanCorpus.Server.Core.Tests;
 
 /// <summary>Regressions for commit, force merge and scan lifetimes on the Core service boundary.</summary>
-[Trait("Area", "Server")]
+[Area(TestArea.Server)]
 public sealed class MaintenanceAndScanLifecycleTests
 {
     private static readonly TimeSpan Bound = TimeSpan.FromSeconds(30);

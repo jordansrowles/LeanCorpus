@@ -12,7 +12,7 @@ using Rowles.LeanCorpus.Server.Core.Services;
 
 namespace Rowles.LeanCorpus.Server.Core.Tests;
 
-[Trait("Area", "Server")]
+[Area(TestArea.Server)]
 public sealed class LocalServerCoreTests
 {
     [Fact]
