@@ -10,6 +10,7 @@ using Rowles.LeanCorpus.Server.Core.Configuration;
 using Rowles.LeanCorpus.Server.Grpc;
 using Rowles.LeanCorpus.Server.Security;
 using Rowles.LeanCorpus.Server.Security.DependencyInjection;
+using Rowles.LeanCorpus.Server.Security.Models;
 using Rowles.LeanCorpus.Studio;
 
 namespace Rowles.LeanCorpus.Server.Integration.Tests;

@@ -1,7 +1,7 @@
 using System.Runtime.ExceptionServices;
 using Rowles.LeanCorpus.Index;
 
-namespace Rowles.LeanCorpus.DependencyInjection;
+namespace Rowles.LeanCorpus.DependencyInjection.Internal;
 
 /// <summary>
 /// Owns every index opened through one service provider: one open index per directory, concurrent opens of one

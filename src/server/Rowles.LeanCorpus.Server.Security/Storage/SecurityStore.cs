@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Rowles.LeanCorpus.Server.Security.Serialisation;
 
 namespace Rowles.LeanCorpus.Server.Security.Storage;
 

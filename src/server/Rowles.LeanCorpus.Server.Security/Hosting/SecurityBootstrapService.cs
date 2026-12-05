@@ -5,6 +5,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
 using Rowles.LeanCorpus.Server.Security.Audit;
+using Rowles.LeanCorpus.Server.Security.Models;
 
 namespace Rowles.LeanCorpus.Server.Security.Hosting;
 
@@ -69,7 +70,3 @@ public sealed class SecurityBootstrapService(
         }
     }
 }
-
-/// <summary>Where the host serves the first-run setup page.</summary>
-/// <param name="SetupPath">Absolute path of the setup page, for example <c>/studio/setup</c>.</param>
-public sealed record SecurityBootstrapOptions(string SetupPath);

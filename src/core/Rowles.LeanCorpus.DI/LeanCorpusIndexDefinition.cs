@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.DependencyInjection.Internal;
 using Rowles.LeanCorpus.Index;
 using Rowles.LeanCorpus.Index.Indexer;
 using Rowles.LeanCorpus.Search.Searcher;

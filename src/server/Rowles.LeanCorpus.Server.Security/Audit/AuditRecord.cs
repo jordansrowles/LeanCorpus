@@ -1,6 +1,3 @@
-using System.Text.Json;
-using System.Text.Json.Serialization;
-
 namespace Rowles.LeanCorpus.Server.Security.Audit;
 
 /// <summary>One line of the server audit log. Request payloads are never recorded.</summary>
@@ -31,7 +28,3 @@ public sealed record AuditRecord(
     bool Succeeded,
     string? FailureCode,
     string? Detail);
-
-[JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
-[JsonSerializable(typeof(AuditRecord))]
-internal sealed partial class AuditJsonContext : JsonSerializerContext;

@@ -2,9 +2,8 @@ using Rowles.LeanCorpus.Analysis;
 using Rowles.LeanCorpus.Codecs.StoredFields;
 using Rowles.LeanCorpus.Codecs.Vectors;
 using Rowles.LeanCorpus.Index.Indexer;
-using Rowles.LeanCorpus.Search.Searcher;
 
-namespace Rowles.LeanCorpus.Configuration;
+namespace Rowles.LeanCorpus.Configuration.Settings;
 
 /// <summary>Bindable <see cref="IndexWriterConfig"/> settings. Unset values keep the baseline.</summary>
 public sealed class LeanCorpusIndexWriterSettings
@@ -133,108 +132,5 @@ public sealed class LeanCorpusIndexWriterSettings
         target.Hnsw.M = Hnsw.M ?? target.Hnsw.M;
         target.Hnsw.EfConstruction = Hnsw.EfConstruction ?? target.Hnsw.EfConstruction;
         target.Hnsw.M0 = Hnsw.M0 ?? target.Hnsw.M0;
-    }
-}
-
-/// <summary>Bindable HNSW graph build settings. Unset values keep the baseline.</summary>
-public sealed class LeanCorpusHnswBuildSettings
-{
-    /// <summary>Gets or sets the number of neighbours per node on upper layers.</summary>
-    public int? M { get; set; }
-
-    /// <summary>Gets or sets the candidate list size while building.</summary>
-    public int? EfConstruction { get; set; }
-
-    /// <summary>Gets or sets the number of neighbours per node on the base layer.</summary>
-    public int? M0 { get; set; }
-}
-
-/// <summary>Bindable <see cref="IndexSearcherConfig"/> settings. Unset values keep the baseline.</summary>
-public sealed class LeanCorpusIndexSearcherSettings
-{
-    /// <summary>Gets or sets <see cref="IndexSearcherConfig.ParallelSearch"/>.</summary>
-    public bool? ParallelSearch { get; set; }
-
-    /// <summary>Gets or sets <see cref="IndexSearcherConfig.MaxConcurrency"/>.</summary>
-    public int? MaxConcurrency { get; set; }
-
-    /// <summary>Gets or sets <see cref="IndexSearcherConfig.EnableBlockMaxWand"/>.</summary>
-    public bool? EnableBlockMaxWand { get; set; }
-
-    /// <summary>Gets or sets <see cref="IndexSearcherConfig.MaxCachedSegmentReaders"/>.</summary>
-    public int? MaxCachedSegmentReaders { get; set; }
-
-    /// <summary>Gets or sets <see cref="IndexSearcherConfig.MaxCachedSegmentReaderBytes"/>.</summary>
-    public long? MaxCachedSegmentReaderBytes { get; set; }
-
-    /// <summary>Gets or sets whether the query cache is enabled.</summary>
-    public bool? EnableQueryCache { get; set; }
-
-    /// <summary>Gets or sets the query cache capacity.</summary>
-    public int? QueryCacheMaxEntries { get; set; }
-
-    internal void Apply(IndexSearcherDefaultOptions target)
-    {
-        target.ParallelSearch = ParallelSearch ?? target.ParallelSearch;
-        target.MaxConcurrency = MaxConcurrency ?? target.MaxConcurrency;
-        target.EnableBlockMaxWand = EnableBlockMaxWand ?? target.EnableBlockMaxWand;
-        target.MaxCachedSegmentReaders = MaxCachedSegmentReaders ?? target.MaxCachedSegmentReaders;
-        target.MaxCachedSegmentReaderBytes = MaxCachedSegmentReaderBytes ?? target.MaxCachedSegmentReaderBytes;
-        target.QueryCache.Enabled = EnableQueryCache ?? target.QueryCache.Enabled;
-        target.QueryCache.MaxEntries = QueryCacheMaxEntries ?? target.QueryCache.MaxEntries;
-    }
-}
-
-/// <summary>Bindable <see cref="SearcherManagerConfig"/> settings. Unset values keep the baseline.</summary>
-public sealed class LeanCorpusSearcherManagerSettings
-{
-    /// <summary>Gets or sets <see cref="SearcherManagerConfig.RefreshInterval"/>, for example <c>00:00:02</c>.</summary>
-    public TimeSpan? RefreshInterval { get; set; }
-}
-
-/// <summary>Bindable per-query defaults. Unset values keep the baseline.</summary>
-public sealed class LeanCorpusSearchSettings
-{
-    /// <summary>Gets or sets the default limit on bytes a search may return.</summary>
-    public long? MaxResultBytes { get; set; }
-
-    /// <summary>Gets or sets the HNSW query defaults.</summary>
-    public LeanCorpusHnswSearchSettings Hnsw { get; set; } = new();
-
-    internal void Apply(SearchDefaultOptions target)
-    {
-        target.MaxResultBytes = MaxResultBytes ?? target.MaxResultBytes;
-        target.Hnsw.Ef = Hnsw.Ef ?? target.Hnsw.Ef;
-        target.Hnsw.MaxPostFilterRetries = Hnsw.MaxPostFilterRetries ?? target.Hnsw.MaxPostFilterRetries;
-    }
-}
-
-/// <summary>Bindable HNSW query defaults. Unset values keep the baseline.</summary>
-public sealed class LeanCorpusHnswSearchSettings
-{
-    /// <summary>Gets or sets the candidate list size while searching.</summary>
-    public int? Ef { get; set; }
-
-    /// <summary>Gets or sets how many times a filtered vector search widens its candidates.</summary>
-    public int? MaxPostFilterRetries { get; set; }
-}
-
-/// <summary>Bindable JSON document mapping settings. Unset values keep the baseline.</summary>
-public sealed class LeanCorpusJsonMappingSettings
-{
-    /// <summary>Gets or sets the separator between nested JSON property names in field names.</summary>
-    public string? FieldNameSeparator { get; set; }
-
-    /// <summary>Gets or sets the maximum JSON nesting depth.</summary>
-    public int? MaxDepth { get; set; }
-
-    /// <summary>Gets or sets the maximum length of a string indexed as a keyword field.</summary>
-    public int? StringFieldMaxLength { get; set; }
-
-    internal void Apply(JsonMappingDefaultOptions target)
-    {
-        target.FieldNameSeparator = FieldNameSeparator ?? target.FieldNameSeparator;
-        target.MaxDepth = MaxDepth ?? target.MaxDepth;
-        target.StringFieldMaxLength = StringFieldMaxLength ?? target.StringFieldMaxLength;
     }
 }

@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Rowles.LeanCorpus.Server.Security;
 using Rowles.LeanCorpus.Server.Security.Audit;
 using Rowles.LeanCorpus.Server.Security.Hosting;
+using Rowles.LeanCorpus.Server.Security.Models;
 
 namespace Rowles.LeanCorpus.Server.Integration.Tests;
 

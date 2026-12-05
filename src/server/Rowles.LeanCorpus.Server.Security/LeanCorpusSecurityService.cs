@@ -1,32 +1,10 @@
 using System.Security.Cryptography;
 using System.Text;
+using Rowles.LeanCorpus.Server.Security.Authentication;
+using Rowles.LeanCorpus.Server.Security.Models;
 using Rowles.LeanCorpus.Server.Security.Storage;
 
 namespace Rowles.LeanCorpus.Server.Security;
-
-/// <summary>A user as shown to administrators. Never carries secrets.</summary>
-public sealed record SecurityUserSummary(string UserName, string Role, DateTimeOffset CreatedUtc, bool IsLockedOut);
-
-/// <summary>An API key as shown to administrators. Never carries the secret.</summary>
-public sealed record ApiKeySummary(string Id, string Name, string Role, string CreatedBy, DateTimeOffset CreatedUtc, DateTimeOffset? ExpiresUtc, DateTimeOffset? RevokedUtc)
-{
-    /// <summary>Gets whether the key can currently authenticate.</summary>
-    public bool IsActive(DateTimeOffset now) => RevokedUtc is null && (ExpiresUtc is null || ExpiresUtc > now);
-}
-
-/// <summary>A newly created API key. <see cref="Key"/> is shown once and never stored.</summary>
-public sealed record CreatedApiKey(ApiKeySummary Summary, string Key);
-
-/// <summary>The outcome of a security operation.</summary>
-public sealed record SecurityResult(bool Succeeded, string? Error = null)
-{
-    internal static SecurityResult Ok { get; } = new(true);
-
-    internal static SecurityResult Fail(string error) => new(false, error);
-}
-
-/// <summary>A verified API key.</summary>
-public sealed record VerifiedPrincipal(string SubjectId, string DisplayName, string Role);
 
 /// <summary>
 /// Owns the security store, API keys and the first-run setup token. Local users are managed through ASP.NET Core

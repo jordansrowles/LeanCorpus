@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Rowles.LeanCorpus.AdminUI.Models;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Documents;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
@@ -7,41 +8,7 @@ using Rowles.LeanCorpus.Server.Abstractions.Contracts.Search;
 using Rowles.LeanCorpus.Server.Abstractions.Serialisation;
 using Rowles.LeanCorpus.Server.Abstractions.Services;
 
-namespace Rowles.LeanCorpus.AdminUI;
-
-/// <summary>One row of the index list.</summary>
-public sealed record IndexRow(string Name, long DocumentCount, long DeletedDocumentCount, int SegmentCount, long StorageBytes, long CommitGeneration, DateTimeOffset CreatedUtc);
-
-/// <summary>Index list view model. <see cref="DetailsUrl"/> lets each host supply its own routes.</summary>
-public sealed record IndexListModel(IReadOnlyList<IndexRow> Rows, string? Error, Func<string, string> DetailsUrl);
-
-/// <summary>One on-disk segment.</summary>
-public sealed record SegmentRow(string Name, long TotalSizeBytes, IReadOnlyDictionary<string, long> FileSizes);
-
-/// <summary>Reader manager state.</summary>
-public sealed record ReaderStateRow(int ActiveReaders, int ActiveLeases, long Refreshes, long RefreshFailures, long DisposedReaders, string? LastRefreshError);
-
-/// <summary>Result of an action, shown as a status message.</summary>
-public sealed record OperationOutcome(bool Succeeded, string Message);
-
-/// <summary>What the current user may do, from the host's policies.</summary>
-public sealed record AdminCapabilities(bool CanOperate, bool CanAdminister);
-
-/// <summary>Index details view model.</summary>
-public sealed record IndexDetailsModel(
-    string Name,
-    IndexStatisticsResponse? Statistics,
-    IReadOnlyList<IndexFieldDefinition> Fields,
-    IReadOnlyList<SegmentRow> Segments,
-    ReaderStateRow? Reader,
-    IndexHealthSummary? Health,
-    string? Error,
-    AdminCapabilities Capabilities,
-    Func<string, string> ActionUrl,
-    OperationOutcome? LastOutcome = null);
-
-/// <summary>Result of a query console run.</summary>
-public sealed record QueryRunModel(SearchResponse? Response, ExplainResponse? Explanation, string? Error);
+namespace Rowles.LeanCorpus.AdminUI.Services;
 
 /// <summary>
 /// Reads and changes LeanCorpus indices through the <c>Server.Abstractions</c> service interfaces. The UI never

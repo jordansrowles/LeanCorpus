@@ -8,6 +8,7 @@ using Rowles.LeanCorpus.Server.AspNetCore;
 using Rowles.LeanCorpus.Server.AspNetCore.DependencyInjection;
 using Rowles.LeanCorpus.Server.Security;
 using Rowles.LeanCorpus.Server.Security.DependencyInjection;
+using Rowles.LeanCorpus.Server.Security.Models;
 
 string root = Path.Combine(Path.GetTempPath(), "leancorpus-security-consumer-" + Guid.NewGuid().ToString("N"));
 var builder = WebApplication.CreateBuilder(args);

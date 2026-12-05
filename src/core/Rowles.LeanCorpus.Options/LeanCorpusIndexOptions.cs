@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Configuration.Settings;
 using Rowles.LeanCorpus.Index;
 
 namespace Rowles.LeanCorpus.Configuration;

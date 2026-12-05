@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Rowles.LeanCorpus.DependencyInjection.Internal;
 
 namespace Rowles.LeanCorpus.DependencyInjection;
 

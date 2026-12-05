@@ -1,4 +1,5 @@
 using Rowles.LeanCorpus.DependencyInjection;
+using Rowles.LeanCorpus.DependencyInjection.Internal;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
 using Rowles.LeanCorpus.Server.Core.Execution;
 using Rowles.LeanCorpus.Server.Core.Runtime;

@@ -1,4 +1,5 @@
 ﻿using Rowles.LeanCorpus.DependencyInjection;
+using Rowles.LeanCorpus.DependencyInjection.Internal;
 using Rowles.LeanCorpus.Index;
 using Rowles.LeanCorpus.Index.Backup;
 using Rowles.LeanCorpus.Index.Segment;

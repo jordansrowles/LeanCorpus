@@ -1,37 +1,6 @@
 using Rowles.LeanCorpus.Index.Indexer;
-using Rowles.LeanCorpus.Search.Searcher;
 
 namespace Rowles.LeanCorpus.Index;
-
-/// <summary>Whether a <see cref="LeanCorpusIndexHandle"/> owns a writer.</summary>
-public enum LeanCorpusIndexOpenMode
-{
-    /// <summary>Opens a writer and searchers. Only one writer can own an index directory at a time.</summary>
-    ReadWrite,
-
-    /// <summary>Opens searchers only. No writer is created and no storage is ever created.</summary>
-    ReadOnly,
-}
-
-/// <summary>Whether opening a <see cref="LeanCorpusIndexHandle"/> may create a new index.</summary>
-public enum LeanCorpusIndexCreation
-{
-    /// <summary>The directory must already contain a committed index.</summary>
-    OpenExisting,
-
-    /// <summary>The directory must not contain a committed index. The handle creates one with an initial empty commit.</summary>
-    CreateNew,
-
-    /// <summary>Opens a committed index, or creates one when the directory has no commit.</summary>
-    OpenOrCreate,
-
-    /// <summary>
-    /// The directory must already exist. A directory without a commit opens as an empty index and opening writes
-    /// nothing; a writer writes the first commit when it commits. Use this for a copy that receives its first commit
-    /// later, such as a read-only replica.
-    /// </summary>
-    OpenDirectory,
-}
 
 /// <summary>Options for <see cref="LeanCorpusIndexHandle.Open(string, LeanCorpusIndexOpenOptions?)"/>.</summary>
 public sealed class LeanCorpusIndexOpenOptions

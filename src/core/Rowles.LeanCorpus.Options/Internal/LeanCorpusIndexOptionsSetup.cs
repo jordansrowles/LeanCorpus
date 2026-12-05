@@ -1,7 +1,7 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 
-namespace Rowles.LeanCorpus.Configuration;
+namespace Rowles.LeanCorpus.Configuration.Internal;
 
 /// <summary>Binds and validates <see cref="LeanCorpusIndexOptions"/> for any requested index name.</summary>
 internal sealed class LeanCorpusIndexOptionsSetup(IConfiguration configuration)

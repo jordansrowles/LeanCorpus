@@ -2,6 +2,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
+using Rowles.LeanCorpus.Configuration.Internal;
 
 namespace Rowles.LeanCorpus.Configuration;
 
@@ -39,17 +40,5 @@ public static class LeanCorpusOptionsServiceCollectionExtensions
         services.TryAddSingleton<ILeanCorpusIndexOptionsCatalogue>(provider =>
             new LeanCorpusIndexOptionsCatalogue(setup, provider.GetRequiredService<IOptionsFactory<LeanCorpusIndexOptions>>()));
         return services;
-    }
-
-    private sealed class LeanCorpusIndexOptionsCatalogue(LeanCorpusIndexOptionsSetup setup, IOptionsFactory<LeanCorpusIndexOptions> factory)
-        : ILeanCorpusIndexOptionsCatalogue
-    {
-        public IReadOnlyList<string> IndexNames => setup.IndexNames;
-
-        public LeanCorpusIndexOptions Get(string name)
-        {
-            ArgumentException.ThrowIfNullOrEmpty(name);
-            return factory.Create(name);
-        }
     }
 }
