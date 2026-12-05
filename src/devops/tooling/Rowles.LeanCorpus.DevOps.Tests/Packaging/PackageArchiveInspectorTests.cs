@@ -43,6 +43,72 @@ public sealed class PackageArchiveInspectorTests
         PackageArchiveInspector.ValidateCompressionDependencyRange(package.Path, package.Policy, CompressionContract);
     }
 
+    [Fact]
+    public void AcceptsADependencyPrunedOnlyFromTheFrameworkThatSuppliesIt()
+    {
+        using var package = CreateMultiTargetPackage(net11Dependencies: ["Example.Core"]);
+        string[] dependencies = ["Example.Core", "Framework.Supplied"];
+        var pruned = new Dictionary<string, IReadOnlySet<string>>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["net11.0"] = new HashSet<string>(["Framework.Supplied"], StringComparer.OrdinalIgnoreCase),
+        };
+
+        PackageArchiveInspector.Validate(package.Path, null, package.Policy, package.Project, dependencies, pruned);
+
+        // Without restore evidence of pruning the missing dependency is still an error.
+        var exception = Assert.Throws<InvalidDataException>(() =>
+            PackageArchiveInspector.Validate(package.Path, null, package.Policy, package.Project, dependencies));
+        Assert.Contains("Expected 'Example.Core,Framework.Supplied', found 'Example.Core'", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void RejectsAMissingDependencyThatTheFrameworkDoesNotSupply()
+    {
+        using var package = CreateMultiTargetPackage(net11Dependencies: ["Framework.Supplied"]);
+        var pruned = new Dictionary<string, IReadOnlySet<string>>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["net11.0"] = new HashSet<string>(["Framework.Supplied"], StringComparer.OrdinalIgnoreCase),
+        };
+
+        var exception = Assert.Throws<InvalidDataException>(() => PackageArchiveInspector.Validate(
+            package.Path, null, package.Policy, package.Project, ["Example.Core", "Framework.Supplied"], pruned));
+
+        Assert.Contains("Expected 'Example.Core', found 'Framework.Supplied'", exception.Message, StringComparison.Ordinal);
+    }
+
+    private static TemporaryPackage CreateMultiTargetPackage(string[] net11Dependencies)
+    {
+        var directory = RepositoryTemporaryStorage.NewPath("devops-tests", "leancorpus-package-inspector-");
+        Directory.CreateDirectory(directory);
+        var path = Path.Combine(directory, "Example.Package.1.0.0.nupkg");
+        var net11Group = string.Concat(net11Dependencies.Select(static id => $"""<dependency id="{id}" version="1.0.0" />"""));
+        using (var archive = ZipFile.Open(path, ZipArchiveMode.Create))
+        {
+            AddEntry(archive, "Example.Package.nuspec", $"""
+                <?xml version="1.0"?>
+                <package><metadata>
+                  <id>Example.Package</id><version>1.0.0</version>
+                  <repository type="git" url="https://github.com/example/repo" />
+                  <dependencies>
+                    <group targetFramework=".NETCoreApp,Version=v10.0"><dependency id="Example.Core" version="1.0.0" /><dependency id="Framework.Supplied" version="10.0.0" /></group>
+                    <group targetFramework=".NETCoreApp,Version=v11.0">{net11Group}</group>
+                  </dependencies>
+                </metadata></package>
+                """);
+            foreach (var framework in new[] { "net10.0", "net11.0" })
+            {
+                AddEntry(archive, $"lib/{framework}/Example.dll", "binary");
+                AddEntry(archive, $"lib/{framework}/Example.xml", "docs");
+            }
+        }
+
+        return new TemporaryPackage(
+            path,
+            new PackagePolicyEntry("Example.Package", "src/Example/Example.csproj", "library", ["net10.0", "net11.0"], ["net10.0", "net11.0"], null, true, false, true, false, [], []),
+            new PackageProjectMetadata("Example.Package", "1.0.0", "Example", null, null, "https://github.com/example/repo"),
+            directory);
+    }
+
     private static CompressionPackageContract CompressionContract => new(1, "compression", "LeanCorpus",
         ["LeanCorpus", "LeanCorpus.Compression.LZ4", "LeanCorpus.Compression.Snappy", "LeanCorpus.Compression.Zstandard"],
         "[4.0.0,5.0.0)", "3.1.1");

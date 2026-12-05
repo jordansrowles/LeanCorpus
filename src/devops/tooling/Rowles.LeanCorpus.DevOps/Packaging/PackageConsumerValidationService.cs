@@ -250,9 +250,10 @@ internal sealed class PackageConsumerValidationService(
             }
 
             var dependencyIds = PackageProjectInspector.ReadDependencyIds(projectPath, request.Checkout.RepositoryRoot);
+            var prunedIds = PackageProjectInspector.ReadPrunedPackageIds(projectPath, request.Checkout.RepositoryRoot);
             var symbolPath = Path.Combine(request.PackageDirectory, $"{entry.PackageId}.{package.Version}.snupkg");
             PackageArchiveInspector.Validate(package.Path, File.Exists(symbolPath) ? symbolPath : null,
-                entry, project, dependencyIds);
+                entry, project, dependencyIds, prunedIds);
             if (policy.CompressionContract.CodecPackageIds.Contains(entry.PackageId, StringComparer.Ordinal))
                 PackageArchiveInspector.ValidateCompressionDependencyRange(package.Path, entry, policy.CompressionContract);
         }

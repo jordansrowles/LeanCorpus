@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Xml.Linq;
 
 namespace Rowles.LeanCorpus.DevOps.Packaging;
@@ -85,6 +86,82 @@ internal static class PackageProjectInspector
 
         return dependencies.Order(StringComparer.Ordinal).ToArray();
     }
+
+    /// <summary>
+    /// Reads, for each target framework, the package references NuGet prunes from the packed dependency group because
+    /// that framework already supplies them. Restore records the framework's <c>packagesToPrune</c> ranges; a declared
+    /// package dependency whose minimum version falls inside its range is left out of that framework's nuspec group.
+    /// Without restore output, or when a version cannot be read, nothing is treated as pruned and validation stays strict.
+    /// </summary>
+    public static IReadOnlyDictionary<string, IReadOnlySet<string>> ReadPrunedPackageIds(string projectPath, string repositoryRoot)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(repositoryRoot);
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(repositoryRoot));
+        var projectPathFull = Path.GetFullPath(projectPath);
+        EnsureWithinRepository(projectPathFull, root);
+        var result = new Dictionary<string, IReadOnlySet<string>>(StringComparer.OrdinalIgnoreCase);
+
+        // ArtifactsPath places restore output under artifacts/obj/<project name>.
+        var assetsPath = Path.Combine(root, "artifacts", "obj", Path.GetFileNameWithoutExtension(projectPathFull), "project.assets.json");
+        if (!File.Exists(assetsPath))
+        {
+            return result;
+        }
+
+        using var document = JsonDocument.Parse(File.ReadAllBytes(assetsPath));
+        var assets = document.RootElement;
+        if (!assets.TryGetProperty("project", out var project) || !project.TryGetProperty("frameworks", out var frameworks) ||
+            frameworks.ValueKind != JsonValueKind.Object)
+        {
+            return result;
+        }
+
+        foreach (var framework in frameworks.EnumerateObject())
+        {
+            if (!framework.Value.TryGetProperty("packagesToPrune", out var prune) || prune.ValueKind != JsonValueKind.Object ||
+                !framework.Value.TryGetProperty("dependencies", out var dependencies) || dependencies.ValueKind != JsonValueKind.Object)
+            {
+                continue;
+            }
+
+            var pruned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var dependency in dependencies.EnumerateObject())
+            {
+                if (prune.TryGetProperty(dependency.Name, out var range) &&
+                    dependency.Value.TryGetProperty("version", out var version) &&
+                    IsWithinPruneRange(version.GetString(), range.GetString()))
+                {
+                    pruned.Add(dependency.Name);
+                }
+            }
+
+            if (pruned.Count > 0)
+            {
+                result[framework.Name] = pruned;
+            }
+        }
+
+        return result;
+    }
+
+    // A prune range has the form "(,X]"; a dependency range such as "[10.0.0, )" is pruned when its minimum is at most X.
+    private static bool IsWithinPruneRange(string? dependencyRange, string? pruneRange)
+    {
+        if (string.IsNullOrWhiteSpace(dependencyRange) || string.IsNullOrWhiteSpace(pruneRange) ||
+            !pruneRange.StartsWith("(,", StringComparison.Ordinal) || !pruneRange.EndsWith(']'))
+        {
+            return false;
+        }
+
+        var minimum = dependencyRange.Trim().TrimStart('[', '(').Split(',', 2)[0].Trim();
+        return TryParseVersion(minimum, out var dependencyMinimum) &&
+            TryParseVersion(pruneRange[2..^1], out var pruneMaximum) &&
+            dependencyMinimum <= pruneMaximum;
+    }
+
+    private static bool TryParseVersion(string value, out Version version)
+        => Version.TryParse(value.Split('-', 2)[0].Trim(), out version!);
 
     private static XDocument LoadProject(string projectPath)
     {
