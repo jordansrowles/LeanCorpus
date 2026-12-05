@@ -1,0 +1,64 @@
+@page "/studio/users"
+@model UsersModel
+@{
+    ViewData["Title"] = "Users";
+}
+<h1>Users</h1>
+@if (Model.Message is not null)
+{
+    <p class="st-alert st-ok" role="status">@Model.Message</p>
+}
+@if (Model.Error is not null)
+{
+    <p class="st-alert st-error" role="alert">@Model.Error</p>
+}
+<table class="st-table">
+    <thead><tr><th>User</th><th>Role</th><th>Created (UTC)</th><th>State</th><th>Actions</th></tr></thead>
+    <tbody>
+    @foreach (SecurityUserSummary user in Model.Users)
+    {
+        <tr>
+            <td>@user.UserName</td>
+            <td>@user.Role</td>
+            <td>@user.CreatedUtc.ToString("yyyy-MM-dd HH:mm")</td>
+            <td>@(user.IsLockedOut ? "Locked out" : "Active")</td>
+            <td>
+                <form method="post" asp-page-handler="Role">
+                    <input type="hidden" name="userName" value="@user.UserName" />
+                    <select name="role" aria-label="Role for @user.UserName">
+                        @foreach (string role in LeanCorpusRoles.All)
+                        {
+                            <option value="@role" selected="@(role == user.Role)">@role</option>
+                        }
+                    </select>
+                    <button type="submit">Set role</button>
+                </form>
+                <form method="post" asp-page-handler="Password">
+                    <input type="hidden" name="userName" value="@user.UserName" />
+                    <input type="password" name="password" autocomplete="new-password" minlength="@Model.MinimumPasswordLength" placeholder="New password" aria-label="New password for @user.UserName" required />
+                    <button type="submit">Set password</button>
+                </form>
+                <form method="post" asp-page-handler="Delete">
+                    <input type="hidden" name="userName" value="@user.UserName" />
+                    <button type="submit">Delete</button>
+                </form>
+            </td>
+        </tr>
+    }
+    </tbody>
+</table>
+<h2>Add a user</h2>
+<form method="post" asp-page-handler="Create" class="st-row">
+    <label>User name <input name="userName" autocomplete="off" required /></label>
+    <label>Password <input name="password" type="password" autocomplete="new-password" minlength="@Model.MinimumPasswordLength" required /></label>
+    <label>Role
+        <select name="role">
+            @foreach (string role in LeanCorpusRoles.All)
+            {
+                <option value="@role">@role</option>
+            }
+        </select>
+    </label>
+    <button type="submit">Add user</button>
+</form>
+<p class="st-muted">Viewers can read and search. Operators can also write documents and run refresh, commit and force merge. Administrators can also create and delete indices and manage security.</p>

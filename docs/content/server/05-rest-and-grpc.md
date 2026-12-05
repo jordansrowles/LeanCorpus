@@ -18,20 +18,45 @@ curl -X POST http://127.0.0.1:5080/v1/indices/books/search -H 'Content-Type: app
 
 Durability and consistency use their string contract values in REST JSON: Memory, LocalFsync, Quorum, Replicated, Local, Primary, Replica and ReadYourWrites. The token fields are version, indexId, sequenceNumber, commitGeneration and contentToken. Unsupported Community values return stable failures such as durability_not_supported or consistency_unavailable, with no write or read side effect.
 
-The typed gRPC v1 services map to the same Core interfaces:
+Applications should use gRPC through the Rowles.LeanCorpus.Client package. It has no ASP.NET Core dependency, is Native AOT compatible, and sends an API key created in Studio as `authorization: ApiKey <key>` metadata:
 
 ~~~csharp
-GrpcContracts.SearchService.SearchServiceClient search = new(channel);
-GrpcContracts.SearchResponse response = await search.SearchAsync(
-    new GrpcContracts.SearchRequest
-    {
-        IndexName = "books",
-        Query = Struct.Parser.ParseJson(
-            """{"kind":"term","field":"isbn","value":"978-1"}"""),
-        Consistency = "Local"
-    });
+using LeanCorpusClient client = new(new Uri("https://search.example:5443"), apiKey);
+
+SearchResponse response = await client.Search.SearchAsync(new SearchRequest
+{
+    IndexName = "books",
+    Query = Queries.Boolean(
+        must: [Queries.QueryString("streaming search")],
+        mustNot: [Queries.Term("isbn", "978-1")]),
+    Size = 10,
+});
+foreach (SearchHit hit in response.Hits)
+    Console.WriteLine(DocumentJson.ToJson(hit.DocumentJson));
 ~~~
 
-Lifecycle, bulk, result, failure, health and inspection messages are typed protobuf messages. Query and schema-shaped values use protobuf Struct at the transport boundary. The gRPC adapter maps the same durability, token, consistency and typed unsupported failures as REST, and passes cancellation and deadlines into Core.
+Every message is typed: queries are a `Query` oneof, and schemas, settings, durability and consistency are protobuf messages and enums. Documents, inspection data, sort values and search-after cursors travel as UTF-8 JSON bytes, so Int64 values stay exact; `DocumentJson` converts them, including with source-generated `JsonTypeInfo` metadata.
+
+A failed call ends with a non-OK gRPC status: for example NotFound for index_not_found, PermissionDenied for forbidden, InvalidArgument for invalid requests and Unimplemented for unsupported Community features. The trailers carry `leancorpus-failure-code`, `leancorpus-retryable` and `leancorpus-request-id`; `LeanCorpusFailure.FromException` reads them. Per-item outcomes, such as a rejected document in a bulk request, are reported in the response rather than failing the call.
+
+Two streaming calls cover large reads and writes:
+
+- `Scan` streams every match of a query from one point-in-time snapshot, in a stable order (the requested sort fields, then `_id`; `_id` ascending by default). Each batch carries a cursor. The snapshot is held for at most the server's maximum scan duration (10 minutes by default), and the number of open scans is limited (16 by default). An expired scan ends with `scan_expired`; `client.ScanAsync` resumes it from the last cursor on a fresh snapshot.
+- `Ingest` is bidirectional. The client sends batches with a batch ID and optional idempotency key; the server applies them in order and acknowledges each after its requested durability. A rejected batch is reported in its acknowledgement and the stream continues. `client.IngestAsync` keeps a bounded number of batches in flight. Resending a batch with the same idempotency key after a dropped stream does not apply it twice.
+
+~~~csharp
+await foreach (ScanBatch batch in client.ScanAsync(new ScanRequest
+{
+    IndexName = "books",
+    Query = Queries.QueryString("search"),
+    BatchSize = 500,
+}))
+{
+    foreach (SearchHit hit in batch.Hits)
+        Export(hit.DocumentId, hit.DocumentJson);
+}
+~~~
+
+`CommitIndex` and `ForceMerge` are available to Operator keys, as they are over REST.
 
 The source-controlled artefacts are Server.Abstractions/Contracts/OpenApi/lean-corpus-server.community.v1.openapi.json and Contracts/Grpc/lean-corpus-server.v1.proto. The Community OpenAPI document contains only Community routes; Enterprise routes are not registered by the local host.

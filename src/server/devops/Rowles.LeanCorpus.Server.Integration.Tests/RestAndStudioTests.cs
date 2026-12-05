@@ -106,7 +106,7 @@ public sealed class RestAndStudioTests
     }
 
     [Fact]
-    public async Task CommunityRestAndStudioScenarioIsComplete()
+    public async Task CommunityRestScenarioIsComplete()
     {
         await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http1);
         using HttpClient client = host.CreateHttpClient();
@@ -115,11 +115,6 @@ public sealed class RestAndStudioTests
         Assert.True(health.RootElement.GetProperty("value").GetProperty("isHealthy").GetBoolean());
         using JsonDocument readiness = await GetSuccessAsync(client, "/v1/ready");
         Assert.True(readiness.RootElement.GetProperty("value").GetProperty("isReady").GetBoolean());
-
-        HttpResponseMessage studio = await client.GetAsync("/studio");
-        Assert.Equal(HttpStatusCode.OK, studio.StatusCode);
-        Assert.Contains("LeanCorpus Studio", await studio.Content.ReadAsStringAsync(), StringComparison.Ordinal);
-        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/studio/assets/studio.js")).StatusCode);
 
         object create = CreateIndexPayload("books");
         using JsonDocument created = await SendSuccessAsync(client, HttpMethod.Put, "/v1/indices/books", create);

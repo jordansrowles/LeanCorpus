@@ -24,6 +24,7 @@
     <ProjectReference Include="../Rowles.LeanCorpus.Server.Core/Rowles.LeanCorpus.Server.Core.csproj" />
     <ProjectReference Include="../Rowles.LeanCorpus.Server.AspNetCore/Rowles.LeanCorpus.Server.AspNetCore.csproj" />
     <ProjectReference Include="../Rowles.LeanCorpus.Server.Grpc/Rowles.LeanCorpus.Server.Grpc.csproj" />
+    <ProjectReference Include="../Rowles.LeanCorpus.Server.Security/Rowles.LeanCorpus.Server.Security.csproj" />
     <ProjectReference Include="../Rowles.LeanCorpus.Studio/Rowles.LeanCorpus.Studio.csproj" />
   </ItemGroup>
   <ItemGroup>

@@ -10,6 +10,7 @@ using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Documents;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Search;
+using Rowles.LeanCorpus.Server.Abstractions.Services;
 using Rowles.LeanCorpus.Server.Core.Configuration;
 using Rowles.LeanCorpus.Server.Core.QueryTranslation;
 using Rowles.LeanCorpus.Server.Core.Runtime;
@@ -280,6 +281,123 @@ public sealed class LocalIndexExecutor(ServerCoreOptions options) : ILocalIndexE
             new ShardSearchSummary(1, documents.IsPartial ? 0 : 1, documents.IsPartial ? 1 : 0, 0),
             new SearchTiming((long)stopwatch.Elapsed.TotalMilliseconds), next, facets, null, documents.IsPartial);
         return response;
+    }
+
+    /// <summary>
+    /// Opens a point-in-time scan: one operation lease and one searcher lease are held until the cursor is disposed,
+    /// and every batch pages with search-after over that same snapshot.
+    /// </summary>
+    internal async ValueTask<IScanCursor> OpenScanAsync(LocalIndexHandle index, ScanRequest request, Action onClosed, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(index);
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.BatchSize < 1 || request.BatchSize > _options.MaximumScanBatchSize)
+            throw new LocalExecutionException(new ApiFailure("invalid_scan_request", "The requested batch size is outside the configured limit."));
+        IndexRuntime runtime = index.Runtime;
+        if (!ServerQueryTranslator.TryTranslate(request.Query, runtime.Schema, _options, index.Descriptor.Settings.DefaultField, index.Descriptor.Settings.MaximumQueryClauses, out Query? query, out ApiFailure? queryFailure))
+            throw new LocalExecutionException(queryFailure!);
+        List<SortField> sorts;
+        try
+        {
+            sorts = BuildSorts(request.Sort is { Count: > 0 } ? request.Sort : [new SortDefinition("_id", SortDirection.Ascending)], runtime.Schema);
+        }
+        catch (ArgumentException exception)
+        {
+            throw new LocalExecutionException(new ApiFailure("invalid_sort", exception.Message));
+        }
+        if (sorts.Any(static sort => sort.Type == SortFieldType.Score))
+            throw new LocalExecutionException(new ApiFailure("invalid_sort", "Scans cannot sort by score; use stored fields and _id."));
+        SearchAfterValue[]? after = null;
+        if (request.SearchAfter is { Count: > 0 } && !TryDecodeSearchAfter(request.SearchAfter, sorts, out after))
+            throw new LocalExecutionException(new ApiFailure("invalid_search_after", "Search-after is not a valid cursor for the requested sort order."));
+
+        IDisposable operation = await index.EnterOperationAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            SearcherLease lease = runtime.Searchers.AcquireLease();
+            return new LocalScanCursor(lease, operation, query!, sorts, after, request, DateTimeOffset.UtcNow + _options.MaximumScanDuration, onClosed);
+        }
+        catch
+        {
+            operation.Dispose();
+            throw;
+        }
+    }
+
+    private sealed class LocalScanCursor : IScanCursor
+    {
+        private readonly SearcherLease _lease;
+        private readonly IDisposable _operation;
+        private readonly Query _query;
+        private readonly List<SortField> _sorts;
+        private readonly ScanRequest _request;
+        private readonly DateTimeOffset _deadline;
+        private readonly Action _onClosed;
+        private SearchAfterValue[]? _after;
+        private bool _exhausted;
+        private int _disposed;
+
+        internal LocalScanCursor(SearcherLease lease, IDisposable operation, Query query, List<SortField> sorts, SearchAfterValue[]? after, ScanRequest request, DateTimeOffset deadline, Action onClosed)
+        {
+            _lease = lease;
+            _operation = operation;
+            _query = query;
+            _sorts = sorts;
+            _after = after;
+            _request = request;
+            _deadline = deadline;
+            _onClosed = onClosed;
+            // Count once on the held snapshot; every batch reads the same searcher.
+            TotalHits = lease.Searcher.Count(query);
+            CommitGeneration = lease.CommitGeneration;
+        }
+
+        public long TotalHits { get; }
+
+        public long CommitGeneration { get; }
+
+        public DateTimeOffset ExpiresUtc => _deadline;
+
+        public ValueTask<ScanBatch?> ReadNextAsync(CancellationToken cancellationToken = default)
+        {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_exhausted)
+                return ValueTask.FromResult<ScanBatch?>(null);
+            if (DateTimeOffset.UtcNow > _deadline)
+                throw new ScanExpiredException("The scan exceeded the maximum scan duration. Resume with the last cursor.");
+
+            TopDocs page = _after is null
+                ? _lease.Searcher.Search(_query, _request.BatchSize, _sorts, SearchOptions.Default)
+                : _lease.Searcher.SearchAfter(_after, _query, _request.BatchSize, _sorts);
+            if (page.ScoreDocs.Length == 0)
+            {
+                _exhausted = true;
+                return ValueTask.FromResult<ScanBatch?>(null);
+            }
+            ScoreDoc last = page.ScoreDocs[^1];
+            SearchHit[] hits = page.ScoreDocs.Select(score => ToSearchHit(_lease, score, _request.IncludeDocuments, _sorts)).ToArray();
+            _after = _lease.Searcher.CaptureSortValues(last, _sorts);
+            if (page.ScoreDocs.Length < _request.BatchSize)
+                _exhausted = true;
+            return ValueTask.FromResult<ScanBatch?>(new ScanBatch(hits, CreateSearchAfter(_lease, last, _sorts)));
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+                return ValueTask.CompletedTask;
+            try
+            {
+                _lease.Dispose();
+            }
+            finally
+            {
+                try { _operation.Dispose(); }
+                finally { _onClosed(); }
+            }
+            return ValueTask.CompletedTask;
+        }
     }
 
     /// <inheritdoc />

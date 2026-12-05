@@ -1,0 +1,63 @@
+@page "/studio/api-keys"
+@model ApiKeysModel
+@{
+    ViewData["Title"] = "API keys";
+    DateTimeOffset now = DateTimeOffset.UtcNow;
+}
+<h1>API keys</h1>
+@if (Model.Created is { } created)
+{
+    <div class="st-alert st-ok" role="status">
+        <p>Created API key <strong>@created.Summary.Name</strong> (@created.Summary.Role). Copy it now: it is not stored and will not be shown again.</p>
+        <code class="st-secret">@created.Key</code>
+    </div>
+}
+@if (Model.Message is not null)
+{
+    <p class="st-alert st-ok" role="status">@Model.Message</p>
+}
+@if (Model.Error is not null)
+{
+    <p class="st-alert st-error" role="alert">@Model.Error</p>
+}
+<table class="st-table">
+    <thead><tr><th>ID</th><th>Name</th><th>Role</th><th>Created by</th><th>Created (UTC)</th><th>Expires (UTC)</th><th>State</th><th></th></tr></thead>
+    <tbody>
+    @foreach (ApiKeySummary key in Model.Keys)
+    {
+        <tr>
+            <td><code>@key.Id</code></td>
+            <td>@key.Name</td>
+            <td>@key.Role</td>
+            <td>@key.CreatedBy</td>
+            <td>@key.CreatedUtc.ToString("yyyy-MM-dd HH:mm")</td>
+            <td>@(key.ExpiresUtc?.ToString("yyyy-MM-dd HH:mm") ?? "never")</td>
+            <td>@(key.RevokedUtc is not null ? "Revoked" : key.IsActive(now) ? "Active" : "Expired")</td>
+            <td>
+                @if (key.IsActive(now))
+                {
+                    <form method="post" asp-page-handler="Revoke">
+                        <input type="hidden" name="id" value="@key.Id" />
+                        <button type="submit">Revoke</button>
+                    </form>
+                }
+            </td>
+        </tr>
+    }
+    </tbody>
+</table>
+<h2>Create a key</h2>
+<form method="post" asp-page-handler="Create" class="st-row">
+    <label>Name <input name="name" autocomplete="off" required /></label>
+    <label>Role
+        <select name="role">
+            @foreach (string role in LeanCorpusRoles.All)
+            {
+                <option value="@role">@role</option>
+            }
+        </select>
+    </label>
+    <label>Expires in days (blank for never) <input name="expiresInDays" type="number" min="1" /></label>
+    <button type="submit">Create key</button>
+</form>
+<p class="st-muted">Send the key as <code>authorization: ApiKey &lt;key&gt;</code> in gRPC metadata or as the <code>Authorization</code> header for REST.</p>

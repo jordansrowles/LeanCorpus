@@ -39,4 +39,16 @@ public enum OperationKind
     ManageSnapshot,
     /// <summary>Read bounded diagnostics.</summary>
     ReadDiagnostics,
+    /// <summary>Make pending writes durable without changing visibility guarantees.</summary>
+    CommitIndex,
+    /// <summary>Merge an index down to a bounded number of segments.</summary>
+    ForceMergeIndex,
+    /// <summary>Sign in to a host-owned security realm.</summary>
+    SignIn,
+    /// <summary>Manage users, API keys or other security state.</summary>
+    ManageSecurity,
+    /// <summary>Read the server audit log.</summary>
+    ReadAudit,
+    /// <summary>Stream every match of a query from one snapshot.</summary>
+    Scan,
 }

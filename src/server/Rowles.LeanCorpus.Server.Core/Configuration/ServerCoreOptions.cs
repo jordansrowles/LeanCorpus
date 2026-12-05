@@ -15,6 +15,15 @@ public sealed class ServerCoreOptions
     /// <summary>Gets or sets the maximum number of results returned by a search.</summary>
     public int MaximumSearchResults { get; set; } = 1_000;
 
+    /// <summary>Gets or sets the largest batch a scan may return.</summary>
+    public int MaximumScanBatchSize { get; set; } = 1_000;
+
+    /// <summary>Gets or sets how long one scan may hold its snapshot before it must be resumed with its cursor.</summary>
+    public TimeSpan MaximumScanDuration { get; set; } = TimeSpan.FromMinutes(10);
+
+    /// <summary>Gets or sets how many scans may hold snapshots at once across the server.</summary>
+    public int MaximumConcurrentScans { get; set; } = 16;
+
     /// <summary>Gets or sets the maximum serialised document size accepted by the write path.</summary>
     public long MaximumDocumentBytes { get; set; } = 10 * 1024 * 1024;
 
@@ -105,6 +114,10 @@ public sealed class ServerCoreOptions
         ArgumentException.ThrowIfNullOrWhiteSpace(DataRoot);
         ValidatePositive(MaximumBulkOperations, nameof(MaximumBulkOperations));
         ValidatePositive(MaximumSearchResults, nameof(MaximumSearchResults));
+        ValidatePositive(MaximumScanBatchSize, nameof(MaximumScanBatchSize));
+        ValidatePositive(MaximumConcurrentScans, nameof(MaximumConcurrentScans));
+        if (MaximumScanDuration <= TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(MaximumScanDuration), "The maximum scan duration must be positive.");
         ValidatePositive(MaximumDocumentBytes, nameof(MaximumDocumentBytes));
         ValidatePositive(MaximumQueryDepth, nameof(MaximumQueryDepth));
         ValidatePositive(MaximumQueryInputChars, nameof(MaximumQueryInputChars));

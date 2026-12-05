@@ -1,152 +1,443 @@
+using System.Text.Json;
 using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Rowles.LeanCorpus.Client;
+using Rowles.LeanCorpus.Grpc.V1;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
-using GrpcContracts = Rowles.LeanCorpus.Server.Grpc.Contracts;
+using Rowles.LeanCorpus.Server.Security;
 
 namespace Rowles.LeanCorpus.Server.Integration.Tests;
 
 [Trait("Area", "Server")]
 public sealed class GrpcTransportTests
 {
+    private static CreateIndexRequest BooksIndex(string name = "books") => new()
+    {
+        IndexName = name,
+        Schema = new IndexSchema
+        {
+            Fields =
+            {
+                new FieldDefinition { Name = "title", Type = FieldType.Text, Indexed = true, Stored = true, Analyser = "standard" },
+                new FieldDefinition { Name = "isbn", Type = FieldType.Keyword, Indexed = true, Stored = true },
+                new FieldDefinition { Name = "serial", Type = FieldType.Int64, Indexed = true, Stored = true },
+            },
+        },
+        Settings = new IndexSettings { DefaultField = "title" },
+    };
+
+    private static DocumentOperation Book(int number, string title = "Streaming book") =>
+        DocumentJson.Index($"book-{number:D4}", $$"""{"title":"{{title}} {{number}}","isbn":"isbn-{{number}}","serial":{{number}}}""");
+
+    private static async Task IndexBooksAsync(LeanCorpusClient client, int from, int count, string index = "books")
+    {
+        // The test host accepts at most 100 operations per bulk request.
+        for (int offset = 0; offset < count; offset += 100)
+        {
+            BulkDocumentsRequest bulk = new() { IndexName = index, Refresh = offset + 100 >= count };
+            for (int i = from + offset; i < from + Math.Min(count, offset + 100); i++)
+                bulk.Operations.Add(Book(i));
+            BulkDocumentsResponse response = await client.Documents.BulkDocumentsAsync(bulk, cancellationToken: Ct);
+            Assert.All(response.Items, item => Assert.True(item.Accepted, item.Failure?.Message));
+        }
+    }
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static LeanCorpusFailure Failure(RpcException exception) => LeanCorpusFailure.FromException(exception);
+
     [Fact]
     public async Task TypedGrpcServicesExecuteTheCommunityScenario()
     {
         await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http2);
-        using var channel = host.CreateGrpcChannel();
-        GrpcContracts.HealthService.HealthServiceClient health = new(channel);
-        GrpcContracts.IndexService.IndexServiceClient indices = new(channel);
-        GrpcContracts.SearchService.SearchServiceClient search = new(channel);
-        GrpcContracts.InspectionService.InspectionServiceClient inspection = new(channel);
+        using LeanCorpusClient client = host.CreateGrpcClient();
 
-        GrpcContracts.HealthResponse healthResponse = await health.GetHealthAsync(new Empty());
-        Assert.True(healthResponse.IsHealthy);
-        Assert.Equal("1", healthResponse.Metadata.ApiVersion);
+        HealthResponse health = await client.Health.GetHealthAsync(new Empty(), cancellationToken: Ct);
+        Assert.True(health.IsHealthy);
+        Assert.Equal("1", health.Metadata.ApiVersion);
 
-        GrpcContracts.CreateIndexRequest create = new()
-        {
-            IndexName = "books",
-            Schema = Struct.Parser.ParseJson("""{"fields":[{"name":"title","type":0,"indexed":true,"stored":true,"multiValued":false,"analyser":"standard"},{"name":"isbn","type":1,"indexed":true,"stored":true,"multiValued":false}],"analysis":{}}"""),
-            Settings = Struct.Parser.ParseJson("""{"defaultField":"title"}"""),
-            ShardCount = 1,
-            ReplicaCount = 0
-        };
-        GrpcContracts.IndexMutationResponse created = await indices.CreateIndexAsync(create);
-        Assert.Null(created.Failure);
+        IndexMutationResponse created = await client.Indices.CreateIndexAsync(BooksIndex(), cancellationToken: Ct);
         Assert.Equal("books", created.Index.IndexName);
 
-        GrpcContracts.BulkDocumentsRequest bulk = new()
-        {
-            IndexName = "books",
-            Refresh = true,
-            IdempotencyKey = "grpc-write",
-            Durability = "LocalFsync"
-        };
-        bulk.Operations.Add(new GrpcContracts.BulkDocumentOperation
-        {
-            Kind = "Index",
-            DocumentId = "one",
-            Document = Struct.Parser.ParseJson("""{"title":"Typed transport","isbn":"grpc-1"}""")
-        });
-        GrpcContracts.BulkDocumentsResponse indexed = await indices.BulkDocumentsAsync(bulk);
-        Assert.Null(indexed.Failure);
+        BulkDocumentsRequest bulk = new() { IndexName = "books", Refresh = true, IdempotencyKey = "grpc-write", Durability = WriteDurability.LocalFsync };
+        bulk.Operations.Add(DocumentJson.Index("one", """{"title":"Typed transport","isbn":"grpc-1","serial":1}"""));
+        BulkDocumentsResponse indexed = await client.Documents.BulkDocumentsAsync(bulk, cancellationToken: Ct);
         Assert.True(indexed.Items[0].Accepted);
         Assert.Equal(created.Index.IndexId, indexed.WriteToken.IndexId);
 
-        GrpcContracts.HealthResponse indexedHealth = await health.GetHealthAsync(new Empty());
-        Assert.True(indexedHealth.IsHealthy);
+        HealthResponse indexedHealth = await client.Health.GetHealthAsync(new Empty(), cancellationToken: Ct);
         Assert.Equal("healthy", indexedHealth.Status);
-        GrpcContracts.IndexHealthSummary indexedHealthIndex = Assert.Single(indexedHealth.Indices);
-        Assert.Equal("books", indexedHealthIndex.IndexName);
+        IndexHealthSummary indexedHealthIndex = Assert.Single(indexedHealth.Indices);
         Assert.True(indexedHealthIndex.VisibleGeneration > 0);
         Assert.Equal(indexedHealthIndex.VisibleGeneration, indexedHealthIndex.DurableGeneration);
 
-        GrpcContracts.SearchRequest request = new()
+        SearchRequest request = new()
         {
             IndexName = "books",
-            Query = Struct.Parser.ParseJson("""{"kind":"term","field":"isbn","value":"grpc-1"}"""),
+            Query = Queries.Term("isbn", "grpc-1"),
             Size = 10,
-            IncludeDocuments = true,
-            Consistency = "ReadYourWrites",
-            ReadToken = indexed.WriteToken
+            Consistency = ReadConsistency.ReadYourWrites,
+            ReadToken = indexed.WriteToken,
         };
-        GrpcContracts.SearchResponse result = await search.SearchAsync(request);
-        Assert.Null(result.Failure);
-        Assert.Equal("one", Assert.Single(result.Hits).DocumentId);
+        SearchResponse result = await client.Search.SearchAsync(request, cancellationToken: Ct);
+        SearchHit hit = Assert.Single(result.Hits);
+        Assert.Equal("one", hit.DocumentId);
+        Assert.Contains("Typed transport", DocumentJson.ToJson(hit.DocumentJson), StringComparison.Ordinal);
 
-        GrpcContracts.ExplainResponse explanation = await search.ExplainAsync(new GrpcContracts.ExplainRequest
+        SearchResponse parsed = await client.Search.SearchAsync(new SearchRequest { IndexName = "books", Query = Queries.QueryString("typed AND transport") }, cancellationToken: Ct);
+        Assert.Equal(1, parsed.TotalHits);
+        SearchResponse combined = await client.Search.SearchAsync(new SearchRequest
         {
             IndexName = "books",
-            DocumentId = "one",
-            Query = request.Query
-        });
-        Assert.Null(explanation.Failure);
+            Query = Queries.Boolean(must: [Queries.Prefix("isbn", "grpc")], mustNot: [Queries.Term("isbn", "grpc-2")]),
+        }, cancellationToken: Ct);
+        Assert.Equal(1, combined.TotalHits);
+
+        ExplainResponse explanation = await client.Search.ExplainAsync(new ExplainRequest { IndexName = "books", DocumentId = "one", Query = request.Query }, cancellationToken: Ct);
         Assert.True(explanation.Explanation.IsMatch);
 
-        GrpcContracts.ExplainResponse unsupportedExplanation = await search.ExplainAsync(new GrpcContracts.ExplainRequest
+        RpcException unsupportedExplain = await Assert.ThrowsAsync<RpcException>(async () =>
+            await client.Search.ExplainAsync(new ExplainRequest { IndexName = "books", DocumentId = "one", Query = Queries.Phrase("title", ["typed", "transport"]) }, cancellationToken: Ct));
+        Assert.Equal(StatusCode.Unimplemented, unsupportedExplain.StatusCode);
+        Assert.Equal("explain_not_supported", Failure(unsupportedExplain).Code);
+        Assert.False(string.IsNullOrEmpty(Failure(unsupportedExplain).RequestId));
+
+        BulkDocumentsRequest quorum = new() { IndexName = "books", Durability = WriteDurability.Quorum };
+        quorum.Operations.Add(DocumentJson.Index("two", """{"title":"Second","isbn":"grpc-2","serial":2}"""));
+        RpcException durability = await Assert.ThrowsAsync<RpcException>(async () => await client.Documents.BulkDocumentsAsync(quorum, cancellationToken: Ct));
+        Assert.Equal("durability_not_supported", Failure(durability).Code);
+
+        RpcException consistency = await Assert.ThrowsAsync<RpcException>(async () =>
+            await client.Search.SearchAsync(new SearchRequest { IndexName = "books", Query = request.Query, Consistency = ReadConsistency.Replica }, cancellationToken: Ct));
+        Assert.Equal(StatusCode.Unavailable, consistency.StatusCode);
+        Assert.Equal("consistency_unavailable", Failure(consistency).Code);
+
+        RpcException missing = await Assert.ThrowsAsync<RpcException>(async () =>
+            await client.Search.SearchAsync(new SearchRequest { IndexName = "absent", Query = request.Query }, cancellationToken: Ct));
+        Assert.Equal(StatusCode.NotFound, missing.StatusCode);
+        Assert.Equal("index_not_found", Failure(missing).Code);
+
+        RpcException noQuery = await Assert.ThrowsAsync<RpcException>(async () => await client.Search.SearchAsync(new SearchRequest { IndexName = "books" }, cancellationToken: Ct));
+        Assert.Equal(StatusCode.InvalidArgument, noQuery.StatusCode);
+
+        RpcException terms = await Assert.ThrowsAsync<RpcException>(async () =>
+            await client.Inspection.InspectAsync(new InspectionRequest { IndexName = "books", Resource = "Terms", Limit = 10 }, cancellationToken: Ct));
+        Assert.Equal("inspection_not_supported", Failure(terms).Code);
+
+        IndexSchemaResponse schema = await client.Indices.GetSchemaAsync(new IndexRequest { IndexName = "books" }, cancellationToken: Ct);
+        Assert.Equal(FieldType.Int64, schema.Schema.Fields.Single(field => field.Name == "serial").Type);
+        Assert.Equal("title", schema.Settings.DefaultField);
+        IndexStatisticsResponse statistics = await client.Indices.GetStatisticsAsync(new IndexRequest { IndexName = "books" }, cancellationToken: Ct);
+        Assert.Equal(1, statistics.DocumentCount);
+        InspectionResponse inspected = await client.Inspection.InspectAsync(new InspectionRequest { IndexName = "books", Resource = "Documents", Limit = 10 }, cancellationToken: Ct);
+        using (JsonDocument data = JsonDocument.Parse(inspected.DataJson.Memory))
+            Assert.NotEqual(JsonValueKind.Undefined, data.RootElement.ValueKind);
+
+        RpcException unconfirmed = await Assert.ThrowsAsync<RpcException>(async () => await client.Indices.DeleteIndexAsync(new DeleteIndexRequest { IndexName = "books" }, cancellationToken: Ct));
+        Assert.Equal(StatusCode.FailedPrecondition, unconfirmed.StatusCode);
+        Assert.Equal("confirmation_required", Failure(unconfirmed).Code);
+        DeleteIndexResponse deleted = await client.Indices.DeleteIndexAsync(new DeleteIndexRequest
         {
             IndexName = "books",
-            DocumentId = "one",
-            Query = Struct.Parser.ParseJson("""{"kind":"phrase","field":"title","terms":["typed","transport"]}""")
-        });
-        Assert.Equal("explain_not_supported", unsupportedExplanation.Failure?.Code);
-
-        GrpcContracts.BulkDocumentsResponse unsupportedDurability = await indices.BulkDocumentsAsync(new GrpcContracts.BulkDocumentsRequest
-        {
-            IndexName = "books",
-            Durability = "Quorum",
-            Operations = { new GrpcContracts.BulkDocumentOperation
-            {
-                Kind = "Index",
-                DocumentId = "two",
-                Document = Struct.Parser.ParseJson("""{"title":"Second","isbn":"grpc-2"}""")
-            }}
-        });
-        Assert.Equal("durability_not_supported", unsupportedDurability.Failure?.Code);
-
-        GrpcContracts.SearchResponse unsupportedConsistency = await search.SearchAsync(new GrpcContracts.SearchRequest
-        {
-            IndexName = "books",
-            Query = request.Query,
-            Consistency = "Replica"
-        });
-        Assert.Equal("consistency_unavailable", unsupportedConsistency.Failure?.Code);
-
-        GrpcContracts.InspectionResponse unsupportedInspection = await inspection.InspectAsync(new GrpcContracts.InspectionRequest
-        {
-            IndexName = "books",
-            Resource = "Terms",
-            Limit = 10
-        });
-        Assert.Equal("inspection_not_supported", unsupportedInspection.Failure?.Code);
-
-        Assert.Null((await indices.GetSchemaAsync(new GrpcContracts.GetIndexRequest { IndexName = "books" })).Failure);
-        Assert.Null((await indices.GetStatisticsAsync(new GrpcContracts.GetIndexRequest { IndexName = "books" })).Failure);
-        GrpcContracts.InspectionResponse inspected = await inspection.InspectAsync(new GrpcContracts.InspectionRequest { IndexName = "books", Resource = "Documents", Limit = 10 });
-        Assert.Null(inspected.Failure);
-
-        GrpcContracts.DeleteIndexResponse rejected = await indices.DeleteIndexAsync(new GrpcContracts.DeleteIndexRequest { IndexName = "books" });
-        Assert.Equal("confirmation_required", rejected.Failure.Code);
-        GrpcContracts.DeleteIndexResponse deleted = await indices.DeleteIndexAsync(new GrpcContracts.DeleteIndexRequest
-        {
-            IndexName = "books",
-            ConfirmationToken = ConfirmationTokens.Create("delete-index", "books")
-        });
-        Assert.Null(deleted.Failure);
+            ConfirmationToken = ConfirmationTokens.Create("delete-index", "books"),
+        }, cancellationToken: Ct);
         Assert.True(deleted.Deleted);
+    }
+
+    [Fact]
+    public async Task Int64ValuesAndCursorsStayExact()
+    {
+        const long beyondDouble = 9_007_199_254_740_993; // 2^53 + 1: not representable as a double.
+        await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http2);
+        using LeanCorpusClient client = host.CreateGrpcClient();
+        await client.Indices.CreateIndexAsync(BooksIndex(), cancellationToken: Ct);
+        BulkDocumentsRequest bulk = new() { IndexName = "books", Refresh = true };
+        bulk.Operations.Add(DocumentJson.Index("big", $$"""{"title":"Large serial","isbn":"big","serial":{{beyondDouble}}}"""));
+        bulk.Operations.Add(DocumentJson.Index("small", """{"title":"Small serial","isbn":"small","serial":1}"""));
+        await client.Documents.BulkDocumentsAsync(bulk, cancellationToken: Ct);
+
+        SearchResponse first = await client.Search.SearchAsync(new SearchRequest
+        {
+            IndexName = "books",
+            Query = Queries.QueryString("serial"),
+            Size = 1,
+            Sort = { new SortDefinition { Field = "serial", Direction = SortDirection.Descending } },
+        }, cancellationToken: Ct);
+        SearchHit hit = Assert.Single(first.Hits);
+        Assert.Equal("big", hit.DocumentId);
+        using (JsonDocument document = JsonDocument.Parse(hit.DocumentJson.Memory))
+            Assert.Equal(beyondDouble, document.RootElement.GetProperty("serial").GetInt64());
+        using (JsonDocument sortValues = JsonDocument.Parse(hit.SortValuesJson.Memory))
+            Assert.Equal(beyondDouble, sortValues.RootElement[0].GetInt64());
+
+        SearchResponse second = await client.Search.SearchAsync(new SearchRequest
+        {
+            IndexName = "books",
+            Query = Queries.QueryString("serial"),
+            Size = 1,
+            Sort = { new SortDefinition { Field = "serial", Direction = SortDirection.Descending } },
+            SearchAfterJson = first.NextSearchAfterJson,
+        }, cancellationToken: Ct);
+        Assert.Equal("small", Assert.Single(second.Hits).DocumentId);
+
+        RpcException badCursor = await Assert.ThrowsAsync<RpcException>(async () => await client.Search.SearchAsync(new SearchRequest
+        {
+            IndexName = "books",
+            Query = Queries.QueryString("serial"),
+            SearchAfterJson = DocumentJson.FromJson("{not json"),
+        }, cancellationToken: Ct));
+        Assert.Equal("invalid_search_after", Failure(badCursor).Code);
+    }
+
+    [Fact]
+    public async Task ScanStreamsEveryMatchFromOneSnapshotAndResumes()
+    {
+        await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http2);
+        using LeanCorpusClient client = host.CreateGrpcClient();
+        await client.Indices.CreateIndexAsync(BooksIndex(), cancellationToken: Ct);
+        await IndexBooksAsync(client, 0, 250);
+
+        ScanRequest request = new() { IndexName = "books", Query = Queries.QueryString("streaming"), BatchSize = 40 };
+        List<string> seen = [];
+        string? resumeCursor = null;
+        using (AsyncServerStreamingCall<ScanBatch> call = client.Search.Scan(request, cancellationToken: Ct))
+        {
+            int batches = 0;
+            await foreach (ScanBatch batch in call.ResponseStream.ReadAllAsync(cancellationToken: Ct))
+            {
+                Assert.Equal(250, batch.TotalHits);
+                seen.AddRange(batch.Hits.Select(hit => hit.DocumentId));
+                batches++;
+                if (batches == 1)
+                {
+                    // Writes after the scan opened are invisible to it: the snapshot is fixed.
+                    await IndexBooksAsync(client, 1000, 30);
+                }
+                if (batches == 3)
+                    resumeCursor = DocumentJson.ToJson(batch.CursorJson);
+            }
+            Assert.Equal(7, batches);
+        }
+        Assert.Equal(250, seen.Count);
+        Assert.Equal(250, seen.Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(seen.Order(StringComparer.Ordinal), seen);
+
+        // A resumed scan reads a fresh snapshot after the cursor, so it sees the later writes.
+        List<string> resumed = [];
+        await foreach (ScanBatch batch in client.ScanAsync(new ScanRequest { IndexName = "books", Query = Queries.QueryString("streaming"), BatchSize = 100, SearchAfterJson = DocumentJson.FromJson(resumeCursor!) }, cancellationToken: Ct))
+            resumed.AddRange(batch.Hits.Select(hit => hit.DocumentId));
+        Assert.Equal(280 - 120, resumed.Count);
+        Assert.Equal("book-0120", resumed[0]);
+
+        // Sorting by a stored field, descending, still visits every match once.
+        List<string> bySerial = [];
+        await foreach (ScanBatch batch in client.ScanAsync(new ScanRequest
+        {
+            IndexName = "books",
+            Query = Queries.QueryString("streaming"),
+            BatchSize = 64,
+            IncludeDocuments = false,
+            Sort = { new SortDefinition { Field = "serial", Direction = SortDirection.Descending } },
+        }, cancellationToken: Ct))
+        {
+            Assert.All(batch.Hits, hit => Assert.True(hit.DocumentJson.IsEmpty));
+            bySerial.AddRange(batch.Hits.Select(hit => hit.DocumentId));
+        }
+        Assert.Equal(280, bySerial.Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal("book-1029", bySerial[0]);
+
+        RpcException tooLarge = await Assert.ThrowsAsync<RpcException>(async () =>
+        {
+            await foreach (ScanBatch _ in client.ScanAsync(new ScanRequest { IndexName = "books", Query = Queries.QueryString("streaming"), BatchSize = 100_000 }, cancellationToken: Ct))
+            {
+            }
+        });
+        Assert.Equal("invalid_scan_request", Failure(tooLarge).Code);
+    }
+
+    [Fact]
+    public async Task ScansAreBoundedInDurationAndConcurrency()
+    {
+        await using (ServerHostScope expiring = await ServerHostScope.StartAsync(HttpProtocols.Http2, configureCore: options => options.MaximumScanDuration = TimeSpan.FromTicks(1)))
+        {
+            using LeanCorpusClient client = expiring.CreateGrpcClient();
+            await client.Indices.CreateIndexAsync(BooksIndex(), cancellationToken: Ct);
+            await IndexBooksAsync(client, 0, 10);
+            RpcException expired = await Assert.ThrowsAsync<RpcException>(async () =>
+            {
+                await foreach (ScanBatch _ in client.ScanAsync(new ScanRequest { IndexName = "books", Query = Queries.QueryString("streaming") }, maximumResumes: 2, cancellationToken: Ct))
+                {
+                }
+            });
+            Assert.Equal(StatusCode.Aborted, expired.StatusCode);
+            LeanCorpusFailure failure = Failure(expired);
+            Assert.Equal("scan_expired", failure.Code);
+            Assert.True(failure.Retryable);
+        }
+
+        await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http2, configureCore: options => options.MaximumConcurrentScans = 1);
+        using LeanCorpusClient scanner = host.CreateGrpcClient();
+        await scanner.Indices.CreateIndexAsync(BooksIndex(), cancellationToken: Ct);
+        await IndexBooksAsync(scanner, 0, 50);
+        ScanRequest small = new() { IndexName = "books", Query = Queries.QueryString("streaming"), BatchSize = 1 };
+
+        // Hold the only slot with a server-side cursor. A half-read gRPC stream does not reliably hold it: the server
+        // writes ahead into the HTTP/2 flow-control window and can finish a small scan before the client reads it.
+        Rowles.LeanCorpus.Server.Abstractions.Services.IScanService scans = host.Services.GetRequiredService<Rowles.LeanCorpus.Server.Abstractions.Services.IScanService>();
+        Rowles.LeanCorpus.Server.Abstractions.Services.IScanCursor holding = Assert.IsAssignableFrom<Rowles.LeanCorpus.Server.Abstractions.Services.IScanCursor>(
+            (await scans.OpenScanAsync("books", new Rowles.LeanCorpus.Server.Abstractions.Contracts.Search.ScanRequest(
+                new Rowles.LeanCorpus.Server.Abstractions.Contracts.Search.QueryStringDefinition("streaming"), BatchSize: 1), Ct)).Value);
+        await using (holding)
+        {
+            RpcException limited = await Assert.ThrowsAsync<RpcException>(async () =>
+            {
+                using AsyncServerStreamingCall<ScanBatch> second = scanner.Search.Scan(small, cancellationToken: Ct);
+                await second.ResponseStream.MoveNext(Ct);
+            });
+            Assert.Equal(StatusCode.ResourceExhausted, limited.StatusCode);
+            Assert.Equal("scan_limit_reached", Failure(limited).Code);
+        }
+
+        // A gRPC scan abandoned part-way is cancelled when its call is disposed, which releases its snapshot and slot.
+        using (AsyncServerStreamingCall<ScanBatch> abandoned = scanner.Search.Scan(small, cancellationToken: Ct))
+            Assert.True(await abandoned.ResponseStream.MoveNext(Ct));
+        int total = 0;
+        for (int attempt = 0; attempt < 50 && total == 0; attempt++)
+        {
+            try
+            {
+                await foreach (ScanBatch batch in scanner.ScanAsync(new ScanRequest(small) { BatchSize = 50 }, cancellationToken: Ct))
+                    total += batch.Hits.Count;
+            }
+            catch (RpcException exception) when (Failure(exception).Code == "scan_limit_reached")
+            {
+                await Task.Delay(20, Ct);
+            }
+        }
+        Assert.Equal(50, total);
+    }
+
+    [Fact]
+    public async Task IngestStreamsBatchesWithOrderedAcknowledgements()
+    {
+        await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http2);
+        using LeanCorpusClient client = host.CreateGrpcClient();
+        await client.Indices.CreateIndexAsync(BooksIndex(), cancellationToken: Ct);
+
+        static async IAsyncEnumerable<IngestBatch> Batches()
+        {
+            for (int batch = 0; batch < 6; batch++)
+            {
+                IngestBatch message = new() { BatchId = $"batch-{batch}", IndexName = "books", IdempotencyKey = $"ingest-{batch}", Refresh = batch == 5 };
+                for (int i = 0; i < 20; i++)
+                    message.Operations.Add(Book(batch * 20 + i));
+                if (batch == 2)
+                    message.Operations[0].DocumentJson = DocumentJson.FromJson("{broken");
+                yield return message;
+                await Task.Yield();
+            }
+        }
+
+        List<IngestAck> acks = [];
+        await foreach (IngestAck ack in client.IngestAsync(Batches(), maximumInFlight: 2, cancellationToken: Ct))
+            acks.Add(ack);
+
+        Assert.Equal(["batch-0", "batch-1", "batch-2", "batch-3", "batch-4", "batch-5"], acks.Select(ack => ack.BatchId));
+        Assert.Equal("invalid_document", acks[2].Failure.Code);
+        Assert.All(acks.Where((_, index) => index != 2), ack =>
+        {
+            Assert.Null(ack.Failure);
+            Assert.Equal(20, ack.Items.Count(item => item.Accepted));
+            Assert.False(string.IsNullOrEmpty(ack.RequestId));
+        });
+
+        // Resending a batch with its idempotency key after a dropped stream does not apply it twice.
+        static async IAsyncEnumerable<IngestBatch> Resend()
+        {
+            IngestBatch message = new() { BatchId = "again", IndexName = "books", IdempotencyKey = "ingest-0" };
+            for (int i = 0; i < 20; i++)
+                message.Operations.Add(Book(i));
+            yield return message;
+            await Task.CompletedTask;
+        }
+        IngestAck replay = Assert.Single(await client.IngestAsync(Resend(), cancellationToken: Ct).ToListAsync(cancellationToken: Ct));
+        Assert.Null(replay.Failure);
+
+        IndexStatisticsResponse statistics = await client.Indices.GetStatisticsAsync(new IndexRequest { IndexName = "books" }, cancellationToken: Ct);
+        Assert.Equal(100, statistics.DocumentCount);
+    }
+
+    [Fact]
+    public async Task GrpcCallsAuthenticateWithApiKeysAndReportFailuresInTrailers()
+    {
+        await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http2, secured: true);
+        using LeanCorpusClient anonymous = host.CreateGrpcClient();
+        using LeanCorpusClient viewer = host.CreateGrpcClient(LeanCorpusRoles.Viewer);
+        using LeanCorpusClient operatorClient = host.CreateGrpcClient(LeanCorpusRoles.Operator);
+        using LeanCorpusClient administrator = host.CreateGrpcClient(LeanCorpusRoles.Administrator);
+
+        RpcException unauthenticated = await Assert.ThrowsAsync<RpcException>(async () => await anonymous.Indices.ListIndexesAsync(new Empty(), cancellationToken: Ct));
+        Assert.Equal(StatusCode.Unauthenticated, unauthenticated.StatusCode);
+        Assert.Equal("unauthenticated", Failure(unauthenticated).Code);
+        Assert.Equal("healthy", (await anonymous.Health.GetHealthAsync(new Empty(), cancellationToken: Ct)).Status);
+
+        await administrator.Indices.CreateIndexAsync(BooksIndex(), cancellationToken: Ct);
+        RpcException forbidden = await Assert.ThrowsAsync<RpcException>(async () => await viewer.Indices.CreateIndexAsync(BooksIndex("other"), cancellationToken: Ct));
+        Assert.Equal(StatusCode.PermissionDenied, forbidden.StatusCode);
+        Assert.Equal("forbidden", Failure(forbidden).Code);
+        Assert.False(string.IsNullOrEmpty(Failure(forbidden).RequestId));
+
+        await IndexBooksAsync(operatorClient, 0, 5);
+        Assert.Equal(5, (await viewer.Search.SearchAsync(new SearchRequest { IndexName = "books", Query = Queries.QueryString("streaming") }, cancellationToken: Ct)).TotalHits);
+        int scanned = 0;
+        await foreach (ScanBatch batch in viewer.ScanAsync(new ScanRequest { IndexName = "books", Query = Queries.QueryString("streaming") }, cancellationToken: Ct))
+            scanned += batch.Hits.Count;
+        Assert.Equal(5, scanned);
+
+        static async IAsyncEnumerable<IngestBatch> One()
+        {
+            IngestBatch message = new() { BatchId = "denied", IndexName = "books" };
+            message.Operations.Add(Book(99));
+            yield return message;
+            await Task.CompletedTask;
+        }
+        RpcException ingestDenied = await Assert.ThrowsAsync<RpcException>(async () => await viewer.IngestAsync(One(), cancellationToken: Ct).ToListAsync(cancellationToken: Ct));
+        Assert.Equal(StatusCode.PermissionDenied, ingestDenied.StatusCode);
+
+        RpcException mergeDenied = await Assert.ThrowsAsync<RpcException>(async () => await viewer.Indices.ForceMergeAsync(new ForceMergeRequest { IndexName = "books" }, cancellationToken: Ct));
+        Assert.Equal(StatusCode.PermissionDenied, mergeDenied.StatusCode);
+    }
+
+    [Fact]
+    public async Task CommitAndForceMergeRunOverGrpc()
+    {
+        await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http2);
+        using LeanCorpusClient client = host.CreateGrpcClient();
+        await client.Indices.CreateIndexAsync(BooksIndex(), cancellationToken: Ct);
+        for (int batch = 0; batch < 6; batch++)
+            await IndexBooksAsync(client, batch * 10, 10);
+
+        MaintenanceResponse committed = await client.Indices.CommitIndexAsync(new IndexRequest { IndexName = "books" }, cancellationToken: Ct);
+        Assert.Equal("books", committed.IndexName);
+        Assert.True(committed.CommitGeneration > 0);
+
+        MaintenanceResponse merged = await client.Indices.ForceMergeAsync(new ForceMergeRequest { IndexName = "books", MaxSegments = 1 }, cancellationToken: Ct);
+        Assert.True(merged.SegmentsBefore > 1);
+        Assert.Equal(1, merged.SegmentsAfter);
+        Assert.Equal(60, (await client.Indices.GetStatisticsAsync(new IndexRequest { IndexName = "books" }, cancellationToken: Ct)).DocumentCount);
     }
 
     [Fact]
     public async Task GrpcHonoursCallerCancellation()
     {
         await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http2);
-        using var channel = host.CreateGrpcChannel();
-        GrpcContracts.HealthService.HealthServiceClient health = new(channel);
+        using LeanCorpusClient client = host.CreateGrpcClient();
         using CancellationTokenSource cancelled = new();
-        cancelled.Cancel();
+        await cancelled.CancelAsync();
 
         RpcException exception = await Assert.ThrowsAsync<RpcException>(async () =>
-            await health.GetHealthAsync(new Empty(), cancellationToken: cancelled.Token));
+            await client.Health.GetHealthAsync(new Empty(), cancellationToken: cancelled.Token));
         Assert.Equal(StatusCode.Cancelled, exception.StatusCode);
     }
 }

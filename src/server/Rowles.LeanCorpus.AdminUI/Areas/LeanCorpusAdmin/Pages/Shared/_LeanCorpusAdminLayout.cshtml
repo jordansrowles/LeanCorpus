@@ -1,0 +1,22 @@
+@inject LeanCorpusAdminUIOptions AdminOptions
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@ViewData["Title"] - @AdminOptions.Title</title>
+    <style>
+        :root { color-scheme: light dark; --lc-fg: #1d2330; --lc-muted: #5b6475; --lc-line: #d9dde5; --lc-bg: #fff; --lc-accent: #2754c5; }
+        @@media (prefers-color-scheme: dark) { :root { --lc-fg: #e3e6ec; --lc-muted: #9aa3b2; --lc-line: #343a46; --lc-bg: #161a21; --lc-accent: #7ea2ff; } }
+        body { margin: 0; font: 14px/1.5 system-ui, sans-serif; color: var(--lc-fg); background: var(--lc-bg); }
+        header { display: flex; gap: 1rem; align-items: baseline; padding: .75rem 1.5rem; border-bottom: 1px solid var(--lc-line); }
+        header a { color: inherit; text-decoration: none; font-weight: 600; }
+        header span { color: var(--lc-muted); }
+        main { padding: 1rem 1.5rem; max-width: 72rem; }
+    </style>
+</head>
+<body>
+    <header><a href="@Url.Page("/Index", new { area = "LeanCorpusAdmin" })">@AdminOptions.Title</a><span>index administration</span></header>
+    <main>@RenderBody()</main>
+</body>
+</html>

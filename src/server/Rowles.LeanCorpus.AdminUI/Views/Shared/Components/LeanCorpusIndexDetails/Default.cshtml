@@ -1,0 +1,94 @@
+@model IndexDetailsModel
+<div class="lc-admin">
+@if (Model.LastOutcome is { } outcome)
+{
+    <div class="lc-alert @(outcome.Succeeded ? "lc-alert-ok" : "lc-alert-error")" role="status">@outcome.Message</div>
+}
+@if (Model.Error is not null)
+{
+    <div class="lc-alert lc-alert-error" role="alert">@Model.Error</div>
+}
+@if (Model.Statistics is { } s)
+{
+    <dl class="lc-stats">
+        <div><dt>Documents</dt><dd>@s.DocumentCount.ToString("N0")</dd></div>
+        <div><dt>Deleted</dt><dd>@s.DeletedDocumentCount.ToString("N0")</dd></div>
+        <div><dt>Segments</dt><dd>@s.SegmentCount</dd></div>
+        <div><dt>Storage</dt><dd>@AdminFormat.Bytes(s.StorageBytes)</dd></div>
+        <div><dt>Commit generation</dt><dd>@s.CommitGeneration</dd></div>
+        @if (Model.Health is { } h)
+        {
+            <div><dt>Mode</dt><dd>@h.Mode</dd></div>
+            <div><dt>Pending operations</dt><dd>@h.PendingOperations</dd></div>
+            <div><dt>State</dt><dd>@(h.IsDegraded ? "Degraded" : h.IsUsable ? "Usable" : "Unavailable")</dd></div>
+        }
+    </dl>
+}
+@if (Model.Capabilities.CanOperate && Model.Statistics is not null)
+{
+    <section class="lc-actions">
+        <h2>Operations</h2>
+        <form method="post" action="@Model.ActionUrl("refresh")" class="lc-inline">
+            @Html.AntiForgeryToken()
+            <button type="submit" >Refresh</button>
+        </form>
+        <form method="post" action="@Model.ActionUrl("commit")" class="lc-inline">
+            @Html.AntiForgeryToken()
+            <button type="submit" >Commit</button>
+        </form>
+        <form method="post" action="@Model.ActionUrl("forcemerge")" class="lc-inline">
+            @Html.AntiForgeryToken()
+            <label>Max segments <input type="number" name="maxSegments" value="1" min="1" max="64" class="lc-small" /></label>
+            <button type="submit" >Force merge</button>
+        </form>
+    </section>
+}
+<section>
+    <h2>Fields</h2>
+    <table class="lc-table">
+        <thead><tr><th>Name</th><th>Type</th><th>Indexed</th><th>Stored</th><th>Analyser</th></tr></thead>
+        <tbody>
+        @foreach (var f in Model.Fields)
+        {
+            <tr><td>@f.Name</td><td>@f.Type</td><td>@(f.Indexed ? "yes" : "no")</td><td>@(f.Stored ? "yes" : "no")</td><td>@(f.Analyser ?? "default")</td></tr>
+        }
+        </tbody>
+    </table>
+</section>
+@if (Model.Segments.Count > 0 || Model.Reader is not null)
+{
+    <section>
+        <h2>Segment files on disk</h2>
+        <table class="lc-table">
+            <thead><tr><th>Segment</th><th class="lc-num">Size</th><th>Files</th></tr></thead>
+            <tbody>
+            @foreach (SegmentRow seg in Model.Segments)
+            {
+                <tr>
+                    <td>@seg.Name</td>
+                    <td class="lc-num">@AdminFormat.Bytes(seg.TotalSizeBytes)</td>
+                    <td class="lc-files">@string.Join(", ", seg.FileSizes.OrderByDescending(p => p.Value).Select(p => $"{p.Key} {AdminFormat.Bytes(p.Value)}"))</td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </section>
+    @if (Model.Reader is { } r)
+    {
+        <section>
+            <h2>Reader state</h2>
+            <dl class="lc-stats">
+                <div><dt>Active readers</dt><dd>@r.ActiveReaders</dd></div>
+                <div><dt>Active leases</dt><dd>@r.ActiveLeases</dd></div>
+                <div><dt>Refreshes</dt><dd>@r.Refreshes</dd></div>
+                <div><dt>Refresh failures</dt><dd>@r.RefreshFailures</dd></div>
+                <div><dt>Disposed readers</dt><dd>@r.DisposedReaders</dd></div>
+            </dl>
+            @if (r.LastRefreshError is not null)
+            {
+                <p class="lc-alert lc-alert-error">@r.LastRefreshError</p>
+            }
+        </section>
+    }
+}
+</div>

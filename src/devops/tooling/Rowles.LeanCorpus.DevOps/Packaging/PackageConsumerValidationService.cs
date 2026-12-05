@@ -348,6 +348,22 @@ internal sealed class PackageConsumerValidationService(
                     {
                         throw new InvalidDataException("Orchard consumer did not finish its module bootstrap.");
                     }
+                    if (scenario.Kind == "security" && !runtimeOutput.Contains("SECURITY package host passed", StringComparison.Ordinal))
+                    {
+                        throw new InvalidDataException("Security consumer did not prove the secure defaults.");
+                    }
+                    if (scenario.Kind == "admin-ui" && !runtimeOutput.Contains("ADMINUI package host passed", StringComparison.Ordinal))
+                    {
+                        throw new InvalidDataException("Admin UI consumer did not render its pages in a host.");
+                    }
+                    if (scenario.Kind == "studio" && !runtimeOutput.Contains("STUDIO package host passed", StringComparison.Ordinal))
+                    {
+                        throw new InvalidDataException("Studio consumer did not prove the sign-in boundary.");
+                    }
+                    if (scenario.Kind == "client" && !runtimeOutput.Contains("CLIENT typed messages passed", StringComparison.Ordinal))
+                    {
+                        throw new InvalidDataException("Client consumer did not round-trip typed messages.");
+                    }
                     row = row with { Runtime = "passed" };
                     break;
             }

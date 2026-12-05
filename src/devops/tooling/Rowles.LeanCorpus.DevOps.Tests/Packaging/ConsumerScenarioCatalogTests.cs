@@ -11,7 +11,10 @@ public sealed class ConsumerScenarioCatalogTests
         var policy = PackagePolicyReader.Read(Path.Combine(repositoryRoot, ".config/devops/package-policy.json"), repositoryRoot);
         var scenarios = ConsumerScenarioCatalog.Create(policy, "all", repositoryRoot);
 
-        Assert.Equal(34, scenarios.Count);
+        Assert.Equal(40, scenarios.Count);
+        Assert.Equal(2, scenarios.Count(static scenario => scenario.Kind == "client" && scenario.Sdk == "Microsoft.NET.Sdk"));
+        Assert.Equal(2, scenarios.Count(static scenario => scenario.Kind == "admin-ui"));
+        Assert.Equal(2, scenarios.Count(static scenario => scenario.Kind == "security"));
         Assert.Equal(new[] { "net10.0", "net11.0" }, scenarios.Select(static scenario => scenario.Framework).Distinct().Order(StringComparer.Ordinal));
         Assert.Equal(2, scenarios.Count(static scenario => scenario.RuntimeKind == "core"));
         Assert.Equal(6, scenarios.Count(static scenario => scenario.RuntimeKind == "compression"));

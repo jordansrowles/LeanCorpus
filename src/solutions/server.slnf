@@ -2,11 +2,14 @@
   "solution": {
     "path": "../Rowles.LeanCorpus.slnx",
     "projects": [
+      "server/Rowles.LeanCorpus.AdminUI/Rowles.LeanCorpus.AdminUI.csproj",
+      "server/Rowles.LeanCorpus.Client/Rowles.LeanCorpus.Client.csproj",
       "server/Rowles.LeanCorpus.Server.Abstractions/Rowles.LeanCorpus.Server.Abstractions.csproj",
       "server/Rowles.LeanCorpus.Server.Core/Rowles.LeanCorpus.Server.Core.csproj",
       "server/Rowles.LeanCorpus.Server.AspNetCore/Rowles.LeanCorpus.Server.AspNetCore.csproj",
       "server/Rowles.LeanCorpus.Server.Grpc/Rowles.LeanCorpus.Server.Grpc.csproj",
       "server/Rowles.LeanCorpus.Server.Local/Rowles.LeanCorpus.Server.Local.csproj",
+      "server/Rowles.LeanCorpus.Server.Security/Rowles.LeanCorpus.Server.Security.csproj",
       "server/Rowles.LeanCorpus.Studio/Rowles.LeanCorpus.Studio.csproj",
       "server/devops/Rowles.LeanCorpus.Server.Abstractions.Tests/Rowles.LeanCorpus.Server.Abstractions.Tests.csproj",
       "server/devops/Rowles.LeanCorpus.Server.Core.Tests/Rowles.LeanCorpus.Server.Core.Tests.csproj",

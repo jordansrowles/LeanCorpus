@@ -35,6 +35,10 @@ public static class ServerEndpointRouteBuilderExtensions
             (await service.BulkAsync(request with { IndexName = name }, cancellationToken)).ToHttpResult());
         endpoints.MapPost("/v1/indices/{name}/refresh", async (string name, [FromServices] IIndexService service, CancellationToken cancellationToken) =>
             (await service.RefreshAsync(new RefreshIndexRequest(name), cancellationToken)).ToHttpResult());
+        endpoints.MapPost("/v1/indices/{name}/commit", async (string name, [FromServices] IIndexMaintenanceService service, CancellationToken cancellationToken) =>
+            (await service.CommitAsync(name, cancellationToken)).ToHttpResult());
+        endpoints.MapPost("/v1/indices/{name}/forcemerge", async (string name, int? maxSegments, [FromServices] IIndexMaintenanceService service, CancellationToken cancellationToken) =>
+            (await service.ForceMergeAsync(name, maxSegments ?? 1, cancellationToken)).ToHttpResult());
         endpoints.MapPost("/v1/indices/{name}/search", async (string name, [FromBody] SearchRequest request, [FromServices] ISearchService service, CancellationToken cancellationToken) =>
             (await service.SearchAsync(name, request, cancellationToken)).ToHttpResult());
         endpoints.MapPost("/v1/indices/{name}/explain", async (string name, [FromBody] ExplainRequest request, [FromServices] ISearchService service, CancellationToken cancellationToken) =>

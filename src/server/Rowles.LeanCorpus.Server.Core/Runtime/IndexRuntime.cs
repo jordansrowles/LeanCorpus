@@ -127,6 +127,27 @@ internal sealed class IndexRuntime : IDisposable, IAsyncDisposable
         }
     }
 
+    /// <summary>Commits pending writes, force-merges to at most <paramref name="maxSegments"/> segments, commits and refreshes.</summary>
+    /// <returns>The number of source segments consumed by the merge.</returns>
+    internal int ForceMerge(int maxSegments)
+    {
+        using PhysicalIndexRuntime.OperationLease operation = _physical.EnterOperation();
+        lock (_writeLock)
+        {
+            if (Mode != LocalIndexOpenMode.ReadWrite)
+                throw new InvalidOperationException("The local index is read-only.");
+            if (Volatile.Read(ref _pendingOperations) > 0)
+            {
+                _physical.CommitUnderOperation(operation, refresh: false);
+                Interlocked.Exchange(ref _pendingOperations, 0);
+            }
+            int merged = Writer.ForceMerge(maxSegments);
+            _physical.CommitUnderOperation(operation, refresh: false);
+            _physical.RefreshUnderOperation(operation);
+            return merged;
+        }
+    }
+
     internal void Refresh()
     {
         Searchers.Refresh();

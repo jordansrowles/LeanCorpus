@@ -1,0 +1,49 @@
+using System.Net;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.Extensions.DependencyInjection;
+using Rowles.LeanCorpus.Server.AspNetCore;
+using Rowles.LeanCorpus.Server.AspNetCore.DependencyInjection;
+using Rowles.LeanCorpus.Server.Security;
+using Rowles.LeanCorpus.Server.Security.DependencyInjection;
+
+string root = Path.Combine(Path.GetTempPath(), "leancorpus-security-consumer-" + Guid.NewGuid().ToString("N"));
+var builder = WebApplication.CreateBuilder(args);
+builder.WebHost.UseUrls("http://127.0.0.1:0");
+builder.Services.AddLeanCorpusServerCore(options => options.DataRoot = root).AddLeanCorpusServerAspNetCore();
+builder.Services.AddLeanCorpusServerSecurity(root);
+var app = builder.Build();
+app.UseLeanCorpusServerSecurity();
+app.MapLeanCorpusServerEndpoints();
+try
+{
+    await app.StartAsync();
+    string address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()?.Addresses.Single()
+        ?? throw new InvalidOperationException("Security consumer did not bind an endpoint.");
+    using var client = new HttpClient { BaseAddress = new Uri(address) };
+    using HttpResponseMessage health = await client.GetAsync("/v1/health");
+    using HttpResponseMessage indices = await client.GetAsync("/v1/indices");
+    if (health.StatusCode != HttpStatusCode.OK || indices.StatusCode != HttpStatusCode.Unauthorized)
+        throw new InvalidDataException($"Security defaults were not applied: health {(int)health.StatusCode}, indices {(int)indices.StatusCode}.");
+    LeanCorpusSecurityService security = app.Services.GetRequiredService<LeanCorpusSecurityService>();
+    (CreatedApiKey? created, string? error) = security.CreateApiKey("consumer", LeanCorpusRoles.Viewer, "consumer");
+    if (created is null)
+        throw new InvalidDataException($"An API key could not be created: {error}");
+    using HttpRequestMessage authorised = new(HttpMethod.Get, "/v1/indices");
+    authorised.Headers.TryAddWithoutValidation("Authorization", "ApiKey " + created.Key);
+    using HttpResponseMessage listed = await client.SendAsync(authorised);
+    if (listed.StatusCode != HttpStatusCode.OK)
+        throw new InvalidDataException($"A Viewer API key was not accepted: {(int)listed.StatusCode}.");
+    if (!File.Exists(security.StorePath) || File.ReadAllText(security.StorePath).Contains(created.Key, StringComparison.Ordinal))
+        throw new InvalidDataException("The security store is missing or holds the plain API key.");
+    await app.StopAsync();
+}
+finally
+{
+    await app.DisposeAsync();
+    if (Directory.Exists(root))
+        Directory.Delete(root, recursive: true);
+}
+Console.WriteLine("SECURITY package host passed.");

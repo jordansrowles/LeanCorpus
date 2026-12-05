@@ -52,6 +52,8 @@ public static class LeanCorpusServerServiceCollectionExtensions
         services.AddSingleton<ISearchService>(provider => provider.GetRequiredService<LocalServerCore>());
         services.AddSingleton<IHealthService>(provider => provider.GetRequiredService<LocalServerCore>());
         services.AddSingleton<IInspectionService>(provider => provider.GetRequiredService<LocalServerCore>());
+        services.AddSingleton<IIndexMaintenanceService>(provider => provider.GetRequiredService<LocalServerCore>());
+        services.AddSingleton<IScanService>(provider => provider.GetRequiredService<LocalServerCore>());
         return services;
     }
 
