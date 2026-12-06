@@ -48,6 +48,9 @@ public sealed class LeanCorpusSecurityOptions
     /// <summary>Gets or sets the size at which the active audit file is rotated.</summary>
     public long MaximumAuditFileBytes { get; set; } = 16 * 1024 * 1024;
 
+    /// <summary>Gets or sets how many audit records are kept for retry while the log cannot be written; older ones are dropped and counted.</summary>
+    public int MaximumPendingAuditRecords { get; set; } = 100_000;
+
     /// <summary>Gets or sets the number of rotated audit files to keep.</summary>
     public int MaximumAuditFiles { get; set; } = 10;
 
@@ -64,7 +67,7 @@ public sealed class LeanCorpusSecurityOptions
             throw new InvalidOperationException("Sign-in rate limits must be positive.");
         if (SetupTokenLifetime <= TimeSpan.Zero || LockoutDuration <= TimeSpan.Zero || SessionLifetime <= TimeSpan.Zero)
             throw new InvalidOperationException("Security lifetimes must be positive.");
-        if (MaximumAuditFileBytes < 4096 || MaximumAuditFiles < 1)
+        if (MaximumAuditFileBytes < 4096 || MaximumAuditFiles < 1 || MaximumPendingAuditRecords < 1)
             throw new InvalidOperationException("Audit rotation limits are too small.");
         if (string.IsNullOrWhiteSpace(BootstrapUserName) != string.IsNullOrWhiteSpace(BootstrapPasswordFile))
             throw new InvalidOperationException("BootstrapUserName and BootstrapPasswordFile must be set together.");

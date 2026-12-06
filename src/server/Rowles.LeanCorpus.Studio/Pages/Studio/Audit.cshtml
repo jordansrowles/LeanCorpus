@@ -5,6 +5,10 @@
     ViewData["Title"] = "Audit log";
 }
 <h1>Audit log</h1>
+@if (!Model.WriterStatus.IsComplete)
+{
+    <p class="st-error">The audit log is incomplete: @Model.WriterStatus.PendingRecords records are waiting to be written and @Model.WriterStatus.LostRecords were lost since the server started. Last failure: @Model.WriterStatus.LastFailure</p>
+}
 <form method="get" class="st-row">
     <label>Subject <input name="Subject" value="@Model.Subject" /></label>
     <label>Operation <input name="Operation" value="@Model.Operation" /></label>

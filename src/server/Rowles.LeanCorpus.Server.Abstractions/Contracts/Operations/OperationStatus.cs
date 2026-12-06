@@ -13,7 +13,7 @@ namespace Rowles.LeanCorpus.Server.Abstractions.Contracts.Operations;
 /// <param name="StartedUtc">When it started running.</param>
 /// <param name="CompletedUtc">When it reached a terminal state.</param>
 /// <param name="Progress">The latest progress report.</param>
-/// <param name="Result">The type-specific result once succeeded, for example a <see cref="BackupResult"/>.</param>
+/// <param name="Result">The type-specific result once succeeded, for example a <see cref="BackupResult"/>; a failed reindex that did not move its alias also reports what it copied.</param>
 /// <param name="Failure">Why the operation failed.</param>
 public sealed record OperationStatus(
     string OperationId,

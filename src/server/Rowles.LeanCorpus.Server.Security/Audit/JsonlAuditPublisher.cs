@@ -13,8 +13,17 @@ using Rowles.LeanCorpus.Server.Security.Serialisation;
 namespace Rowles.LeanCorpus.Server.Security.Audit;
 
 /// <summary>Writes audit events as JSON lines under the system root, rotating by size.</summary>
-/// <remarks>Events are queued and written by a background loop so that audit I/O does not sit on the request path.
-/// The queue is bounded and applies back-pressure rather than dropping events.</remarks>
+/// <remarks>
+/// <para>
+/// Events are queued and written by a background loop so that audit I/O does not sit on the request path. The queue
+/// is bounded and applies back-pressure while the log is writable.
+/// </para>
+/// <para>
+/// Audit is best effort: a failing disk never blocks or fails the request being audited. Records that cannot be
+/// written are kept in a bounded spool and retried; when the spool is full the oldest are dropped. Both counts are
+/// reported by <see cref="Status"/>, logged, and published as metrics, so a loss is visible rather than silent.
+/// </para>
+/// </remarks>
 public sealed class JsonlAuditPublisher : IAuditPublisher, IHostedService, IAsyncDisposable
 {
     internal const string ActiveFileName = "audit.jsonl";
@@ -28,7 +37,13 @@ public sealed class JsonlAuditPublisher : IAuditPublisher, IHostedService, IAsyn
         FullMode = BoundedChannelFullMode.Wait,
         SingleReader = true,
     });
+    private static readonly System.Diagnostics.Metrics.Meter Meter = new("Rowles.LeanCorpus.Server.Security");
+    private static readonly System.Diagnostics.Metrics.Counter<long> LostCounter = Meter.CreateCounter<long>("leancorpus.server.audit.lost");
+    private static readonly System.Diagnostics.Metrics.Counter<long> WriteFailureCounter = Meter.CreateCounter<long>("leancorpus.server.audit.write_failures");
+    private static readonly TimeSpan MaximumRetryDelay = TimeSpan.FromSeconds(5);
     private readonly string _directory;
+    private readonly Lock _statusGate = new();
+    private AuditWriterStatus _status = new(0, 0, null, null);
     private Task? _writer;
 
     /// <summary>Creates the publisher.</summary>
@@ -48,6 +63,16 @@ public sealed class JsonlAuditPublisher : IAuditPublisher, IHostedService, IAsyn
     }
 
     internal static string AuditDirectory(LeanCorpusSecurityOptions options) => Path.Combine(Path.GetFullPath(options.SystemRoot), "audit");
+
+    /// <summary>Gets whether audit records are reaching the log, and how many are waiting or were lost since start.</summary>
+    public AuditWriterStatus Status
+    {
+        get
+        {
+            lock (_statusGate)
+                return _status;
+        }
+    }
 
     /// <inheritdoc />
     public async ValueTask PublishAsync(AuditEvent auditEvent, CancellationToken cancellationToken = default)
@@ -149,22 +174,68 @@ public sealed class JsonlAuditPublisher : IAuditPublisher, IHostedService, IAsyn
 
     private async Task WriteLoopAsync()
     {
-        List<AuditRecord> batch = new(256);
+        List<AuditRecord> pending = new(256);
         ChannelReader<AuditRecord> reader = _queue.Reader;
-        while (await reader.WaitToReadAsync().ConfigureAwait(false))
+        TimeSpan retryDelay = TimeSpan.Zero;
+        while (true)
         {
-            while (batch.Count < 256 && reader.TryRead(out AuditRecord? record))
-                batch.Add(record);
+            if (pending.Count == 0 && !await reader.WaitToReadAsync().ConfigureAwait(false))
+                return;
+            // While writes fail the queue keeps draining into the spool, so callers are never held up by the disk.
+            int limit = retryDelay == TimeSpan.Zero ? 256 : int.MaxValue;
+            while (pending.Count < limit && reader.TryRead(out AuditRecord? record))
+                pending.Add(record);
+            Spool(pending);
             try
             {
-                WriteBatch(batch);
+                WriteBatch(pending);
+                pending.Clear();
+                retryDelay = TimeSpan.Zero;
+                UpdateStatus(status => status with { PendingRecords = 0 });
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
-                _logger?.LogError(exception, "Writing {Count} audit records failed.", batch.Count);
+                WriteFailureCounter.Add(1);
+                if (reader.Completion.IsCompleted)
+                {
+                    // Stopping: there is no later attempt, so the spool is lost.
+                    _logger?.LogError(exception, "Audit stopped with {Count} records that could not be written.", pending.Count);
+                    Lose(pending.Count);
+                    UpdateStatus(status => status with { PendingRecords = 0, LastFailureUtc = _time.GetUtcNow(), LastFailure = exception.Message });
+                    return;
+                }
+                if (retryDelay == TimeSpan.Zero)
+                    _logger?.LogError(exception, "Writing {Count} audit records failed; they are kept and retried.", pending.Count);
+                UpdateStatus(status => status with { PendingRecords = pending.Count, LastFailureUtc = _time.GetUtcNow(), LastFailure = exception.Message });
+                retryDelay = retryDelay == TimeSpan.Zero ? TimeSpan.FromMilliseconds(100) : TimeSpan.FromTicks(Math.Min(retryDelay.Ticks * 2, MaximumRetryDelay.Ticks));
+                await Task.Delay(retryDelay).ConfigureAwait(false);
             }
-            batch.Clear();
         }
+    }
+
+    /// <summary>Drops the oldest records beyond the spool limit, counting them as lost.</summary>
+    private void Spool(List<AuditRecord> pending)
+    {
+        int excess = pending.Count - _options.MaximumPendingAuditRecords;
+        if (excess <= 0)
+            return;
+        pending.RemoveRange(0, excess);
+        _logger?.LogError("The audit spool is full; {Count} of the oldest records were dropped.", excess);
+        Lose(excess);
+    }
+
+    private void Lose(int count)
+    {
+        if (count <= 0)
+            return;
+        LostCounter.Add(count);
+        UpdateStatus(status => status with { LostRecords = status.LostRecords + count });
+    }
+
+    private void UpdateStatus(Func<AuditWriterStatus, AuditWriterStatus> change)
+    {
+        lock (_statusGate)
+            _status = change(_status);
     }
 
     private readonly Lock _fileGate = new();

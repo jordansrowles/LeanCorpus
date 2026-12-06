@@ -4,8 +4,11 @@ using Rowles.LeanCorpus.Server.Security.Audit;
 namespace Rowles.LeanCorpus.Studio.Pages.Studio;
 
 /// <summary>Audit log viewer.</summary>
-public sealed class AuditModel(AuditLogReader reader) : StudioPageModel
+public sealed class AuditModel(AuditLogReader reader, JsonlAuditPublisher publisher) : StudioPageModel
 {
+    /// <summary>Whether records are reaching the log.</summary>
+    public AuditWriterStatus WriterStatus => publisher.Status;
+
     /// <summary>Records, newest first.</summary>
     public IReadOnlyList<AuditRecord> Records { get; private set; } = [];
 
