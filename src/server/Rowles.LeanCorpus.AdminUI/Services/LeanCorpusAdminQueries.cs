@@ -36,7 +36,7 @@ public sealed class LeanCorpusAdminQueries(
         """;
 
     /// <summary>Default query offered by the query console.</summary>
-    public const string SampleQuery = """{ "kind": "queryString", "query": "*:*" }""";
+    public const string SampleQuery = """{ "kind": "queryString", "text": "*:*" }""";
 
     /// <summary>Lists indices with their statistics.</summary>
     public async Task<IndexListModel> ListAsync(Func<string, string> detailsUrl, CancellationToken cancellationToken = default)

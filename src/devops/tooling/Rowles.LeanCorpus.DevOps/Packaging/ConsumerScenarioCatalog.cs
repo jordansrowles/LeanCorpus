@@ -37,6 +37,8 @@ internal static class ConsumerScenarioCatalog
                 [], "single", false, false),
             ["admin-ui"] = new("admin-ui", "admin-ui", "Microsoft.NET.Sdk.Web", "<AddRazorSupportForMvc>true</AddRazorSupportForMvc>",
                 [], "single", false, false),
+            ["admin-ui-di"] = new("admin-ui-di", "admin-ui-di", "Microsoft.NET.Sdk", string.Empty,
+                ["Microsoft.Extensions.Hosting"], "single", true, true),
             ["studio"] = new("studio", "studio", "Microsoft.NET.Sdk.Web", "<AddRazorSupportForMvc>true</AddRazorSupportForMvc>",
                 [], "single", false, false),
             ["client"] = new("client", "client", "Microsoft.NET.Sdk", string.Empty,

@@ -23,6 +23,7 @@
       "LeanCorpus.Server.Local",
       "LeanCorpus.Client",
       "LeanCorpus.AdminUI",
+      "LeanCorpus.AdminUI.DI",
       "LeanCorpus.Studio",
       "LeanCorpus.OrchardCore.Search"
     ]
@@ -280,6 +281,18 @@
       "packageGroups": [],
       "allowedAssetCategories": ["build", "buildMultiTargeting", "buildTransitive", "staticwebassets"],
       "consumerScenario": "admin-ui"
+    },
+    {
+      "packageId": "LeanCorpus.AdminUI.DI",
+      "projectPath": "src/server/Rowles.LeanCorpus.AdminUI.DI/Rowles.LeanCorpus.AdminUI.DI.csproj",
+      "kind": "library",
+      "expectedFrameworks": ["net10.0", "net11.0"],
+      "baselineVersion": null,
+      "enableApiCompatibility": true,
+      "requireXmlDocs": true,
+      "requireSymbols": true,
+      "packageGroups": [],
+      "consumerScenario": "admin-ui-di"
     },
     {
       "packageId": "LeanCorpus.Server.Local",

@@ -108,6 +108,7 @@
         "src/server/Rowles.LeanCorpus.Server.Security/**",
         "src/server/Rowles.LeanCorpus.Client/**",
         "src/server/Rowles.LeanCorpus.AdminUI/**",
+        "src/server/Rowles.LeanCorpus.AdminUI.DI/**",
         "src/server/Rowles.LeanCorpus.Studio/**"
       ],
       "Targets": [

@@ -21,6 +21,14 @@ public sealed class ServerLayeringTests
         AssertDoesNotReference("Rowles.LeanCorpus.Server.AspNetCore", "Rowles.LeanCorpus.Studio");
         AssertDoesNotReference("Rowles.LeanCorpus.Server.Grpc", "Rowles.LeanCorpus.Studio");
     }
+    [Fact]
+    public void Admin_UI_must_reference_only_the_service_contracts() =>
+        AssertDoesNotReference("Rowles.LeanCorpus.AdminUI", "Rowles.LeanCorpus.Server.Core", "Rowles.LeanCorpus.Server.AspNetCore", "Rowles.LeanCorpus.Server.Grpc", "Rowles.LeanCorpus.Studio", "Rowles.LeanCorpus.Server.Local", "Rowles.LeanCorpus.DI", "core/Rowles.LeanCorpus/");
+
+    [Fact]
+    public void Admin_UI_DI_adapter_must_not_reference_the_server_runtime_or_transports() =>
+        AssertDoesNotReference("Rowles.LeanCorpus.AdminUI.DI", "Rowles.LeanCorpus.Server.Core", "Rowles.LeanCorpus.Server.AspNetCore", "Rowles.LeanCorpus.Server.Grpc", "Rowles.LeanCorpus.Studio", "Rowles.LeanCorpus.Server.Local");
+
     private static void AssertDoesNotReference(string project, params string[] forbiddenProjects)
     {
         string[] references = GetProjectReferences(project);

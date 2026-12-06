@@ -357,6 +357,10 @@ internal sealed class PackageConsumerValidationService(
                     {
                         throw new InvalidDataException("Admin UI consumer did not render its pages in a host.");
                     }
+                    if (scenario.Kind == "admin-ui-di" && !runtimeOutput.Contains("ADMINUI DI adapter passed", StringComparison.Ordinal))
+                    {
+                        throw new InvalidDataException("Admin UI DI adapter consumer did not read and search a code-registered index.");
+                    }
                     if (scenario.Kind == "studio" && !runtimeOutput.Contains("STUDIO package host passed", StringComparison.Ordinal))
                     {
                         throw new InvalidDataException("Studio consumer did not prove the sign-in boundary.");

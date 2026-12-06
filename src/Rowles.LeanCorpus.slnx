@@ -36,6 +36,7 @@
   <Project Path="examples/e2e/Rowles.LeanCorpus.Example.LinuxKernelCodeSearch/Rowles.LeanCorpus.Example.LinuxKernelCodeSearch.csproj" />
   <Project Path="server/Rowles.LeanCorpus.OrchardCore.Search/Rowles.LeanCorpus.OrchardCore.Search.csproj" />
   <Project Path="server/Rowles.LeanCorpus.AdminUI/Rowles.LeanCorpus.AdminUI.csproj" />
+  <Project Path="server/Rowles.LeanCorpus.AdminUI.DI/Rowles.LeanCorpus.AdminUI.DI.csproj" />
   <Project Path="server/Rowles.LeanCorpus.Client/Rowles.LeanCorpus.Client.csproj" />
   <Project Path="server/Rowles.LeanCorpus.Server.Abstractions/Rowles.LeanCorpus.Server.Abstractions.csproj" />
   <Project Path="server/Rowles.LeanCorpus.Server.AspNetCore/Rowles.LeanCorpus.Server.AspNetCore.csproj" />

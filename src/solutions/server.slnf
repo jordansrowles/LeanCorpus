@@ -3,6 +3,7 @@
     "path": "../Rowles.LeanCorpus.slnx",
     "projects": [
       "server/Rowles.LeanCorpus.AdminUI/Rowles.LeanCorpus.AdminUI.csproj",
+      "server/Rowles.LeanCorpus.AdminUI.DI/Rowles.LeanCorpus.AdminUI.DI.csproj",
       "server/Rowles.LeanCorpus.Client/Rowles.LeanCorpus.Client.csproj",
       "server/Rowles.LeanCorpus.Server.Abstractions/Rowles.LeanCorpus.Server.Abstractions.csproj",
       "server/Rowles.LeanCorpus.Server.Core/Rowles.LeanCorpus.Server.Core.csproj",
