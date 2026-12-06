@@ -645,6 +645,53 @@ public sealed class GrpcTransportTests
     }
 
     [Fact]
+    public async Task BackupRestoreAndWatchWorkOverGrpc()
+    {
+        await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http2);
+        using LeanCorpusClient client = host.CreateGrpcClient();
+        await client.Indices.CreateIndexAsync(new CreateIndexRequest
+        {
+            IndexName = "shop",
+            Schema = new IndexSchema { Fields = { new FieldDefinition { Name = "brand", Type = FieldType.Keyword, Indexed = true, Stored = true } } },
+        }, cancellationToken: Ct);
+        BulkDocumentsRequest bulk = new() { IndexName = "shop", Refresh = true };
+        bulk.Operations.Add(DocumentJson.Index("a", """{"brand":"swift"}"""));
+        bulk.Operations.Add(DocumentJson.Index("b", """{"brand":"peak"}"""));
+        await client.Documents.BulkDocumentsAsync(bulk, cancellationToken: Ct);
+
+        OperationResponse started = await client.Operations.StartBackupAsync(new StartBackupRequest { IndexName = "shop", BackupName = "first" }, cancellationToken: Ct);
+        List<OperationStatus> states = await WatchAsync(client, started.Operation.OperationId);
+        Assert.Equal(OperationState.Succeeded, states[^1].State);
+        Assert.Equal(OperationState.Queued, states[0].State);
+        using (JsonDocument result = JsonDocument.Parse(states[^1].ResultJson.Memory))
+            Assert.Equal("first", result.RootElement.GetProperty("backup").GetProperty("name").GetString());
+
+        ListBackupsResponse backups = await client.Operations.ListBackupsAsync(new Google.Protobuf.WellKnownTypes.Empty(), cancellationToken: Ct);
+        Assert.Equal("shop", Assert.Single(backups.Backups).IndexName);
+
+        OperationResponse restore = await client.Operations.StartRestoreAsync(new StartRestoreRequest { BackupName = "first", IndexName = "shop-restored" }, cancellationToken: Ct);
+        Assert.Equal(OperationState.Succeeded, (await WatchAsync(client, restore.Operation.OperationId))[^1].State);
+        CountResponse restored = await client.Search.CountAsync(new CountRequest { IndexName = "shop-restored", Query = Queries.MatchAll() }, cancellationToken: Ct);
+        Assert.Equal(2L, restored.Count);
+
+        ListOperationsResponse listed = await client.Operations.ListOperationsAsync(new Google.Protobuf.WellKnownTypes.Empty(), cancellationToken: Ct);
+        Assert.Equal(2, listed.Operations.Count);
+        RpcException duplicate = await Assert.ThrowsAsync<RpcException>(() => client.Operations.StartBackupAsync(new StartBackupRequest { IndexName = "shop", BackupName = "first" }, cancellationToken: Ct).ResponseAsync);
+        Assert.Equal((StatusCode.AlreadyExists, "backup_exists"), (duplicate.StatusCode, Failure(duplicate).Code));
+        RpcException unknown = await Assert.ThrowsAsync<RpcException>(() => client.Operations.GetOperationAsync(new OperationRequest { OperationId = "missing" }, cancellationToken: Ct).ResponseAsync);
+        Assert.Equal((StatusCode.NotFound, "operation_not_found"), (unknown.StatusCode, Failure(unknown).Code));
+    }
+
+    private static async Task<List<OperationStatus>> WatchAsync(LeanCorpusClient client, string operationId)
+    {
+        List<OperationStatus> states = [];
+        using AsyncServerStreamingCall<OperationStatus> call = client.Operations.Watch(new OperationRequest { OperationId = operationId }, cancellationToken: Ct);
+        await foreach (OperationStatus status in call.ResponseStream.ReadAllAsync(Ct))
+            states.Add(status);
+        return states;
+    }
+
+    [Fact]
     public async Task GetMultiGetAndDeleteByQueryWorkOverGrpc()
     {
         await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http2);

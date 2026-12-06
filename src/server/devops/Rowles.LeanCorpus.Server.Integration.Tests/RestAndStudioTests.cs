@@ -381,6 +381,66 @@ public sealed class RestAndStudioTests
     }
 
     [Fact]
+    public async Task OperationsStartAndCanBePolledOverRest()
+    {
+        await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http1);
+        using HttpClient client = host.CreateHttpClient();
+        using (await SendSuccessAsync(client, HttpMethod.Put, "/v1/indices/shop", new
+        {
+            indexName = "shop",
+            schema = new { fields = new object[] { new { name = "brand", type = 1, indexed = true, stored = true } }, analysis = new Dictionary<string, object>() },
+            topology = new { shardCount = 1, replicaCount = 0 },
+            settings = new { },
+        })) { }
+        using (await SendSuccessAsync(client, HttpMethod.Post, "/v1/indices/shop/documents:bulk", new
+        {
+            indexName = "shop",
+            refresh = true,
+            operations = new object[] { new { kind = 0, documentId = "a", document = new { brand = "swift" } } },
+        })) { }
+
+        string merge = await StartAsync(client, "/v1/indices/shop/operations:force-merge", new { maxSegments = 1 });
+        Assert.Equal("Succeeded", await PollAsync(client, merge));
+        string plan = await StartAsync(client, "/v1/indices/shop/operations:codec-migration", new { dryRun = true });
+        Assert.Equal("Succeeded", await PollAsync(client, plan));
+        string backup = await StartAsync(client, "/v1/indices/shop/operations:backup", new { backupName = "rest-backup" });
+        Assert.Equal("Succeeded", await PollAsync(client, backup));
+        using (JsonDocument backups = await GetSuccessAsync(client, "/v1/backups"))
+            Assert.Equal("rest-backup", backups.RootElement.GetProperty("value")[0].GetProperty("name").GetString());
+        string restore = await StartAsync(client, "/v1/backups/rest-backup:restore", new { indexName = "shop-copy" });
+        Assert.Equal("Succeeded", await PollAsync(client, restore));
+        string reindex = await StartAsync(client, "/v1/operations:reindex", new { sourceIndex = "shop", destinationIndex = "shop-copy", batchSize = 10 });
+        Assert.Equal("Succeeded", await PollAsync(client, reindex));
+
+        using (JsonDocument listed = await GetSuccessAsync(client, "/v1/operations"))
+            Assert.Equal(5, listed.RootElement.GetProperty("value").GetArrayLength());
+        using (JsonDocument cancelled = await SendSuccessAsync(client, HttpMethod.Post, $"/v1/operations/{merge}:cancel", new { }))
+            Assert.Equal("Succeeded", cancelled.RootElement.GetProperty("value").GetProperty("state").GetString());
+        using (await SendFailureAsync(client, HttpMethod.Get, "/v1/operations/missing", null, HttpStatusCode.NotFound)) { }
+        using (await SendFailureAsync(client, HttpMethod.Post, "/v1/indices/shop/operations:backup", new { backupName = "rest-backup" }, HttpStatusCode.Conflict)) { }
+    }
+
+    private static async Task<string> StartAsync(HttpClient client, string path, object body)
+    {
+        using JsonDocument started = await SendSuccessAsync(client, HttpMethod.Post, path, body);
+        return started.RootElement.GetProperty("value").GetProperty("operationId").GetString()!;
+    }
+
+    private static async Task<string> PollAsync(HttpClient client, string operationId)
+    {
+        DateTime deadline = DateTime.UtcNow.AddSeconds(60);
+        while (true)
+        {
+            using JsonDocument status = await GetSuccessAsync(client, $"/v1/operations/{operationId}");
+            string state = status.RootElement.GetProperty("value").GetProperty("state").GetString()!;
+            if (state is "Succeeded" or "Failed" or "Cancelled")
+                return state;
+            Assert.True(DateTime.UtcNow < deadline, $"Operation {operationId} is still {state}.");
+            await Task.Delay(50);
+        }
+    }
+
+    [Fact]
     public async Task GetMultiGetAndDeleteByQueryWorkOverRest()
     {
         await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http1);

@@ -20,6 +20,7 @@ using Rowles.LeanCorpus.Server.Abstractions.Ports;
 using Rowles.LeanCorpus.Server.Abstractions.Services;
 using Rowles.LeanCorpus.Server.Core.Configuration;
 using Rowles.LeanCorpus.Server.Core.Execution;
+using Rowles.LeanCorpus.Server.Core.Operations;
 using Rowles.LeanCorpus.Server.Core.QueryTranslation;
 using Rowles.LeanCorpus.Server.Core.Runtime;
 using Rowles.LeanCorpus.Server.Core.Serialisation;
@@ -29,7 +30,7 @@ using Rowles.LeanCorpus.Diagnostics;
 namespace Rowles.LeanCorpus.Server.Core.Services;
 
 /// <summary>Implements the transport-neutral Community Server operations.</summary>
-public sealed partial class LocalServerCore : IIndexService, IHealthService, IDocumentService, ISearchService, IScanService, IInspectionService, IIndexMaintenanceService, IDisposable
+public sealed partial class LocalServerCore : IIndexService, IHealthService, IDocumentService, ISearchService, IScanService, IInspectionService, IIndexMaintenanceService, IOperationService, IDisposable
 {
     private static readonly ActivitySource ActivitySource = new("Rowles.LeanCorpus.Server");
     private static readonly Meter ServerMeter = new("Rowles.LeanCorpus.Server", "0.1.0-alpha.1");
@@ -48,14 +49,16 @@ public sealed partial class LocalServerCore : IIndexService, IHealthService, IDo
     private readonly object _shutdownLock = new();
     private readonly ManualResetEventSlim _operationsDrained = new(initialState: true);
     private readonly LocalSearchSessionRegistry _sessions;
+    private readonly OperationRegistry _operations;
     private int _openScans;
     private int _activeOperations;
     private int _draining;
     private int _disposed;
 
-    private LocalServerCore(LocalIndexRegistry registry, ServerCoreOptions options, ServerPortSet ports, ILocalIndexExecutor executor)
+    private LocalServerCore(LocalIndexRegistry registry, ServerCoreOptions options, ServerPortSet ports, ILocalIndexExecutor executor, OperationRegistry operations)
     {
         _registry = registry;
+        _operations = operations;
         _options = options;
         _ports = ports;
         _executor = executor;
@@ -89,10 +92,21 @@ public sealed partial class LocalServerCore : IIndexService, IHealthService, IDo
     {
         ArgumentNullException.ThrowIfNull(options);
         options.Validate();
+        string dataRoot = Path.GetFullPath(options.DataRoot);
         LocalIndexRegistry registry = await LocalIndexRegistry
-            .OpenAsync(Path.GetFullPath(options.DataRoot), options, cancellationToken, indexes: indexes)
+            .OpenAsync(dataRoot, options, cancellationToken, indexes: indexes)
             .ConfigureAwait(false);
-        return new LocalServerCore(registry, options, ports ?? ServerPortSet.Community, new LocalIndexExecutor(options));
+        OperationRegistry operations;
+        try
+        {
+            operations = await OperationRegistry.OpenAsync(dataRoot, options.MaximumConcurrentOperations, options.MaximumRetainedOperations, TimeProvider.System, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            registry.Dispose();
+            throw;
+        }
+        return new LocalServerCore(registry, options, ports ?? ServerPortSet.Community, new LocalIndexExecutor(options), operations);
     }
 
     /// <inheritdoc />
@@ -950,6 +964,8 @@ public sealed partial class LocalServerCore : IIndexService, IHealthService, IDo
                 // Retain physical ownership on timeout. Callers may retry disposal
                 // after admitted operations finish; this is not a successful close.
                 throw new TimeoutException("Server shutdown is still draining admitted requests. Physical ownership is retained; retry disposal after those requests finish.");
+            // Background operations are not admitted requests: stop them before their indexes close.
+            _operations.Shutdown(_options.ShutdownTimeout);
             _sessions.Dispose();
             _registry.Dispose();
             Volatile.Write(ref _disposed, 1);
@@ -1034,6 +1050,8 @@ public sealed partial class LocalServerCore : IIndexService, IHealthService, IDo
 
     private async ValueTask PublishAuditAsync(OperationContext context, bool success, string? failureCode, CancellationToken cancellationToken) =>
         await _ports.Audit.PublishAsync(new AuditEvent(context, success, failureCode), cancellationToken).ConfigureAwait(false);
+
+    internal OperationRegistry OperationsForTesting => _operations;
 
     internal LocalIndexHandle? GetHandleForTesting(string indexName) => TryGetEntry(indexName, out IndexRuntimeEntry? entry) ? entry!.Handle : null;
 

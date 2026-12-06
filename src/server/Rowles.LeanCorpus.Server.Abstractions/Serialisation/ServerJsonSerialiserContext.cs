@@ -4,6 +4,7 @@ using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Documents;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Inspection;
+using Rowles.LeanCorpus.Server.Abstractions.Contracts.Operations;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Search;
 
 namespace Rowles.LeanCorpus.Server.Abstractions.Serialisation;
@@ -32,6 +33,20 @@ namespace Rowles.LeanCorpus.Server.Abstractions.Serialisation;
 [JsonSerializable(typeof(ServerCapabilities))]
 [JsonSerializable(typeof(InspectionRequest))]
 [JsonSerializable(typeof(InspectionResponse))]
+[JsonSerializable(typeof(OperationStatus))]
+[JsonSerializable(typeof(IReadOnlyList<OperationStatus>))]
+[JsonSerializable(typeof(StartForceMergeRequest))]
+[JsonSerializable(typeof(StartBackupRequest))]
+[JsonSerializable(typeof(StartRestoreRequest))]
+[JsonSerializable(typeof(StartCodecMigrationRequest))]
+[JsonSerializable(typeof(StartReindexRequest))]
+[JsonSerializable(typeof(BackupSummary))]
+[JsonSerializable(typeof(IReadOnlyList<BackupSummary>))]
+[JsonSerializable(typeof(BackupResult))]
+[JsonSerializable(typeof(RestoreResult))]
+[JsonSerializable(typeof(CodecMigrationResult))]
+[JsonSerializable(typeof(ReindexResult))]
+[JsonSerializable(typeof(IndexMaintenanceResponse))]
 [JsonSerializable(typeof(DocumentResponse))]
 [JsonSerializable(typeof(MultiGetRequest))]
 [JsonSerializable(typeof(MultiGetResponse))]

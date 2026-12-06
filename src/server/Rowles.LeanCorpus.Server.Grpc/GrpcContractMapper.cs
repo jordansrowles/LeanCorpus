@@ -9,6 +9,8 @@ using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Documents;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Inspection;
+using Rowles.LeanCorpus.Server.Abstractions.Contracts.Operations;
+using OperationStatus = Rowles.LeanCorpus.Server.Abstractions.Contracts.Operations.OperationStatus;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Search;
 using V1 = Rowles.LeanCorpus.Grpc.V1;
 
@@ -46,8 +48,8 @@ internal static class GrpcContractMapper
     /// <summary>Maps contract failure codes to gRPC status codes, mirroring the REST status mapping.</summary>
     internal static StatusCode StatusFor(string code) => code switch
     {
-        "index_not_found" or "document_not_found" or "search_session_not_found" => StatusCode.NotFound,
-        "index_exists" => StatusCode.AlreadyExists,
+        "index_not_found" or "document_not_found" or "search_session_not_found" or "operation_not_found" or "backup_not_found" => StatusCode.NotFound,
+        "index_exists" or "backup_exists" => StatusCode.AlreadyExists,
         "schema_incompatible" => StatusCode.FailedPrecondition,
         "idempotency_conflict" or "scan_expired" or "write_conflict" => StatusCode.Aborted,
         "unauthenticated" => StatusCode.Unauthenticated,
@@ -78,6 +80,53 @@ internal static class GrpcContractMapper
         }
         return mapped;
     }
+
+    #region Operations
+
+    internal static V1.OperationStatus ToGrpc(OperationStatus status)
+    {
+        V1.OperationStatus mapped = new()
+        {
+            OperationId = status.OperationId,
+            Type = (V1.OperationType)(int)status.Type,
+            Target = status.Target,
+            Actor = status.Actor,
+            State = (V1.OperationState)(int)status.State,
+            CreatedUtc = status.CreatedUtc.ToString("O", CultureInfo.InvariantCulture),
+            ResultJson = status.Result is { } result ? ByteString.CopyFromUtf8(result.GetRawText()) : ByteString.Empty,
+            Failure = ToGrpc(status.Failure),
+        };
+        if (status.StartedUtc is { } started)
+            mapped.StartedUtc = started.ToString("O", CultureInfo.InvariantCulture);
+        if (status.CompletedUtc is { } completed)
+            mapped.CompletedUtc = completed.ToString("O", CultureInfo.InvariantCulture);
+        if (status.Progress is { } progress)
+        {
+            mapped.Progress = new V1.OperationProgress { Completed = progress.Completed };
+            if (progress.Total is { } total)
+                mapped.Progress.Total = total;
+            if (progress.Stage is { } stage)
+                mapped.Progress.Stage = stage;
+        }
+        return mapped;
+    }
+
+    internal static V1.BackupSummary ToGrpc(BackupSummary backup)
+    {
+        V1.BackupSummary mapped = new()
+        {
+            Name = backup.Name,
+            IndexName = backup.IndexName,
+            CommitGeneration = backup.CommitGeneration,
+            CreatedUtc = backup.CreatedUtc.ToString("O", CultureInfo.InvariantCulture),
+            FileCount = backup.FileCount,
+        };
+        if (backup.ParentBackupName is { } parent)
+            mapped.ParentBackupName = parent;
+        return mapped;
+    }
+
+    #endregion
 
     #region Document reads and delete by query
 

@@ -55,4 +55,10 @@ public enum OperationKind
     UpdateIndexSchema,
     /// <summary>Reads the server's capabilities.</summary>
     ReadCapabilities,
+
+    /// <summary>Starts or cancels a long-running operation such as a backup, restore, migration or reindex.</summary>
+    ManageOperations,
+
+    /// <summary>Reads or watches long-running operations and lists backups.</summary>
+    ReadOperations,
 }

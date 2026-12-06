@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Routing;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Documents;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Inspection;
+using Rowles.LeanCorpus.Server.Abstractions.Contracts.Operations;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Search;
 using Rowles.LeanCorpus.Server.Abstractions.Services;
 
@@ -86,6 +87,24 @@ public static class ServerEndpointRouteBuilderExtensions
                 return ServiceResultHttpExtensions.ToHttpFailure("invalid_inspection_limit", "The inspection limit must be a positive integer.");
             return (await service.InspectAsync(name, new InspectionRequest(parsed, limit), cancellationToken)).ToHttpResult();
         });
+        endpoints.MapPost("/v1/indices/{name}/operations:force-merge", async (string name, [FromBody] StartForceMergeRequest request, [FromServices] IOperationService service, CancellationToken cancellationToken) =>
+            (await service.StartForceMergeAsync(request with { IndexName = name }, cancellationToken)).ToHttpResult());
+        endpoints.MapPost("/v1/indices/{name}/operations:backup", async (string name, [FromBody] StartBackupRequest request, [FromServices] IOperationService service, CancellationToken cancellationToken) =>
+            (await service.StartBackupAsync(request with { IndexName = name }, cancellationToken)).ToHttpResult());
+        endpoints.MapPost("/v1/indices/{name}/operations:codec-migration", async (string name, [FromBody] StartCodecMigrationRequest request, [FromServices] IOperationService service, CancellationToken cancellationToken) =>
+            (await service.StartCodecMigrationAsync(request with { IndexName = name }, cancellationToken)).ToHttpResult());
+        endpoints.MapPost("/v1/backups/{backupName}:restore", async (string backupName, [FromBody] StartRestoreRequest request, [FromServices] IOperationService service, CancellationToken cancellationToken) =>
+            (await service.StartRestoreAsync(request with { BackupName = backupName }, cancellationToken)).ToHttpResult());
+        endpoints.MapGet("/v1/backups", async ([FromServices] IOperationService service, CancellationToken cancellationToken) =>
+            (await service.ListBackupsAsync(cancellationToken)).ToHttpResult());
+        endpoints.MapPost("/v1/operations:reindex", async ([FromBody] StartReindexRequest request, [FromServices] IOperationService service, CancellationToken cancellationToken) =>
+            (await service.StartReindexAsync(request, cancellationToken)).ToHttpResult());
+        endpoints.MapGet("/v1/operations", async ([FromServices] IOperationService service, CancellationToken cancellationToken) =>
+            (await service.ListOperationsAsync(cancellationToken)).ToHttpResult());
+        endpoints.MapGet("/v1/operations/{operationId}", async (string operationId, [FromServices] IOperationService service, CancellationToken cancellationToken) =>
+            (await service.GetOperationAsync(operationId, cancellationToken)).ToHttpResult());
+        endpoints.MapPost("/v1/operations/{operationId}:cancel", async (string operationId, [FromServices] IOperationService service, CancellationToken cancellationToken) =>
+            (await service.CancelOperationAsync(operationId, cancellationToken)).ToHttpResult());
         endpoints.MapPost("/v1/analyse", async ([FromBody] AnalyseRequest request, [FromServices] IIndexService service, CancellationToken cancellationToken) =>
             (await service.AnalyseAsync(null, request, cancellationToken)).ToHttpResult());
         endpoints.MapPost("/v1/indices/{name}/analyse", async (string name, [FromBody] AnalyseRequest request, [FromServices] IIndexService service, CancellationToken cancellationToken) =>

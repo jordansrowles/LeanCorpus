@@ -18,8 +18,8 @@ internal static class ServiceResultHttpExtensions
 
     private static int StatusCode(string code) => code switch
     {
-        "index_not_found" or "document_not_found" or "search_session_not_found" => StatusCodes.Status404NotFound,
-        "index_exists" or "schema_incompatible" => StatusCodes.Status409Conflict,
+        "index_not_found" or "document_not_found" or "search_session_not_found" or "operation_not_found" or "backup_not_found" => StatusCodes.Status404NotFound,
+        "index_exists" or "schema_incompatible" or "backup_exists" => StatusCodes.Status409Conflict,
         "idempotency_conflict" or "write_conflict" => StatusCodes.Status409Conflict,
         "unauthenticated" => StatusCodes.Status401Unauthorized,
         "forbidden" => StatusCodes.Status403Forbidden,

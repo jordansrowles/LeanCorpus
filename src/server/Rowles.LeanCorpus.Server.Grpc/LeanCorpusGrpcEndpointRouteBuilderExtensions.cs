@@ -14,6 +14,7 @@ public static class LeanCorpusGrpcEndpointRouteBuilderExtensions
         endpoints.MapGrpcService<LeanCorpusDocumentGrpcService>();
         endpoints.MapGrpcService<LeanCorpusIndexGrpcService>();
         endpoints.MapGrpcService<LeanCorpusInspectionGrpcService>();
+        endpoints.MapGrpcService<LeanCorpusOperationGrpcService>();
         endpoints.MapGrpcService<LeanCorpusHealthGrpcService>();
         return endpoints;
     }

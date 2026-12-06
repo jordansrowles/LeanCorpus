@@ -33,6 +33,7 @@ public sealed class LeanCorpusClient : IDisposable
         Documents = new DocumentService.DocumentServiceClient(invoker);
         Indices = new IndexService.IndexServiceClient(invoker);
         Inspection = new InspectionService.InspectionServiceClient(invoker);
+        Operations = new OperationService.OperationServiceClient(invoker);
         Health = new HealthService.HealthServiceClient(invoker);
     }
 
@@ -53,6 +54,9 @@ public sealed class LeanCorpusClient : IDisposable
 
     /// <summary>Bounded inspection resources.</summary>
     public InspectionService.InspectionServiceClient Inspection { get; }
+
+    /// <summary>Gets the client that starts, follows and cancels long-running operations.</summary>
+    public OperationService.OperationServiceClient Operations { get; }
 
     /// <summary>Health and readiness.</summary>
     public HealthService.HealthServiceClient Health { get; }

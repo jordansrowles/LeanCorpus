@@ -490,6 +490,51 @@ public sealed class LocalIndexHandle : IAsyncDisposable, IDisposable
         }
     }
 
+    /// <summary>The directory that holds the index's files.</summary>
+    internal string DirectoryPath => _path;
+
+    /// <summary>
+    /// Takes the index offline, runs <paramref name="action"/> against its closed directory and reopens it in the same
+    /// mode. Pending writes are committed first and operations are drained, as for a mode transition. The runtime is
+    /// reopened even when the action fails, and the action's failure is rethrown.
+    /// </summary>
+    internal async ValueTask<T> RunOfflineAsync<T>(Func<string, CancellationToken, T> action, CancellationToken cancellationToken)
+    {
+        ThrowIfClosing();
+        await _operationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await _transition.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            _operationGate.Release();
+            throw;
+        }
+        try
+        {
+            ThrowIfClosing();
+            LocalIndexOpenMode mode = Mode;
+            if (mode == LocalIndexOpenMode.ReadWrite)
+                _ = _runtime.Commits.Commit(refresh: true);
+            ReleaseHeldSnapshots();
+            await _runtime.DisposeAsync().ConfigureAwait(false);
+            try
+            {
+                return action(_path, cancellationToken);
+            }
+            finally
+            {
+                _runtime = await CreateRuntimeAsync(mode, CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            _transition.Release();
+            _operationGate.Release();
+        }
+    }
+
     /// <inheritdoc />
     public void Dispose() => DisposeAsync().AsTask().GetAwaiter().GetResult();
 

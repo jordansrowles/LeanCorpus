@@ -96,6 +96,15 @@ public sealed class ServerCoreOptions
     /// <summary>Gets or sets the most positions one geo shape may have, in a document or a query.</summary>
     public int MaximumGeoShapePoints { get; set; } = 10_000;
 
+    /// <summary>Gets or sets where backups are written; <c>{DataRoot}/backups</c> when not set.</summary>
+    public string? BackupRoot { get; set; }
+
+    /// <summary>Gets or sets how many long-running operations run at once; the rest wait in order.</summary>
+    public int MaximumConcurrentOperations { get; set; } = 2;
+
+    /// <summary>Gets or sets how many operations the registry keeps; the oldest finished ones are dropped first.</summary>
+    public int MaximumRetainedOperations { get; set; } = 500;
+
     /// <summary>Gets or sets the most documents one multi-get may read.</summary>
     public int MaximumMultiGetDocuments { get; set; } = 1_000;
 
@@ -201,6 +210,8 @@ public sealed class ServerCoreOptions
         ValidatePositive(MaximumFuzzyExpansions, nameof(MaximumFuzzyExpansions));
         ValidatePositive(MaximumMoreLikeThisTerms, nameof(MaximumMoreLikeThisTerms));
         ValidatePositive(MaximumGeoShapePoints, nameof(MaximumGeoShapePoints));
+        ValidatePositive(MaximumConcurrentOperations, nameof(MaximumConcurrentOperations));
+        ValidatePositive(MaximumRetainedOperations, nameof(MaximumRetainedOperations));
         ValidatePositive(MaximumMultiGetDocuments, nameof(MaximumMultiGetDocuments));
         ValidatePositive(MaximumDeleteByQueryDocuments, nameof(MaximumDeleteByQueryDocuments));
         ValidatePositive(MaximumAnalyseTextChars, nameof(MaximumAnalyseTextChars));

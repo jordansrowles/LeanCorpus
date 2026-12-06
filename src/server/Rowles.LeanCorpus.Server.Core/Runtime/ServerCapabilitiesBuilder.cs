@@ -38,6 +38,7 @@ internal static class ServerCapabilitiesBuilder
             [nameof(options.MaximumMoreLikeThisTerms)] = options.MaximumMoreLikeThisTerms,
             [nameof(options.MaximumHybridQueries)] = options.MaximumHybridQueries,
             [nameof(options.MaximumGeoShapePoints)] = options.MaximumGeoShapePoints,
+            [nameof(options.MaximumConcurrentOperations)] = options.MaximumConcurrentOperations,
             [nameof(options.MaximumMultiGetDocuments)] = options.MaximumMultiGetDocuments,
             [nameof(options.MaximumDeleteByQueryDocuments)] = options.MaximumDeleteByQueryDocuments,
             [nameof(options.MaximumAnalyseTextChars)] = options.MaximumAnalyseTextChars,

@@ -529,6 +529,59 @@ service IndexService {
   // Analyses text with an index's analysis when index_name is set, otherwise with built-in or inline analysis.
   rpc Analyse (AnalyseRequest) returns (AnalyseResponse);
 }
+enum OperationType {
+  OPERATION_TYPE_FORCE_MERGE = 0;
+  OPERATION_TYPE_BACKUP = 1;
+  OPERATION_TYPE_RESTORE = 2;
+  OPERATION_TYPE_CODEC_MIGRATION = 3;
+  OPERATION_TYPE_REINDEX = 4;
+}
+enum OperationState {
+  OPERATION_STATE_QUEUED = 0;
+  OPERATION_STATE_RUNNING = 1;
+  OPERATION_STATE_CANCELLING = 2;
+  OPERATION_STATE_SUCCEEDED = 3;
+  OPERATION_STATE_FAILED = 4;
+  OPERATION_STATE_CANCELLED = 5;
+}
+message OperationProgress { int64 completed = 1; optional int64 total = 2; optional string stage = 3; }
+message OperationStatus {
+  string operation_id = 1;
+  OperationType type = 2;
+  string target = 3;
+  string actor = 4;
+  OperationState state = 5;
+  string created_utc = 6;
+  optional string started_utc = 7;
+  optional string completed_utc = 8;
+  OperationProgress progress = 9;
+  // The type-specific result as JSON, for example a backup summary; empty until the operation succeeds.
+  bytes result_json = 10;
+  ContractFailure failure = 11;
+}
+message OperationResponse { ResponseMetadata metadata = 1; OperationStatus operation = 2; }
+message OperationRequest { string operation_id = 1; }
+message ListOperationsResponse { ResponseMetadata metadata = 1; repeated OperationStatus operations = 2; }
+message StartForceMergeRequest { string index_name = 1; int32 max_segments = 2; }
+message StartBackupRequest { string index_name = 1; string backup_name = 2; optional string parent_backup_name = 3; }
+message StartRestoreRequest { string backup_name = 1; string index_name = 2; }
+message StartCodecMigrationRequest { string index_name = 1; bool execute = 2; }
+message StartReindexRequest { string source_index = 1; string destination_index = 2; Query query = 3; int32 batch_size = 4; }
+message BackupSummary { string name = 1; string index_name = 2; optional string parent_backup_name = 3; int64 commit_generation = 4; string created_utc = 5; int32 file_count = 6; }
+message ListBackupsResponse { ResponseMetadata metadata = 1; repeated BackupSummary backups = 2; }
+service OperationService {
+  rpc StartForceMerge (StartForceMergeRequest) returns (OperationResponse);
+  rpc StartBackup (StartBackupRequest) returns (OperationResponse);
+  rpc StartRestore (StartRestoreRequest) returns (OperationResponse);
+  rpc StartCodecMigration (StartCodecMigrationRequest) returns (OperationResponse);
+  rpc StartReindex (StartReindexRequest) returns (OperationResponse);
+  rpc GetOperation (OperationRequest) returns (OperationResponse);
+  rpc ListOperations (google.protobuf.Empty) returns (ListOperationsResponse);
+  rpc CancelOperation (OperationRequest) returns (OperationResponse);
+  // Streams the operation's current state, then every change, and ends after the terminal state.
+  rpc Watch (OperationRequest) returns (stream OperationStatus);
+  rpc ListBackups (google.protobuf.Empty) returns (ListBackupsResponse);
+}
 service InspectionService {
   rpc Inspect (InspectionRequest) returns (InspectionResponse);
   rpc InspectTerms (TermsInspectionRequest) returns (TermsInspectionResponse);
