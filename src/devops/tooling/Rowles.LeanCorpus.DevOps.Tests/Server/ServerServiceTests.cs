@@ -51,7 +51,7 @@ public sealed class ServerServiceTests
             NoBuild = true,
             NoRestore = true,
             External = true,
-            ApplicationArguments = ["--urls=http://127.0.0.1:5081", "--custom", "value with spaces"]
+            ApplicationArguments = ["--LeanCorpus:DataRoot=/srv/leancorpus", "--custom", "value with spaces"]
         };
 
         var result = await CreateService(checkout, process).StartAsync(request, TestContext.Current.CancellationToken);
@@ -61,7 +61,8 @@ public sealed class ServerServiceTests
         [
             "run", "--project", Path.GetFullPath(Path.Combine(checkout.Root, "src", "server", "Rowles.LeanCorpus.Server.Local", "Rowles.LeanCorpus.Server.Local.csproj")),
             "--framework", "net10.0", "--configuration", "Release", "--no-build", "--no-restore", "--",
-            "--urls=http://0.0.0.0:5080", "--AllowedHosts=*", "--LeanCorpus:Security:AllowInsecureHttp=true", "--urls=http://127.0.0.1:5081", "--custom", "value with spaces"
+            "--LeanCorpus:Listeners:0=http://0.0.0.0:5080", "--LeanCorpus:GrpcListeners:0=http://0.0.0.0:5081", "--AllowedHosts=*",
+            "--LeanCorpus:Security:AllowInsecureHttp=true", "--LeanCorpus:DataRoot=/srv/leancorpus", "--custom", "value with spaces"
         ], process.Request!.Arguments);
     }
 
