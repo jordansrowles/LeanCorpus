@@ -1,0 +1,69 @@
+@using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing
+@inject MaintenanceActions Maintenance
+
+<h2>Maintenance</h2>
+<div class="lc-maintenance">
+    <div class="lc-tile">
+        <h3>Refresh</h3>
+        <p>Makes committed changes visible to searches.</p>
+        <FluentButton OnClick="RefreshAsync" Loading="@(_running == "refresh")" Disabled="@(_running is not null)" data-action="refresh">Refresh</FluentButton>
+    </div>
+    <div class="lc-tile">
+        <h3>Commit</h3>
+        <p>Writes pending changes durably to disk.</p>
+        <FluentButton OnClick="CommitAsync" Loading="@(_running == "commit")" Disabled="@(_running is not null)" data-action="commit">Commit</FluentButton>
+    </div>
+    <div class="lc-tile">
+        <h3>Force merge</h3>
+        <p>Merges segments and waits for the merge. Long merges can also run as a tracked operation.</p>
+        <NumberField Label="Maximum segments" @bind-Value="_maximumSegments" Min="1" Max="1000" Field="max-segments" />
+        <FluentButton OnClick="ForceMergeAsync" Loading="@(_running == "merge")" Disabled="@(_running is not null)" data-action="force-merge">Force merge</FluentButton>
+    </div>
+</div>
+<StatusMessage Text="_message" />
+<FailureMessage Failure="_failure" RequestId="_requestId" />
+
+@code {
+    private int _maximumSegments = 1;
+    private string? _running;
+    private string? _message;
+    private ApiFailure? _failure;
+    private string? _requestId;
+
+    /// <summary>The index to maintain.</summary>
+    [Parameter, EditorRequired] public string IndexName { get; set; } = string.Empty;
+
+    private Task RefreshAsync() => RunAsync("refresh", async () =>
+    {
+        ServiceResult<RefreshIndexResponse> result = await Maintenance.RefreshAsync(IndexName);
+        return (result.Failure, result.Metadata.RequestId, result.Value is { } value ? $"Refreshed {value.IndexName} at generation {value.CommitGeneration}." : null);
+    });
+
+    private Task CommitAsync() => RunAsync("commit", async () => Describe(await Maintenance.CommitAsync(IndexName)));
+
+    private Task ForceMergeAsync() => RunAsync("merge", async () => Describe(await Maintenance.ForceMergeAsync(IndexName, _maximumSegments)));
+
+    private async Task RunAsync(string name, Func<Task<(ApiFailure? Failure, string RequestId, string? Message)>> action)
+    {
+        if (_running is not null)
+            return;
+        _running = name;
+        _message = null;
+        _failure = null;
+        try
+        {
+            (_failure, _requestId, _message) = await action();
+        }
+        finally
+        {
+            _running = null;
+        }
+    }
+
+    private static (ApiFailure?, string, string?) Describe(ServiceResult<IndexMaintenanceResponse> result) => (
+        result.Failure,
+        result.Metadata.RequestId,
+        result.Value is { } value
+            ? string.Create(CultureInfo.CurrentCulture, $"{value.Operation} on {value.IndexName}: segments {value.SegmentsBefore} to {value.SegmentsAfter}, generation {value.CommitGeneration}, {value.ElapsedMilliseconds:0} ms.")
+            : null);
+}

@@ -1,0 +1,45 @@
+@inject IndexCatalogue Catalogue
+@inject LeanCorpusAdminUIOptions Options
+@inject NavigationManager Navigation
+
+<h2>Delete this index</h2>
+<p>Deleting <strong>@IndexName</strong> removes its documents, schema and aliases. It cannot be undone; take a backup first if you may need the data.</p>
+<div class="lc-form lc-danger-zone">
+    <FluentTextInput Label="@($"Type {IndexName} to confirm")" @bind-Value="_typedName" AutoComplete="off" Spellcheck="false" data-field="confirm-delete" />
+    <div class="lc-actions">
+        <FluentButton Appearance="ButtonAppearance.Primary" OnClick="DeleteAsync" Loading="_deleting" Disabled="@(!string.Equals(_typedName, IndexName, StringComparison.Ordinal))" data-action="delete-index">Delete index</FluentButton>
+    </div>
+    <FailureMessage Failure="_failure" RequestId="_requestId" Summary="The index was not deleted." />
+</div>
+
+@code {
+    private string? _typedName;
+    private ApiFailure? _failure;
+    private string? _requestId;
+    private bool _deleting;
+
+    /// <summary>The index to delete.</summary>
+    [Parameter, EditorRequired] public string IndexName { get; set; } = string.Empty;
+
+    private async Task DeleteAsync()
+    {
+        if (_deleting)
+            return;
+        _deleting = true;
+        try
+        {
+            ServiceResult<bool> deleted = await Catalogue.DeleteAsync(IndexName, _typedName);
+            if (deleted.IsSuccess)
+            {
+                Navigation.NavigateTo(AdminLinks.Root(Options));
+                return;
+            }
+            _failure = deleted.Failure;
+            _requestId = deleted.Metadata.RequestId;
+        }
+        finally
+        {
+            _deleting = false;
+        }
+    }
+}

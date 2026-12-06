@@ -71,6 +71,8 @@ application.Use(async (context, next) =>
     await next(context);
 });
 application.UseLeanCorpusServerSecurity();
+application.UseLeanCorpusStudio();
+application.MapStaticAssets();
 application.MapLeanCorpusServerEndpoints();
 application.MapLeanCorpusServerGrpc();
 application.MapLeanCorpusStudio();

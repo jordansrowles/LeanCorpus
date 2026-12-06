@@ -136,8 +136,11 @@ public sealed class JsonlAuditPublisher : IAuditPublisher, IHostedService, IAsyn
 
     private AuditRecord CreateRecord(OperationContext context, bool succeeded, string? failureCode, string? detail)
     {
-        HttpContext? http = _httpContextAccessor?.HttpContext;
+        // A host-verified in-process caller describes the action; the request context, if any, belongs to its connection.
+        InvocationCaller? invocation = InvocationCallerScope.Current;
+        HttpContext? http = invocation is null ? _httpContextAccessor?.HttpContext : null;
         string? correlation = context.CorrelationId
+            ?? invocation?.CorrelationId
             ?? http?.Request.Headers[CorrelationHeader].FirstOrDefault()
             ?? Activity.Current?.TraceId.ToString();
         if (correlation is { Length: > 128 })
@@ -151,8 +154,8 @@ public sealed class JsonlAuditPublisher : IAuditPublisher, IHostedService, IAsyn
             context.Caller.SubjectId,
             context.Caller.AuthenticationScheme,
             context.Caller.Roles,
-            Transport(http),
-            http?.Connection.RemoteIpAddress?.ToString(),
+            invocation?.Transport ?? Transport(http),
+            invocation is null ? http?.Connection.RemoteIpAddress?.ToString() : invocation.RemoteAddress,
             succeeded,
             failureCode,
             detail);

@@ -1,0 +1,180 @@
+@using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing
+@implements IDisposable
+@inject IndexCatalogue Catalogue
+
+<FailureMessage Failure="_failure" RequestId="_requestId" Summary="The index could not be read." />
+
+@if (_overview is null)
+{
+    @if (_loading)
+    {
+        <LoadingState Text="Reading the index…" />
+    }
+}
+else
+{
+    <div class="lc-summary" role="list" aria-label="Summary">
+        <div role="listitem" class="lc-tile">
+            <span class="lc-tile-label">State</span>
+            @if (_overview.Health is { } health)
+            {
+                <span class="lc-tile-value">@HealthText(health)</span>
+                <FluentBadge Appearance="BadgeAppearance.Tint" Color="HealthColour(health)">@health.Mode</FluentBadge>
+            }
+            else
+            {
+                <span class="lc-tile-value">Not reported</span>
+            }
+        </div>
+        <div role="listitem" class="lc-tile"><span class="lc-tile-label">Documents</span><span class="lc-tile-value">@DisplayFormat.Count(_overview.Statistics.DocumentCount)</span></div>
+        <div role="listitem" class="lc-tile"><span class="lc-tile-label">Deleted</span><span class="lc-tile-value">@DisplayFormat.Count(_overview.Statistics.DeletedDocumentCount)</span></div>
+        <div role="listitem" class="lc-tile"><span class="lc-tile-label">Segments</span><span class="lc-tile-value">@_overview.Statistics.SegmentCount</span></div>
+        <div role="listitem" class="lc-tile"><span class="lc-tile-label">Size</span><span class="lc-tile-value">@DisplayFormat.Bytes(_overview.Statistics.StorageBytes)</span></div>
+        <div role="listitem" class="lc-tile"><span class="lc-tile-label">Commit generation</span><span class="lc-tile-value">@_overview.Statistics.CommitGeneration</span></div>
+    </div>
+
+    @if (_overview.Health is { } detail)
+    {
+        <h2>Commits</h2>
+        <dl class="lc-pairs">
+            <dt>Visible generation</dt><dd>@detail.VisibleGeneration</dd>
+            <dt>Durable generation</dt><dd>@detail.DurableGeneration</dd>
+            <dt>Pending operations</dt><dd>@DisplayFormat.Count(detail.PendingOperations)</dd>
+            <dt>Last successful commit</dt><dd>@DisplayFormat.Time(detail.LastSuccessfulCommitUtc)</dd>
+            @if (!string.IsNullOrEmpty(detail.LastCommitError))
+            {
+                <dt>Last commit error</dt><dd>@detail.LastCommitError (@detail.ConsecutiveCommitFailures in a row)</dd>
+            }
+            @if (!string.IsNullOrEmpty(detail.LastInstallError))
+            {
+                <dt>Last install error</dt><dd>@detail.LastInstallError</dd>
+            }
+        </dl>
+    }
+
+    <h2>Schema</h2>
+    @if (_overview.Schema is { } schema)
+    {
+        <p class="lc-note">Schema hash <code>@schema.SchemaHash</code>@(schema.Settings.DefaultField is { } field ? $", default field {field}" : string.Empty).</p>
+        <div class="lc-scroll" role="region" aria-label="Fields" tabindex="0">
+            <table class="lc-table">
+                <thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Indexed</th><th scope="col">Stored</th><th scope="col">Analyser</th></tr></thead>
+                <tbody>
+                    @foreach (IndexFieldDefinition definition in schema.Schema.Fields)
+                    {
+                        <tr>
+                            <td>@definition.Name</td>
+                            <td>@definition.Type@(definition.MultiValued ? ", multi-valued" : string.Empty)</td>
+                            <td>@YesNo(definition.Indexed)</td>
+                            <td>@YesNo(definition.Stored)</td>
+                            <td>@(definition.Analyser ?? definition.Normaliser ?? "-")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+    else
+    {
+        <p class="lc-note">@(_overview.SchemaFailure?.Message ?? "The schema is not available.")</p>
+    }
+
+    <h2>Segments</h2>
+    @if (_overview.SegmentsFailure is { } segmentFailure)
+    {
+        <p class="lc-note">Segments are not available: @segmentFailure.Message</p>
+    }
+    else if (_overview.Segments.Count == 0)
+    {
+        <p class="lc-empty">No segments yet. Documents appear in a segment after a commit.</p>
+    }
+    else
+    {
+        <div class="lc-scroll" role="region" aria-label="Segments" tabindex="0">
+            <table class="lc-table">
+                <thead><tr><th scope="col">Segment</th><th scope="col">Documents</th><th scope="col">Live</th><th scope="col">Files</th><th scope="col">Size</th><th scope="col">Warnings</th></tr></thead>
+                <tbody>
+                    @foreach (SegmentSummary segment in _overview.Segments)
+                    {
+                        <tr>
+                            <td><code>@segment.Name</code></td>
+                            <td>@(segment.DocumentCount?.ToString("N0", CultureInfo.CurrentCulture) ?? "-")</td>
+                            <td>@(segment.LiveDocumentCount?.ToString("N0", CultureInfo.CurrentCulture) ?? "-")</td>
+                            <td>@segment.FileCount</td>
+                            <td>@DisplayFormat.Bytes(segment.SizeBytes)</td>
+                            <td>@(segment.Warnings.Count == 0 ? "None" : string.Join("; ", segment.Warnings))</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (_overview.SegmentsTruncated)
+        {
+            <p class="lc-note">Showing the first @IndexCatalogue.MaximumSegments segments.</p>
+        }
+    }
+
+    @if (_overview.ReaderState is { } reader)
+    {
+        <details class="lc-details">
+            <summary>Reader state</summary>
+            <JsonView Value="reader" Label="Reader state" />
+        </details>
+    }
+}
+
+@code {
+    private readonly RequestGate _gate = new();
+    private string? _loadedName;
+    private IndexOverview? _overview;
+    private ApiFailure? _failure;
+    private string? _requestId;
+    private bool _loading;
+
+    /// <summary>The index to describe.</summary>
+    [Parameter, EditorRequired] public string IndexName { get; set; } = string.Empty;
+
+    /// <inheritdoc />
+    protected override async Task OnParametersSetAsync()
+    {
+        if (string.Equals(_loadedName, IndexName, StringComparison.Ordinal))
+            return;
+        _loadedName = IndexName;
+        _overview = null;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        CancellationToken token = _gate.Next();
+        _loading = true;
+        try
+        {
+            ServiceResult<IndexOverview> result = await Catalogue.OverviewAsync(IndexName, token);
+            if (!_gate.IsCurrent(token))
+                return;
+            _overview = result.Value;
+            _failure = result.Failure;
+            _requestId = result.Metadata.RequestId;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+        }
+        finally
+        {
+            if (_gate.IsCurrent(token))
+                _loading = false;
+        }
+    }
+
+    private static string YesNo(bool value) => value ? "Yes" : "No";
+
+    private static string HealthText(Rowles.LeanCorpus.Server.Abstractions.Contracts.Inspection.IndexHealthSummary health) =>
+        !health.IsUsable ? "Unusable" : health.IsDegraded ? "Degraded" : health.IsInstalling ? "Installing" : "Healthy";
+
+    private static BadgeColor HealthColour(Rowles.LeanCorpus.Server.Abstractions.Contracts.Inspection.IndexHealthSummary health) =>
+        !health.IsUsable ? BadgeColor.Danger : health.IsDegraded ? BadgeColor.Warning : BadgeColor.Success;
+
+    /// <inheritdoc />
+    public void Dispose() => _gate.Dispose();
+}

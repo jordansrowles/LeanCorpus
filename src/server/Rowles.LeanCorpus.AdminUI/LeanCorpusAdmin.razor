@@ -1,0 +1,54 @@
+@namespace Rowles.LeanCorpus.AdminUI
+@inject LeanCorpusAdminUIOptions Options
+@inject NavigationManager Navigation
+@* The Admin UI entry point. Hosts render it from one page under the configured prefix and pass the rest of the path. *@
+<div class="lc-admin">
+    @if (_indexName is null)
+    {
+        <IndexList />
+    }
+    else
+    {
+        <IndexWorkspace IndexName="@_indexName" Section="@_section" />
+    }
+</div>
+
+@code {
+    private string? _indexName;
+    private string _section = IndexSections.Overview;
+
+    /// <summary>
+    /// The path below the Admin UI prefix: empty for the index list, <c>{index}</c> for an index's overview, or
+    /// <c>{index}/{section}</c> for one of its sections.
+    /// </summary>
+    [Parameter] public string? Path { get; set; }
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        string[] segments = (Path ?? string.Empty).Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (LegacyAddress(segments) is { } current)
+        {
+            Navigation.NavigateTo(current, replace: true);
+            return;
+        }
+        _indexName = segments.Length > 0 ? segments[0] : null;
+        _section = segments.Length > 1 ? IndexSections.Normalise(segments[1]) : IndexSections.Overview;
+    }
+
+    // Earlier versions addressed an index's pages as Details/{index}, Documents/{index} and Query/{index}. Those reads
+    // are redirected; a second segment that names a section belongs to an index that happens to share the old name.
+    private string? LegacyAddress(string[] segments)
+    {
+        if (segments.Length != 2 || IndexSections.All.Contains(segments[1], StringComparer.OrdinalIgnoreCase))
+            return null;
+        string? section = segments[0] switch
+        {
+            "Details" => string.Empty,
+            "Documents" => IndexSections.Documents,
+            "Query" => IndexSections.Search,
+            _ => null,
+        };
+        return section is null ? null : AdminLinks.Index(Options, segments[1], section.Length == 0 ? null : section);
+    }
+}

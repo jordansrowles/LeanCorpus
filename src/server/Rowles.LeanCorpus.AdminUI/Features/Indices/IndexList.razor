@@ -1,0 +1,162 @@
+@implements IDisposable
+@inject IndexCatalogue Catalogue
+@inject LeanCorpusAdminAccess Access
+@inject LeanCorpusAdminUIOptions Options
+@inject NavigationManager Navigation
+
+<header class="lc-page-header">
+    <h1>Indices</h1>
+    @if (_access.CanAdminister)
+    {
+        <FluentButton Appearance="ButtonAppearance.Primary" OnClick="OpenCreateAsync" data-action="create-index">Create index</FluentButton>
+    }
+    <FluentButton Appearance="ButtonAppearance.Subtle" OnClick="LoadAsync" Disabled="_loading">Refresh list</FluentButton>
+</header>
+
+<FailureMessage Failure="_failure" RequestId="_requestId" Summary="The index list could not be loaded." />
+
+@if (_rows is null)
+{
+    @if (_loading)
+    {
+        <LoadingState Text="Loading indices…" />
+    }
+}
+else if (_rows.Count == 0)
+{
+    <p class="lc-empty">No indices.@(_access.CanAdminister ? " Create one to get started." : string.Empty)</p>
+}
+else
+{
+    <div class="lc-scroll lc-wide-only" role="region" aria-label="Indices" tabindex="0">
+        <FluentDataGrid Items="_rows.AsQueryable()" TGridItem="IndexRow">
+            <TemplateColumn Title="Name" TGridItem="IndexRow" Sortable="true" SortBy="_byName">
+                <a href="@AdminLinks.Index(Options, context.Name)">@context.Name</a>
+            </TemplateColumn>
+            <PropertyColumn Title="Documents" Property="@(row => row.DocumentCount)" Format="N0" Align="DataGridCellAlignment.End" Sortable="true" />
+            <PropertyColumn Title="Deleted" Property="@(row => row.DeletedDocumentCount)" Format="N0" Align="DataGridCellAlignment.End" />
+            <PropertyColumn Title="Segments" Property="@(row => row.SegmentCount)" Align="DataGridCellAlignment.End" />
+            <TemplateColumn Title="Size" TGridItem="IndexRow" Align="DataGridCellAlignment.End">@DisplayFormat.Bytes(context.StorageBytes)</TemplateColumn>
+            <PropertyColumn Title="Generation" Property="@(row => row.CommitGeneration)" Align="DataGridCellAlignment.End" />
+            <TemplateColumn Title="Created" TGridItem="IndexRow">@DisplayFormat.Time(context.CreatedUtc)</TemplateColumn>
+        </FluentDataGrid>
+    </div>
+    <ul class="lc-cards lc-narrow-only" aria-label="Indices">
+        @foreach (IndexRow row in _rows)
+        {
+            <li>
+                <a href="@AdminLinks.Index(Options, row.Name)" class="lc-card-title">@row.Name</a>
+                <span>@DisplayFormat.Count(row.DocumentCount) documents</span>
+                <span>@DisplayFormat.Bytes(row.StorageBytes), @row.SegmentCount segments</span>
+            </li>
+        }
+    </ul>
+}
+
+@if (_access.CanAdminister)
+{
+    <FluentDialog @ref="_createDialog" Modal="true" aria-label="Create index">
+        <FluentDialogBody>
+            <TitleTemplate>Create index</TitleTemplate>
+            <ChildContent>
+                <div class="lc-form">
+                    <FluentTextInput Label="Name" @bind-Value="_newName" Required="true" MaxLength="128"
+                                     Message="Letters, digits, underscores and hyphens." AutoComplete="off" Spellcheck="false" data-field="index-name" />
+                    <FluentTextArea Label="Schema (JSON)" @bind-Value="_newSchema" Required="true" Height="16rem" Resize="TextAreaResize.Vertical"
+                                    Spellcheck="false" class="lc-code-input" data-field="index-schema" />
+                    <p class="lc-note">Field <code>type</code> uses the index field type numbers: 0 Text, 1 Keyword, 2 Int64. One shard, no replicas.</p>
+                    <FailureMessage Failure="_createFailure" RequestId="_createRequestId" Summary="The index was not created." />
+                </div>
+            </ChildContent>
+            <ActionTemplate>
+                <FluentButton Appearance="ButtonAppearance.Primary" OnClick="CreateAsync" Loading="_creating" data-action="confirm-create">Create</FluentButton>
+                <FluentButton OnClick="CloseCreateAsync" Disabled="_creating">Cancel</FluentButton>
+            </ActionTemplate>
+        </FluentDialogBody>
+    </FluentDialog>
+}
+
+@code {
+    private readonly RequestGate _gate = new();
+    private readonly GridSort<IndexRow> _byName = GridSort<IndexRow>.ByAscending(row => row.Name);
+    private AdminAccess _access = AdminAccess.None;
+    private IReadOnlyList<IndexRow>? _rows;
+    private ApiFailure? _failure;
+    private string? _requestId;
+    private bool _loading;
+    private FluentDialog? _createDialog;
+    private string? _newName;
+    private string? _newSchema = IndexCatalogue.SampleSchema;
+    private ApiFailure? _createFailure;
+    private string? _createRequestId;
+    private bool _creating;
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        _access = await Access.GetAccessAsync();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        CancellationToken token = _gate.Next();
+        _loading = true;
+        try
+        {
+            ServiceResult<IReadOnlyList<IndexRow>> result = await Catalogue.ListAsync(token);
+            if (!_gate.IsCurrent(token))
+                return;
+            _rows = result.Value ?? _rows;
+            _failure = result.Failure;
+            _requestId = result.Metadata.RequestId;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+        }
+        finally
+        {
+            if (_gate.IsCurrent(token))
+                _loading = false;
+        }
+    }
+
+    private async Task OpenCreateAsync()
+    {
+        _createFailure = null;
+        if (_createDialog is not null)
+            await _createDialog.ShowAsync();
+    }
+
+    private async Task CloseCreateAsync()
+    {
+        if (_createDialog is not null)
+            await _createDialog.HideAsync();
+    }
+
+    private async Task CreateAsync()
+    {
+        if (_creating)
+            return;
+        _creating = true;
+        try
+        {
+            ServiceResult<Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing.IndexSummary> created = await Catalogue.CreateAsync(_newName ?? string.Empty, _newSchema ?? string.Empty);
+            if (created.Value is { } summary)
+            {
+                await CloseCreateAsync();
+                Navigation.NavigateTo(AdminLinks.Index(Options, summary.IndexName));
+                return;
+            }
+            _createFailure = created.Failure;
+            _createRequestId = created.Metadata.RequestId;
+        }
+        finally
+        {
+            _creating = false;
+        }
+    }
+
+    /// <inheritdoc />
+    public void Dispose() => _gate.Dispose();
+}

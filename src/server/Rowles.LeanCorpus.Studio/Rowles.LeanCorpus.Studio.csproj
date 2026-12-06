@@ -7,22 +7,27 @@
     <AssemblyVersion>0.1.0.0</AssemblyVersion>
     <FileVersion>0.1.0.0</FileVersion>
     <Authors>Jordan Rowles</Authors>
-    <Description>Razor Pages Studio for LeanCorpus Community Server: sign-in, first-run setup, users, API keys, audit and index administration.</Description>
+    <Description>Fluent UI Blazor Studio for LeanCorpus Community Server: sign-in, first-run setup, users, API keys, audit and index administration.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <RepositoryUrl>https://github.com/jordansrowles/LeanCorpus</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <AddRazorSupportForMvc>true</AddRazorSupportForMvc>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <!-- A fixed address for the stylesheet, independent of the package and assembly names. -->
+    <StaticWebAssetBasePath>_content/Rowles.LeanCorpus.Studio</StaticWebAssetBasePath>
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.FluentUI.AspNetCore.Components" />
     <ProjectReference Include="../Rowles.LeanCorpus.Server.Abstractions/Rowles.LeanCorpus.Server.Abstractions.csproj" />
     <ProjectReference Include="../Rowles.LeanCorpus.Server.Security/Rowles.LeanCorpus.Server.Security.csproj" />
     <ProjectReference Include="../Rowles.LeanCorpus.AdminUI/Rowles.LeanCorpus.AdminUI.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Rowles.LeanCorpus.Server.Integration.Tests" />
   </ItemGroup>
   <ItemGroup>
     <None Include="..\README.md" Pack="true" PackagePath="\" />

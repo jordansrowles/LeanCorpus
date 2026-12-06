@@ -112,7 +112,8 @@
         "src/server/Rowles.LeanCorpus.Studio/**"
       ],
       "Targets": [
-        "server-integration:Server"
+        "server-integration:Server",
+        "server-studio-functional:Functional"
       ]
     },
     "filters": {
@@ -614,6 +615,14 @@
       ],
       "Targets": [
         "core:Search"
+      ]
+    },
+    "server-studio-functional-tests": {
+      "Globs": [
+        "src/server/devops/Rowles.LeanCorpus.Server.Studio.FunctionalTests/**"
+      ],
+      "Targets": [
+        "server-studio-functional:Functional"
       ]
     },
     "server-orchard-functional-tests": {

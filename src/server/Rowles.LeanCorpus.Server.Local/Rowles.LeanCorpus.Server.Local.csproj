@@ -18,6 +18,8 @@
     <Description>Reference executable for the local LeanCorpus Community Server.</Description>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Studio's components live in a library, so the host asks for the framework's browser scripts explicitly. -->
+    <RequiresAspNetWebAssets>true</RequiresAspNetWebAssets>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Grpc.AspNetCore" />

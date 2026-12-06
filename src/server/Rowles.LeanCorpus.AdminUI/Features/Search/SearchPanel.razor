@@ -1,0 +1,238 @@
+@using Rowles.LeanCorpus.Server.Abstractions.Contracts.Search
+@using Rowles.LeanCorpus.Server.Abstractions.Serialisation
+@implements IDisposable
+@inject SearchActions Search
+
+<h2>Search</h2>
+<div class="lc-form">
+    <FluentTextArea Label="Search request (JSON)" @bind-Value="_requestJson" Height="12rem" Resize="TextAreaResize.Vertical"
+                    Spellcheck="false" class="lc-code-input" data-field="search-request" />
+    <p class="lc-note">The full search request: query, size, sort, searchAfter, facets, aggregations, highlight, collapse and rescore. Highlights are shown with Studio's own markers.</p>
+    <div class="lc-actions">
+        <FluentButton Appearance="ButtonAppearance.Primary" OnClick="SearchAsync" Loading="_searching" data-action="search">Search</FluentButton>
+        <FluentButton OnClick="CountAsync" Disabled="_searching" data-action="count">Count</FluentButton>
+        <FluentButton OnClick="ValidateAsync" Disabled="_searching" data-action="validate">Validate query</FluentButton>
+    </div>
+</div>
+
+<FailureMessage Failure="_failure" RequestId="_requestId" />
+<StatusMessage Text="_status" />
+
+@if (_response is { } response)
+{
+    <p class="lc-result-summary" role="status">
+        @DisplayFormat.Count(response.TotalHits)@(response.TotalHitsRelation == TotalHitsRelation.LowerBound ? " or more" : string.Empty) hits in @response.Timing.TookMilliseconds ms.
+        @if (response.IsPartial)
+        {
+            <FluentBadge Appearance="BadgeAppearance.Tint" Color="BadgeColor.Warning">partial</FluentBadge>
+        }
+    </p>
+    @if (response.Hits.Count == 0)
+    {
+        <p class="lc-empty">No documents match.</p>
+    }
+    <ol class="lc-hits" aria-label="Hits">
+        @foreach (SearchHit hit in response.Hits)
+        {
+            <li class="lc-hit">
+                <div class="lc-hit-header">
+                    <code class="lc-hit-id">@hit.DocumentId</code>
+                    <span class="lc-hit-score">score @hit.Score.ToString("0.####", CultureInfo.InvariantCulture)</span>
+                    @if (hit.SortValues is { Count: > 0 } sortValues)
+                    {
+                        <span class="lc-note">sort @string.Join(", ", sortValues.Select(FormatValue))</span>
+                    }
+                    <FluentButton Size="ButtonSize.Small" OnClick="() => ExplainAsync(hit.DocumentId)" Loading="@(_explaining == hit.DocumentId)" data-action="explain">Explain</FluentButton>
+                </div>
+                @if (hit.Highlights is { Count: > 0 } highlights)
+                {
+                    <dl class="lc-highlights">
+                        @foreach (KeyValuePair<string, IReadOnlyList<string>> field in highlights)
+                        {
+                            <dt>@field.Key</dt>
+                            @foreach (string fragment in field.Value.Take(10))
+                            {
+                                <dd><HighlightText Fragment="@fragment" /></dd>
+                            }
+                        }
+                    </dl>
+                }
+                @if (hit.Document is { } document)
+                {
+                    <details class="lc-details">
+                        <summary>Document</summary>
+                        <JsonView Value="document" Label="@($"Document {hit.DocumentId}")" />
+                    </details>
+                }
+                @if (_explanations.TryGetValue(hit.DocumentId, out ServiceResult<ExplainResponse>? explained))
+                {
+                    <div class="lc-explanation">
+                        <h3>Explanation</h3>
+                        @if (explained.Value is { } tree)
+                        {
+                            <ExplainTree Node="tree" />
+                        }
+                        else
+                        {
+                            <FailureMessage Failure="explained.Failure" RequestId="@explained.Metadata.RequestId" Summary="This hit could not be explained. The search results above are unaffected." />
+                        }
+                    </div>
+                }
+            </li>
+        }
+    </ol>
+    @if (Part("nextSearchAfter") is { } next)
+    {
+        <p class="lc-note">Next page: set <code>searchAfter</code> to <code>@next.GetRawText()</code>.</p>
+    }
+    @if (Part("facets") is { } facets)
+    {
+        <details class="lc-details" open>
+            <summary>Facets</summary>
+            <JsonView Value="facets" Label="Facets" />
+        </details>
+    }
+    @if (Part("aggregations") is { } aggregations)
+    {
+        <details class="lc-details" open>
+            <summary>Aggregations</summary>
+            <JsonView Value="aggregations" Label="Aggregations" />
+        </details>
+    }
+}
+
+@code {
+    private readonly RequestGate _gate = new();
+    private string? _requestJson = SearchActions.SampleRequest;
+    private bool _searching;
+    private SearchResponse? _response;
+    private JsonElement? _responseJson;
+    private QueryDefinition? _query;
+    private ApiFailure? _failure;
+    private string? _requestId;
+    private string? _status;
+    private string? _explaining;
+    private readonly Dictionary<string, ServiceResult<ExplainResponse>> _explanations = new(StringComparer.Ordinal);
+
+    /// <summary>The index to search.</summary>
+    [Parameter, EditorRequired] public string IndexName { get; set; } = string.Empty;
+
+    private async Task SearchAsync()
+    {
+        ServiceResult<SearchRequest> parsed = SearchActions.Parse(_requestJson ?? string.Empty);
+        if (parsed.Value is not { } request)
+        {
+            Show(parsed.Failure, parsed.Metadata.RequestId);
+            return;
+        }
+        await RunAsync(async token =>
+        {
+            ServiceResult<SearchResponse> result = await Search.SearchAsync(IndexName, request, token);
+            if (!_gate.IsCurrent(token))
+                return;
+            _response = result.Value;
+            _responseJson = result.Value is { } value ? JsonSerializer.SerializeToElement(value, ServerJsonSerialiserContext.Default.SearchResponse) : null;
+            _query = result.IsSuccess ? request.Query : null;
+            _explanations.Clear();
+            Show(result.Failure, result.Metadata.RequestId);
+        });
+    }
+
+    private async Task CountAsync()
+    {
+        ServiceResult<SearchRequest> parsed = SearchActions.Parse(_requestJson ?? string.Empty);
+        if (parsed.Value is not { } request)
+        {
+            Show(parsed.Failure, parsed.Metadata.RequestId);
+            return;
+        }
+        await RunAsync(async token =>
+        {
+            ServiceResult<CountResponse> result = await Search.CountAsync(IndexName, request.Query, token);
+            if (!_gate.IsCurrent(token))
+                return;
+            Show(result.Failure, result.Metadata.RequestId);
+            _status = result.Value is { } count ? $"{DisplayFormat.Count(count.Count)} documents match at generation {count.CommitGeneration}." : null;
+        });
+    }
+
+    private async Task ValidateAsync()
+    {
+        ServiceResult<SearchRequest> parsed = SearchActions.Parse(_requestJson ?? string.Empty);
+        if (parsed.Value is not { } request)
+        {
+            Show(parsed.Failure, parsed.Metadata.RequestId);
+            return;
+        }
+        await RunAsync(async token =>
+        {
+            ServiceResult<ValidateQueryResponse> result = await Search.ValidateAsync(IndexName, request.Query, token);
+            if (!_gate.IsCurrent(token))
+                return;
+            if (result.Value is { Valid: false } invalid)
+                Show(invalid.Failure ?? new ApiFailure("invalid_query", invalid.Description ?? "The query is not valid."), result.Metadata.RequestId);
+            else
+                Show(result.Failure, result.Metadata.RequestId);
+            _status = result.Value is { Valid: true } valid ? "The query is valid." + (valid.Description is { } description ? " " + description : string.Empty) : null;
+        });
+    }
+
+    private async Task ExplainAsync(string documentId)
+    {
+        if (_query is null || _explaining is not null)
+            return;
+        _explaining = documentId;
+        try
+        {
+            _explanations[documentId] = await Search.ExplainAsync(IndexName, documentId, _query);
+        }
+        finally
+        {
+            _explaining = null;
+        }
+    }
+
+    private async Task RunAsync(Func<CancellationToken, Task> action)
+    {
+        CancellationToken token = _gate.Next();
+        _searching = true;
+        _status = null;
+        try
+        {
+            await action(token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+        }
+        finally
+        {
+            if (_gate.IsCurrent(token))
+                _searching = false;
+        }
+    }
+
+    private void Show(ApiFailure? failure, string? requestId)
+    {
+        _failure = failure;
+        _requestId = requestId;
+    }
+
+    // Facets, aggregations and the next cursor are shown as the JSON the API returns.
+    private JsonElement? Part(string name) =>
+        _responseJson is { ValueKind: JsonValueKind.Object } json && json.TryGetProperty(name, out JsonElement part)
+            && part.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined)
+            && !(part.ValueKind == JsonValueKind.Array && part.GetArrayLength() == 0)
+            ? part
+            : null;
+
+    private static string FormatValue(object? value) => value switch
+    {
+        null => "null",
+        JsonElement element => element.GetRawText(),
+        IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
+        _ => value.ToString() ?? string.Empty,
+    };
+
+    /// <inheritdoc />
+    public void Dispose() => _gate.Dispose();
+}

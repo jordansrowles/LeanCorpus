@@ -1,0 +1,180 @@
+@page "/studio/users"
+@attribute [Authorize(Policy = LeanCorpusSecurityServiceCollectionExtensions.AdministratorPolicy)]
+@inject LeanCorpusUserService UserService
+@inject SecurityActions Actions
+
+<PageTitle>Users - LeanCorpus Studio</PageTitle>
+<div class="lc-admin">
+    <div class="lc-page-header">
+        <h1>Users</h1>
+    </div>
+    <FailureMessage Failure="_refusal" RequestId="_correlationId" />
+    @if (_error is not null)
+    {
+        <FluentMessageBar Intent="MessageBarIntent.Error" class="lc-message" data-failure="users">@_error</FluentMessageBar>
+    }
+    <StatusMessage Text="_status" />
+
+    <h2>Create a user</h2>
+    <div class="lc-form lc-inline-form">
+        <FluentTextInput Label="User name" @bind-Value="_newUserName" MaxLength="64" AutoComplete="off" data-field="new-user-name" />
+        <FluentTextInput Label="Password" TextInputType="TextInputType.Password" @bind-Value="_newPassword" AutoComplete="new-password" data-field="new-user-password" />
+        <label class="st-select-label">
+            Role
+            <select class="st-select" @bind="_newRole" data-field="new-user-role">
+                @foreach (string role in LeanCorpusRoles.All)
+                {
+                    <option value="@role">@role</option>
+                }
+            </select>
+        </label>
+        <FluentButton Appearance="ButtonAppearance.Primary" OnClick="CreateAsync" Loading="_busy" data-action="create-user">Create</FluentButton>
+    </div>
+    <p class="lc-note">Passwords need at least @UserService.Options.MinimumPasswordLength characters. Changing a password or role ends that user's sessions.</p>
+
+    <h2>Existing users</h2>
+    @if (_users.Count == 0)
+    {
+        <p class="lc-empty">No users.</p>
+    }
+    else
+    {
+        <div class="lc-scroll" tabindex="0" role="region" aria-label="Users">
+            <table class="lc-table" data-table="users">
+                <thead>
+                    <tr><th scope="col">User</th><th scope="col">Role</th><th scope="col">Created</th><th scope="col">Status</th><th scope="col">Actions</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (SecurityUserSummary user in _users)
+                    {
+                        <tr data-user="@user.UserName">
+                            <th scope="row">@user.UserName</th>
+                            <td>
+                                <label class="st-visually-hidden" for="@($"role-{user.UserName}")">Role of @user.UserName</label>
+                                <select id="@($"role-{user.UserName}")" class="st-select" value="@user.Role" @onchange="args => SetRoleAsync(user.UserName, args.Value as string)" disabled="@_busy" data-field="role">
+                                    @foreach (string role in LeanCorpusRoles.All)
+                                    {
+                                        <option value="@role" selected="@(role == user.Role)">@role</option>
+                                    }
+                                </select>
+                            </td>
+                            <td>@DisplayFormat.Time(user.CreatedUtc)</td>
+                            <td>@(user.IsLockedOut ? "Locked out" : "Active")</td>
+                            <td class="st-row-actions">
+                                @if (_resetting == user.UserName)
+                                {
+                                    <FluentTextInput Label="New password" TextInputType="TextInputType.Password" @bind-Value="_resetPassword" AutoComplete="new-password" data-field="reset-password" />
+                                    <FluentButton Appearance="ButtonAppearance.Primary" OnClick="() => SetPasswordAsync(user.UserName)" Loading="_busy" data-action="save-password">Save password</FluentButton>
+                                    <FluentButton OnClick="CancelReset" Disabled="_busy">Cancel</FluentButton>
+                                }
+                                else if (_deleting == user.UserName)
+                                {
+                                    <span>Delete @user.UserName?</span>
+                                    <FluentButton Appearance="ButtonAppearance.Primary" OnClick="() => DeleteAsync(user.UserName)" Loading="_busy" data-action="confirm-delete-user">Delete</FluentButton>
+                                    <FluentButton OnClick="() => _deleting = null" Disabled="_busy">Cancel</FluentButton>
+                                }
+                                else
+                                {
+                                    <FluentButton Size="ButtonSize.Small" OnClick="() => StartReset(user.UserName)" Disabled="_busy" data-action="reset-password">Set password</FluentButton>
+                                    <FluentButton Size="ButtonSize.Small" OnClick="() => _deleting = user.UserName" Disabled="_busy" data-action="delete-user">Delete</FluentButton>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@code {
+    private IReadOnlyList<SecurityUserSummary> _users = [];
+    private string? _newUserName;
+    private string? _newPassword;
+    private string _newRole = LeanCorpusRoles.Viewer;
+    private string? _resetting;
+    private string? _resetPassword;
+    private string? _deleting;
+    private bool _busy;
+    private string? _status;
+    private string? _error;
+    private ApiFailure? _refusal;
+    private string? _correlationId;
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        _refusal = await Actions.CheckAsync();
+        if (_refusal is null)
+            _users = UserService.ListUsers();
+    }
+
+    private Task CreateAsync()
+    {
+        string userName = _newUserName?.Trim() ?? string.Empty;
+        string password = _newPassword ?? string.Empty;
+        string role = _newRole;
+        return RunAsync(() => UserService.CreateUserAsync(userName, password, role), $"create user {userName} as {role}", $"Created user {userName}.", () =>
+        {
+            _newUserName = null;
+            _newPassword = null;
+        });
+    }
+
+    private Task SetRoleAsync(string userName, string? role) =>
+        string.IsNullOrEmpty(role)
+            ? Task.CompletedTask
+            : RunAsync(() => UserService.SetRoleAsync(userName, role), $"set role of {userName} to {role}", $"{userName} is now {role}.", null);
+
+    private Task SetPasswordAsync(string userName)
+    {
+        string password = _resetPassword ?? string.Empty;
+        return RunAsync(() => UserService.SetPasswordAsync(userName, password), $"reset password of {userName}", $"Password changed for {userName}.", CancelReset);
+    }
+
+    private Task DeleteAsync(string userName) =>
+        RunAsync(() => UserService.DeleteUserAsync(userName), $"delete user {userName}", $"Deleted user {userName}.", () => _deleting = null);
+
+    private void StartReset(string userName)
+    {
+        _resetting = userName;
+        _resetPassword = null;
+        _deleting = null;
+    }
+
+    private void CancelReset()
+    {
+        _resetting = null;
+        _resetPassword = null;
+    }
+
+    private async Task RunAsync(Func<Task<SecurityResult>> action, string detail, string success, Action? onSuccess)
+    {
+        if (_busy)
+            return;
+        _busy = true;
+        _status = _error = null;
+        _refusal = null;
+        try
+        {
+            SecurityOutcome outcome = await Actions.RunAsync(action, () => detail);
+            _refusal = outcome.Refusal;
+            _correlationId = outcome.Refusal is null ? null : outcome.CorrelationId;
+            if (outcome.Succeeded)
+            {
+                _status = success;
+                onSuccess?.Invoke();
+            }
+            else if (outcome.Refusal is null)
+            {
+                _error = outcome.Message;
+            }
+            if (outcome.Refusal is null)
+                _users = UserService.ListUsers();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

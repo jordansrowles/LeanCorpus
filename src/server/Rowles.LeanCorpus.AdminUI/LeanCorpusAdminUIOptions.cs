@@ -1,6 +1,6 @@
 namespace Rowles.LeanCorpus.AdminUI;
 
-/// <summary>Options for the LeanCorpus Admin UI.</summary>
+/// <summary>Options for the LeanCorpus Admin UI components.</summary>
 public sealed class LeanCorpusAdminUIOptions
 {
     /// <summary>Default policy that may view indices, schemas, statistics and run searches.</summary>
@@ -12,10 +12,13 @@ public sealed class LeanCorpusAdminUIOptions
     /// <summary>Default policy that may create and delete indices.</summary>
     public const string DefaultAdministerPolicy = "LeanCorpusAdmin.Administer";
 
-    /// <summary>URL path prefix for the pages, without leading or trailing slashes. Default <c>leancorpus</c>.</summary>
+    /// <summary>
+    /// URL path, without leading or trailing slashes, of the host page that renders <c>LeanCorpusAdmin</c>. Links
+    /// between Admin UI views are built under it. Default <c>leancorpus</c>.
+    /// </summary>
     public string PathPrefix { get; set; } = "leancorpus";
 
-    /// <summary>Policy required for every page. Defaults to any authenticated user when the host defines none.</summary>
+    /// <summary>Policy required for every view. Defaults to any authenticated user when the host defines none.</summary>
     public string ViewPolicy { get; set; } = DefaultViewPolicy;
 
     /// <summary>Policy required to write documents and run maintenance. Defaults to any authenticated user when the host defines none.</summary>
@@ -24,14 +27,11 @@ public sealed class LeanCorpusAdminUIOptions
     /// <summary>Policy required to create and delete indices. Defaults to any authenticated user when the host defines none.</summary>
     public string AdministerPolicy { get; set; } = DefaultAdministerPolicy;
 
-    /// <summary>
-    /// Layout used by the pages. Leave <see langword="null"/> for the built-in layout, or give a view path such as
-    /// <c>/Pages/Shared/_Layout.cshtml</c> to render inside the host's own layout.
-    /// </summary>
-    public string? Layout { get; set; }
-
-    /// <summary>Title shown in the built-in layout's header.</summary>
+    /// <summary>Title shown above the index list.</summary>
     public string Title { get; set; } = "LeanCorpus";
+
+    /// <summary>Transport recorded in the audit log for actions taken through the components. Default <c>admin-ui</c>.</summary>
+    public string AuditTransport { get; set; } = "admin-ui";
 
     /// <summary>Returns the normalised prefix.</summary>
     internal string NormalisedPrefix => PathPrefix.Trim('/');

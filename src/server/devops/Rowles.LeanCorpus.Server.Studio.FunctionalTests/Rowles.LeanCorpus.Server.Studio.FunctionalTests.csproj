@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!-- The Web SDK gives the test host a static web asset manifest, so Studio, the Admin UI and Fluent UI are served
+       exactly as they are from a real host. -->
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <LangVersion>preview</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <OutputType>Exe</OutputType>
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+    <TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport>
+    <RequiresAspNetWebAssets>true</RequiresAspNetWebAssets>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Testing.Extensions.CrashDump" />
+    <PackageReference Include="Microsoft.Testing.Extensions.HangDump" />
+    <PackageReference Include="Microsoft.Testing.Extensions.GitHubActionsReport" />
+    <PackageReference Include="Microsoft.Playwright" />
+    <PackageReference Include="xunit.v3.mtp-v2" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Rowles.LeanCorpus.Server.AspNetCore/Rowles.LeanCorpus.Server.AspNetCore.csproj" />
+    <ProjectReference Include="../../Rowles.LeanCorpus.Server.Security/Rowles.LeanCorpus.Server.Security.csproj" />
+    <ProjectReference Include="../../Rowles.LeanCorpus.Studio/Rowles.LeanCorpus.Studio.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\..\..\devops\tests\Rowles.LeanCorpus.Tests.Core\Metadata\TestMetadata.cs" Link="Metadata\TestMetadata.cs" />
+    <Compile Include="..\..\..\devops\tests\Rowles.LeanCorpus.Tests.Shared\Fixtures\RepositoryTemporaryStorage.cs" Link="Infrastructure\RepositoryTemporaryStorage.cs" />
+    <Using Include="Rowles.LeanCorpus.Tests.Shared.Fixtures" />
+    <Using Include="Xunit" />
+    <Using Include="Rowles.LeanCorpus.Tests.Metadata" />
+  </ItemGroup>
+</Project>

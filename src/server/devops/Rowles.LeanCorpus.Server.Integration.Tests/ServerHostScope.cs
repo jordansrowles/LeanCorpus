@@ -110,7 +110,10 @@ internal sealed class ServerHostScope : IAsyncDisposable
         WebApplication application = builder.Build();
         application.UseStaticFiles();
         if (secured)
+        {
             application.UseLeanCorpusServerSecurity();
+            application.UseLeanCorpusStudio();
+        }
         application.MapLeanCorpusServerEndpoints();
         application.MapLeanCorpusServerGrpc();
         if (secured)

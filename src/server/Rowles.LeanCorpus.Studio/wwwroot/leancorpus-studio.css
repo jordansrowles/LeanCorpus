@@ -1,0 +1,252 @@
+/* LeanCorpus Studio shell. Uses Fluent design tokens, with fallbacks for the static account pages. */
+
+:root {
+    color-scheme: light dark;
+}
+
+body {
+    margin: 0;
+    background: var(--colorNeutralBackground2, Canvas);
+    color: var(--colorNeutralForeground1, CanvasText);
+    font-family: var(--fontFamilyBase, system-ui, sans-serif);
+}
+
+.st-layout {
+    min-height: 100vh;
+}
+
+/* The header sits on Fluent's brand-coloured header area, so its text uses the on-brand colour. */
+.st-header-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    width: 100%;
+    min-height: 3rem;
+    padding: 0.25rem 1rem;
+    box-sizing: border-box;
+    color: var(--colorNeutralForegroundOnBrand, #fff);
+}
+
+.st-header-bar .st-edition,
+.st-header-bar .st-role {
+    color: inherit;
+    opacity: 0.85;
+}
+
+.st-header-bar .st-link-button {
+    color: inherit;
+}
+
+.st-navigation {
+    background: var(--colorNeutralBackground4, Canvas);
+}
+
+/* Headings receive focus after navigation for screen readers; that programmatic focus needs no outline. */
+h1[tabindex="-1"]:focus {
+    outline: none;
+}
+
+.st-brand {
+    font-weight: var(--fontWeightSemibold, 600);
+    color: inherit;
+    text-decoration: none;
+}
+
+.st-edition {
+    color: var(--colorNeutralForeground3, GrayText);
+    font-size: var(--fontSizeBase200, 0.875rem);
+}
+
+.st-who {
+    margin-left: auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.st-user {
+    overflow-wrap: anywhere;
+}
+
+.st-role {
+    color: var(--colorNeutralForeground3, GrayText);
+}
+
+.st-sign-out {
+    margin: 0;
+}
+
+.st-link-button {
+    font: inherit;
+    background: none;
+    border: 0;
+    padding: 0.25rem 0.5rem;
+    color: var(--colorBrandForegroundLink, LinkText);
+    cursor: pointer;
+    text-decoration: underline;
+}
+
+.st-main {
+    padding: 1.25rem 1.5rem 3rem;
+    max-width: 80rem;
+    min-width: 0;
+}
+
+.st-select-label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    font-size: var(--fontSizeBase300, 0.9375rem);
+}
+
+.st-select {
+    font: inherit;
+    min-height: 2rem;
+    padding: 0.25rem 0.5rem;
+    border: 1px solid var(--colorNeutralStroke1, GrayText);
+    border-radius: var(--borderRadiusMedium, 4px);
+    background: var(--colorNeutralBackground1, Canvas);
+    color: inherit;
+}
+
+.st-row-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.5rem;
+}
+
+.st-secret-panel {
+    padding: 1rem;
+    margin: 1rem 0;
+    border: 1px solid var(--colorPaletteGreenBorder2, var(--colorStatusSuccessBorder1, currentColor));
+    border-radius: var(--borderRadiusMedium, 4px);
+}
+
+.st-secret {
+    display: block;
+    padding: 0.75rem;
+    margin: 0.5rem 0 1rem;
+    font-family: var(--fontFamilyMonospace, ui-monospace, monospace);
+    background: var(--colorNeutralBackground3, Canvas);
+    overflow-wrap: anywhere;
+    user-select: all;
+}
+
+.st-visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+/* Static account pages. */
+
+.st-account {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 2rem 1rem;
+}
+
+.st-account-header {
+    display: flex;
+    gap: 0.75rem;
+    align-items: baseline;
+    margin-bottom: 1.5rem;
+}
+
+.st-account-panel {
+    width: 100%;
+    max-width: 26rem;
+    padding: 1.5rem;
+    border: 1px solid var(--colorNeutralStroke2, GrayText);
+    border-radius: var(--borderRadiusLarge, 6px);
+    background: var(--colorNeutralBackground1, Canvas);
+}
+
+.st-account-panel h1 {
+    font-size: 1.5rem;
+    margin: 0 0 1rem;
+}
+
+.st-form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.st-form label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    font-weight: 500;
+}
+
+.st-form input {
+    font: inherit;
+    padding: 0.4rem 0.5rem;
+    border: 1px solid var(--colorNeutralStroke1, GrayText);
+    border-radius: var(--borderRadiusMedium, 4px);
+    background: var(--colorNeutralBackground1, Canvas);
+    color: inherit;
+}
+
+.st-form input:focus-visible,
+.st-button:focus-visible,
+.st-link-button:focus-visible,
+.st-select:focus-visible {
+    outline: 2px solid var(--colorStrokeFocus2, Highlight);
+    outline-offset: 2px;
+}
+
+.st-button {
+    font: inherit;
+    padding: 0.45rem 1rem;
+    border-radius: var(--borderRadiusMedium, 4px);
+    border: 1px solid var(--colorNeutralStroke1, GrayText);
+    background: var(--colorNeutralBackground1, ButtonFace);
+    color: inherit;
+    cursor: pointer;
+}
+
+.st-button-primary {
+    background: var(--colorBrandBackground, #0f6cbd);
+    border-color: transparent;
+    color: var(--colorNeutralForegroundOnBrand, #fff);
+}
+
+.st-note {
+    color: var(--colorNeutralForeground3, GrayText);
+    font-size: var(--fontSizeBase200, 0.875rem);
+}
+
+.st-alert {
+    padding: 0.5rem 0.75rem;
+    border-radius: var(--borderRadiusMedium, 4px);
+    border: 1px solid var(--colorNeutralStroke1, GrayText);
+}
+
+.st-alert-error {
+    border-color: var(--colorPaletteRedBorder2, #c50f1f);
+    background: var(--colorPaletteRedBackground1, transparent);
+}
+
+@media (max-width: 767.98px) {
+    .st-main {
+        padding: 1rem 0.75rem 2rem;
+    }
+
+    .st-who {
+        margin-left: 0;
+        width: 100%;
+    }
+}

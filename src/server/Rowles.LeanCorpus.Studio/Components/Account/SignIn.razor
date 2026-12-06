@@ -1,0 +1,92 @@
+@page "/studio/sign-in"
+@attribute [AllowAnonymous]
+@attribute [ExcludeFromInteractiveRouting]
+@layout AccountLayout
+@using System.Threading.RateLimiting
+@using Rowles.LeanCorpus.Server.Abstractions.Ports
+@using Rowles.LeanCorpus.Server.Security.Audit
+@using Rowles.LeanCorpus.Server.Security.Authentication
+@inject LeanCorpusSecurityService Security
+@inject LeanCorpusUserService Users
+@inject JsonlAuditPublisher Audit
+@inject SignInRateLimiter Limiter
+@inject NavigationManager Navigation
+
+<PageTitle>Sign in - LeanCorpus Studio</PageTitle>
+<h1>Sign in</h1>
+@if (!Security.HasUsers)
+{
+    <p class="st-note">No users exist yet. Complete first-run setup with the token printed in the server log at start-up.</p>
+    <p><a href="studio/setup">Go to setup</a></p>
+}
+@if (_error is not null)
+{
+    <p class="st-alert st-alert-error" role="alert" data-failure="sign-in">@_error</p>
+}
+<form method="post" class="st-form" @formname="sign-in" @onsubmit="SignInAsync" data-enhance="false">
+    <AntiforgeryToken />
+    <label>
+        User name
+        <input name="Input.UserName" value="@Input.UserName" autocomplete="username" required maxlength="64" autofocus />
+    </label>
+    <label>
+        Password
+        <input name="Input.Password" type="password" autocomplete="current-password" required maxlength="1024" />
+    </label>
+    <input type="hidden" name="Input.ReturnUrl" value="@(Input.ReturnUrl ?? ReturnUrl)" />
+    <button type="submit" class="st-button st-button-primary">Sign in</button>
+</form>
+
+@code {
+    private string? _error;
+
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm] private SignInForm Input { get; set; } = default!;
+
+    [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
+
+    /// <inheritdoc />
+    protected override void OnInitialized() => Input ??= new();
+
+    private async Task SignInAsync()
+    {
+        string userName = Input.UserName?.Trim() ?? string.Empty;
+        string password = Input.Password ?? string.Empty;
+        Input.Password = null;
+        CancellationToken aborted = HttpContext.RequestAborted;
+        CallerIdentity attempted = new(LeanCorpusUser.IdFor(userName), LeanCorpusAuthenticationDefaults.CookieScheme, [], false);
+
+        // Admission comes first, so a refused attempt costs no password hashing.
+        using RateLimitLease lease = await Limiter.AcquireAsync(HttpContext.Connection.RemoteIpAddress, aborted);
+        if (!lease.IsAcquired)
+        {
+            await Audit.PublishSecurityEventAsync(OperationKind.SignIn, attempted, false, "rate_limited", null, aborted);
+            _error = "Too many sign-in attempts. Wait a minute, then try again.";
+            if (lease.TryGetMetadata(MetadataName.RetryAfter, out TimeSpan retryAfter))
+                HttpContext.Response.Headers.RetryAfter = ((int)Math.Ceiling(retryAfter.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
+            HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+            return;
+        }
+
+        SignInOutcome outcome = await Users.PasswordSignInAsync(userName, password);
+        if (!outcome.Succeeded)
+        {
+            string failure = outcome.IsLockedOut ? "locked_out" : "invalid_credentials";
+            await Audit.PublishSecurityEventAsync(OperationKind.SignIn, attempted, false, failure, null, aborted);
+            _error = outcome.IsLockedOut ? "The account is temporarily locked. Try again later." : "The user name or password is incorrect.";
+            return;
+        }
+        await Audit.PublishSecurityEventAsync(OperationKind.SignIn, attempted with { Roles = [outcome.Role!], IsAuthenticated = true }, true, null, null, aborted);
+        Navigation.NavigateTo(StudioAddresses.LocalReturn(Input.ReturnUrl), forceLoad: true);
+    }
+
+    private sealed class SignInForm
+    {
+        public string? UserName { get; set; }
+
+        public string? Password { get; set; }
+
+        public string? ReturnUrl { get; set; }
+    }
+}

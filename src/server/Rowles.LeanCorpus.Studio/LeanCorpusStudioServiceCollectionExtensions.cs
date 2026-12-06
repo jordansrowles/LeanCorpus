@@ -1,8 +1,14 @@
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Rowles.LeanCorpus.AdminUI;
+using Rowles.LeanCorpus.AdminUI.Hosting;
 using Rowles.LeanCorpus.Server.Security.DependencyInjection;
+using Rowles.LeanCorpus.Studio.Authentication;
+using Rowles.LeanCorpus.Studio.Components;
+using Rowles.LeanCorpus.Studio.Components.Shared;
+using Rowles.LeanCorpus.Studio.Hosting;
 
 namespace Rowles.LeanCorpus.Studio;
 
@@ -12,44 +18,51 @@ public static class LeanCorpusStudioServiceCollectionExtensions
     /// <summary>Root path of the Studio pages.</summary>
     public const string BasePath = "/studio";
 
+    /// <summary>Path of the Admin UI pages within Studio.</summary>
+    internal const string IndicesPath = BasePath + "/indices";
+
     /// <summary>
-    /// Registers the Studio Razor Pages and the Admin UI under <c>/studio/indices</c>, mapped onto the Server's
-    /// Viewer, Operator and Administrator policies. Requires <c>AddLeanCorpusServerSecurity</c>.
+    /// Registers the Studio components, with interactive server rendering, and the Admin UI under <c>/studio/indices</c>,
+    /// mapped onto the Server's Viewer, Operator and Administrator policies. Requires <c>AddLeanCorpusServerSecurity</c>.
     /// </summary>
     public static IServiceCollection AddLeanCorpusStudio(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddRazorComponents().AddInteractiveServerComponents();
         services.AddLeanCorpusAdminUI(options =>
         {
-            options.PathPrefix = "studio/indices";
+            options.PathPrefix = IndicesPath.TrimStart('/');
             options.ViewPolicy = LeanCorpusSecurityServiceCollectionExtensions.ViewerPolicy;
             options.OperatePolicy = LeanCorpusSecurityServiceCollectionExtensions.OperatorPolicy;
             options.AdministerPolicy = LeanCorpusSecurityServiceCollectionExtensions.AdministratorPolicy;
-            options.Layout = "/Pages/Studio/_StudioLayout.cshtml";
             options.Title = "LeanCorpus Studio";
+            options.AuditTransport = "studio";
         });
-        services.AddRazorPages(pages =>
-        {
-            pages.Conventions.AuthorizeFolder("/Studio", LeanCorpusSecurityServiceCollectionExtensions.ViewerPolicy);
-            pages.Conventions.AllowAnonymousToPage("/Studio/SignIn");
-            pages.Conventions.AllowAnonymousToPage("/Studio/Setup");
-            pages.Conventions.AllowAnonymousToPage("/Studio/Denied");
-            pages.Conventions.AllowAnonymousToPage("/Studio/SignOut");
-            pages.Conventions.AuthorizePage("/Studio/Users", LeanCorpusSecurityServiceCollectionExtensions.AdministratorPolicy);
-            pages.Conventions.AuthorizePage("/Studio/ApiKeys", LeanCorpusSecurityServiceCollectionExtensions.AdministratorPolicy);
-            pages.Conventions.AuthorizePage("/Studio/Audit", LeanCorpusSecurityServiceCollectionExtensions.AdministratorPolicy);
-            StudioSecurityHeadersFilter headers = new();
-            pages.Conventions.AddFolderApplicationModelConvention("/Studio", model => model.Filters.Add(headers));
-            pages.Conventions.AddAreaFolderApplicationModelConvention("LeanCorpusAdmin", "/", model => model.Filters.Add(headers));
-        }).AddLeanCorpusApplicationPart(typeof(LeanCorpusStudioServiceCollectionExtensions).Assembly);
+        services.AddScoped<StudioCallerValidator>();
+        services.AddScoped<ILeanCorpusAdminCallerValidator>(static provider => provider.GetRequiredService<StudioCallerValidator>());
+        services.AddScoped<AuthenticationStateProvider, StudioAuthenticationStateProvider>();
+        services.AddScoped<SecurityActions>();
         return services;
     }
 
-    /// <summary>Maps the Studio and Admin UI pages.</summary>
+    /// <summary>
+    /// Adds the Studio security headers and antiforgery validation. Call after <c>UseLeanCorpusServerSecurity</c> and
+    /// before mapping endpoints.
+    /// </summary>
+    public static IApplicationBuilder UseLeanCorpusStudio(this IApplicationBuilder application)
+    {
+        ArgumentNullException.ThrowIfNull(application);
+        application.UseMiddleware<StudioSecurityHeaders>();
+        application.UseAntiforgery();
+        return application;
+    }
+
+    /// <summary>Maps the Studio pages and their interactive connection.</summary>
     public static IEndpointRouteBuilder MapLeanCorpusStudio(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
-        endpoints.MapLeanCorpusAdminUI();
+        // Studio sends its own policy with frame-ancestors 'none', so the framework's weaker default is not added.
+        endpoints.MapRazorComponents<App>().AddInteractiveServerRenderMode(static options => options.ContentSecurityFrameAncestorsPolicy = null);
         return endpoints;
     }
 }

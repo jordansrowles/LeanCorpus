@@ -1,7 +1,17 @@
 using System.Net;
+using System.Security.Claims;
 using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Rowles.LeanCorpus.AdminUI.Features.Documents;
+using Rowles.LeanCorpus.AdminUI.Features.Indices;
+using Rowles.LeanCorpus.AdminUI.Features.Search;
+using Rowles.LeanCorpus.Server.Abstractions.Contracts.Documents;
 using Rowles.LeanCorpus.Server.Security;
+using Rowles.LeanCorpus.Server.Security.Audit;
+using Rowles.LeanCorpus.Server.Security.Models;
+using Rowles.LeanCorpus.Studio.Components.Shared;
 
 namespace Rowles.LeanCorpus.Server.Integration.Tests;
 
@@ -10,6 +20,11 @@ public sealed partial class StudioTests
 {
     private const string AdministratorPassword = "studio administrator password";
     private const string ViewerPassword = "studio viewer password";
+    private const string BooksSchema = """{"fields":[{"name":"title","type":0,"indexed":true,"stored":true,"analyser":"standard"},{"name":"id","type":1,"indexed":true,"stored":true}],"analysis":{}}""";
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    #region Account pages
 
     [Fact]
     public async Task StudioRequiresSignInWhileTheApiAnswersWithStatusCodes()
@@ -17,14 +32,14 @@ public sealed partial class StudioTests
         await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http1, secured: true);
         using HttpClient browser = CreateBrowser(host);
 
-        using HttpResponseMessage overview = await browser.GetAsync("/studio", TestContext.Current.CancellationToken);
-        Assert.Equal(HttpStatusCode.Redirect, overview.StatusCode);
-        Assert.StartsWith("/studio/sign-in", overview.Headers.Location!.PathAndQuery, StringComparison.Ordinal);
+        foreach (string page in new[] { "/studio", "/studio/indices", "/studio/users" })
+        {
+            using HttpResponseMessage redirected = await browser.GetAsync(page, Ct);
+            Assert.Equal(HttpStatusCode.Redirect, redirected.StatusCode);
+            Assert.StartsWith("/studio/sign-in", LocationOf(host, redirected), StringComparison.Ordinal);
+        }
 
-        using HttpResponseMessage indices = await browser.GetAsync("/studio/indices", TestContext.Current.CancellationToken);
-        Assert.Equal(HttpStatusCode.Redirect, indices.StatusCode);
-
-        using HttpResponseMessage api = await browser.GetAsync("/v1/indices", TestContext.Current.CancellationToken);
+        using HttpResponseMessage api = await browser.GetAsync("/v1/indices", Ct);
         Assert.Equal(HttpStatusCode.Unauthorized, api.StatusCode);
 
         string signIn = await GetPageAsync(browser, "/studio/sign-in");
@@ -32,144 +47,87 @@ public sealed partial class StudioTests
 
         string? token = host.Security.IssueSetupToken();
         Assert.NotNull(token);
-        await SubmitAsync(browser, "/studio/setup?token=" + token, "/studio/setup", new()
+        await SubmitAsync(browser, "/studio/setup?token=" + token, "/studio/setup", "setup", new()
         {
-            ["Token"] = "wrong-token",
-            ["UserName"] = "admin",
-            ["Password"] = AdministratorPassword,
-            ["ConfirmPassword"] = AdministratorPassword
+            ["Input.Token"] = "wrong-token",
+            ["Input.UserName"] = "admin",
+            ["Input.Password"] = AdministratorPassword,
+            ["Input.ConfirmPassword"] = AdministratorPassword
         }, HttpStatusCode.OK);
         Assert.False(host.Security.HasUsers);
     }
 
     [Fact]
-    public async Task AdministratorCanSetUpManageIndicesKeysUsersAndReadTheAudit()
+    public async Task SetupCreatesTheFirstAdministratorAndRendersStudio()
     {
         await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http1, secured: true);
         using HttpClient browser = CreateBrowser(host);
         string token = host.Security.IssueSetupToken()!;
 
-        using HttpResponseMessage setup = await PostFormAsync(browser, "/studio/setup?token=" + token, "/studio/setup", new()
+        using HttpResponseMessage setup = await PostFormAsync(browser, "/studio/setup?token=" + token, "/studio/setup", "setup", new()
         {
-            ["Token"] = token,
-            ["UserName"] = "admin",
-            ["Password"] = AdministratorPassword,
-            ["ConfirmPassword"] = AdministratorPassword
+            ["Input.Token"] = token,
+            ["Input.UserName"] = "admin",
+            ["Input.Password"] = AdministratorPassword,
+            ["Input.ConfirmPassword"] = AdministratorPassword
         }, HttpStatusCode.Redirect);
-        Assert.Equal("/studio", setup.Headers.Location!.OriginalString);
+        Assert.Equal("/studio", LocationOf(host, setup));
         Assert.False(host.Security.IsSetupPending);
-        Assert.Contains("Server overview", await GetPageAsync(browser, "/studio"), StringComparison.Ordinal);
 
-        using HttpResponseMessage created = await PostFormAsync(browser, "/studio/indices", "/studio/indices?handler=Create", new()
-        {
-            ["NewIndexName"] = "studio-books",
-            ["SchemaJson"] = """{"fields":[{"name":"title","type":0,"indexed":true,"stored":true,"analyser":"standard"},{"name":"id","type":1,"indexed":true,"stored":true}],"analysis":{}}"""
-        }, HttpStatusCode.Redirect);
-        Assert.Equal("/studio/indices/Details/studio-books", created.Headers.Location!.OriginalString);
-        Assert.Contains("studio-books", await GetPageAsync(browser, "/studio/indices"), StringComparison.Ordinal);
+        string overview = await GetPageAsync(browser, "/studio");
+        Assert.Contains("<h1>Overview</h1>", overview, StringComparison.Ordinal);
+        Assert.Contains("href=\"studio/users\"", overview, StringComparison.Ordinal);
+        Assert.Contains("_framework/blazor.web.js", overview, StringComparison.Ordinal);
 
-        await SubmitAsync(browser, "/studio/indices/Documents/studio-books", "/studio/indices/Documents/studio-books", new()
-        {
-            ["DocumentId"] = "one",
-            ["DocumentJson"] = """{"title":"Razor pages in practice","id":"one"}"""
-        }, HttpStatusCode.OK, expectText: "Indexed document one.");
-        await SubmitAsync(browser, "/studio/indices/Query/studio-books", "/studio/indices/Query/studio-books", new()
-        {
-            ["QueryJson"] = """{"kind":"term","field":"id","value":"one"}""",
-            ["Size"] = "5",
-            ["ExplainDocumentId"] = "one"
-        }, HttpStatusCode.OK, expectText: "Explanation");
-        await SubmitAsync(browser, "/studio/indices/Details/studio-books", "/studio/indices/Details/studio-books?op=forcemerge&handler=Run", new()
-        {
-            ["maxSegments"] = "1"
-        }, HttpStatusCode.OK, expectText: "forcemerge on studio-books");
+        // Setup cannot run twice.
+        using HttpResponseMessage again = await browser.GetAsync("/studio/setup", Ct);
+        Assert.Equal(HttpStatusCode.Redirect, again.StatusCode);
+        Assert.Equal("/studio/sign-in", LocationOf(host, again));
 
-        string keysPage = await SubmitAsync(browser, "/studio/api-keys", "/studio/api-keys?handler=Create", new()
+        // Earlier page addresses still open the same index views.
+        foreach ((string old, string current) in new[]
         {
-            ["name"] = "ingest",
-            ["role"] = LeanCorpusRoles.Operator
-        }, HttpStatusCode.OK);
-        string key = ApiKeyPattern().Match(keysPage).Value;
-        Assert.NotEmpty(key);
-        Assert.DoesNotContain(key, await GetPageAsync(browser, "/studio/api-keys"), StringComparison.Ordinal);
-        using (HttpClient application = host.CreateHttpClient())
+            ("/studio/indices/Details/books", "/studio/indices/books"),
+            ("/studio/indices/Documents/books", "/studio/indices/books/documents"),
+            ("/studio/indices/Query/books", "/studio/indices/books/search"),
+        })
         {
-            application.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", "ApiKey " + key);
-            using HttpResponseMessage list = await application.GetAsync("/v1/indices", TestContext.Current.CancellationToken);
-            Assert.Equal(HttpStatusCode.OK, list.StatusCode);
+            using HttpResponseMessage redirected = await browser.GetAsync(old, Ct);
+            Assert.Equal(HttpStatusCode.Redirect, redirected.StatusCode);
+            Assert.Equal(current, LocationOf(host, redirected));
         }
-
-        await SubmitAsync(browser, "/studio/users", "/studio/users?handler=Create", new()
-        {
-            ["userName"] = "reader",
-            ["password"] = ViewerPassword,
-            ["role"] = LeanCorpusRoles.Viewer
-        }, HttpStatusCode.OK, expectText: "Created user reader.");
-        await SubmitAsync(browser, "/studio/users", "/studio/users?handler=Delete", new() { ["userName"] = "admin" }, HttpStatusCode.OK,
-            expectText: "admin");
-        Assert.Equal(2, host.Security.ListUsers().Count);
-
-        await SubmitAsync(browser, "/studio/indices/Details/studio-books", "/studio/indices/Details/studio-books?handler=Delete", new()
-        {
-            ["confirmName"] = "wrong"
-        }, HttpStatusCode.OK, expectText: "Type the index name exactly");
-        await SubmitAsync(browser, "/studio/indices/Details/studio-books", "/studio/indices/Details/studio-books?handler=Delete", new()
-        {
-            ["confirmName"] = "studio-books"
-        }, HttpStatusCode.Redirect);
-
-        string audit = string.Empty;
-        for (int attempt = 0; attempt < 50 && !audit.Contains("DeleteIndex", StringComparison.Ordinal); attempt++)
-        {
-            await Task.Delay(50, TestContext.Current.CancellationToken);
-            audit = await GetPageAsync(browser, "/studio/audit");
-        }
-        Assert.Contains("first administrator setup", audit, StringComparison.Ordinal);
-        Assert.Contains("create API key", audit, StringComparison.Ordinal);
-        Assert.Contains("CreateIndex", audit, StringComparison.Ordinal);
-        Assert.Contains("DeleteIndex", audit, StringComparison.Ordinal);
-        Assert.Contains("studio", audit, StringComparison.Ordinal);
-        Assert.DoesNotContain(key, audit, StringComparison.Ordinal);
     }
 
     [Fact]
-    public async Task ViewersCannotReachAdministrationPagesOrActions()
+    public async Task ViewersCannotReachAdministrationPagesAndRoleChangesEndSessions()
     {
         await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http1, secured: true);
         await host.CreateUserAsync("admin", AdministratorPassword, LeanCorpusRoles.Administrator);
         await host.CreateUserAsync("reader", ViewerPassword, LeanCorpusRoles.Viewer);
         using HttpClient browser = CreateBrowser(host);
 
-        await SubmitAsync(browser, "/studio/sign-in", "/studio/sign-in", new() { ["UserName"] = "reader", ["Password"] = "not the password" },
-            HttpStatusCode.OK, expectText: "incorrect");
-        using HttpResponseMessage signedIn = await PostFormAsync(browser, "/studio/sign-in", "/studio/sign-in",
-            new() { ["UserName"] = "reader", ["Password"] = ViewerPassword, ["ReturnUrl"] = "https://evil.example/" }, HttpStatusCode.Redirect);
-        Assert.Equal("/studio", signedIn.Headers.Location!.OriginalString);
+        await SubmitAsync(browser, "/studio/sign-in", "/studio/sign-in", "sign-in",
+            new() { ["Input.UserName"] = "reader", ["Input.Password"] = "not the password" }, HttpStatusCode.OK, expectText: "incorrect");
+        using HttpResponseMessage signedIn = await PostFormAsync(browser, "/studio/sign-in", "/studio/sign-in", "sign-in",
+            new() { ["Input.UserName"] = "reader", ["Input.Password"] = ViewerPassword, ["Input.ReturnUrl"] = "https://evil.example/" }, HttpStatusCode.Redirect);
+        Assert.Equal("/studio", LocationOf(host, signedIn));
 
         string overview = await GetPageAsync(browser, "/studio");
-        Assert.DoesNotContain("/studio/users", overview, StringComparison.Ordinal);
+        Assert.DoesNotContain("studio/users", overview, StringComparison.Ordinal);
         string indices = await GetPageAsync(browser, "/studio/indices");
-        Assert.DoesNotContain("Create index", indices, StringComparison.Ordinal);
+        Assert.DoesNotContain("data-action=\"create-index\"", indices, StringComparison.Ordinal);
 
         foreach (string page in new[] { "/studio/users", "/studio/api-keys", "/studio/audit" })
         {
-            using HttpResponseMessage denied = await browser.GetAsync(page, TestContext.Current.CancellationToken);
+            using HttpResponseMessage denied = await browser.GetAsync(page, Ct);
             Assert.Equal(HttpStatusCode.Redirect, denied.StatusCode);
-            Assert.StartsWith("/studio/denied", denied.Headers.Location!.PathAndQuery, StringComparison.Ordinal);
+            Assert.StartsWith("/studio/denied", LocationOf(host, denied), StringComparison.Ordinal);
         }
 
-        using HttpResponseMessage create = await PostFormAsync(browser, "/studio/indices", "/studio/indices?handler=Create", new()
-        {
-            ["NewIndexName"] = "forbidden",
-            ["SchemaJson"] = """{"fields":[],"analysis":{}}"""
-        }, HttpStatusCode.Redirect);
-        Assert.StartsWith("/studio/denied", create.Headers.Location!.PathAndQuery, StringComparison.Ordinal);
-        Assert.Empty((await host.Services.GetRequiredService<Rowles.LeanCorpus.Server.Abstractions.Services.IIndexService>().ListAsync(TestContext.Current.CancellationToken)).Value ?? []);
-
         Assert.True((await host.WithUsersAsync(users => users.SetRoleAsync("reader", LeanCorpusRoles.Operator))).Succeeded);
-        using HttpResponseMessage expired = await browser.GetAsync("/studio", TestContext.Current.CancellationToken);
+        using HttpResponseMessage expired = await browser.GetAsync("/studio", Ct);
         Assert.Equal(HttpStatusCode.Redirect, expired.StatusCode);
-        Assert.StartsWith("/studio/sign-in", expired.Headers.Location!.PathAndQuery, StringComparison.Ordinal);
+        Assert.StartsWith("/studio/sign-in", LocationOf(host, expired), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -182,7 +140,7 @@ public sealed partial class StudioTests
 
         // Different user names share the client's budget, and the attempts run in parallel. One form token serves them
         // all: fetching a form per attempt would race the antiforgery cookie.
-        string token = await SignInTokenAsync(browser);
+        string token = await FormTokenAsync(browser, "/studio/sign-in");
         HttpStatusCode[] statuses = await Task.WhenAll(Enumerable.Range(0, 8).Select(attempt =>
             PostSignInAsync(browser, token, $"guess-{attempt}", "not the password")));
         Assert.Equal(3, statuses.Count(status => status == HttpStatusCode.OK));
@@ -191,27 +149,6 @@ public sealed partial class StudioTests
         // Refused before the password is checked: the right password is refused too, and no account is locked.
         Assert.Equal(HttpStatusCode.TooManyRequests, await PostSignInAsync(browser, token, "admin", AdministratorPassword));
         Assert.False(Assert.Single(host.Security.ListUsers()).IsLockedOut);
-    }
-
-    private static async Task<string> SignInTokenAsync(HttpClient browser)
-    {
-        using HttpResponseMessage form = await browser.GetAsync("/studio/sign-in", TestContext.Current.CancellationToken);
-        Match token = AntiforgeryPattern().Match(await form.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
-        Assert.True(token.Success, "No antiforgery token on the sign-in page.");
-        return WebUtility.HtmlDecode(token.Groups[1].Value);
-    }
-
-    private static async Task<HttpStatusCode> PostSignInAsync(HttpClient browser, string token, string userName, string password)
-    {
-        using HttpResponseMessage response = await browser.PostAsync("/studio/sign-in", new FormUrlEncodedContent(new Dictionary<string, string>
-        {
-            ["UserName"] = userName,
-            ["Password"] = password,
-            ["__RequestVerificationToken"] = token,
-        }), TestContext.Current.CancellationToken);
-        if (response.StatusCode == HttpStatusCode.TooManyRequests)
-            Assert.Contains("Too many sign-in attempts", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
-        return response.StatusCode;
     }
 
     [Fact]
@@ -227,26 +164,26 @@ public sealed partial class StudioTests
                 using HttpClient browser = CreateBrowser(host);
 
                 for (int attempt = 0; attempt < 3; attempt++)
-                    await SubmitAsync(browser, "/studio/sign-in", "/studio/sign-in", new() { ["UserName"] = "admin", ["Password"] = "not the password" }, HttpStatusCode.OK);
-                await SubmitAsync(browser, "/studio/sign-in", "/studio/sign-in", new() { ["UserName"] = "admin", ["Password"] = AdministratorPassword },
+                    await SubmitAsync(browser, "/studio/sign-in", "/studio/sign-in", "sign-in", new() { ["Input.UserName"] = "admin", ["Input.Password"] = "not the password" }, HttpStatusCode.OK);
+                await SubmitAsync(browser, "/studio/sign-in", "/studio/sign-in", "sign-in", new() { ["Input.UserName"] = "admin", ["Input.Password"] = AdministratorPassword },
                     HttpStatusCode.OK, expectText: "temporarily locked");
                 Assert.True(Assert.Single(host.Security.ListUsers()).IsLockedOut);
 
                 // An administrator password reset clears the lockout.
                 Assert.True((await host.WithUsersAsync(users => users.SetPasswordAsync("admin", "a replacement password"))).Succeeded);
                 Assert.False(Assert.Single(host.Security.ListUsers()).IsLockedOut);
-                using (HttpResponseMessage signedIn = await PostFormAsync(browser, "/studio/sign-in", "/studio/sign-in",
-                    new() { ["UserName"] = "ADMIN", ["Password"] = "a replacement password" }, HttpStatusCode.Redirect))
-                    Assert.Equal("/studio", signedIn.Headers.Location!.OriginalString);
-                Assert.Contains("Server overview", await GetPageAsync(browser, "/studio"), StringComparison.Ordinal);
+                using (HttpResponseMessage signedIn = await PostFormAsync(browser, "/studio/sign-in", "/studio/sign-in", "sign-in",
+                    new() { ["Input.UserName"] = "ADMIN", ["Input.Password"] = "a replacement password" }, HttpStatusCode.Redirect))
+                    Assert.Equal("/studio", LocationOf(host, signedIn));
+                Assert.Contains("<h1>Overview</h1>", await GetPageAsync(browser, "/studio"), StringComparison.Ordinal);
 
                 // Identity's security stamp ends the session on the next request after a password change.
                 Assert.True((await host.WithUsersAsync(users => users.SetPasswordAsync("admin", "a third long password"))).Succeeded);
-                using HttpResponseMessage expired = await browser.GetAsync("/studio", TestContext.Current.CancellationToken);
+                using HttpResponseMessage expired = await browser.GetAsync("/studio", Ct);
                 Assert.Equal(HttpStatusCode.Redirect, expired.StatusCode);
-                Assert.StartsWith("/studio/sign-in", expired.Headers.Location!.PathAndQuery, StringComparison.Ordinal);
+                Assert.StartsWith("/studio/sign-in", LocationOf(host, expired), StringComparison.Ordinal);
 
-                string store = await File.ReadAllTextAsync(host.Security.StorePath, TestContext.Current.CancellationToken);
+                string store = await File.ReadAllTextAsync(host.Security.StorePath, Ct);
                 Assert.DoesNotContain("a third long password", store, StringComparison.Ordinal);
                 Assert.Contains("\"passwordHash\": \"AQAAAA", store, StringComparison.Ordinal);
             }
@@ -255,8 +192,8 @@ public sealed partial class StudioTests
             await using (ServerHostScope reopened = await ServerHostScope.StartAsync(HttpProtocols.Http1, dataRoot: root, secured: true))
             {
                 using HttpClient browser = CreateBrowser(reopened);
-                await PostFormAsync(browser, "/studio/sign-in", "/studio/sign-in",
-                    new() { ["UserName"] = "admin", ["Password"] = "a third long password" }, HttpStatusCode.Redirect);
+                await PostFormAsync(browser, "/studio/sign-in", "/studio/sign-in", "sign-in",
+                    new() { ["Input.UserName"] = "admin", ["Input.Password"] = "a third long password" }, HttpStatusCode.Redirect);
             }
         }
         finally
@@ -266,6 +203,100 @@ public sealed partial class StudioTests
         }
     }
 
+    [Fact]
+    public void SignInReturnsOnlyToStudioPages()
+    {
+        Assert.Equal("studio/indices/books", StudioAddresses.LocalReturn("/studio/indices/books"));
+        Assert.Equal("studio", StudioAddresses.LocalReturn("/studio"));
+        foreach (string? hostile in new string?[] { "https://evil.example/", "//evil.example/studio", "/\\evil.example", "/v1/indices", "/studio-other", "studio", "/studio\n/x", null })
+            Assert.Equal("studio", StudioAddresses.LocalReturn(hostile));
+    }
+
+    #endregion
+
+    #region Interactive actions
+
+    [Fact]
+    public async Task ConcurrentStudioCallersActAsThemselvesAndAreAuditedAsStudio()
+    {
+        await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http1, secured: true);
+        await host.CreateUserAsync("admin", AdministratorPassword, LeanCorpusRoles.Administrator);
+        await host.CreateUserAsync("reader", ViewerPassword, LeanCorpusRoles.Viewer);
+        await using AsyncServiceScope administrator = await SignedInCircuitAsync(host, "admin");
+        await using AsyncServiceScope reader = await SignedInCircuitAsync(host, "reader");
+        IndexCatalogue adminCatalogue = administrator.ServiceProvider.GetRequiredService<IndexCatalogue>();
+        IndexCatalogue readerCatalogue = reader.ServiceProvider.GetRequiredService<IndexCatalogue>();
+
+        // The two connections run at once; each call carries its own caller.
+        var created = await Task.WhenAll(
+            Task.Run(async () => await adminCatalogue.CreateAsync("studio-books", BooksSchema, Ct), Ct),
+            Task.Run(async () => await readerCatalogue.CreateAsync("forbidden", BooksSchema, Ct), Ct));
+        Assert.Null(created[0].Failure);
+        Assert.Equal("forbidden", created[1].Failure?.Code);
+        Assert.Equal(["studio-books"], (await adminCatalogue.ListAsync(Ct)).Value!.Select(static index => index.Name));
+
+        DocumentActions documents = administrator.ServiceProvider.GetRequiredService<DocumentActions>();
+        var indexed = await documents.IndexAsync("studio-books", "one", """{"title":"Fluent pages in practice","id":"one"}""", true, RequestedWriteDurability.Memory, "studio-key-1", Ct);
+        Assert.Null(indexed.Failure);
+        SearchActions search = reader.ServiceProvider.GetRequiredService<SearchActions>();
+        var request = SearchActions.Parse("""{ "query": { "kind": "match", "field": "title", "text": "fluent" }, "highlight": { "fields": ["title"] } }""").Value!;
+        var found = await search.SearchAsync("studio-books", request, Ct);
+        Assert.Null(found.Failure);
+        // Highlights come back with Studio's own markers, never the request's or the server's markup.
+        string fragment = Assert.Single(Assert.Single(found.Value!.Hits).Highlights!["title"]);
+        Assert.Contains(HighlightMarkers.Open + "Fluent" + HighlightMarkers.Close, fragment, StringComparison.Ordinal);
+        Assert.DoesNotContain("<", fragment, StringComparison.Ordinal);
+        Assert.Equal("forbidden", (await reader.ServiceProvider.GetRequiredService<DocumentActions>().DeleteAsync("studio-books", "one", false, "reader-key", Ct)).Failure?.Code);
+
+        Assert.Equal("confirmation_mismatch", (await adminCatalogue.DeleteAsync("studio-books", "wrong", Ct)).Failure?.Code);
+        Assert.Null((await adminCatalogue.DeleteAsync("studio-books", "studio-books", Ct)).Failure);
+
+        // Security administration runs through the same checks.
+        SecurityActions adminSecurity = administrator.ServiceProvider.GetRequiredService<SecurityActions>();
+        LeanCorpusUserService adminUsers = administrator.ServiceProvider.GetRequiredService<LeanCorpusUserService>();
+        SecurityOutcome added = await adminSecurity.RunAsync(() => adminUsers.CreateUserAsync("writer", "studio writer password", LeanCorpusRoles.Operator), static () => "create user writer as Operator", Ct);
+        Assert.True(added.Succeeded);
+        SecurityOutcome refused = await reader.ServiceProvider.GetRequiredService<SecurityActions>().RunAsync(
+            () => Task.FromResult(new SecurityResult(true)), static () => "should not run", Ct);
+        Assert.Equal("forbidden", refused.Refusal?.Code);
+
+        // A role change in another session denies the reader's next action.
+        Assert.True((await host.WithUsersAsync(users => users.SetRoleAsync("reader", LeanCorpusRoles.Operator))).Succeeded);
+        Assert.Equal("session_expired", (await readerCatalogue.ListAsync(Ct)).Failure?.Code);
+
+        AuditLogReader audit = host.Services.GetRequiredService<AuditLogReader>();
+        IReadOnlyList<AuditRecord> records = [];
+        for (int attempt = 0; attempt < 100 && !records.Any(static record => record.Detail == "create user writer as Operator"); attempt++)
+        {
+            await Task.Delay(50, Ct);
+            records = audit.ReadRecent(100);
+        }
+        AuditRecord createIndex = Assert.Single(records, static record => record.Operation == "CreateIndex");
+        Assert.Equal("studio", createIndex.Transport);
+        Assert.Equal(LeanCorpusUser.IdFor("admin"), createIndex.Subject);
+        Assert.Contains(records, static record => record.Operation == "DeleteIndex" && record.Transport == "studio" && record.Succeeded);
+        AuditRecord securityChange = Assert.Single(records, static record => record.Detail == "create user writer as Operator");
+        Assert.Equal("studio", securityChange.Transport);
+        Assert.Equal(LeanCorpusUser.IdFor("admin"), securityChange.Subject);
+        Assert.DoesNotContain(records, static record => record.Subject == LeanCorpusUser.IdFor("reader") && record.Operation == "CreateIndex");
+    }
+
+    private static async Task<AsyncServiceScope> SignedInCircuitAsync(ServerHostScope host, string userName)
+    {
+        // A Studio connection is one service scope whose authentication state is the signed-in cookie principal.
+        AsyncServiceScope scope = host.Services.CreateAsyncScope();
+        UserManager<LeanCorpusUser> users = scope.ServiceProvider.GetRequiredService<UserManager<LeanCorpusUser>>();
+        LeanCorpusUser user = (await users.FindByNameAsync(userName))!;
+        ClaimsPrincipal principal = await scope.ServiceProvider.GetRequiredService<IUserClaimsPrincipalFactory<LeanCorpusUser>>().CreateAsync(user);
+        IHostEnvironmentAuthenticationStateProvider state = (IHostEnvironmentAuthenticationStateProvider)scope.ServiceProvider.GetRequiredService<AuthenticationStateProvider>();
+        state.SetAuthenticationState(Task.FromResult(new AuthenticationState(principal)));
+        return scope;
+    }
+
+    #endregion
+
+    #region Helpers
+
     private static HttpClient CreateBrowser(ServerHostScope host) => new(new HttpClientHandler
     {
         AllowAutoRedirect = false,
@@ -274,56 +305,82 @@ public sealed partial class StudioTests
     })
     { BaseAddress = host.Address };
 
+    private static string LocationOf(ServerHostScope host, HttpResponseMessage response) => new Uri(host.Address, response.Headers.Location!).PathAndQuery;
+
     private static async Task<string> GetPageAsync(HttpClient browser, string path)
     {
-        using HttpResponseMessage response = await browser.GetAsync(path, TestContext.Current.CancellationToken);
-        string body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        using HttpResponseMessage response = await browser.GetAsync(path, Ct);
+        string body = await response.Content.ReadAsStringAsync(Ct);
         Assert.True(response.StatusCode == HttpStatusCode.OK, $"GET {path}: {(int)response.StatusCode} {response.Headers.Location} {body}");
-        // Every Studio and Admin UI page carries the hardening headers; Studio ships no script.
-        string policy = Assert.Single(response.Headers.GetValues("Content-Security-Policy"));
-        Assert.Contains("default-src 'none'", policy, StringComparison.Ordinal);
-        Assert.Contains("frame-ancestors 'none'", policy, StringComparison.Ordinal);
-        Assert.DoesNotContain("unsafe-inline", policy, StringComparison.Ordinal);
-        string nonce = NoncePattern().Match(policy).Groups[1].Value;
-        Assert.NotEmpty(nonce);
-        Assert.Contains($"<style nonce=\"{nonce}\">", body, StringComparison.Ordinal);
-        Assert.Equal("nosniff", Assert.Single(response.Headers.GetValues("X-Content-Type-Options")));
-        Assert.Equal("DENY", Assert.Single(response.Headers.GetValues("X-Frame-Options")));
-        Assert.DoesNotContain("<script", body, StringComparison.OrdinalIgnoreCase);
+        AssertHardened(response);
         return body;
     }
 
-    private static async Task<string> SubmitAsync(HttpClient browser, string formPage, string action, Dictionary<string, string> fields, HttpStatusCode expected, string? expectText = null)
+    private static void AssertHardened(HttpResponseMessage response)
     {
-        using HttpResponseMessage response = await PostFormAsync(browser, formPage, action, fields, expected);
-        string body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        string policy = Assert.Single(response.Headers.GetValues("Content-Security-Policy"));
+        Assert.Contains("default-src 'none'", policy, StringComparison.Ordinal);
+        Assert.Contains("frame-ancestors 'none'", policy, StringComparison.Ordinal);
+        Assert.Contains("connect-src 'self'", policy, StringComparison.Ordinal);
+        Match script = ScriptPolicyPattern().Match(policy);
+        Assert.True(script.Success, policy);
+        Assert.DoesNotContain("unsafe", script.Value, StringComparison.Ordinal);
+        // Fluent UI needs inline styles (ADR-S008); scripts stay limited to same-origin files and the nonce.
+        Assert.Contains("style-src 'self' 'unsafe-inline'", policy, StringComparison.Ordinal);
+        Assert.Contains("'nonce-", script.Value, StringComparison.Ordinal);
+        Assert.Equal("nosniff", Assert.Single(response.Headers.GetValues("X-Content-Type-Options")));
+        Assert.Equal("DENY", Assert.Single(response.Headers.GetValues("X-Frame-Options")));
+    }
+
+    private static async Task<string> FormTokenAsync(HttpClient browser, string formPage)
+    {
+        Match token = AntiforgeryPattern().Match(await GetPageAsync(browser, formPage));
+        Assert.True(token.Success, $"No antiforgery token on {formPage}.");
+        return WebUtility.HtmlDecode(token.Groups[1].Value);
+    }
+
+    private static async Task<HttpStatusCode> PostSignInAsync(HttpClient browser, string token, string userName, string password)
+    {
+        using HttpResponseMessage response = await browser.PostAsync("/studio/sign-in", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["Input.UserName"] = userName,
+            ["Input.Password"] = password,
+            ["_handler"] = "sign-in",
+            ["__RequestVerificationToken"] = token,
+        }), Ct);
+        if (response.StatusCode == HttpStatusCode.TooManyRequests)
+            Assert.Contains("Too many sign-in attempts", await response.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+        return response.StatusCode;
+    }
+
+    private static async Task<string> SubmitAsync(HttpClient browser, string formPage, string action, string form, Dictionary<string, string> fields, HttpStatusCode expected, string? expectText = null)
+    {
+        using HttpResponseMessage response = await PostFormAsync(browser, formPage, action, form, fields, expected);
+        string body = await response.Content.ReadAsStringAsync(Ct);
         if (expectText is not null)
             Assert.True(body.Contains(expectText, StringComparison.Ordinal), $"POST {action}: '{expectText}' not found in {body}");
         return body;
     }
 
-    private static async Task<HttpResponseMessage> PostFormAsync(HttpClient browser, string formPage, string action, Dictionary<string, string> fields, HttpStatusCode expected)
+    private static async Task<HttpResponseMessage> PostFormAsync(HttpClient browser, string formPage, string action, string form, Dictionary<string, string> fields, HttpStatusCode expected)
     {
-        string page = await GetPageAsync(browser, formPage);
-        Match token = AntiforgeryPattern().Match(page);
-        Assert.True(token.Success, $"No antiforgery token on {formPage}.");
-        fields["__RequestVerificationToken"] = WebUtility.HtmlDecode(token.Groups[1].Value);
-        HttpResponseMessage response = await browser.PostAsync(action, new FormUrlEncodedContent(fields), TestContext.Current.CancellationToken);
+        fields["__RequestVerificationToken"] = await FormTokenAsync(browser, formPage);
+        fields["_handler"] = form;
+        HttpResponseMessage response = await browser.PostAsync(action, new FormUrlEncodedContent(fields), Ct);
         if (response.StatusCode != expected)
         {
-            string body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+            string body = await response.Content.ReadAsStringAsync(Ct);
             response.Dispose();
             Assert.Fail($"POST {action}: expected {(int)expected}, got {(int)response.StatusCode} {response.Headers.Location}: {body}");
         }
         return response;
     }
 
-    [GeneratedRegex("name=\"__RequestVerificationToken\" type=\"hidden\" value=\"([^\"]+)\"")]
+    [GeneratedRegex("name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"")]
     private static partial Regex AntiforgeryPattern();
 
-    [GeneratedRegex("lcs_[0-9a-f]{12}_[A-Za-z0-9_-]{20,}")]
-    private static partial Regex ApiKeyPattern();
+    [GeneratedRegex("script-src [^;]*")]
+    private static partial Regex ScriptPolicyPattern();
 
-    [GeneratedRegex("style-src 'nonce-([0-9a-f]{32})'")]
-    private static partial Regex NoncePattern();
+    #endregion
 }

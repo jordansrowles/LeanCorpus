@@ -1,0 +1,10 @@
+@* Announces the outcome of a successful action to the user and to assistive technology. *@
+@if (!string.IsNullOrEmpty(Text))
+{
+    <FluentMessageBar Intent="MessageBarIntent.Success" class="lc-message" role="status">@Text</FluentMessageBar>
+}
+
+@code {
+    /// <summary>The message, or <see langword="null"/> to show nothing.</summary>
+    [Parameter] public string? Text { get; set; }
+}

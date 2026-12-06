@@ -1,7 +1,12 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
+using Rowles.LeanCorpus.AdminUI;
 using Rowles.LeanCorpus.AdminUI.DependencyInjection;
-using Rowles.LeanCorpus.AdminUI.Models;
-using Rowles.LeanCorpus.AdminUI.Services;
+using Rowles.LeanCorpus.AdminUI.Features.Documents;
+using Rowles.LeanCorpus.AdminUI.Features.Indices;
+using Rowles.LeanCorpus.AdminUI.Features.Maintenance;
+using Rowles.LeanCorpus.AdminUI.Features.Search;
 using Rowles.LeanCorpus.DependencyInjection;
 using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Document.Fields;
@@ -22,40 +27,73 @@ public sealed class AdminUIDIAdapterTests
     #region Admin UI over code-registered indexes
 
     [Fact]
-    public async Task AdminPagesListInspectQueryAndMaintainCodeRegisteredIndexes()
+    public async Task AdminViewsListInspectSearchAndMaintainCodeRegisteredIndexes()
     {
         string root = RepositoryTemporaryStorage.NewPath("server-tests", "admin-ui-di-");
         try
         {
-            await using ServiceProvider services = await BuildAsync(root);
-            LeanCorpusAdminQueries queries = services.GetRequiredService<LeanCorpusAdminQueries>();
+            await using ServiceProvider services = await BuildAsync(root, adminUser: SignedIn());
+            await using AsyncServiceScope scope = services.CreateAsyncScope();
+            IndexCatalogue catalogue = scope.ServiceProvider.GetRequiredService<IndexCatalogue>();
+            SearchActions search = scope.ServiceProvider.GetRequiredService<SearchActions>();
+            MaintenanceActions maintenance = scope.ServiceProvider.GetRequiredService<MaintenanceActions>();
+            DocumentActions documents = scope.ServiceProvider.GetRequiredService<DocumentActions>();
 
-            IndexListModel list = await queries.ListAsync(static name => name, Ct);
-            Assert.Null(list.Error);
-            Assert.Equal(["archive", "products"], list.Rows.Select(static row => row.Name));
-            Assert.Equal(2, list.Rows.Single(static row => row.Name == "products").DocumentCount);
+            var list = await catalogue.ListAsync(Ct);
+            Assert.Null(list.Failure);
+            Assert.Equal(["archive", "products"], list.Value!.Select(static row => row.Name));
+            Assert.Equal(2, list.Value!.Single(static row => row.Name == "products").DocumentCount);
 
-            IndexDetailsModel details = await queries.DetailsAsync("products", new AdminCapabilities(true, true), static name => name, Ct);
-            Assert.Null(details.Error);
-            Assert.NotEmpty(details.Segments);
-            Assert.Equal(2, details.Statistics!.DocumentCount);
+            var overview = await catalogue.OverviewAsync("products", Ct);
+            Assert.Null(overview.Failure);
+            Assert.NotEmpty(overview.Value!.Segments);
+            Assert.All(overview.Value.Segments, static segment => Assert.False(string.IsNullOrEmpty(segment.Name)));
+            Assert.Equal(2, overview.Value.Statistics!.DocumentCount);
 
-            QueryRunModel sample = await queries.QueryAsync("products", LeanCorpusAdminQueries.SampleQuery, 10, null, Ct);
-            Assert.Null(sample.Error);
-            Assert.Equal(2, sample.Response!.TotalHits);
-            QueryRunModel explained = await queries.QueryAsync("products", """{ "kind": "term", "field": "body", "value": "kettle" }""", 10, "k1", Ct);
-            Assert.Null(explained.Error);
-            Assert.Equal("k1", Assert.Single(explained.Response!.Hits).DocumentId);
-            Assert.True(explained.Explanation!.IsMatch);
+            var sample = await search.SearchAsync("products", SearchActions.Parse(SearchActions.SampleRequest).Value!, Ct);
+            Assert.Null(sample.Failure);
+            Assert.Equal(2, sample.Value!.TotalHits);
+            var term = SearchActions.Parse("""{ "query": { "kind": "term", "field": "body", "value": "kettle" }, "size": 10 }""").Value!;
+            var hit = Assert.Single((await search.SearchAsync("products", term, Ct)).Value!.Hits);
+            Assert.Equal("k1", hit.DocumentId);
+            Assert.True((await search.ExplainAsync("products", "k1", term.Query, Ct)).Value!.IsMatch);
+            Assert.Equal(1, (await search.CountAsync("products", term.Query, Ct)).Value!.Count);
+            Assert.Equal("invalid_request", SearchActions.Parse("""{ "query": { "kind": "matchAll" }, "size": 1000 }""").Failure?.Code);
+            Assert.Equal("invalid_json", SearchActions.Parse("{").Failure?.Code);
 
-            Assert.True((await queries.RunAsync("products", "commit", cancellationToken: Ct)).Succeeded);
-            Assert.True((await queries.RunAsync("products", "forcemerge", 1, Ct)).Succeeded);
-            Assert.True((await queries.RunAsync("products", "refresh", cancellationToken: Ct)).Succeeded);
-            Assert.Contains("index_read_only", (await queries.RunAsync("archive", "commit", cancellationToken: Ct)).Message, StringComparison.Ordinal);
+            Assert.True((await maintenance.CommitAsync("products", Ct)).IsSuccess);
+            Assert.True((await maintenance.ForceMergeAsync("products", 1, Ct)).IsSuccess);
+            Assert.True((await maintenance.RefreshAsync("products", Ct)).IsSuccess);
+            Assert.Equal("index_read_only", (await maintenance.CommitAsync("archive", Ct)).Failure?.Code);
 
-            Assert.Contains("feature_unavailable", (await queries.CreateAsync("other", LeanCorpusAdminQueries.SampleSchema, Ct)).Message, StringComparison.Ordinal);
-            Assert.Contains("feature_unavailable", (await queries.DeleteAsync("products", "products", Ct)).Message, StringComparison.Ordinal);
-            Assert.Contains("feature_unavailable", (await queries.IndexDocumentAsync("products", "k3", """{"body":"cup"}""", Ct)).Message, StringComparison.Ordinal);
+            Assert.Equal("feature_unavailable", (await catalogue.CreateAsync("other", IndexCatalogue.SampleSchema, Ct)).Failure?.Code);
+            Assert.Equal("feature_unavailable", (await catalogue.DeleteAsync("products", "products", Ct)).Failure?.Code);
+            Assert.Equal("feature_unavailable", (await documents.IndexAsync("products", "k3", """{"body":"cup"}""", false, RequestedWriteDurability.Memory, "key-1", Ct)).Failure?.Code);
+            Assert.Equal("teapot", (await documents.GetAsync("products", "k2", Ct)).Value!.Document!.Value.GetProperty("body").GetString());
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task AdminViewsRefuseAnonymousAndUnderPrivilegedCallers()
+    {
+        string root = RepositoryTemporaryStorage.NewPath("server-tests", "admin-ui-di-");
+        try
+        {
+            await using (ServiceProvider anonymous = await BuildAsync(root, adminUser: new ClaimsPrincipal(new ClaimsIdentity())))
+            {
+                await using AsyncServiceScope scope = anonymous.CreateAsyncScope();
+                Assert.Equal("unauthenticated", (await scope.ServiceProvider.GetRequiredService<IndexCatalogue>().ListAsync(Ct)).Failure?.Code);
+            }
+
+            await using ServiceProvider viewer = await BuildAsync(root, adminUser: SignedIn("Viewer"), operatorRole: "Operator");
+            await using AsyncServiceScope viewerScope = viewer.CreateAsyncScope();
+            Assert.Null((await viewerScope.ServiceProvider.GetRequiredService<IndexCatalogue>().ListAsync(Ct)).Failure);
+            Assert.Equal("forbidden", (await viewerScope.ServiceProvider.GetRequiredService<MaintenanceActions>().CommitAsync("products", Ct)).Failure?.Code);
         }
         finally
         {
@@ -132,7 +170,14 @@ public sealed class AdminUIDIAdapterTests
 
     #endregion
 
-    private static async Task<ServiceProvider> BuildAsync(string root, Action<LeanCorpusIndexAdminOptions>? configure = null)
+    private static ClaimsPrincipal SignedIn(string role = "Administrator") =>
+        new(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "user:tester"), new Claim(ClaimTypes.Name, "tester"), new Claim(ClaimTypes.Role, role)], "test"));
+
+    private static async Task<ServiceProvider> BuildAsync(
+        string root,
+        Action<LeanCorpusIndexAdminOptions>? configure = null,
+        ClaimsPrincipal? adminUser = null,
+        string? operatorRole = null)
     {
         // A read-only open needs an existing committed index, so create the archive first.
         await using (ServiceProvider seed = new ServiceCollection()
@@ -148,7 +193,19 @@ public sealed class AdminUIDIAdapterTests
             seeding.Commit();
         }
 
-        ServiceProvider services = new ServiceCollection()
+        ServiceCollection collection = new();
+        if (adminUser is not null)
+        {
+            collection.AddLogging();
+            collection.AddLeanCorpusAdminUI(options =>
+            {
+                if (operatorRole is not null)
+                    options.OperatePolicy = "operators";
+            });
+            collection.AddAuthorizationCore(options => options.AddPolicy("operators", policy => policy.RequireRole(operatorRole ?? "Operator")));
+            collection.AddScoped<AuthenticationStateProvider>(_ => new FixedAuthenticationState(adminUser));
+        }
+        ServiceProvider services = collection
             .AddLeanCorpus(indexes => indexes
                 .Add("products", definition =>
                 {
@@ -166,8 +223,8 @@ public sealed class AdminUIDIAdapterTests
                 options.DefaultSearchField = "body";
                 configure?.Invoke(options);
             })
-            .AddSingleton<LeanCorpusAdminQueries>()
-            .BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true });
+            // Fluent UI registers browser services that need a circuit, so only the plain host validates every registration.
+            .BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = adminUser is null });
 
         LeanCorpusIndexReference products = await services.GetRequiredService<ILeanCorpusIndexProvider>().AcquireAsync("products", Ct);
         using LeanCorpusIndexOperation operation = products.EnterOperation();
@@ -180,5 +237,10 @@ public sealed class AdminUIDIAdapterTests
         }
         operation.Commit(refresh: true);
         return services;
+    }
+
+    private sealed class FixedAuthenticationState(ClaimsPrincipal user) : AuthenticationStateProvider
+    {
+        public override Task<AuthenticationState> GetAuthenticationStateAsync() => Task.FromResult(new AuthenticationState(user));
     }
 }

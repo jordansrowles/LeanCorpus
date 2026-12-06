@@ -1,0 +1,120 @@
+@page "/studio"
+@attribute [Authorize(Policy = LeanCorpusSecurityServiceCollectionExtensions.ViewerPolicy)]
+@using Rowles.LeanCorpus.AdminUI.Features.Indices
+@using Rowles.LeanCorpus.Server.Abstractions.Contracts.Inspection
+@using Rowles.LeanCorpus.Server.Abstractions.Services
+@implements IDisposable
+@inject LeanCorpusAdminAccess Access
+@inject IHealthService Health
+@inject IndexCatalogue Catalogue
+
+<PageTitle>Overview - LeanCorpus Studio</PageTitle>
+<div class="lc-admin">
+    <div class="lc-page-header">
+        <h1>Overview</h1>
+        <FluentButton OnClick="LoadAsync" Loading="_loading" data-action="refresh-overview">Refresh</FluentButton>
+    </div>
+
+    @if (_loading && _health is null && _indices is null)
+    {
+        <LoadingState Text="Loading the server overview" />
+    }
+    <FailureMessage Failure="_failure" RequestId="_requestId" />
+
+    <section class="lc-summary" aria-label="Server summary">
+        <div class="lc-tile">
+            <span class="lc-tile-label">Health</span>
+            <span class="lc-tile-value" data-health="@(_health?.Status ?? "unknown")">@(_health is null ? "Unknown" : _health.IsHealthy ? "Healthy" : "Unhealthy")</span>
+            @if (_health?.Reason is { } reason)
+            {
+                <span class="lc-note">@reason</span>
+            }
+        </div>
+        <div class="lc-tile">
+            <span class="lc-tile-label">Indices</span>
+            <span class="lc-tile-value">@(_indices is null ? "-" : DisplayFormat.Count(_indices.Count))</span>
+        </div>
+        <div class="lc-tile">
+            <span class="lc-tile-label">Documents</span>
+            <span class="lc-tile-value">@(_indices is null ? "-" : DisplayFormat.Count(_indices.Sum(static index => index.DocumentCount)))</span>
+        </div>
+        <div class="lc-tile">
+            <span class="lc-tile-label">Storage</span>
+            <span class="lc-tile-value">@(_indices is null ? "-" : DisplayFormat.Bytes(_indices.Sum(static index => index.StorageBytes)))</span>
+        </div>
+    </section>
+
+    @if (_health?.Indices is { Count: > 0 } indexHealth)
+    {
+        <h2>Index health</h2>
+        <div class="lc-scroll" tabindex="0" role="region" aria-label="Index health">
+            <table class="lc-table">
+                <thead>
+                    <tr><th scope="col">Index</th><th scope="col">Mode</th><th scope="col">Visible generation</th><th scope="col">Durable generation</th><th scope="col">Pending</th><th scope="col">Last commit</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (IndexHealthSummary index in indexHealth)
+                    {
+                        <tr>
+                            <th scope="row"><a href="@AdminLinks.Index(AdminOptions, index.IndexName, null)">@index.IndexName</a></th>
+                            <td>@index.Mode</td>
+                            <td>@index.VisibleGeneration</td>
+                            <td>@index.DurableGeneration</td>
+                            <td>@DisplayFormat.Count(index.PendingOperations)</td>
+                            <td>
+                                @DisplayFormat.Time(index.LastSuccessfulCommitUtc)
+                                @if (index.LastCommitError is { } commitError)
+                                {
+                                    <span class="lc-note"> (last attempt failed: @commitError)</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+    <p><a href="@AdminLinks.Root(AdminOptions)">Manage indices</a></p>
+</div>
+
+@code {
+    private readonly RequestGate _gate = new();
+    private bool _loading;
+    private HealthResponse? _health;
+    private IReadOnlyList<IndexRow>? _indices;
+    private ApiFailure? _failure;
+    private string? _requestId;
+
+    [Inject] private LeanCorpusAdminUIOptions AdminOptions { get; set; } = default!;
+
+    /// <inheritdoc />
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        CancellationToken token = _gate.Next();
+        _loading = true;
+        try
+        {
+            ServiceResult<HealthResponse> health = await Access.RunAsync(AdminPermission.View, Health.GetHealthAsync, token);
+            ServiceResult<IReadOnlyList<IndexRow>> list = await Catalogue.ListAsync(token);
+            if (!_gate.IsCurrent(token))
+                return;
+            _health = health.Value;
+            _indices = list.Value;
+            _failure = health.Failure ?? list.Failure;
+            _requestId = health.Failure is not null ? health.Metadata.RequestId : list.Failure is not null ? list.Metadata.RequestId : null;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+        }
+        finally
+        {
+            if (_gate.IsCurrent(token))
+                _loading = false;
+        }
+    }
+
+    /// <inheritdoc />
+    public void Dispose() => _gate.Dispose();
+}

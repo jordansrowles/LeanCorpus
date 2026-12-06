@@ -223,6 +223,61 @@ jobs:
           path: artifacts/test/runs
           if-no-files-found: warn
 
+  studio-browser-linux:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/bbq-retrieval-quality' || startsWith(github.ref, 'refs/heads/stabilise/') || startsWith(github.event.head_commit.message, '[deploy]')
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright/dotnet:v1.63.0-noble
+      # Browser tests exercise only the local, same-commit Studio host.
+      options: --ipc=host --init
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        framework: [net10.0, net11.0]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with: { dotnet-version: '10.0.x' }
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '11.0.x'
+      - name: Verify Playwright container toolchain
+        shell: bash
+        run: |
+          command -v git
+          command -v pwsh
+          command -v dotnet
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git -c "safe.directory=$GITHUB_WORKSPACE" -C "$GITHUB_WORKSPACE" rev-parse --show-toplevel
+          test -w "$GITHUB_WORKSPACE"
+          mkdir -p artifacts
+          test -w artifacts
+          dotnet --list-sdks
+      - name: Bootstrap managed DevOps host
+        shell: pwsh
+        run: pwsh -NoProfile -File ./devops.ps1 bootstrap
+      - name: Build Studio browser test target
+        shell: pwsh
+        run: ./devops build --project src/server/devops/Rowles.LeanCorpus.Server.Studio.FunctionalTests/Rowles.LeanCorpus.Server.Studio.FunctionalTests.csproj --framework '${{ matrix.framework }}'
+      - name: Run Studio browser tests
+        shell: pwsh
+        run: ./devops test server-studio-functional --ci --framework '${{ matrix.framework }}' --hang-timeout 100s
+      - name: Upload Studio build diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-studio-${{ matrix.framework }}-build-diagnostics
+          path: artifacts/build/runs
+          if-no-files-found: warn
+      - name: Upload Studio browser test artefacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-studio-${{ matrix.framework }}-test-results
+          path: artifacts/test/runs
+          if-no-files-found: warn
+
   coverage:
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/bbq-retrieval-quality' || startsWith(github.ref, 'refs/heads/stabilise/') || startsWith(github.event.head_commit.message, '[deploy]')
     runs-on: ubuntu-latest
