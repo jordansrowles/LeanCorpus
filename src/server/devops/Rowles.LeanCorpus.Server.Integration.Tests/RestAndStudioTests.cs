@@ -170,7 +170,7 @@ public sealed class RestAndStudioTests
         }, HttpStatusCode.ServiceUnavailable);
         Assert.Equal("consistency_unavailable", unsupportedConsistency.RootElement.GetProperty("failure").GetProperty("code").GetString());
 
-        using JsonDocument unsupportedInspection = await SendFailureAsync(client, HttpMethod.Get, "/v1/indices/books/inspection/terms", null, HttpStatusCode.UnprocessableEntity);
+        using JsonDocument unsupportedInspection = await SendFailureAsync(client, HttpMethod.Get, "/v1/indices/books/inspection/vectorgraph", null, HttpStatusCode.UnprocessableEntity);
         Assert.Equal("inspection_not_supported", unsupportedInspection.RootElement.GetProperty("failure").GetProperty("code").GetString());
 
         foreach (string endpoint in new[] { "schema", "stats", "inspection/fields", "inspection/segments", "inspection/documents", "inspection/storage" })
@@ -378,6 +378,65 @@ public sealed class RestAndStudioTests
             query = new { kind = "matchAll" },
             aggregations = new[] { new { name = "bad", field = "title", kind = 0 } },
         }, HttpStatusCode.BadRequest)) { }
+    }
+
+    [Fact]
+    public async Task AnalyseAndTypedInspectionWorkOverRest()
+    {
+        await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http1);
+        using HttpClient client = host.CreateHttpClient();
+        using (await SendSuccessAsync(client, HttpMethod.Put, "/v1/indices/shop", new
+        {
+            indexName = "shop",
+            schema = new
+            {
+                fields = new object[] { new { name = "title", type = 0, indexed = true, stored = true } },
+                analysis = new Dictionary<string, object>(),
+            },
+            topology = new { shardCount = 1, replicaCount = 0 },
+            settings = new { },
+        })) { }
+        using (await SendSuccessAsync(client, HttpMethod.Post, "/v1/indices/shop/documents:bulk", new
+        {
+            indexName = "shop",
+            refresh = true,
+            operations = new object[]
+            {
+                new { kind = 0, documentId = "a", document = new { title = "Red running shoes" } },
+                new { kind = 0, documentId = "b", document = new { title = "Trail running shoes" } },
+            },
+        })) { }
+        using (await SendSuccessAsync(client, HttpMethod.Post, "/v1/indices/shop/commit", new { })) { }
+
+        using JsonDocument analysed = await SendSuccessAsync(client, HttpMethod.Post, "/v1/analyse", new
+        {
+            text = "Quick FOX",
+            definition = new { tokeniser = "whitespace", characterFilters = Array.Empty<string>(), tokenFilters = new[] { "lowercase" } },
+            includeStages = true,
+        });
+        JsonElement analysis = analysed.RootElement.GetProperty("value");
+        Assert.Equal(["quick", "fox"], analysis.GetProperty("tokens").EnumerateArray().Select(token => token.GetProperty("term").GetString()));
+        Assert.Equal(2, analysis.GetProperty("stages").GetArrayLength());
+        using (JsonDocument indexAnalysed = await SendSuccessAsync(client, HttpMethod.Post, "/v1/indices/shop/analyse", new { text = "Running", field = "title" }))
+            Assert.Equal("running", indexAnalysed.RootElement.GetProperty("value").GetProperty("tokens")[0].GetProperty("term").GetString());
+
+        using JsonDocument terms = await GetSuccessAsync(client, "/v1/indices/shop/inspection/terms?field=title&prefix=r&limit=1");
+        JsonElement termPage = terms.RootElement.GetProperty("value");
+        Assert.Equal("red", termPage.GetProperty("terms")[0].GetProperty("term").GetString());
+        Assert.Equal("red", termPage.GetProperty("nextAfter").GetString());
+        using (JsonDocument rest = await GetSuccessAsync(client, "/v1/indices/shop/inspection/terms?field=title&prefix=r&after=red"))
+            Assert.Equal("running", rest.RootElement.GetProperty("value").GetProperty("terms")[0].GetProperty("term").GetString());
+        using (JsonDocument postings = await GetSuccessAsync(client, "/v1/indices/shop/inspection/postings?field=title&term=shoes&positions=false"))
+            Assert.Equal(2, postings.RootElement.GetProperty("value").GetProperty("postings").GetArrayLength());
+        using (JsonDocument document = await GetSuccessAsync(client, "/v1/indices/shop/inspection/documents/a"))
+            Assert.Equal("a", document.RootElement.GetProperty("value").GetProperty("documentId").GetString());
+        using (JsonDocument commit = await GetSuccessAsync(client, "/v1/indices/shop/inspection/commit"))
+            Assert.Equal(2, commit.RootElement.GetProperty("value").GetProperty("liveDocumentCount").GetInt32());
+        using (await GetSuccessAsync(client, "/v1/indices/shop/inspection/field-statistics")) { }
+
+        using (await SendFailureAsync(client, HttpMethod.Get, "/v1/indices/shop/inspection/terms?field=nope", null, HttpStatusCode.BadRequest)) { }
+        using (await SendFailureAsync(client, HttpMethod.Get, "/v1/indices/shop/inspection/documents/zzz", null, HttpStatusCode.NotFound)) { }
+        using (await SendFailureAsync(client, HttpMethod.Post, "/v1/analyse", new { text = "x", field = "title" }, HttpStatusCode.BadRequest)) { }
     }
 
     private static async Task<JsonDocument> GetSuccessAsync(HttpClient client, string path)

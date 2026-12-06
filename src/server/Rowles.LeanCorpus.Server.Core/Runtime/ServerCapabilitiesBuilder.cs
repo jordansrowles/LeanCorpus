@@ -38,6 +38,8 @@ internal static class ServerCapabilitiesBuilder
             [nameof(options.MaximumMoreLikeThisTerms)] = options.MaximumMoreLikeThisTerms,
             [nameof(options.MaximumHybridQueries)] = options.MaximumHybridQueries,
             [nameof(options.MaximumGeoShapePoints)] = options.MaximumGeoShapePoints,
+            [nameof(options.MaximumAnalyseTextChars)] = options.MaximumAnalyseTextChars,
+            [nameof(options.MaximumAnalyseTokens)] = options.MaximumAnalyseTokens,
             [nameof(options.MaximumAggregations)] = options.MaximumAggregations,
             [nameof(options.MaximumAggregationBuckets)] = options.MaximumAggregationBuckets,
             [nameof(options.MaximumHighlightFields)] = options.MaximumHighlightFields,

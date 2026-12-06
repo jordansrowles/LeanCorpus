@@ -83,6 +83,13 @@ public sealed class LeanCorpusIndexGrpcService(IIndexService indices, IIndexMain
         return GrpcContractMapper.ToGrpc(result.Metadata, GrpcContractMapper.Unwrap(result));
     }
 
+    /// <inheritdoc />
+    public override async Task<V1.AnalyseResponse> Analyse(V1.AnalyseRequest request, ServerCallContext context)
+    {
+        ServiceResult<AnalyseResponse> result = await indices.AnalyseAsync(request.HasIndexName ? request.IndexName : null, GrpcContractMapper.ToContract(request), context.CancellationToken).ConfigureAwait(false);
+        return GrpcContractMapper.ToGrpc(result.Metadata, GrpcContractMapper.Unwrap(result));
+    }
+
     private static UpdateIndexSchemaRequest ToContract(V1.UpdateSchemaRequest request) =>
         new(request.IndexName, GrpcContractMapper.ToContract(request.Schema), request.HasConfirmationToken ? request.ConfirmationToken : null);
 

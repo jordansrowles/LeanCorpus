@@ -645,6 +645,76 @@ public sealed class GrpcTransportTests
     }
 
     [Fact]
+    public async Task AnalyseAndTypedInspectionWorkOverGrpc()
+    {
+        await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http2);
+        using LeanCorpusClient client = host.CreateGrpcClient();
+        IndexSchema schema = new()
+        {
+            Fields =
+            {
+                new FieldDefinition { Name = "title", Type = FieldType.Text, Indexed = true, Stored = true, Analyser = "folded" },
+                new FieldDefinition { Name = "brand", Type = FieldType.Keyword, Indexed = true, Stored = true },
+            },
+        };
+        AnalysisDefinition folded = new() { Tokeniser = "standard" };
+        folded.TokenFilters.Add(["lowercase", "accent_folding"]);
+        schema.Analysis.Add("folded", folded);
+        await client.Indices.CreateIndexAsync(new CreateIndexRequest { IndexName = "shop", Schema = schema }, cancellationToken: Ct);
+        BulkDocumentsRequest bulk = new() { IndexName = "shop", Refresh = true };
+        bulk.Operations.Add(DocumentJson.Index("a", """{"title":"Café apple","brand":"swift"}"""));
+        bulk.Operations.Add(DocumentJson.Index("b", """{"title":"Apple banana","brand":"peak"}"""));
+        bulk.Operations.Add(DocumentJson.Index("c", """{"title":"Cherry apple","brand":"peak"}"""));
+        await client.Documents.BulkDocumentsAsync(bulk, cancellationToken: Ct);
+        await client.Indices.CommitIndexAsync(new IndexRequest { IndexName = "shop" }, cancellationToken: Ct);
+
+        AnalyseResponse analysed = await client.Indices.AnalyseAsync(new AnalyseRequest { IndexName = "shop", Text = "Café OLÉ", Field = "title", IncludeStages = true }, cancellationToken: Ct);
+        Assert.Equal("folded", analysed.Analyser);
+        Assert.Equal(["cafe", "ole"], analysed.Tokens.Select(token => token.Term));
+        Assert.Equal((5, 8), (analysed.Tokens[1].StartOffset, analysed.Tokens[1].EndOffset));
+        Assert.Equal(3, analysed.Stages.Count);
+        AnalyseResponse builtIn = await client.Indices.AnalyseAsync(new AnalyseRequest { Text = "running", Analyser = "en" }, cancellationToken: Ct);
+        Assert.Equal("run", Assert.Single(builtIn.Tokens).Term);
+        RpcException badField = await Assert.ThrowsAsync<RpcException>(() => client.Indices.AnalyseAsync(new AnalyseRequest { IndexName = "shop", Text = "x", Field = "missing" }, cancellationToken: Ct).ResponseAsync);
+        Assert.Equal((StatusCode.InvalidArgument, "invalid_analyse_request"), (badField.StatusCode, Failure(badField).Code));
+
+        List<string> streamed = [];
+        int pages = 0;
+        using (AsyncServerStreamingCall<TermsInspectionResponse> call = client.Inspection.StreamTerms(new TermsInspectionRequest { IndexName = "shop", Field = "title", Limit = 2 }, cancellationToken: Ct))
+        {
+            await foreach (TermsInspectionResponse page in call.ResponseStream.ReadAllAsync(Ct))
+            {
+                pages++;
+                streamed.AddRange(page.Terms.Select(term => term.Term));
+            }
+        }
+        Assert.Equal(["apple", "banana", "cafe", "cherry"], streamed);
+        Assert.Equal(2, pages);
+
+        PostingsInspectionResponse postings = await client.Inspection.InspectPostingsAsync(new PostingsInspectionRequest { IndexName = "shop", Field = "title", Term = "apple", Limit = 2 }, cancellationToken: Ct);
+        Assert.Equal(["a", "b"], postings.Postings.Select(posting => posting.DocumentId));
+        Assert.True(postings.HasNextAfterDocument);
+        int streamedPostings = 0;
+        using (AsyncServerStreamingCall<PostingsInspectionResponse> call = client.Inspection.StreamPostings(new PostingsInspectionRequest { IndexName = "shop", Field = "brand", Term = "peak", Limit = 1, ExcludePositions = true }, cancellationToken: Ct))
+        {
+            await foreach (PostingsInspectionResponse page in call.ResponseStream.ReadAllAsync(Ct))
+                streamedPostings += page.Postings.Count;
+        }
+        Assert.Equal(2, streamedPostings);
+
+        DocumentInspectionResponse document = await client.Inspection.InspectDocumentAsync(new DocumentInspectionRequest { IndexName = "shop", DocumentId = "b" }, cancellationToken: Ct);
+        Assert.Equal(["b"], document.StoredFields["_id"].Values);
+        RpcException absent = await Assert.ThrowsAsync<RpcException>(() => client.Inspection.InspectDocumentAsync(new DocumentInspectionRequest { IndexName = "shop", DocumentId = "zzz" }, cancellationToken: Ct).ResponseAsync);
+        Assert.Equal((StatusCode.NotFound, "document_not_found"), (absent.StatusCode, Failure(absent).Code));
+
+        CommitInspectionResponse commit = await client.Inspection.InspectCommitAsync(new IndexRequest { IndexName = "shop" }, cancellationToken: Ct);
+        Assert.Equal(3, commit.LiveDocumentCount);
+        Assert.NotEmpty(commit.Segments);
+        FieldStatisticsResponse fields = await client.Inspection.InspectFieldStatisticsAsync(new IndexRequest { IndexName = "shop" }, cancellationToken: Ct);
+        Assert.Equal("Text", fields.Fields.Single(field => field.Name == "title").SchemaType);
+    }
+
+    [Fact]
     public async Task CommitAndForceMergeRunOverGrpc()
     {
         await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http2);

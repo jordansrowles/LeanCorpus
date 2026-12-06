@@ -390,6 +390,83 @@ message ScanBatch { repeated SearchHit hits = 1; bytes cursor_json = 2; int64 to
 
 message InspectionRequest { string index_name = 1; string resource = 2; int32 limit = 3; map<string, string> arguments = 4; }
 message InspectionResponse { ResponseMetadata metadata = 1; string resource = 2; bytes data_json = 3; bool is_truncated = 4; optional int64 metadata_epoch = 5; }
+message AnalyseRequest {
+  optional string index_name = 1;
+  string text = 2;
+  optional string field = 3;
+  optional string analyser = 4;
+  AnalysisDefinition definition = 5;
+  bool include_stages = 6;
+}
+message AnalysedTerm { string term = 1; int32 position = 2; int32 start_offset = 3; int32 end_offset = 4; string type = 5; int32 position_length = 6; }
+message AnalysisStage { string name = 1; repeated AnalysedTerm tokens = 2; }
+message AnalyseResponse { ResponseMetadata metadata = 1; string analyser = 2; repeated AnalysedTerm tokens = 3; bool is_truncated = 4; repeated AnalysisStage stages = 5; }
+message TermsInspectionRequest { string index_name = 1; string field = 2; optional string prefix = 3; optional string after = 4; int32 limit = 5; }
+message InspectedTerm { string term = 1; int32 document_frequency = 2; int64 total_term_frequency = 3; }
+message TermsInspectionResponse { ResponseMetadata metadata = 1; string field = 2; optional int64 commit_generation = 3; repeated InspectedTerm terms = 4; optional string next_after = 5; }
+message PostingsInspectionRequest { string index_name = 1; string field = 2; string term = 3; optional int32 after_document = 4; int32 limit = 5; bool exclude_positions = 6; }
+message InspectedPosting { int32 internal_document_id = 1; optional string document_id = 2; string segment_id = 3; int32 frequency = 4; repeated int32 positions = 5; }
+message PostingsInspectionResponse { ResponseMetadata metadata = 1; string field = 2; string term = 3; optional int64 commit_generation = 4; repeated InspectedPosting postings = 5; optional int32 next_after_document = 6; }
+message DocumentInspectionRequest { string index_name = 1; string document_id = 2; }
+message InspectedValues { repeated string values = 1; }
+message InspectedDocValue { string field = 1; string kind = 2; repeated string values = 3; }
+message DocumentInspectionResponse {
+  ResponseMetadata metadata = 1;
+  string document_id = 2;
+  int32 internal_document_id = 3;
+  string segment_id = 4;
+  optional int64 commit_generation = 5;
+  map<string, InspectedValues> stored_fields = 6;
+  repeated InspectedDocValue doc_values = 7;
+  map<string, int32> vector_dimensions = 8;
+  bool is_truncated = 9;
+}
+message InspectedFile { string file_name = 1; string codec_name = 2; optional int32 format_version = 3; optional int32 current_format_version = 4; }
+message InspectedSegment {
+  string segment_id = 1;
+  optional int32 document_count = 2;
+  optional int32 live_document_count = 3;
+  optional int32 commit_generation = 4;
+  optional int32 delete_generation = 5;
+  int64 size_bytes = 6;
+  optional bool is_compound = 7;
+  repeated InspectedFile files = 8;
+  repeated string warnings = 9;
+}
+message InspectedIssue { string severity = 1; string code = 2; string message = 3; optional string file_name = 4; }
+message CommitInspectionResponse {
+  ResponseMetadata metadata = 1;
+  optional int64 commit_generation = 2;
+  optional int64 content_token = 3;
+  int32 document_count = 4;
+  int32 live_document_count = 5;
+  int32 deleted_document_count = 6;
+  int32 file_count = 7;
+  int64 total_size_bytes = 8;
+  bool has_unsupported_future_format = 9;
+  bool has_outdated_codec = 10;
+  bool has_unknown_format = 11;
+  int32 orphan_file_count = 12;
+  repeated InspectedSegment segments = 13;
+  repeated InspectedIssue issues = 14;
+}
+message InspectedField {
+  string name = 1;
+  optional string schema_type = 2;
+  bool indexed = 3;
+  bool stored = 4;
+  bool has_doc_values = 5;
+  bool has_term_vectors = 6;
+  int32 document_count = 7;
+  optional int64 unique_term_count = 8;
+  optional int64 total_term_frequency = 9;
+  optional int32 vector_dimension = 10;
+  optional string vector_quantisation = 11;
+  optional bool has_vector_graph = 12;
+  optional int32 vector_graph_node_count = 13;
+  optional string spatial_kind = 14;
+}
+message FieldStatisticsResponse { ResponseMetadata metadata = 1; optional int64 commit_generation = 2; repeated InspectedField fields = 3; }
 message IndexHealthSummary {
   string index_name = 1;
   string index_id = 2;
@@ -439,8 +516,21 @@ service IndexService {
   // Applies a proposed schema when no change needs a reindex; fails with FAILED_PRECONDITION otherwise.
   rpc UpdateSchema (UpdateSchemaRequest) returns (SchemaCompatibilityResponse);
   rpc GetCapabilities (google.protobuf.Empty) returns (ServerCapabilitiesResponse);
+  // Analyses text with an index's analysis when index_name is set, otherwise with built-in or inline analysis.
+  rpc Analyse (AnalyseRequest) returns (AnalyseResponse);
 }
-service InspectionService { rpc Inspect (InspectionRequest) returns (InspectionResponse); }
+service InspectionService {
+  rpc Inspect (InspectionRequest) returns (InspectionResponse);
+  rpc InspectTerms (TermsInspectionRequest) returns (TermsInspectionResponse);
+  // Streams every page of a term listing, following the cursor until the listing ends.
+  rpc StreamTerms (TermsInspectionRequest) returns (stream TermsInspectionResponse);
+  rpc InspectPostings (PostingsInspectionRequest) returns (PostingsInspectionResponse);
+  // Streams every page of a postings listing, following the cursor until the listing ends.
+  rpc StreamPostings (PostingsInspectionRequest) returns (stream PostingsInspectionResponse);
+  rpc InspectDocument (DocumentInspectionRequest) returns (DocumentInspectionResponse);
+  rpc InspectCommit (IndexRequest) returns (CommitInspectionResponse);
+  rpc InspectFieldStatistics (IndexRequest) returns (FieldStatisticsResponse);
+}
 service HealthService {
   rpc GetHealth (google.protobuf.Empty) returns (HealthResponse);
   rpc GetReadiness (google.protobuf.Empty) returns (ReadinessResponse);

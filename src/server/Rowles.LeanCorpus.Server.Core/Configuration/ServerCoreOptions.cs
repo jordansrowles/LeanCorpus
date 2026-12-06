@@ -96,6 +96,12 @@ public sealed class ServerCoreOptions
     /// <summary>Gets or sets the most positions one geo shape may have, in a document or a query.</summary>
     public int MaximumGeoShapePoints { get; set; } = 10_000;
 
+    /// <summary>Gets or sets the longest text one analyse request may submit, in characters.</summary>
+    public int MaximumAnalyseTextChars { get; set; } = 10_000;
+
+    /// <summary>Gets or sets the most tokens an analyse request returns per stage.</summary>
+    public int MaximumAnalyseTokens { get; set; } = 1_000;
+
     /// <summary>Gets or sets the most facets and aggregations one search may request, counted together.</summary>
     public int MaximumAggregations { get; set; } = 16;
 
@@ -189,6 +195,8 @@ public sealed class ServerCoreOptions
         ValidatePositive(MaximumFuzzyExpansions, nameof(MaximumFuzzyExpansions));
         ValidatePositive(MaximumMoreLikeThisTerms, nameof(MaximumMoreLikeThisTerms));
         ValidatePositive(MaximumGeoShapePoints, nameof(MaximumGeoShapePoints));
+        ValidatePositive(MaximumAnalyseTextChars, nameof(MaximumAnalyseTextChars));
+        ValidatePositive(MaximumAnalyseTokens, nameof(MaximumAnalyseTokens));
         ValidatePositive(MaximumAggregations, nameof(MaximumAggregations));
         ValidatePositive(MaximumAggregationBuckets, nameof(MaximumAggregationBuckets));
         ValidatePositive(MaximumHighlightFields, nameof(MaximumHighlightFields));

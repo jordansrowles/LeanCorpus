@@ -21,7 +21,14 @@
     "/v1/indices/{name}/schema:check": { "post": { "operationId": "checkIndexSchema" } },
     "/v1/capabilities": { "get": { "operationId": "getCapabilities" } },
     "/v1/indices/{name}/stats": { "get": { "operationId": "getIndexStatistics" } },
-    "/v1/indices/{name}/inspection/{resource}": { "get": { "operationId": "inspectIndex" } }
+    "/v1/indices/{name}/inspection/{resource}": { "get": { "operationId": "inspectIndex" } },
+    "/v1/analyse": { "post": { "operationId": "analyseText" } },
+    "/v1/indices/{name}/analyse": { "post": { "operationId": "analyseIndexText" } },
+    "/v1/indices/{name}/inspection/terms": { "get": { "operationId": "inspectTerms" } },
+    "/v1/indices/{name}/inspection/postings": { "get": { "operationId": "inspectPostings" } },
+    "/v1/indices/{name}/inspection/documents/{documentId}": { "get": { "operationId": "inspectDocument" } },
+    "/v1/indices/{name}/inspection/commit": { "get": { "operationId": "inspectCommit" } },
+    "/v1/indices/{name}/inspection/field-statistics": { "get": { "operationId": "inspectFieldStatistics" } }
   },
   "components": {
     "schemas": {

@@ -29,7 +29,7 @@ using Rowles.LeanCorpus.Diagnostics;
 namespace Rowles.LeanCorpus.Server.Core.Services;
 
 /// <summary>Implements the transport-neutral Community Server operations.</summary>
-public sealed class LocalServerCore : IIndexService, IHealthService, IDocumentService, ISearchService, IScanService, IInspectionService, IIndexMaintenanceService, IDisposable
+public sealed partial class LocalServerCore : IIndexService, IHealthService, IDocumentService, ISearchService, IScanService, IInspectionService, IIndexMaintenanceService, IDisposable
 {
     private static readonly ActivitySource ActivitySource = new("Rowles.LeanCorpus.Server");
     private static readonly Meter ServerMeter = new("Rowles.LeanCorpus.Server", "0.1.0-alpha.1");
@@ -845,10 +845,12 @@ public sealed class LocalServerCore : IIndexService, IHealthService, IDocumentSe
                 break;
             case InspectionResource.Terms:
             case InspectionResource.Postings:
-            case InspectionResource.Analysis:
             case InspectionResource.VectorGraph:
+                return Failure<InspectionResponse>(start.Context, new ApiFailure("inspection_not_supported", $"Inspection resource '{request.Resource}' has a typed endpoint: inspection/terms, inspection/postings or inspection/field-statistics."));
+            case InspectionResource.Analysis:
+                return Failure<InspectionResponse>(start.Context, new ApiFailure("inspection_not_supported", "Analysis is available through the analyse endpoint."));
             case InspectionResource.EnterpriseTopology:
-                return Failure<InspectionResponse>(start.Context, new ApiFailure("inspection_not_supported", $"Inspection resource '{request.Resource}' is not available in Community Server 0.1."));
+                return Failure<InspectionResponse>(start.Context, new ApiFailure("inspection_not_supported", $"Inspection resource '{request.Resource}' is not available in Community Server."));
             default:
                 return Failure<InspectionResponse>(start.Context, new ApiFailure("invalid_inspection_resource", "The inspection resource is not recognised."));
         }

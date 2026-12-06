@@ -78,7 +78,7 @@ internal sealed class CompiledIndexSchema
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Unknown server field type.")
     };
 
-    private static IAnalyser ResolveAnalyser(string? name, ServerIndexSchema schema)
+    internal static IAnalyser ResolveAnalyser(string? name, ServerIndexSchema schema)
     {
         // Custom chains are built from the code-owned component registry (F1). Schema names win over built-in names.
         if (!string.IsNullOrWhiteSpace(name)

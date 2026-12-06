@@ -27,6 +27,10 @@ public interface IIndexService
     /// <summary>Refreshes an index.</summary>
     ValueTask<ServiceResult<RefreshIndexResponse>> RefreshAsync(RefreshIndexRequest request, CancellationToken cancellationToken = default);
 
+    /// <summary>Analyses text with an index field's analysis, or, without an index, with a built-in or inline analyser.</summary>
+    /// <param name="indexName">The index whose schema names the field or analyser; <see langword="null"/> for server-level analysis.</param>
+    ValueTask<ServiceResult<AnalyseResponse>> AnalyseAsync(string? indexName, AnalyseRequest request, CancellationToken cancellationToken = default);
+
     /// <summary>Describes the field types, query kinds, analysis components and budgets this server accepts.</summary>
     ValueTask<ServiceResult<ServerCapabilities>> GetCapabilitiesAsync(CancellationToken cancellationToken = default);
 

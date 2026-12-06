@@ -10,6 +10,7 @@ namespace Rowles.LeanCorpus.Server.Core.Runtime;
 internal sealed class IndexRuntime : IDisposable, IAsyncDisposable
 {
     private readonly PhysicalIndexRuntime _physical;
+    private readonly LeanCorpusIndexHandle _engine;
     private readonly TaskCompletionSource _closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly object _writeLock = new();
     private long _pendingOperations;
@@ -27,6 +28,7 @@ internal sealed class IndexRuntime : IDisposable, IAsyncDisposable
         Schema = schema;
         Mode = mode;
         _physical = index.Handle.Runtime;
+        _engine = index.Handle;
         _closePhysical = closePhysical;
         Searchers = new LocalSearcherAccess(_physical);
         Commits = new LocalCommitCoordinator(this, commitInterval, onCommitted);
@@ -87,6 +89,9 @@ internal sealed class IndexRuntime : IDisposable, IAsyncDisposable
 
     internal IndexWriter Writer => _physical.Writer;
     internal PhysicalIndexRuntimeDiagnostics GetPhysicalDiagnostics() => _physical.GetDiagnostics();
+
+    /// <summary>Opens an engine inspector over the latest commit, read through this runtime's own searcher.</summary>
+    internal Rowles.LeanCorpus.Index.Inspection.IndexInspector OpenInspector() => _engine.OpenInspector();
 
     internal PhysicalIndexRuntime.OperationLease EnterPhysicalOperation() => _physical.EnterOperation(allowFaultedWriter: true);
 

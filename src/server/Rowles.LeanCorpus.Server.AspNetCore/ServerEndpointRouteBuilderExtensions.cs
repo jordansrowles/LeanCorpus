@@ -80,6 +80,46 @@ public static class ServerEndpointRouteBuilderExtensions
                 return ServiceResultHttpExtensions.ToHttpFailure("invalid_inspection_limit", "The inspection limit must be a positive integer.");
             return (await service.InspectAsync(name, new InspectionRequest(parsed, limit), cancellationToken)).ToHttpResult();
         });
+        endpoints.MapPost("/v1/analyse", async ([FromBody] AnalyseRequest request, [FromServices] IIndexService service, CancellationToken cancellationToken) =>
+            (await service.AnalyseAsync(null, request, cancellationToken)).ToHttpResult());
+        endpoints.MapPost("/v1/indices/{name}/analyse", async (string name, [FromBody] AnalyseRequest request, [FromServices] IIndexService service, CancellationToken cancellationToken) =>
+            (await service.AnalyseAsync(name, request, cancellationToken)).ToHttpResult());
+        endpoints.MapGet("/v1/indices/{name}/inspection/terms", async (HttpContext httpContext, string name, [FromServices] IInspectionService service, CancellationToken cancellationToken) =>
+        {
+            IQueryCollection query = httpContext.Request.Query;
+            if (!TryReadLimit(query, out int limit))
+                return ServiceResultHttpExtensions.ToHttpFailure("invalid_inspection_limit", "The inspection limit must be a positive integer.");
+            TermsInspectionRequest request = new(query["field"].FirstOrDefault() ?? string.Empty, query["prefix"].FirstOrDefault(), query["after"].FirstOrDefault(), limit);
+            return (await service.InspectTermsAsync(name, request, cancellationToken)).ToHttpResult();
+        });
+        endpoints.MapGet("/v1/indices/{name}/inspection/postings", async (HttpContext httpContext, string name, [FromServices] IInspectionService service, CancellationToken cancellationToken) =>
+        {
+            IQueryCollection query = httpContext.Request.Query;
+            if (!TryReadLimit(query, out int limit))
+                return ServiceResultHttpExtensions.ToHttpFailure("invalid_inspection_limit", "The inspection limit must be a positive integer.");
+            int? after = null;
+            if (query.TryGetValue("afterDocument", out var afterValues))
+            {
+                if (!int.TryParse(afterValues.FirstOrDefault(), out int parsedAfter))
+                    return ServiceResultHttpExtensions.ToHttpFailure("invalid_inspection_request", "afterDocument must be an integer.");
+                after = parsedAfter;
+            }
+            bool positions = !query.TryGetValue("positions", out var positionValues) || !string.Equals(positionValues.FirstOrDefault(), "false", StringComparison.OrdinalIgnoreCase);
+            PostingsInspectionRequest request = new(query["field"].FirstOrDefault() ?? string.Empty, query["term"].FirstOrDefault() ?? string.Empty, after, limit, positions);
+            return (await service.InspectPostingsAsync(name, request, cancellationToken)).ToHttpResult();
+        });
+        endpoints.MapGet("/v1/indices/{name}/inspection/documents/{documentId}", async (string name, string documentId, [FromServices] IInspectionService service, CancellationToken cancellationToken) =>
+            (await service.InspectDocumentAsync(name, documentId, cancellationToken)).ToHttpResult());
+        endpoints.MapGet("/v1/indices/{name}/inspection/commit", async (string name, [FromServices] IInspectionService service, CancellationToken cancellationToken) =>
+            (await service.InspectCommitAsync(name, cancellationToken)).ToHttpResult());
+        endpoints.MapGet("/v1/indices/{name}/inspection/field-statistics", async (string name, [FromServices] IInspectionService service, CancellationToken cancellationToken) =>
+            (await service.InspectFieldStatisticsAsync(name, cancellationToken)).ToHttpResult());
         return endpoints;
+    }
+
+    private static bool TryReadLimit(IQueryCollection query, out int limit)
+    {
+        limit = 100;
+        return !query.TryGetValue("limit", out var values) || (int.TryParse(values.FirstOrDefault(), out limit) && limit >= 1);
     }
 }
