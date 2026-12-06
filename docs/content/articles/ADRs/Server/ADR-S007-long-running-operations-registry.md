@@ -2,6 +2,7 @@
 adr: ADR-S007
 title: "Long-running operations registry"
 date: 2026-12-06
+last-updated: 2026-12-06
 status: Proposed
 version-added: vNext
 summary: "Runs force merge, backup, restore, codec migration and reindex as server-tracked operations with persisted state, bounded concurrency, one operation per target, cancellation at safe points and a Watch stream, and reports operations a restart interrupted as failed."
