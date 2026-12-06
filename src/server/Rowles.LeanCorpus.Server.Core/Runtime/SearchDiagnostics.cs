@@ -84,6 +84,7 @@ internal sealed class SearchDiagnostics(TimeSpan? slowThreshold, int maximumSlow
 
     private sealed class IndexStatistics(DateTimeOffset since)
     {
+        private readonly Lock _sync = new();
         private readonly double[] _latencies = new double[LatencySamples];
         private readonly Dictionary<string, (JsonElement Query, long Count)> _zeroHitQueries = new(StringComparer.Ordinal);
         private int _latencyCount;
@@ -96,7 +97,7 @@ internal sealed class SearchDiagnostics(TimeSpan? slowThreshold, int maximumSlow
 
         internal void Record(TimeSpan duration, long? totalHits, string? failureCode, (string Text, JsonElement Element)? zeroHitQuery)
         {
-            lock (this)
+            lock (_sync)
             {
                 if (failureCode is not null)
                 {
@@ -124,7 +125,7 @@ internal sealed class SearchDiagnostics(TimeSpan? slowThreshold, int maximumSlow
 
         internal SearchAnalyticsResponse Snapshot(string indexName)
         {
-            lock (this)
+            lock (_sync)
             {
                 double[] samples = _latencies.AsSpan(0, _latencyCount).ToArray();
                 Array.Sort(samples);

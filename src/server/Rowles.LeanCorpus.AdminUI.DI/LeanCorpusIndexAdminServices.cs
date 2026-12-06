@@ -220,7 +220,7 @@ public sealed class LeanCorpusIndexAdminServices : IIndexService, IInspectionSer
             case InspectionResource.Documents:
             {
                 using SearcherLease lease = index!.AcquireSearcher();
-                TopDocs top = lease.Searcher.Search(new MatchAllDocsQuery(), request.Limit);
+                TopDocs top = lease.Searcher.Search(new MatchAllDocsQuery(), request.Limit, cancellationToken);
                 truncated = top.TotalHits > request.Limit;
                 data = WriteJson(writer =>
                 {
@@ -371,7 +371,7 @@ public sealed class LeanCorpusIndexAdminServices : IIndexService, IInspectionSer
 
         Stopwatch elapsed = Stopwatch.StartNew();
         using SearcherLease lease = index!.AcquireSearcher();
-        TopDocs top = lease.Searcher.Search(compiled!, request.Size);
+        TopDocs top = lease.Searcher.Search(compiled!, request.Size, cancellationToken);
         SearchHit[] hits = top.ScoreDocs.Select(hit =>
         {
             IReadOnlyDictionary<string, IReadOnlyList<string>> stored = lease.Searcher.GetStoredFields(hit.DocId);

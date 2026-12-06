@@ -10,7 +10,7 @@ namespace Rowles.LeanCorpus.Server.Core.Operations;
 /// Tracks long-running operations: runs each in the background within a concurrency budget and one at a time per
 /// target, persists every state change, and reports operations a restart interrupted as failed rather than losing them.
 /// </summary>
-internal sealed class OperationRegistry
+internal sealed class OperationRegistry : IDisposable
 {
     private const string FileName = "operations.json";
     private const int FormatVersion = 1;
@@ -22,6 +22,7 @@ internal sealed class OperationRegistry
     private readonly SemaphoreSlim _persistLock = new(1, 1);
     private readonly CancellationTokenSource _shutdown = new();
     private readonly TimeProvider _time;
+    private bool _drained;
 
     private OperationRegistry(string dataRoot, int maximumConcurrent, int retained, TimeProvider time)
     {
@@ -86,7 +87,7 @@ internal sealed class OperationRegistry
             Trim();
         }
         await PersistAsync(CancellationToken.None).ConfigureAwait(false);
-        entry.Execution = Task.Run(() => RunAsync(entry, target, context, work));
+        entry.Execution = Task.Run(() => RunAsync(entry, target, context, work), CancellationToken.None);
         return entry.Status;
     }
 
@@ -138,7 +139,15 @@ internal sealed class OperationRegistry
         lock (_entries)
             running = _entries.Values.Select(entry => entry.Execution).OfType<Task>().ToArray();
         // The work observes cancellation at its next safe point; an offline step finishes first.
-        Task.WaitAll(running, timeout);
+        _drained = Task.WaitAll(running, timeout);
+    }
+
+    /// <summary>Releases the shutdown signal once <see cref="Shutdown"/> has drained every operation.</summary>
+    public void Dispose()
+    {
+        // Work still running after a shutdown timeout keeps observing the signal, so it is left undisposed.
+        if (_drained)
+            _shutdown.Dispose();
     }
 
     private async Task RunAsync(OperationEntry entry, string target, OperationContext context, Func<OperationRun, CancellationToken, Task<JsonElement?>> work)

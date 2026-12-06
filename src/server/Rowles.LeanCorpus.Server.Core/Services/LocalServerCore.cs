@@ -982,6 +982,7 @@ public sealed partial class LocalServerCore : IIndexService, IHealthService, IDo
                 throw new TimeoutException("Server shutdown is still draining admitted requests. Physical ownership is retained; retry disposal after those requests finish.");
             // Background operations are not admitted requests: stop them before their indexes close.
             _operations.Shutdown(_options.ShutdownTimeout);
+            _operations.Dispose();
             _sessions.Dispose();
             _registry.Dispose();
             Volatile.Write(ref _disposed, 1);
