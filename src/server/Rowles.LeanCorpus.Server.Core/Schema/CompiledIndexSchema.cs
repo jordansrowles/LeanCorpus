@@ -83,7 +83,7 @@ internal sealed class CompiledIndexSchema
 
     internal static IAnalyser ResolveAnalyser(string? name, ServerIndexSchema schema)
     {
-        // Custom chains are built from the code-owned component registry (F1). Schema names win over built-in names.
+        // Custom chains are built from the code-owned component registry. Schema names win over built-in names.
         if (!string.IsNullOrWhiteSpace(name)
             && schema.Analysis.TryGetValue(name, out Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing.AnalysisDefinition? definition))
             return AnalysisComponentRegistry.Create(name, definition);

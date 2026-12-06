@@ -11,11 +11,11 @@ From the repository root:
 ./devops server start
 ```
 
-The reference host targets .NET 10 and .NET 11 and runs in the foreground and binds to `127.0.0.1:5080` and `[::1]:5080`. It stores the registry and physical index data below `data/` by default. Use `LeanCorpus:DataRoot` in configuration or `--LeanCorpus:DataRoot=/path/to/data` to select another root.
+The reference host targets .NET 10 and .NET 11 and runs in the foreground and binds to `127.0.0.1:5080` and `[::1]:5080` for browsers, Studio and REST, and to `127.0.0.1:5081` and `[::1]:5081` for gRPC (HTTP/2 only). It stores the registry and physical index data below `data/` by default. Use `LeanCorpus:DataRoot` in configuration or `--LeanCorpus:DataRoot=/path/to/data` to select another root.
 
 Every route except health and readiness needs a signed-in user or an API key, on loopback too. On first start, with no users, the host logs a single-use setup link. Open it to create the first Administrator, then sign in to Studio at `http://127.0.0.1:5080/studio` and create API keys under **API keys**. Each key has one role: Viewer (read and search), Operator (also writes and maintenance) or Administrator (also index lifecycle, users, keys and audit).
 
-`./devops server start -External` binds `0.0.0.0:5080` over plain HTTP. Authentication still applies, but traffic is unencrypted, so use it only on a trusted network or behind a TLS-terminating proxy. Outside DevOps, a non-loopback plain HTTP listener fails at start-up unless `LeanCorpus:Security:AllowInsecureHttp=true` is set.
+`./devops server start -External` binds `0.0.0.0:5080` and `0.0.0.0:5081` over plain HTTP. Authentication still applies, but traffic is unencrypted, so use it only on a trusted network or behind a TLS-terminating proxy. Outside DevOps, a non-loopback plain HTTP listener fails at start-up unless `LeanCorpus:Security:AllowInsecureHttp=true` is set.
 
 Check the host and set a key for the examples below:
 

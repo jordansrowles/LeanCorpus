@@ -384,7 +384,7 @@ public sealed partial class LocalServerCore
         }
         using SearcherLease afterLease = entry.Runtime.Searchers.AcquireLease();
         // Count the segments the published reader serves. The on-disk size report also counts superseded
-        // segment files that await deletion, which made a completed merge look partial (F12).
+        // segment files that await deletion, which made a completed merge look partial.
         int after = afterLease.Searcher.GetSegmentReaders().Count;
         await PublishAuditAsync(start.Context, true, null, cancellationToken).ConfigureAwait(false);
         return Success(start.Context, new IndexMaintenanceResponse(

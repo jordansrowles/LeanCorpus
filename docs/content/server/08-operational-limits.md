@@ -11,7 +11,7 @@ Limits apply after request decompression.
 
 Community Server 0.1.0-alpha.1 is deliberately single-node: one shard, no replicas, local consistency and local persistence. Memory and LocalFsync are the supported write durability requests. Replica, Quorum and Replicated are explicit unsupported capabilities and return typed failures.
 
-Search features have their own limits: aggregations and buckets, highlight fields, the rescore window, suggestions, rank-evaluation queries, open search sessions and their keep-alive, multi-get and delete-by-query sizes, and analyse text and tokens. Long-running operations are limited by `MaximumConcurrentOperations` and `MaximumRetainedOperations`. Cluster administration and vector-graph inspection are typed unsupported operations.
+Search features have their own limits: aggregations and buckets, highlight fields, the rescore window, suggestions, rank-evaluation queries, open search sessions and their keep-alive, multi-get and delete-by-query sizes, and analyse text and tokens. Long-running operations are limited by `MaximumConcurrentOperations`, `MaximumQueuedOperations`, `MaximumQueuedOperationsPerIndex` and `MaximumRetainedOperations`; see [Operation queue](#operation-queue). Cluster administration and vector-graph inspection are typed unsupported operations.
 
 Health is degraded after a physical commit, observer notification or installation failure while the last committed generation remains readable, and unhealthy when an installation rollback leaves the local runtime unusable. Observer failures are diagnostic state separate from physical commit failures and do not undo a durable receipt. Readiness stays true for the former state and becomes false for the latter or while the server is draining.
 
@@ -51,3 +51,69 @@ trusted unbounded execution. Explicit limits are available on `WildcardQuery`,
 `PrefixQuery` and `RegexpQuery`; Core reports `QueryExpansionLimitException`.
 The reference host reads these settings under the `LeanCorpus:` configuration
 prefix.
+
+## Operation queue
+
+| Setting | Default | Meaning |
+| --- | ---: | --- |
+| `MaximumConcurrentOperations` | 2 | Operations running at once across the server |
+| `MaximumQueuedOperations` | 64 | Operations waiting to run across the server |
+| `MaximumQueuedOperationsPerIndex` | 8 | Operations waiting on one index |
+| `MaximumRetainedOperations` | 500 | Operation records kept in `operations.json` |
+
+A start call over either queue limit is refused with `operation_queue_full`
+(HTTP 429, gRPC `ResourceExhausted`), marked retryable, and nothing is
+recorded. Finished operations count only towards the retention limit.
+
+## Sign-in rate limiting
+
+Studio sign-in is limited per client address and in total, before any password
+is checked, so one address cannot try many user names or tie up password
+hashing. These settings live under `LeanCorpus:Security`.
+
+| Setting | Default | Meaning |
+| --- | ---: | --- |
+| `SignInAttemptsPerWindow` | 10 | Attempts one client address may make per window, across all user names |
+| `SignInWindow` | 1 minute | The fixed window for the per-address limit |
+| `MaximumConcurrentSignIns` | 4 | Sign-ins checked at once across the server |
+| `MaximumFailedSignIns` | 5 | Failures before Identity locks a user out |
+
+A refused attempt returns HTTP 429 with `Retry-After` and is audited as
+`rate_limited`. Behind a reverse proxy, configure forwarded headers so the
+client address is the caller's, not the proxy's.
+
+## Audit log delivery
+
+Audit records are queued in memory and written by a background writer, so
+requests never wait on the audit disk. When a write fails, the writer keeps the
+records, retries with a backoff of up to five seconds, and keeps at most
+`MaximumPendingAuditRecords` (100,000) records pending; beyond that it drops the
+oldest. Records still pending when the server stops are lost. Losses are counted
+by the `leancorpus.server.audit.lost` metric, write failures by
+`leancorpus.server.audit.write_failures`, and the Studio audit page shows a
+warning while records are pending or have been lost. The audit log is therefore
+best-effort evidence, not a transactional record of every request.
+
+## Admin UI over code-registered indexes
+
+`LeanCorpus.AdminUI.DI` parses query strings with the same depth, clause,
+graph-path and phrase limits as structured queries, and charges the parsed
+clauses to the request's `MaximumQueryClauses` budget. A query string over a
+limit is refused with `query_too_complex`.
+
+## Not in 0.1.0-alpha.1
+
+These are known gaps for the alpha, not planned behaviour:
+
+- **Per-index engine settings.** Every index uses the server's engine settings,
+  from `LeanCorpus:Defaults` or `ServerCoreOptions.EngineProfile`. Index
+  settings cover the refresh and commit intervals, the default field and the
+  query clause limit only.
+- **Telemetry export.** The server publishes .NET meters and activity sources
+  but configures no exporter; a host adds OpenTelemetry and an OTLP exporter
+  itself.
+- **Closing and opening indexes.** There is no close or open API. An index is
+  open while it is registered; delete it to release it.
+- **Qualification evidence.** `LeanCorpus.Client` is marked AOT-compatible and
+  built with the trimming and AOT analysers, but no publish-and-run Native AOT
+  gate covers it yet. Studio has no automated browser test coverage.

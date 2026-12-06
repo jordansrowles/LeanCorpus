@@ -13,6 +13,8 @@
 
 ## Changed
 
+- `./devops server start -External` sets the first browser and gRPC listeners to `0.0.0.0:5080` and `0.0.0.0:5081` instead of passing `--urls`, which replaced the reference host's gRPC listener. ([83a299e19](https://github.com/jordansrowles/LeanCorpus/commit/83a299e1924165935144e389aff1687879249b6b))
+
 - `./devops server start -External` sets `LeanCorpus:Security:AllowInsecureHttp=true`, because Community Server now refuses a non-loopback plain HTTP listener unless that is acknowledged. ([8400f3cb0](https://github.com/jordansrowles/LeanCorpus/commit/8400f3cb0d37d5fc188b330ba83f3aaabb798b1a))
 
 - `./devops pack --validate-packages` checks the LeanCorpus API against the published 4.0.1 package instead of 3.1.1, so a 4.0.x patch that removes or changes an API shipped in 4.0.0 now fails validation. The compression consumer check takes the Core version the codecs must reject from a new `incompatibleCoreVersion` field in the compression contract of `.config/devops/package-policy.json` (still 3.1.1), so the two settings no longer share one value. ([afd094024](https://github.com/jordansrowles/LeanCorpus/commit/afd094024bb0c439749939851c4319bd34a9686d))

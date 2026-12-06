@@ -23,7 +23,7 @@ curl -X POST http://127.0.0.1:5080/v1/indices/books/search -H 'Content-Type: app
 
 Durability and consistency use their string contract values in REST JSON: Memory, LocalFsync, Quorum, Replicated, Local, Primary, Replica and ReadYourWrites. The token fields are version, indexId, sequenceNumber, commitGeneration and contentToken. Unsupported Community values return stable failures such as durability_not_supported or consistency_unavailable, with no write or read side effect.
 
-Applications should use gRPC through the LeanCorpus.Client package. It has no ASP.NET Core dependency, is Native AOT compatible, and sends an API key created in Studio as `authorization: ApiKey <key>` metadata:
+Applications should use gRPC through the LeanCorpus.Client package. The reference host serves gRPC on its own listener, http://127.0.0.1:5081 by default, separate from the REST and Studio listener on 5080. The client has no ASP.NET Core dependency, is built with the trimming and Native AOT analysers, and sends an API key created in Studio as `authorization: ApiKey <key>` metadata:
 
 ~~~csharp
 using LeanCorpusClient client = new(new Uri("https://search.example:5443"), apiKey);
