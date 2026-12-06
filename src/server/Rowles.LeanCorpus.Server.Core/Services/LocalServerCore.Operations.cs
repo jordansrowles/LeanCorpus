@@ -75,7 +75,7 @@ public sealed partial class LocalServerCore
         if (!IndexName.IsValid(request.IndexName))
             return Failure<OperationStatus>(start.Context, new ApiFailure("invalid_index_name", "Index names may contain only ASCII letters, digits, underscores, and hyphens."));
         if (TryGetEntry(request.IndexName, out _))
-            return Failure<OperationStatus>(start.Context, new ApiFailure("index_exists", "An index with that name already exists."));
+            return Failure<OperationStatus>(start.Context, new ApiFailure("index_exists", "An index or alias with that name already exists."));
         if (!IndexName.IsValid(request.BackupName) || TryReadBackup(request.BackupName) is null)
             return Failure<OperationStatus>(start.Context, new ApiFailure("backup_not_found", "The backup does not exist."));
         return await StartOperationAsync(start, OperationType.Restore, request.IndexName, (run, token) => RunRestoreAsync(run, request, token)).ConfigureAwait(false);
@@ -109,6 +109,8 @@ public sealed partial class LocalServerCore
             return Failure<OperationStatus>(start.Context, new ApiFailure("invalid_reindex_request", $"The batch size must be between 1 and {maximumBatch}."));
         if (_executor is not LocalIndexExecutor)
             return Failure<OperationStatus>(start.Context, new ApiFailure("feature_unavailable", "Reindex needs the built-in local executor."));
+        if (request.SwapAlias is { } alias && (!IndexName.IsValid(alias) || (TryGetEntry(alias, out _) && !_registry.IsAlias(alias))))
+            return Failure<OperationStatus>(start.Context, new ApiFailure("invalid_alias", $"'{alias}' cannot be used as an alias: it is invalid or names an index."));
         return await StartOperationAsync(start, OperationType.Reindex, request.DestinationIndex, (run, token) => RunReindexAsync(run, request, token)).ConfigureAwait(false);
     }
 
@@ -286,7 +288,7 @@ public sealed partial class LocalServerCore
         };
         await _ports.Lifecycle.OnTransitionAsync(new IndexLifecycleEvent(run.Context, request.IndexName, IndexLifecycleStage.Creating), cancellationToken).ConfigureAwait(false);
         IndexRuntimeEntry entry = await _registry.CreateAsync(registration, cancellationToken).ConfigureAwait(false)
-            ?? throw new LocalExecutionException(new ApiFailure("index_exists", "An index with that name already exists."));
+            ?? throw new LocalExecutionException(new ApiFailure("index_exists", "An index or alias with that name already exists."));
         IndexRestoreResult restored;
         try
         {
@@ -404,7 +406,13 @@ public sealed partial class LocalServerCore
         }
         run.Report(copied + failed, total, "committing");
         Entry(request.DestinationIndex).Runtime.CommitOrThrow(refresh: true);
-        return JsonSerializer.SerializeToElement(new ReindexResult(copied, failed, failures), ServerJsonSerialiserContext.Default.ReindexResult);
+        if (request.SwapAlias is { } alias)
+        {
+            run.Report(copied + failed, total, "swapping alias");
+            if (await SwapAliasAsync(alias, Entry(request.DestinationIndex).Registration.Name, CancellationToken.None).ConfigureAwait(false) is { } refused)
+                throw new LocalExecutionException(refused);
+        }
+        return JsonSerializer.SerializeToElement(new ReindexResult(copied, failed, failures, request.SwapAlias), ServerJsonSerialiserContext.Default.ReindexResult);
     }
 
     #endregion

@@ -68,6 +68,10 @@ public static class ServerEndpointRouteBuilderExtensions
                 ?? httpContext.Request.Headers["X-LeanCorpus-Confirm"].FirstOrDefault();
             return (await service.UpdateSchemaAsync(request with { IndexName = name, ConfirmationToken = confirmation }, cancellationToken)).ToHttpResult();
         });
+        endpoints.MapGet("/v1/aliases", async ([FromServices] IIndexService service, CancellationToken cancellationToken) =>
+            (await service.ListAliasesAsync(cancellationToken)).ToHttpResult());
+        endpoints.MapPost("/v1/aliases", async ([FromBody] UpdateAliasesRequest request, [FromServices] IIndexService service, CancellationToken cancellationToken) =>
+            (await service.UpdateAliasesAsync(request, cancellationToken)).ToHttpResult());
         endpoints.MapGet("/v1/capabilities", async ([FromServices] IIndexService service, CancellationToken cancellationToken) =>
             (await service.GetCapabilitiesAsync(cancellationToken)).ToHttpResult());
         endpoints.MapPatch("/v1/indices/{name}/settings", async (HttpContext httpContext, string name, [FromBody] UpdateIndexSettingsRequest request, [FromServices] IIndexService service, CancellationToken cancellationToken) =>

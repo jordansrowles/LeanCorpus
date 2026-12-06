@@ -31,6 +31,12 @@ public interface IIndexService
     /// <param name="indexName">The index whose schema names the field or analyser; <see langword="null"/> for server-level analysis.</param>
     ValueTask<ServiceResult<AnalyseResponse>> AnalyseAsync(string? indexName, AnalyseRequest request, CancellationToken cancellationToken = default);
 
+    /// <summary>Lists aliases. An alias resolves to its index wherever documents are searched, read or written.</summary>
+    ValueTask<ServiceResult<AliasesResponse>> ListAliasesAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Applies alias actions atomically and returns the resulting aliases.</summary>
+    ValueTask<ServiceResult<AliasesResponse>> UpdateAliasesAsync(UpdateAliasesRequest request, CancellationToken cancellationToken = default);
+
     /// <summary>Describes the field types, query kinds, analysis components and budgets this server accepts.</summary>
     ValueTask<ServiceResult<ServerCapabilities>> GetCapabilitiesAsync(CancellationToken cancellationToken = default);
 

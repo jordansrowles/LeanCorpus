@@ -166,7 +166,7 @@ public sealed partial class LocalServerCore : IIndexService, IHealthService, IDo
             if (entry is null)
             {
                 await PublishAuditAsync(start.Context, false, "index_exists", cancellationToken).ConfigureAwait(false);
-                return Failure<IndexSummary>(start.Context, new ApiFailure("index_exists", "An index with that name already exists."));
+                return Failure<IndexSummary>(start.Context, new ApiFailure("index_exists", "An index or alias with that name already exists."));
             }
 
             await _ports.Lifecycle.OnTransitionAsync(
@@ -194,6 +194,8 @@ public sealed partial class LocalServerCore : IIndexService, IHealthService, IDo
             return Failure<bool>(start.Context, featureFailure);
         if (!IndexName.IsValid(request.IndexName))
             return Failure<bool>(start.Context, new ApiFailure("invalid_index_name", "The index name is invalid."));
+        if (AliasRefusal(request.IndexName) is { } aliasRefusal)
+            return Failure<bool>(start.Context, aliasRefusal);
         if (!ConfirmationTokens.IsValid(request.ConfirmationToken, "delete-index", request.IndexName))
             return Failure<bool>(start.Context, new ApiFailure("confirmation_required", "Deleting an index requires a valid confirmation token."));
 
@@ -276,6 +278,8 @@ public sealed partial class LocalServerCore : IIndexService, IHealthService, IDo
             return Failure<SchemaCompatibilityResponse>(start.Context, featureFailure);
         if (!IndexName.IsValid(request.IndexName))
             return Failure<SchemaCompatibilityResponse>(start.Context, new ApiFailure("invalid_index_name", "The index name is invalid."));
+        if (AliasRefusal(request.IndexName) is { } aliasRefusal)
+            return Failure<SchemaCompatibilityResponse>(start.Context, aliasRefusal);
         if (!ConfirmationTokens.IsValid(request.ConfirmationToken ?? string.Empty, "update-schema", request.IndexName))
             return Failure<SchemaCompatibilityResponse>(start.Context, new ApiFailure("confirmation_required", "Changing an index schema requires a valid confirmation token."));
         if (!TryGetEntry(request.IndexName, out IndexRuntimeEntry? entry))
@@ -366,6 +370,8 @@ public sealed partial class LocalServerCore : IIndexService, IHealthService, IDo
             return Failure<IndexSummary>(start.Context, featureFailure);
         if (!IndexName.IsValid(request.IndexName))
             return Failure<IndexSummary>(start.Context, new ApiFailure("invalid_index_name", "The index name is invalid."));
+        if (AliasRefusal(request.IndexName) is { } aliasRefusal)
+            return Failure<IndexSummary>(start.Context, aliasRefusal);
         if (!ConfirmationTokens.IsValid(request.ConfirmationToken ?? string.Empty, "update-settings", request.IndexName))
             return Failure<IndexSummary>(start.Context, new ApiFailure("confirmation_required", "Changing index settings requires a valid confirmation token."));
         if (!TryGetEntry(request.IndexName, out IndexRuntimeEntry? existing))

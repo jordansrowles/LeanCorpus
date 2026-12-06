@@ -31,6 +31,7 @@
     "/v1/operations": { "get": { "operationId": "listOperations" } },
     "/v1/operations/{operationId}": { "get": { "operationId": "getOperation" } },
     "/v1/operations/{operationId}:cancel": { "post": { "operationId": "cancelOperation" } },
+    "/v1/aliases": { "get": { "operationId": "listAliases" }, "post": { "operationId": "updateAliases" } },
     "/v1/analyse": { "post": { "operationId": "analyseText" } },
     "/v1/indices/{name}/documents/{documentId}": { "get": { "operationId": "getDocument" } },
     "/v1/indices/{name}/documents:mget": { "post": { "operationId": "multiGetDocuments" } },

@@ -84,6 +84,26 @@ public sealed class LeanCorpusIndexGrpcService(IIndexService indices, IIndexMain
     }
 
     /// <inheritdoc />
+    public override async Task<V1.AliasesResponse> ListAliases(Empty request, ServerCallContext context) =>
+        ToGrpc(await indices.ListAliasesAsync(context.CancellationToken).ConfigureAwait(false));
+
+    /// <inheritdoc />
+    public override async Task<V1.AliasesResponse> UpdateAliases(V1.UpdateAliasesRequest request, ServerCallContext context)
+    {
+        AliasAction[] actions = request.Actions
+            .Select(action => new AliasAction(action.Kind == V1.AliasActionKind.AliasActionRemove ? AliasActionKind.Remove : AliasActionKind.Add, action.Alias, action.IndexName))
+            .ToArray();
+        return ToGrpc(await indices.UpdateAliasesAsync(new UpdateAliasesRequest(actions), context.CancellationToken).ConfigureAwait(false));
+    }
+
+    private static V1.AliasesResponse ToGrpc(ServiceResult<AliasesResponse> result)
+    {
+        V1.AliasesResponse response = new() { Metadata = GrpcContractMapper.ToGrpc(result.Metadata) };
+        response.Aliases.AddRange(GrpcContractMapper.Unwrap(result).Aliases.Select(alias => new V1.IndexAlias { Alias = alias.Alias, IndexName = alias.IndexName }));
+        return response;
+    }
+
+    /// <inheritdoc />
     public override async Task<V1.AnalyseResponse> Analyse(V1.AnalyseRequest request, ServerCallContext context)
     {
         ServiceResult<AnalyseResponse> result = await indices.AnalyseAsync(request.HasIndexName ? request.IndexName : null, GrpcContractMapper.ToContract(request), context.CancellationToken).ConfigureAwait(false);

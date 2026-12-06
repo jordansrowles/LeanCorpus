@@ -33,6 +33,8 @@ namespace Rowles.LeanCorpus.Server.Abstractions.Serialisation;
 [JsonSerializable(typeof(ServerCapabilities))]
 [JsonSerializable(typeof(InspectionRequest))]
 [JsonSerializable(typeof(InspectionResponse))]
+[JsonSerializable(typeof(UpdateAliasesRequest))]
+[JsonSerializable(typeof(AliasesResponse))]
 [JsonSerializable(typeof(OperationStatus))]
 [JsonSerializable(typeof(IReadOnlyList<OperationStatus>))]
 [JsonSerializable(typeof(StartForceMergeRequest))]

@@ -418,6 +418,13 @@ public sealed class RestAndStudioTests
             Assert.Equal("Succeeded", cancelled.RootElement.GetProperty("value").GetProperty("state").GetString());
         using (await SendFailureAsync(client, HttpMethod.Get, "/v1/operations/missing", null, HttpStatusCode.NotFound)) { }
         using (await SendFailureAsync(client, HttpMethod.Post, "/v1/indices/shop/operations:backup", new { backupName = "rest-backup" }, HttpStatusCode.Conflict)) { }
+
+        using (JsonDocument aliased = await SendSuccessAsync(client, HttpMethod.Post, "/v1/aliases", new { actions = new object[] { new { kind = "Add", alias = "live", indexName = "shop" } } }))
+            Assert.Equal("shop", aliased.RootElement.GetProperty("value").GetProperty("aliases")[0].GetProperty("indexName").GetString());
+        using (await SendSuccessAsync(client, HttpMethod.Post, "/v1/aliases", new { actions = new object[] { new { kind = "Remove", alias = "live", indexName = "shop" }, new { kind = "Add", alias = "live", indexName = "shop-copy" } } })) { }
+        using (JsonDocument listedAliases = await GetSuccessAsync(client, "/v1/aliases"))
+            Assert.Equal("shop-copy", listedAliases.RootElement.GetProperty("value").GetProperty("aliases")[0].GetProperty("indexName").GetString());
+        using (await SendFailureAsync(client, HttpMethod.Post, "/v1/aliases", new { actions = new object[] { new { kind = "Add", alias = "shop", indexName = "shop-copy" } } }, HttpStatusCode.Conflict)) { }
     }
 
     private static async Task<string> StartAsync(HttpClient client, string path, object body)

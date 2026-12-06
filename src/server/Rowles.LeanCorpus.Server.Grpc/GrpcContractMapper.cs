@@ -48,9 +48,9 @@ internal static class GrpcContractMapper
     /// <summary>Maps contract failure codes to gRPC status codes, mirroring the REST status mapping.</summary>
     internal static StatusCode StatusFor(string code) => code switch
     {
-        "index_not_found" or "document_not_found" or "search_session_not_found" or "operation_not_found" or "backup_not_found" => StatusCode.NotFound,
+        "index_not_found" or "document_not_found" or "search_session_not_found" or "operation_not_found" or "backup_not_found" or "alias_not_found" => StatusCode.NotFound,
         "index_exists" or "backup_exists" => StatusCode.AlreadyExists,
-        "schema_incompatible" => StatusCode.FailedPrecondition,
+        "schema_incompatible" or "alias_conflict" => StatusCode.FailedPrecondition,
         "idempotency_conflict" or "scan_expired" or "write_conflict" => StatusCode.Aborted,
         "unauthenticated" => StatusCode.Unauthenticated,
         "forbidden" or "inspection_denied" or "feature_unavailable" => StatusCode.PermissionDenied,

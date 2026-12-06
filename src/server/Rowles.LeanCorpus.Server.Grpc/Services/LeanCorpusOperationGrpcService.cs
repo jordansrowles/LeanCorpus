@@ -33,7 +33,8 @@ public sealed class LeanCorpusOperationGrpcService(IOperationService operations)
             request.SourceIndex,
             request.DestinationIndex,
             request.Query is null ? null : GrpcContractMapper.ToContract(request.Query),
-            request.BatchSize == 0 ? 500 : request.BatchSize);
+            request.BatchSize == 0 ? 500 : request.BatchSize,
+            request.HasSwapAlias ? request.SwapAlias : null);
         return Respond(await operations.StartReindexAsync(contract, context.CancellationToken).ConfigureAwait(false));
     }
 

@@ -15,6 +15,7 @@ internal sealed class LocalIndexRegistry : IDisposable
     private readonly TimeSpan _commitInterval;
     private readonly TimeSpan _refreshInterval;
     private readonly Dictionary<string, IndexRuntimeEntry> _entries = new(StringComparer.Ordinal);
+    private Dictionary<string, string> _aliases = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     private LocalIndexRegistry(
@@ -49,6 +50,7 @@ internal sealed class LocalIndexRegistry : IDisposable
         {
             ServerRegistry persisted = await registry._store.LoadAsync(cancellationToken).ConfigureAwait(false);
             ValidatePersistedRegistrations(persisted.Indices, registry._indicesPath);
+            registry._aliases = ValidatePersistedAliases(persisted.Aliases, persisted.Indices);
             foreach (IndexRegistration registration in persisted.Indices)
             {
                 LocalIndexDescriptor descriptor = ToDescriptor(registration);
@@ -72,10 +74,84 @@ internal sealed class LocalIndexRegistry : IDisposable
             return _entries.Values.ToArray();
     }
 
+    /// <summary>Finds an index by its own name or by an alias that resolves to it.</summary>
     internal bool TryGet(string name, out IndexRuntimeEntry? entry)
     {
         lock (_entries)
-            return _entries.TryGetValue(name, out entry);
+        {
+            if (_entries.TryGetValue(name, out entry))
+                return true;
+            return _aliases.TryGetValue(name, out string? target) && _entries.TryGetValue(target, out entry);
+        }
+    }
+
+    internal bool IsAlias(string name)
+    {
+        lock (_entries)
+            return _aliases.ContainsKey(name);
+    }
+
+    internal IReadOnlyList<(string Alias, string IndexName)> ListAliases()
+    {
+        lock (_entries)
+            return _aliases.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => (pair.Key, pair.Value)).ToArray();
+    }
+
+    /// <summary>
+    /// Applies alias actions to a copy, validates the result and publishes it only after it is persisted, so readers see
+    /// either every action or none.
+    /// </summary>
+    /// <returns>A failure code and message, or <see langword="null"/> when the aliases changed.</returns>
+    internal async ValueTask<(string Code, string Message)?> UpdateAliasesAsync(IReadOnlyList<(bool Add, string Alias, string IndexName)> actions, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            Dictionary<string, string> previous;
+            Dictionary<string, string> next;
+            lock (_entries)
+            {
+                previous = _aliases;
+                next = new Dictionary<string, string>(_aliases, StringComparer.Ordinal);
+                foreach ((bool add, string alias, string indexName) in actions)
+                {
+                    if (!IndexName.IsValid(alias))
+                        return ("invalid_alias", $"Alias '{alias}' may contain only ASCII letters, digits, underscores, and hyphens.");
+                    if (add)
+                    {
+                        if (_entries.ContainsKey(alias))
+                            return ("alias_conflict", $"'{alias}' is the name of an index.");
+                        if (!_entries.ContainsKey(indexName))
+                            return ("index_not_found", $"Index '{indexName}' does not exist. Aliases point at index names, not at other aliases.");
+                        if (next.TryGetValue(alias, out string? current) && current != indexName)
+                            return ("alias_conflict", $"Alias '{alias}' points at '{current}'. Remove it from '{current}' earlier in the same request to swap it.");
+                        next[alias] = indexName;
+                    }
+                    else
+                    {
+                        if (!next.TryGetValue(alias, out string? current) || current != indexName)
+                            return ("alias_not_found", $"Alias '{alias}' does not point at '{indexName}'.");
+                        next.Remove(alias);
+                    }
+                }
+                _aliases = next;
+            }
+            try
+            {
+                await PersistAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+                lock (_entries)
+                    _aliases = previous;
+                throw;
+            }
+            return null;
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
 
     internal async ValueTask<IndexRuntimeEntry?> CreateAsync(IndexRegistration registration, CancellationToken cancellationToken)
@@ -85,7 +161,7 @@ internal sealed class LocalIndexRegistry : IDisposable
         {
             lock (_entries)
             {
-                if (_entries.ContainsKey(registration.Name))
+                if (_entries.ContainsKey(registration.Name) || _aliases.ContainsKey(registration.Name))
                     return null;
             }
 
@@ -127,12 +203,16 @@ internal sealed class LocalIndexRegistry : IDisposable
         try
         {
             IndexRuntimeEntry? entry;
+            Dictionary<string, string> previousAliases;
             lock (_entries)
             {
                 if (!_entries.TryGetValue(name, out entry))
                     return false;
 
                 _entries.Remove(name);
+                // Aliases never dangle: those that resolved to the deleted index go with it.
+                previousAliases = _aliases;
+                _aliases = _aliases.Where(pair => pair.Value != name).ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
             }
 
             // Publish the registry change before disposing the runtime. If persistence
@@ -152,7 +232,10 @@ internal sealed class LocalIndexRegistry : IDisposable
                 if (!registryPersisted)
                 {
                     lock (_entries)
+                    {
                         _entries[name] = entry;
+                        _aliases = previousAliases;
+                    }
                     try { await PersistAsync(cancellationToken).ConfigureAwait(false); }
                     catch { /* retain the original failure */ }
                 }
@@ -247,9 +330,13 @@ internal sealed class LocalIndexRegistry : IDisposable
     private ValueTask PersistAsync(CancellationToken cancellationToken)
     {
         IndexRegistration[] registrations;
+        Dictionary<string, string> aliases;
         lock (_entries)
+        {
             registrations = _entries.Values.Select(entry => entry.Registration).ToArray();
-        return _store.SaveAsync(new ServerRegistry(registrations, RegistryStore.CurrentFormatVersion), cancellationToken);
+            aliases = new Dictionary<string, string>(_aliases, StringComparer.Ordinal);
+        }
+        return _store.SaveAsync(new ServerRegistry(registrations, RegistryStore.CurrentFormatVersion, aliases.Count == 0 ? null : aliases), cancellationToken);
     }
 
     private static void ValidatePersistedRegistrations(IReadOnlyList<IndexRegistration> registrations, string indicesPath)
@@ -282,6 +369,23 @@ internal sealed class LocalIndexRegistry : IDisposable
             if (!Directory.Exists(path))
                 throw new InvalidDataException($"The registered index '{registration.Name}' is missing its storage directory.");
         }
+    }
+
+    private static Dictionary<string, string> ValidatePersistedAliases(IReadOnlyDictionary<string, string>? aliases, IReadOnlyList<IndexRegistration> registrations)
+    {
+        Dictionary<string, string> validated = new(StringComparer.Ordinal);
+        if (aliases is null)
+            return validated;
+        HashSet<string> names = registrations.Select(registration => registration.Name).ToHashSet(StringComparer.Ordinal);
+        foreach ((string alias, string target) in aliases)
+        {
+            if (!IndexName.IsValid(alias) || names.Contains(alias))
+                throw new InvalidDataException($"The persisted alias '{alias}' is invalid or collides with an index name.");
+            if (!names.Contains(target))
+                throw new InvalidDataException($"The persisted alias '{alias}' points at missing index '{target}'.");
+            validated[alias] = target;
+        }
+        return validated;
     }
 
     private static LocalIndexDescriptor ToDescriptor(IndexRegistration registration) =>

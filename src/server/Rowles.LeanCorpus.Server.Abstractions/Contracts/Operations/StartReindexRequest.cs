@@ -7,4 +7,5 @@ namespace Rowles.LeanCorpus.Server.Abstractions.Contracts.Operations;
 /// <param name="DestinationIndex">The index to write; documents with the same identifier are replaced.</param>
 /// <param name="Query">Only documents that match; all documents when null.</param>
 /// <param name="BatchSize">Documents per read and write batch.</param>
-public sealed record StartReindexRequest(string SourceIndex, string DestinationIndex, QueryDefinition? Query = null, int BatchSize = 500);
+/// <param name="SwapAlias">An alias to point at the destination, atomically, once the copy succeeds.</param>
+public sealed record StartReindexRequest(string SourceIndex, string DestinationIndex, QueryDefinition? Query = null, int BatchSize = 500, string? SwapAlias = null);

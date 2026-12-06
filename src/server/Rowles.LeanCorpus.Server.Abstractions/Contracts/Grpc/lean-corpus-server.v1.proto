@@ -526,6 +526,9 @@ service IndexService {
   // Applies a proposed schema when no change needs a reindex; fails with FAILED_PRECONDITION otherwise.
   rpc UpdateSchema (UpdateSchemaRequest) returns (SchemaCompatibilityResponse);
   rpc GetCapabilities (google.protobuf.Empty) returns (ServerCapabilitiesResponse);
+  rpc ListAliases (google.protobuf.Empty) returns (AliasesResponse);
+  // Applies every action or none; remove then add in one request swaps an alias atomically.
+  rpc UpdateAliases (UpdateAliasesRequest) returns (AliasesResponse);
   // Analyses text with an index's analysis when index_name is set, otherwise with built-in or inline analysis.
   rpc Analyse (AnalyseRequest) returns (AnalyseResponse);
 }
@@ -566,7 +569,12 @@ message StartForceMergeRequest { string index_name = 1; int32 max_segments = 2; 
 message StartBackupRequest { string index_name = 1; string backup_name = 2; optional string parent_backup_name = 3; }
 message StartRestoreRequest { string backup_name = 1; string index_name = 2; }
 message StartCodecMigrationRequest { string index_name = 1; bool execute = 2; }
-message StartReindexRequest { string source_index = 1; string destination_index = 2; Query query = 3; int32 batch_size = 4; }
+message StartReindexRequest { string source_index = 1; string destination_index = 2; Query query = 3; int32 batch_size = 4; optional string swap_alias = 5; }
+enum AliasActionKind { ALIAS_ACTION_ADD = 0; ALIAS_ACTION_REMOVE = 1; }
+message AliasAction { AliasActionKind kind = 1; string alias = 2; string index_name = 3; }
+message UpdateAliasesRequest { repeated AliasAction actions = 1; }
+message IndexAlias { string alias = 1; string index_name = 2; }
+message AliasesResponse { ResponseMetadata metadata = 1; repeated IndexAlias aliases = 2; }
 message BackupSummary { string name = 1; string index_name = 2; optional string parent_backup_name = 3; int64 commit_generation = 4; string created_utc = 5; int32 file_count = 6; }
 message ListBackupsResponse { ResponseMetadata metadata = 1; repeated BackupSummary backups = 2; }
 service OperationService {
