@@ -262,6 +262,9 @@ jobs:
         run: ./devops build --project src/server/devops/Rowles.LeanCorpus.Server.Studio.FunctionalTests/Rowles.LeanCorpus.Server.Studio.FunctionalTests.csproj --framework '${{ matrix.framework }}'
       - name: Run Studio browser tests
         shell: pwsh
+        env:
+          # Firefox refuses to start when $HOME belongs to another user, as it does in the Playwright container.
+          HOME: /root
         run: ./devops test server-studio-functional --ci --framework '${{ matrix.framework }}' --hang-timeout 100s
       - name: Upload Studio build diagnostics
         if: failure()
