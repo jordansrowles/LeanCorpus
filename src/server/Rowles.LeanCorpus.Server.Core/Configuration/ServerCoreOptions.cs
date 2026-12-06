@@ -117,6 +117,15 @@ public sealed class ServerCoreOptions
     /// <summary>Gets or sets the most tokens an analyse request returns per stage.</summary>
     public int MaximumAnalyseTokens { get; set; } = 1_000;
 
+    /// <summary>Gets or sets the largest window of first-pass hits a search may rescore.</summary>
+    public int MaximumRescoreWindow { get; set; } = 1_000;
+
+    /// <summary>Gets or sets the most options a suggest request returns per token.</summary>
+    public int MaximumSuggestions { get; set; } = 50;
+
+    /// <summary>Gets or sets the most rated queries one rank evaluation may run.</summary>
+    public int MaximumRankEvaluationQueries { get; set; } = 100;
+
     /// <summary>Gets or sets the most facets and aggregations one search may request, counted together.</summary>
     public int MaximumAggregations { get; set; } = 16;
 
@@ -216,6 +225,9 @@ public sealed class ServerCoreOptions
         ValidatePositive(MaximumDeleteByQueryDocuments, nameof(MaximumDeleteByQueryDocuments));
         ValidatePositive(MaximumAnalyseTextChars, nameof(MaximumAnalyseTextChars));
         ValidatePositive(MaximumAnalyseTokens, nameof(MaximumAnalyseTokens));
+        ValidatePositive(MaximumRescoreWindow, nameof(MaximumRescoreWindow));
+        ValidatePositive(MaximumSuggestions, nameof(MaximumSuggestions));
+        ValidatePositive(MaximumRankEvaluationQueries, nameof(MaximumRankEvaluationQueries));
         ValidatePositive(MaximumAggregations, nameof(MaximumAggregations));
         ValidatePositive(MaximumAggregationBuckets, nameof(MaximumAggregationBuckets));
         ValidatePositive(MaximumHighlightFields, nameof(MaximumHighlightFields));

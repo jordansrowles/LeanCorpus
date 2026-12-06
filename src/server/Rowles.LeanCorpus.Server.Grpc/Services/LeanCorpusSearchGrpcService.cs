@@ -25,6 +25,52 @@ public sealed class LeanCorpusSearchGrpcService(ISearchService search, IScanServ
     }
 
     /// <inheritdoc />
+    public override async Task<V1.SuggestResponse> Suggest(V1.SuggestRequest request, ServerCallContext context)
+    {
+        SuggestRequest contract = new(
+            request.Text,
+            request.Field,
+            request.Mode == V1.SuggestMode.Completion ? SuggestMode.Completion : SuggestMode.Term,
+            request.Size == 0 ? 5 : request.Size,
+            request.MaxEdits == 0 ? 2 : request.MaxEdits);
+        ServiceResult<SuggestResponse> result = await search.SuggestAsync(request.IndexName, contract, context.CancellationToken).ConfigureAwait(false);
+        V1.SuggestResponse response = new() { Metadata = GrpcContractMapper.ToGrpc(result.Metadata) };
+        foreach (SuggestEntry entry in GrpcContractMapper.Unwrap(result).Entries)
+        {
+            V1.SuggestEntry mapped = new() { Token = entry.Token };
+            foreach (SuggestOption option in entry.Options)
+            {
+                V1.SuggestOption item = new() { Text = option.Text, DocumentFrequency = option.DocumentFrequency, Score = option.Score };
+                if (option.EditDistance is { } distance)
+                    item.EditDistance = distance;
+                mapped.Options.Add(item);
+            }
+            response.Entries.Add(mapped);
+        }
+        return response;
+    }
+
+    /// <inheritdoc />
+    public override async Task<V1.RankEvaluationResponse> EvaluateRanking(V1.RankEvaluationRequest request, ServerCallContext context)
+    {
+        RankEvaluationRequest contract = new(
+            request.Requests.Select(rated => new RatedQuery(rated.Id, GrpcContractMapper.ToContract(rated.Query), rated.Ratings.Select(rating => new RatedDocument(rating.DocumentId, rating.Rating)).ToArray())).ToArray(),
+            (RankMetric)(int)request.Metric,
+            request.K == 0 ? 10 : request.K,
+            request.RelevantRatingThreshold == 0 ? 1 : request.RelevantRatingThreshold);
+        ServiceResult<RankEvaluationResponse> result = await search.EvaluateRankingAsync(request.IndexName, contract, context.CancellationToken).ConfigureAwait(false);
+        RankEvaluationResponse value = GrpcContractMapper.Unwrap(result);
+        V1.RankEvaluationResponse response = new() { Metadata = GrpcContractMapper.ToGrpc(result.Metadata), Metric = (V1.RankMetric)(int)value.Metric, Score = value.Score };
+        foreach (RankEvaluationQueryResult detail in value.Details)
+        {
+            V1.RankEvaluationQueryResult mapped = new() { Id = detail.Id, Score = detail.Score, Failure = GrpcContractMapper.ToGrpc(detail.Failure) };
+            mapped.UnratedDocuments.AddRange(detail.UnratedDocuments);
+            response.Details.Add(mapped);
+        }
+        return response;
+    }
+
+    /// <inheritdoc />
     public override async Task<V1.CountResponse> Count(V1.CountRequest request, ServerCallContext context)
     {
         CountRequest contract = new(GrpcContractMapper.ToContract(request.Query), string.IsNullOrEmpty(request.SessionId) ? null : request.SessionId);

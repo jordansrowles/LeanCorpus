@@ -243,6 +243,15 @@ public sealed partial class LocalIndexExecutor(ServerCoreOptions options) : ILoc
             throw new LocalExecutionException(new ApiFailure("invalid_search_request", "The requested result size is outside the configured limit."));
         if (IsRankOnly(request.Query) && (request.Sort is { Count: > 0 } || request.SearchAfter is { Count: > 0 } || request.Facets is { Count: > 0 } || request.Aggregations is { Count: > 0 } || request.Collapse is not null))
             throw new LocalExecutionException(new ApiFailure("unsupported_search", "Hybrid and more-like-this queries return a ranked list; they cannot be sorted, paged with search-after, faceted, aggregated or collapsed."));
+        if (request.Rescore is { } rescore)
+        {
+            if (request.Sort is { Count: > 0 } || request.SearchAfter is not null || request.Collapse is not null || IsRankOnly(request.Query) || IsRankOnly(rescore.Query))
+                throw new LocalExecutionException(new ApiFailure("unsupported_search", "Rescoring re-ranks a relevance-ordered window; it cannot be combined with sort, search-after, collapse, hybrid or more-like-this queries."));
+            if (rescore.WindowSize < request.Size || rescore.WindowSize > _options.MaximumRescoreWindow)
+                throw new LocalExecutionException(new ApiFailure("invalid_search_request", $"The rescore window must be at least the result size and at most {_options.MaximumRescoreWindow}."));
+            if (!float.IsFinite(rescore.QueryWeight) || !float.IsFinite(rescore.RescoreQueryWeight))
+                throw new LocalExecutionException(new ApiFailure("invalid_search_request", "Rescore weights must be finite numbers."));
+        }
         if ((request.Facets?.Count ?? 0) + (request.Aggregations?.Count ?? 0) > _options.MaximumAggregations)
             throw new LocalExecutionException(new ApiFailure("invalid_search_request", $"A search may request at most {_options.MaximumAggregations} facets and aggregations together."));
 
@@ -258,10 +267,20 @@ public sealed partial class LocalIndexExecutor(ServerCoreOptions options) : ILoc
             IFacetRequest[] facetRequests = BuildFacetRequests(request.Facets, runtime.Schema);
             ISearchAggregationRequest[] aggregationRequests = BuildAggregations(request.Aggregations, runtime.Schema);
             HighlightPlan? highlight = BuildHighlightPlan(request, runtime.Schema, query!);
+            Query? rescoreQuery = null;
+            if (request.Rescore is { } rescoreDefinition
+                && !ServerQueryTranslator.TryTranslate(rescoreDefinition.Query, runtime.Schema, _options, index.Descriptor.Settings.DefaultField, index.Descriptor.Settings.MaximumQueryClauses, out rescoreQuery, out ApiFailure? rescoreFailure))
+                throw new LocalExecutionException(rescoreFailure!);
 
             Stopwatch stopwatch = Stopwatch.StartNew();
             TopDocs documents;
-            if (collapse is not null)
+            if (rescoreQuery is not null)
+            {
+                RescoreDefinition definition = request.Rescore!;
+                TopDocs window = lease.Searcher.Search(query!, definition.WindowSize, sorts, SearchOptions.Default);
+                documents = new QueryRescorer(rescoreQuery, definition.QueryWeight, definition.RescoreQueryWeight).Rescore(lease.Searcher, window, request.Size);
+            }
+            else if (collapse is not null)
                 documents = lease.Searcher.SearchWithCollapse(query!, request.Size, collapse);
             else if (request.SearchAfter is not null)
             {
@@ -282,7 +301,8 @@ public sealed partial class LocalIndexExecutor(ServerCoreOptions options) : ILoc
             stopwatch.Stop();
 
             SearchHit[] hits = documents.ScoreDocs.Select(score => ToSearchHit(lease, score, request.IncludeDocuments, sorts, highlight)).ToArray();
-            IReadOnlyList<object?>? next = hits.Length == 0 || collapse is not null ? null : CreateSearchAfter(lease, documents.ScoreDocs[^1], sorts);
+            // A rescored page has no search-after cursor: its order exists only within the window.
+            IReadOnlyList<object?>? next = hits.Length == 0 || collapse is not null || rescoreQuery is not null ? null : CreateSearchAfter(lease, documents.ScoreDocs[^1], sorts);
             return new SearchResponse(hits, documents.TotalHits, TotalHitsRelation.Exact, ScoringModel.ShardLocal,
                 new ShardSearchSummary(1, documents.IsPartial ? 0 : 1, documents.IsPartial ? 1 : 0, 0),
                 new SearchTiming((long)stopwatch.Elapsed.TotalMilliseconds), next, facets, null, documents.IsPartial, aggregations);

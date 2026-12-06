@@ -645,6 +645,41 @@ public sealed class GrpcTransportTests
     }
 
     [Fact]
+    public async Task SuggestRankEvaluationAndRescoreWorkOverGrpc()
+    {
+        await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http2);
+        using LeanCorpusClient client = host.CreateGrpcClient();
+        await client.Indices.CreateIndexAsync(new CreateIndexRequest
+        {
+            IndexName = "shop",
+            Schema = new IndexSchema { Fields = { new FieldDefinition { Name = "brand", Type = FieldType.Keyword, Indexed = true, Stored = true } } },
+        }, cancellationToken: Ct);
+        BulkDocumentsRequest bulk = new() { IndexName = "shop", Refresh = true };
+        bulk.Operations.Add(DocumentJson.Index("a", """{"brand":"swift"}"""));
+        bulk.Operations.Add(DocumentJson.Index("b", """{"brand":"peak"}"""));
+        await client.Documents.BulkDocumentsAsync(bulk, cancellationToken: Ct);
+
+        SuggestResponse corrected = await client.Search.SuggestAsync(new SuggestRequest { IndexName = "shop", Text = "swiff", Field = "brand" }, cancellationToken: Ct);
+        Assert.Equal("swift", Assert.Single(Assert.Single(corrected.Entries).Options).Text);
+        SuggestResponse completed = await client.Search.SuggestAsync(new SuggestRequest { IndexName = "shop", Text = "pe", Field = "brand", Mode = SuggestMode.Completion }, cancellationToken: Ct);
+        Assert.Equal("peak", Assert.Single(Assert.Single(completed.Entries).Options).Text);
+
+        RankEvaluationRequest evaluation = new() { IndexName = "shop", Metric = RankMetric.PrecisionAtK, K = 1 };
+        evaluation.Requests.Add(new RatedQuery { Id = "q", Query = Queries.Term("brand", "peak"), Ratings = { new RatedDocument { DocumentId = "b", Rating = 1 } } });
+        RankEvaluationResponse evaluated = await client.Search.EvaluateRankingAsync(evaluation, cancellationToken: Ct);
+        Assert.Equal(1.0, evaluated.Score, 6);
+
+        SearchResponse rescored = await client.Search.SearchAsync(new SearchRequest
+        {
+            IndexName = "shop",
+            Query = Queries.MatchAll(),
+            Size = 1,
+            Rescore = new RescoreDefinition { Query = Queries.Term("brand", "swift"), WindowSize = 10, RescoreQueryWeight = 5 },
+        }, cancellationToken: Ct);
+        Assert.Equal("a", Assert.Single(rescored.Hits).DocumentId);
+    }
+
+    [Fact]
     public async Task BackupRestoreAndWatchWorkOverGrpc()
     {
         await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http2);

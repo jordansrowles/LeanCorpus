@@ -348,7 +348,25 @@ message SearchRequest {
   HighlightDefinition highlight = 12;
   CollapseDefinition collapse = 13;
   string session_id = 14;
+  RescoreDefinition rescore = 15;
 }
+message RescoreDefinition { Query query = 1; int32 window_size = 2; optional float query_weight = 3; optional float rescore_query_weight = 4; }
+enum SuggestMode { SUGGEST_MODE_TERM = 0; SUGGEST_MODE_COMPLETION = 1; }
+message SuggestRequest { string index_name = 1; string text = 2; string field = 3; SuggestMode mode = 4; int32 size = 5; int32 max_edits = 6; }
+message SuggestOption { string text = 1; int64 document_frequency = 2; double score = 3; optional int32 edit_distance = 4; }
+message SuggestEntry { string token = 1; repeated SuggestOption options = 2; }
+message SuggestResponse { ResponseMetadata metadata = 1; repeated SuggestEntry entries = 2; }
+enum RankMetric {
+  RANK_METRIC_PRECISION_AT_K = 0;
+  RANK_METRIC_RECALL_AT_K = 1;
+  RANK_METRIC_MEAN_RECIPROCAL_RANK = 2;
+  RANK_METRIC_NORMALISED_DISCOUNTED_CUMULATIVE_GAIN = 3;
+}
+message RatedDocument { string document_id = 1; int32 rating = 2; }
+message RatedQuery { string id = 1; Query query = 2; repeated RatedDocument ratings = 3; }
+message RankEvaluationRequest { string index_name = 1; repeated RatedQuery requests = 2; RankMetric metric = 3; int32 k = 4; int32 relevant_rating_threshold = 5; }
+message RankEvaluationQueryResult { string id = 1; double score = 2; repeated string unrated_documents = 3; ContractFailure failure = 4; }
+message RankEvaluationResponse { ResponseMetadata metadata = 1; RankMetric metric = 2; double score = 3; repeated RankEvaluationQueryResult details = 4; }
 message HighlightFragments { repeated string fragments = 1; }
 message SearchHit { string document_id = 1; float score = 2; bytes document_json = 3; bytes sort_values_json = 4; map<string, HighlightFragments> highlights = 5; }
 message FacetBucket { string key = 1; int64 count = 2; }
@@ -500,6 +518,8 @@ service SearchService {
   rpc Explain (ExplainRequest) returns (ExplainResponse);
   rpc Scan (ScanRequest) returns (stream ScanBatch);
   rpc Count (CountRequest) returns (CountResponse);
+  rpc Suggest (SuggestRequest) returns (SuggestResponse);
+  rpc EvaluateRanking (RankEvaluationRequest) returns (RankEvaluationResponse);
   rpc ValidateQuery (ValidateQueryRequest) returns (ValidateQueryResponse);
   rpc OpenSession (OpenSearchSessionRequest) returns (SearchSessionResponse);
   rpc CloseSession (CloseSearchSessionRequest) returns (SearchSessionResponse);

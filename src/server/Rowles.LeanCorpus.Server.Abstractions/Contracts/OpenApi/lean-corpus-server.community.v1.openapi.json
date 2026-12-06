@@ -14,6 +14,8 @@
     "/v1/indices/{name}/search": { "post": { "operationId": "searchIndex", "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SearchRequest" } } } } } },
     "/v1/indices/{name}/explain": { "post": { "operationId": "explainIndex" } },
     "/v1/indices/{name}/count": { "post": { "operationId": "countDocuments" } },
+    "/v1/indices/{name}/suggest": { "post": { "operationId": "suggestTerms" } },
+    "/v1/indices/{name}/rank-eval": { "post": { "operationId": "evaluateRanking" } },
     "/v1/indices/{name}/query:validate": { "post": { "operationId": "validateQuery" } },
     "/v1/indices/{name}/sessions": { "post": { "operationId": "openSearchSession" } },
     "/v1/indices/{name}/sessions/{sessionId}": { "delete": { "operationId": "closeSearchSession" } },

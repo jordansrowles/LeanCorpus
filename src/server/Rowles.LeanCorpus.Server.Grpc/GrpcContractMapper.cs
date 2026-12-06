@@ -571,7 +571,12 @@ internal static class GrpcContractMapper
         request.Aggregations.Count == 0 ? null : request.Aggregations.Select(ToContract).ToArray(),
         ToContract(request.Highlight),
         request.Collapse is null ? null : new CollapseDefinition(request.Collapse.Field),
-        string.IsNullOrEmpty(request.SessionId) ? null : request.SessionId);
+        string.IsNullOrEmpty(request.SessionId) ? null : request.SessionId,
+        request.Rescore is null ? null : new RescoreDefinition(
+            ToContract(request.Rescore.Query),
+            request.Rescore.WindowSize == 0 ? 50 : request.Rescore.WindowSize,
+            request.Rescore.HasQueryWeight ? request.Rescore.QueryWeight : 1f,
+            request.Rescore.HasRescoreQueryWeight ? request.Rescore.RescoreQueryWeight : 1f));
 
     internal static ScanRequest ToContract(V1.ScanRequest request) => new(
         ToContract(request.Query),

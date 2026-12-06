@@ -16,4 +16,5 @@ public sealed record SearchRequest(
     IReadOnlyList<AggregationDefinition>? Aggregations = null,
     HighlightDefinition? Highlight = null,
     CollapseDefinition? Collapse = null,
-    string? SessionId = null);
+    string? SessionId = null,
+    RescoreDefinition? Rescore = null);

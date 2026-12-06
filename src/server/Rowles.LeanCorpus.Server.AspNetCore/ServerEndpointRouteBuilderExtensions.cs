@@ -50,6 +50,10 @@ public static class ServerEndpointRouteBuilderExtensions
             (await service.SearchAsync(name, request, cancellationToken)).ToHttpResult());
         endpoints.MapPost("/v1/indices/{name}/explain", async (string name, [FromBody] ExplainRequest request, [FromServices] ISearchService service, CancellationToken cancellationToken) =>
             (await service.ExplainAsync(name, request, cancellationToken)).ToHttpResult());
+        endpoints.MapPost("/v1/indices/{name}/suggest", async (string name, [FromBody] SuggestRequest request, [FromServices] ISearchService service, CancellationToken cancellationToken) =>
+            (await service.SuggestAsync(name, request, cancellationToken)).ToHttpResult());
+        endpoints.MapPost("/v1/indices/{name}/rank-eval", async (string name, [FromBody] RankEvaluationRequest request, [FromServices] ISearchService service, CancellationToken cancellationToken) =>
+            (await service.EvaluateRankingAsync(name, request, cancellationToken)).ToHttpResult());
         endpoints.MapPost("/v1/indices/{name}/count", async (string name, [FromBody] CountRequest request, [FromServices] ISearchService service, CancellationToken cancellationToken) =>
             (await service.CountAsync(name, request, cancellationToken)).ToHttpResult());
         endpoints.MapPost("/v1/indices/{name}/query:validate", async (string name, [FromBody] ValidateQueryRequest request, [FromServices] ISearchService service, CancellationToken cancellationToken) =>

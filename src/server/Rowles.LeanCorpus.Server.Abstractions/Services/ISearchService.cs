@@ -15,6 +15,12 @@ public interface ISearchService
     /// <summary>Counts the documents that match a query.</summary>
     ValueTask<ServiceResult<CountResponse>> CountAsync(string indexName, CountRequest request, CancellationToken cancellationToken = default);
 
+    /// <summary>Suggests spelling corrections or completions from a field's indexed terms.</summary>
+    ValueTask<ServiceResult<SuggestResponse>> SuggestAsync(string indexName, SuggestRequest request, CancellationToken cancellationToken = default);
+
+    /// <summary>Runs rated queries and scores the ranking with an information-retrieval metric.</summary>
+    ValueTask<ServiceResult<RankEvaluationResponse>> EvaluateRankingAsync(string indexName, RankEvaluationRequest request, CancellationToken cancellationToken = default);
+
     /// <summary>Checks a query without running it.</summary>
     ValueTask<ServiceResult<ValidateQueryResponse>> ValidateQueryAsync(string indexName, ValidateQueryRequest request, CancellationToken cancellationToken = default);
 
