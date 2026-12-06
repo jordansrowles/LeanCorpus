@@ -1,5 +1,6 @@
 ﻿using Rowles.LeanCorpus.Index.Indexer;
 using Rowles.LeanCorpus.Index;
+using Rowles.LeanCorpus.DependencyInjection;
 using Rowles.LeanCorpus.Diagnostics;
 using Rowles.LeanCorpus.Server.Core.Execution;
 
@@ -9,6 +10,7 @@ namespace Rowles.LeanCorpus.Server.Core.Runtime;
 internal sealed class IndexRuntime : IDisposable, IAsyncDisposable
 {
     private readonly PhysicalIndexRuntime _physical;
+    private readonly LeanCorpusIndexHandle _engine;
     private readonly TaskCompletionSource _closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly object _writeLock = new();
     private long _pendingOperations;
@@ -19,24 +21,67 @@ internal sealed class IndexRuntime : IDisposable, IAsyncDisposable
 
     internal Action? BeforeRefreshForTesting { get; set; }
 
-    internal IndexRuntime(string path, CompiledIndexSchema schema, TimeSpan commitInterval, TimeSpan refreshInterval, LocalIndexOpenMode mode = LocalIndexOpenMode.ReadWrite, Func<LocalCommitReceipt, ValueTask>? onCommitted = null)
+    private readonly Func<ValueTask> _closePhysical;
+
+    private IndexRuntime(LeanCorpusIndexReference index, Func<ValueTask> closePhysical, CompiledIndexSchema schema, TimeSpan commitInterval, LocalIndexOpenMode mode, Func<LocalCommitReceipt, ValueTask>? onCommitted)
     {
         Schema = schema;
         Mode = mode;
-        var writerConfig = mode == LocalIndexOpenMode.ReadWrite ? new IndexWriterConfig
-        {
-            Schema = schema.EngineSchema,
-            TrackSequenceNumbers = true,
-            FieldAnalysers = schema.Fields
-                .Where(pair => pair.Value.Analyser is not null)
-                .ToDictionary(pair => pair.Key, pair => pair.Value.Analyser!, StringComparer.Ordinal)
-        } : null;
-        _physical = new PhysicalIndexRuntime(path, writerConfig, new() { RefreshInterval = refreshInterval });
+        _physical = index.Handle.Runtime;
+        _engine = index.Handle;
+        _closePhysical = closePhysical;
         Searchers = new LocalSearcherAccess(_physical);
-        try { Commits = new LocalCommitCoordinator(this, commitInterval, onCommitted); }
+        Commits = new LocalCommitCoordinator(this, commitInterval, onCommitted);
+    }
+
+    /// <summary>
+    /// Opens the physical index at <paramref name="path"/> through <paramref name="indexes"/>, which owns it until this
+    /// runtime closes it. Opening writes nothing: an empty directory opens as an empty index.
+    /// </summary>
+    internal static async ValueTask<IndexRuntime> OpenAsync(
+        ILeanCorpusIndexFactory indexes,
+        string path,
+        CompiledIndexSchema schema,
+        TimeSpan commitInterval,
+        TimeSpan refreshInterval,
+        LocalIndexOpenMode mode,
+        LeanCorpusConfigurationProfile? engineProfile,
+        Func<LocalCommitReceipt, ValueTask>? onCommitted,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(indexes);
+        var definition = new LeanCorpusIndexDefinition(path)
+        {
+            Path = path,
+            Mode = mode == LocalIndexOpenMode.ReadWrite ? LeanCorpusIndexOpenMode.ReadWrite : LeanCorpusIndexOpenMode.ReadOnly,
+            Creation = LeanCorpusIndexCreation.OpenDirectory,
+            Profile = engineProfile,
+        };
+        // Server-owned writer settings are applied after the engine profile, so configuration cannot change them.
+        definition.ConfigureWriter(config =>
+        {
+            config.Schema = schema.EngineSchema;
+            config.TrackSequenceNumbers = true;
+            config.StoreTermVectors = schema.Fields.Values.Any(field => field.Source.TermVectors);
+            config.FieldAnalysers = schema.Fields
+                .Where(pair => pair.Value.Analyser is not null)
+                .ToDictionary(pair => pair.Key, pair => pair.Value.Analyser!, StringComparer.Ordinal);
+        });
+        definition.ConfigureSearchers(config =>
+        {
+            config.RefreshInterval = refreshInterval;
+            if (schema.Similarities is { } similarities)
+                config.SearcherConfig.PerFieldSimilarities = similarities;
+        });
+
+        LeanCorpusIndexReference index = await indexes.OpenAsync(definition, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return new IndexRuntime(index, () => indexes.CloseAsync(path, CancellationToken.None), schema, commitInterval, mode, onCommitted);
+        }
         catch (Exception openFailure)
         {
-            try { _physical.Dispose(); }
+            try { await indexes.CloseAsync(path, CancellationToken.None).ConfigureAwait(false); }
             catch (Exception cleanupFailure) { throw new AggregateException(openFailure, cleanupFailure); }
             throw;
         }
@@ -44,6 +89,9 @@ internal sealed class IndexRuntime : IDisposable, IAsyncDisposable
 
     internal IndexWriter Writer => _physical.Writer;
     internal PhysicalIndexRuntimeDiagnostics GetPhysicalDiagnostics() => _physical.GetDiagnostics();
+
+    /// <summary>Opens an engine inspector over the latest commit, read through this runtime's own searcher.</summary>
+    internal Rowles.LeanCorpus.Index.Inspection.IndexInspector OpenInspector() => _engine.OpenInspector();
 
     internal PhysicalIndexRuntime.OperationLease EnterPhysicalOperation() => _physical.EnterOperation(allowFaultedWriter: true);
 
@@ -82,7 +130,16 @@ internal sealed class IndexRuntime : IDisposable, IAsyncDisposable
 
     internal void ClearDegraded() => Interlocked.And(ref _flags, ~(int)LocalRuntimeFlags.Degraded);
 
-    internal bool Commit(bool refresh) => Commits.Commit(refresh) is CommitPublished;
+    /// <summary>
+    /// Commits through the coordinator and throws when the commit fails, so a caller can never report an unpublished
+    /// commit as a success.
+    /// </summary>
+    /// <exception cref="IOException">The coordinator reported <see cref="CommitFailed"/>.</exception>
+    internal void CommitOrThrow(bool refresh)
+    {
+        if (Commits.Commit(refresh) is CommitFailed failed)
+            throw new IOException(failed.Message, failed.Exception);
+    }
 
     internal LocalCommitReceipt? CommitCore(bool refresh, PhysicalIndexRuntime.OperationLease? admittedOperation = null)
     {
@@ -127,6 +184,28 @@ internal sealed class IndexRuntime : IDisposable, IAsyncDisposable
         }
     }
 
+    /// <summary>Commits pending writes, force-merges to at most <paramref name="maxSegments"/> segments, commits and refreshes.</summary>
+    /// <returns>The number of source segments consumed by the merge.</returns>
+    /// <remarks>
+    /// Pending writes are committed through the coordinator, which publishes their receipt: sequence waiters complete
+    /// and the commit observer is notified, exactly as for any other commit.
+    /// </remarks>
+    internal int ForceMerge(int maxSegments)
+    {
+        if (Mode != LocalIndexOpenMode.ReadWrite)
+            throw new InvalidOperationException("The local index is read-only.");
+        using PhysicalIndexRuntime.OperationLease operation = _physical.EnterOperation();
+        if (Commits.CommitUnderOperation(refresh: false, operation) is CommitFailed failed)
+            throw new IOException(failed.Message, failed.Exception);
+        lock (_writeLock)
+        {
+            int merged = Writer.ForceMerge(maxSegments);
+            _physical.CommitUnderOperation(operation, refresh: false);
+            _physical.RefreshUnderOperation(operation);
+            return merged;
+        }
+    }
+
     internal void Refresh()
     {
         Searchers.Refresh();
@@ -152,7 +231,7 @@ internal sealed class IndexRuntime : IDisposable, IAsyncDisposable
             failures.Add(failed.Exception ?? new IOException(failed.Message));
         try { await Commits.DisposeAsync().ConfigureAwait(false); }
         catch (Exception failure) { failures.Add(failure); }
-        try { await _physical.DisposeAsync().ConfigureAwait(false); }
+        try { await _closePhysical().ConfigureAwait(false); }
         catch (Exception failure) { failures.Add(failure); }
         if (failures.Count == 0) _closed.TrySetResult();
         else _closed.TrySetException(new AggregateException("Server index shutdown failed.", failures));

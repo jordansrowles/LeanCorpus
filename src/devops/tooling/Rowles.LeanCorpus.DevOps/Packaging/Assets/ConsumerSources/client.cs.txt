@@ -1,0 +1,29 @@
+using System.Text.Json;
+using Google.Protobuf;
+using Rowles.LeanCorpus.Client;
+using Rowles.LeanCorpus.Grpc.V1;
+
+const long beyondDouble = 9_007_199_254_740_993;
+SearchRequest request = new()
+{
+    IndexName = "books",
+    Query = Queries.Boolean(must: [Queries.QueryString("search")], mustNot: [Queries.Term("isbn", "978-1")]),
+    Sort = { new SortDefinition { Field = "serial", Direction = SortDirection.Ascending } },
+};
+SearchRequest parsed = SearchRequest.Parser.ParseFrom(request.ToByteArray());
+if (parsed.Query.Boolean.MustNot[0].Term.Value != "978-1")
+    throw new InvalidDataException("The typed query did not round-trip through protobuf.");
+
+DocumentOperation operation = DocumentJson.Index("big", $$"""{"serial":{{beyondDouble}}}""");
+using (JsonDocument document = JsonDocument.Parse(DocumentOperation.Parser.ParseFrom(operation.ToByteArray()).DocumentJson.Memory))
+{
+    if (document.RootElement.GetProperty("serial").GetInt64() != beyondDouble)
+        throw new InvalidDataException("A JSON-bytes document lost Int64 precision.");
+}
+
+using (LeanCorpusClient client = new(new Uri("http://127.0.0.1:1"), "lcs_000000000000_consumer"))
+{
+    if (client.Search is null || client.Documents is null || client.Indices is null)
+        throw new InvalidDataException("The client did not create its service stubs.");
+}
+Console.WriteLine("CLIENT typed messages passed.");

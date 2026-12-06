@@ -5,6 +5,8 @@ public enum FacetKind
 {
     /// <summary>Groups exact values.</summary>
     Terms,
-    /// <summary>Groups numeric ranges.</summary>
-    Range
+    /// <summary>Groups numeric or date ranges.</summary>
+    Range,
+    /// <summary>Groups dates into calendar or fixed intervals.</summary>
+    DateHistogram
 }

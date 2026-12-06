@@ -51,6 +51,9 @@ internal sealed class PhysicalIndexRuntime : IDisposable, IAsyncDisposable, ILif
     internal Guid Id { get; } = Guid.NewGuid();
     internal string Path => _directory.DirectoryPath;
 
+    // Borrowed by lease-bound inspection only; callers hold an operation lease while using it.
+    internal MMapDirectory Directory => _directory;
+
     // Internal consumers must retain a whole-operation lease around engine access.
     // Ownership of these resources never transfers to a host.
     internal IndexWriter Writer => _writer ?? throw new InvalidOperationException("The physical index is read-only.");

@@ -3,7 +3,7 @@
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <LangVersion>preview</LangVersion>
-    <PackageId>Rowles.LeanCorpus.Server.AspNetCore</PackageId>
+    <PackageId>LeanCorpus.Server.AspNetCore</PackageId>
     <Version>0.1.0-alpha.1</Version>
     <AssemblyVersion>0.1.0.0</AssemblyVersion>
     <FileVersion>0.1.0.0</FileVersion>

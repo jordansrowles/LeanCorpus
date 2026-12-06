@@ -200,7 +200,7 @@ internal sealed class ServerService(
         var applicationArguments = new List<string>();
         if (request.External)
         {
-            applicationArguments.AddRange(["--urls=http://0.0.0.0:5080", "--AllowedHosts=*"]);
+            applicationArguments.AddRange(["--urls=http://0.0.0.0:5080", "--AllowedHosts=*", "--LeanCorpus:Security:AllowInsecureHttp=true"]);
         }
 
         applicationArguments.AddRange(request.ApplicationArguments);

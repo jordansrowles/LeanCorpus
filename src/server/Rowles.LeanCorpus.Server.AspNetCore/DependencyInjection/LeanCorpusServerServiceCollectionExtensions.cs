@@ -1,5 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
+using Rowles.LeanCorpus.DependencyInjection;
 using Rowles.LeanCorpus.Server.AspNetCore.Authentication;
 using Rowles.LeanCorpus.Server.Abstractions.Community;
 using Rowles.LeanCorpus.Server.Abstractions.Ports;
@@ -12,14 +14,27 @@ namespace Rowles.LeanCorpus.Server.AspNetCore.DependencyInjection;
 /// <summary>Registers the reusable LeanCorpus Community server components.</summary>
 public static class LeanCorpusServerServiceCollectionExtensions
 {
-    /// <summary>Registers the local Core services and Community policy defaults.</summary>
+    /// <summary>
+    /// Registers the local Core services and Community policy defaults. <see cref="ServerCoreOptions"/> is configured
+    /// through <c>IOptions</c> and validated when the host starts; the core opens asynchronously when the host starts
+    /// and closes when it stops. Indexes open through the shared <see cref="ILeanCorpusIndexFactory"/>.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="configure">Configures the server options. Further configuration can use <c>Configure&lt;ServerCoreOptions&gt;</c>.</param>
+    /// <returns><paramref name="services"/>.</returns>
+    /// <remarks>Server services can be resolved only after the host has started.</remarks>
     public static IServiceCollection AddLeanCorpusServerCore(
         this IServiceCollection services,
         Action<ServerCoreOptions>? configure = null)
     {
-        ServerCoreOptions options = new();
-        configure?.Invoke(options);
-        services.AddSingleton(options);
+        ArgumentNullException.ThrowIfNull(services);
+        OptionsBuilder<ServerCoreOptions> options = services.AddOptions<ServerCoreOptions>();
+        if (configure is not null)
+            options.Configure(configure);
+        options.ValidateOnStart();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<ServerCoreOptions>, ServerCoreOptionsValidation>());
+        services.TryAddSingleton(static provider => provider.GetRequiredService<IOptions<ServerCoreOptions>>().Value);
+        services.AddLeanCorpus();
 
         services.TryAddSingleton<IOperationRouter, CommunityOperationRouter>();
         services.TryAddSingleton<IAuthorisationService, CommunityAuthorisationService>();
@@ -41,17 +56,18 @@ public static class LeanCorpusServerServiceCollectionExtensions
             provider.GetRequiredService<IInspectionFilter>(),
             provider.GetRequiredService<IAuthenticationProvider>()));
 
-        services.AddSingleton<LocalServerCore>(provider =>
-        {
-            ServerCoreOptions configured = provider.GetRequiredService<ServerCoreOptions>();
-            ServerPortSet ports = provider.GetRequiredService<ServerPortSet>();
-            return LocalServerCore.OpenAsync(configured, ports).AsTask().GetAwaiter().GetResult();
-        });
+        services.TryAddSingleton<LeanCorpusServerCoreHost>();
+        services.AddHostedService(static provider => provider.GetRequiredService<LeanCorpusServerCoreHost>());
+        services.AddSingleton<LocalServerCore>(static provider => provider.GetRequiredService<LeanCorpusServerCoreHost>().Core);
         services.AddSingleton<IIndexService>(provider => provider.GetRequiredService<LocalServerCore>());
         services.AddSingleton<IDocumentService>(provider => provider.GetRequiredService<LocalServerCore>());
         services.AddSingleton<ISearchService>(provider => provider.GetRequiredService<LocalServerCore>());
         services.AddSingleton<IHealthService>(provider => provider.GetRequiredService<LocalServerCore>());
         services.AddSingleton<IInspectionService>(provider => provider.GetRequiredService<LocalServerCore>());
+        services.AddSingleton<IIndexMaintenanceService>(provider => provider.GetRequiredService<LocalServerCore>());
+        services.AddSingleton<IScanService>(provider => provider.GetRequiredService<LocalServerCore>());
+        services.AddSingleton<IOperationService>(provider => provider.GetRequiredService<LocalServerCore>());
+        services.AddSingleton<IDiagnosticsService>(provider => provider.GetRequiredService<LocalServerCore>());
         return services;
     }
 

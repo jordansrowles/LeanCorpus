@@ -40,7 +40,11 @@ public enum TestArea
     Stemmers,
     Tokenisers,
     Dictionaries,
-    Languages
+    Languages,
+    Server,
+    Orchard,
+    Functional,
+    Performance
 }
 
 [AttributeUsage(AttributeTargets.Assembly | AttributeTargets.Class | AttributeTargets.Method, AllowMultiple = false, Inherited = true)]

@@ -1,0 +1,29 @@
+@page "{name}"
+@model DetailsPageModel
+@{
+    ViewData["Title"] = Model.Details.Name;
+}
+<partial name="_LeanCorpusAdminStyles" />
+<div class="lc-admin">
+    <p><a href="@Model.ListUrl">Indices</a> / @Model.Details.Name</p>
+    <h1>@Model.Details.Name</h1>
+    <nav class="lc-nav" aria-label="Index pages">
+        <a href="@Model.QueryUrl">Query console</a>
+        @if (Model.Capabilities.CanOperate)
+        {
+            <a href="@Model.DocumentsUrl">Index a document</a>
+        }
+    </nav>
+    @await Component.InvokeAsync("LeanCorpusIndexDetails", new { model = Model.Details })
+    @if (Model.Capabilities.CanAdminister && Model.Details.Statistics is not null)
+    {
+        <section class="lc-danger">
+            <h2>Delete index</h2>
+            <p>This permanently deletes <strong>@Model.Details.Name</strong> and its data. Type the index name to confirm.</p>
+            <form method="post" asp-page-handler="Delete" asp-route-name="@Model.Details.Name" class="lc-inline">
+                <input type="text" name="confirmName" autocomplete="off" aria-label="Index name to confirm" />
+                <button type="submit">Delete index</button>
+            </form>
+        </section>
+    }
+</div>

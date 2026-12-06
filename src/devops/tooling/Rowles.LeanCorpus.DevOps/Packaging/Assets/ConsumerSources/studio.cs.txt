@@ -1,25 +1,41 @@
+using System.Net;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
+using Rowles.LeanCorpus.Server.AspNetCore;
+using Rowles.LeanCorpus.Server.AspNetCore.DependencyInjection;
+using Rowles.LeanCorpus.Server.Security.DependencyInjection;
 using Rowles.LeanCorpus.Studio;
 
+string root = Path.Combine(Path.GetTempPath(), "leancorpus-studio-consumer-" + Guid.NewGuid().ToString("N"));
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls("http://127.0.0.1:0");
-builder.Services.AddLeanCorpusStudio();
+builder.Services.AddLeanCorpusServerCore(options => options.DataRoot = root).AddLeanCorpusServerAspNetCore();
+builder.Services.AddLeanCorpusServerSecurity(root).AddLeanCorpusStudio();
 var app = builder.Build();
+app.UseLeanCorpusServerSecurity();
+app.MapLeanCorpusServerEndpoints();
 app.MapLeanCorpusStudio();
 try
 {
     await app.StartAsync();
     string address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()?.Addresses.Single()
         ?? throw new InvalidOperationException("Studio consumer did not bind an endpoint.");
-    using var client = new HttpClient();
-    string html = await client.GetStringAsync(new Uri(new Uri(address), "/studio"));
+    using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = new Uri(address) };
+    using HttpResponseMessage overview = await client.GetAsync("/studio");
+    if (overview.StatusCode != HttpStatusCode.Redirect || overview.Headers.Location?.OriginalString.Contains("/studio/sign-in", StringComparison.Ordinal) != true)
+        throw new InvalidDataException($"The packaged Studio did not require sign-in: {(int)overview.StatusCode} {overview.Headers.Location}.");
+    string html = await client.GetStringAsync("/studio/sign-in");
     if (!html.Contains("LeanCorpus Studio", StringComparison.Ordinal))
-        throw new InvalidDataException("The packaged Studio endpoint did not return its page.");
+        throw new InvalidDataException("The packaged Studio sign-in page did not render.");
     await app.StopAsync();
 }
-finally { await app.DisposeAsync(); }
+finally
+{
+    await app.DisposeAsync();
+    if (Directory.Exists(root))
+        Directory.Delete(root, recursive: true);
+}
 Console.WriteLine("STUDIO package host passed.");

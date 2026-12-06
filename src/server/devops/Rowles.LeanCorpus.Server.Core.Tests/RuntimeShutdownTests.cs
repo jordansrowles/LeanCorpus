@@ -1,17 +1,19 @@
-﻿using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
+using Rowles.LeanCorpus.DependencyInjection;
+using Rowles.LeanCorpus.DependencyInjection.Internal;
+using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
 using Rowles.LeanCorpus.Server.Core.Execution;
 using Rowles.LeanCorpus.Server.Core.Runtime;
 
 namespace Rowles.LeanCorpus.Server.Core.Tests;
 
-[Trait("Area", "Server")]
+[Area(TestArea.Server)]
 public sealed class RuntimeShutdownTests
 {
     [Fact]
     public async Task RuntimeDisposalWaitsForARetainedSearcherBeforeReleasingItsWriter()
     {
         string path = NewPath();
-        var handle = OpenHandle(path);
+        var handle = await OpenHandleAsync(path);
         var runtime = handle.Runtime;
         var lease = runtime.Searchers.AcquireLease();
         Task? closing = null;
@@ -37,7 +39,7 @@ public sealed class RuntimeShutdownTests
     public async Task NewDurabilityWaiterAfterCoordinatorDisposalFailsInsteadOfHanging()
     {
         string path = NewPath();
-        using var runtime = Open(path);
+        using var runtime = await OpenAsync(path, TimeSpan.FromHours(1));
         try
         {
             runtime.Commits.Dispose();
@@ -52,18 +54,23 @@ public sealed class RuntimeShutdownTests
         }
     }
 
-    private static IndexRuntime Open(string path) => new(path,
-        CompiledIndexSchema.Create(
-            new IndexSchema([new IndexFieldDefinition("body", IndexFieldType.Text, true, true)], new Dictionary<string, AnalysisDefinition>()),
-            new IndexTopologySettings(1, 0),
-            new MutableIndexSettings(null, null, "body", null)),
-        TimeSpan.FromHours(1), TimeSpan.FromHours(1));
+    private static ValueTask<IndexRuntime> OpenAsync(string path, TimeSpan commitInterval, Func<LocalCommitReceipt, ValueTask>? onCommitted = null)
+    {
+        Directory.CreateDirectory(path);
+        return IndexRuntime.OpenAsync(new LeanCorpusIndexRegistry(new LeanCorpusIndexCollection()), path,
+            CompiledIndexSchema.Create(
+                new IndexSchema([new IndexFieldDefinition("body", IndexFieldType.Text, true, true)], new Dictionary<string, AnalysisDefinition>()),
+                new IndexTopologySettings(1, 0),
+                new MutableIndexSettings(null, null, "body", null)),
+            commitInterval, TimeSpan.FromHours(1), LocalIndexOpenMode.ReadWrite, engineProfile: null, onCommitted,
+            TestContext.Current.CancellationToken);
+    }
 
     [Fact]
     public async Task HeldCommitSnapshotPinsThePhysicalRuntimeUntilReleased()
     {
         string path = NewPath();
-        var handle = OpenHandle(path);
+        var handle = await OpenHandleAsync(path);
         handle.Runtime.Writer.Commit();
         CommitSnapshotLease snapshot = await handle.AcquireCommitSnapshotAsync(TestContext.Current.CancellationToken);
         try
@@ -93,7 +100,7 @@ public sealed class RuntimeShutdownTests
     public async Task ClosingHandleRejectsQueuedOperationsAndDrainsTheAdmittedOperation()
     {
         string path = NewPath();
-        var handle = OpenHandle(path);
+        var handle = await OpenHandleAsync(path);
         IDisposable admitted = await handle.EnterOperationAsync(TestContext.Current.CancellationToken);
         try
         {
@@ -119,18 +126,13 @@ public sealed class RuntimeShutdownTests
         string path = NewPath();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var release = new ManualResetEventSlim();
-        var runtime = new IndexRuntime(path,
-            CompiledIndexSchema.Create(
-                new IndexSchema([new IndexFieldDefinition("body", IndexFieldType.Text, true, true)], new Dictionary<string, AnalysisDefinition>()),
-                new IndexTopologySettings(1, 0), new MutableIndexSettings(null, null, "body", null)),
-            TimeSpan.FromMilliseconds(1), TimeSpan.FromHours(1),
-            onCommitted: _ =>
-            {
-                entered.TrySetResult();
-                if (!release.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken))
-                    throw new TimeoutException("The controlled commit callback was not released.");
-                return ValueTask.CompletedTask;
-            });
+        var runtime = await OpenAsync(path, TimeSpan.FromMilliseconds(1), _ =>
+        {
+            entered.TrySetResult();
+            if (!release.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken))
+                throw new TimeoutException("The controlled commit callback was not released.");
+            return ValueTask.CompletedTask;
+        });
         try
         {
             runtime.MarkWrite();
@@ -153,7 +155,7 @@ public sealed class RuntimeShutdownTests
     public async Task SnapshotReadStreamRemainsPinnedAfterItsParentLeaseIsDisposed()
     {
         string path = NewPath();
-        var handle = OpenHandle(path);
+        var handle = await OpenHandleAsync(path);
         handle.Runtime.Writer.Commit();
         var snapshot = await handle.AcquireCommitSnapshotAsync(TestContext.Current.CancellationToken);
         Stream? stream = null;
@@ -189,7 +191,7 @@ public sealed class RuntimeShutdownTests
     public async Task SnapshotReadStreamCannotBeOpenedAfterItsLeaseIsDisposed()
     {
         string path = NewPath();
-        var handle = OpenHandle(path);
+        var handle = await OpenHandleAsync(path);
         handle.Runtime.Writer.Commit();
         var snapshot = await handle.AcquireCommitSnapshotAsync(TestContext.Current.CancellationToken);
         try
@@ -206,10 +208,16 @@ public sealed class RuntimeShutdownTests
         }
     }
 
-    private static LocalIndexHandle OpenHandle(string path) => new(new LocalIndexDescriptor(PhysicalIndexId.New(),
+    private static ValueTask<LocalIndexHandle> OpenHandleAsync(string path)
+    {
+        // The store creates an index directory before opening it; these tests do the same.
+        Directory.CreateDirectory(path);
+        return LocalIndexHandle.OpenAsync(new LocalIndexDescriptor(PhysicalIndexId.New(),
         new IndexSchema([new IndexFieldDefinition("body", IndexFieldType.Text, true, true)], new Dictionary<string, AnalysisDefinition>()),
         "lifecycle-schema", new MutableIndexSettings(null, null, "body", null)),
-        path, TimeSpan.FromHours(1), TimeSpan.FromHours(1), LocalIndexOpenMode.ReadWrite);
+        path, TimeSpan.FromHours(1), TimeSpan.FromHours(1), LocalIndexOpenMode.ReadWrite,
+            cancellationToken: TestContext.Current.CancellationToken);
+    }
 
     private static string NewPath() => Path.Combine(RepositoryTemporaryStorage.GetAreaRoot("server-tests"), "leancorpus-server-runtime-shutdown", Guid.NewGuid().ToString("N"));
 }

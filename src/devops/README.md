@@ -304,7 +304,9 @@ repository READMEs and contribution guides under
 `artifacts/docs/content/generated/` before DocFX runs. Edit the canonical
 repository file, not the generated site copy. API metadata, changelogs,
 benchmarks, coverage pages and the site are also written beneath
-`artifacts/docs/`.
+`artifacts/docs/`. The changelog release streams and their folders are listed
+in the contributor guide's DevOps entry point and defined in
+`Documentation/ChangelogStreams.cs`.
 
 ## Project map
 

@@ -4,7 +4,7 @@ using Rowles.LeanCorpus.OrchardCore.Search;
 
 namespace Rowles.LeanCorpus.OrchardCore.Search.Tests;
 
-[Trait("Area", "Orchard")]
+[Area(TestArea.Orchard)]
 public sealed class DependencyIsolationTests
 {
     [Fact]

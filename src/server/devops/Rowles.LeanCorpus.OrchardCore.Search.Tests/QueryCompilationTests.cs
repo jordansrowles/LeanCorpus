@@ -12,7 +12,7 @@ using Rowles.LeanCorpus.Search.Queries;
 
 namespace Rowles.LeanCorpus.OrchardCore.Search.Tests;
 
-[Trait("Area", "Orchard")]
+[Area(TestArea.Orchard)]
 public sealed class QueryCompilationTests
 {
     private readonly LeanCorpusDocumentMapper _mapper = new(Microsoft.Extensions.Logging.Abstractions.NullLogger<LeanCorpusDocumentMapper>.Instance);

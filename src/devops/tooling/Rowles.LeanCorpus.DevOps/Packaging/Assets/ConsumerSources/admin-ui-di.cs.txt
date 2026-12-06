@@ -1,0 +1,46 @@
+using Microsoft.Extensions.DependencyInjection;
+using Rowles.LeanCorpus.AdminUI.DependencyInjection;
+using Rowles.LeanCorpus.DependencyInjection;
+using Rowles.LeanCorpus.Document;
+using Rowles.LeanCorpus.Document.Fields;
+using Rowles.LeanCorpus.Index;
+using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
+using Rowles.LeanCorpus.Server.Abstractions.Contracts.Search;
+using Rowles.LeanCorpus.Server.Abstractions.Services;
+
+string root = Path.Combine(AppContext.BaseDirectory, "admin-di-" + Guid.NewGuid().ToString("N"));
+try
+{
+    await using ServiceProvider services = new ServiceCollection()
+        .AddLeanCorpus(indexes => indexes.Add("products", definition =>
+        {
+            definition.Path = Path.Combine(root, "products");
+            definition.Creation = LeanCorpusIndexCreation.OpenOrCreate;
+        }))
+        .AddLeanCorpusIndexAdmin(options => options.DefaultSearchField = "body")
+        .BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true });
+
+    LeanCorpusIndexReference products = await services.GetRequiredService<ILeanCorpusIndexProvider>().AcquireAsync("products");
+    using (LeanCorpusIndexOperation operation = products.EnterOperation())
+    {
+        var document = new LeanDocument();
+        document.Add(new StringField("id", "k1", stored: true));
+        document.Add(new TextField("body", "kettle", stored: true));
+        operation.Writer.AddDocument(document);
+        operation.Commit(refresh: true);
+    }
+
+    IIndexService indexes = services.GetRequiredService<IIndexService>();
+    ISearchService search = services.GetRequiredService<ISearchService>();
+    var listed = await indexes.ListAsync();
+    var found = await search.SearchAsync("products", new SearchRequest(new QueryStringDefinition("kettle")));
+    var refused = await indexes.CreateAsync(new CreateIndexRequest("other", new IndexSchema([], new Dictionary<string, AnalysisDefinition>()), new IndexTopologySettings(1, 0), new MutableIndexSettings(null, null, null, null)));
+    if (listed.Value is not [{ IndexName: "products", DocumentCount: 1 }] || found.Value?.Hits is not [{ DocumentId: "k1" }] || refused.Failure?.Code != "feature_unavailable")
+        throw new InvalidDataException("The adapter did not list, search and refuse as expected.");
+    Console.WriteLine("ADMINUI DI adapter passed.");
+}
+finally
+{
+    if (Directory.Exists(root))
+        Directory.Delete(root, recursive: true);
+}

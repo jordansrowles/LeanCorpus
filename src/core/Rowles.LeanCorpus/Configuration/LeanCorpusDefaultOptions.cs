@@ -13,7 +13,8 @@ using Rowles.LeanCorpus.Search.Scoring;
 namespace Rowles.LeanCorpus;
 
 /// <summary>
-/// Mutable builder used only while publishing a <see cref="LeanCorpusDefaults"/> snapshot.
+/// Mutable builder used while publishing a <see cref="LeanCorpusDefaults"/> snapshot or creating a
+/// <see cref="LeanCorpusConfigurationProfile"/>.
 /// Nullable scalar and factory properties use <see langword="null"/> to mean that no
 /// process-wide override is published, so the receiving configuration uses its built-in value.
 /// </summary>

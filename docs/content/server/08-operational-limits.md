@@ -11,7 +11,7 @@ Limits apply after request decompression.
 
 Community Server 0.1.0-alpha.1 is deliberately single-node: one shard, no replicas, local consistency and local persistence. Memory and LocalFsync are the supported write durability requests. Replica, Quorum and Replicated are explicit unsupported capabilities and return typed failures.
 
-Terms facets are the supported Community facet subset. Range facets, highlights, postings/terms/analysis inspection and cluster administration are typed unsupported operations. The inspection resources available in this release are index inventory, reader state, fields, segments, storage and bounded documents.
+Search features have their own limits: aggregations and buckets, highlight fields, the rescore window, suggestions, rank-evaluation queries, open search sessions and their keep-alive, multi-get and delete-by-query sizes, and analyse text and tokens. Long-running operations are limited by `MaximumConcurrentOperations` and `MaximumRetainedOperations`. Cluster administration and vector-graph inspection are typed unsupported operations.
 
 Health is degraded after a physical commit, observer notification or installation failure while the last committed generation remains readable, and unhealthy when an installation rollback leaves the local runtime unusable. Observer failures are diagnostic state separate from physical commit failures and do not undo a durable receipt. Readiness stays true for the former state and becomes false for the latter or while the server is draining.
 

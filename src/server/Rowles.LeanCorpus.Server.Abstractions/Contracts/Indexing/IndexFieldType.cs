@@ -19,4 +19,10 @@ public enum IndexFieldType
     Binary,
     /// <summary>Dense floating-point vector field.</summary>
     Vector,
+    /// <summary>Geographic point, given as <c>{"lat":..,"lon":..}</c>, a GeoJSON <c>[lon, lat]</c> array or a <c>"lat,lon"</c> string.</summary>
+    GeoPoint,
+    /// <summary>Geographic shape, given as a GeoJSON geometry object.</summary>
+    GeoShape,
+    /// <summary>IPv4 or IPv6 address.</summary>
+    Ip,
 }

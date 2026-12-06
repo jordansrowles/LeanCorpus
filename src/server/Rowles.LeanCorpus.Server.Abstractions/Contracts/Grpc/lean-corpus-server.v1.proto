@@ -1,60 +1,374 @@
+// LeanCorpus Server gRPC API, version 1 (ADR-S009).
+//
+// Applications should use gRPC. Calls authenticate with "authorization: ApiKey <key>" metadata.
+//
+// Errors: a failed call ends with a non-OK gRPC status. The status detail is the human-readable message and the
+// trailers carry "leancorpus-failure-code", "leancorpus-retryable" and "leancorpus-request-id". Per-item outcomes
+// (bulk items, ingest batches) are reported in messages, not as call failures.
+//
+// Documents, inspection payloads and sort cursors travel as UTF-8 JSON bytes. This keeps Int64 values exact (a
+// protobuf Struct number is a double) and avoids converting documents through Struct.
 syntax = "proto3";
 
 package rowles.leancorpus.server.v1;
 
-option csharp_namespace = "Rowles.LeanCorpus.Server.Grpc.Contracts";
+option csharp_namespace = "Rowles.LeanCorpus.Grpc.V1";
 
+import "google/protobuf/duration.proto";
 import "google/protobuf/empty.proto";
-import "google/protobuf/struct.proto";
 
-message ResponseMetadata { string request_id = 1; string api_version = 2; string observed_utc = 3; }
-message ContractFailure { string code = 1; string message = 2; bool retryable = 3; google.protobuf.Struct details = 4; }
-message IndexSummary { string index_name = 1; string index_id = 2; string schema_hash = 3; int64 document_count = 4; string created_utc = 5; }
-message ListIndexesResponse { ResponseMetadata metadata = 1; repeated IndexSummary indices = 2; ContractFailure failure = 3; }
+message ResponseMetadata { string request_id = 1; string api_version = 2; string generated_utc = 3; }
+message ContractFailure { string code = 1; string message = 2; bool retryable = 3; map<string, string> details = 4; }
 
-message CreateIndexRequest {
-  string index_name = 1;
-  google.protobuf.Struct schema = 2;
-  int32 shard_count = 3;
-  int32 replica_count = 4;
-  google.protobuf.Struct settings = 5;
+// ---- Queries ----
+
+message Query {
+  oneof kind {
+    QueryStringQuery query_string = 1;
+    TermQuery term = 2;
+    BooleanQuery boolean = 3;
+    PhraseQuery phrase = 4;
+    PrefixQuery prefix = 5;
+    WildcardQuery wildcard = 6;
+    RegexpQuery regexp = 7;
+    SpanNearQuery span_near = 8;
+    VectorQuery vector = 9;
+    MatchAllQuery match_all = 10;
+    MatchNoneQuery match_none = 11;
+    MatchQuery match = 12;
+    MultiMatchQuery multi_match = 13;
+    RangeQuery range = 14;
+    TermsQuery terms = 15;
+    ExistsQuery exists = 16;
+    FuzzyQuery fuzzy = 17;
+    DisMaxQuery dis_max = 18;
+    ConstantScoreQuery constant_score = 19;
+    FunctionScoreQuery function_score = 20;
+    MoreLikeThisQuery more_like_this = 21;
+    HybridQuery hybrid = 22;
+    IntervalsQuery intervals = 23;
+    GeoDistanceQuery geo_distance = 24;
+    GeoBoundingBoxQuery geo_bounding_box = 25;
+    GeoShapeQuery geo_shape = 26;
+  }
 }
-message IndexMutationResponse { ResponseMetadata metadata = 1; IndexSummary index = 2; ContractFailure failure = 3; }
-message DeleteIndexRequest { string index_name = 1; string confirmation_token = 2; }
-message DeleteIndexResponse { ResponseMetadata metadata = 1; bool deleted = 2; ContractFailure failure = 3; }
-message UpdateSettingsRequest { string index_name = 1; google.protobuf.Struct settings = 2; string confirmation_token = 3; }
-message RefreshIndexRequest { string index_name = 1; }
-message RefreshIndexResponse { ResponseMetadata metadata = 1; string index_name = 2; int64 commit_generation = 3; ContractFailure failure = 4; }
+message QueryStringQuery { string text = 1; optional string default_field = 2; }
+message TermQuery { string field = 1; string value = 2; }
+message BooleanQuery { repeated Query must = 1; repeated Query should = 2; repeated Query must_not = 3; optional int32 minimum_should_match = 4; }
+message PhraseQuery { string field = 1; repeated string terms = 2; int32 slop = 3; }
+message PrefixQuery { string field = 1; string prefix = 2; }
+message WildcardQuery { string field = 1; string pattern = 2; }
+message RegexpQuery { string field = 1; string pattern = 2; }
+message SpanNearQuery { repeated Query clauses = 1; int32 slop = 2; bool in_order = 3; }
+message VectorQuery { string field = 1; repeated float vector = 2; int32 candidate_count = 3; Query filter = 4; }
+message MatchAllQuery {}
+message MatchNoneQuery {}
+enum MatchOperator { MATCH_OPERATOR_OR = 0; MATCH_OPERATOR_AND = 1; }
+// Analyses text with the field's analyser and matches the resulting terms.
+message MatchQuery { string field = 1; string text = 2; MatchOperator operator = 3; optional int32 minimum_should_match = 4; int32 fuzziness = 5; }
+enum MultiMatchType { MULTI_MATCH_TYPE_BEST_FIELDS = 0; MULTI_MATCH_TYPE_COMBINED_FIELDS = 1; }
+message MultiMatchQuery { repeated string fields = 1; string text = 2; MultiMatchType type = 3; MatchOperator operator = 4; float tie_breaker = 5; }
+// Bounds are interpreted by the field type: integers, invariant numbers, ISO 8601 date-times or keyword terms.
+// An unset bound is open; an unset include flag defaults to true.
+message RangeQuery { string field = 1; optional string from = 2; optional string to = 3; optional bool include_from = 4; optional bool include_to = 5; }
+message TermsQuery { string field = 1; repeated string values = 2; }
+message ExistsQuery { string field = 1; }
+// max_edits defaults to 2 when unset.
+message FuzzyQuery { string field = 1; string value = 2; optional int32 max_edits = 3; }
+message DisMaxQuery { repeated Query queries = 1; float tie_breaker = 2; }
+// score defaults to 1 when unset.
+message ConstantScoreQuery { Query filter = 1; optional float score = 2; }
+enum FunctionScoreMode { FUNCTION_SCORE_MODE_MULTIPLY = 0; FUNCTION_SCORE_MODE_REPLACE = 1; FUNCTION_SCORE_MODE_SUM = 2; FUNCTION_SCORE_MODE_MAX = 3; }
+message FunctionScoreQuery { Query query = 1; string field = 2; FunctionScoreMode mode = 3; }
+// Must be the top-level query. Unset values default to 25, 1, 1 and 3.
+message MoreLikeThisQuery {
+  string document_id = 1;
+  repeated string fields = 2;
+  optional int32 max_query_terms = 3;
+  optional int32 min_term_frequency = 4;
+  optional int32 min_document_frequency = 5;
+  optional int32 min_word_length = 6;
+}
+// Reciprocal rank fusion; must be the top-level query. rank_constant defaults to 60 when unset.
+message HybridQuery { repeated Query queries = 1; optional int32 rank_constant = 2; }
+message IntervalsQuery { string field = 1; IntervalsRule rule = 2; }
+message IntervalsRule {
+  oneof kind {
+    IntervalsMatchRule match = 1;
+    IntervalsAnyOfRule any_of = 2;
+    IntervalsAllOfRule all_of = 3;
+  }
+}
+// ordered defaults to true; max_gaps defaults to 0 for match and -1 (no limit) for all_of.
+message IntervalsMatchRule { string text = 1; optional bool ordered = 2; optional int32 max_gaps = 3; }
+message IntervalsAnyOfRule { repeated IntervalsRule rules = 1; }
+message GeoDistanceQuery { string field = 1; double latitude = 2; double longitude = 3; double distance_metres = 4; }
+message GeoBoundingBoxQuery { string field = 1; double top = 2; double left = 3; double bottom = 4; double right = 5; }
+enum GeoShapeRelation { GEO_SHAPE_RELATION_INTERSECTS = 0; GEO_SHAPE_RELATION_WITHIN = 1; GEO_SHAPE_RELATION_CONTAINS = 2; GEO_SHAPE_RELATION_DISJOINT = 3; }
+// shape_json is a GeoJSON geometry object as UTF-8 JSON; positions are [lon, lat].
+message GeoShapeQuery { string field = 1; bytes shape_json = 2; GeoShapeRelation relation = 3; }
+message IntervalsAllOfRule { repeated IntervalsRule rules = 1; optional bool ordered = 2; optional int32 max_gaps = 3; }
 
-message BulkDocumentOperation { string kind = 1; string document_id = 2; google.protobuf.Struct document = 3; string idempotency_key = 4; }
+enum SortDirection { SORT_DIRECTION_DESCENDING = 0; SORT_DIRECTION_ASCENDING = 1; }
+message SortDefinition { string field = 1; SortDirection direction = 2; }
+
+enum FacetKind { FACET_KIND_TERMS = 0; FACET_KIND_RANGE = 1; FACET_KIND_DATE_HISTOGRAM = 2; }
+message FacetRange { string key = 1; optional double from = 2; optional double to = 3; }
+message FacetDefinition { string name = 1; string field = 2; FacetKind kind = 3; optional int32 size = 4; repeated FacetRange ranges = 5; optional string interval = 6; }
+
+enum AggregationKind {
+  AGGREGATION_KIND_STATS = 0;
+  AGGREGATION_KIND_HISTOGRAM = 1;
+  AGGREGATION_KIND_CARDINALITY = 2;
+  AGGREGATION_KIND_PERCENTILES = 3;
+  AGGREGATION_KIND_GEO_BOUNDS = 4;
+  AGGREGATION_KIND_GEO_CENTROID = 5;
+}
+message AggregationDefinition { string name = 1; string field = 2; AggregationKind kind = 3; optional double interval = 4; repeated double percentiles = 5; }
+message AggregationBucket { double from = 1; double to = 2; int64 count = 3; }
+message AggregationPercentile { double percentile = 1; double value = 2; }
+message GeoBounds { double top = 1; double left = 2; double bottom = 3; double right = 4; }
+message GeoCoordinate { double latitude = 1; double longitude = 2; }
+message AggregationResult {
+  string name = 1;
+  string field = 2;
+  AggregationKind kind = 3;
+  int64 count = 4;
+  optional double min = 5;
+  optional double max = 6;
+  optional double sum = 7;
+  optional double average = 8;
+  repeated AggregationBucket buckets = 9;
+  optional double cardinality = 10;
+  repeated AggregationPercentile percentiles = 11;
+  GeoBounds bounds = 12;
+  GeoCoordinate centroid = 13;
+}
+message HighlightDefinition { repeated string fields = 1; optional string pre_tag = 2; optional string post_tag = 3; optional int32 fragment_length = 4; optional int32 fragment_count = 5; }
+message CollapseDefinition { string field = 1; }
+
+enum ReadConsistency {
+  READ_CONSISTENCY_LOCAL = 0;
+  READ_CONSISTENCY_PRIMARY = 1;
+  READ_CONSISTENCY_REPLICA = 2;
+  READ_CONSISTENCY_READ_YOUR_WRITES = 3;
+}
+
+// ---- Schema and settings ----
+
+enum FieldType {
+  FIELD_TYPE_TEXT = 0;
+  FIELD_TYPE_KEYWORD = 1;
+  FIELD_TYPE_INT64 = 2;
+  FIELD_TYPE_DOUBLE = 3;
+  FIELD_TYPE_BOOLEAN = 4;
+  FIELD_TYPE_DATE_TIME = 5;
+  FIELD_TYPE_BINARY = 6;
+  FIELD_TYPE_VECTOR = 7;
+  FIELD_TYPE_GEO_POINT = 8;
+  FIELD_TYPE_GEO_SHAPE = 9;
+  FIELD_TYPE_IP = 10;
+}
+enum DateResolution {
+  DATE_RESOLUTION_MILLISECONDS = 0;
+  DATE_RESOLUTION_SECONDS = 1;
+  DATE_RESOLUTION_MINUTES = 2;
+  DATE_RESOLUTION_HOURS = 3;
+  DATE_RESOLUTION_DAYS = 4;
+}
+message FieldDefinition {
+  string name = 1;
+  FieldType type = 2;
+  bool indexed = 3;
+  bool stored = 4;
+  bool multi_valued = 5;
+  optional string analyser = 6;
+  optional int32 vector_dimensions = 7;
+  // Keep per-document term vectors, which more-like-this queries read. Indexed text fields only.
+  bool term_vectors = 8;
+  // DateTime fields: unset for ISO 8601, "epoch_millis", "epoch_seconds" or a custom .NET exact format.
+  optional string date_format = 9;
+  DateResolution date_resolution = 10;
+  // Keyword fields: "lowercase", "accent_folding", "lowercase_accent_folding" or a keyword-tokeniser analysis chain.
+  optional string normaliser = 11;
+  // Keyword, Boolean, numeric and date fields: unset keeps doc values on.
+  optional bool doc_values = 12;
+  // Indexed text fields: a similarity name such as "bm25l"; unset for BM25.
+  optional string similarity = 13;
+}
+message FieldCapabilities { bool searchable = 1; bool retrievable = 2; bool sortable = 3; bool aggregatable = 4; bool highlightable = 5; bool more_like_this = 6; }
+message AnalysisDefinition { string tokeniser = 1; repeated string character_filters = 2; repeated string token_filters = 3; }
+message IndexSchema { repeated FieldDefinition fields = 1; map<string, AnalysisDefinition> analysis = 2; }
+message IndexSettings {
+  google.protobuf.Duration refresh_interval = 1;
+  google.protobuf.Duration commit_interval = 2;
+  optional string default_field = 3;
+  optional int32 maximum_query_clauses = 4;
+}
+
+// ---- Index management ----
+
+message IndexSummary { string index_name = 1; string index_id = 2; string schema_hash = 3; int64 document_count = 4; string created_utc = 5; }
+message ListIndexesResponse { ResponseMetadata metadata = 1; repeated IndexSummary indices = 2; }
+message CreateIndexRequest { string index_name = 1; IndexSchema schema = 2; int32 shard_count = 3; int32 replica_count = 4; IndexSettings settings = 5; }
+message IndexMutationResponse { ResponseMetadata metadata = 1; IndexSummary index = 2; }
+message DeleteIndexRequest { string index_name = 1; string confirmation_token = 2; }
+message DeleteIndexResponse { ResponseMetadata metadata = 1; bool deleted = 2; }
+message UpdateSettingsRequest { string index_name = 1; IndexSettings settings = 2; string confirmation_token = 3; }
+message IndexRequest { string index_name = 1; }
+message RefreshIndexResponse { ResponseMetadata metadata = 1; string index_name = 2; int64 commit_generation = 3; }
+message ForceMergeRequest { string index_name = 1; int32 max_segments = 2; }
+message MaintenanceResponse {
+  ResponseMetadata metadata = 1;
+  string index_name = 2;
+  string operation = 3;
+  int64 commit_generation = 4;
+  int32 segments_before = 5;
+  int32 segments_after = 6;
+  int32 merged_segments = 7;
+  double elapsed_milliseconds = 8;
+}
+message IndexSchemaResponse {
+  ResponseMetadata metadata = 1;
+  string index_name = 2;
+  IndexSchema schema = 3;
+  string schema_hash = 4;
+  IndexSettings settings = 5;
+  map<string, FieldCapabilities> capabilities = 6;
+}
+message UpdateSchemaRequest { string index_name = 1; IndexSchema schema = 2; optional string confirmation_token = 3; }
+enum SchemaChangeKind {
+  SCHEMA_CHANGE_KIND_FIELD_ADDED = 0;
+  SCHEMA_CHANGE_KIND_FIELD_REMOVED = 1;
+  SCHEMA_CHANGE_KIND_FIELD_CHANGED = 2;
+  SCHEMA_CHANGE_KIND_ANALYSIS_ADDED = 3;
+  SCHEMA_CHANGE_KIND_ANALYSIS_REMOVED = 4;
+  SCHEMA_CHANGE_KIND_ANALYSIS_CHANGED = 5;
+}
+message SchemaChange { SchemaChangeKind kind = 1; string name = 2; bool requires_reindex = 3; string description = 4; }
+message SchemaCompatibilityResponse {
+  ResponseMetadata metadata = 1;
+  string index_name = 2;
+  bool compatible = 3;
+  repeated SchemaChange changes = 4;
+  string current_schema_hash = 5;
+  string proposed_schema_hash = 6;
+  bool applied = 7;
+}
+// Query and facet kinds are the contract enum names, for example "Match" or "Terms".
+message ServerCapabilitiesResponse {
+  ResponseMetadata metadata = 1;
+  repeated FieldType field_types = 2;
+  repeated string query_kinds = 3;
+  repeated string facet_kinds = 4;
+  repeated string analysers = 5;
+  repeated string tokenisers = 6;
+  repeated string character_filters = 7;
+  repeated string token_filters = 8;
+  repeated string normalisers = 9;
+  repeated string similarities = 10;
+  repeated string date_formats = 11;
+  map<string, int64> limits = 12;
+  repeated string aggregation_kinds = 13;
+}
+message IndexStatisticsResponse {
+  ResponseMetadata metadata = 1;
+  string index_name = 2;
+  string schema_hash = 3;
+  int64 document_count = 4;
+  int64 deleted_document_count = 5;
+  int64 storage_bytes = 6;
+  int32 segment_count = 7;
+  int64 commit_generation = 8;
+}
+
+// ---- Documents ----
+
+enum DocumentOperationKind { DOCUMENT_OPERATION_INDEX = 0; DOCUMENT_OPERATION_UPDATE = 1; DOCUMENT_OPERATION_DELETE = 2; }
+enum WriteDurability {
+  WRITE_DURABILITY_MEMORY = 0;
+  WRITE_DURABILITY_LOCAL_FSYNC = 1;
+  WRITE_DURABILITY_QUORUM = 2;
+  WRITE_DURABILITY_REPLICATED = 3;
+}
+message DocumentOperation { DocumentOperationKind kind = 1; string document_id = 2; bytes document_json = 3; string idempotency_key = 4; }
 message WriteToken { int32 version = 1; string index_id = 2; int64 sequence_number = 3; optional int64 commit_generation = 4; optional int64 content_token = 5; }
-message BulkDocumentsRequest { string index_name = 1; repeated BulkDocumentOperation operations = 2; bool refresh = 3; string idempotency_key = 4; string durability = 5; }
-message BulkDocumentResult { string document_id = 1; bool accepted = 2; ContractFailure failure = 3; }
+message BulkDocumentsRequest { string index_name = 1; repeated DocumentOperation operations = 2; bool refresh = 3; string idempotency_key = 4; WriteDurability durability = 5; }
+message DocumentResult { string document_id = 1; bool accepted = 2; ContractFailure failure = 3; }
+message GetDocumentRequest { string index_name = 1; string document_id = 2; }
+message FoundDocument { string document_id = 1; bool found = 2; bytes document_json = 3; }
+message GetDocumentResponse { ResponseMetadata metadata = 1; FoundDocument document = 2; }
+message MultiGetRequest { string index_name = 1; repeated string document_ids = 2; }
+message MultiGetResponse { ResponseMetadata metadata = 1; repeated FoundDocument documents = 2; optional int64 commit_generation = 3; }
+message DeleteByQueryRequest { string index_name = 1; Query query = 2; bool refresh = 3; WriteDurability durability = 4; }
+message DeleteByQueryResponse { ResponseMetadata metadata = 1; int32 deleted = 2; bool acknowledged = 3; optional int64 commit_generation = 4; WriteToken write_token = 5; }
 message BulkDocumentsResponse {
   ResponseMetadata metadata = 1;
-  repeated BulkDocumentResult items = 2;
+  repeated DocumentResult items = 2;
   bool acknowledged = 3;
   optional int64 commit_generation = 4;
-  ContractFailure failure = 5;
-  WriteToken write_token = 6;
+  WriteToken write_token = 5;
 }
 
-message SortDefinition { string field = 1; string direction = 2; }
-message FacetRange { string key = 1; optional double from = 2; optional double to = 3; }
-message FacetDefinition { string name = 1; string field = 2; string kind = 3; optional int32 size = 4; repeated FacetRange ranges = 5; }
+// One ingest batch. The server acknowledges batches in order, each after its requested durability. A batch with an
+// idempotency key can be resent after a dropped stream without being applied twice.
+message IngestBatch {
+  string batch_id = 1;
+  string index_name = 2;
+  repeated DocumentOperation operations = 3;
+  bool refresh = 4;
+  string idempotency_key = 5;
+  WriteDurability durability = 6;
+}
+message IngestAck {
+  string batch_id = 1;
+  bool acknowledged = 2;
+  repeated DocumentResult items = 3;
+  optional int64 commit_generation = 4;
+  WriteToken write_token = 5;
+  // Set when the whole batch was rejected (for example an invalid request); the stream continues.
+  ContractFailure failure = 6;
+  string request_id = 7;
+}
+
+// ---- Search ----
+
 message SearchRequest {
   string index_name = 1;
-  google.protobuf.Struct query = 2;
+  Query query = 2;
   optional int32 size = 3;
-  google.protobuf.ListValue search_after = 4;
+  bytes search_after_json = 4;
   repeated SortDefinition sort = 5;
   repeated FacetDefinition facets = 6;
-  string consistency = 7;
+  ReadConsistency consistency = 7;
   optional bool include_documents = 8;
   bool include_highlights = 9;
   WriteToken read_token = 10;
+  repeated AggregationDefinition aggregations = 11;
+  HighlightDefinition highlight = 12;
+  CollapseDefinition collapse = 13;
+  string session_id = 14;
+  RescoreDefinition rescore = 15;
 }
-message SearchHit { string document_id = 1; float score = 2; google.protobuf.Struct document = 3; google.protobuf.ListValue sort_values = 4; }
+message RescoreDefinition { Query query = 1; int32 window_size = 2; optional float query_weight = 3; optional float rescore_query_weight = 4; }
+enum SuggestMode { SUGGEST_MODE_TERM = 0; SUGGEST_MODE_COMPLETION = 1; }
+message SuggestRequest { string index_name = 1; string text = 2; string field = 3; SuggestMode mode = 4; int32 size = 5; int32 max_edits = 6; }
+message SuggestOption { string text = 1; int64 document_frequency = 2; double score = 3; optional int32 edit_distance = 4; }
+message SuggestEntry { string token = 1; repeated SuggestOption options = 2; }
+message SuggestResponse { ResponseMetadata metadata = 1; repeated SuggestEntry entries = 2; }
+enum RankMetric {
+  RANK_METRIC_PRECISION_AT_K = 0;
+  RANK_METRIC_RECALL_AT_K = 1;
+  RANK_METRIC_MEAN_RECIPROCAL_RANK = 2;
+  RANK_METRIC_NORMALISED_DISCOUNTED_CUMULATIVE_GAIN = 3;
+}
+message RatedDocument { string document_id = 1; int32 rating = 2; }
+message RatedQuery { string id = 1; Query query = 2; repeated RatedDocument ratings = 3; }
+message RankEvaluationRequest { string index_name = 1; repeated RatedQuery requests = 2; RankMetric metric = 3; int32 k = 4; int32 relevant_rating_threshold = 5; }
+message RankEvaluationQueryResult { string id = 1; double score = 2; repeated string unrated_documents = 3; ContractFailure failure = 4; }
+message RankEvaluationResponse { ResponseMetadata metadata = 1; RankMetric metric = 2; double score = 3; repeated RankEvaluationQueryResult details = 4; }
+message HighlightFragments { repeated string fragments = 1; }
+message SearchHit { string document_id = 1; float score = 2; bytes document_json = 3; bytes sort_values_json = 4; map<string, HighlightFragments> highlights = 5; }
 message FacetBucket { string key = 1; int64 count = 2; }
 message FacetResult { string name = 1; string completeness = 2; repeated FacetBucket buckets = 3; }
 message SearchResponse {
@@ -68,45 +382,116 @@ message SearchResponse {
   int32 shards_failed = 8;
   int32 shards_skipped = 9;
   int64 took_milliseconds = 10;
-  google.protobuf.ListValue next_search_after = 11;
+  bytes next_search_after_json = 11;
   repeated FacetResult facets = 12;
   bool is_partial = 13;
-  ContractFailure failure = 14;
+  repeated AggregationResult aggregations = 14;
 }
-message ExplainRequest { string index_name = 1; string document_id = 2; google.protobuf.Struct query = 3; }
+message CountRequest { string index_name = 1; Query query = 2; string session_id = 3; }
+message CountResponse { ResponseMetadata metadata = 1; int64 count = 2; int64 commit_generation = 3; }
+message ValidateQueryRequest { string index_name = 1; Query query = 2; }
+message ValidateQueryResponse { ResponseMetadata metadata = 1; bool valid = 2; string description = 3; ContractFailure failure = 4; }
+message OpenSearchSessionRequest { string index_name = 1; optional int64 keep_alive_milliseconds = 2; }
+message CloseSearchSessionRequest { string index_name = 1; string session_id = 2; }
+message SearchSessionResponse { ResponseMetadata metadata = 1; string session_id = 2; string index_name = 3; int64 commit_generation = 4; string expires_utc = 5; }
+message ExplainRequest { string index_name = 1; string document_id = 2; Query query = 3; }
 message ExplainNode { bool is_match = 1; optional float score = 2; string description = 3; repeated ExplainNode details = 4; }
-message ExplainResponse { ResponseMetadata metadata = 1; ExplainNode explanation = 2; ContractFailure failure = 3; }
+message ExplainResponse { ResponseMetadata metadata = 1; ExplainNode explanation = 2; }
 
-message GetIndexRequest { string index_name = 1; }
-message IndexSchemaResponse {
-  ResponseMetadata metadata = 1;
-  string index_name = 2;
-  google.protobuf.Struct schema = 3;
-  string schema_hash = 4;
-  google.protobuf.Struct settings = 5;
-  ContractFailure failure = 6;
+// Streams every match from one point-in-time snapshot in a stable order (sort fields, then _id). The snapshot is held
+// for the stream's lifetime, bounded by the server's maximum scan duration. Resume with the last batch's cursor; a
+// resumed scan reads a fresh snapshot.
+message ScanRequest {
+  string index_name = 1;
+  Query query = 2;
+  int32 batch_size = 3;
+  repeated SortDefinition sort = 4;
+  bytes search_after_json = 5;
+  optional bool include_documents = 6;
 }
-message IndexStatisticsResponse {
-  ResponseMetadata metadata = 1;
-  string index_name = 2;
-  string schema_hash = 3;
-  int64 document_count = 4;
-  int64 deleted_document_count = 5;
-  int64 storage_bytes = 6;
-  int32 segment_count = 7;
-  int64 commit_generation = 8;
-  ContractFailure failure = 9;
-}
+message ScanBatch { repeated SearchHit hits = 1; bytes cursor_json = 2; int64 total_hits = 3; int64 commit_generation = 4; }
+
+// ---- Inspection and health ----
 
 message InspectionRequest { string index_name = 1; string resource = 2; int32 limit = 3; map<string, string> arguments = 4; }
-message InspectionResponse {
-  ResponseMetadata metadata = 1;
-  string resource = 2;
-  google.protobuf.Value data = 3;
-  bool is_truncated = 4;
-  optional int64 metadata_epoch = 5;
-  ContractFailure failure = 6;
+message InspectionResponse { ResponseMetadata metadata = 1; string resource = 2; bytes data_json = 3; bool is_truncated = 4; optional int64 metadata_epoch = 5; }
+message AnalyseRequest {
+  optional string index_name = 1;
+  string text = 2;
+  optional string field = 3;
+  optional string analyser = 4;
+  AnalysisDefinition definition = 5;
+  bool include_stages = 6;
 }
+message AnalysedTerm { string term = 1; int32 position = 2; int32 start_offset = 3; int32 end_offset = 4; string type = 5; int32 position_length = 6; }
+message AnalysisStage { string name = 1; repeated AnalysedTerm tokens = 2; }
+message AnalyseResponse { ResponseMetadata metadata = 1; string analyser = 2; repeated AnalysedTerm tokens = 3; bool is_truncated = 4; repeated AnalysisStage stages = 5; }
+message TermsInspectionRequest { string index_name = 1; string field = 2; optional string prefix = 3; optional string after = 4; int32 limit = 5; }
+message InspectedTerm { string term = 1; int32 document_frequency = 2; int64 total_term_frequency = 3; }
+message TermsInspectionResponse { ResponseMetadata metadata = 1; string field = 2; optional int64 commit_generation = 3; repeated InspectedTerm terms = 4; optional string next_after = 5; }
+message PostingsInspectionRequest { string index_name = 1; string field = 2; string term = 3; optional int32 after_document = 4; int32 limit = 5; bool exclude_positions = 6; }
+message InspectedPosting { int32 internal_document_id = 1; optional string document_id = 2; string segment_id = 3; int32 frequency = 4; repeated int32 positions = 5; }
+message PostingsInspectionResponse { ResponseMetadata metadata = 1; string field = 2; string term = 3; optional int64 commit_generation = 4; repeated InspectedPosting postings = 5; optional int32 next_after_document = 6; }
+message DocumentInspectionRequest { string index_name = 1; string document_id = 2; }
+message InspectedValues { repeated string values = 1; }
+message InspectedDocValue { string field = 1; string kind = 2; repeated string values = 3; }
+message DocumentInspectionResponse {
+  ResponseMetadata metadata = 1;
+  string document_id = 2;
+  int32 internal_document_id = 3;
+  string segment_id = 4;
+  optional int64 commit_generation = 5;
+  map<string, InspectedValues> stored_fields = 6;
+  repeated InspectedDocValue doc_values = 7;
+  map<string, int32> vector_dimensions = 8;
+  bool is_truncated = 9;
+}
+message InspectedFile { string file_name = 1; string codec_name = 2; optional int32 format_version = 3; optional int32 current_format_version = 4; }
+message InspectedSegment {
+  string segment_id = 1;
+  optional int32 document_count = 2;
+  optional int32 live_document_count = 3;
+  optional int32 commit_generation = 4;
+  optional int32 delete_generation = 5;
+  int64 size_bytes = 6;
+  optional bool is_compound = 7;
+  repeated InspectedFile files = 8;
+  repeated string warnings = 9;
+}
+message InspectedIssue { string severity = 1; string code = 2; string message = 3; optional string file_name = 4; }
+message CommitInspectionResponse {
+  ResponseMetadata metadata = 1;
+  optional int64 commit_generation = 2;
+  optional int64 content_token = 3;
+  int32 document_count = 4;
+  int32 live_document_count = 5;
+  int32 deleted_document_count = 6;
+  int32 file_count = 7;
+  int64 total_size_bytes = 8;
+  bool has_unsupported_future_format = 9;
+  bool has_outdated_codec = 10;
+  bool has_unknown_format = 11;
+  int32 orphan_file_count = 12;
+  repeated InspectedSegment segments = 13;
+  repeated InspectedIssue issues = 14;
+}
+message InspectedField {
+  string name = 1;
+  optional string schema_type = 2;
+  bool indexed = 3;
+  bool stored = 4;
+  bool has_doc_values = 5;
+  bool has_term_vectors = 6;
+  int32 document_count = 7;
+  optional int64 unique_term_count = 8;
+  optional int64 total_term_frequency = 9;
+  optional int32 vector_dimension = 10;
+  optional string vector_quantisation = 11;
+  optional bool has_vector_graph = 12;
+  optional int32 vector_graph_node_count = 13;
+  optional string spatial_kind = 14;
+}
+message FieldStatisticsResponse { ResponseMetadata metadata = 1; optional int64 commit_generation = 2; repeated InspectedField fields = 3; }
 message IndexHealthSummary {
   string index_name = 1;
   string index_id = 2;
@@ -123,32 +508,150 @@ message IndexHealthSummary {
   bool is_degraded = 13;
   string last_install_error = 14;
 }
-message HealthResponse {
-  ResponseMetadata metadata = 1;
-  bool is_healthy = 2;
-  string status = 3;
-  string observed_utc = 4;
-  ContractFailure failure = 5;
-  repeated IndexHealthSummary indices = 6;
-  string reason = 7;
-}
-message ReadinessResponse { ResponseMetadata metadata = 1; bool is_ready = 2; string status = 3; string observed_utc = 4; string reason = 5; ContractFailure failure = 6; }
+message HealthResponse { ResponseMetadata metadata = 1; bool is_healthy = 2; string status = 3; string observed_utc = 4; repeated IndexHealthSummary indices = 5; string reason = 6; }
+message ReadinessResponse { ResponseMetadata metadata = 1; bool is_ready = 2; string status = 3; string observed_utc = 4; string reason = 5; }
+
+// ---- Services ----
 
 service SearchService {
   rpc Search (SearchRequest) returns (SearchResponse);
   rpc Explain (ExplainRequest) returns (ExplainResponse);
+  rpc Scan (ScanRequest) returns (stream ScanBatch);
+  rpc Count (CountRequest) returns (CountResponse);
+  rpc Suggest (SuggestRequest) returns (SuggestResponse);
+  rpc EvaluateRanking (RankEvaluationRequest) returns (RankEvaluationResponse);
+  rpc ValidateQuery (ValidateQueryRequest) returns (ValidateQueryResponse);
+  rpc OpenSession (OpenSearchSessionRequest) returns (SearchSessionResponse);
+  rpc CloseSession (CloseSearchSessionRequest) returns (SearchSessionResponse);
+}
+service DocumentService {
+  rpc BulkDocuments (BulkDocumentsRequest) returns (BulkDocumentsResponse);
+  rpc Ingest (stream IngestBatch) returns (stream IngestAck);
+  rpc GetDocument (GetDocumentRequest) returns (GetDocumentResponse);
+  rpc MultiGet (MultiGetRequest) returns (MultiGetResponse);
+  rpc DeleteByQuery (DeleteByQueryRequest) returns (DeleteByQueryResponse);
 }
 service IndexService {
   rpc ListIndexes (google.protobuf.Empty) returns (ListIndexesResponse);
   rpc CreateIndex (CreateIndexRequest) returns (IndexMutationResponse);
   rpc DeleteIndex (DeleteIndexRequest) returns (DeleteIndexResponse);
   rpc UpdateSettings (UpdateSettingsRequest) returns (IndexMutationResponse);
-  rpc GetSchema (GetIndexRequest) returns (IndexSchemaResponse);
-  rpc GetStatistics (GetIndexRequest) returns (IndexStatisticsResponse);
-  rpc BulkDocuments (BulkDocumentsRequest) returns (BulkDocumentsResponse);
-  rpc RefreshIndex (RefreshIndexRequest) returns (RefreshIndexResponse);
+  rpc GetSchema (IndexRequest) returns (IndexSchemaResponse);
+  rpc GetStatistics (IndexRequest) returns (IndexStatisticsResponse);
+  rpc RefreshIndex (IndexRequest) returns (RefreshIndexResponse);
+  rpc CommitIndex (IndexRequest) returns (MaintenanceResponse);
+  rpc ForceMerge (ForceMergeRequest) returns (MaintenanceResponse);
+  // Compares a proposed schema with the index's schema without changing anything.
+  rpc CheckSchema (UpdateSchemaRequest) returns (SchemaCompatibilityResponse);
+  // Applies a proposed schema when no change needs a reindex; fails with FAILED_PRECONDITION otherwise.
+  rpc UpdateSchema (UpdateSchemaRequest) returns (SchemaCompatibilityResponse);
+  rpc GetCapabilities (google.protobuf.Empty) returns (ServerCapabilitiesResponse);
+  rpc ListAliases (google.protobuf.Empty) returns (AliasesResponse);
+  // Applies every action or none; remove then add in one request swaps an alias atomically.
+  rpc UpdateAliases (UpdateAliasesRequest) returns (AliasesResponse);
+  // Analyses text with an index's analysis when index_name is set, otherwise with built-in or inline analysis.
+  rpc Analyse (AnalyseRequest) returns (AnalyseResponse);
 }
-service InspectionService { rpc Inspect (InspectionRequest) returns (InspectionResponse); }
+enum OperationType {
+  OPERATION_TYPE_FORCE_MERGE = 0;
+  OPERATION_TYPE_BACKUP = 1;
+  OPERATION_TYPE_RESTORE = 2;
+  OPERATION_TYPE_CODEC_MIGRATION = 3;
+  OPERATION_TYPE_REINDEX = 4;
+}
+enum OperationState {
+  OPERATION_STATE_QUEUED = 0;
+  OPERATION_STATE_RUNNING = 1;
+  OPERATION_STATE_CANCELLING = 2;
+  OPERATION_STATE_SUCCEEDED = 3;
+  OPERATION_STATE_FAILED = 4;
+  OPERATION_STATE_CANCELLED = 5;
+}
+message OperationProgress { int64 completed = 1; optional int64 total = 2; optional string stage = 3; }
+message OperationStatus {
+  string operation_id = 1;
+  OperationType type = 2;
+  string target = 3;
+  string actor = 4;
+  OperationState state = 5;
+  string created_utc = 6;
+  optional string started_utc = 7;
+  optional string completed_utc = 8;
+  OperationProgress progress = 9;
+  // The type-specific result as JSON, for example a backup summary; empty until the operation succeeds.
+  bytes result_json = 10;
+  ContractFailure failure = 11;
+}
+message OperationResponse { ResponseMetadata metadata = 1; OperationStatus operation = 2; }
+message OperationRequest { string operation_id = 1; }
+message ListOperationsResponse { ResponseMetadata metadata = 1; repeated OperationStatus operations = 2; }
+message StartForceMergeRequest { string index_name = 1; int32 max_segments = 2; }
+message StartBackupRequest { string index_name = 1; string backup_name = 2; optional string parent_backup_name = 3; }
+message StartRestoreRequest { string backup_name = 1; string index_name = 2; }
+message StartCodecMigrationRequest { string index_name = 1; bool execute = 2; }
+message StartReindexRequest { string source_index = 1; string destination_index = 2; Query query = 3; int32 batch_size = 4; optional string swap_alias = 5; }
+enum AliasActionKind { ALIAS_ACTION_ADD = 0; ALIAS_ACTION_REMOVE = 1; }
+message AliasAction { AliasActionKind kind = 1; string alias = 2; string index_name = 3; }
+message UpdateAliasesRequest { repeated AliasAction actions = 1; }
+message IndexAlias { string alias = 1; string index_name = 2; }
+message AliasesResponse { ResponseMetadata metadata = 1; repeated IndexAlias aliases = 2; }
+message BackupSummary { string name = 1; string index_name = 2; optional string parent_backup_name = 3; int64 commit_generation = 4; string created_utc = 5; int32 file_count = 6; }
+message ListBackupsResponse { ResponseMetadata metadata = 1; repeated BackupSummary backups = 2; }
+service OperationService {
+  rpc StartForceMerge (StartForceMergeRequest) returns (OperationResponse);
+  rpc StartBackup (StartBackupRequest) returns (OperationResponse);
+  rpc StartRestore (StartRestoreRequest) returns (OperationResponse);
+  rpc StartCodecMigration (StartCodecMigrationRequest) returns (OperationResponse);
+  rpc StartReindex (StartReindexRequest) returns (OperationResponse);
+  rpc GetOperation (OperationRequest) returns (OperationResponse);
+  rpc ListOperations (google.protobuf.Empty) returns (ListOperationsResponse);
+  rpc CancelOperation (OperationRequest) returns (OperationResponse);
+  // Streams the operation's current state, then every change, and ends after the terminal state.
+  rpc Watch (OperationRequest) returns (stream OperationStatus);
+  rpc ListBackups (google.protobuf.Empty) returns (ListBackupsResponse);
+}
+message SlowQueryEntry {
+  string observed_utc = 1;
+  string index_name = 2;
+  string actor = 3;
+  double duration_milliseconds = 4;
+  optional int64 total_hits = 5;
+  optional string failure_code = 6;
+  // The query as JSON; empty when it was too large to keep.
+  bytes query_json = 7;
+}
+message SlowQueryLogResponse { ResponseMetadata metadata = 1; optional double threshold_milliseconds = 2; repeated SlowQueryEntry entries = 3; }
+message SearchAnalyticsRequest { string index_name = 1; }
+message QueryFrequency { bytes query_json = 1; int64 count = 2; }
+message SearchAnalyticsResponse {
+  ResponseMetadata metadata = 1;
+  string index_name = 2;
+  string since_utc = 3;
+  int64 searches = 4;
+  int64 zero_hit_searches = 5;
+  int64 failed_searches = 6;
+  double mean_duration_milliseconds = 7;
+  double p50_duration_milliseconds = 8;
+  double p95_duration_milliseconds = 9;
+  double max_duration_milliseconds = 10;
+  repeated QueryFrequency top_zero_hit_queries = 11;
+}
+service DiagnosticsService {
+  rpc GetSlowQueries (google.protobuf.Empty) returns (SlowQueryLogResponse);
+  rpc GetSearchAnalytics (SearchAnalyticsRequest) returns (SearchAnalyticsResponse);
+}
+service InspectionService {
+  rpc Inspect (InspectionRequest) returns (InspectionResponse);
+  rpc InspectTerms (TermsInspectionRequest) returns (TermsInspectionResponse);
+  // Streams every page of a term listing, following the cursor until the listing ends.
+  rpc StreamTerms (TermsInspectionRequest) returns (stream TermsInspectionResponse);
+  rpc InspectPostings (PostingsInspectionRequest) returns (PostingsInspectionResponse);
+  // Streams every page of a postings listing, following the cursor until the listing ends.
+  rpc StreamPostings (PostingsInspectionRequest) returns (stream PostingsInspectionResponse);
+  rpc InspectDocument (DocumentInspectionRequest) returns (DocumentInspectionResponse);
+  rpc InspectCommit (IndexRequest) returns (CommitInspectionResponse);
+  rpc InspectFieldStatistics (IndexRequest) returns (FieldStatisticsResponse);
+}
 service HealthService {
   rpc GetHealth (google.protobuf.Empty) returns (HealthResponse);
   rpc GetReadiness (google.protobuf.Empty) returns (ReadinessResponse);

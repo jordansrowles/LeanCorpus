@@ -15,7 +15,7 @@ internal sealed class DocumentationSectionCatalogWriter
         string description,
         string indexFile = "index.md",
         bool includeIndexPages = false,
-        bool separateServerChangelog = false)
+        bool groupByReleaseStream = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         ArgumentException.ThrowIfNullOrWhiteSpace(title);
@@ -39,62 +39,83 @@ internal sealed class DocumentationSectionCatalogWriter
             .ThenBy(static page => page.RelativePath, StringComparer.Ordinal)
             .ToArray();
 
-        var groups = separateServerChangelog
-            ? CreateChangelogGroups(pages)
-            : [new CatalogGroup(title, pages)];
         var markdown = new List<string> { $"# {title}", string.Empty, description, string.Empty };
         var toc = new List<string> { $"- name: {ToYamlString(title)}", "  href: index.md", "  items:" };
 
-        foreach (var group in groups)
+        if (groupByReleaseStream)
         {
-            if (group.Pages.Length == 0)
+            foreach (var stream in CreateChangelogTree(pages).Where(static stream => stream.HasPages))
             {
-                continue;
-            }
-
-            if (separateServerChangelog)
-            {
-                markdown.Add($"## {group.Name}");
+                WriteStream(stream, markdown, toc, headingLevel: 2, indentation: 4);
                 markdown.Add(string.Empty);
-                toc.Add($"    - name: {ToYamlString(group.Name)}");
-                toc.Add("      items:");
             }
-
-            var releaseGroups = separateServerChangelog
-                ? CreateReleaseGroups(group.Pages)
-                : [new ReleaseGroup(string.Empty, default, group.Pages)];
-            foreach (var releaseGroup in releaseGroups)
-            {
-                if (separateServerChangelog)
-                {
-                    markdown.Add($"### {releaseGroup.Name}");
-                    markdown.Add(string.Empty);
-                    toc.Add($"        - name: {ToYamlString(releaseGroup.Name)}");
-                    toc.Add("          items:");
-                }
-
-                var orderedPages = string.Equals(title, "Changelog", StringComparison.Ordinal)
-                    ? releaseGroup.Pages.OrderByDescending(static page => VersionOrder.Parse(page.FileName))
-                        .ThenBy(static page => page.RelativePath, StringComparer.OrdinalIgnoreCase)
-                        .ThenBy(static page => page.RelativePath, StringComparer.Ordinal)
-                    : releaseGroup.Pages.OrderBy(static page => page.Title, StringComparer.OrdinalIgnoreCase)
-                        .ThenBy(static page => page.RelativePath, StringComparer.OrdinalIgnoreCase)
-                        .ThenBy(static page => page.RelativePath, StringComparer.Ordinal);
-
-                foreach (var page in orderedPages)
-                {
-                    markdown.Add($"- [{page.Title}]({page.EncodedPath})");
-                    var indent = separateServerChangelog ? "            " : "    ";
-                    toc.Add($"{indent}- name: {ToYamlString(page.Title)}");
-                    toc.Add($"{indent}  href: {ToYamlString(page.RelativePath)}");
-                }
-            }
+        }
+        else if (pages.Length > 0)
+        {
+            var orderedPages = string.Equals(title, "Changelog", StringComparison.Ordinal)
+                ? OrderByRelease(pages)
+                : pages.OrderBy(static page => page.Title, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(static page => page.RelativePath, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(static page => page.RelativePath, StringComparer.Ordinal);
+            WritePages(orderedPages, markdown, toc, indentation: 4);
             markdown.Add(string.Empty);
         }
 
         WriteLines(indexPath, markdown);
         WriteLines(tocPath, toc);
     }
+
+    /// <summary>
+    /// Writes one release stream: its release lines, then any streams listed under it, such as the
+    /// language packs under Rowles.Text, each with its own independent release lines.
+    /// </summary>
+    private static void WriteStream(ChangelogNode stream, List<string> markdown, List<string> toc, int headingLevel, int indentation)
+    {
+        var prefix = new string(' ', indentation);
+        markdown.Add($"{new string('#', headingLevel)} {stream.Name}");
+        markdown.Add(string.Empty);
+        toc.Add($"{prefix}- name: {ToYamlString(stream.Name)}");
+        toc.Add($"{prefix}  items:");
+
+        foreach (var releaseGroup in CreateReleaseGroups(stream.Pages))
+        {
+            markdown.Add($"{new string('#', headingLevel + 1)} {releaseGroup.Name}");
+            markdown.Add(string.Empty);
+            toc.Add($"{prefix}    - name: {ToYamlString(releaseGroup.Name)}");
+            toc.Add($"{prefix}      items:");
+            WritePages(OrderByRelease(releaseGroup.Pages), markdown, toc, indentation + 8);
+        }
+
+        var children = stream.Children.Where(static child => child.HasPages).ToArray();
+        if (children.Length == 0) return;
+
+        markdown.Add(string.Empty);
+        markdown.Add($"{new string('#', headingLevel + 1)} {ChangelogStreams.LanguagePackGroupName}");
+        markdown.Add(string.Empty);
+        toc.Add($"{prefix}    - name: {ToYamlString(ChangelogStreams.LanguagePackGroupName)}");
+        toc.Add($"{prefix}      items:");
+        foreach (var child in children)
+        {
+            WriteStream(child, markdown, toc, headingLevel + 2, indentation + 8);
+            markdown.Add(string.Empty);
+        }
+    }
+
+    private static void WritePages(IEnumerable<CatalogPage> pages, List<string> markdown, List<string> toc, int indentation)
+    {
+        var prefix = new string(' ', indentation);
+        foreach (var page in pages)
+        {
+            markdown.Add($"- [{page.Title}]({page.EncodedPath})");
+            toc.Add($"{prefix}- name: {ToYamlString(page.Title)}");
+            toc.Add($"{prefix}  href: {ToYamlString(page.RelativePath)}");
+        }
+    }
+
+    private static IEnumerable<CatalogPage> OrderByRelease(IEnumerable<CatalogPage> pages)
+        => pages.OrderByDescending(static page => VersionOrder.Parse(page.FileName))
+            .ThenBy(static page => page.RelativePath, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(static page => page.RelativePath, StringComparer.Ordinal);
 
     public void GenerateSectionTocs(string contentDirectory)
     {
@@ -223,37 +244,33 @@ internal sealed class DocumentationSectionCatalogWriter
         return CultureInfo.InvariantCulture.TextInfo.ToTitleCase(words.ToLowerInvariant());
     }
 
-    private static readonly (string Folder, string Name)[] ChangelogStreams =
-    [
-        ("engine/", "LeanCorpus"),
-        ("text/", "Rowles.Text"),
-        ("server/", "Community Server"),
-        ("devops/", "LeanCorpus DevOps"),
-    ];
-
     /// <summary>
-    /// Groups changelog pages into the four release streams by folder. A page outside every stream
-    /// folder would be published without navigation, so it is rejected rather than grouped by default.
+    /// Assigns each changelog page to the one stream that owns it and nests streams under their parent.
+    /// A page outside every stream folder, including an unknown language-pack folder, would be published
+    /// without the right navigation, so it is rejected rather than grouped by default.
     /// </summary>
-    private static CatalogGroup[] CreateChangelogGroups(IReadOnlyList<CatalogPage> pages)
+    private static ChangelogNode[] CreateChangelogTree(IReadOnlyList<CatalogPage> pages)
     {
-        var orphaned = pages
-            .Where(static page => !ChangelogStreams.Any(stream =>
-                page.RelativePath.StartsWith(stream.Folder, StringComparison.OrdinalIgnoreCase)))
-            .Select(static page => page.RelativePath)
-            .ToArray();
+        var owners = pages.Select(static page => (Page: page, Stream: ChangelogStreams.Classify(page.RelativePath))).ToArray();
+        var orphaned = owners.Where(static owner => owner.Stream is null).Select(static owner => owner.Page.RelativePath).ToArray();
         if (orphaned.Length > 0)
         {
             throw new InvalidDataException(
-                "Changelog pages must belong to a release stream folder (engine, text, server or devops): " +
+                "Changelog pages must belong to a release stream folder (" +
+                string.Join(", ", ChangelogStreams.All.Select(static stream => stream.Folder.TrimEnd('/'))) + "): " +
                 string.Join(", ", orphaned));
         }
 
-        return ChangelogStreams
-            .Select(stream => new CatalogGroup(stream.Name, pages
-                .Where(page => page.RelativePath.StartsWith(stream.Folder, StringComparison.OrdinalIgnoreCase))
-                .ToArray()))
-            .ToArray();
+        var nodes = ChangelogStreams.All.ToDictionary(
+            static stream => stream.Folder,
+            stream => new ChangelogNode(stream.Name, owners.Where(owner => owner.Stream == stream).Select(static owner => owner.Page).ToArray(), []),
+            StringComparer.Ordinal);
+        foreach (var stream in ChangelogStreams.All.Where(static stream => stream.Parent is not null))
+        {
+            nodes[stream.Parent!].Children.Add(nodes[stream.Folder]);
+        }
+
+        return ChangelogStreams.All.Where(static stream => stream.Parent is null).Select(stream => nodes[stream.Folder]).ToArray();
     }
 
     /// <summary>
@@ -321,7 +338,10 @@ internal sealed class DocumentationSectionCatalogWriter
         }
     }
 
-    private sealed record CatalogGroup(string Name, CatalogPage[] Pages);
+    private sealed record ChangelogNode(string Name, CatalogPage[] Pages, List<ChangelogNode> Children)
+    {
+        public bool HasPages => Pages.Length > 0 || Children.Any(static child => child.HasPages);
+    }
 
     private sealed record ReleaseGroup(string Name, VersionOrder Order, CatalogPage[] Pages);
 

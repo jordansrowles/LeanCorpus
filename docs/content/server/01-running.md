@@ -16,7 +16,11 @@ For a trusted network only:
 ./devops server start -External
 ~~~
 
-This binds http://0.0.0.0:5080 and permits remote host headers. It does not add authentication or TLS. Put it behind the host's network and authentication controls before allowing untrusted clients.
+This binds http://0.0.0.0:5080 and permits remote host headers. Authentication still applies, but traffic is plain HTTP, so use it only on a trusted network or behind a TLS-terminating proxy. Outside DevOps, the host refuses to start with a non-loopback plain HTTP listener unless `LeanCorpus:Security:AllowInsecureHttp=true` is set.
+
+## Signing in
+
+Every route except health and readiness needs a credential, on loopback too. On first start, with no users, the host logs a single-use setup link; open it to create the first Administrator, then use [Studio](06-studio.md) to add users and API keys. Applications send an API key as `Authorization: ApiKey <key>` on REST and as `authorization` metadata on gRPC.
 
 Arguments after -- are passed to the reference application. For example:
 
