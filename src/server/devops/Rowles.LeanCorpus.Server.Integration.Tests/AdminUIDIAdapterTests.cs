@@ -6,6 +6,7 @@ using Rowles.LeanCorpus.DependencyInjection;
 using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Document.Fields;
 using Rowles.LeanCorpus.Index;
+using Rowles.LeanCorpus.Server.Abstractions.Contracts.Documents;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Inspection;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Search;
@@ -106,6 +107,20 @@ public sealed class AdminUIDIAdapterTests
 
     private static async Task<ServiceProvider> BuildAsync(string root)
     {
+        // A read-only open needs an existing committed index, so create the archive first.
+        await using (ServiceProvider seed = new ServiceCollection()
+            .AddLeanCorpus(indexes => indexes.Add("archive", definition =>
+            {
+                definition.Path = Path.Combine(root, "archive");
+                definition.Creation = LeanCorpusIndexCreation.OpenOrCreate;
+            }))
+            .BuildServiceProvider())
+        {
+            LeanCorpusIndexReference archive = await seed.GetRequiredService<ILeanCorpusIndexProvider>().AcquireAsync("archive", Ct);
+            using LeanCorpusIndexOperation seeding = archive.EnterOperation();
+            seeding.Commit();
+        }
+
         ServiceProvider services = new ServiceCollection()
             .AddLeanCorpus(indexes => indexes
                 .Add("products", definition =>

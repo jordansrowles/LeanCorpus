@@ -2,6 +2,7 @@
 adr: ADR-S009
 title: "gRPC client API and streaming semantics"
 date: 2026-12-04
+last-updated: 2026-12-06
 status: Proposed
 version-added: vNext
 summary: "Makes gRPC the application API with typed messages, JSON-bytes documents, gRPC status failures, a separate client package and bounded point-in-time Scan and ordered Ingest streams."
