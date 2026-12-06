@@ -1,6 +1,7 @@
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Search;
 using Rowles.LeanCorpus.Server.Core.Execution;
+using Rowles.LeanCorpus.Server.Core.Relevance;
 using Rowles.LeanCorpus.Server.Core.Runtime;
 
 namespace Rowles.LeanCorpus.Server.Core.Services;

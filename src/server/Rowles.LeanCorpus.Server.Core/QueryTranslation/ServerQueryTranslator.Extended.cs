@@ -6,7 +6,9 @@ using Rowles.LeanCorpus.Search.Queries;
 using Rowles.LeanCorpus.Search.Scoring;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Search;
+using Rowles.LeanCorpus.Server.Core.Analysis;
 using Rowles.LeanCorpus.Server.Core.Runtime;
+using Rowles.LeanCorpus.Server.Core.Schema;
 
 namespace Rowles.LeanCorpus.Server.Core.QueryTranslation;
 

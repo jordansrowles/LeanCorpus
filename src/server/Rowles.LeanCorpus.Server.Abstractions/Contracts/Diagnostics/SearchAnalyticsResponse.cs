@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace Rowles.LeanCorpus.Server.Abstractions.Contracts.Diagnostics;
 
 /// <summary>Search activity for one index since the server started or the index was created.</summary>
@@ -24,6 +22,3 @@ public sealed record SearchAnalyticsResponse(
     double P95DurationMilliseconds,
     double MaxDurationMilliseconds,
     IReadOnlyList<QueryFrequency> TopZeroHitQueries);
-
-/// <summary>A query and how often it was run.</summary>
-public sealed record QueryFrequency(JsonElement Query, long Count);

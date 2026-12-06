@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Operations;
@@ -8,7 +7,6 @@ using Rowles.LeanCorpus.Server.Core.Configuration;
 using Rowles.LeanCorpus.Server.Core.Operations;
 using Rowles.LeanCorpus.Server.Core.Runtime;
 using Rowles.LeanCorpus.Server.Core.Services;
-using Rowles.LeanCorpus.Server.Core.Storage;
 
 namespace Rowles.LeanCorpus.Server.Core.Tests;
 

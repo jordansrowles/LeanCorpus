@@ -4,6 +4,7 @@ using System.Text.Json;
 using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Document.Fields;
 using Rowles.LeanCorpus.Search.Geo;
+using Rowles.LeanCorpus.Server.Core.Schema;
 using ServerFieldType = Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing.IndexFieldType;
 
 namespace Rowles.LeanCorpus.Server.Core.Runtime;

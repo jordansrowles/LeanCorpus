@@ -6,6 +6,7 @@ using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Search;
 using Rowles.LeanCorpus.Server.Core.Configuration;
 using Rowles.LeanCorpus.Server.Core.Runtime;
+using Rowles.LeanCorpus.Server.Core.Schema;
 
 namespace Rowles.LeanCorpus.Server.Core.QueryTranslation;
 

@@ -15,6 +15,7 @@ using Rowles.LeanCorpus.Server.Core.Configuration;
 using Rowles.LeanCorpus.Server.Core.QueryTranslation;
 using Rowles.LeanCorpus.Server.Core.Runtime;
 using Rowles.LeanCorpus.Search.Aggregations;
+using Rowles.LeanCorpus.Server.Core.Schema;
 using ServerFacetResult = Rowles.LeanCorpus.Server.Abstractions.Contracts.Search.FacetResult;
 using AggregationResult = Rowles.LeanCorpus.Server.Abstractions.Contracts.Search.AggregationResult;
 

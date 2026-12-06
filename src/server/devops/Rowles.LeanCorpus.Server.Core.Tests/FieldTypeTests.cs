@@ -5,7 +5,7 @@ using Rowles.LeanCorpus.Server.Abstractions.Contracts.Documents;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Search;
 using Rowles.LeanCorpus.Server.Core.Configuration;
-using Rowles.LeanCorpus.Server.Core.Runtime;
+using Rowles.LeanCorpus.Server.Core.Schema;
 using Rowles.LeanCorpus.Server.Core.Services;
 
 namespace Rowles.LeanCorpus.Server.Core.Tests;

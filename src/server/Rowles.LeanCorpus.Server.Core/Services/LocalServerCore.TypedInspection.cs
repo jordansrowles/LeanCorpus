@@ -4,8 +4,10 @@ using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Inspection;
 using Rowles.LeanCorpus.Server.Abstractions.Ports;
+using Rowles.LeanCorpus.Server.Core.Analysis;
 using Rowles.LeanCorpus.Server.Core.Execution;
 using Rowles.LeanCorpus.Server.Core.Runtime;
+using Rowles.LeanCorpus.Server.Core.Schema;
 
 namespace Rowles.LeanCorpus.Server.Core.Services;
 

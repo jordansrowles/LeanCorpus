@@ -3,6 +3,7 @@ using Rowles.LeanCorpus.Index;
 using Rowles.LeanCorpus.DependencyInjection;
 using Rowles.LeanCorpus.Diagnostics;
 using Rowles.LeanCorpus.Server.Core.Execution;
+using Rowles.LeanCorpus.Server.Core.Schema;
 
 namespace Rowles.LeanCorpus.Server.Core.Runtime;
 

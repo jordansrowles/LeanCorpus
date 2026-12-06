@@ -1,6 +1,10 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Documents;
 using Rowles.LeanCorpus.Server.Abstractions.Ports;
+using Rowles.LeanCorpus.Server.Abstractions.Serialisation;
 using Rowles.LeanCorpus.Server.Core.Execution;
 using Rowles.LeanCorpus.Server.Core.Runtime;
 
@@ -105,4 +109,79 @@ public sealed partial class LocalServerCore
         TryGetEntry(indexName, out IndexRuntimeEntry? entry) ? entry! : throw new LocalExecutionException(new ApiFailure("index_not_found", "The index does not exist."));
 
     private sealed record Refusal(ApiFailure Failure);
+
+    #region Bulk writes
+
+    /// <inheritdoc />
+    public async ValueTask<ServiceResult<BulkDocumentsResponse>> BulkAsync(BulkDocumentsRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        using OperationStart start = await BeginAsync(OperationKind.WriteDocuments, request.IndexName, null, request.IdempotencyKey, cancellationToken).ConfigureAwait(false);
+        if (start.Failure is { } authenticationFailure)
+            return Failure<BulkDocumentsResponse>(start.Context, authenticationFailure);
+        if (await AuthoriseAsync(start.Context, EndpointAccess.Public, cancellationToken).ConfigureAwait(false) is { } failure)
+            return Failure<BulkDocumentsResponse>(start.Context, failure);
+
+        OperationRoute route = await _ports.Router.RouteAsync(new OperationRouteRequest(start.Context, true), cancellationToken).ConfigureAwait(false);
+        if (route is RejectedRoute or RemoteRoute)
+            return Failure<BulkDocumentsResponse>(start.Context, new ApiFailure("route_unavailable", "The write cannot execute on this server."));
+        if (await RequireLocalFeatureAsync(start.Context, cancellationToken).ConfigureAwait(false) is { } featureFailure)
+            return Failure<BulkDocumentsResponse>(start.Context, featureFailure);
+        if (!TryGetEntry(request.IndexName, out IndexRuntimeEntry? entry))
+            return Failure<BulkDocumentsResponse>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
+        if (request.Operations is null || request.Operations.Count < 1 || request.Operations.Count > _options.MaximumBulkOperations)
+            return Failure<BulkDocumentsResponse>(start.Context, new ApiFailure("invalid_bulk_request", "The request contains an invalid number of document operations."));
+        if (!Enum.IsDefined(request.Durability))
+            return Failure<BulkDocumentsResponse>(start.Context, new ApiFailure("invalid_durability", "The requested write durability is not recognised."));
+        if (request.Durability is RequestedWriteDurability.Quorum or RequestedWriteDurability.Replicated)
+            return Failure<BulkDocumentsResponse>(start.Context, new ApiFailure("durability_not_supported", "Community Server supports Memory and LocalFsync write durability only."));
+
+        IdempotencyStore.Reservation? reservation = null;
+        if (!string.IsNullOrWhiteSpace(request.IdempotencyKey))
+        {
+            IdempotencyStore idempotency = _idempotency.GetOrAdd(entry!.Registration.Id, _ => new IdempotencyStore(_options.MaximumIdempotencyEntries));
+            string fingerprint = Fingerprint(request);
+            string scopedKey = start.Context.Caller.SubjectId + ":" + request.IdempotencyKey;
+            while (reservation is null)
+            {
+                // The key is claimed before the write runs: one request executes, identical ones replay its outcome
+                // and a different request with the same key is refused before it changes anything.
+                IdempotencyStore.Lookup lookup = idempotency.Claim(scopedKey, fingerprint);
+                if (lookup.Conflict)
+                    return Failure<BulkDocumentsResponse>(start.Context, new ApiFailure("idempotency_conflict", "The idempotency key was already used for a different request."));
+                if (lookup.Pending is { } pending)
+                {
+                    if (await pending.WaitAsync(cancellationToken).ConfigureAwait(false) is { } replay)
+                        return Success(start.Context, replay);
+                    // The request that held the key failed without a response, so the key is free to claim again.
+                    continue;
+                }
+                reservation = lookup.Reservation;
+            }
+        }
+
+        using IdempotencyStore.Reservation? claimed = reservation;
+        BulkOperationCounter.Add(request.Operations.Count);
+        LocalWriteResult local = await _executor.WriteAsync(start.Context, entry!.Handle, request, cancellationToken).ConfigureAwait(false);
+        foreach (BulkDocumentResult item in local.Items)
+            if (!item.Accepted)
+                BulkFailureCounter.Add(1);
+        WriteAcknowledgement acknowledgement = await _ports.WriteAcknowledgements.AcknowledgeAsync(
+            new WriteCommitState(start.Context, request.IndexName, local.SequenceNumber, local.Committed, request.Refresh && local.Committed && local.AcceptedOperations > 0), cancellationToken).ConfigureAwait(false);
+        WriteToken? token = local.AcceptedOperations == 0
+            ? null
+            : new WriteToken(1, entry.Registration.Id, local.SequenceNumber, local.Receipt?.CommitGeneration, local.Receipt?.ContentToken);
+        BulkDocumentsResponse response = new(local.Items, acknowledgement.IsAcknowledged, local.Receipt?.CommitGeneration ?? local.VisibleGeneration, token);
+        claimed?.Complete(response);
+        await PublishAuditAsync(start.Context, acknowledgement.IsAcknowledged, acknowledgement.IsAcknowledged ? null : "write_not_acknowledged", cancellationToken).ConfigureAwait(false);
+        return Success(start.Context, response);
+    }
+
+    private static string Fingerprint(BulkDocumentsRequest request)
+    {
+        string serialised = JsonSerializer.Serialize(request, ServerJsonSerialiserContext.Default.BulkDocumentsRequest);
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(serialised)));
+    }
+
+    #endregion
 }

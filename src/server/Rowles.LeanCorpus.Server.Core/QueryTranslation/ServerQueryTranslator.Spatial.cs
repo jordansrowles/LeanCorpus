@@ -3,7 +3,7 @@ using Rowles.LeanCorpus.Search.Geo;
 using Rowles.LeanCorpus.Search.Spatial;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Search;
-using Rowles.LeanCorpus.Server.Core.Runtime;
+using Rowles.LeanCorpus.Server.Core.Schema;
 
 namespace Rowles.LeanCorpus.Server.Core.QueryTranslation;
 

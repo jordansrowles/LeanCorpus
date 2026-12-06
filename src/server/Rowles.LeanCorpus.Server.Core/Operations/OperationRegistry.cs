@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Operations;
+using Rowles.LeanCorpus.Server.Core.Diagnostics;
 using Rowles.LeanCorpus.Server.Core.Execution;
 using Rowles.LeanCorpus.Server.Core.Storage;
 
@@ -287,7 +288,7 @@ internal sealed class OperationRegistry : IDisposable
     {
         if (!entry.TryUpdate(status => status with { State = state, CompletedUtc = _time.GetUtcNow(), Result = result, Failure = failure }))
             return;
-        Runtime.ServerMetrics.CompletedOperations.Add(1,
+        ServerMetrics.CompletedOperations.Add(1,
             new KeyValuePair<string, object?>("type", entry.Status.Type.ToString()),
             new KeyValuePair<string, object?>("state", state.ToString()));
         try
