@@ -1,8 +1,11 @@
-@* Announces the outcome of a successful action to the user and to assistive technology. *@
-@if (!string.IsNullOrEmpty(Text))
-{
-    <FluentMessageBar Intent="MessageBarIntent.Success" class="lc-message" role="status">@Text</FluentMessageBar>
-}
+@* Announces the outcome of a successful action to the user and to assistive technology. The live region stays in the
+   page so that a new message is read out when it appears. *@
+<div role="status" aria-live="polite" class="lc-status">
+    @if (!string.IsNullOrEmpty(Text))
+    {
+        <FluentMessageBar Intent="MessageBarIntent.Success" class="lc-message" data-status="success">@Text</FluentMessageBar>
+    }
+</div>
 
 @code {
     /// <summary>The message, or <see langword="null"/> to show nothing.</summary>

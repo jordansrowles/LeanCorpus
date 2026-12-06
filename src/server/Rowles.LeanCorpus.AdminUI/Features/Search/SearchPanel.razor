@@ -15,8 +15,8 @@
     </div>
 </div>
 
-<FailureMessage Failure="_failure" RequestId="_requestId" />
-<StatusMessage Text="_status" />
+<FailureMessage Failure="_failure" RequestId="@_requestId" />
+<StatusMessage Text="@_status" />
 
 @if (_response is { } response)
 {

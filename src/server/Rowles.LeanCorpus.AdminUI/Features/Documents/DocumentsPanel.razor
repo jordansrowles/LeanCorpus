@@ -7,7 +7,7 @@
     <FluentTextInput Label="Document identifier" @bind-Value="_readId" AutoComplete="off" Spellcheck="false" data-field="read-id" />
     <FluentButton OnClick="ReadAsync" Loading="_reading" data-action="read-document">Read</FluentButton>
 </div>
-<FailureMessage Failure="_readFailure" RequestId="_readRequestId" />
+<FailureMessage Failure="_readFailure" RequestId="@_readRequestId" />
 @if (_document is { } found)
 {
     @if (found.Found && found.Document is { } body)
@@ -33,8 +33,8 @@
             <FluentButton Appearance="ButtonAppearance.Primary" OnClick="WriteAsync" Loading="_writing" data-action="index-document">Index document</FluentButton>
             <FluentButton OnClick="DeleteAsync" Loading="_deleting" Disabled="@string.IsNullOrWhiteSpace(_writeId)" data-action="delete-document">Delete by identifier</FluentButton>
         </div>
-        <StatusMessage Text="_writeMessage" />
-        <FailureMessage Failure="_writeFailure" RequestId="_writeRequestId" Summary="The write was not applied." />
+        <StatusMessage Text="@_writeMessage" />
+        <FailureMessage Failure="_writeFailure" RequestId="@_writeRequestId" Summary="The write was not applied." />
         @if (_itemFailures.Count > 0)
         {
             <ul class="lc-item-failures" aria-label="Rejected documents">

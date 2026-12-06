@@ -8,12 +8,12 @@
     <div class="lc-page-header">
         <h1>API keys</h1>
     </div>
-    <FailureMessage Failure="_refusal" RequestId="_correlationId" />
+    <FailureMessage Failure="_refusal" RequestId="@_correlationId" />
     @if (_error is not null)
     {
         <FluentMessageBar Intent="MessageBarIntent.Error" class="lc-message" data-failure="api-keys">@_error</FluentMessageBar>
     }
-    <StatusMessage Text="_status" />
+    <StatusMessage Text="@_status" />
 
     @if (_created is { } created)
     {

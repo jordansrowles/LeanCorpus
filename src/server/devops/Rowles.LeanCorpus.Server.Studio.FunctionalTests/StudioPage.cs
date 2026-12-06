@@ -12,7 +12,15 @@ internal sealed class StudioPage : IAsyncDisposable
             window.__cspViolations.push(event.violatedDirective + ' ' + (event.blockedURI || 'inline') + ' ' + (event.sample || '')));
         """;
 
+    // The two ways blazor.web.js reports a send on a connection the browser has closed because the page is going.
+    private static readonly string[] InterruptedConnection =
+    [
+        "uncaught exception: WebSocket is not in the OPEN state",
+        "Error: Cannot send data if the connection is not in the 'Connected' State.",
+    ];
+
     private readonly List<string> _consoleErrors = [];
+    private volatile bool _navigating;
     private readonly List<string> _externalRequests = [];
 
     private StudioPage(IBrowserContext context, IPage page)
@@ -24,7 +32,14 @@ internal sealed class StudioPage : IAsyncDisposable
             if (message.Type == "error")
                 _consoleErrors.Add(message.Text);
         };
-        page.PageError += (_, error) => _consoleErrors.Add(error);
+        page.PageError += (_, error) =>
+        {
+            // Firefox reports the outgoing document's interrupted circuit connection when a test loads a new page.
+            // Only those messages, and only while the test is navigating, are tolerated.
+            if (_navigating && InterruptedConnection.Any(message => error.StartsWith(message, StringComparison.Ordinal)))
+                return;
+            _consoleErrors.Add($"[{page.Url}] {error}");
+        };
         // Studio must work offline: nothing may be fetched from another origin.
         page.Request += (_, request) =>
         {
@@ -48,8 +63,17 @@ internal sealed class StudioPage : IAsyncDisposable
     /// <summary>Goes to a Studio address and waits until the interactive connection is up.</summary>
     internal async Task GotoAsync(string address)
     {
-        await Page.GotoAsync(address);
-        await WaitForInteractiveAsync();
+        // The outgoing document can report its interrupted connection until the new one is connected.
+        _navigating = true;
+        try
+        {
+            await Page.GotoAsync(address);
+            await WaitForInteractiveAsync();
+        }
+        finally
+        {
+            _navigating = false;
+        }
     }
 
     /// <summary>Waits until Blazor has connected the page, so clicks reach the server.</summary>
@@ -78,6 +102,10 @@ internal sealed class StudioPage : IAsyncDisposable
         Assert.True(violations.Count == 0, "Content Security Policy violations:\n" + string.Join('\n', violations.Distinct()));
         Assert.True(_consoleErrors.Count == 0, "Console errors:\n" + string.Join('\n', _consoleErrors));
         Assert.True(_externalRequests.Count == 0, "Requests to other origins:\n" + string.Join('\n', _externalRequests.Distinct()));
+
+        // A string parameter given a field name without '@' renders the name itself, such as "_message".
+        string? unbound = await Page.EvaluateAsync<string?>("() => (document.body.innerText.match(/(^|\\s)_[a-z][A-Za-z]+(?=\\s|$)/) ?? [null])[0]");
+        Assert.True(unbound is null, $"The page shows an unbound component field: '{unbound?.Trim()}'.");
     }
 
     public async ValueTask DisposeAsync() => await Context.CloseAsync();

@@ -20,8 +20,8 @@
         <FluentButton OnClick="ForceMergeAsync" Loading="@(_running == "merge")" Disabled="@(_running is not null)" data-action="force-merge">Force merge</FluentButton>
     </div>
 </div>
-<StatusMessage Text="_message" />
-<FailureMessage Failure="_failure" RequestId="_requestId" />
+<StatusMessage Text="@_message" />
+<FailureMessage Failure="_failure" RequestId="@_requestId" />
 
 @code {
     private int _maximumSegments = 1;

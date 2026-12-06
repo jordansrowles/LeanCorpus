@@ -23,6 +23,16 @@
 </nav>
 
 <section class="lc-section-body" aria-label="@Title(Section)">
+    @if (!_loaded)
+    {
+        <LoadingState Text="Checking your access" />
+    }
+    else if (!IsVisible(Section))
+    {
+        <p class="lc-empty" data-section-unavailable="@Section">@Title(Section) is not available for your role.</p>
+    }
+    else
+    {
     @switch (Section)
     {
         case IndexSections.Documents:
@@ -41,10 +51,12 @@
             <IndexOverviewPanel IndexName="@IndexName" />
             break;
     }
+    }
 </section>
 
 @code {
     private AdminAccess _access = AdminAccess.None;
+    private bool _loaded;
 
     /// <summary>The index to show.</summary>
     [Parameter, EditorRequired] public string IndexName { get; set; } = string.Empty;
@@ -53,9 +65,14 @@
     [Parameter] public string Section { get; set; } = IndexSections.Overview;
 
     /// <inheritdoc />
-    protected override async Task OnInitializedAsync() => _access = await Access.GetAccessAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        _access = await Access.GetAccessAsync();
+        _loaded = true;
+    }
 
-    // Hiding a section is presentation only: each action is authorised again when it runs.
+    // Hiding a section, or refusing to show one opened by address, is presentation only: each action is authorised
+    // again when it runs.
     private bool IsVisible(string section) => section switch
     {
         IndexSections.Maintenance => _access.CanOperate,

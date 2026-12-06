@@ -9,7 +9,7 @@
     <div class="lc-actions">
         <FluentButton Appearance="ButtonAppearance.Primary" OnClick="DeleteAsync" Loading="_deleting" Disabled="@(!string.Equals(_typedName, IndexName, StringComparison.Ordinal))" data-action="delete-index">Delete index</FluentButton>
     </div>
-    <FailureMessage Failure="_failure" RequestId="_requestId" Summary="The index was not deleted." />
+    <FailureMessage Failure="_failure" RequestId="@_requestId" Summary="The index was not deleted." />
 </div>
 
 @code {

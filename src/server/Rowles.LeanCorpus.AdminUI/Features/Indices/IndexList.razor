@@ -13,7 +13,7 @@
     <FluentButton Appearance="ButtonAppearance.Subtle" OnClick="LoadAsync" Disabled="_loading">Refresh list</FluentButton>
 </header>
 
-<FailureMessage Failure="_failure" RequestId="_requestId" Summary="The index list could not be loaded." />
+<FailureMessage Failure="_failure" RequestId="@_requestId" Summary="The index list could not be loaded." />
 
 @if (_rows is null)
 {
@@ -65,7 +65,7 @@ else
                     <FluentTextArea Label="Schema (JSON)" @bind-Value="_newSchema" Required="true" Height="16rem" Resize="TextAreaResize.Vertical"
                                     Spellcheck="false" class="lc-code-input" data-field="index-schema" />
                     <p class="lc-note">Field <code>type</code> uses the index field type numbers: 0 Text, 1 Keyword, 2 Int64. One shard, no replicas.</p>
-                    <FailureMessage Failure="_createFailure" RequestId="_createRequestId" Summary="The index was not created." />
+                    <FailureMessage Failure="_createFailure" RequestId="@_createRequestId" Summary="The index was not created." />
                 </div>
             </ChildContent>
             <ActionTemplate>

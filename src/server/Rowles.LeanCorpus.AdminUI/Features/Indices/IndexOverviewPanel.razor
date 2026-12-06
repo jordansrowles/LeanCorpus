@@ -2,7 +2,7 @@
 @implements IDisposable
 @inject IndexCatalogue Catalogue
 
-<FailureMessage Failure="_failure" RequestId="_requestId" Summary="The index could not be read." />
+<FailureMessage Failure="_failure" RequestId="@_requestId" Summary="The index could not be read." />
 
 @if (_overview is null)
 {
