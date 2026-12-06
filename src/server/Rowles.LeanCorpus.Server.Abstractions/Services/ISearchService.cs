@@ -11,4 +11,16 @@ public interface ISearchService
 
     /// <summary>Explains a score for one document.</summary>
     ValueTask<ServiceResult<ExplainResponse>> ExplainAsync(string indexName, ExplainRequest request, CancellationToken cancellationToken = default);
+
+    /// <summary>Counts the documents that match a query.</summary>
+    ValueTask<ServiceResult<CountResponse>> CountAsync(string indexName, CountRequest request, CancellationToken cancellationToken = default);
+
+    /// <summary>Checks a query without running it.</summary>
+    ValueTask<ServiceResult<ValidateQueryResponse>> ValidateQueryAsync(string indexName, ValidateQueryRequest request, CancellationToken cancellationToken = default);
+
+    /// <summary>Opens a point-in-time search session.</summary>
+    ValueTask<ServiceResult<SearchSessionResponse>> OpenSearchSessionAsync(string indexName, OpenSearchSessionRequest request, CancellationToken cancellationToken = default);
+
+    /// <summary>Closes a search session and releases its snapshot.</summary>
+    ValueTask<ServiceResult<SearchSessionResponse>> CloseSearchSessionAsync(string indexName, string sessionId, CancellationToken cancellationToken = default);
 }

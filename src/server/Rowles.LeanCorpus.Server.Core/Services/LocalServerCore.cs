@@ -47,6 +47,7 @@ public sealed class LocalServerCore : IIndexService, IHealthService, IDocumentSe
     private readonly object _operationLock = new();
     private readonly object _shutdownLock = new();
     private readonly ManualResetEventSlim _operationsDrained = new(initialState: true);
+    private readonly LocalSearchSessionRegistry _sessions;
     private int _openScans;
     private int _activeOperations;
     private int _draining;
@@ -59,6 +60,7 @@ public sealed class LocalServerCore : IIndexService, IHealthService, IDocumentSe
         _ports = ports;
         _executor = executor;
         _startedUtc = DateTimeOffset.UtcNow;
+        _sessions = new LocalSearchSessionRegistry(options.MaximumSearchSessions, TimeProvider.System);
     }
 
     /// <summary>Opens the local registry at the configured data root.</summary>
@@ -539,6 +541,17 @@ public sealed class LocalServerCore : IIndexService, IHealthService, IDocumentSe
             return Failure<SearchResponse>(start.Context, new ApiFailure("consistency_unavailable", consistency.Reason ?? "The requested consistency is unavailable."));
         if (!TryGetEntry(indexName, out IndexRuntimeEntry? entry))
             return Failure<SearchResponse>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
+        LocalSearchSession? session = null;
+        if (request.SessionId is not null)
+        {
+            if (_executor is not LocalIndexExecutor)
+                return Failure<SearchResponse>(start.Context, new ApiFailure("unsupported_search", "Search sessions need the local index executor."));
+            if (request.Consistency == RequestedConsistency.ReadYourWrites)
+                return Failure<SearchResponse>(start.Context, new ApiFailure("invalid_search_request", "A search session reads a fixed snapshot and cannot wait for a write."));
+            session = _sessions.Find(indexName, request.SessionId);
+            if (session is null)
+                return Failure<SearchResponse>(start.Context, LocalIndexExecutor.SessionNotFound());
+        }
         if (request.Consistency == RequestedConsistency.ReadYourWrites)
         {
             if (request.ReadToken is not { } token)
@@ -560,7 +573,9 @@ public sealed class LocalServerCore : IIndexService, IHealthService, IDocumentSe
         try
         {
             Stopwatch stopwatch = Stopwatch.StartNew();
-            SearchResponse response = await _executor.SearchAsync(start.Context, entry!.Handle, request, cancellationToken).ConfigureAwait(false);
+            SearchResponse response = session is null
+                ? await _executor.SearchAsync(start.Context, entry!.Handle, request, cancellationToken).ConfigureAwait(false)
+                : await ((LocalIndexExecutor)_executor).SearchAsync(start.Context, entry!.Handle, request, session, () => _sessions.Now, cancellationToken).ConfigureAwait(false);
             stopwatch.Stop();
             RequestDuration.Record(stopwatch.Elapsed.TotalMilliseconds, new KeyValuePair<string, object?>("operation", nameof(OperationKind.Search)));
             SearchDuration.Record(stopwatch.Elapsed.TotalMilliseconds);
@@ -663,6 +678,104 @@ public sealed class LocalServerCore : IIndexService, IHealthService, IDocumentSe
         {
             return Failure<ExplainResponse>(start.Context, new ApiFailure("invalid_explain_request", exception.Message));
         }
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<ServiceResult<CountResponse>> CountAsync(string indexName, CountRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        using OperationStart start = await BeginAsync(OperationKind.Search, indexName, null, null, cancellationToken).ConfigureAwait(false);
+        if (await AdmitLocalSearchAsync(start, cancellationToken).ConfigureAwait(false) is { } refused)
+            return Failure<CountResponse>(start.Context, refused);
+        if (!TryGetEntry(indexName, out IndexRuntimeEntry? entry))
+            return Failure<CountResponse>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
+        LocalSearchSession? session = null;
+        if (request.SessionId is not null && (session = _sessions.Find(indexName, request.SessionId)) is null)
+            return Failure<CountResponse>(start.Context, LocalIndexExecutor.SessionNotFound());
+        try
+        {
+            CountResponse response = await ((LocalIndexExecutor)_executor).CountAsync(entry!.Handle, request, session, () => _sessions.Now, cancellationToken).ConfigureAwait(false);
+            await PublishAuditAsync(start.Context, true, null, cancellationToken).ConfigureAwait(false);
+            return Success(start.Context, response);
+        }
+        catch (LocalExecutionException exception)
+        {
+            return Failure<CountResponse>(start.Context, exception.Failure);
+        }
+        catch (Rowles.LeanCorpus.Search.QueryExpansionLimitException exception)
+        {
+            return Failure<CountResponse>(start.Context, new ApiFailure("query_too_complex", exception.Message));
+        }
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<ServiceResult<ValidateQueryResponse>> ValidateQueryAsync(string indexName, ValidateQueryRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        using OperationStart start = await BeginAsync(OperationKind.Search, indexName, null, null, cancellationToken).ConfigureAwait(false);
+        if (await AdmitLocalSearchAsync(start, cancellationToken).ConfigureAwait(false) is { } refused)
+            return Failure<ValidateQueryResponse>(start.Context, refused);
+        if (!TryGetEntry(indexName, out IndexRuntimeEntry? entry))
+            return Failure<ValidateQueryResponse>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
+        ValidateQueryResponse response = await ((LocalIndexExecutor)_executor).ValidateQueryAsync(entry!.Handle, request, cancellationToken).ConfigureAwait(false);
+        return Success(start.Context, response);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<ServiceResult<SearchSessionResponse>> OpenSearchSessionAsync(string indexName, OpenSearchSessionRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        using OperationStart start = await BeginAsync(OperationKind.Search, indexName, null, null, cancellationToken).ConfigureAwait(false);
+        if (await AdmitLocalSearchAsync(start, cancellationToken).ConfigureAwait(false) is { } refused)
+            return Failure<SearchSessionResponse>(start.Context, refused);
+        TimeSpan keepAlive = request.KeepAlive ?? _options.DefaultSearchSessionKeepAlive;
+        if (keepAlive <= TimeSpan.Zero || keepAlive > _options.MaximumSearchSessionKeepAlive)
+            return Failure<SearchSessionResponse>(start.Context, new ApiFailure("invalid_search_request", $"The session keep-alive must be positive and at most {_options.MaximumSearchSessionKeepAlive}."));
+        if (!TryGetEntry(indexName, out IndexRuntimeEntry? entry))
+            return Failure<SearchSessionResponse>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
+        if (!_sessions.TryReserve())
+            return Failure<SearchSessionResponse>(start.Context, new ApiFailure("search_session_limit_reached", "Too many search sessions are open. Close one or retry after one expires.", true));
+        LocalSearchSession session;
+        try
+        {
+            session = await ((LocalIndexExecutor)_executor).OpenSearchSessionAsync(entry!.Handle, indexName, keepAlive, _sessions.Now, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            _sessions.CancelReservation();
+            throw;
+        }
+        _sessions.Add(session);
+        await PublishAuditAsync(start.Context, true, null, cancellationToken).ConfigureAwait(false);
+        return Success(start.Context, new SearchSessionResponse(session.Id, indexName, session.CommitGeneration, session.ExpiresUtc));
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<ServiceResult<SearchSessionResponse>> CloseSearchSessionAsync(string indexName, string sessionId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(sessionId);
+        using OperationStart start = await BeginAsync(OperationKind.Search, indexName, null, null, cancellationToken).ConfigureAwait(false);
+        if (await AdmitLocalSearchAsync(start, cancellationToken).ConfigureAwait(false) is { } refused)
+            return Failure<SearchSessionResponse>(start.Context, refused);
+        if (!_sessions.Close(indexName, sessionId, out LocalSearchSession? closed))
+            return Failure<SearchSessionResponse>(start.Context, LocalIndexExecutor.SessionNotFound());
+        await PublishAuditAsync(start.Context, true, null, cancellationToken).ConfigureAwait(false);
+        return Success(start.Context, new SearchSessionResponse(closed!.Id, indexName, closed.CommitGeneration, _sessions.Now));
+    }
+
+    /// <summary>The admission checks shared by search operations that run only on the local executor.</summary>
+    private async ValueTask<ApiFailure?> AdmitLocalSearchAsync(OperationStart start, CancellationToken cancellationToken)
+    {
+        if (start.Failure is { } authenticationFailure)
+            return authenticationFailure;
+        if (await AuthoriseAsync(start.Context, EndpointAccess.Public, cancellationToken).ConfigureAwait(false) is { } failure)
+            return failure;
+        OperationRoute route = await _ports.Router.RouteAsync(new OperationRouteRequest(start.Context, false), cancellationToken).ConfigureAwait(false);
+        if (route is RejectedRoute or RemoteRoute)
+            return new ApiFailure("route_unavailable", "The operation cannot execute on this server.");
+        if (await RequireLocalFeatureAsync(start.Context, cancellationToken).ConfigureAwait(false) is { } featureFailure)
+            return featureFailure;
+        return _executor is LocalIndexExecutor ? null : new ApiFailure("unsupported_search", "This operation needs the local index executor.");
     }
 
     /// <inheritdoc />
@@ -835,6 +948,7 @@ public sealed class LocalServerCore : IIndexService, IHealthService, IDocumentSe
                 // Retain physical ownership on timeout. Callers may retry disposal
                 // after admitted operations finish; this is not a successful close.
                 throw new TimeoutException("Server shutdown is still draining admitted requests. Physical ownership is retained; retry disposal after those requests finish.");
+            _sessions.Dispose();
             _registry.Dispose();
             Volatile.Write(ref _disposed, 1);
         }

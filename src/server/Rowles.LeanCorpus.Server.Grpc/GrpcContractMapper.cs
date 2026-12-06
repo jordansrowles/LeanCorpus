@@ -46,7 +46,7 @@ internal static class GrpcContractMapper
     /// <summary>Maps contract failure codes to gRPC status codes, mirroring the REST status mapping.</summary>
     internal static StatusCode StatusFor(string code) => code switch
     {
-        "index_not_found" or "document_not_found" => StatusCode.NotFound,
+        "index_not_found" or "document_not_found" or "search_session_not_found" => StatusCode.NotFound,
         "index_exists" => StatusCode.AlreadyExists,
         "schema_incompatible" => StatusCode.FailedPrecondition,
         "idempotency_conflict" or "scan_expired" => StatusCode.Aborted,
@@ -54,12 +54,12 @@ internal static class GrpcContractMapper
         "forbidden" or "inspection_denied" or "feature_unavailable" => StatusCode.PermissionDenied,
         "route_unavailable" or "consistency_unavailable" or "consistency_wait_cancelled" or "server_stopping" => StatusCode.Unavailable,
         "consistency_wait_timeout" => StatusCode.DeadlineExceeded,
-        "document_too_large" or "scan_limit_reached" => StatusCode.ResourceExhausted,
+        "document_too_large" or "scan_limit_reached" or "search_session_limit_reached" => StatusCode.ResourceExhausted,
         "confirmation_required" or "write_token_required" => StatusCode.FailedPrecondition,
-        "unsupported_query" or "unsupported_search" or "unsupported_facet" or "highlights_not_supported" or "explain_not_supported"
+        "unsupported_query" or "unsupported_search" or "unsupported_facet" or "explain_not_supported"
             or "inspection_not_supported" or "durability_not_supported" or "scan_not_supported" => StatusCode.Unimplemented,
         _ when code.StartsWith("invalid_", StringComparison.Ordinal) => StatusCode.InvalidArgument,
-        "unknown_field" or "multi_value_not_allowed" or "schema_validation" or "query_too_complex" => StatusCode.InvalidArgument,
+        "unknown_field" or "multi_value_not_allowed" or "schema_validation" or "query_too_complex" or "aggregation_too_large" => StatusCode.InvalidArgument,
         _ => StatusCode.Internal,
     };
 
@@ -228,9 +228,53 @@ internal static class GrpcContractMapper
         new(
             value.Name,
             value.Field,
-            value.Kind == V1.FacetKind.Range ? FacetKind.Range : FacetKind.Terms,
+            value.Kind switch
+            {
+                V1.FacetKind.Terms => FacetKind.Terms,
+                V1.FacetKind.Range => FacetKind.Range,
+                V1.FacetKind.DateHistogram => FacetKind.DateHistogram,
+                _ => throw InvalidArgument($"'{value.Kind}' is not a valid facet kind."),
+            },
             value.HasSize ? value.Size : null,
-            value.Ranges.Select(range => new FacetRange(range.Key, range.HasFrom ? range.From : null, range.HasTo ? range.To : null)).ToArray());
+            value.Ranges.Select(range => new FacetRange(range.Key, range.HasFrom ? range.From : null, range.HasTo ? range.To : null)).ToArray(),
+            value.HasInterval ? value.Interval : null);
+
+    internal static AggregationDefinition ToContract(V1.AggregationDefinition value) =>
+        new(value.Name, value.Field, ToContract(value.Kind), value.HasInterval ? value.Interval : null, value.Percentiles.Count == 0 ? null : value.Percentiles.ToArray());
+
+    internal static AggregationKind ToContract(V1.AggregationKind kind) => kind switch
+    {
+        V1.AggregationKind.Stats => AggregationKind.Stats,
+        V1.AggregationKind.Histogram => AggregationKind.Histogram,
+        V1.AggregationKind.Cardinality => AggregationKind.Cardinality,
+        V1.AggregationKind.Percentiles => AggregationKind.Percentiles,
+        V1.AggregationKind.GeoBounds => AggregationKind.GeoBounds,
+        V1.AggregationKind.GeoCentroid => AggregationKind.GeoCentroid,
+        _ => throw InvalidArgument($"'{kind}' is not a valid aggregation kind."),
+    };
+
+    internal static V1.AggregationKind ToGrpc(AggregationKind kind) => kind switch
+    {
+        AggregationKind.Stats => V1.AggregationKind.Stats,
+        AggregationKind.Histogram => V1.AggregationKind.Histogram,
+        AggregationKind.Cardinality => V1.AggregationKind.Cardinality,
+        AggregationKind.Percentiles => V1.AggregationKind.Percentiles,
+        AggregationKind.GeoBounds => V1.AggregationKind.GeoBounds,
+        _ => V1.AggregationKind.GeoCentroid,
+    };
+
+    internal static HighlightDefinition? ToContract(V1.HighlightDefinition? value)
+    {
+        if (value is null)
+            return null;
+        HighlightDefinition defaults = new();
+        return new HighlightDefinition(
+            value.Fields.Count == 0 ? null : value.Fields.ToArray(),
+            value.HasPreTag ? value.PreTag : defaults.PreTag,
+            value.HasPostTag ? value.PostTag : defaults.PostTag,
+            value.HasFragmentLength ? value.FragmentLength : defaults.FragmentLength,
+            value.HasFragmentCount ? value.FragmentCount : defaults.FragmentCount);
+    }
 
     internal static RequestedConsistency ToContract(V1.ReadConsistency value) => value switch
     {
@@ -254,7 +298,11 @@ internal static class GrpcContractMapper
         ToContract(request.Consistency),
         !request.HasIncludeDocuments || request.IncludeDocuments,
         request.IncludeHighlights,
-        ToContract(request.ReadToken));
+        ToContract(request.ReadToken),
+        request.Aggregations.Count == 0 ? null : request.Aggregations.Select(ToContract).ToArray(),
+        ToContract(request.Highlight),
+        request.Collapse is null ? null : new CollapseDefinition(request.Collapse.Field),
+        string.IsNullOrEmpty(request.SessionId) ? null : request.SessionId);
 
     internal static ScanRequest ToContract(V1.ScanRequest request) => new(
         ToContract(request.Query),
@@ -373,6 +421,8 @@ internal static class GrpcContractMapper
         mapped.DateFormats.AddRange(value.DateFormats);
         foreach ((string name, long limit) in value.Limits)
             mapped.Limits.Add(name, limit);
+        if (value.AggregationKinds is not null)
+            mapped.AggregationKinds.AddRange(value.AggregationKinds.Select(kind => kind.ToString()));
         return mapped;
     }
 
@@ -587,12 +637,53 @@ internal static class GrpcContractMapper
         CreatedUtc = value.CreatedUtc.ToString("O", CultureInfo.InvariantCulture),
     };
 
-    internal static V1.SearchHit ToGrpc(SearchHit hit) => new()
+    internal static V1.SearchHit ToGrpc(SearchHit hit)
     {
-        DocumentId = hit.DocumentId,
-        Score = hit.Score,
-        DocumentJson = ToBytes(hit.Document),
-        SortValuesJson = WriteCursor(hit.SortValues),
+        V1.SearchHit mapped = new()
+        {
+            DocumentId = hit.DocumentId,
+            Score = hit.Score,
+            DocumentJson = ToBytes(hit.Document),
+            SortValuesJson = WriteCursor(hit.SortValues),
+        };
+        if (hit.Highlights is not null)
+        {
+            foreach ((string field, IReadOnlyList<string> fragments) in hit.Highlights)
+            {
+                V1.HighlightFragments value = new();
+                value.Fragments.AddRange(fragments);
+                mapped.Highlights.Add(field, value);
+            }
+        }
+        return mapped;
+    }
+
+    internal static V1.AggregationResult ToGrpc(AggregationResult value)
+    {
+        V1.AggregationResult mapped = new() { Name = value.Name, Field = value.Field, Kind = ToGrpc(value.Kind), Count = value.Count };
+        if (value.Min is { } min) mapped.Min = min;
+        if (value.Max is { } max) mapped.Max = max;
+        if (value.Sum is { } sum) mapped.Sum = sum;
+        if (value.Average is { } average) mapped.Average = average;
+        if (value.Cardinality is { } cardinality) mapped.Cardinality = cardinality;
+        if (value.Buckets is not null)
+            mapped.Buckets.AddRange(value.Buckets.Select(bucket => new V1.AggregationBucket { From = bucket.From, To = bucket.To, Count = bucket.Count }));
+        if (value.Percentiles is not null)
+            mapped.Percentiles.AddRange(value.Percentiles.Select(item => new V1.AggregationPercentile { Percentile = item.Percentile, Value = item.Value }));
+        if (value.Bounds is { } bounds)
+            mapped.Bounds = new V1.GeoBounds { Top = bounds.Top, Left = bounds.Left, Bottom = bounds.Bottom, Right = bounds.Right };
+        if (value.Centroid is { } centroid)
+            mapped.Centroid = new V1.GeoCoordinate { Latitude = centroid.Latitude, Longitude = centroid.Longitude };
+        return mapped;
+    }
+
+    internal static V1.SearchSessionResponse ToGrpc(ResponseMetadata metadata, SearchSessionResponse value) => new()
+    {
+        Metadata = ToGrpc(metadata),
+        SessionId = value.SessionId,
+        IndexName = value.IndexName,
+        CommitGeneration = value.CommitGeneration,
+        ExpiresUtc = value.ExpiresUtc.ToString("O", CultureInfo.InvariantCulture),
     };
 
     internal static V1.SearchResponse ToGrpc(ResponseMetadata metadata, SearchResponse value)
@@ -621,6 +712,8 @@ internal static class GrpcContractMapper
                 return mapped;
             }));
         }
+        if (value.Aggregations is not null)
+            response.Aggregations.AddRange(value.Aggregations.Select(ToGrpc));
         return response;
     }
 

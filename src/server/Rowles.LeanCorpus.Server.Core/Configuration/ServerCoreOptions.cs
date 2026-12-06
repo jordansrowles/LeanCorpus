@@ -96,6 +96,24 @@ public sealed class ServerCoreOptions
     /// <summary>Gets or sets the most positions one geo shape may have, in a document or a query.</summary>
     public int MaximumGeoShapePoints { get; set; } = 10_000;
 
+    /// <summary>Gets or sets the most facets and aggregations one search may request, counted together.</summary>
+    public int MaximumAggregations { get; set; } = 16;
+
+    /// <summary>Gets or sets the most buckets one facet or histogram aggregation may return.</summary>
+    public int MaximumAggregationBuckets { get; set; } = 1_000;
+
+    /// <summary>Gets or sets the most fields one search may highlight.</summary>
+    public int MaximumHighlightFields { get; set; } = 8;
+
+    /// <summary>Gets or sets the most point-in-time search sessions open at once across all indexes.</summary>
+    public int MaximumSearchSessions { get; set; } = 64;
+
+    /// <summary>Gets or sets how long a search session stays open after each use when the request names no keep-alive.</summary>
+    public TimeSpan DefaultSearchSessionKeepAlive { get; set; } = TimeSpan.FromMinutes(1);
+
+    /// <summary>Gets or sets the longest keep-alive a search session may request.</summary>
+    public TimeSpan MaximumSearchSessionKeepAlive { get; set; } = TimeSpan.FromMinutes(10);
+
     /// <summary>Gets or sets the maximum number of queries one hybrid query fuses.</summary>
     public int MaximumHybridQueries { get; set; } = 8;
 
@@ -171,6 +189,12 @@ public sealed class ServerCoreOptions
         ValidatePositive(MaximumFuzzyExpansions, nameof(MaximumFuzzyExpansions));
         ValidatePositive(MaximumMoreLikeThisTerms, nameof(MaximumMoreLikeThisTerms));
         ValidatePositive(MaximumGeoShapePoints, nameof(MaximumGeoShapePoints));
+        ValidatePositive(MaximumAggregations, nameof(MaximumAggregations));
+        ValidatePositive(MaximumAggregationBuckets, nameof(MaximumAggregationBuckets));
+        ValidatePositive(MaximumHighlightFields, nameof(MaximumHighlightFields));
+        ValidatePositive(MaximumSearchSessions, nameof(MaximumSearchSessions));
+        if (DefaultSearchSessionKeepAlive <= TimeSpan.Zero || MaximumSearchSessionKeepAlive < DefaultSearchSessionKeepAlive)
+            throw new ArgumentOutOfRangeException(nameof(DefaultSearchSessionKeepAlive), "The default search session keep-alive must be positive and no longer than the maximum.");
         if (MaximumHybridQueries < 2)
             throw new ArgumentOutOfRangeException(nameof(MaximumHybridQueries), "Hybrid queries fuse at least two queries.");
         ValidatePositive(MaximumInspectionItems, nameof(MaximumInspectionItems));

@@ -43,6 +43,14 @@ public static class ServerEndpointRouteBuilderExtensions
             (await service.SearchAsync(name, request, cancellationToken)).ToHttpResult());
         endpoints.MapPost("/v1/indices/{name}/explain", async (string name, [FromBody] ExplainRequest request, [FromServices] ISearchService service, CancellationToken cancellationToken) =>
             (await service.ExplainAsync(name, request, cancellationToken)).ToHttpResult());
+        endpoints.MapPost("/v1/indices/{name}/count", async (string name, [FromBody] CountRequest request, [FromServices] ISearchService service, CancellationToken cancellationToken) =>
+            (await service.CountAsync(name, request, cancellationToken)).ToHttpResult());
+        endpoints.MapPost("/v1/indices/{name}/query:validate", async (string name, [FromBody] ValidateQueryRequest request, [FromServices] ISearchService service, CancellationToken cancellationToken) =>
+            (await service.ValidateQueryAsync(name, request, cancellationToken)).ToHttpResult());
+        endpoints.MapPost("/v1/indices/{name}/sessions", async (string name, [FromBody] OpenSearchSessionRequest? request, [FromServices] ISearchService service, CancellationToken cancellationToken) =>
+            (await service.OpenSearchSessionAsync(name, request ?? new OpenSearchSessionRequest(), cancellationToken)).ToHttpResult());
+        endpoints.MapDelete("/v1/indices/{name}/sessions/{sessionId}", async (string name, string sessionId, [FromServices] ISearchService service, CancellationToken cancellationToken) =>
+            (await service.CloseSearchSessionAsync(name, sessionId, cancellationToken)).ToHttpResult());
         endpoints.MapGet("/v1/indices/{name}/schema", async (string name, [FromServices] IIndexService service, CancellationToken cancellationToken) =>
             (await service.GetSchemaAsync(name, cancellationToken)).ToHttpResult());
         endpoints.MapPost("/v1/indices/{name}/schema:check", async (string name, [FromBody] UpdateIndexSchemaRequest request, [FromServices] IIndexService service, CancellationToken cancellationToken) =>

@@ -10,7 +10,7 @@ internal static class ServerCapabilitiesBuilder
     internal static ServerCapabilities Build(ServerCoreOptions options) => new(
         Enum.GetValues<IndexFieldType>(),
         Enum.GetValues<QueryKind>(),
-        [FacetKind.Terms],
+        Enum.GetValues<FacetKind>(),
         IndexSchemaValidator.BuiltInAnalysers.Order(StringComparer.Ordinal).ToArray(),
         AnalysisComponentRegistry.TokeniserNames.Order(StringComparer.Ordinal).ToArray(),
         AnalysisComponentRegistry.CharacterFilterNames.Order(StringComparer.Ordinal).ToArray(),
@@ -38,6 +38,12 @@ internal static class ServerCapabilitiesBuilder
             [nameof(options.MaximumMoreLikeThisTerms)] = options.MaximumMoreLikeThisTerms,
             [nameof(options.MaximumHybridQueries)] = options.MaximumHybridQueries,
             [nameof(options.MaximumGeoShapePoints)] = options.MaximumGeoShapePoints,
+            [nameof(options.MaximumAggregations)] = options.MaximumAggregations,
+            [nameof(options.MaximumAggregationBuckets)] = options.MaximumAggregationBuckets,
+            [nameof(options.MaximumHighlightFields)] = options.MaximumHighlightFields,
+            [nameof(options.MaximumSearchSessions)] = options.MaximumSearchSessions,
+            [nameof(options.MaximumSearchSessionKeepAlive)] = (long)options.MaximumSearchSessionKeepAlive.TotalMilliseconds,
             [nameof(options.MaximumInspectionItems)] = options.MaximumInspectionItems,
-        });
+        },
+        Enum.GetValues<AggregationKind>());
 }

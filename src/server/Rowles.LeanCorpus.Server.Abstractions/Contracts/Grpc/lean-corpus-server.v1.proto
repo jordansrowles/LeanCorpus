@@ -112,9 +112,40 @@ message IntervalsAllOfRule { repeated IntervalsRule rules = 1; optional bool ord
 enum SortDirection { SORT_DIRECTION_DESCENDING = 0; SORT_DIRECTION_ASCENDING = 1; }
 message SortDefinition { string field = 1; SortDirection direction = 2; }
 
-enum FacetKind { FACET_KIND_TERMS = 0; FACET_KIND_RANGE = 1; }
+enum FacetKind { FACET_KIND_TERMS = 0; FACET_KIND_RANGE = 1; FACET_KIND_DATE_HISTOGRAM = 2; }
 message FacetRange { string key = 1; optional double from = 2; optional double to = 3; }
-message FacetDefinition { string name = 1; string field = 2; FacetKind kind = 3; optional int32 size = 4; repeated FacetRange ranges = 5; }
+message FacetDefinition { string name = 1; string field = 2; FacetKind kind = 3; optional int32 size = 4; repeated FacetRange ranges = 5; optional string interval = 6; }
+
+enum AggregationKind {
+  AGGREGATION_KIND_STATS = 0;
+  AGGREGATION_KIND_HISTOGRAM = 1;
+  AGGREGATION_KIND_CARDINALITY = 2;
+  AGGREGATION_KIND_PERCENTILES = 3;
+  AGGREGATION_KIND_GEO_BOUNDS = 4;
+  AGGREGATION_KIND_GEO_CENTROID = 5;
+}
+message AggregationDefinition { string name = 1; string field = 2; AggregationKind kind = 3; optional double interval = 4; repeated double percentiles = 5; }
+message AggregationBucket { double from = 1; double to = 2; int64 count = 3; }
+message AggregationPercentile { double percentile = 1; double value = 2; }
+message GeoBounds { double top = 1; double left = 2; double bottom = 3; double right = 4; }
+message GeoCoordinate { double latitude = 1; double longitude = 2; }
+message AggregationResult {
+  string name = 1;
+  string field = 2;
+  AggregationKind kind = 3;
+  int64 count = 4;
+  optional double min = 5;
+  optional double max = 6;
+  optional double sum = 7;
+  optional double average = 8;
+  repeated AggregationBucket buckets = 9;
+  optional double cardinality = 10;
+  repeated AggregationPercentile percentiles = 11;
+  GeoBounds bounds = 12;
+  GeoCoordinate centroid = 13;
+}
+message HighlightDefinition { repeated string fields = 1; optional string pre_tag = 2; optional string post_tag = 3; optional int32 fragment_length = 4; optional int32 fragment_count = 5; }
+message CollapseDefinition { string field = 1; }
 
 enum ReadConsistency {
   READ_CONSISTENCY_LOCAL = 0;
@@ -238,6 +269,7 @@ message ServerCapabilitiesResponse {
   repeated string similarities = 10;
   repeated string date_formats = 11;
   map<string, int64> limits = 12;
+  repeated string aggregation_kinds = 13;
 }
 message IndexStatisticsResponse {
   ResponseMetadata metadata = 1;
@@ -305,8 +337,13 @@ message SearchRequest {
   optional bool include_documents = 8;
   bool include_highlights = 9;
   WriteToken read_token = 10;
+  repeated AggregationDefinition aggregations = 11;
+  HighlightDefinition highlight = 12;
+  CollapseDefinition collapse = 13;
+  string session_id = 14;
 }
-message SearchHit { string document_id = 1; float score = 2; bytes document_json = 3; bytes sort_values_json = 4; }
+message HighlightFragments { repeated string fragments = 1; }
+message SearchHit { string document_id = 1; float score = 2; bytes document_json = 3; bytes sort_values_json = 4; map<string, HighlightFragments> highlights = 5; }
 message FacetBucket { string key = 1; int64 count = 2; }
 message FacetResult { string name = 1; string completeness = 2; repeated FacetBucket buckets = 3; }
 message SearchResponse {
@@ -323,7 +360,15 @@ message SearchResponse {
   bytes next_search_after_json = 11;
   repeated FacetResult facets = 12;
   bool is_partial = 13;
+  repeated AggregationResult aggregations = 14;
 }
+message CountRequest { string index_name = 1; Query query = 2; string session_id = 3; }
+message CountResponse { ResponseMetadata metadata = 1; int64 count = 2; int64 commit_generation = 3; }
+message ValidateQueryRequest { string index_name = 1; Query query = 2; }
+message ValidateQueryResponse { ResponseMetadata metadata = 1; bool valid = 2; string description = 3; ContractFailure failure = 4; }
+message OpenSearchSessionRequest { string index_name = 1; optional int64 keep_alive_milliseconds = 2; }
+message CloseSearchSessionRequest { string index_name = 1; string session_id = 2; }
+message SearchSessionResponse { ResponseMetadata metadata = 1; string session_id = 2; string index_name = 3; int64 commit_generation = 4; string expires_utc = 5; }
 message ExplainRequest { string index_name = 1; string document_id = 2; Query query = 3; }
 message ExplainNode { bool is_match = 1; optional float score = 2; string description = 3; repeated ExplainNode details = 4; }
 message ExplainResponse { ResponseMetadata metadata = 1; ExplainNode explanation = 2; }
@@ -370,6 +415,10 @@ service SearchService {
   rpc Search (SearchRequest) returns (SearchResponse);
   rpc Explain (ExplainRequest) returns (ExplainResponse);
   rpc Scan (ScanRequest) returns (stream ScanBatch);
+  rpc Count (CountRequest) returns (CountResponse);
+  rpc ValidateQuery (ValidateQueryRequest) returns (ValidateQueryResponse);
+  rpc OpenSession (OpenSearchSessionRequest) returns (SearchSessionResponse);
+  rpc CloseSession (CloseSearchSessionRequest) returns (SearchSessionResponse);
 }
 service DocumentService {
   rpc BulkDocuments (BulkDocumentsRequest) returns (BulkDocumentsResponse);

@@ -6,7 +6,7 @@ using V1 = Rowles.LeanCorpus.Grpc.V1;
 
 namespace Rowles.LeanCorpus.Server.Grpc.Services;
 
-/// <summary>Implements search, explain and point-in-time scans.</summary>
+/// <summary>Implements search, explain, count, query validation, search sessions and point-in-time scans.</summary>
 public sealed class LeanCorpusSearchGrpcService(ISearchService search, IScanService scans) : V1.SearchService.SearchServiceBase
 {
     /// <inheritdoc />
@@ -22,6 +22,44 @@ public sealed class LeanCorpusSearchGrpcService(ISearchService search, IScanServ
         ExplainRequest contract = new(request.DocumentId, GrpcContractMapper.ToContract(request.Query));
         ServiceResult<ExplainResponse> result = await search.ExplainAsync(request.IndexName, contract, context.CancellationToken).ConfigureAwait(false);
         return new V1.ExplainResponse { Metadata = GrpcContractMapper.ToGrpc(result.Metadata), Explanation = GrpcContractMapper.ToGrpc(GrpcContractMapper.Unwrap(result)) };
+    }
+
+    /// <inheritdoc />
+    public override async Task<V1.CountResponse> Count(V1.CountRequest request, ServerCallContext context)
+    {
+        CountRequest contract = new(GrpcContractMapper.ToContract(request.Query), string.IsNullOrEmpty(request.SessionId) ? null : request.SessionId);
+        ServiceResult<CountResponse> result = await search.CountAsync(request.IndexName, contract, context.CancellationToken).ConfigureAwait(false);
+        CountResponse value = GrpcContractMapper.Unwrap(result);
+        return new V1.CountResponse { Metadata = GrpcContractMapper.ToGrpc(result.Metadata), Count = value.Count, CommitGeneration = value.CommitGeneration };
+    }
+
+    /// <inheritdoc />
+    public override async Task<V1.ValidateQueryResponse> ValidateQuery(V1.ValidateQueryRequest request, ServerCallContext context)
+    {
+        ServiceResult<ValidateQueryResponse> result = await search.ValidateQueryAsync(request.IndexName, new ValidateQueryRequest(GrpcContractMapper.ToContract(request.Query)), context.CancellationToken).ConfigureAwait(false);
+        ValidateQueryResponse value = GrpcContractMapper.Unwrap(result);
+        return new V1.ValidateQueryResponse
+        {
+            Metadata = GrpcContractMapper.ToGrpc(result.Metadata),
+            Valid = value.Valid,
+            Description = value.Description ?? string.Empty,
+            Failure = GrpcContractMapper.ToGrpc(value.Failure),
+        };
+    }
+
+    /// <inheritdoc />
+    public override async Task<V1.SearchSessionResponse> OpenSession(V1.OpenSearchSessionRequest request, ServerCallContext context)
+    {
+        OpenSearchSessionRequest contract = new(request.HasKeepAliveMilliseconds ? TimeSpan.FromMilliseconds(request.KeepAliveMilliseconds) : null);
+        ServiceResult<SearchSessionResponse> result = await search.OpenSearchSessionAsync(request.IndexName, contract, context.CancellationToken).ConfigureAwait(false);
+        return GrpcContractMapper.ToGrpc(result.Metadata, GrpcContractMapper.Unwrap(result));
+    }
+
+    /// <inheritdoc />
+    public override async Task<V1.SearchSessionResponse> CloseSession(V1.CloseSearchSessionRequest request, ServerCallContext context)
+    {
+        ServiceResult<SearchSessionResponse> result = await search.CloseSearchSessionAsync(request.IndexName, request.SessionId, context.CancellationToken).ConfigureAwait(false);
+        return GrpcContractMapper.ToGrpc(result.Metadata, GrpcContractMapper.Unwrap(result));
     }
 
     /// <inheritdoc />

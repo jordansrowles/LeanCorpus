@@ -28,6 +28,7 @@ public sealed class LocalIndexHandle : IAsyncDisposable, IDisposable
     private int _installing;
     private int _activeSnapshots;
     private int _unusable;
+    private readonly List<IDisposable> _heldSnapshots = [];
     private string? _lastInstallError;
 
     private LocalIndexHandle(
@@ -95,6 +96,38 @@ public sealed class LocalIndexHandle : IAsyncDisposable, IDisposable
         var physical = runtime.GetPhysicalDiagnostics();
         return new(Descriptor.Id.Value, physical.RuntimeId, runtime.Mode, runtime.CurrentServerSequence,
             Volatile.Read(ref _activeSnapshots), runtime.Commits.GetDiagnostics(), physical);
+    }
+
+    /// <summary>
+    /// Registers a long-lived holder of a runtime pin, such as a search session. Every holder is disposed before the
+    /// runtime is closed or replaced, so that a held snapshot never stalls a close, a schema change or a commit install.
+    /// </summary>
+    internal void AddHeldSnapshot(IDisposable holder)
+    {
+        lock (_heldSnapshots)
+            _heldSnapshots.Add(holder);
+    }
+
+    /// <summary>Removes a holder that released its pin on its own.</summary>
+    internal void RemoveHeldSnapshot(IDisposable holder)
+    {
+        lock (_heldSnapshots)
+            _heldSnapshots.Remove(holder);
+    }
+
+    private void ReleaseHeldSnapshots()
+    {
+        IDisposable[] held;
+        lock (_heldSnapshots)
+        {
+            held = [.. _heldSnapshots];
+            _heldSnapshots.Clear();
+        }
+        foreach (IDisposable holder in held)
+        {
+            try { holder.Dispose(); }
+            catch (ObjectDisposedException) { }
+        }
     }
 
     internal LocalIndexHandleLifecycleState LifecycleState
@@ -271,6 +304,7 @@ public sealed class LocalIndexHandle : IAsyncDisposable, IDisposable
                 // publication sequence must either finish or execute rollback.
                 publicationStarted = true;
                 _runtime = oldRuntime;
+                ReleaseHeldSnapshots();
                 await oldRuntime.DisposeAsync().ConfigureAwait(false);
                 _installOperations.MoveDirectory(_path, previous);
                 oldRootMoved = true;
@@ -398,6 +432,7 @@ public sealed class LocalIndexHandle : IAsyncDisposable, IDisposable
             if (Mode == mode) return;
             if (Mode == LocalIndexOpenMode.ReadWrite)
                 _ = _runtime.Commits.Commit(refresh: true);
+            ReleaseHeldSnapshots();
             await _runtime.DisposeAsync().ConfigureAwait(false);
             _runtime = await CreateRuntimeAsync(mode, CancellationToken.None).ConfigureAwait(false);
         }
@@ -434,6 +469,7 @@ public sealed class LocalIndexHandle : IAsyncDisposable, IDisposable
             LocalIndexOpenMode mode = Mode;
             if (mode == LocalIndexOpenMode.ReadWrite)
                 _ = _runtime.Commits.Commit(refresh: true);
+            ReleaseHeldSnapshots();
             await _runtime.DisposeAsync().ConfigureAwait(false);
             Descriptor = previous with { Schema = schema, SchemaHash = schemaHash };
             try
@@ -491,6 +527,7 @@ public sealed class LocalIndexHandle : IAsyncDisposable, IDisposable
         await _operationGate.WaitAsync().ConfigureAwait(false);
         try
         {
+            ReleaseHeldSnapshots();
             await _runtime.DisposeAsync().ConfigureAwait(false);
             if (_ownedIndexes is not null)
                 await _ownedIndexes.DisposeAsync().ConfigureAwait(false);

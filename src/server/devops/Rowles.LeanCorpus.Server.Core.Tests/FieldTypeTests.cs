@@ -18,7 +18,7 @@ public sealed class FieldTypeTests
     [Fact]
     public async Task GeoPointsAcceptThreeFormsAndMatchDistanceAndBoxQueries()
     {
-        await using Scope scope = await Scope.OpenAsync([new IndexFieldDefinition("location", IndexFieldType.GeoPoint, true, true)]);
+        await using IndexScope scope = await IndexScope.OpenAsync([new IndexFieldDefinition("location", IndexFieldType.GeoPoint, true, true)]);
         await scope.IndexAsync(
             ("london", """{"location":{"lat":51.5074,"lon":-0.1278}}"""),
             ("paris", """{"location":[2.3522,48.8566]}"""),
@@ -37,7 +37,7 @@ public sealed class FieldTypeTests
     [Fact]
     public async Task GeoShapesMatchByRelationWithinThePointBudget()
     {
-        await using Scope scope = await Scope.OpenAsync(
+        await using IndexScope scope = await IndexScope.OpenAsync(
             [new IndexFieldDefinition("area", IndexFieldType.GeoShape, true, true)],
             options => options.MaximumGeoShapePoints = 12);
         await scope.IndexAsync(
@@ -46,17 +46,17 @@ public sealed class FieldTypeTests
             ("road", """{"area":{"type":"LineString","coordinates":[[1,1],[5,5]]}}"""));
 
         const string box = """{"type":"Envelope","coordinates":[[-1,3],[3,-1]]}""";
-        Assert.Equal(["road", "square"], await scope.IdsAsync(new GeoShapeQueryDefinition("area", Json(box))));
-        Assert.Equal(["square"], await scope.IdsAsync(new GeoShapeQueryDefinition("area", Json(box), GeoShapeRelation.Within)));
-        Assert.Equal(["far-point"], await scope.IdsAsync(new GeoShapeQueryDefinition("area", Json(box), GeoShapeRelation.Disjoint)));
-        Assert.Equal(["square"], await scope.IdsAsync(new GeoShapeQueryDefinition("area", Json("""{"type":"Point","coordinates":[0.5,0.5]}"""))));
+        Assert.Equal(["road", "square"], await scope.IdsAsync(new GeoShapeQueryDefinition("area", IndexScope.Json(box))));
+        Assert.Equal(["square"], await scope.IdsAsync(new GeoShapeQueryDefinition("area", IndexScope.Json(box), GeoShapeRelation.Within)));
+        Assert.Equal(["far-point"], await scope.IdsAsync(new GeoShapeQueryDefinition("area", IndexScope.Json(box), GeoShapeRelation.Disjoint)));
+        Assert.Equal(["square"], await scope.IdsAsync(new GeoShapeQueryDefinition("area", IndexScope.Json("""{"type":"Point","coordinates":[0.5,0.5]}"""))));
 
         Assert.Equal("schema_validation", await scope.RejectedAsync("""{"area":{"type":"Polygon","coordinates":[[[0,0],[1,0]]]}}"""));
         Assert.Equal("schema_validation", await scope.RejectedAsync("""{"area":{"type":"Blob","coordinates":[]}}"""));
         string tooManyPoints = "[" + string.Join(",", Enumerable.Range(0, 13).Select(i => $"[{i},0]")) + "]";
         string longLine = "{\"type\":\"LineString\",\"coordinates\":" + tooManyPoints + "}";
         Assert.Equal("schema_validation", await scope.RejectedAsync("{\"area\":" + longLine + "}"));
-        Assert.Equal("query_too_complex", await scope.FailureAsync(new GeoShapeQueryDefinition("area", Json(longLine))));
+        Assert.Equal("query_too_complex", await scope.FailureAsync(new GeoShapeQueryDefinition("area", IndexScope.Json(longLine))));
         Assert.Equal("invalid_query_field", await scope.FailureAsync(new GeoDistanceQueryDefinition("area", 0, 0, 10)));
     }
 
@@ -67,7 +67,7 @@ public sealed class FieldTypeTests
     [Fact]
     public async Task IpAddressesSupportTermsAndRanges()
     {
-        await using Scope scope = await Scope.OpenAsync([new IndexFieldDefinition("client", IndexFieldType.Ip, true, true)]);
+        await using IndexScope scope = await IndexScope.OpenAsync([new IndexFieldDefinition("client", IndexFieldType.Ip, true, true)]);
         await scope.IndexAsync(
             ("a", """{"client":"10.0.0.1"}"""),
             ("b", """{"client":"10.0.0.200"}"""),
@@ -88,7 +88,7 @@ public sealed class FieldTypeTests
     [Fact]
     public async Task DateFormatsAndResolutionApplyToDocumentsAndBounds()
     {
-        await using Scope scope = await Scope.OpenAsync(
+        await using IndexScope scope = await IndexScope.OpenAsync(
         [
             new IndexFieldDefinition("seen", IndexFieldType.DateTime, true, true, DateFormat: "epoch_seconds"),
             new IndexFieldDefinition("day", IndexFieldType.DateTime, true, true, DateFormat: "dd/MM/yyyy HH:mm", DateResolution: DateResolution.Days),
@@ -114,7 +114,7 @@ public sealed class FieldTypeTests
     [Fact]
     public async Task KeywordNormalisersApplyToValuesQueriesAndFacets()
     {
-        await using Scope scope = await Scope.OpenAsync(
+        await using IndexScope scope = await IndexScope.OpenAsync(
         [
             new IndexFieldDefinition("city", IndexFieldType.Keyword, true, true, Normaliser: "lowercase_accent_folding"),
             new IndexFieldDefinition("code", IndexFieldType.Keyword, true, true, Normaliser: "upper"),
@@ -138,7 +138,7 @@ public sealed class FieldTypeTests
     [Fact]
     public async Task FieldsWithoutDocValuesCannotBeSortedOrFaceted()
     {
-        await using Scope scope = await Scope.OpenAsync(
+        await using IndexScope scope = await IndexScope.OpenAsync(
         [
             new IndexFieldDefinition("tag", IndexFieldType.Keyword, true, true, DocValues: false),
             new IndexFieldDefinition("rank", IndexFieldType.Int64, true, true, DocValues: false),
@@ -159,7 +159,7 @@ public sealed class FieldTypeTests
     [Fact]
     public async Task PerFieldSimilarityChangesScoringOnlyForThatField()
     {
-        await using Scope scope = await Scope.OpenAsync(
+        await using IndexScope scope = await IndexScope.OpenAsync(
         [
             new IndexFieldDefinition("plain", IndexFieldType.Text, true, true),
             new IndexFieldDefinition("tuned", IndexFieldType.Text, true, true, Similarity: "lm_dirichlet"),
@@ -242,7 +242,7 @@ public sealed class FieldTypeTests
     [Fact]
     public async Task CapabilitiesDescribeTypesAnalysisAndBudgets()
     {
-        await using Scope scope = await Scope.OpenAsync([new IndexFieldDefinition("title", IndexFieldType.Text, true, true)]);
+        await using IndexScope scope = await IndexScope.OpenAsync([new IndexFieldDefinition("title", IndexFieldType.Text, true, true)]);
         ServerCapabilities capabilities = (await scope.Server.GetCapabilitiesAsync()).Value!;
 
         Assert.Contains(IndexFieldType.GeoShape, capabilities.FieldTypes);
@@ -265,7 +265,7 @@ public sealed class FieldTypeTests
         try
         {
             IndexSchema extended;
-            await using (Scope scope = await Scope.OpenAsync([new IndexFieldDefinition("title", IndexFieldType.Text, true, true)], root: root, deleteRoot: false))
+            await using (IndexScope scope = await IndexScope.OpenAsync([new IndexFieldDefinition("title", IndexFieldType.Text, true, true)], root: root, deleteRoot: false))
             {
                 await scope.IndexAsync(("a", """{"title":"first"}"""));
                 IndexSchema current = (await scope.Server.GetSchemaAsync("fields")).Value!.Schema;
@@ -289,7 +289,7 @@ public sealed class FieldTypeTests
                 Assert.Equal(["b"], await scope.IdsAsync(new RangeQueryDefinition("year", "2000")));
             }
 
-            await using (Scope reopened = await Scope.AttachAsync(root))
+            await using (IndexScope reopened = await IndexScope.AttachAsync(root))
             {
                 IndexSchemaResponse schema = (await reopened.Server.GetSchemaAsync("fields")).Value!;
                 Assert.Equal(extended.Fields, schema.Schema.Fields);
@@ -307,7 +307,7 @@ public sealed class FieldTypeTests
     [Fact]
     public async Task SchemaChangesThatNeedAReindexAreReportedAndRefused()
     {
-        await using Scope scope = await Scope.OpenAsync(
+        await using IndexScope scope = await IndexScope.OpenAsync(
             [new IndexFieldDefinition("title", IndexFieldType.Text, true, true, Analyser: "folded"), new IndexFieldDefinition("code", IndexFieldType.Keyword, true, true)],
             analysis: new Dictionary<string, AnalysisDefinition> { ["folded"] = new("standard", [], ["lowercase"]), ["spare"] = new("whitespace", [], []) });
         IndexSchema current = (await scope.Server.GetSchemaAsync("fields")).Value!.Schema;
@@ -329,99 +329,6 @@ public sealed class FieldTypeTests
         Assert.Equal("schema_incompatible", (await scope.Server.UpdateSchemaAsync(new UpdateIndexSchemaRequest("fields", changed, token))).Failure?.Code);
         Assert.Equal("invalid_schema", (await scope.Server.CheckSchemaAsync(new UpdateIndexSchemaRequest("fields", current with { Fields = [current.Fields[0] with { Similarity = "nope" }] }))).Failure?.Code);
         Assert.Equal(current.Fields, (await scope.Server.GetSchemaAsync("fields")).Value!.Schema.Fields);
-    }
-
-    #endregion
-
-    #region Helpers
-
-    private static JsonElement Json(string json)
-    {
-        using JsonDocument document = JsonDocument.Parse(json);
-        return document.RootElement.Clone();
-    }
-
-    private sealed class Scope : IAsyncDisposable
-    {
-        private readonly string _root;
-        private readonly bool _deleteRoot;
-
-        private Scope(string root, LocalServerCore server, bool deleteRoot)
-        {
-            _root = root;
-            Server = server;
-            _deleteRoot = deleteRoot;
-        }
-
-        internal LocalServerCore Server { get; }
-
-        internal static async Task<Scope> OpenAsync(
-            IReadOnlyList<IndexFieldDefinition> fields,
-            Action<ServerCoreOptions>? configure = null,
-            IReadOnlyDictionary<string, AnalysisDefinition>? analysis = null,
-            string? root = null,
-            bool deleteRoot = true)
-        {
-            root ??= RepositoryTemporaryStorage.NewPath("server-tests", "lean-corpus-server-fields-");
-            ServerCoreOptions options = new() { DataRoot = root, MaximumSearchResults = 100 };
-            configure?.Invoke(options);
-            LocalServerCore server = await LocalServerCore.OpenAsync(options);
-            Scope scope = new(root, server, deleteRoot);
-            var created = await server.CreateAsync(new CreateIndexRequest(
-                "fields",
-                new IndexSchema(fields, analysis ?? new Dictionary<string, AnalysisDefinition>()),
-                new IndexTopologySettings(1, 0),
-                new MutableIndexSettings(null, null, null, null)));
-            Assert.True(created.IsSuccess, created.Failure?.Message);
-            return scope;
-        }
-
-        internal static async Task<Scope> AttachAsync(string root) =>
-            new(root, await LocalServerCore.OpenAsync(new ServerCoreOptions { DataRoot = root, MaximumSearchResults = 100 }), deleteRoot: false);
-
-        internal async Task IndexAsync(params (string Id, string Json)[] documents)
-        {
-            List<BulkDocumentOperation> operations = [];
-            foreach ((string id, string json) in documents)
-                operations.Add(new BulkDocumentOperation(DocumentOperationKind.Index, id, Json(json)));
-            var written = await Server.BulkAsync(new BulkDocumentsRequest("fields", operations, Refresh: true));
-            Assert.True(written.IsSuccess, written.Failure?.Message);
-            Assert.All(written.Value!.Items, item => Assert.True(item.Accepted, item.Failure?.Code + ": " + item.Failure?.Message));
-        }
-
-        internal async Task<string?> RejectedAsync(string json)
-        {
-            var written = await Server.BulkAsync(new BulkDocumentsRequest("fields", [new BulkDocumentOperation(DocumentOperationKind.Index, "rejected", Json(json))], Refresh: true));
-            Assert.True(written.IsSuccess, written.Failure?.Message);
-            BulkDocumentResult item = Assert.Single(written.Value!.Items);
-            Assert.False(item.Accepted, "Expected the document to be rejected.");
-            return item.Failure?.Code;
-        }
-
-        internal async Task<SearchResponse> SearchAsync(SearchRequest request)
-        {
-            var result = await Server.SearchAsync("fields", request with { Size = 10 });
-            Assert.True(result.IsSuccess, result.Failure?.Code + ": " + result.Failure?.Message);
-            return result.Value!;
-        }
-
-        internal async Task<string[]> IdsAsync(QueryDefinition query) =>
-            (await SearchAsync(new SearchRequest(query))).Hits.Select(hit => hit.DocumentId).Order(StringComparer.Ordinal).ToArray();
-
-        internal async Task<string?> FailureAsync(QueryDefinition query)
-        {
-            var result = await Server.SearchAsync("fields", new SearchRequest(query, Size: 10));
-            Assert.False(result.IsSuccess, "Expected a failure.");
-            return result.Failure!.Code;
-        }
-
-        public ValueTask DisposeAsync()
-        {
-            Server.Dispose();
-            if (_deleteRoot && Directory.Exists(_root))
-                Directory.Delete(_root, recursive: true);
-            return ValueTask.CompletedTask;
-        }
     }
 
     #endregion

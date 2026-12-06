@@ -320,6 +320,66 @@ public sealed class RestAndStudioTests
         Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
     }
 
+    [Fact]
+    public async Task AggregationsSessionsCountAndValidationWorkOverRest()
+    {
+        await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http1);
+        using HttpClient client = host.CreateHttpClient();
+        using (await SendSuccessAsync(client, HttpMethod.Put, "/v1/indices/shop", new
+        {
+            indexName = "shop",
+            schema = new
+            {
+                fields = new object[]
+                {
+                    new { name = "title", type = 0, indexed = true, stored = true },
+                    new { name = "brand", type = 1, indexed = true, stored = true },
+                    new { name = "price", type = 3, indexed = true, stored = true },
+                },
+                analysis = new Dictionary<string, object>(),
+            },
+            topology = new { shardCount = 1, replicaCount = 0 },
+            settings = new { },
+        })) { }
+        using (await SendSuccessAsync(client, HttpMethod.Post, "/v1/indices/shop/documents:bulk", new
+        {
+            indexName = "shop",
+            refresh = true,
+            operations = new object[]
+            {
+                new { kind = 0, documentId = "a", document = new { title = "Red running shoes", brand = "swift", price = 60 } },
+                new { kind = 0, documentId = "b", document = new { title = "Trail running shoes", brand = "peak", price = 120 } },
+            },
+        })) { }
+
+        using JsonDocument searched = await SendSuccessAsync(client, HttpMethod.Post, "/v1/indices/shop/search", new
+        {
+            query = new { kind = "match", field = "title", text = "shoes" },
+            facets = new[] { new { name = "prices", field = "price", kind = 1, ranges = new object[] { new { key = "low", to = 100 }, new { key = "high", from = 100 } } } },
+            aggregations = new[] { new { name = "price", field = "price", kind = 0 } },
+            highlight = new { fields = new[] { "title" } },
+        });
+        JsonElement value = searched.RootElement.GetProperty("value");
+        Assert.Equal([1, 1], value.GetProperty("facets")[0].GetProperty("buckets").EnumerateArray().Select(bucket => bucket.GetProperty("count").GetInt32()));
+        Assert.Equal(180, value.GetProperty("aggregations")[0].GetProperty("sum").GetDouble());
+        Assert.Contains("<em>shoes</em>", value.GetProperty("hits")[0].GetProperty("highlights").GetProperty("title")[0].GetString(), StringComparison.OrdinalIgnoreCase);
+
+        using JsonDocument opened = await SendSuccessAsync(client, HttpMethod.Post, "/v1/indices/shop/sessions", new { });
+        string sessionId = opened.RootElement.GetProperty("value").GetProperty("sessionId").GetString()!;
+        using JsonDocument counted = await SendSuccessAsync(client, HttpMethod.Post, "/v1/indices/shop/count", new { query = new { kind = "matchAll" }, sessionId });
+        Assert.Equal(2, counted.RootElement.GetProperty("value").GetProperty("count").GetInt64());
+        using JsonDocument validated = await SendSuccessAsync(client, HttpMethod.Post, "/v1/indices/shop/query:validate", new { query = new { kind = "term", field = "brand", value = "peak" } });
+        Assert.Equal("brand:peak", validated.RootElement.GetProperty("value").GetProperty("description").GetString());
+
+        using (await SendSuccessAsync(client, HttpMethod.Delete, $"/v1/indices/shop/sessions/{sessionId}", new { })) { }
+        using (await SendFailureAsync(client, HttpMethod.Delete, $"/v1/indices/shop/sessions/{sessionId}", null, HttpStatusCode.NotFound)) { }
+        using (await SendFailureAsync(client, HttpMethod.Post, "/v1/indices/shop/search", new
+        {
+            query = new { kind = "matchAll" },
+            aggregations = new[] { new { name = "bad", field = "title", kind = 0 } },
+        }, HttpStatusCode.BadRequest)) { }
+    }
+
     private static async Task<JsonDocument> GetSuccessAsync(HttpClient client, string path)
     {
         using HttpResponseMessage response = await client.GetAsync(path);

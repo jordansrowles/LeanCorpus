@@ -579,6 +579,72 @@ public sealed class GrpcTransportTests
     }
 
     [Fact]
+    public async Task AggregationsHighlightsSessionsAndCountWorkOverGrpc()
+    {
+        await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http2);
+        using LeanCorpusClient client = host.CreateGrpcClient();
+        await client.Indices.CreateIndexAsync(new CreateIndexRequest
+        {
+            IndexName = "shop",
+            Schema = new IndexSchema
+            {
+                Fields =
+                {
+                    new FieldDefinition { Name = "title", Type = FieldType.Text, Indexed = true, Stored = true },
+                    new FieldDefinition { Name = "brand", Type = FieldType.Keyword, Indexed = true, Stored = true },
+                    new FieldDefinition { Name = "price", Type = FieldType.Double, Indexed = true, Stored = true },
+                    new FieldDefinition { Name = "listed", Type = FieldType.DateTime, Indexed = true, Stored = true },
+                },
+            },
+        }, cancellationToken: Ct);
+        BulkDocumentsRequest bulk = new() { IndexName = "shop", Refresh = true };
+        bulk.Operations.Add(DocumentJson.Index("a", """{"title":"Red running shoes","brand":"swift","price":60,"listed":"2024-05-01T00:00:00Z"}"""));
+        bulk.Operations.Add(DocumentJson.Index("b", """{"title":"Blue running jacket","brand":"swift","price":90,"listed":"2024-05-20T00:00:00Z"}"""));
+        bulk.Operations.Add(DocumentJson.Index("c", """{"title":"Trail running shoes","brand":"peak","price":120,"listed":"2024-06-02T00:00:00Z"}"""));
+        await client.Documents.BulkDocumentsAsync(bulk, cancellationToken: Ct);
+
+        SearchRequest search = new()
+        {
+            IndexName = "shop",
+            Query = Queries.Match("title", "shoes"),
+            Highlight = new HighlightDefinition { PreTag = "<b>", PostTag = "</b>" },
+            Collapse = new CollapseDefinition { Field = "brand" },
+        };
+        search.Facets.Add(new FacetDefinition { Name = "months", Field = "listed", Kind = FacetKind.DateHistogram, Interval = "month" });
+        search.Aggregations.Add(new AggregationDefinition { Name = "price", Field = "price", Kind = AggregationKind.Stats });
+        search.Aggregations.Add(new AggregationDefinition { Name = "median", Field = "price", Kind = AggregationKind.Percentiles, Percentiles = { 50 } });
+        SearchResponse response = await client.Search.SearchAsync(search, cancellationToken: Ct);
+
+        Assert.Equal(["a", "c"], response.Hits.Select(hit => hit.DocumentId).Order(StringComparer.Ordinal));
+        Assert.All(response.Hits, hit => Assert.Contains("<b>shoes</b>", hit.Highlights["title"].Fragments[0], StringComparison.OrdinalIgnoreCase));
+        Assert.Equal([1L, 1L], response.Facets[0].Buckets.Select(bucket => bucket.Count));
+        AggregationResult price = response.Aggregations[0];
+        Assert.Equal((AggregationKind.Stats, 2L, 60d, 120d, 90d), (price.Kind, price.Count, price.Min, price.Max, price.Average));
+        Assert.Single(response.Aggregations[1].Percentiles);
+
+        SearchSessionResponse session = await client.Search.OpenSessionAsync(new OpenSearchSessionRequest { IndexName = "shop", KeepAliveMilliseconds = 60_000 }, cancellationToken: Ct);
+        BulkDocumentsRequest later = new() { IndexName = "shop", Refresh = true };
+        later.Operations.Add(DocumentJson.Index("d", """{"title":"Spare laces","brand":"peak","price":5,"listed":"2024-07-01T00:00:00Z"}"""));
+        await client.Documents.BulkDocumentsAsync(later, cancellationToken: Ct);
+        CountResponse pinned = await client.Search.CountAsync(new CountRequest { IndexName = "shop", Query = Queries.MatchAll(), SessionId = session.SessionId }, cancellationToken: Ct);
+        CountResponse latest = await client.Search.CountAsync(new CountRequest { IndexName = "shop", Query = Queries.MatchAll() }, cancellationToken: Ct);
+        Assert.Equal((3L, 4L), (pinned.Count, latest.Count));
+        Assert.Equal(session.CommitGeneration, pinned.CommitGeneration);
+        await client.Search.CloseSessionAsync(new CloseSearchSessionRequest { IndexName = "shop", SessionId = session.SessionId }, cancellationToken: Ct);
+        RpcException closed = await Assert.ThrowsAsync<RpcException>(() => client.Search.CountAsync(new CountRequest { IndexName = "shop", Query = Queries.MatchAll(), SessionId = session.SessionId }, cancellationToken: Ct).ResponseAsync);
+        Assert.Equal((StatusCode.NotFound, "search_session_not_found"), (closed.StatusCode, Failure(closed).Code));
+
+        ValidateQueryResponse valid = await client.Search.ValidateQueryAsync(new ValidateQueryRequest { IndexName = "shop", Query = Queries.Term("brand", "swift") }, cancellationToken: Ct);
+        Assert.Equal((true, "brand:swift"), (valid.Valid, valid.Description));
+        ValidateQueryResponse invalid = await client.Search.ValidateQueryAsync(new ValidateQueryRequest { IndexName = "shop", Query = Queries.Term("price", "x") }, cancellationToken: Ct);
+        Assert.Equal((false, "invalid_query_field"), (invalid.Valid, invalid.Failure.Code));
+
+        search.Aggregations.Add(new AggregationDefinition { Name = "bad", Field = "title", Kind = AggregationKind.Stats });
+        RpcException refused = await Assert.ThrowsAsync<RpcException>(() => client.Search.SearchAsync(search, cancellationToken: Ct).ResponseAsync);
+        Assert.Equal((StatusCode.InvalidArgument, "invalid_aggregation"), (refused.StatusCode, Failure(refused).Code));
+    }
+
+    [Fact]
     public async Task CommitAndForceMergeRunOverGrpc()
     {
         await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http2);

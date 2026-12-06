@@ -14,6 +14,7 @@ namespace Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
 /// <param name="Similarities">Per-field similarity names.</param>
 /// <param name="DateFormats">Named date formats; any other value is treated as a custom .NET format string.</param>
 /// <param name="Limits">Configured request budgets, by option name.</param>
+/// <param name="AggregationKinds">The aggregation metrics a search may request.</param>
 public sealed record ServerCapabilities(
     IReadOnlyList<IndexFieldType> FieldTypes,
     IReadOnlyList<QueryKind> QueryKinds,
@@ -25,4 +26,5 @@ public sealed record ServerCapabilities(
     IReadOnlyList<string> Normalisers,
     IReadOnlyList<string> Similarities,
     IReadOnlyList<string> DateFormats,
-    IReadOnlyDictionary<string, long> Limits);
+    IReadOnlyDictionary<string, long> Limits,
+    IReadOnlyList<AggregationKind>? AggregationKinds = null);

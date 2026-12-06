@@ -12,4 +12,8 @@ public sealed record SearchRequest(
     RequestedConsistency Consistency = RequestedConsistency.Local,
     bool IncludeDocuments = true,
     bool IncludeHighlights = false,
-    WriteToken? ReadToken = null);
+    WriteToken? ReadToken = null,
+    IReadOnlyList<AggregationDefinition>? Aggregations = null,
+    HighlightDefinition? Highlight = null,
+    CollapseDefinition? Collapse = null,
+    string? SessionId = null);

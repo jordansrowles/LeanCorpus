@@ -56,7 +56,7 @@ public sealed class SearchAndInspectionTests
             using LocalServerCore server = await CreatePopulatedServer(root);
             Assert.Equal("invalid_query_field", (await server.SearchAsync("books", new SearchRequest(new TermQueryDefinition("missing", "value")))).Failure?.Code);
             Assert.Equal("invalid_search_request", (await server.SearchAsync("books", new SearchRequest(new QueryStringDefinition("guide"), Size: 101))).Failure?.Code);
-            Assert.Equal("highlights_not_supported", (await server.SearchAsync("books", new SearchRequest(new QueryStringDefinition("guide"), IncludeHighlights: true))).Failure?.Code);
+            Assert.Equal("invalid_highlight", (await server.SearchAsync("books", new SearchRequest(new QueryStringDefinition("guide"), Highlight: new HighlightDefinition(FragmentLength: 5)))).Failure?.Code);
             Assert.Equal("explain_not_supported", (await server.ExplainAsync("books", new ExplainRequest("old", new PhraseQueryDefinition("title", ["old", "guide"])))).Failure?.Code);
         }
         finally

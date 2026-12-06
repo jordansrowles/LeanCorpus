@@ -14,14 +14,14 @@ using Rowles.LeanCorpus.Server.Abstractions.Services;
 using Rowles.LeanCorpus.Server.Core.Configuration;
 using Rowles.LeanCorpus.Server.Core.QueryTranslation;
 using Rowles.LeanCorpus.Server.Core.Runtime;
-using ServerFacetBucket = Rowles.LeanCorpus.Server.Abstractions.Contracts.Search.FacetBucket;
+using Rowles.LeanCorpus.Search.Aggregations;
 using ServerFacetResult = Rowles.LeanCorpus.Server.Abstractions.Contracts.Search.FacetResult;
-using EngineFacetResult = Rowles.LeanCorpus.Search.Scoring.FacetResult;
+using AggregationResult = Rowles.LeanCorpus.Server.Abstractions.Contracts.Search.AggregationResult;
 
 namespace Rowles.LeanCorpus.Server.Core.Execution;
 
 /// <summary>Default transport-independent executor for local physical indexes.</summary>
-public sealed class LocalIndexExecutor(ServerCoreOptions options) : ILocalIndexExecutor
+public sealed partial class LocalIndexExecutor(ServerCoreOptions options) : ILocalIndexExecutor
 {
     private readonly ServerCoreOptions _options = options ?? throw new ArgumentNullException(nameof(options));
 
@@ -225,66 +225,72 @@ public sealed class LocalIndexExecutor(ServerCoreOptions options) : ILocalIndexE
     }
 
     /// <inheritdoc />
-    public async ValueTask<SearchResponse> SearchAsync(OperationContext context, LocalIndexHandle index, SearchRequest request, CancellationToken cancellationToken = default)
+    public ValueTask<SearchResponse> SearchAsync(OperationContext context, LocalIndexHandle index, SearchRequest request, CancellationToken cancellationToken = default)
+        => SearchAsync(context, index, request, session: null, static () => DateTimeOffset.UtcNow, cancellationToken);
+
+    /// <summary>Searches the latest snapshot, or the snapshot a search session holds.</summary>
+    internal async ValueTask<SearchResponse> SearchAsync(OperationContext context, LocalIndexHandle index, SearchRequest request, LocalSearchSession? session, Func<DateTimeOffset> clock, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(index);
         ArgumentNullException.ThrowIfNull(request);
         cancellationToken.ThrowIfCancellationRequested();
         using IDisposable operationLease = await index.EnterOperationAsync(cancellationToken).ConfigureAwait(false);
-        IndexRuntime runtime = index.Runtime;
+        // Entered after the gate: a runtime transition releases sessions while it holds the gate.
+        using SessionUse use = SessionUse.Enter(session, clock);
+        IndexRuntime runtime = session?.Runtime ?? index.Runtime;
         if (request.Size < 1 || request.Size > _options.MaximumSearchResults)
             throw new LocalExecutionException(new ApiFailure("invalid_search_request", "The requested result size is outside the configured limit."));
-        if (request.IncludeHighlights)
-            throw new LocalExecutionException(new ApiFailure("highlights_not_supported", "Highlights are not available in Community Server 0.1."));
-        if (request.Facets is { Count: > 0 } && request.SearchAfter is { Count: > 0 })
-            throw new LocalExecutionException(new ApiFailure("unsupported_search", "Search-after cannot be combined with facets in Community Server 0.1."));
-
-        if (IsRankOnly(request.Query) && (request.Sort is { Count: > 0 } || request.SearchAfter is { Count: > 0 } || request.Facets is { Count: > 0 }))
-            throw new LocalExecutionException(new ApiFailure("unsupported_search", "Hybrid and more-like-this queries return a ranked list; they cannot be sorted, paged with search-after or faceted."));
+        if (IsRankOnly(request.Query) && (request.Sort is { Count: > 0 } || request.SearchAfter is { Count: > 0 } || request.Facets is { Count: > 0 } || request.Aggregations is { Count: > 0 } || request.Collapse is not null))
+            throw new LocalExecutionException(new ApiFailure("unsupported_search", "Hybrid and more-like-this queries return a ranked list; they cannot be sorted, paged with search-after, faceted, aggregated or collapsed."));
+        if ((request.Facets?.Count ?? 0) + (request.Aggregations?.Count ?? 0) > _options.MaximumAggregations)
+            throw new LocalExecutionException(new ApiFailure("invalid_search_request", $"A search may request at most {_options.MaximumAggregations} facets and aggregations together."));
 
         // The lease is taken before translation so that a more-like-this source document resolves on the searched snapshot.
-        using SearcherLease lease = runtime.Searchers.AcquireLease();
-        if (!ServerQueryTranslator.TryTranslate(request.Query, runtime.Schema, _options, index.Descriptor.Settings.DefaultField, index.Descriptor.Settings.MaximumQueryClauses, out Query? query, out ApiFailure? queryFailure, DocumentResolver(lease)))
-            throw new LocalExecutionException(queryFailure!);
-        List<SortField> sorts = BuildSorts(request.Sort, runtime.Schema);
-        Stopwatch stopwatch = Stopwatch.StartNew();
-        TopDocs documents;
-        IReadOnlyList<EngineFacetResult> engineFacets = [];
-        string[] facetFields = [];
-        if (request.Facets is { Count: > 0 })
+        SearcherLease? owned = session is null ? runtime.Searchers.AcquireLease() : null;
+        try
         {
-            List<string> fields = [];
-            foreach (FacetDefinition facet in request.Facets)
+            SearcherLease lease = owned ?? session!.Lease;
+            if (!ServerQueryTranslator.TryTranslate(request.Query, runtime.Schema, _options, index.Descriptor.Settings.DefaultField, index.Descriptor.Settings.MaximumQueryClauses, out Query? query, out ApiFailure? queryFailure, DocumentResolver(lease)))
+                throw new LocalExecutionException(queryFailure!);
+            CollapseField? collapse = BuildCollapse(request, runtime.Schema);
+            List<SortField> sorts = BuildSorts(request.Sort, runtime.Schema);
+            IFacetRequest[] facetRequests = BuildFacetRequests(request.Facets, runtime.Schema);
+            ISearchAggregationRequest[] aggregationRequests = BuildAggregations(request.Aggregations, runtime.Schema);
+            HighlightPlan? highlight = BuildHighlightPlan(request, runtime.Schema, query!);
+
+            Stopwatch stopwatch = Stopwatch.StartNew();
+            TopDocs documents;
+            if (collapse is not null)
+                documents = lease.Searcher.SearchWithCollapse(query!, request.Size, collapse);
+            else if (request.SearchAfter is not null)
             {
-                if (facet.Kind != FacetKind.Terms)
-                    throw new LocalExecutionException(new ApiFailure("unsupported_facet", "Only terms facets are available in Community Server 0.1."));
-                if (!runtime.Schema.Fields.TryGetValue(facet.Field, out CompiledFieldDefinition? field) || !field.DocValues)
-                    throw new LocalExecutionException(new ApiFailure("invalid_facet_field", $"Field '{facet.Field}' cannot be faceted; facets need an indexed field with doc values."));
-                fields.Add(facet.Field);
+                if (!TryDecodeSearchAfter(request.SearchAfter, sorts, out SearchAfterValue[] after))
+                    throw new LocalExecutionException(new ApiFailure("invalid_search_after", "Search-after is not a valid cursor for the requested sort order."));
+                documents = lease.Searcher.SearchAfter(after, query!, request.Size, sorts);
             }
-            facetFields = fields.Distinct(StringComparer.Ordinal).ToArray();
-        }
+            else
+                documents = lease.Searcher.Search(query!, request.Size, sorts, SearchOptions.Default);
 
-        if (facetFields.Length > 0)
-            (documents, engineFacets) = lease.Searcher.SearchWithFacets(query!, request.Size, facetFields);
-        else if (request.SearchAfter is not null)
+            // Facets and aggregations cover every match, whatever page or collapse the hits use.
+            IReadOnlyList<ServerFacetResult>? facets = facetRequests.Length == 0
+                ? null
+                : MapFacets(request.Facets!, lease.Searcher.SearchWithFacetRequests(query!, 1, facetRequests, cancellationToken).Facets);
+            IReadOnlyList<AggregationResult>? aggregations = aggregationRequests.Length == 0
+                ? null
+                : MapAggregations(request.Aggregations!, lease.Searcher.SearchWithAggregations(query!, 1, aggregationRequests, cancellationToken).Aggregations);
+            stopwatch.Stop();
+
+            SearchHit[] hits = documents.ScoreDocs.Select(score => ToSearchHit(lease, score, request.IncludeDocuments, sorts, highlight)).ToArray();
+            IReadOnlyList<object?>? next = hits.Length == 0 || collapse is not null ? null : CreateSearchAfter(lease, documents.ScoreDocs[^1], sorts);
+            return new SearchResponse(hits, documents.TotalHits, TotalHitsRelation.Exact, ScoringModel.ShardLocal,
+                new ShardSearchSummary(1, documents.IsPartial ? 0 : 1, documents.IsPartial ? 1 : 0, 0),
+                new SearchTiming((long)stopwatch.Elapsed.TotalMilliseconds), next, facets, null, documents.IsPartial, aggregations);
+        }
+        finally
         {
-            if (!TryDecodeSearchAfter(request.SearchAfter, sorts, out SearchAfterValue[] after))
-                throw new LocalExecutionException(new ApiFailure("invalid_search_after", "Search-after is not a valid cursor for the requested sort order."));
-            documents = lease.Searcher.SearchAfter(after, query!, request.Size, sorts);
+            owned?.Dispose();
         }
-        else
-            documents = lease.Searcher.Search(query!, request.Size, sorts, SearchOptions.Default);
-
-        stopwatch.Stop();
-        SearchHit[] hits = documents.ScoreDocs.Select(score => ToSearchHit(lease, score, request.IncludeDocuments, sorts)).ToArray();
-        IReadOnlyList<ServerFacetResult>? facets = request.Facets is { Count: > 0 } ? MapFacets(request.Facets, engineFacets) : null;
-        IReadOnlyList<object?>? next = hits.Length == 0 ? null : CreateSearchAfter(lease, documents.ScoreDocs[^1], sorts);
-        SearchResponse response = new(hits, documents.TotalHits, TotalHitsRelation.Exact, ScoringModel.ShardLocal,
-            new ShardSearchSummary(1, documents.IsPartial ? 0 : 1, documents.IsPartial ? 1 : 0, 0),
-            new SearchTiming((long)stopwatch.Elapsed.TotalMilliseconds), next, facets, null, documents.IsPartial);
-        return response;
     }
 
     /// <summary>
@@ -405,7 +411,7 @@ public sealed class LocalIndexExecutor(ServerCoreOptions options) : ILocalIndexE
                 return ValueTask.FromResult<ScanBatch?>(null);
             }
             ScoreDoc last = page.ScoreDocs[^1];
-            SearchHit[] hits = page.ScoreDocs.Select(score => ToSearchHit(_lease, score, _request.IncludeDocuments, _sorts)).ToArray();
+            SearchHit[] hits = page.ScoreDocs.Select(score => ToSearchHit(_lease, score, _request.IncludeDocuments, _sorts, highlight: null)).ToArray();
             _after = _lease.Searcher.CaptureSortValues(last, _sorts);
             if (page.ScoreDocs.Length < _request.BatchSize)
                 _exhausted = true;
@@ -472,18 +478,23 @@ public sealed class LocalIndexExecutor(ServerCoreOptions options) : ILocalIndexE
         SearcherLease lease,
         ScoreDoc scoreDocument,
         bool includeDocument,
-        IReadOnlyList<SortField> sorts)
+        IReadOnlyList<SortField> sorts,
+        HighlightPlan? highlight)
     {
         IReadOnlyDictionary<string, IReadOnlyList<string>> stored = lease.Searcher.GetStoredFields(scoreDocument.DocId);
         string documentId = stored.TryGetValue(ServerDocumentMapper.DocumentIdField, out IReadOnlyList<string>? identifiers) && identifiers.Count > 0 ? identifiers[0] : scoreDocument.DocId.ToString(CultureInfo.InvariantCulture);
         System.Text.Json.JsonElement? document = null;
-        if (includeDocument && stored.TryGetValue(ServerDocumentMapper.RawDocumentField, out IReadOnlyList<string>? rawDocuments) && rawDocuments.Count > 0)
+        IReadOnlyDictionary<string, IReadOnlyList<string>>? highlights = null;
+        if ((includeDocument || highlight is not null) && stored.TryGetValue(ServerDocumentMapper.RawDocumentField, out IReadOnlyList<string>? rawDocuments) && rawDocuments.Count > 0)
         {
             using System.Text.Json.JsonDocument parsed = System.Text.Json.JsonDocument.Parse(rawDocuments[0]);
-            document = parsed.RootElement.Clone();
+            if (highlight is not null)
+                highlights = Highlight(highlight, parsed.RootElement);
+            if (includeDocument)
+                document = parsed.RootElement.Clone();
         }
         IReadOnlyList<object?> sortValues = lease.Searcher.CaptureSortValues(scoreDocument, sorts).Select(ToPublicSortValue).ToArray();
-        return new SearchHit(documentId, scoreDocument.Score, document, null, sortValues);
+        return new SearchHit(documentId, scoreDocument.Score, document, highlights, sortValues);
     }
 
     private static List<SortField> BuildSorts(IReadOnlyList<SortDefinition>? definitions, CompiledIndexSchema schema)
@@ -670,20 +681,6 @@ public sealed class LocalIndexExecutor(ServerCoreOptions options) : ILocalIndexE
                 result = null;
                 return false;
         }
-    }
-
-    private static IReadOnlyList<ServerFacetResult> MapFacets(IReadOnlyList<FacetDefinition> requested, IReadOnlyList<EngineFacetResult> actual)
-    {
-        Dictionary<string, EngineFacetResult> byField = actual.ToDictionary(item => item.FieldName, StringComparer.Ordinal);
-        List<ServerFacetResult> result = new(requested.Count);
-        foreach (FacetDefinition definition in requested)
-        {
-            if (!byField.TryGetValue(definition.Field, out EngineFacetResult? facet)) { result.Add(new ServerFacetResult(definition.Name, FacetCompleteness.Complete, [])); continue; }
-            IEnumerable<Rowles.LeanCorpus.Search.Scoring.FacetBucket> buckets = facet.Buckets;
-            if (definition.Size is > 0) buckets = buckets.Take(definition.Size.Value);
-            result.Add(new ServerFacetResult(definition.Name, FacetCompleteness.Complete, buckets.Select(bucket => new ServerFacetBucket(bucket.Value, bucket.Count)).ToArray()));
-        }
-        return result;
     }
 
     private static ExplainResponse ToExplainResponse(Explanation explanation) => new(explanation.Score > 0f, explanation.Score, explanation.Description, explanation.Details.Select(ToExplainResponse).ToArray());
