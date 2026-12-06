@@ -34,11 +34,12 @@ public sealed partial class LocalServerCore
         using OperationStart start = await BeginAsync(OperationKind.ManageOperations, request.IndexName, null, null, cancellationToken).ConfigureAwait(false);
         if (await AdmitManagementAsync(start, cancellationToken).ConfigureAwait(false) is { } refused)
             return Failure<OperationStatus>(start.Context, refused);
-        if (!TryGetEntry(request.IndexName, out _))
+        if (!TryGetEntry(request.IndexName, out IndexRuntimeEntry? entry))
             return Failure<OperationStatus>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
         if (request.MaxSegments < 1)
             return Failure<OperationStatus>(start.Context, new ApiFailure("invalid_operation", "maxSegments must be at least 1."));
-        return await StartOperationAsync(start, OperationType.ForceMerge, request.IndexName, (run, token) => Task.Run(() => RunForceMerge(run, request, token), token)).ConfigureAwait(false);
+        return await StartOperationAsync(start, OperationType.ForceMerge, request.IndexName, [TargetKey(entry!)],
+            (run, token) => Task.Run(() => RunForceMerge(run, entry!, request, token), token)).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -62,7 +63,8 @@ public sealed partial class LocalServerCore
             if (parent.Registration.Id != entry!.Registration.Id)
                 return Failure<OperationStatus>(start.Context, new ApiFailure("invalid_backup_parent", "An incremental backup's parent must be a backup of the same index."));
         }
-        return await StartOperationAsync(start, OperationType.Backup, request.IndexName, (run, token) => Task.Run(() => RunBackup(run, request, token), token)).ConfigureAwait(false);
+        return await StartOperationAsync(start, OperationType.Backup, request.IndexName, [TargetKey(entry!)],
+            (run, token) => Task.Run(() => RunBackup(run, entry!, request, token), token)).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -78,7 +80,8 @@ public sealed partial class LocalServerCore
             return Failure<OperationStatus>(start.Context, new ApiFailure("index_exists", "An index or alias with that name already exists."));
         if (!IndexName.IsValid(request.BackupName) || TryReadBackup(request.BackupName) is null)
             return Failure<OperationStatus>(start.Context, new ApiFailure("backup_not_found", "The backup does not exist."));
-        return await StartOperationAsync(start, OperationType.Restore, request.IndexName, (run, token) => RunRestoreAsync(run, request, token)).ConfigureAwait(false);
+        return await StartOperationAsync(start, OperationType.Restore, request.IndexName, ["name:" + request.IndexName],
+            (run, token) => RunRestoreAsync(run, request, token)).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -88,9 +91,10 @@ public sealed partial class LocalServerCore
         using OperationStart start = await BeginAsync(OperationKind.ManageOperations, request.IndexName, null, null, cancellationToken).ConfigureAwait(false);
         if (await AdmitManagementAsync(start, cancellationToken).ConfigureAwait(false) is { } refused)
             return Failure<OperationStatus>(start.Context, refused);
-        if (!TryGetEntry(request.IndexName, out _))
+        if (!TryGetEntry(request.IndexName, out IndexRuntimeEntry? entry))
             return Failure<OperationStatus>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
-        return await StartOperationAsync(start, OperationType.CodecMigration, request.IndexName, (run, token) => RunCodecMigrationAsync(run, request, token)).ConfigureAwait(false);
+        return await StartOperationAsync(start, OperationType.CodecMigration, request.IndexName, [TargetKey(entry!)],
+            (run, token) => RunCodecMigrationAsync(run, entry!, request, token)).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -111,7 +115,9 @@ public sealed partial class LocalServerCore
             return Failure<OperationStatus>(start.Context, new ApiFailure("feature_unavailable", "Reindex needs the built-in local executor."));
         if (request.SwapAlias is { } alias && (!IndexName.IsValid(alias) || (TryGetEntry(alias, out _) && !_registry.IsAlias(alias))))
             return Failure<OperationStatus>(start.Context, new ApiFailure("invalid_alias", $"'{alias}' cannot be used as an alias: it is invalid or names an index."));
-        return await StartOperationAsync(start, OperationType.Reindex, request.DestinationIndex, (run, token) => RunReindexAsync(run, request, token)).ConfigureAwait(false);
+        // Both indexes are resolved once, here: an alias that moves later does not retarget the copy.
+        return await StartOperationAsync(start, OperationType.Reindex, request.DestinationIndex, [TargetKey(source!), TargetKey(destination!)],
+            (run, token) => RunReindexAsync(run, source!, destination!, request, token)).ConfigureAwait(false);
     }
 
     private async ValueTask<ApiFailure?> AdmitManagementAsync(OperationStart start, CancellationToken cancellationToken)
@@ -123,11 +129,39 @@ public sealed partial class LocalServerCore
         return await RequireLocalFeatureAsync(start.Context, cancellationToken).ConfigureAwait(false);
     }
 
-    private async ValueTask<ServiceResult<OperationStatus>> StartOperationAsync(OperationStart start, OperationType type, string target, Func<OperationRun, CancellationToken, Task<JsonElement?>> work)
+    private async ValueTask<ServiceResult<OperationStatus>> StartOperationAsync(
+        OperationStart start,
+        OperationType type,
+        string target,
+        IReadOnlyList<string> keys,
+        Func<OperationRun, CancellationToken, Task<JsonElement?>> work)
     {
-        OperationStatus status = await _operations.StartAsync(type, target, start.Context, work).ConfigureAwait(false);
+        OperationStatus status;
+        try
+        {
+            status = await _operations.StartAsync(type, target, keys, start.Context, work).ConfigureAwait(false);
+        }
+        catch (LocalExecutionException refused)
+        {
+            await PublishAuditAsync(start.Context, false, refused.Failure.Code, CancellationToken.None).ConfigureAwait(false);
+            return Failure<OperationStatus>(start.Context, refused.Failure);
+        }
         await PublishAuditAsync(start.Context, true, null, CancellationToken.None).ConfigureAwait(false);
         return Success(start.Context, status);
+    }
+
+    /// <summary>
+    /// The scheduling key of an index's physical storage, so an alias and the index's own name share one queue.
+    /// </summary>
+    private static string TargetKey(IndexRuntimeEntry entry) => "index:" + entry.Registration.Id;
+
+    /// <summary>Checks that a target resolved when the operation started is still the registered index of that name.</summary>
+    private IndexRuntimeEntry Current(IndexRuntimeEntry retained)
+    {
+        string name = retained.Registration.Name;
+        if (_registry.TryGet(name, out IndexRuntimeEntry? current) && ReferenceEquals(current, retained))
+            return retained;
+        throw new LocalExecutionException(new ApiFailure("operation_target_changed", $"Index '{name}' was deleted or replaced while the operation was running."));
     }
 
     #endregion
@@ -211,9 +245,9 @@ public sealed partial class LocalServerCore
 
     #region Operation work
 
-    private JsonElement? RunForceMerge(OperationRun run, StartForceMergeRequest request, CancellationToken cancellationToken)
+    private JsonElement? RunForceMerge(OperationRun run, IndexRuntimeEntry target, StartForceMergeRequest request, CancellationToken cancellationToken)
     {
-        IndexRuntimeEntry entry = Entry(request.IndexName);
+        IndexRuntimeEntry entry = Current(target);
         int before;
         using (SearcherLease lease = entry.Runtime.Searchers.AcquireLease())
             before = lease.Searcher.GetSegmentReaders().Count;
@@ -227,9 +261,9 @@ public sealed partial class LocalServerCore
         return JsonSerializer.SerializeToElement(response, ServerJsonSerialiserContext.Default.IndexMaintenanceResponse);
     }
 
-    private JsonElement? RunBackup(OperationRun run, StartBackupRequest request, CancellationToken cancellationToken)
+    private JsonElement? RunBackup(OperationRun run, IndexRuntimeEntry target, StartBackupRequest request, CancellationToken cancellationToken)
     {
-        IndexRuntimeEntry entry = Entry(request.IndexName);
+        IndexRuntimeEntry entry = Current(target);
         string final = BackupPath(request.BackupName);
         if (Directory.Exists(final))
             throw new LocalExecutionException(new ApiFailure("backup_exists", "A backup with that name already exists."));
@@ -287,20 +321,23 @@ public sealed partial class LocalServerCore
             CreatedUtc = run.Time.GetUtcNow(),
         };
         await _ports.Lifecycle.OnTransitionAsync(new IndexLifecycleEvent(run.Context, request.IndexName, IndexLifecycleStage.Creating), cancellationToken).ConfigureAwait(false);
-        IndexRuntimeEntry entry = await _registry.CreateAsync(registration, cancellationToken).ConfigureAwait(false)
+        // The name is reserved and the storage created unpublished: no request can read or write the index, and the
+        // registry does not record it, until the restore has finished. A crash leaves only unregistered storage.
+        LocalIndexHandle handle = await _registry.CreateReservedAsync(registration, cancellationToken).ConfigureAwait(false)
             ?? throw new LocalExecutionException(new ApiFailure("index_exists", "An index or alias with that name already exists."));
         IndexRestoreResult restored;
         try
         {
             run.Report(1, 2, "restoring");
-            restored = await entry.Handle.RunOfflineAsync(
+            restored = await handle.RunOfflineAsync(
                 (directory, token) => IndexBackup.Restore(chain, directory, new IndexRestoreOptions { OverwriteTargetDirectory = true }, token),
                 cancellationToken).ConfigureAwait(false);
+            await _registry.PublishReservedAsync(registration, handle, CancellationToken.None).ConfigureAwait(false);
         }
         catch
         {
-            // The new index never served a request; remove it so a retry can reuse the name.
-            await _registry.DeleteAsync(request.IndexName, CancellationToken.None).ConfigureAwait(false);
+            // Only this restore's own unpublished storage is removed, so a retry can reuse the name.
+            await _registry.DiscardReservedAsync(registration, CancellationToken.None).ConfigureAwait(false);
             throw;
         }
         await _ports.Lifecycle.OnTransitionAsync(new IndexLifecycleEvent(run.Context, request.IndexName, IndexLifecycleStage.Created), CancellationToken.None).ConfigureAwait(false);
@@ -308,9 +345,9 @@ public sealed partial class LocalServerCore
         return JsonSerializer.SerializeToElement(new RestoreResult(request.IndexName, restored.Manifest.CommitGeneration, restored.RestoredFiles.Count), ServerJsonSerialiserContext.Default.RestoreResult);
     }
 
-    private async Task<JsonElement?> RunCodecMigrationAsync(OperationRun run, StartCodecMigrationRequest request, CancellationToken cancellationToken)
+    private async Task<JsonElement?> RunCodecMigrationAsync(OperationRun run, IndexRuntimeEntry target, StartCodecMigrationRequest request, CancellationToken cancellationToken)
     {
-        IndexRuntimeEntry entry = Entry(request.IndexName);
+        IndexRuntimeEntry entry = Current(target);
         CodecMigrationResult result;
         if (request.DryRun)
         {
@@ -345,7 +382,7 @@ public sealed partial class LocalServerCore
         return JsonSerializer.SerializeToElement(result, ServerJsonSerialiserContext.Default.CodecMigrationResult);
     }
 
-    private async Task<JsonElement?> RunReindexAsync(OperationRun run, StartReindexRequest request, CancellationToken cancellationToken)
+    private async Task<JsonElement?> RunReindexAsync(OperationRun run, IndexRuntimeEntry source, IndexRuntimeEntry destination, StartReindexRequest request, CancellationToken cancellationToken)
     {
         LocalIndexExecutor local = LocalExecutor;
         QueryDefinition query = request.Query ?? new MatchAllQueryDefinition();
@@ -360,7 +397,7 @@ public sealed partial class LocalServerCore
             IScanCursor cursor;
             try
             {
-                cursor = await local.OpenScanAsync(Entry(request.SourceIndex).Handle, new ScanRequest(query, request.BatchSize, SearchAfter: after), static () => { }, cancellationToken).ConfigureAwait(false);
+                cursor = await local.OpenScanAsync(Current(source).Handle, new ScanRequest(query, request.BatchSize, SearchAfter: after), static () => { }, cancellationToken).ConfigureAwait(false);
             }
             catch (Rowles.LeanCorpus.Search.QueryExpansionLimitException exception)
             {
@@ -379,8 +416,8 @@ public sealed partial class LocalServerCore
                             .ToArray();
                         if (operations.Length > 0)
                         {
-                            LocalWriteResult written = await _executor.WriteAsync(run.Context, Entry(request.DestinationIndex).Handle,
-                                new BulkDocumentsRequest(request.DestinationIndex, operations), cancellationToken).ConfigureAwait(false);
+                            LocalWriteResult written = await _executor.WriteAsync(run.Context, Current(destination).Handle,
+                                new BulkDocumentsRequest(destination.Registration.Name, operations), cancellationToken).ConfigureAwait(false);
                             foreach (BulkDocumentResult item in written.Items)
                             {
                                 if (item.Accepted)
@@ -405,14 +442,24 @@ public sealed partial class LocalServerCore
             }
         }
         run.Report(copied + failed, total, "committing");
-        Entry(request.DestinationIndex).Runtime.CommitOrThrow(refresh: true);
-        if (request.SwapAlias is { } alias)
+        Current(destination).Runtime.CommitOrThrow(refresh: true);
+        if (request.SwapAlias is not { } alias)
+            return JsonSerializer.SerializeToElement(new ReindexResult(copied, failed, failures), ServerJsonSerialiserContext.Default.ReindexResult);
+        if (failed > 0)
         {
-            run.Report(copied + failed, total, "swapping alias");
-            if (await SwapAliasAsync(alias, Entry(request.DestinationIndex).Registration.Name, CancellationToken.None).ConfigureAwait(false) is { } refused)
-                throw new LocalExecutionException(refused);
+            // An incomplete copy never takes live traffic: the alias stays where it was, and the operation fails with
+            // the copy's counts so the refusals can be fixed and the reindex run again.
+            JsonElement partial = JsonSerializer.SerializeToElement(new ReindexResult(copied, failed, failures), ServerJsonSerialiserContext.Default.ReindexResult);
+            throw new LocalExecutionException(new ApiFailure("reindex_incomplete",
+                $"{failed} document(s) were not copied, so alias '{alias}' was not moved to '{destination.Registration.Name}'."))
+            {
+                Result = partial,
+            };
         }
-        return JsonSerializer.SerializeToElement(new ReindexResult(copied, failed, failures, request.SwapAlias), ServerJsonSerialiserContext.Default.ReindexResult);
+        run.Report(copied, total, "swapping alias");
+        if (await SwapAliasAsync(alias, Current(destination).Registration.Name, CancellationToken.None).ConfigureAwait(false) is { } refused)
+            throw new LocalExecutionException(refused);
+        return JsonSerializer.SerializeToElement(new ReindexResult(copied, failed, failures, alias), ServerJsonSerialiserContext.Default.ReindexResult);
     }
 
     #endregion

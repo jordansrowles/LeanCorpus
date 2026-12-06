@@ -56,7 +56,7 @@ internal static class GrpcContractMapper
         "forbidden" or "inspection_denied" or "feature_unavailable" => StatusCode.PermissionDenied,
         "route_unavailable" or "consistency_unavailable" or "consistency_wait_cancelled" or "server_stopping" or "inspection_unavailable" => StatusCode.Unavailable,
         "consistency_wait_timeout" => StatusCode.DeadlineExceeded,
-        "document_too_large" or "scan_limit_reached" or "search_session_limit_reached" => StatusCode.ResourceExhausted,
+        "document_too_large" or "scan_limit_reached" or "search_session_limit_reached" or "operation_queue_full" => StatusCode.ResourceExhausted,
         "confirmation_required" or "write_token_required" => StatusCode.FailedPrecondition,
         "unsupported_query" or "unsupported_search" or "unsupported_facet" or "explain_not_supported"
             or "inspection_not_supported" or "durability_not_supported" or "scan_not_supported" => StatusCode.Unimplemented,

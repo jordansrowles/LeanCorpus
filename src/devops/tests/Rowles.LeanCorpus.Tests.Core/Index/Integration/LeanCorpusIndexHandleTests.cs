@@ -1,4 +1,5 @@
 using Rowles.LeanCorpus.Index.Inspection;
+using Rowles.LeanCorpus.Store;
 
 namespace Rowles.LeanCorpus.Tests.Core.Index;
 
@@ -186,6 +187,45 @@ public sealed class LeanCorpusIndexHandleTests
         {
             await index.DisposeAsync();
             Directory.Delete(path, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task FailedCreationAfterLosingTheWriterLockKeepsTheWinnersIndex()
+    {
+        string path = NewPath();
+        LeanCorpusIndexHandle? winner = null;
+        try
+        {
+            // Both openers see a missing directory; the competing one takes the writer lock and commits first.
+            IndexDirectoryProbe.AfterCreate = created =>
+            {
+                IndexDirectoryProbe.AfterCreate = null;
+                winner = Open(created, LeanCorpusIndexCreation.OpenOrCreate);
+                using LeanCorpusIndexOperation operation = winner.EnterOperation();
+                operation.Writer.AddDocument(Document("winner"));
+                operation.Commit(refresh: true);
+            };
+
+            Assert.ThrowsAny<Exception>(() => Open(path, LeanCorpusIndexCreation.OpenOrCreate));
+
+            Assert.NotNull(winner);
+            Assert.True(LeanCorpusIndexHandle.Exists(path));
+            using (LeanCorpusIndexOperation operation = winner.EnterOperation())
+            {
+                await operation.Writer.AddDocumentAsync(Document("winner"), Ct);
+                operation.Commit(refresh: true);
+                using SearcherLease lease = operation.AcquireSearcher();
+                Assert.Equal(2, lease.Searcher.Search(new TermQuery("body", "winner"), 10, Ct).TotalHits);
+            }
+            Assert.ThrowsAny<Exception>(() => Open(path, LeanCorpusIndexCreation.OpenExisting));
+        }
+        finally
+        {
+            IndexDirectoryProbe.AfterCreate = null;
+            if (winner is not null)
+                await winner.DisposeAsync();
+            if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
         }
     }
 

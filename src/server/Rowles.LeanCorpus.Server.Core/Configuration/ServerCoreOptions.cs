@@ -102,7 +102,16 @@ public sealed class ServerCoreOptions
     /// <summary>Gets or sets how many long-running operations run at once; the rest wait in order.</summary>
     public int MaximumConcurrentOperations { get; set; } = 2;
 
-    /// <summary>Gets or sets how many operations the registry keeps; the oldest finished ones are dropped first.</summary>
+    /// <summary>Gets or sets how many accepted operations may wait to run, across all indexes; more are refused as retryable.</summary>
+    public int MaximumQueuedOperations { get; set; } = 64;
+
+    /// <summary>Gets or sets how many accepted operations may wait for one index; more are refused as retryable.</summary>
+    public int MaximumQueuedOperationsPerIndex { get; set; } = 8;
+
+    /// <summary>
+    /// Gets or sets how many operations the registry keeps; the oldest finished ones are dropped first. Queued and
+    /// running operations are bounded by <see cref="MaximumQueuedOperations"/> and <see cref="MaximumConcurrentOperations"/>.
+    /// </summary>
     public int MaximumRetainedOperations { get; set; } = 500;
 
     /// <summary>Gets or sets the most documents one multi-get may read.</summary>
@@ -226,6 +235,8 @@ public sealed class ServerCoreOptions
         ValidatePositive(MaximumMoreLikeThisTerms, nameof(MaximumMoreLikeThisTerms));
         ValidatePositive(MaximumGeoShapePoints, nameof(MaximumGeoShapePoints));
         ValidatePositive(MaximumConcurrentOperations, nameof(MaximumConcurrentOperations));
+        ValidatePositive(MaximumQueuedOperations, nameof(MaximumQueuedOperations));
+        ValidatePositive(MaximumQueuedOperationsPerIndex, nameof(MaximumQueuedOperationsPerIndex));
         ValidatePositive(MaximumRetainedOperations, nameof(MaximumRetainedOperations));
         ValidatePositive(MaximumMultiGetDocuments, nameof(MaximumMultiGetDocuments));
         ValidatePositive(MaximumDeleteByQueryDocuments, nameof(MaximumDeleteByQueryDocuments));

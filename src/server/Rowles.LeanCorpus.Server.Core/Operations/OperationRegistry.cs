@@ -7,35 +7,43 @@ using Rowles.LeanCorpus.Server.Core.Storage;
 namespace Rowles.LeanCorpus.Server.Core.Operations;
 
 /// <summary>
-/// Tracks long-running operations: runs each in the background within a concurrency budget and one at a time per
-/// target, persists every state change, and reports operations a restart interrupted as failed rather than losing them.
+/// Tracks long-running operations: queues them in arrival order, runs each in the background within a concurrency
+/// budget and one at a time per target, persists every state change, and reports operations a restart interrupted as
+/// failed rather than losing them.
 /// </summary>
+/// <remarks>
+/// An operation names one or more scheduling keys, normally the physical identities of the indexes it touches. A queued
+/// operation starts only when every key is free and no earlier queued operation is waiting for one of them, so work on
+/// one target keeps its arrival order while other targets keep making progress. Waiting operations hold no worker slot.
+/// </remarks>
 internal sealed class OperationRegistry : IDisposable
 {
     private const string FileName = "operations.json";
     private const int FormatVersion = 1;
+    private static readonly ApiFailure Interrupted = new("operation_interrupted", "The server stopped before the operation finished. Check the target, then start the operation again.", Retryable: true);
     private readonly string _path;
-    private readonly int _retained;
-    private readonly SemaphoreSlim _slots;
-    private readonly Dictionary<string, SemaphoreSlim> _targets = new(StringComparer.Ordinal);
+    private readonly OperationLimits _limits;
     private readonly Dictionary<string, OperationEntry> _entries = new(StringComparer.Ordinal);
+    private readonly LinkedList<QueuedOperation> _queue = new();
+    private readonly HashSet<string> _busyKeys = new(StringComparer.Ordinal);
+    private readonly Lock _schedule = new();
     private readonly SemaphoreSlim _persistLock = new(1, 1);
     private readonly CancellationTokenSource _shutdown = new();
     private readonly TimeProvider _time;
+    private int _running;
     private bool _drained;
 
-    private OperationRegistry(string dataRoot, int maximumConcurrent, int retained, TimeProvider time)
+    private OperationRegistry(string dataRoot, OperationLimits limits, TimeProvider time)
     {
         _path = Path.Combine(dataRoot, FileName);
-        _slots = new SemaphoreSlim(maximumConcurrent, maximumConcurrent);
-        _retained = retained;
+        _limits = limits;
         _time = time;
     }
 
     /// <summary>Loads retained operations; any that were still queued or running are recorded as interrupted.</summary>
-    internal static async ValueTask<OperationRegistry> OpenAsync(string dataRoot, int maximumConcurrent, int retained, TimeProvider time, CancellationToken cancellationToken)
+    internal static async ValueTask<OperationRegistry> OpenAsync(string dataRoot, OperationLimits limits, TimeProvider time, CancellationToken cancellationToken)
     {
-        OperationRegistry registry = new(dataRoot, maximumConcurrent, retained, time);
+        OperationRegistry registry = new(dataRoot, limits, time);
         if (!File.Exists(registry._path))
             return registry;
         OperationStoreFile? stored;
@@ -58,12 +66,7 @@ internal sealed class OperationRegistry : IDisposable
             if (!status.IsTerminal)
             {
                 interrupted = true;
-                loaded = status with
-                {
-                    State = OperationState.Failed,
-                    CompletedUtc = time.GetUtcNow(),
-                    Failure = new ApiFailure("operation_interrupted", "The server stopped before the operation finished. Check the target, then start the operation again.", Retryable: true),
-                };
+                loaded = status with { State = OperationState.Failed, CompletedUtc = time.GetUtcNow(), Failure = Interrupted };
             }
             registry._entries[loaded.OperationId] = new OperationEntry(loaded);
         }
@@ -72,22 +75,48 @@ internal sealed class OperationRegistry : IDisposable
         return registry;
     }
 
-    /// <summary>Accepts an operation and starts it in the background once a slot and its target are free.</summary>
+    /// <summary>Gets how many operations are waiting for a worker or a target.</summary>
+    internal int QueuedCount
+    {
+        get
+        {
+            lock (_schedule)
+                return _queue.Count;
+        }
+    }
+
+    /// <summary>Accepts an operation scheduled on <paramref name="target"/> alone.</summary>
+    internal ValueTask<OperationStatus> StartAsync(OperationType type, string target, OperationContext context, Func<OperationRun, CancellationToken, Task<JsonElement?>> work)
+        => StartAsync(type, target, [target], context, work);
+
+    /// <summary>Accepts an operation and starts it in the background once a worker and all of its keys are free.</summary>
     /// <param name="type">What the operation does.</param>
-    /// <param name="target">The index or backup it works on; operations on one target run one at a time.</param>
+    /// <param name="target">The index or backup name reported to callers.</param>
+    /// <param name="keys">The scheduling keys; operations sharing a key run one at a time, in arrival order.</param>
     /// <param name="context">The caller's context, kept for the work and its audit.</param>
     /// <param name="work">The work; returns the result to publish.</param>
-    internal async ValueTask<OperationStatus> StartAsync(OperationType type, string target, OperationContext context, Func<OperationRun, CancellationToken, Task<JsonElement?>> work)
+    /// <exception cref="LocalExecutionException">The queue is full; the failure is retryable.</exception>
+    internal async ValueTask<OperationStatus> StartAsync(OperationType type, string target, IReadOnlyList<string> keys, OperationContext context, Func<OperationRun, CancellationToken, Task<JsonElement?>> work)
     {
-        ObjectDisposedException.ThrowIf(_shutdown.IsCancellationRequested, this);
+        ArgumentOutOfRangeException.ThrowIfZero(keys.Count);
         OperationEntry entry = new(new OperationStatus(Guid.NewGuid().ToString("N"), type, target, context.Caller.SubjectId, OperationState.Queued, _time.GetUtcNow()));
-        lock (_entries)
+        lock (_schedule)
         {
-            _entries[entry.Status.OperationId] = entry;
-            Trim();
+            ObjectDisposedException.ThrowIf(_shutdown.IsCancellationRequested, this);
+            if (_queue.Count >= _limits.MaximumQueued)
+                throw QueueFull($"{_queue.Count} operations are already waiting.");
+            int waitingOnTarget = _queue.Count(queued => queued.Keys.Any(keys.Contains));
+            if (waitingOnTarget >= _limits.MaximumQueuedPerTarget)
+                throw QueueFull($"{waitingOnTarget} operations are already waiting for '{target}'.");
+            lock (_entries)
+            {
+                _entries[entry.Status.OperationId] = entry;
+                Trim();
+            }
+            _queue.AddLast(new QueuedOperation(entry, keys, context, work));
         }
         await PersistAsync(CancellationToken.None).ConfigureAwait(false);
-        entry.Execution = Task.Run(() => RunAsync(entry, target, context, work), CancellationToken.None);
+        Dispatch();
         return entry.Status;
     }
 
@@ -103,7 +132,10 @@ internal sealed class OperationRegistry : IDisposable
             return _entries.Values.Select(entry => entry.Status).OrderByDescending(status => status.CreatedUtc).ToArray();
     }
 
-    /// <summary>Requests cancellation of a queued or running operation; a finished one is returned unchanged.</summary>
+    /// <summary>
+    /// Requests cancellation of a queued or running operation; a finished one is returned unchanged. A queued operation
+    /// leaves the queue at once, so it never takes a worker.
+    /// </summary>
     internal async ValueTask<OperationStatus?> CancelAsync(string operationId)
     {
         OperationEntry? entry;
@@ -114,9 +146,17 @@ internal sealed class OperationRegistry : IDisposable
         if (!entry.TryUpdate(status => status.IsTerminal ? null : status with { State = OperationState.Cancelling }))
             return entry.Status;
         await PersistAsync(CancellationToken.None).ConfigureAwait(false);
-        // Snapshot before cancelling: a queued operation can finish inline as the token fires.
+        // Snapshot before cancelling: the operation can finish as soon as the token fires.
         OperationStatus requested = entry.Status;
+        bool dequeued;
+        lock (_schedule)
+            dequeued = Remove(entry);
         entry.Cancellation.Cancel();
+        if (dequeued)
+        {
+            await CompleteAsync(entry, OperationState.Cancelled, null, null).ConfigureAwait(false);
+            Dispatch();
+        }
         return requested;
     }
 
@@ -129,17 +169,33 @@ internal sealed class OperationRegistry : IDisposable
         return entry is null ? null : entry.WatchAsync(cancellationToken);
     }
 
-    /// <summary>Cancels every running operation and waits for it to stop; interrupted operations are recorded as failed.</summary>
+    /// <summary>
+    /// Stops accepting operations, records queued ones as interrupted, cancels running ones and waits for them to stop.
+    /// </summary>
+    /// <exception cref="TimeoutException">
+    /// Work is still running after <paramref name="timeout"/>. Cancellation stays requested and the work keeps its
+    /// resources; call again to keep waiting for the same work.
+    /// </exception>
     internal void Shutdown(TimeSpan timeout)
     {
-        if (_shutdown.IsCancellationRequested)
+        if (_drained)
             return;
-        _shutdown.Cancel();
+        QueuedOperation[] abandoned;
         Task[] running;
-        lock (_entries)
-            running = _entries.Values.Select(entry => entry.Execution).OfType<Task>().ToArray();
+        lock (_schedule)
+        {
+            abandoned = [.. _queue];
+            _queue.Clear();
+            _shutdown.Cancel();
+            lock (_entries)
+                running = _entries.Values.Select(entry => entry.Execution).OfType<Task>().Where(task => !task.IsCompleted).ToArray();
+        }
+        foreach (QueuedOperation queued in abandoned)
+            CompleteAsync(queued.Entry, OperationState.Failed, null, Interrupted).AsTask().GetAwaiter().GetResult();
         // The work observes cancellation at its next safe point; an offline step finishes first.
-        _drained = Task.WaitAll(running, timeout);
+        if (!Task.WaitAll(running, timeout))
+            throw new TimeoutException("Background operations are still stopping. They keep their indexes until they finish; retry shutdown to keep waiting.");
+        _drained = true;
     }
 
     /// <summary>Releases the shutdown signal once <see cref="Shutdown"/> has drained every operation.</summary>
@@ -150,44 +206,68 @@ internal sealed class OperationRegistry : IDisposable
             _shutdown.Dispose();
     }
 
-    private async Task RunAsync(OperationEntry entry, string target, OperationContext context, Func<OperationRun, CancellationToken, Task<JsonElement?>> work)
+    /// <summary>Starts every queued operation that can run now, earliest first.</summary>
+    private void Dispatch()
     {
-        using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(entry.Cancellation.Token, _shutdown.Token);
-        CancellationToken token = linked.Token;
+        lock (_schedule)
+        {
+            if (_shutdown.IsCancellationRequested)
+                return;
+            // Keys an earlier queued operation is waiting for: a later one must not overtake it on that target.
+            HashSet<string> claimed = new(StringComparer.Ordinal);
+            for (LinkedListNode<QueuedOperation>? node = _queue.First; node is not null && _running < _limits.MaximumConcurrent;)
+            {
+                LinkedListNode<QueuedOperation>? next = node.Next;
+                QueuedOperation queued = node.Value;
+                if (queued.Keys.Any(key => _busyKeys.Contains(key) || claimed.Contains(key)))
+                {
+                    claimed.UnionWith(queued.Keys);
+                }
+                else
+                {
+                    _queue.Remove(node);
+                    _busyKeys.UnionWith(queued.Keys);
+                    _running++;
+                    // Started under the lock, so a concurrent shutdown always sees the task it has to wait for.
+                    queued.Entry.Execution = Task.Run(() => ExecuteAsync(queued), CancellationToken.None);
+                }
+                node = next;
+            }
+        }
+    }
+
+    private async Task ExecuteAsync(QueuedOperation queued)
+    {
+        OperationEntry entry = queued.Entry;
         try
         {
-            await _slots.WaitAsync(token).ConfigureAwait(false);
-            try
+            using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(entry.Cancellation.Token, _shutdown.Token);
+            await RunAsync(entry, queued, linked.Token).ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_schedule)
             {
-                SemaphoreSlim targetLock;
-                lock (_targets)
-                {
-                    if (!_targets.TryGetValue(target, out targetLock!))
-                        _targets[target] = targetLock = new SemaphoreSlim(1, 1);
-                }
-                await targetLock.WaitAsync(token).ConfigureAwait(false);
-                try
-                {
-                    if (entry.TryUpdate(status => status.State == OperationState.Queued ? status with { State = OperationState.Running, StartedUtc = _time.GetUtcNow() } : null))
-                        await PersistAsync(CancellationToken.None).ConfigureAwait(false);
-                    token.ThrowIfCancellationRequested();
-                    JsonElement? result = await work(new OperationRun(entry, context, _time), token).ConfigureAwait(false);
-                    await CompleteAsync(entry, OperationState.Succeeded, result, null).ConfigureAwait(false);
-                }
-                finally
-                {
-                    targetLock.Release();
-                }
+                _busyKeys.ExceptWith(queued.Keys);
+                _running--;
             }
-            finally
-            {
-                _slots.Release();
-            }
+            Dispatch();
+        }
+    }
+
+    private async Task RunAsync(OperationEntry entry, QueuedOperation queued, CancellationToken token)
+    {
+        try
+        {
+            if (entry.TryUpdate(status => status.State == OperationState.Queued ? status with { State = OperationState.Running, StartedUtc = _time.GetUtcNow() } : null))
+                await PersistAsync(CancellationToken.None).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            JsonElement? result = await queued.Work(new OperationRun(entry, queued.Context, _time), token).ConfigureAwait(false);
+            await CompleteAsync(entry, OperationState.Succeeded, result, null).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (_shutdown.IsCancellationRequested)
         {
-            await CompleteAsync(entry, OperationState.Failed, null,
-                new ApiFailure("operation_interrupted", "The server stopped before the operation finished. Check the target, then start the operation again.", Retryable: true)).ConfigureAwait(false);
+            await CompleteAsync(entry, OperationState.Failed, null, Interrupted).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (entry.Cancellation.IsCancellationRequested)
         {
@@ -195,7 +275,7 @@ internal sealed class OperationRegistry : IDisposable
         }
         catch (LocalExecutionException exception)
         {
-            await CompleteAsync(entry, OperationState.Failed, null, exception.Failure).ConfigureAwait(false);
+            await CompleteAsync(entry, OperationState.Failed, exception.Result, exception.Failure).ConfigureAwait(false);
         }
         catch (Exception exception)
         {
@@ -203,9 +283,10 @@ internal sealed class OperationRegistry : IDisposable
         }
     }
 
-    private async Task CompleteAsync(OperationEntry entry, OperationState state, JsonElement? result, ApiFailure? failure)
+    private async ValueTask CompleteAsync(OperationEntry entry, OperationState state, JsonElement? result, ApiFailure? failure)
     {
-        entry.TryUpdate(status => status with { State = state, CompletedUtc = _time.GetUtcNow(), Result = result, Failure = failure });
+        if (!entry.TryUpdate(status => status with { State = state, CompletedUtc = _time.GetUtcNow(), Result = result, Failure = failure }))
+            return;
         Runtime.ServerMetrics.CompletedOperations.Add(1,
             new KeyValuePair<string, object?>("type", entry.Status.Type.ToString()),
             new KeyValuePair<string, object?>("state", state.ToString()));
@@ -219,10 +300,27 @@ internal sealed class OperationRegistry : IDisposable
         }
     }
 
+    /// <summary>Removes a still-queued operation. Callers hold the schedule lock.</summary>
+    private bool Remove(OperationEntry entry)
+    {
+        for (LinkedListNode<QueuedOperation>? node = _queue.First; node is not null; node = node.Next)
+        {
+            if (ReferenceEquals(node.Value.Entry, entry))
+            {
+                _queue.Remove(node);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static LocalExecutionException QueueFull(string detail) =>
+        new(new ApiFailure("operation_queue_full", $"The operation queue is full: {detail} Retry once some have finished.", Retryable: true));
+
     /// <summary>Drops the oldest finished operations beyond the retention limit. Callers hold the entries lock.</summary>
     private void Trim()
     {
-        int excess = _entries.Count - _retained;
+        int excess = _entries.Count - _limits.MaximumRetained;
         if (excess <= 0)
             return;
         foreach (OperationEntry stale in _entries.Values.Where(entry => entry.Status.IsTerminal).OrderBy(entry => entry.Status.CreatedUtc).Take(excess).ToArray())
@@ -249,91 +347,7 @@ internal sealed class OperationRegistry : IDisposable
             _persistLock.Release();
         }
     }
-}
 
-/// <summary>The persisted operation registry.</summary>
-internal sealed record OperationStoreFile(int FormatVersion, IReadOnlyList<OperationStatus> Operations);
-
-/// <summary>One tracked operation: its latest state, the state changes so far and a signal for watchers.</summary>
-internal sealed class OperationEntry(OperationStatus status)
-{
-    private readonly object _sync = new();
-    private readonly List<OperationStatus> _transitions = [status];
-    private TaskCompletionSource _changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private long _version;
-
-    internal OperationStatus Status { get; private set; } = status;
-
-    internal CancellationTokenSource Cancellation { get; } = new();
-
-    internal Task? Execution { get; set; }
-
-    /// <summary>Applies <paramref name="change"/>; a null result leaves the state alone. Returns whether it changed.</summary>
-    internal bool TryUpdate(Func<OperationStatus, OperationStatus?> change)
-    {
-        TaskCompletionSource signal;
-        lock (_sync)
-        {
-            OperationStatus? next = change(Status);
-            if (next is null || Status.IsTerminal)
-                return false;
-            if (next.State != Status.State)
-                _transitions.Add(next);
-            Status = next;
-            _version++;
-            signal = _changed;
-            _changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        }
-        signal.TrySetResult();
-        return true;
-    }
-
-    internal void Report(OperationProgress progress) => TryUpdate(status => status with { Progress = progress });
-
-    internal async IAsyncEnumerable<OperationStatus> WatchAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
-    {
-        int seenTransitions = 0;
-        long seenVersion = -1;
-        while (true)
-        {
-            OperationStatus[] missed;
-            OperationStatus current;
-            long version;
-            Task changed;
-            lock (_sync)
-            {
-                // Every state change is replayed; progress within a state is coalesced to the latest report.
-                missed = _transitions.Skip(seenTransitions).ToArray();
-                seenTransitions = _transitions.Count;
-                current = Status;
-                version = _version;
-                changed = _changed.Task;
-            }
-            foreach (OperationStatus transition in missed)
-            {
-                if (transition.State != current.State)
-                    yield return transition;
-            }
-            if (version != seenVersion)
-            {
-                seenVersion = version;
-                yield return current;
-            }
-            if (current.IsTerminal)
-                yield break;
-            await changed.WaitAsync(cancellationToken).ConfigureAwait(false);
-        }
-    }
-}
-
-/// <summary>What an operation's work receives: its caller's context and a way to report progress.</summary>
-internal sealed class OperationRun(OperationEntry entry, OperationContext context, TimeProvider time)
-{
-    internal OperationContext Context { get; } = context;
-
-    internal string OperationId => entry.Status.OperationId;
-
-    internal TimeProvider Time { get; } = time;
-
-    internal void Report(long completed, long? total, string? stage) => entry.Report(new OperationProgress(completed, total, stage));
+    /// <summary>An accepted operation waiting for a worker and its keys.</summary>
+    private sealed record QueuedOperation(OperationEntry Entry, IReadOnlyList<string> Keys, OperationContext Context, Func<OperationRun, CancellationToken, Task<JsonElement?>> Work);
 }

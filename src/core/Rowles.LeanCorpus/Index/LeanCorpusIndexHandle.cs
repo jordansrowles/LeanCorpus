@@ -94,8 +94,16 @@ public sealed class LeanCorpusIndexHandle : IDisposable, IAsyncDisposable
             }
             if (create && !directoryExists && failures.Count == 1)
             {
-                // Only a directory this call created is removed, and only once the runtime has released it.
-                try { IndexDirectoryProbe.Delete(fullPath); }
+                // Creating a missing directory does not make it ours: a competing opener may have created it too and
+                // won the writer lock. Contents are removed only when this call held the writer and nobody has
+                // committed since; otherwise only an empty directory is removed.
+                try
+                {
+                    if (runtime is not null && !IndexDirectoryProbe.HasCommit(fullPath))
+                        IndexDirectoryProbe.Delete(fullPath);
+                    else
+                        IndexDirectoryProbe.DeleteIfEmpty(fullPath);
+                }
                 catch (Exception cleanupFailure) when (cleanupFailure is IOException or UnauthorizedAccessException) { failures.Add(cleanupFailure); }
             }
             if (failures.Count > 1)

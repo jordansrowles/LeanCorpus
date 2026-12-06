@@ -30,6 +30,8 @@ internal sealed class IndexScope : IAsyncDisposable
 
     internal LocalServerCore Server { get; }
 
+    internal string Root => _root;
+
     internal static async Task<IndexScope> OpenAsync(
         IReadOnlyList<IndexFieldDefinition> fields,
         Action<ServerCoreOptions>? configure = null,

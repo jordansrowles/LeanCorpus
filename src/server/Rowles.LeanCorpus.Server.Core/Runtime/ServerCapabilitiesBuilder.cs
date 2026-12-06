@@ -39,6 +39,8 @@ internal static class ServerCapabilitiesBuilder
             [nameof(options.MaximumHybridQueries)] = options.MaximumHybridQueries,
             [nameof(options.MaximumGeoShapePoints)] = options.MaximumGeoShapePoints,
             [nameof(options.MaximumConcurrentOperations)] = options.MaximumConcurrentOperations,
+            [nameof(options.MaximumQueuedOperations)] = options.MaximumQueuedOperations,
+            [nameof(options.MaximumQueuedOperationsPerIndex)] = options.MaximumQueuedOperationsPerIndex,
             [nameof(options.MaximumMultiGetDocuments)] = options.MaximumMultiGetDocuments,
             [nameof(options.MaximumDeleteByQueryDocuments)] = options.MaximumDeleteByQueryDocuments,
             [nameof(options.MaximumAnalyseTextChars)] = options.MaximumAnalyseTextChars,

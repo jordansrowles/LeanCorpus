@@ -101,7 +101,11 @@ public sealed partial class LocalServerCore : IIndexService, IHealthService, IDo
         OperationRegistry operations;
         try
         {
-            operations = await OperationRegistry.OpenAsync(dataRoot, options.MaximumConcurrentOperations, options.MaximumRetainedOperations, TimeProvider.System, cancellationToken).ConfigureAwait(false);
+            operations = await OperationRegistry.OpenAsync(
+                dataRoot,
+                new OperationLimits(options.MaximumConcurrentOperations, options.MaximumQueuedOperations, options.MaximumQueuedOperationsPerIndex, options.MaximumRetainedOperations),
+                TimeProvider.System,
+                cancellationToken).ConfigureAwait(false);
         }
         catch
         {
@@ -980,7 +984,8 @@ public sealed partial class LocalServerCore : IIndexService, IHealthService, IDo
                 // Retain physical ownership on timeout. Callers may retry disposal
                 // after admitted operations finish; this is not a successful close.
                 throw new TimeoutException("Server shutdown is still draining admitted requests. Physical ownership is retained; retry disposal after those requests finish.");
-            // Background operations are not admitted requests: stop them before their indexes close.
+            // Background operations are not admitted requests: stop them before their indexes close. A timeout throws
+            // and keeps every index open, so a retried disposal waits for the same work instead of racing it.
             _operations.Shutdown(_options.ShutdownTimeout);
             _operations.Dispose();
             _sessions.Dispose();
@@ -1069,6 +1074,8 @@ public sealed partial class LocalServerCore : IIndexService, IHealthService, IDo
         await _ports.Audit.PublishAsync(new AuditEvent(context, success, failureCode), cancellationToken).ConfigureAwait(false);
 
     internal OperationRegistry OperationsForTesting => _operations;
+
+    internal LocalIndexRegistry RegistryForTesting => _registry;
 
     internal LocalIndexHandle? GetHandleForTesting(string indexName) => TryGetEntry(indexName, out IndexRuntimeEntry? entry) ? entry!.Handle : null;
 
