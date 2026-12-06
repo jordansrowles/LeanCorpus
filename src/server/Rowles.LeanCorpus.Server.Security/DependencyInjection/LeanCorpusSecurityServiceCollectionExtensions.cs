@@ -53,6 +53,7 @@ public static class LeanCorpusSecurityServiceCollectionExtensions
         services.AddSingleton(options);
         services.AddSingleton<LeanCorpusSecurityService>();
         services.AddScoped<LeanCorpusUserService>();
+        services.AddSingleton<SignInRateLimiter>();
         services.AddSingleton<JsonlAuditPublisher>();
         services.AddSingleton<AuditLogReader>();
         services.AddSingleton(new SecurityBootstrapOptions(basePath + "/setup"));

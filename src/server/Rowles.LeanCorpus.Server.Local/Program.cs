@@ -5,6 +5,7 @@ using Rowles.LeanCorpus.Configuration;
 using Rowles.LeanCorpus.Server.AspNetCore;
 using Rowles.LeanCorpus.Server.AspNetCore.DependencyInjection;
 using Rowles.LeanCorpus.Server.Grpc;
+using Rowles.LeanCorpus.Server.Local;
 using Rowles.LeanCorpus.Server.Security;
 using Rowles.LeanCorpus.Server.Security.DependencyInjection;
 using Rowles.LeanCorpus.Server.Security.Hosting;
@@ -14,16 +15,20 @@ WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 string dataRoot = Path.GetFullPath(builder.Configuration["LeanCorpus:DataRoot"]
     ?? Path.Combine(builder.Environment.ContentRootPath, "data"));
 
+string[] configuredListeners = builder.Configuration.GetSection("LeanCorpus:Listeners").Get<string[]>()
+    ?? ReferenceHostListeners.DefaultListeners;
+string[] configuredGrpcListeners = builder.Configuration.GetSection("LeanCorpus:GrpcListeners").Get<string[]>()
+    ?? ReferenceHostListeners.DefaultGrpcListeners;
+// An explicit --urls or Kestrel endpoint configuration replaces the host's own listeners, and with them the plain
+// HTTP/2 gRPC listener: gRPC then needs an https:// address or an HTTP/2 Kestrel endpoint.
+bool hostOwnsListeners = string.IsNullOrWhiteSpace(builder.Configuration["urls"])
+    && !builder.Configuration.GetSection("Kestrel:Endpoints").Exists();
 builder.WebHost.ConfigureKestrel(options =>
 {
     options.Limits.MaxRequestBodySize = builder.Configuration.GetValue<long?>("LeanCorpus:MaximumRequestBodyBytes") ?? 104_857_600;
+    if (hostOwnsListeners)
+        ReferenceHostListeners.Configure(options, configuredListeners, configuredGrpcListeners);
 });
-string[] configuredListeners = builder.Configuration.GetSection("LeanCorpus:Listeners").Get<string[]>()
-    ?? ["http://127.0.0.1:5080", "http://[::1]:5080"];
-if (string.IsNullOrWhiteSpace(builder.Configuration["urls"]))
-{
-    builder.WebHost.UseUrls(configuredListeners);
-}
 
 builder.Services
     .AddLeanCorpusServerCore(options =>
@@ -49,9 +54,10 @@ builder.Services.AddResponseCompression(options =>
 });
 
 WebApplication application = builder.Build();
-string[] effectiveListeners = builder.Configuration["urls"]?
-    .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-    ?? configuredListeners;
+string[] effectiveListeners = hostOwnsListeners
+    ? [.. configuredListeners, .. configuredGrpcListeners]
+    : builder.Configuration["urls"]?.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        ?? builder.Configuration.GetSection("Kestrel:Endpoints").GetChildren().Select(endpoint => endpoint["Url"]).OfType<string>().ToArray();
 // Refuse plain HTTP beyond loopback before binding. SecurityBootstrapService re-checks the bound addresses after start.
 ListenerExposureGuard.Validate(effectiveListeners, application.Services.GetRequiredService<LeanCorpusSecurityOptions>().AllowInsecureHttp);
 

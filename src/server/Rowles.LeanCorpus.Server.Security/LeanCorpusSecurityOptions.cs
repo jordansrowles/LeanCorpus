@@ -30,6 +30,15 @@ public sealed class LeanCorpusSecurityOptions
     /// <summary>Gets or sets how long a locked-out user stays locked.</summary>
     public TimeSpan LockoutDuration { get; set; } = TimeSpan.FromMinutes(5);
 
+    /// <summary>Gets or sets how many sign-in attempts one client address may make per <see cref="SignInWindow"/>, across all user names.</summary>
+    public int SignInAttemptsPerWindow { get; set; } = 10;
+
+    /// <summary>Gets or sets the window that <see cref="SignInAttemptsPerWindow"/> applies to.</summary>
+    public TimeSpan SignInWindow { get; set; } = TimeSpan.FromMinutes(1);
+
+    /// <summary>Gets or sets how many password checks may run at once across all clients; a few more wait, the rest are refused.</summary>
+    public int MaximumConcurrentSignIns { get; set; } = 4;
+
     /// <summary>Gets or sets the sign-in cookie lifetime.</summary>
     public TimeSpan SessionLifetime { get; set; } = TimeSpan.FromHours(8);
 
@@ -51,6 +60,8 @@ public sealed class LeanCorpusSecurityOptions
             throw new InvalidOperationException("The minimum password length must be at least 8.");
         if (MaximumFailedSignIns < 1)
             throw new InvalidOperationException("The maximum failed sign-in count must be positive.");
+        if (SignInAttemptsPerWindow < 1 || MaximumConcurrentSignIns < 1 || SignInWindow <= TimeSpan.Zero)
+            throw new InvalidOperationException("Sign-in rate limits must be positive.");
         if (SetupTokenLifetime <= TimeSpan.Zero || LockoutDuration <= TimeSpan.Zero || SessionLifetime <= TimeSpan.Zero)
             throw new InvalidOperationException("Security lifetimes must be positive.");
         if (MaximumAuditFileBytes < 4096 || MaximumAuditFiles < 1)

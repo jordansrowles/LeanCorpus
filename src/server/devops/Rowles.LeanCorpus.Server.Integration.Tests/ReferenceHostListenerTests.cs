@@ -1,0 +1,128 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using Google.Protobuf.WellKnownTypes;
+using Grpc.Core;
+using Rowles.LeanCorpus.Client;
+using Rowles.LeanCorpus.Grpc.V1;
+
+namespace Rowles.LeanCorpus.Server.Integration.Tests;
+
+/// <summary>Starts the real reference host with its own listener arrangement, not a test-configured Kestrel.</summary>
+[Area(TestArea.Server)]
+public sealed class ReferenceHostListenerTests
+{
+    private static readonly TimeSpan StartupDeadline = TimeSpan.FromSeconds(90);
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task TheDefaultListenersServeGrpcOverPlainHttp2AndBrowsersOverHttp11()
+    {
+        string root = RepositoryTemporaryStorage.NewPath("server-tests", "reference-host-");
+        Directory.CreateDirectory(root);
+        int browserPort = FreePort();
+        int grpcPort = FreePort();
+        // The working directory has no appsettings.json, so only these listeners are bound.
+        using Process host = Start(root,
+            $"--LeanCorpus:DataRoot={Path.Combine(root, "data")}",
+            $"--LeanCorpus:Listeners:0=http://127.0.0.1:{browserPort}",
+            $"--LeanCorpus:GrpcListeners:0=http://127.0.0.1:{grpcPort}");
+        try
+        {
+            using HttpClient browser = new() { BaseAddress = new Uri($"http://127.0.0.1:{browserPort}") };
+            await WaitForHealthAsync(browser, host);
+
+            HttpResponseMessage rest = await browser.GetAsync("/v1/health", Ct);
+            Assert.Equal(HttpStatusCode.OK, rest.StatusCode);
+            Assert.Equal(new Version(1, 1), rest.Version);
+            HttpResponseMessage studio = await browser.GetAsync("/studio", Ct);
+            Assert.True(studio.IsSuccessStatusCode || (int)studio.StatusCode is >= 300 and < 400, $"Studio returned {(int)studio.StatusCode}.");
+
+            using LeanCorpusClient grpc = new(new Uri($"http://127.0.0.1:{grpcPort}"));
+            Assert.True((await grpc.Health.GetHealthAsync(new Empty(), cancellationToken: Ct)).IsHealthy);
+            // Authentication applies on the gRPC listener: an anonymous administrative call is refused.
+            RpcException refused = await Assert.ThrowsAsync<RpcException>(async () => await grpc.Indices.ListIndexesAsync(new Empty(), cancellationToken: Ct));
+            Assert.Equal(StatusCode.Unauthenticated, refused.StatusCode);
+
+            // The browser listener cannot carry gRPC without TLS, which is why the separate listener exists.
+            using LeanCorpusClient wrongListener = new(new Uri($"http://127.0.0.1:{browserPort}"));
+            await Assert.ThrowsAsync<RpcException>(async () => await wrongListener.Health.GetHealthAsync(new Empty(), cancellationToken: Ct));
+        }
+        finally
+        {
+            Stop(host);
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static Process Start(string workingDirectory, params string[] arguments)
+    {
+        string assembly = HostAssembly();
+        ProcessStartInfo start = new("dotnet")
+        {
+            WorkingDirectory = workingDirectory,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        start.ArgumentList.Add(assembly);
+        foreach (string argument in arguments)
+            start.ArgumentList.Add(argument);
+        start.Environment["ASPNETCORE_ENVIRONMENT"] = "Production";
+        start.Environment.Remove("ASPNETCORE_URLS");
+        Process process = Process.Start(start) ?? throw new InvalidOperationException("The reference host did not start.");
+        // Drain output so the host never blocks on a full pipe.
+        process.OutputDataReceived += static (_, _) => { };
+        process.ErrorDataReceived += static (_, _) => { };
+        process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
+        return process;
+    }
+
+    /// <summary>Finds the reference host built beside this test assembly, in the same configuration and framework.</summary>
+    private static string HostAssembly()
+    {
+        DirectoryInfo output = new(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar));
+        string path = Path.Combine(output.Parent!.Parent!.FullName, "Rowles.LeanCorpus.Server.Local", output.Name, "Rowles.LeanCorpus.Server.Local.dll");
+        Assert.True(File.Exists(path), $"Build the reference host first; '{path}' does not exist.");
+        return path;
+    }
+
+    private static async Task WaitForHealthAsync(HttpClient client, Process host)
+    {
+        Stopwatch elapsed = Stopwatch.StartNew();
+        while (true)
+        {
+            Assert.False(host.HasExited, $"The reference host exited with code {(host.HasExited ? host.ExitCode : 0)}.");
+            try
+            {
+                using HttpResponseMessage response = await client.GetAsync("/v1/health", Ct);
+                if (response.IsSuccessStatusCode)
+                    return;
+            }
+            catch (HttpRequestException) when (elapsed.Elapsed < StartupDeadline)
+            {
+                // Not listening yet.
+            }
+            Assert.True(elapsed.Elapsed < StartupDeadline, "The reference host did not become healthy in time.");
+            await Task.Delay(TimeSpan.FromMilliseconds(200), Ct);
+        }
+    }
+
+    private static void Stop(Process host)
+    {
+        if (host.HasExited)
+            return;
+        host.Kill(entireProcessTree: true);
+        host.WaitForExit(TimeSpan.FromSeconds(30));
+    }
+
+    private static int FreePort()
+    {
+        using TcpListener listener = new(IPAddress.Loopback, 0);
+        listener.Start();
+        return ((IPEndPoint)listener.LocalEndpoint).Port;
+    }
+}

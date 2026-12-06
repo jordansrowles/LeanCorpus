@@ -27,6 +27,8 @@
     <ProjectReference Include="../../Rowles.LeanCorpus.Server.Security/Rowles.LeanCorpus.Server.Security.csproj" />
     <ProjectReference Include="../../Rowles.LeanCorpus.Studio/Rowles.LeanCorpus.Studio.csproj" />
     <ProjectReference Include="../../Rowles.LeanCorpus.AdminUI.DI/Rowles.LeanCorpus.AdminUI.DI.csproj" />
+    <!-- Built, not referenced: the listener tests start the real host as its own process. -->
+    <ProjectReference Include="../../Rowles.LeanCorpus.Server.Local/Rowles.LeanCorpus.Server.Local.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../../../devops/dataforge/Rowles.DataForge.Workloads/Rowles.DataForge.Workloads.csproj" />
   </ItemGroup>
   <ItemGroup>

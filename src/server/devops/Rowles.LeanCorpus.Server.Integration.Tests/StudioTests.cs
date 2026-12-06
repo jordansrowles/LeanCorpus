@@ -173,6 +173,41 @@ public sealed partial class StudioTests
     }
 
     [Fact]
+    public async Task SignInAttemptsAreRateLimitedPerClientAcrossUserNames()
+    {
+        await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http1, secured: true,
+            configureSecurity: options => options.SignInAttemptsPerWindow = 3);
+        await host.CreateUserAsync("admin", AdministratorPassword, LeanCorpusRoles.Administrator);
+        using HttpClient browser = CreateBrowser(host);
+
+        // Different user names share the client's budget, and the attempts run in parallel.
+        HttpStatusCode[] statuses = await Task.WhenAll(Enumerable.Range(0, 8).Select(attempt =>
+            PostSignInAsync(browser, $"guess-{attempt}", "not the password")));
+        Assert.Equal(3, statuses.Count(status => status == HttpStatusCode.OK));
+        Assert.Equal(5, statuses.Count(status => status == HttpStatusCode.TooManyRequests));
+
+        // Refused before the password is checked: the right password is refused too, and no account is locked.
+        Assert.Equal(HttpStatusCode.TooManyRequests, await PostSignInAsync(browser, "admin", AdministratorPassword));
+        Assert.False(Assert.Single(host.Security.ListUsers()).IsLockedOut);
+    }
+
+    private static async Task<HttpStatusCode> PostSignInAsync(HttpClient browser, string userName, string password)
+    {
+        using HttpResponseMessage form = await browser.GetAsync("/studio/sign-in", TestContext.Current.CancellationToken);
+        Match token = AntiforgeryPattern().Match(await form.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        Assert.True(token.Success, "No antiforgery token on the sign-in page.");
+        using HttpResponseMessage response = await browser.PostAsync("/studio/sign-in", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["UserName"] = userName,
+            ["Password"] = password,
+            ["__RequestVerificationToken"] = WebUtility.HtmlDecode(token.Groups[1].Value),
+        }), TestContext.Current.CancellationToken);
+        if (response.StatusCode == HttpStatusCode.TooManyRequests)
+            Assert.Contains("Too many sign-in attempts", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        return response.StatusCode;
+    }
+
+    [Fact]
     public async Task IdentityLocksOutRepeatedFailuresAndPasswordChangesEndSessions()
     {
         string root = RepositoryTemporaryStorage.NewPath("server-tests", "lean-corpus-identity-");
