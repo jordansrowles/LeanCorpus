@@ -103,9 +103,36 @@ public sealed class AdminUIDIAdapterTests
         }
     }
 
+    [Fact]
+    public async Task QueryStringsShareTheRequestsClauseBudgetAndParserLimits()
+    {
+        string root = RepositoryTemporaryStorage.NewPath("server-tests", "admin-ui-di-");
+        try
+        {
+            await using ServiceProvider services = await BuildAsync(root, static options => options.MaximumQueryClauses = 4);
+            ISearchService search = services.GetRequiredService<ISearchService>();
+
+            // One Boolean and two terms: three clauses, within the budget.
+            Assert.Equal(2, (await search.CountAsync("products", new CountRequest(new QueryStringDefinition("kettle OR teapot")), Ct)).Value!.Count);
+            Assert.Equal("query_too_complex", (await search.CountAsync("products", new CountRequest(new QueryStringDefinition("kettle OR teapot OR lid OR spout")), Ct)).Failure?.Code);
+
+            // The same text nested in a Boolean query is charged to the enclosing budget.
+            var nested = new BooleanQueryDefinition(Should: [new TermQueryDefinition("body", "lid"), new QueryStringDefinition("kettle OR teapot")]);
+            Assert.Equal("query_too_complex", (await search.CountAsync("products", new CountRequest(nested), Ct)).Failure?.Code);
+
+            string oversized = string.Join(' ', Enumerable.Repeat("kettle", 12_000));
+            Assert.Equal("query_too_complex", (await search.CountAsync("products", new CountRequest(new QueryStringDefinition(oversized)), Ct)).Failure?.Code);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
     #endregion
 
-    private static async Task<ServiceProvider> BuildAsync(string root)
+    private static async Task<ServiceProvider> BuildAsync(string root, Action<LeanCorpusIndexAdminOptions>? configure = null)
     {
         // A read-only open needs an existing committed index, so create the archive first.
         await using (ServiceProvider seed = new ServiceCollection()
@@ -134,7 +161,11 @@ public sealed class AdminUIDIAdapterTests
                     definition.Creation = LeanCorpusIndexCreation.OpenOrCreate;
                     definition.Mode = LeanCorpusIndexOpenMode.ReadOnly;
                 }))
-            .AddLeanCorpusIndexAdmin(static options => options.DefaultSearchField = "body")
+            .AddLeanCorpusIndexAdmin(options =>
+            {
+                options.DefaultSearchField = "body";
+                configure?.Invoke(options);
+            })
             .AddSingleton<LeanCorpusAdminQueries>()
             .BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true });
 

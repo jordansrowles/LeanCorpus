@@ -462,7 +462,9 @@ public sealed class LeanCorpusIndexAdminServices : IIndexService, IInspectionSer
         }
         catch (QueryParseException exception)
         {
-            return (null, new ApiFailure("invalid_query", exception.Message));
+            // Parser budgets report "configured ... limit"; anything else is a syntax error.
+            string code = exception.Message.Contains("configured", StringComparison.Ordinal) ? "query_too_complex" : "invalid_query";
+            return (null, new ApiFailure(code, exception.Message));
         }
     }
 
@@ -490,7 +492,7 @@ public sealed class LeanCorpusIndexAdminServices : IIndexService, IInspectionSer
             case QueryStringDefinition text:
                 string field = text.DefaultField ?? _options.DefaultSearchField
                     ?? throw new QueryCompileException("invalid_query", "Name a default field in the query string, or configure DefaultSearchField.");
-                return new QueryParser(field, new StandardAnalyser()).Parse(text.Text ?? string.Empty);
+                return ParseQueryString(field, text.Text ?? string.Empty, depth, ref clauses);
             case BooleanQueryDefinition boolean:
                 BooleanQuery.Builder builder = new();
                 AddClauses(builder, boolean.Must, Occur.Must, depth, ref clauses);
@@ -506,6 +508,49 @@ public sealed class LeanCorpusIndexAdminServices : IIndexService, IInspectionSer
             default:
                 throw new QueryCompileException(Unavailable, $"Code-registered indexes support match-all, match-none, term, terms, prefix, query-string and boolean queries; '{definition.GetType().Name}' needs a server schema.");
         }
+    }
+
+    /// <summary>
+    /// Parses query-string text with bounded parser options, within what is left of the request's depth and clause
+    /// budget, then charges the parsed clauses to that budget so text nested in a Boolean query shares it.
+    /// </summary>
+    private Query ParseQueryString(string field, string text, int depth, ref int clauses)
+    {
+        // This definition already counted as one clause; the parsed tree replaces it.
+        int remainingClauses = _options.MaximumQueryClauses - clauses + 1;
+        int remainingDepth = _options.MaximumQueryDepth - depth + 1;
+        QueryParserOptions bounded = QueryParserOptions.Default with
+        {
+            MaxSyntaxDepth = Math.Min(remainingDepth, QueryParserOptions.Default.MaxSyntaxDepth) + 1,
+            MaxQueryClauses = remainingClauses,
+            MaxGraphPaths = Math.Min(QueryParserOptions.Default.MaxGraphPaths, remainingClauses),
+            MaxCompiledPhraseClauses = Math.Min(QueryParserOptions.Default.MaxCompiledPhraseClauses, remainingClauses),
+        };
+        Query parsed = new QueryParser(field, new StandardAnalyser(), bounded).Parse(text);
+        (int parsedClauses, int parsedDepth) = Measure(parsed);
+        clauses += parsedClauses - 1;
+        if (clauses > _options.MaximumQueryClauses || depth + parsedDepth - 1 > _options.MaximumQueryDepth)
+            throw new QueryCompileException("query_too_complex", $"Queries may nest {_options.MaximumQueryDepth} levels and contain {_options.MaximumQueryClauses} clauses.");
+        return parsed;
+    }
+
+    /// <summary>Counts the clauses and nesting depth of a parsed query.</summary>
+    private static (int Clauses, int Depth) Measure(Query query)
+    {
+        IEnumerable<Query> children = query switch
+        {
+            BooleanQuery boolean => boolean.Clauses.Select(clause => clause.Query),
+            DisjunctionMaxQuery disjunction => disjunction.Disjuncts,
+            _ => [],
+        };
+        int clauses = 1, depth = 0;
+        foreach (Query child in children)
+        {
+            (int childClauses, int childDepth) = Measure(child);
+            clauses += childClauses;
+            depth = Math.Max(depth, childDepth);
+        }
+        return (clauses, depth + 1);
     }
 
     private void AddClauses(BooleanQuery.Builder builder, IReadOnlyList<QueryDefinition>? clauses, Occur occur, int depth, ref int count)
