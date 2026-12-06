@@ -66,4 +66,24 @@ sealed class ConsumerServices : IIndexService, IInspectionService, IHealthServic
     public ValueTask<ServiceResult<SearchResponse>> SearchAsync(string indexName, SearchRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     public ValueTask<ServiceResult<ExplainResponse>> ExplainAsync(string indexName, ExplainRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     public ValueTask<ServiceResult<BulkDocumentsResponse>> BulkAsync(BulkDocumentsRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<AnalyseResponse>> AnalyseAsync(string? indexName, AnalyseRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<AliasesResponse>> ListAliasesAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<AliasesResponse>> UpdateAliasesAsync(UpdateAliasesRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<ServerCapabilities>> GetCapabilitiesAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<SchemaCompatibilityResponse>> CheckSchemaAsync(UpdateIndexSchemaRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<SchemaCompatibilityResponse>> UpdateSchemaAsync(UpdateIndexSchemaRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<TermsInspectionResponse>> InspectTermsAsync(string indexName, TermsInspectionRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<PostingsInspectionResponse>> InspectPostingsAsync(string indexName, PostingsInspectionRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<DocumentInspectionResponse>> InspectDocumentAsync(string indexName, string documentId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<CommitInspectionResponse>> InspectCommitAsync(string indexName, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<FieldStatisticsResponse>> InspectFieldStatisticsAsync(string indexName, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<CountResponse>> CountAsync(string indexName, CountRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<SuggestResponse>> SuggestAsync(string indexName, SuggestRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<RankEvaluationResponse>> EvaluateRankingAsync(string indexName, RankEvaluationRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<ValidateQueryResponse>> ValidateQueryAsync(string indexName, ValidateQueryRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<SearchSessionResponse>> OpenSearchSessionAsync(string indexName, OpenSearchSessionRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<SearchSessionResponse>> CloseSearchSessionAsync(string indexName, string sessionId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<DocumentResponse>> GetAsync(string indexName, string documentId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<MultiGetResponse>> MultiGetAsync(string indexName, MultiGetRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<DeleteByQueryResponse>> DeleteByQueryAsync(string indexName, DeleteByQueryRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 }

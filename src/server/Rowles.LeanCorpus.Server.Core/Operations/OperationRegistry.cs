@@ -113,8 +113,10 @@ internal sealed class OperationRegistry
         if (!entry.TryUpdate(status => status.IsTerminal ? null : status with { State = OperationState.Cancelling }))
             return entry.Status;
         await PersistAsync(CancellationToken.None).ConfigureAwait(false);
+        // Snapshot before cancelling: a queued operation can finish inline as the token fires.
+        OperationStatus requested = entry.Status;
         entry.Cancellation.Cancel();
-        return entry.Status;
+        return requested;
     }
 
     /// <summary>Streams an operation's state; see <c>IOperationService.WatchOperationAsync</c>.</summary>
