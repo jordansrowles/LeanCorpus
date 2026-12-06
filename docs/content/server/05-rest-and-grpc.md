@@ -2,11 +2,16 @@
 
 REST routes are under /v1:
 
-- health and readiness;
-- index list, create, delete, schema, statistics and settings;
-- bulk documents and refresh;
-- search and explain;
-- bounded inspection for inventory, fields, reader state, segments, storage and document samples.
+- health, readiness and capabilities;
+- index list, create, delete, schema (with `schema:check`), statistics, settings and aliases;
+- bulk documents, document get and multi-get, delete-by-query, refresh, commit and force merge;
+- search, count, query validation, explain, search sessions, suggestions and rank evaluation;
+- analysis of text against an index field, a named analyser or an inline chain;
+- bounded inspection for inventory, fields, reader state, segments, storage and document samples, and typed inspection of terms, postings, documents, commits and field statistics;
+- long-running operations and backups;
+- the slow-query log and per-index search analytics.
+
+The full route list is in the Community OpenAPI document. [Search and explain](04-search-and-explain.md) and [Operations, backups and aliases](09-operations-backups-and-aliases.md) describe the request shapes.
 
 The normal REST response is an envelope containing isSuccess, metadata, and either value or failure. Responses include X-Request-ID and X-API-Version: 1.
 
@@ -58,5 +63,7 @@ await foreach (ScanBatch batch in client.ScanAsync(new ScanRequest
 ~~~
 
 `CommitIndex` and `ForceMerge` are available to Operator keys, as they are over REST.
+
+Typed inspection of terms and postings also streams: `StreamTerms` and `StreamPostings` page through the whole index in bounded batches. `OperationService.Watch` streams a long-running operation's status until it finishes; REST clients poll `GET /v1/operations/{id}` instead.
 
 The source-controlled artefacts are Server.Abstractions/Contracts/OpenApi/lean-corpus-server.community.v1.openapi.json and Contracts/Grpc/lean-corpus-server.v1.proto. The Community OpenAPI document contains only Community routes; Enterprise routes are not registered by the local host.

@@ -47,4 +47,19 @@ builder.Services.AddLeanCorpusAdminUI(options =>
 app.MapLeanCorpusAdminUI();
 ~~~
 
+Applications that register their indexes in code with `LeanCorpus.DI`, rather than embedding Server Core, can run the same pages over those indexes with the `LeanCorpus.AdminUI.DI` package:
+
+~~~csharp
+builder.Services
+    .AddLeanCorpus(indexes => indexes.Add("products", definition => definition.Path = "data/products"))
+    .AddLeanCorpusIndexAdmin(options =>
+    {
+        options.DocumentIdField = "id";
+        options.DefaultSearchField = "body";
+    })
+    .AddLeanCorpusAdminUI();
+~~~
+
+These indexes have no server schema, so the pages list, inspect and maintain them, search them with match-all, term, terms, prefix, query-string and boolean queries, and show stored fields as they are. Creating, deleting and writing are refused with `feature_unavailable`; the application owns those. The adapter does no authorisation of its own, so do not expose its services through another transport.
+
 The application supplies identity and the three policies; the defaults only require an authenticated user. The pages include their own styles, so they render inside the host layout. If the host sends a Content-Security-Policy, it can allow those style blocks without `'unsafe-inline'` by putting a per-request nonce in `style-src` and storing the same value in `HttpContext.Items[LeanCorpusStyleNonce.ItemKey]` before the page renders.

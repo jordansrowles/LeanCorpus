@@ -227,6 +227,8 @@
           href: server/07-persistence-and-security.md
         - name: Operational limits
           href: server/08-operational-limits.md
+        - name: Operations, backups and aliases
+          href: server/09-operations-backups-and-aliases.md
         - name: Orchard Core search provider
           href: server/orchard-core-search-provider.md
 - name: Reference

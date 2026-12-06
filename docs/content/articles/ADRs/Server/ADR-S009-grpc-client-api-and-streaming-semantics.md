@@ -37,10 +37,13 @@ Applications call the Server over gRPC. REST `/v1` stays for management, scripts
 
 ## Consequences
 
-The contract changes in place while the Server is unreleased; after release, incompatible changes need a new package version under [ADR-S002](ADR-S002-versioned-transport-neutral-contracts.md). Long scans pin segment files until released, which the duration and concurrency limits bound. Browsers need their own back end, because CE ships no gRPC-Web. `Watch` for long-running operations, `Count`, `MultiGet` and streamed inspection follow when the operations registry and typed inspection land.
+The contract changes in place while the Server is unreleased; after release, incompatible changes need a new package version under [ADR-S002](ADR-S002-versioned-transport-neutral-contracts.md). Long scans pin segment files until released, which the duration and concurrency limits bound. Browsers need their own back end, because CE ships no gRPC-Web.
+
+The same rules cover the later streams. `Watch` streams a long-running operation's status until it finishes ([ADR-S007](ADR-S007-long-running-operations-registry.md)); REST polls the operation instead. `StreamTerms` and `StreamPostings` page typed inspection in bounded batches, each with a cursor. `Count` and `MultiGet` are unary and have REST equivalents.
 
 ## Changes
 
 | Date | Type | Change | Reference |
 | --- | --- | --- | --- |
 | 2026-12-04 | Proposed | Original decision proposed with the Server and Studio CE workstream. | Uncommitted |
+| 2026-12-06 | Proposed | Recorded `Watch`, streamed inspection, `Count` and `MultiGet` as implemented. | Uncommitted |

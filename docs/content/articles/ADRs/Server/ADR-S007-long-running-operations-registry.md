@@ -31,7 +31,7 @@ The Server owns an operation registry. Every start call validates its request, r
 6. **Backups.** Backups live under a server-owned backup root (`{DataRoot}/backups` by default) and are addressed by validated names, never by caller-supplied paths. A backup folder holds the engine backup and a `server-backup.json` descriptor with the index registration, so a restore recreates the schema, topology and settings the data was written with. A backup is written to a staging folder and published by renaming it. An incremental backup names a parent backup of the same index; restore resolves the chain.
 7. **Restore** creates a new index; it never overwrites an existing one. If the restore fails, the new index is deleted so the name can be reused.
 8. **Watch.** `Watch` streams the current status, then every change, and ends after the terminal state. Every state change is delivered; progress within a state may be coalesced for a slow reader. Watching holds no index resources, and REST clients poll `GET /v1/operations/{id}` instead.
-9. **Access.** Starting and cancelling use `ManageOperations` (Administrator). Reading, listing, watching and listing backups use `ReadOperations` (Writer), because records name their actor.
+9. **Access.** Starting and cancelling use `ManageOperations` (Administrator). Reading, listing, watching and listing backups use `ReadOperations` (Operator), because records name their actor.
 
 ## Rationale
 

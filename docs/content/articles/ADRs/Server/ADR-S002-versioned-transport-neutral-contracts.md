@@ -2,7 +2,7 @@
 adr: ADR-S002
 title: "Versioned transport-neutral contracts"
 date: 2026-08-07
-last-updated: 2026-12-04
+last-updated: 2026-12-06
 status: Accepted
 version-added: vNext
 summary: "Defines stable server DTOs separately from engine, ASP.NET and gRPC implementation types."
@@ -30,9 +30,12 @@ Hosts adapt the same contracts to REST and gRPC. Contract evolution is additive 
 
 gRPC becomes the application transport and REST `/v1` narrows to management, scripts and tooling, with unary parity kept through the endpoint catalogue. The protobuf binding becomes fully typed: queries are a `oneof` mirroring the transport-owned query hierarchy, schemas and settings are messages, and documents, inspection data and cursors are UTF-8 JSON bytes instead of `google.protobuf.Struct`. Failures become gRPC status codes with trailers. Streaming RPCs (`Scan`, `Ingest`) are gRPC-only. Their semantics, the client package and the error mapping are in [ADR-S009](ADR-S009-grpc-client-api-and-streaming-semantics.md). Because the Server is unreleased, version one changes in place; the additive-within-a-version rule applies from the first release.
 
+The capability work that followed (structured query DSL, aggregations, analysis, typed inspection, document operations, long-running operations, aliases, suggestions, rank evaluation and search diagnostics) extends the same `/v1` REST surface, the same `lean-corpus-server.v1.proto` file and the same package versions; no second API version was introduced. Each new REST route is in the endpoint catalogue and the Community OpenAPI document and has a gRPC equivalent; the streaming calls remain gRPC-only.
+
 ## Changes
 
 | Date | Type | Change | Reference |
 | --- | --- | --- | --- |
 | 2026-08-07 | Accepted | Original decision accepted. | `fb02e9398` |
 | 2026-12-04 | Amended | Proposed, pending acceptance: gRPC is the application transport with a typed protobuf binding and streaming RPCs; REST narrows to management and tooling. | Uncommitted |
+| 2026-12-06 | Amended | Recorded that the capability expansion evolved version one in place. | Uncommitted |
