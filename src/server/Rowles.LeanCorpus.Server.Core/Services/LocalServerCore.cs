@@ -517,21 +517,31 @@ public sealed partial class LocalServerCore : IIndexService, IHealthService, IDo
         if (request.Durability is RequestedWriteDurability.Quorum or RequestedWriteDurability.Replicated)
             return Failure<BulkDocumentsResponse>(start.Context, new ApiFailure("durability_not_supported", "Community Server supports Memory and LocalFsync write durability only."));
 
-        IdempotencyStore? idempotency = null;
-        string? fingerprint = null;
+        IdempotencyStore.Reservation? reservation = null;
         if (!string.IsNullOrWhiteSpace(request.IdempotencyKey))
         {
-            idempotency = _idempotency.GetOrAdd(entry!.Registration.Id, _ => new IdempotencyStore(_options.MaximumIdempotencyEntries));
-            fingerprint = Fingerprint(request);
+            IdempotencyStore idempotency = _idempotency.GetOrAdd(entry!.Registration.Id, _ => new IdempotencyStore(_options.MaximumIdempotencyEntries));
+            string fingerprint = Fingerprint(request);
             string scopedKey = start.Context.Caller.SubjectId + ":" + request.IdempotencyKey;
-            if (idempotency.TryGet(scopedKey, fingerprint, out BulkDocumentsResponse? replay, out bool conflict))
+            while (reservation is null)
             {
-                if (conflict)
+                // The key is claimed before the write runs: one request executes, identical ones replay its outcome
+                // and a different request with the same key is refused before it changes anything.
+                IdempotencyStore.Lookup lookup = idempotency.Claim(scopedKey, fingerprint);
+                if (lookup.Conflict)
                     return Failure<BulkDocumentsResponse>(start.Context, new ApiFailure("idempotency_conflict", "The idempotency key was already used for a different request."));
-                return Success(start.Context, replay!);
+                if (lookup.Pending is { } pending)
+                {
+                    if (await pending.WaitAsync(cancellationToken).ConfigureAwait(false) is { } replay)
+                        return Success(start.Context, replay);
+                    // The request that held the key failed without a response, so the key is free to claim again.
+                    continue;
+                }
+                reservation = lookup.Reservation;
             }
         }
 
+        using IdempotencyStore.Reservation? claimed = reservation;
         BulkOperationCounter.Add(request.Operations.Count);
         LocalWriteResult local = await _executor.WriteAsync(start.Context, entry!.Handle, request, cancellationToken).ConfigureAwait(false);
         foreach (BulkDocumentResult item in local.Items)
@@ -543,8 +553,7 @@ public sealed partial class LocalServerCore : IIndexService, IHealthService, IDo
             ? null
             : new WriteToken(1, entry.Registration.Id, local.SequenceNumber, local.Receipt?.CommitGeneration, local.Receipt?.ContentToken);
         BulkDocumentsResponse response = new(local.Items, acknowledgement.IsAcknowledged, local.Receipt?.CommitGeneration ?? local.VisibleGeneration, token);
-        if (idempotency is not null && fingerprint is not null)
-            idempotency.Add(start.Context.Caller.SubjectId + ":" + request.IdempotencyKey, fingerprint, response);
+        claimed?.Complete(response);
         await PublishAuditAsync(start.Context, acknowledgement.IsAcknowledged, acknowledgement.IsAcknowledged ? null : "write_not_acknowledged", cancellationToken).ConfigureAwait(false);
         return Success(start.Context, response);
     }

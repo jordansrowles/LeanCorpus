@@ -662,6 +662,66 @@ public sealed class LocalServerCoreTests
     }
 
     [Fact]
+    public async Task ConcurrentIdempotentWritesExecuteOnceAndConflictsFailBeforeWriting()
+    {
+        string root = RepositoryTemporaryStorage.NewPath("server-tests", "lean-corpus-server-");
+        PausingAcknowledgement acknowledgement = new();
+        LocalServerCore server = await LocalServerCore.OpenAsync(
+            new ServerCoreOptions { DataRoot = root },
+            ServerPortSet.Community with { WriteAcknowledgements = acknowledgement }, TestContext.Current.CancellationToken);
+        try
+        {
+            Assert.True((await server.CreateAsync(CreateRequest("books"))).IsSuccess);
+            using JsonDocument document = JsonDocument.Parse("{\"content\":\"idempotent\"}");
+            using JsonDocument changed = JsonDocument.Parse("{\"content\":\"different\"}");
+            BulkDocumentsRequest request = new("books", [new BulkDocumentOperation(DocumentOperationKind.Index, "one", document.RootElement.Clone())], Refresh: true, IdempotencyKey: "request-1");
+            BulkDocumentsRequest conflicting = request with { Operations = [new BulkDocumentOperation(DocumentOperationKind.Index, "two", changed.RootElement.Clone())] };
+
+            // The first request has written and is waiting to be acknowledged when the others arrive.
+            Task<ServiceResult<BulkDocumentsResponse>> first = server.BulkAsync(request).AsTask();
+            await acknowledgement.Paused.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+            Task<ServiceResult<BulkDocumentsResponse>> identical = server.BulkAsync(request).AsTask();
+            ServiceResult<BulkDocumentsResponse> conflict = await server.BulkAsync(conflicting);
+            Assert.Equal("idempotency_conflict", conflict.Failure?.Code);
+            Assert.False(identical.IsCompleted);
+
+            acknowledgement.Release.SetResult();
+            ServiceResult<BulkDocumentsResponse> executed = await first;
+            ServiceResult<BulkDocumentsResponse> replayed = await identical;
+            Assert.True(executed.IsSuccess && replayed.IsSuccess);
+            Assert.Same(executed.Value, replayed.Value);
+            Assert.Equal(1, acknowledgement.Calls);
+            Assert.Equal("document_not_found", (await server.GetAsync("books", "two")).Failure?.Code);
+        }
+        finally
+        {
+            acknowledgement.Release.TrySetResult();
+            server.Dispose();
+            if (Directory.Exists(root))
+                Directory.Delete(root, true);
+        }
+    }
+
+    private sealed class PausingAcknowledgement : IWriteAcknowledgementPolicy
+    {
+        private int _calls;
+
+        internal TaskCompletionSource Paused { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        internal TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        internal int Calls => Volatile.Read(ref _calls);
+
+        public async ValueTask<WriteAcknowledgement> AcknowledgeAsync(WriteCommitState state, CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _calls);
+            Paused.TrySetResult();
+            await Release.Task.WaitAsync(cancellationToken);
+            return new WriteAcknowledgement(true, WriteDurability.Memory);
+        }
+    }
+
+    [Fact]
     public async Task DestructiveOperationsRequireOperationSpecificConfirmation()
     {
         string root = RepositoryTemporaryStorage.NewPath("server-tests", "lean-corpus-server-");
