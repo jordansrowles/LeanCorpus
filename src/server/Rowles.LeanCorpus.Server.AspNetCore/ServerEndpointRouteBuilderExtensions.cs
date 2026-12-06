@@ -103,6 +103,10 @@ public static class ServerEndpointRouteBuilderExtensions
             (await service.StartCodecMigrationAsync(request with { IndexName = name }, cancellationToken)).ToHttpResult());
         endpoints.MapPost("/v1/backups/{backupName}:restore", async (string backupName, [FromBody] StartRestoreRequest request, [FromServices] IOperationService service, CancellationToken cancellationToken) =>
             (await service.StartRestoreAsync(request with { BackupName = backupName }, cancellationToken)).ToHttpResult());
+        endpoints.MapGet("/v1/diagnostics/slow-queries", async ([FromServices] IDiagnosticsService service, CancellationToken cancellationToken) =>
+            (await service.GetSlowQueriesAsync(cancellationToken)).ToHttpResult());
+        endpoints.MapGet("/v1/indices/{name}/analytics", async (string name, [FromServices] IDiagnosticsService service, CancellationToken cancellationToken) =>
+            (await service.GetSearchAnalyticsAsync(name, cancellationToken)).ToHttpResult());
         endpoints.MapGet("/v1/backups", async ([FromServices] IOperationService service, CancellationToken cancellationToken) =>
             (await service.ListBackupsAsync(cancellationToken)).ToHttpResult());
         endpoints.MapPost("/v1/operations:reindex", async ([FromBody] StartReindexRequest request, [FromServices] IOperationService service, CancellationToken cancellationToken) =>

@@ -610,6 +610,36 @@ service OperationService {
   rpc Watch (OperationRequest) returns (stream OperationStatus);
   rpc ListBackups (google.protobuf.Empty) returns (ListBackupsResponse);
 }
+message SlowQueryEntry {
+  string observed_utc = 1;
+  string index_name = 2;
+  string actor = 3;
+  double duration_milliseconds = 4;
+  optional int64 total_hits = 5;
+  optional string failure_code = 6;
+  // The query as JSON; empty when it was too large to keep.
+  bytes query_json = 7;
+}
+message SlowQueryLogResponse { ResponseMetadata metadata = 1; optional double threshold_milliseconds = 2; repeated SlowQueryEntry entries = 3; }
+message SearchAnalyticsRequest { string index_name = 1; }
+message QueryFrequency { bytes query_json = 1; int64 count = 2; }
+message SearchAnalyticsResponse {
+  ResponseMetadata metadata = 1;
+  string index_name = 2;
+  string since_utc = 3;
+  int64 searches = 4;
+  int64 zero_hit_searches = 5;
+  int64 failed_searches = 6;
+  double mean_duration_milliseconds = 7;
+  double p50_duration_milliseconds = 8;
+  double p95_duration_milliseconds = 9;
+  double max_duration_milliseconds = 10;
+  repeated QueryFrequency top_zero_hit_queries = 11;
+}
+service DiagnosticsService {
+  rpc GetSlowQueries (google.protobuf.Empty) returns (SlowQueryLogResponse);
+  rpc GetSearchAnalytics (SearchAnalyticsRequest) returns (SearchAnalyticsResponse);
+}
 service InspectionService {
   rpc Inspect (InspectionRequest) returns (InspectionResponse);
   rpc InspectTerms (TermsInspectionRequest) returns (TermsInspectionResponse);

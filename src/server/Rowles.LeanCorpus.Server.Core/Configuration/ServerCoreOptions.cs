@@ -117,6 +117,12 @@ public sealed class ServerCoreOptions
     /// <summary>Gets or sets the most tokens an analyse request returns per stage.</summary>
     public int MaximumAnalyseTokens { get; set; } = 1_000;
 
+    /// <summary>Gets or sets how long a search takes before the slow-query log records it, or <see langword="null"/> to turn the log off.</summary>
+    public TimeSpan? SlowQueryThreshold { get; set; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>Gets or sets how many slow searches the in-memory log keeps.</summary>
+    public int MaximumSlowQueries { get; set; } = 100;
+
     /// <summary>Gets or sets the largest window of first-pass hits a search may rescore.</summary>
     public int MaximumRescoreWindow { get; set; } = 1_000;
 
@@ -226,6 +232,9 @@ public sealed class ServerCoreOptions
         ValidatePositive(MaximumAnalyseTextChars, nameof(MaximumAnalyseTextChars));
         ValidatePositive(MaximumAnalyseTokens, nameof(MaximumAnalyseTokens));
         ValidatePositive(MaximumRescoreWindow, nameof(MaximumRescoreWindow));
+        ValidatePositive(MaximumSlowQueries, nameof(MaximumSlowQueries));
+        if (SlowQueryThreshold is { } slow && slow < TimeSpan.Zero)
+            throw new InvalidOperationException($"{nameof(SlowQueryThreshold)} cannot be negative.");
         ValidatePositive(MaximumSuggestions, nameof(MaximumSuggestions));
         ValidatePositive(MaximumRankEvaluationQueries, nameof(MaximumRankEvaluationQueries));
         ValidatePositive(MaximumAggregations, nameof(MaximumAggregations));

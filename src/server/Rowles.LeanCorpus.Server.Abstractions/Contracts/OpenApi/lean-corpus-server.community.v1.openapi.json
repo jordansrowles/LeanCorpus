@@ -28,6 +28,8 @@
     "/v1/indices/{name}/operations:backup": { "post": { "operationId": "startBackup" } },
     "/v1/indices/{name}/operations:codec-migration": { "post": { "operationId": "startCodecMigration" } },
     "/v1/backups/{backupName}:restore": { "post": { "operationId": "startRestore" } },
+    "/v1/diagnostics/slow-queries": { "get": { "operationId": "getSlowQueries" } },
+    "/v1/indices/{name}/analytics": { "get": { "operationId": "getSearchAnalytics" } },
     "/v1/backups": { "get": { "operationId": "listBackups" } },
     "/v1/operations:reindex": { "post": { "operationId": "startReindex" } },
     "/v1/operations": { "get": { "operationId": "listOperations" } },

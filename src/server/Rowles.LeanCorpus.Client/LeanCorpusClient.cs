@@ -34,6 +34,7 @@ public sealed class LeanCorpusClient : IDisposable
         Indices = new IndexService.IndexServiceClient(invoker);
         Inspection = new InspectionService.InspectionServiceClient(invoker);
         Operations = new OperationService.OperationServiceClient(invoker);
+        Diagnostics = new DiagnosticsService.DiagnosticsServiceClient(invoker);
         Health = new HealthService.HealthServiceClient(invoker);
     }
 
@@ -57,6 +58,9 @@ public sealed class LeanCorpusClient : IDisposable
 
     /// <summary>Gets the client that starts, follows and cancels long-running operations.</summary>
     public OperationService.OperationServiceClient Operations { get; }
+
+    /// <summary>Gets the client that reads the slow-query log and search analytics.</summary>
+    public DiagnosticsService.DiagnosticsServiceClient Diagnostics { get; }
 
     /// <summary>Health and readiness.</summary>
     public HealthService.HealthServiceClient Health { get; }

@@ -195,6 +195,9 @@ internal sealed class OperationRegistry
     private async Task CompleteAsync(OperationEntry entry, OperationState state, JsonElement? result, ApiFailure? failure)
     {
         entry.TryUpdate(status => status with { State = state, CompletedUtc = _time.GetUtcNow(), Result = result, Failure = failure });
+        Runtime.ServerMetrics.CompletedOperations.Add(1,
+            new KeyValuePair<string, object?>("type", entry.Status.Type.ToString()),
+            new KeyValuePair<string, object?>("state", state.ToString()));
         try
         {
             await PersistAsync(CancellationToken.None).ConfigureAwait(false);

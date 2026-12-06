@@ -425,6 +425,11 @@ public sealed class RestAndStudioTests
         using (JsonDocument listedAliases = await GetSuccessAsync(client, "/v1/aliases"))
             Assert.Equal("shop-copy", listedAliases.RootElement.GetProperty("value").GetProperty("aliases")[0].GetProperty("indexName").GetString());
         using (await SendFailureAsync(client, HttpMethod.Post, "/v1/aliases", new { actions = new object[] { new { kind = "Add", alias = "shop", indexName = "shop-copy" } } }, HttpStatusCode.Conflict)) { }
+
+        using (JsonDocument analytics = await GetSuccessAsync(client, "/v1/indices/live/analytics"))
+            Assert.Equal("shop-copy", analytics.RootElement.GetProperty("value").GetProperty("indexName").GetString());
+        using (JsonDocument slow = await GetSuccessAsync(client, "/v1/diagnostics/slow-queries"))
+            Assert.Equal(JsonValueKind.Array, slow.RootElement.GetProperty("value").GetProperty("entries").ValueKind);
     }
 
     private static async Task<string> StartAsync(HttpClient client, string path, object body)

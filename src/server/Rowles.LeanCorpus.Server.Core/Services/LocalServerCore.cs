@@ -30,10 +30,10 @@ using Rowles.LeanCorpus.Diagnostics;
 namespace Rowles.LeanCorpus.Server.Core.Services;
 
 /// <summary>Implements the transport-neutral Community Server operations.</summary>
-public sealed partial class LocalServerCore : IIndexService, IHealthService, IDocumentService, ISearchService, IScanService, IInspectionService, IIndexMaintenanceService, IOperationService, IDisposable
+public sealed partial class LocalServerCore : IIndexService, IHealthService, IDocumentService, ISearchService, IScanService, IInspectionService, IIndexMaintenanceService, IOperationService, IDiagnosticsService, IDisposable
 {
     private static readonly ActivitySource ActivitySource = new("Rowles.LeanCorpus.Server");
-    private static readonly Meter ServerMeter = new("Rowles.LeanCorpus.Server", "0.1.0-alpha.1");
+    private static readonly Meter ServerMeter = ServerMetrics.Meter;
     private static readonly Counter<long> RequestCounter = ServerMeter.CreateCounter<long>("leancorpus.server.requests");
     private static readonly Histogram<double> RequestDuration = ServerMeter.CreateHistogram<double>("leancorpus.server.request.duration", "ms");
     private static readonly Counter<long> BulkOperationCounter = ServerMeter.CreateCounter<long>("leancorpus.server.bulk.operations");
@@ -50,6 +50,7 @@ public sealed partial class LocalServerCore : IIndexService, IHealthService, IDo
     private readonly ManualResetEventSlim _operationsDrained = new(initialState: true);
     private readonly LocalSearchSessionRegistry _sessions;
     private readonly OperationRegistry _operations;
+    private readonly SearchDiagnostics _diagnostics;
     private int _openScans;
     private int _activeOperations;
     private int _draining;
@@ -64,6 +65,7 @@ public sealed partial class LocalServerCore : IIndexService, IHealthService, IDo
         _executor = executor;
         _startedUtc = DateTimeOffset.UtcNow;
         _sessions = new LocalSearchSessionRegistry(options.MaximumSearchSessions, TimeProvider.System);
+        _diagnostics = new SearchDiagnostics(options.SlowQueryThreshold, options.MaximumSlowQueries, TimeProvider.System);
     }
 
     /// <summary>Opens the local registry at the configured data root.</summary>
@@ -210,6 +212,7 @@ public sealed partial class LocalServerCore : IIndexService, IHealthService, IDo
                 return Failure<bool>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
             }
 
+            _diagnostics.Forget(request.IndexName);
             await _ports.Lifecycle.OnTransitionAsync(
                 new IndexLifecycleEvent(start.Context, request.IndexName, IndexLifecycleStage.Deleted), cancellationToken).ConfigureAwait(false);
             await PublishAuditAsync(start.Context, true, null, cancellationToken).ConfigureAwait(false);
@@ -590,34 +593,41 @@ public sealed partial class LocalServerCore : IIndexService, IHealthService, IDo
                 return Failure<SearchResponse>(start.Context, new ApiFailure(cancellationToken.IsCancellationRequested ? "consistency_wait_cancelled" : "consistency_wait_timeout", "Waiting for the requested write did not complete within the configured limit.", true));
             }
         }
+        Stopwatch stopwatch = Stopwatch.StartNew();
         try
         {
-            Stopwatch stopwatch = Stopwatch.StartNew();
             SearchResponse response = session is null
                 ? await _executor.SearchAsync(start.Context, entry!.Handle, request, cancellationToken).ConfigureAwait(false)
                 : await ((LocalIndexExecutor)_executor).SearchAsync(start.Context, entry!.Handle, request, session, () => _sessions.Now, cancellationToken).ConfigureAwait(false);
             stopwatch.Stop();
             RequestDuration.Record(stopwatch.Elapsed.TotalMilliseconds, new KeyValuePair<string, object?>("operation", nameof(OperationKind.Search)));
             SearchDuration.Record(stopwatch.Elapsed.TotalMilliseconds);
+            _diagnostics.RecordSearch(entry!.Registration.Name, start.Context.Caller.SubjectId, request.Query, stopwatch.Elapsed, response.TotalHits, null);
             await PublishAuditAsync(start.Context, true, null, cancellationToken).ConfigureAwait(false);
             return Success(start.Context, response);
         }
         catch (LocalExecutionException exception)
         {
-            return Failure<SearchResponse>(start.Context, exception.Failure);
+            return SearchFailed(start.Context, entry!, request, stopwatch, exception.Failure);
         }
         catch (Rowles.LeanCorpus.Search.QueryExpansionLimitException exception)
         {
-            return Failure<SearchResponse>(start.Context, new ApiFailure("query_too_complex", exception.Message));
+            return SearchFailed(start.Context, entry!, request, stopwatch, new ApiFailure("query_too_complex", exception.Message));
         }
         catch (NotSupportedException exception)
         {
-            return Failure<SearchResponse>(start.Context, new ApiFailure("unsupported_search", exception.Message));
+            return SearchFailed(start.Context, entry!, request, stopwatch, new ApiFailure("unsupported_search", exception.Message));
         }
         catch (ArgumentException exception)
         {
-            return Failure<SearchResponse>(start.Context, new ApiFailure("invalid_sort", exception.Message));
+            return SearchFailed(start.Context, entry!, request, stopwatch, new ApiFailure("invalid_sort", exception.Message));
         }
+    }
+
+    private ServiceResult<SearchResponse> SearchFailed(OperationContext context, IndexRuntimeEntry entry, SearchRequest request, Stopwatch stopwatch, ApiFailure failure)
+    {
+        _diagnostics.RecordSearch(entry.Registration.Name, context.Caller.SubjectId, request.Query, stopwatch.Elapsed, null, failure.Code);
+        return Failure<SearchResponse>(context, failure);
     }
 
     /// <inheritdoc />
