@@ -10,6 +10,27 @@ namespace Rowles.LeanCorpus.Server.Grpc.Services;
 public sealed class LeanCorpusDocumentGrpcService(IDocumentService documents) : V1.DocumentService.DocumentServiceBase
 {
     /// <inheritdoc />
+    public override async Task<V1.GetDocumentResponse> GetDocument(V1.GetDocumentRequest request, ServerCallContext context)
+    {
+        ServiceResult<DocumentResponse> result = await documents.GetAsync(request.IndexName, request.DocumentId, context.CancellationToken).ConfigureAwait(false);
+        return new V1.GetDocumentResponse { Metadata = GrpcContractMapper.ToGrpc(result.Metadata), Document = GrpcContractMapper.ToGrpc(GrpcContractMapper.Unwrap(result)) };
+    }
+
+    /// <inheritdoc />
+    public override async Task<V1.MultiGetResponse> MultiGet(V1.MultiGetRequest request, ServerCallContext context)
+    {
+        ServiceResult<MultiGetResponse> result = await documents.MultiGetAsync(request.IndexName, new MultiGetRequest(request.DocumentIds.ToArray()), context.CancellationToken).ConfigureAwait(false);
+        return GrpcContractMapper.ToGrpc(result.Metadata, GrpcContractMapper.Unwrap(result));
+    }
+
+    /// <inheritdoc />
+    public override async Task<V1.DeleteByQueryResponse> DeleteByQuery(V1.DeleteByQueryRequest request, ServerCallContext context)
+    {
+        ServiceResult<DeleteByQueryResponse> result = await documents.DeleteByQueryAsync(request.IndexName, GrpcContractMapper.ToContract(request), context.CancellationToken).ConfigureAwait(false);
+        return GrpcContractMapper.ToGrpc(result.Metadata, GrpcContractMapper.Unwrap(result));
+    }
+
+    /// <inheritdoc />
     public override async Task<V1.BulkDocumentsResponse> BulkDocuments(V1.BulkDocumentsRequest request, ServerCallContext context)
     {
         BulkDocumentsRequest contract = GrpcContractMapper.ToContract(request.IndexName, request.Operations, request.Refresh, request.IdempotencyKey, request.Durability);

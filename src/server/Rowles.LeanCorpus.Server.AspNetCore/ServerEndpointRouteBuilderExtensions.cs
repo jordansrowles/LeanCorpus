@@ -31,6 +31,12 @@ public static class ServerEndpointRouteBuilderExtensions
                 ?? string.Empty;
             return (await service.DeleteAsync(new DeleteIndexRequest(name, token), cancellationToken)).ToHttpResult();
         });
+        endpoints.MapGet("/v1/indices/{name}/documents/{documentId}", async (string name, string documentId, [FromServices] IDocumentService service, CancellationToken cancellationToken) =>
+            (await service.GetAsync(name, documentId, cancellationToken)).ToHttpResult());
+        endpoints.MapPost("/v1/indices/{name}/documents:mget", async (string name, [FromBody] MultiGetRequest request, [FromServices] IDocumentService service, CancellationToken cancellationToken) =>
+            (await service.MultiGetAsync(name, request, cancellationToken)).ToHttpResult());
+        endpoints.MapPost("/v1/indices/{name}/documents:delete-by-query", async (string name, [FromBody] DeleteByQueryRequest request, [FromServices] IDocumentService service, CancellationToken cancellationToken) =>
+            (await service.DeleteByQueryAsync(name, request, cancellationToken)).ToHttpResult());
         endpoints.MapPost("/v1/indices/{name}/documents:bulk", async (string name, [FromBody] BulkDocumentsRequest request, [FromServices] IDocumentService service, CancellationToken cancellationToken) =>
             (await service.BulkAsync(request with { IndexName = name }, cancellationToken)).ToHttpResult());
         endpoints.MapPost("/v1/indices/{name}/refresh", async (string name, [FromServices] IIndexService service, CancellationToken cancellationToken) =>

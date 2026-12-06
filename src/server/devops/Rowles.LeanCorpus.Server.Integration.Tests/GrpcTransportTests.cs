@@ -645,6 +645,39 @@ public sealed class GrpcTransportTests
     }
 
     [Fact]
+    public async Task GetMultiGetAndDeleteByQueryWorkOverGrpc()
+    {
+        await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http2);
+        using LeanCorpusClient client = host.CreateGrpcClient();
+        await client.Indices.CreateIndexAsync(new CreateIndexRequest
+        {
+            IndexName = "shop",
+            Schema = new IndexSchema { Fields = { new FieldDefinition { Name = "brand", Type = FieldType.Keyword, Indexed = true, Stored = true } } },
+        }, cancellationToken: Ct);
+        BulkDocumentsRequest bulk = new() { IndexName = "shop", Refresh = true };
+        bulk.Operations.Add(DocumentJson.Index("a", """{"brand":"swift"}"""));
+        bulk.Operations.Add(DocumentJson.Index("b", """{"brand":"peak"}"""));
+        await client.Documents.BulkDocumentsAsync(bulk, cancellationToken: Ct);
+
+        GetDocumentResponse got = await client.Documents.GetDocumentAsync(new GetDocumentRequest { IndexName = "shop", DocumentId = "b" }, cancellationToken: Ct);
+        using (JsonDocument body = JsonDocument.Parse(got.Document.DocumentJson.Memory))
+            Assert.Equal("peak", body.RootElement.GetProperty("brand").GetString());
+        RpcException missing = await Assert.ThrowsAsync<RpcException>(() => client.Documents.GetDocumentAsync(new GetDocumentRequest { IndexName = "shop", DocumentId = "zzz" }, cancellationToken: Ct).ResponseAsync);
+        Assert.Equal((StatusCode.NotFound, "document_not_found"), (missing.StatusCode, Failure(missing).Code));
+
+        MultiGetRequest multi = new() { IndexName = "shop" };
+        multi.DocumentIds.Add(["b", "zzz", "a"]);
+        MultiGetResponse many = await client.Documents.MultiGetAsync(multi, cancellationToken: Ct);
+        Assert.Equal([true, false, true], many.Documents.Select(document => document.Found));
+
+        DeleteByQueryResponse deleted = await client.Documents.DeleteByQueryAsync(new DeleteByQueryRequest { IndexName = "shop", Query = Queries.Term("brand", "peak"), Refresh = true }, cancellationToken: Ct);
+        Assert.Equal(1, deleted.Deleted);
+        Assert.NotNull(deleted.WriteToken);
+        CountResponse left = await client.Search.CountAsync(new CountRequest { IndexName = "shop", Query = Queries.MatchAll() }, cancellationToken: Ct);
+        Assert.Equal(1L, left.Count);
+    }
+
+    [Fact]
     public async Task AnalyseAndTypedInspectionWorkOverGrpc()
     {
         await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http2);

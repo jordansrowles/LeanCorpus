@@ -381,6 +381,41 @@ public sealed class RestAndStudioTests
     }
 
     [Fact]
+    public async Task GetMultiGetAndDeleteByQueryWorkOverRest()
+    {
+        await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http1);
+        using HttpClient client = host.CreateHttpClient();
+        using (await SendSuccessAsync(client, HttpMethod.Put, "/v1/indices/shop", new
+        {
+            indexName = "shop",
+            schema = new { fields = new object[] { new { name = "brand", type = 1, indexed = true, stored = true } }, analysis = new Dictionary<string, object>() },
+            topology = new { shardCount = 1, replicaCount = 0 },
+            settings = new { },
+        })) { }
+        using (await SendSuccessAsync(client, HttpMethod.Post, "/v1/indices/shop/documents:bulk", new
+        {
+            indexName = "shop",
+            refresh = true,
+            operations = new object[]
+            {
+                new { kind = 0, documentId = "a", document = new { brand = "swift" } },
+                new { kind = 0, documentId = "b", document = new { brand = "peak" } },
+                new { kind = 0, documentId = "c", document = new { brand = "peak" } },
+            },
+        })) { }
+
+        using (JsonDocument got = await GetSuccessAsync(client, "/v1/indices/shop/documents/a"))
+            Assert.Equal("swift", got.RootElement.GetProperty("value").GetProperty("document").GetProperty("brand").GetString());
+        using (await SendFailureAsync(client, HttpMethod.Get, "/v1/indices/shop/documents/zzz", null, HttpStatusCode.NotFound)) { }
+        using (JsonDocument many = await SendSuccessAsync(client, HttpMethod.Post, "/v1/indices/shop/documents:mget", new { documentIds = new[] { "c", "zzz" } }))
+            Assert.Equal([true, false], many.RootElement.GetProperty("value").GetProperty("documents").EnumerateArray().Select(document => document.GetProperty("found").GetBoolean()));
+        using (JsonDocument deleted = await SendSuccessAsync(client, HttpMethod.Post, "/v1/indices/shop/documents:delete-by-query", new { query = new { kind = "term", field = "brand", value = "peak" }, refresh = true }))
+            Assert.Equal(2, deleted.RootElement.GetProperty("value").GetProperty("deleted").GetInt32());
+        using (JsonDocument counted = await SendSuccessAsync(client, HttpMethod.Post, "/v1/indices/shop/count", new { query = new { kind = "matchAll" } }))
+            Assert.Equal(1, counted.RootElement.GetProperty("value").GetProperty("count").GetInt64());
+    }
+
+    [Fact]
     public async Task AnalyseAndTypedInspectionWorkOverRest()
     {
         await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http1);

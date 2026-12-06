@@ -49,7 +49,7 @@ internal static class GrpcContractMapper
         "index_not_found" or "document_not_found" or "search_session_not_found" => StatusCode.NotFound,
         "index_exists" => StatusCode.AlreadyExists,
         "schema_incompatible" => StatusCode.FailedPrecondition,
-        "idempotency_conflict" or "scan_expired" => StatusCode.Aborted,
+        "idempotency_conflict" or "scan_expired" or "write_conflict" => StatusCode.Aborted,
         "unauthenticated" => StatusCode.Unauthenticated,
         "forbidden" or "inspection_denied" or "feature_unavailable" => StatusCode.PermissionDenied,
         "route_unavailable" or "consistency_unavailable" or "consistency_wait_cancelled" or "server_stopping" or "inspection_unavailable" => StatusCode.Unavailable,
@@ -59,7 +59,7 @@ internal static class GrpcContractMapper
         "unsupported_query" or "unsupported_search" or "unsupported_facet" or "explain_not_supported"
             or "inspection_not_supported" or "durability_not_supported" or "scan_not_supported" => StatusCode.Unimplemented,
         _ when code.StartsWith("invalid_", StringComparison.Ordinal) => StatusCode.InvalidArgument,
-        "unknown_field" or "multi_value_not_allowed" or "schema_validation" or "query_too_complex" or "aggregation_too_large" or "inspection_window_exceeded" => StatusCode.InvalidArgument,
+        "unknown_field" or "multi_value_not_allowed" or "schema_validation" or "query_too_complex" or "aggregation_too_large" or "inspection_window_exceeded" or "delete_by_query_too_large" => StatusCode.InvalidArgument,
         _ => StatusCode.Internal,
     };
 
@@ -78,6 +78,37 @@ internal static class GrpcContractMapper
         }
         return mapped;
     }
+
+    #region Document reads and delete by query
+
+    internal static V1.FoundDocument ToGrpc(DocumentResponse document) => new()
+    {
+        DocumentId = document.DocumentId,
+        Found = document.Found,
+        DocumentJson = document.Document is { } json ? ByteString.CopyFromUtf8(json.GetRawText()) : ByteString.Empty,
+    };
+
+    internal static V1.MultiGetResponse ToGrpc(ResponseMetadata metadata, MultiGetResponse response)
+    {
+        V1.MultiGetResponse mapped = new() { Metadata = ToGrpc(metadata) };
+        if (response.CommitGeneration is { } generation)
+            mapped.CommitGeneration = generation;
+        mapped.Documents.AddRange(response.Documents.Select(ToGrpc));
+        return mapped;
+    }
+
+    internal static DeleteByQueryRequest ToContract(V1.DeleteByQueryRequest request) =>
+        new(ToContract(request.Query), request.Refresh, ToContract(request.Durability));
+
+    internal static V1.DeleteByQueryResponse ToGrpc(ResponseMetadata metadata, DeleteByQueryResponse response)
+    {
+        V1.DeleteByQueryResponse mapped = new() { Metadata = ToGrpc(metadata), Deleted = response.Deleted, Acknowledged = response.Acknowledged, WriteToken = ToGrpc(response.WriteToken) };
+        if (response.CommitGeneration is { } generation)
+            mapped.CommitGeneration = generation;
+        return mapped;
+    }
+
+    #endregion
 
     #region Analysis and typed inspection
 
