@@ -1,0 +1,223 @@
+@* Lists long-running operations and follows one live. Only the selected operation is watched, and the subscription
+   ends when another is selected or the view closes. *@
+@using Rowles.LeanCorpus.AdminUI.Features.Tools
+@using Rowles.LeanCorpus.Server.Abstractions.Contracts.Operations
+@implements IDisposable
+@inject ServerTools Tools
+@inject LeanCorpusAdminAccess Access
+
+@if (Tools.Operations is null)
+{
+    <p class="lc-empty" data-unavailable="operations">This host does not run long-running operations.</p>
+}
+else if (!_loaded)
+{
+    <LoadingState Text="Loading operations" />
+}
+else
+{
+    <div class="lc-actions">
+        <FluentButton OnClick="LoadAsync" Loading="_listing" data-action="list-operations">Refresh list</FluentButton>
+    </div>
+    <FailureMessage Failure="_listFailure" RequestId="@_listRequestId" Summary="The operations could not be listed." />
+    @if (_operations.Count == 0 && _listFailure is null)
+    {
+        <p class="lc-empty">No operations have run since the server started.</p>
+    }
+    else if (_operations.Count > 0)
+    {
+        <table class="lc-table lc-wide-only" aria-label="Operations">
+            <thead><tr><th scope="col">Operation</th><th scope="col">Target</th><th scope="col">State</th><th scope="col">Started by</th><th scope="col">Created</th></tr></thead>
+            <tbody>
+                @foreach (OperationStatus operation in _operations)
+                {
+                    <tr data-operation="@operation.OperationId">
+                        <td><button type="button" class="lc-link-button" @onclick="() => Watch(operation.OperationId)">@operation.Type</button></td>
+                        <td>@operation.Target</td>
+                        <td><span class="lc-state" data-state="@operation.State">@operation.State</span></td>
+                        <td>@operation.Actor</td>
+                        <td>@DisplayFormat.Time(operation.CreatedUtc)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        <ul class="lc-cards lc-narrow-only" aria-label="Operations">
+            @foreach (OperationStatus operation in _operations)
+            {
+                <li>
+                    <button type="button" class="lc-link-button" @onclick="() => Watch(operation.OperationId)">@operation.Type: @operation.Target</button>
+                    <span class="lc-state" data-state="@operation.State">@operation.State</span>
+                </li>
+            }
+        </ul>
+    }
+
+    @if (_watched is { } watched)
+    {
+        <section class="lc-tile lc-operation" aria-live="polite" aria-label="Selected operation" data-watched="@watched.OperationId">
+            <h3>@watched.Type: @watched.Target</h3>
+            <dl class="lc-pairs">
+                <dt>State</dt><dd><span class="lc-state" data-state="@watched.State">@watched.State</span>@(_following ? " (following live)" : string.Empty)</dd>
+                <dt>Operation</dt><dd><code>@watched.OperationId</code></dd>
+                <dt>Started by</dt><dd>@watched.Actor</dd>
+                @if (watched.StartedUtc is { } started)
+                {
+                    <dt>Started</dt><dd>@DisplayFormat.Time(started)</dd>
+                }
+                @if (watched.CompletedUtc is { } completed)
+                {
+                    <dt>Finished</dt><dd>@DisplayFormat.Time(completed)</dd>
+                }
+                @if (watched.Progress is { } progress)
+                {
+                    <dt>Progress</dt>
+                    <dd>
+                        @if (progress.Total is long total && total > 0)
+                        {
+                            <progress max="@total" value="@progress.Completed">@progress.Completed of @total</progress>
+                            <span>@progress.Completed.ToString("N0", CultureInfo.CurrentCulture) of @total.ToString("N0", CultureInfo.CurrentCulture)</span>
+                        }
+                        else
+                        {
+                            <span>@progress.Completed.ToString("N0", CultureInfo.CurrentCulture) done</span>
+                        }
+                        @if (!string.IsNullOrEmpty(progress.Stage))
+                        {
+                            <span> (@progress.Stage)</span>
+                        }
+                    </dd>
+                }
+            </dl>
+            <FailureMessage Failure="watched.Failure" Summary="@FailureSummary(watched)" />
+            @if (watched.Result is { } result)
+            {
+                <JsonView Value="result" Label="Operation result" />
+            }
+            @if (_canManage && !watched.IsTerminal)
+            {
+                <div class="lc-actions">
+                    <FluentButton OnClick="CancelOperationAsync" Loading="_cancelling" Disabled="@(watched.State == OperationState.Cancelling)" data-action="cancel-operation">Cancel operation</FluentButton>
+                </div>
+            }
+            <FailureMessage Failure="_watchFailure" RequestId="@_watchRequestId" Summary="The operation could not be followed." />
+        </section>
+    }
+}
+
+@code {
+    private readonly RequestGate _watchGate = new();
+    private IReadOnlyList<OperationStatus> _operations = [];
+    private OperationStatus? _watched;
+    private ApiFailure? _listFailure;
+    private string? _listRequestId;
+    private ApiFailure? _watchFailure;
+    private string? _watchRequestId;
+    private bool _loaded;
+    private bool _listing;
+    private bool _following;
+    private bool _cancelling;
+    private bool _canManage;
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        if (Tools.Operations is null)
+            return;
+        _canManage = (await Access.GetAccessAsync()).CanAdminister;
+        await LoadAsync();
+        _loaded = true;
+    }
+
+    private async Task LoadAsync()
+    {
+        if (Tools.Operations is not { } operations || _listing)
+            return;
+        _listing = true;
+        try
+        {
+            ServiceResult<IReadOnlyList<OperationStatus>> listed = await Access.RunAsync(AdminPermission.Operate, token => operations.ListOperationsAsync(token));
+            _listFailure = listed.Failure;
+            _listRequestId = listed.Metadata.RequestId;
+            _operations = listed.Value?.OrderByDescending(static operation => operation.CreatedUtc).ToList() ?? [];
+        }
+        finally
+        {
+            _listing = false;
+        }
+    }
+
+    // Starts following one operation; selecting another, or leaving the view, ends the previous subscription.
+    private void Watch(string operationId)
+    {
+        CancellationToken token = _watchGate.Next();
+        _watched = _operations.FirstOrDefault(operation => operation.OperationId == operationId);
+        _watchFailure = null;
+        _ = FollowAsync(operationId, token);
+    }
+
+    private async Task FollowAsync(string operationId, CancellationToken token)
+    {
+        if (Tools.Operations is not { } operations)
+            return;
+        _following = true;
+        try
+        {
+            ServiceResult<IAsyncEnumerable<OperationStatus>> watch = await Access.RunAsync(AdminPermission.Operate, cancellation => operations.WatchOperationAsync(operationId, cancellation), token);
+            if (!_watchGate.IsCurrent(token))
+                return;
+            if (watch.Value is not { } updates)
+            {
+                _watchFailure = watch.Failure;
+                _watchRequestId = watch.Metadata.RequestId;
+                return;
+            }
+            await foreach (OperationStatus update in updates.WithCancellation(token))
+            {
+                if (!_watchGate.IsCurrent(token))
+                    return;
+                _watched = update;
+                _operations = _operations.Select(operation => operation.OperationId == update.OperationId ? update : operation).ToList();
+                await InvokeAsync(StateHasChanged);
+                if (update.IsTerminal)
+                    break;
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // Another operation was selected or the view closed.
+        }
+        finally
+        {
+            if (_watchGate.IsCurrent(token))
+            {
+                _following = false;
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+    }
+
+    private async Task CancelOperationAsync()
+    {
+        if (Tools.Operations is not { } operations || _watched is not { } watched || _cancelling)
+            return;
+        _cancelling = true;
+        try
+        {
+            ServiceResult<OperationStatus> cancelled = await Access.RunAsync(AdminPermission.Administer, token => operations.CancelOperationAsync(watched.OperationId, token));
+            if (cancelled.Value is { } status && _watched?.OperationId == status.OperationId)
+                _watched = status;
+            _watchFailure = cancelled.Failure;
+            _watchRequestId = cancelled.Metadata.RequestId;
+        }
+        finally
+        {
+            _cancelling = false;
+        }
+    }
+
+    private static string? FailureSummary(OperationStatus operation) =>
+        operation.State == OperationState.Cancelled ? "The operation was cancelled." : null;
+
+    /// <inheritdoc />
+    public void Dispose() => _watchGate.Dispose();
+}

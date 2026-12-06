@@ -1,3 +1,5 @@
+using Rowles.LeanCorpus.AdminUI.Components.Workbench;
+using Rowles.LeanCorpus.AdminUI.Features.Tools;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -35,6 +37,9 @@ public static class LeanCorpusAdminUIExtensions
         services.TryAddScoped<MaintenanceActions>();
         services.TryAddScoped<DocumentActions>();
         services.TryAddScoped<SearchActions>();
+        services.TryAddScoped<WorkbenchActions>();
+        services.TryAddScoped<IndexTools>();
+        services.TryAddScoped<ServerTools>();
         services.AddAuthorization();
         services.AddCascadingAuthenticationState();
         services.PostConfigure<AuthorizationOptions>(authorisation =>

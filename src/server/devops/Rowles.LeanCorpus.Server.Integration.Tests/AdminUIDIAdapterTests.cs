@@ -7,6 +7,8 @@ using Rowles.LeanCorpus.AdminUI.Features.Documents;
 using Rowles.LeanCorpus.AdminUI.Features.Indices;
 using Rowles.LeanCorpus.AdminUI.Features.Maintenance;
 using Rowles.LeanCorpus.AdminUI.Features.Search;
+using Rowles.LeanCorpus.AdminUI.Features.Tools;
+using Rowles.LeanCorpus.AdminUI.Components.Workbench;
 using Rowles.LeanCorpus.DependencyInjection;
 using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Document.Fields;
@@ -58,6 +60,23 @@ public sealed class AdminUIDIAdapterTests
             Assert.Equal("k1", hit.DocumentId);
             Assert.True((await search.ExplainAsync("products", "k1", term.Query, Ct)).Value!.IsMatch);
             Assert.Equal(1, (await search.CountAsync("products", term.Query, Ct)).Value!.Count);
+
+            // The workbench offers what the adapter serves, and nothing that needs a server.
+            IndexTools tools = scope.ServiceProvider.GetRequiredService<IndexTools>();
+            IReadOnlyList<WorkbenchAction> inspector = tools.Inspector("products");
+            WorkbenchOutcome inspected = await inspector.Single(static action => action.Key == "inspect").Run("""{ "resource": 1, "limit": 1 }""", Ct);
+            Assert.Null(inspected.Failure);
+            Assert.Equal(System.Text.Json.JsonValueKind.Object, inspected.Result!.Value.ValueKind);
+            Assert.Equal("feature_unavailable", (await inspector.Single(static action => action.Key == "field-statistics").Run(null, Ct)).Failure?.Code);
+            WorkbenchAction multiGet = tools.Documents("products").Single(static action => action.Key == "multi-get");
+            WorkbenchOutcome got = await multiGet.Run("""{ "documentIds": ["k1"] }""", Ct);
+            Assert.Null(got.Failure);
+            Assert.Contains("k1", got.Result!.Value.GetRawText(), StringComparison.Ordinal);
+            Assert.Equal("invalid_json", (await multiGet.Run("not json", Ct)).Failure?.Code);
+            ServerTools server = scope.ServiceProvider.GetRequiredService<ServerTools>();
+            Assert.Null(server.Operations);
+            Assert.Empty(server.StartOperations());
+            Assert.Equal(["capabilities"], server.Diagnostics().Select(static action => action.Key));
             Assert.Equal("invalid_request", SearchActions.Parse("""{ "query": { "kind": "matchAll" }, "size": 1000 }""").Failure?.Code);
             Assert.Equal("invalid_json", SearchActions.Parse("{").Failure?.Code);
 

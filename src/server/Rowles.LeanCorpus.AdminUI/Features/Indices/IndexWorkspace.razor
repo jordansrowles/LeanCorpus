@@ -41,6 +41,13 @@
         case IndexSections.Search:
             <SearchPanel IndexName="@IndexName" />
             break;
+        case IndexSections.Schema:
+            <SchemaPanel IndexName="@IndexName" />
+            break;
+        case IndexSections.Analysis:
+        case IndexSections.Inspector:
+            <ToolsPanel IndexName="@IndexName" Section="@Section" />
+            break;
         case IndexSections.Maintenance:
             <MaintenancePanel IndexName="@IndexName" />
             break;
@@ -84,6 +91,9 @@
     {
         IndexSections.Documents => "Documents",
         IndexSections.Search => "Search",
+        IndexSections.Schema => "Schema",
+        IndexSections.Analysis => "Analysis",
+        IndexSections.Inspector => "Inspector",
         IndexSections.Maintenance => "Maintenance",
         IndexSections.Delete => "Delete",
         _ => "Overview",

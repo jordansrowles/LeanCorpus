@@ -1,6 +1,7 @@
 @using Rowles.LeanCorpus.Server.Abstractions.Contracts.Documents
 @implements IDisposable
 @inject DocumentActions Documents
+@inject IndexTools Tools
 
 <h2>Read a document</h2>
 <div class="lc-form lc-inline-form">
@@ -45,10 +46,18 @@
             </ul>
         }
     </div>
+
+    <h2>Import NDJSON</h2>
+    <NdjsonImport IndexName="@IndexName" />
 }
+
+<h2>More document tools</h2>
+<Workbench Actions="_tools" Heading="Document tools" Name="documents" />
 
 @code {
     private readonly RequestGate _readGate = new();
+    private IReadOnlyList<WorkbenchAction> _tools = [];
+    private string? _toolsFor;
     private string? _readId;
     private bool _reading;
     private DocumentResponse? _document;
@@ -67,6 +76,15 @@
     private IReadOnlyList<BulkDocumentResult> _itemFailures = [];
     // Reused when the same write is retried after an unknown outcome, so the server applies it once.
     private string _idempotencyKey = NewKey();
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        if (IndexName == _toolsFor)
+            return;
+        _toolsFor = IndexName;
+        _tools = Tools.Documents(IndexName);
+    }
 
     /// <summary>The index whose documents to show.</summary>
     [Parameter, EditorRequired] public string IndexName { get; set; } = string.Empty;

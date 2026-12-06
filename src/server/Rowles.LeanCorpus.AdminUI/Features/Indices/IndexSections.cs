@@ -12,6 +12,15 @@ public static class IndexSections
     /// <summary>The search workbench.</summary>
     public const string Search = "search";
 
+    /// <summary>The schema and settings, and checking and applying changes to them.</summary>
+    public const string Schema = "schema";
+
+    /// <summary>Running text through the index's analysers.</summary>
+    public const string Analysis = "analysis";
+
+    /// <summary>Reading the index's storage: segments, terms, postings, documents and commits.</summary>
+    public const string Inspector = "inspector";
+
     /// <summary>Refresh, commit and force merge.</summary>
     public const string Maintenance = "maintenance";
 
@@ -19,7 +28,7 @@ public static class IndexSections
     public const string Delete = "delete";
 
     /// <summary>Every section, in display order.</summary>
-    public static IReadOnlyList<string> All { get; } = [Overview, Documents, Search, Maintenance, Delete];
+    public static IReadOnlyList<string> All { get; } = [Overview, Documents, Search, Schema, Analysis, Inspector, Maintenance, Delete];
 
     /// <summary>Returns the known section matching the URL segment, or the overview.</summary>
     public static string Normalise(string? segment) =>

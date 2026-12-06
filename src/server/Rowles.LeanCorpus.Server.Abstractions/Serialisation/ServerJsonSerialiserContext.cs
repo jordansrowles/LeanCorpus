@@ -36,6 +36,8 @@ namespace Rowles.LeanCorpus.Server.Abstractions.Serialisation;
 [JsonSerializable(typeof(OpenSearchSessionRequest))]
 [JsonSerializable(typeof(SearchSessionResponse))]
 [JsonSerializable(typeof(UpdateIndexSchemaRequest))]
+[JsonSerializable(typeof(IndexSchemaResponse))]
+[JsonSerializable(typeof(IndexSummary))]
 [JsonSerializable(typeof(SchemaCompatibilityResponse))]
 [JsonSerializable(typeof(ServerCapabilities))]
 [JsonSerializable(typeof(InspectionRequest))]

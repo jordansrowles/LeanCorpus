@@ -1,0 +1,21 @@
+@page "/studio/operations"
+@attribute [Authorize(Policy = LeanCorpusSecurityServiceCollectionExtensions.OperatorPolicy)]
+@inject ServerTools Tools
+
+<PageTitle>Operations - LeanCorpus Studio</PageTitle>
+<div class="lc-admin">
+    <div class="lc-page-header">
+        <h1>Operations</h1>
+    </div>
+    <p class="lc-note">Backups, restores, codec migrations, reindexes and tracked merges run in the background. Select one to follow it live.</p>
+    <OperationsPanel />
+    <h2>Start an operation</h2>
+    <Workbench Actions="_actions" Heading="Operation actions" Name="operations" />
+</div>
+
+@code {
+    private IReadOnlyList<WorkbenchAction> _actions = [];
+
+    /// <inheritdoc />
+    protected override void OnInitialized() => _actions = Tools.StartOperations();
+}

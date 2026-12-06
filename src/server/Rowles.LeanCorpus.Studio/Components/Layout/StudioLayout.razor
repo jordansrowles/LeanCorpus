@@ -30,8 +30,14 @@
         <FluentNav UseIcons="false" BackgroundColor="transparent" aria-label="Studio navigation">
             <FluentNavItem Href="studio" Match="NavLinkMatch.All">Overview</FluentNavItem>
             <FluentNavItem Href="studio/indices">Indices</FluentNavItem>
+            <FluentNavItem Href="studio/aliases">Aliases</FluentNavItem>
+            @if (_operator)
+            {
+                <FluentNavItem Href="studio/operations">Operations</FluentNavItem>
+            }
             @if (_administrator)
             {
+                <FluentNavItem Href="studio/diagnostics">Diagnostics</FluentNavItem>
                 <FluentNavItem Href="studio/users">Users</FluentNavItem>
                 <FluentNavItem Href="studio/api-keys">API keys</FluentNavItem>
                 <FluentNavItem Href="studio/audit">Audit log</FluentNavItem>
@@ -49,6 +55,7 @@
 @code {
     private (string Name, string Role)? _user;
     private bool _administrator;
+    private bool _operator;
 
     [CascadingParameter] private Task<AuthenticationState>? AuthenticationState { get; set; }
 
@@ -62,10 +69,12 @@
         {
             _user = null;
             _administrator = false;
+            _operator = false;
             return;
         }
         _user = (principal.Identity.Name ?? "signed in", principal.FindFirstValue(ClaimTypes.Role) ?? "no role");
         _administrator = (await Authorisation.AuthorizeAsync(principal, LeanCorpusSecurityServiceCollectionExtensions.AdministratorPolicy)).Succeeded;
+        _operator = (await Authorisation.AuthorizeAsync(principal, LeanCorpusSecurityServiceCollectionExtensions.OperatorPolicy)).Succeeded;
     }
 
     private async Task SwitchThemeAsync() => await Theme.SwitchThemeAsync();

@@ -2,6 +2,7 @@
 @using Rowles.LeanCorpus.Server.Abstractions.Serialisation
 @implements IDisposable
 @inject SearchActions Search
+@inject IndexTools Tools
 
 <h2>Search</h2>
 <div class="lc-form">
@@ -101,8 +102,23 @@
     }
 }
 
+<h2>More search tools</h2>
+<Workbench Actions="_tools" Heading="Search tools" Name="search" />
+
 @code {
     private readonly RequestGate _gate = new();
+    private IReadOnlyList<WorkbenchAction> _tools = [];
+    private string? _toolsFor;
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        if (IndexName == _toolsFor)
+            return;
+        _toolsFor = IndexName;
+        _tools = Tools.Search(IndexName);
+    }
+
     private string? _requestJson = SearchActions.SampleRequest;
     private bool _searching;
     private SearchResponse? _response;

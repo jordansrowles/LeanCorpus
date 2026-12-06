@@ -22,7 +22,7 @@ public sealed class StudioBrowserTests
 
         await CreateIndexAsync(page, "books");
 
-        foreach (string address in new[] { "studio/indices/books", "studio/indices/books/documents", "studio/indices/books/search", "studio/indices/books/maintenance", "studio/users", "studio/api-keys", "studio/audit", "studio" })
+        foreach (string address in new[] { "studio/indices/books", "studio/indices/books/documents", "studio/indices/books/search", "studio/indices/books/schema", "studio/indices/books/analysis", "studio/indices/books/inspector", "studio/indices/books/maintenance", "studio/aliases", "studio/operations", "studio/diagnostics", "studio/users", "studio/api-keys", "studio/audit", "studio" })
             await page.GotoAsync(address);
 
         await page.Page.ScreenshotAsync(new PageScreenshotOptions { Path = Path.Combine(AppContext.BaseDirectory, $"studio-overview-{engine}.png"), FullPage = true });
@@ -82,6 +82,93 @@ public sealed class StudioBrowserTests
 
     #endregion
 
+    #region Data and operations
+
+    [Fact]
+    public async Task IndexToolsRunAgainstTheServerAndShowTheirResponses()
+    {
+        await using StudioBrowserHost host = await StudioBrowserHost.StartAsync();
+        using IPlaywright playwright = await Playwright.CreateAsync();
+        await using IBrowser browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = true });
+        await using StudioPage page = await host.SignInAsync(browser, "admin", StudioBrowserHost.AdministratorPassword);
+        await CreateIndexAsync(page, "tools");
+
+        await page.GotoAsync("studio/indices/tools/documents");
+        string ndjson = string.Join('\n', Enumerable.Range(1, 1203).Select(static i => $$"""{"id":"doc-{{i}}","title":"kettle number {{i}}"}"""));
+        await page.Page.Locator("[data-field='import-file']").SetInputFilesAsync(new FilePayload { Name = "books.ndjson", MimeType = "application/x-ndjson", Buffer = System.Text.Encoding.UTF8.GetBytes(ndjson) });
+        await page.Page.Locator("[data-field='import-refresh']").ClickAsync();
+        await page.Page.Locator("[data-action='import']").ClickAsync();
+        await Assertions.Expect(page.Page.Locator("[data-status='success']").Filter(new() { HasText = "1,203 documents in 13 batches" })).ToBeVisibleAsync();
+
+        await RunToolAsync(page, "documents", "delete-preview", """{ "query": { "kind": "term", "field": "id", "value": "doc-7" } }""");
+        await Assertions.Expect(page.Page.Locator("[data-workbench='documents'] .lc-json")).ToContainTextAsync("\"count\": 1");
+
+        await page.GotoAsync("studio/indices/tools/schema");
+        await RunToolAsync(page, "schema", "check-schema", null);
+
+        await page.GotoAsync("studio/indices/tools/analysis");
+        await RunToolAsync(page, "analysis", "analyse", null);
+        await Assertions.Expect(page.Page.Locator("[data-workbench='analysis'] .lc-json")).ToContainTextAsync("quick");
+
+        await page.GotoAsync("studio/indices/tools/inspector");
+        await RunToolAsync(page, "inspector", "field-statistics", null);
+        await Assertions.Expect(page.Page.Locator("[data-workbench='inspector'] .lc-json")).ToContainTextAsync("title");
+
+        await page.GotoAsync("studio/aliases");
+        await RunToolAsync(page, "aliases", "update-aliases", """{ "actions": [ { "kind": "Add", "alias": "current", "indexName": "tools" } ] }""", confirm: true);
+        await RunToolAsync(page, "aliases", "list-aliases", null);
+        await Assertions.Expect(page.Page.Locator("[data-workbench='aliases'] .lc-json")).ToContainTextAsync("current");
+
+        await page.AssertCleanAsync();
+    }
+
+    [Fact]
+    public async Task AStartedOperationIsFollowedLiveToItsEnd()
+    {
+        await using StudioBrowserHost host = await StudioBrowserHost.StartAsync();
+        using IPlaywright playwright = await Playwright.CreateAsync();
+        await using IBrowser browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = true });
+        await using StudioPage page = await host.SignInAsync(browser, "admin", StudioBrowserHost.AdministratorPassword);
+        await CreateIndexAsync(page, "kept");
+
+        await page.GotoAsync("studio/operations");
+        await RunToolAsync(page, "operations", "start-force-merge", """{ "indexName": "kept", "maxSegments": 1 }""", confirm: true);
+        await page.Page.Locator("[data-action='list-operations']").ClickAsync();
+        await page.Page.Locator("[data-operation] .lc-link-button").First.ClickAsync();
+        ILocator watched = page.Page.Locator("[data-watched]");
+        await Assertions.Expect(watched.Locator(".lc-state[data-state='Succeeded']")).ToBeVisibleAsync(new() { Timeout = 30_000 });
+
+        await page.GotoAsync("studio/diagnostics");
+        await RunToolAsync(page, "diagnostics", "capabilities", null);
+        await Assertions.Expect(page.Page.Locator("[data-workbench='diagnostics'] .lc-json")).ToContainTextAsync("analysers");
+        await page.AssertCleanAsync();
+    }
+
+    [Fact]
+    public async Task AViewerIsOfferedOnlyReadingTools()
+    {
+        await using StudioBrowserHost host = await StudioBrowserHost.StartAsync();
+        using IPlaywright playwright = await Playwright.CreateAsync();
+        await using IBrowser browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = true });
+        await using StudioPage administrator = await host.SignInAsync(browser, "admin", StudioBrowserHost.AdministratorPassword);
+        await CreateIndexAsync(administrator, "read-only");
+        await using StudioPage viewer = await host.SignInAsync(browser, "viewer", StudioBrowserHost.ViewerPassword);
+
+        await viewer.GotoAsync("studio/indices/read-only/documents");
+        await Assertions.Expect(viewer.Page.Locator("[data-tool='multi-get']")).ToBeVisibleAsync();
+        Assert.Equal(0, await viewer.Page.Locator("[data-tool='delete-by-query'], [data-tool='bulk'], [data-action='import']").CountAsync());
+        await viewer.GotoAsync("studio/indices/read-only/schema");
+        await Assertions.Expect(viewer.Page.Locator("[data-tool='check-schema']")).ToBeVisibleAsync();
+        Assert.Equal(0, await viewer.Page.Locator("[data-tool='update-schema'], [data-tool='update-settings']").CountAsync());
+        await viewer.GotoAsync("studio/aliases");
+        Assert.Equal(0, await viewer.Page.Locator("[data-tool='update-aliases']").CountAsync());
+        Assert.Equal(0, await viewer.Page.GetByRole(AriaRole.Link, new() { Name = "Operations" }).CountAsync());
+        Assert.Equal(0, await viewer.Page.GetByRole(AriaRole.Link, new() { Name = "Diagnostics" }).CountAsync());
+        await viewer.AssertCleanAsync();
+    }
+
+    #endregion
+
     #region Rendering
 
     [Fact]
@@ -135,6 +222,22 @@ public sealed class StudioBrowserTests
     }
 
     #endregion
+
+    private static async Task RunToolAsync(StudioPage page, string workbench, string tool, string? request, bool confirm = false)
+    {
+        ILocator bench = page.Page.Locator($"[data-workbench='{workbench}']");
+        await bench.Locator($"[data-tool='{tool}']").ClickAsync();
+        await Assertions.Expect(bench.Locator($"[data-tool='{tool}'][aria-pressed='true']")).ToBeVisibleAsync();
+        if (request is not null)
+            await bench.Locator("[data-field='workbench-request'] textarea, textarea[data-field='workbench-request']").First.FillAsync(request);
+        if (confirm)
+            await bench.Locator("[data-field='workbench-confirm']").ClickAsync();
+        await bench.Locator("[data-action='workbench-run']").ClickAsync();
+        ILocator done = bench.Locator("[data-status='success'], [data-failure-code]").First;
+        await Assertions.Expect(done).ToBeVisibleAsync(new() { Timeout = 15_000 });
+        string? code = await done.GetAttributeAsync("data-failure-code");
+        Assert.True(code is null, $"{workbench}/{tool} failed with '{code}': {await done.InnerTextAsync()}");
+    }
 
     private static ILocator Field(StudioPage page, string name) =>
         page.Page.Locator($"[data-field='{name}'] input, [data-field='{name}'] textarea, input[data-field='{name}'], textarea[data-field='{name}']").First;
