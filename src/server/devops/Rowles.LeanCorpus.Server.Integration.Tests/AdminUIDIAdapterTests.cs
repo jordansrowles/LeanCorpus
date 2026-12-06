@@ -176,7 +176,7 @@ public sealed class AdminUIDIAdapterTests
             LeanDocument document = new();
             document.Add(new StringField("id", id, stored: true));
             document.Add(new TextField("body", body, stored: true));
-            operation.Writer.AddDocument(document);
+            await operation.Writer.AddDocumentAsync(document, Ct);
         }
         operation.Commit(refresh: true);
         return services;

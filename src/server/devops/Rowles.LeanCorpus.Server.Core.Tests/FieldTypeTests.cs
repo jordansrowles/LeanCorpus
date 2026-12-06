@@ -69,20 +69,20 @@ public sealed class FieldTypeTests
     {
         await using IndexScope scope = await IndexScope.OpenAsync([new IndexFieldDefinition("client", IndexFieldType.Ip, true, true)]);
         await scope.IndexAsync(
-            ("a", """{"client":"10.0.0.1"}"""),
-            ("b", """{"client":"10.0.0.200"}"""),
+            ("a", """{"client":"192.0.2.1"}"""),
+            ("b", """{"client":"192.0.2.200"}"""),
             ("c", """{"client":"192.168.1.5"}"""),
             ("d", """{"client":"2001:db8::1"}"""));
 
-        Assert.Equal(["a", "d"], await scope.IdsAsync(new TermsQueryDefinition("client", ["10.0.0.1", "2001:db8::1"])));
-        Assert.Equal(["a", "b"], await scope.IdsAsync(new RangeQueryDefinition("client", "10.0.0.0", "10.0.0.255")));
-        Assert.Equal(["a"], await scope.IdsAsync(new RangeQueryDefinition("client", To: "10.0.0.200", IncludeTo: false)));
+        Assert.Equal(["a", "d"], await scope.IdsAsync(new TermsQueryDefinition("client", ["192.0.2.1", "2001:db8::1"])));
+        Assert.Equal(["a", "b"], await scope.IdsAsync(new RangeQueryDefinition("client", "192.0.2.0", "192.0.2.255")));
+        Assert.Equal(["a"], await scope.IdsAsync(new RangeQueryDefinition("client", To: "192.0.2.200", IncludeTo: false)));
         Assert.Equal(["d"], await scope.IdsAsync(new RangeQueryDefinition("client", From: "2001:db8::")));
 
-        Assert.Equal("schema_validation", await scope.RejectedAsync("""{"client":"10.0.0.300"}"""));
-        Assert.Equal("invalid_range", await scope.FailureAsync(new RangeQueryDefinition("client", "10.0.0.1", "2001:db8::1")));
+        Assert.Equal("schema_validation", await scope.RejectedAsync("""{"client":"192.0.2.300"}"""));
+        Assert.Equal("invalid_range", await scope.FailureAsync(new RangeQueryDefinition("client", "192.0.2.1", "2001:db8::1")));
         Assert.Equal("invalid_range", await scope.FailureAsync(new TermsQueryDefinition("client", ["not an address"])));
-        Assert.Equal("invalid_query_field", await scope.FailureAsync(new TermQueryDefinition("client", "10.0.0.1")));
+        Assert.Equal("invalid_query_field", await scope.FailureAsync(new TermQueryDefinition("client", "192.0.2.1")));
     }
 
     [Fact]

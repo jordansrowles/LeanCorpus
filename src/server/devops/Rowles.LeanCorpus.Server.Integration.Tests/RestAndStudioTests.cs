@@ -272,8 +272,8 @@ public sealed class RestAndStudioTests
             refresh = true,
             operations = new object[]
             {
-                new { kind = 0, documentId = "london", document = new { name = "London", location = new { lat = 51.5074, lon = -0.1278 }, client = "10.0.0.1" } },
-                new { kind = 0, documentId = "paris", document = new { name = "Paris", location = new { lat = 48.8566, lon = 2.3522 }, client = "10.0.0.9" } },
+                new { kind = 0, documentId = "london", document = new { name = "London", location = new { lat = 51.5074, lon = -0.1278 }, client = "192.0.2.1" } },
+                new { kind = 0, documentId = "paris", document = new { name = "Paris", location = new { lat = 48.8566, lon = 2.3522 }, client = "192.0.2.9" } },
             },
         })) { }
 
@@ -284,7 +284,7 @@ public sealed class RestAndStudioTests
         Assert.Equal("london", Assert.Single(near.RootElement.GetProperty("value").GetProperty("hits").EnumerateArray()).GetProperty("documentId").GetString());
         using JsonDocument named = await SendSuccessAsync(client, HttpMethod.Post, "/v1/indices/places/search", new
         {
-            query = new { kind = "range", field = "client", from = "10.0.0.5" },
+            query = new { kind = "range", field = "client", from = "192.0.2.5" },
         });
         Assert.Equal("paris", Assert.Single(named.RootElement.GetProperty("value").GetProperty("hits").EnumerateArray()).GetProperty("documentId").GetString());
 

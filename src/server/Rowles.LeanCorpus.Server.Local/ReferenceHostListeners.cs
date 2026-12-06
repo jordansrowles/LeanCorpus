@@ -14,10 +14,14 @@ namespace Rowles.LeanCorpus.Server.Local;
 internal static class ReferenceHostListeners
 {
     /// <summary>The default browser listeners, for Studio and REST.</summary>
-    internal static readonly string[] DefaultListeners = ["http://127.0.0.1:5080", "http://[::1]:5080"];
+    internal static readonly string[] DefaultListeners = Loopback(5080);
 
     /// <summary>The default plain HTTP/2 listeners for gRPC.</summary>
-    internal static readonly string[] DefaultGrpcListeners = ["http://127.0.0.1:5081", "http://[::1]:5081"];
+    internal static readonly string[] DefaultGrpcListeners = Loopback(5081);
+
+    // Plain HTTP is the default only on loopback; ListenerExposureGuard refuses it on any other address unless acknowledged.
+    private static string[] Loopback(int port) =>
+        [$"{Uri.UriSchemeHttp}://127.0.0.1:{port}", $"{Uri.UriSchemeHttp}://[::1]:{port}"];
 
     /// <summary>Binds every listener on <paramref name="kestrel"/>.</summary>
     /// <exception cref="InvalidOperationException">A listener is not a valid http or https address.</exception>

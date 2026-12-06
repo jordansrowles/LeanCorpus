@@ -344,7 +344,7 @@ public sealed partial class LocalServerCore
             case InspectionResource.Documents:
                 using (SearcherLease documentLease = entry!.Runtime.Searchers.AcquireLease())
                 {
-                    TopDocs docs = documentLease.Searcher.Search(new MatchAllDocsQuery(), request.Limit);
+                    TopDocs docs = documentLease.Searcher.Search(new MatchAllDocsQuery(), request.Limit, cancellationToken);
                     payload = docs.ScoreDocs.Select(score => ToBoundedInspectionDocument(documentLease, score, _options.MaximumInspectionValueLength)).ToArray();
                     truncated = docs.TotalHits > request.Limit;
                 }

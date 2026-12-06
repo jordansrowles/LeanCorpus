@@ -152,7 +152,7 @@ internal sealed class OperationRegistry : IDisposable
         bool dequeued;
         lock (_schedule)
             dequeued = Remove(entry);
-        entry.Cancellation.Cancel();
+        await entry.Cancellation.CancelAsync().ConfigureAwait(false);
         if (dequeued)
         {
             await CompleteAsync(entry, OperationState.Cancelled, null, null).ConfigureAwait(false);

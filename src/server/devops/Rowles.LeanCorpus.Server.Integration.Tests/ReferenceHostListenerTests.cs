@@ -56,10 +56,20 @@ public sealed class ReferenceHostListenerTests
         }
     }
 
+    // The muxer that runs this test host: DOTNET_HOST_PATH when the SDK sets it, otherwise the root of the running runtime.
+    private static string DotnetHost()
+    {
+        string? host = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH");
+        if (!string.IsNullOrEmpty(host) && File.Exists(host))
+            return host;
+        string root = Path.GetFullPath(Path.Combine(System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory(), "..", "..", ".."));
+        return Path.Combine(root, OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet");
+    }
+
     private static Process Start(string workingDirectory, params string[] arguments)
     {
         string assembly = HostAssembly();
-        ProcessStartInfo start = new("dotnet")
+        ProcessStartInfo start = new(DotnetHost())
         {
             WorkingDirectory = workingDirectory,
             RedirectStandardOutput = true,

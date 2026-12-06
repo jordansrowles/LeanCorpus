@@ -16,7 +16,7 @@ public sealed partial class LocalIndexHandle
         try
         {
             ThrowIfClosing();
-            return _runtime.Commits.Commit(refresh);
+            return await _runtime.Commits.CommitAsync(refresh, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -93,8 +93,6 @@ public sealed partial class LocalIndexHandle
                 return new CommitRejected("A commit cannot be installed into an active writable local copy.");
             if (lease is not RuntimeCommitSnapshotLease source)
                 return new CommitRejected("The snapshot lease was not created by this Community local store.");
-            if (source is not ICommitSnapshotSource)
-                return new CommitRejected("The commit snapshot cannot be materialised by this local store.");
             if (!string.Equals(source.SchemaHash, Descriptor.SchemaHash, StringComparison.Ordinal))
                 return new CommitRejected("The commit snapshot schema does not match this local physical index.");
             using (var current = _runtime.Searchers.AcquireLease())

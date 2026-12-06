@@ -30,7 +30,7 @@ public sealed partial class LocalIndexHandle
             ThrowIfClosing();
             if (Mode == mode) return;
             if (Mode == LocalIndexOpenMode.ReadWrite)
-                _ = _runtime.Commits.Commit(refresh: true);
+                _ = await _runtime.Commits.CommitAsync(refresh: true, CancellationToken.None).ConfigureAwait(false);
             ReleaseHeldSnapshots();
             await _runtime.DisposeAsync().ConfigureAwait(false);
             _runtime = await CreateRuntimeAsync(mode, CancellationToken.None).ConfigureAwait(false);
@@ -67,7 +67,7 @@ public sealed partial class LocalIndexHandle
             ThrowIfClosing();
             LocalIndexOpenMode mode = Mode;
             if (mode == LocalIndexOpenMode.ReadWrite)
-                _ = _runtime.Commits.Commit(refresh: true);
+                _ = await _runtime.Commits.CommitAsync(refresh: true, CancellationToken.None).ConfigureAwait(false);
             ReleaseHeldSnapshots();
             await _runtime.DisposeAsync().ConfigureAwait(false);
             Descriptor = previous with { Schema = schema, SchemaHash = schemaHash };
@@ -115,7 +115,7 @@ public sealed partial class LocalIndexHandle
             ThrowIfClosing();
             LocalIndexOpenMode mode = Mode;
             if (mode == LocalIndexOpenMode.ReadWrite)
-                _ = _runtime.Commits.Commit(refresh: true);
+                _ = await _runtime.Commits.CommitAsync(refresh: true, CancellationToken.None).ConfigureAwait(false);
             ReleaseHeldSnapshots();
             await _runtime.DisposeAsync().ConfigureAwait(false);
             try
