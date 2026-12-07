@@ -8,6 +8,8 @@ Community Server 0.1.0-alpha.1 targets .NET 10 and .NET 11. Building from source
 
 Select .NET 10 with `./devops server start -Framework net10.0`; the default is `net11.0`.
 
+Studio's scripts and styles are served from the static assets manifest that build and publish output carry. Run from a NuGet package cache, `LeanCorpus.Server.Local` has no manifest: REST and gRPC still start, the host logs a warning, and Studio needs a built or published host.
+
 The default listeners are http://127.0.0.1:5080 and http://[::1]:5080 for browsers, Studio and REST, and http://127.0.0.1:5081 and http://[::1]:5081 for gRPC. The gRPC listeners accept HTTP/2 only, because plain HTTP cannot negotiate HTTP/2 alongside HTTP/1.1; with HTTPS, both protocols share one listener. Indexes are stored below data/ in the host content root. Press Ctrl+C to stop the process. Set LeanCorpus:DataRoot in configuration, or pass an application argument, to select another data root.
 
 For a trusted network only:

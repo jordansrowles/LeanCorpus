@@ -32,4 +32,11 @@
   <ItemGroup>
     <None Include="..\README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
+  <!-- The browser scripts belong to the built or published host, not to this application package, which would otherwise
+       carry them as library static web assets with build props for anything that references it. -->
+  <Target Name="ExcludeStaticWebAssetsFromPackage" AfterTargets="IncludeStaticWebAssetsPackItems;CrossTargetingIncludeStaticWebAssets">
+    <ItemGroup>
+      <Content Remove="@(_StaticWebAssetsFilesToPack)" />
+    </ItemGroup>
+  </Target>
 </Project>

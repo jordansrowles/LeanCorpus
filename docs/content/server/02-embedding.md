@@ -14,12 +14,14 @@ builder.Services
 builder.Services.AddGrpc();
 
 app.UseLeanCorpusServerSecurity();
+app.UseLeanCorpusStudio();
+app.MapStaticAssets();
 app.MapLeanCorpusServerEndpoints();
 app.MapLeanCorpusServerGrpc();
 app.MapLeanCorpusStudio();
 ~~~
 
-AddLeanCorpusServerAspNetCore registers the Core service interfaces used by the REST adapter. MapLeanCorpusServerGrpc maps the gRPC services over those same interfaces. AddLeanCorpusServerSecurity adds the Server-owned users, API keys, roles and audit log and plugs them into the Core authentication and authorisation ports. AddLeanCorpusStudio and MapLeanCorpusStudio expose Studio at /studio and require the Server-owned security.
+AddLeanCorpusServerAspNetCore registers the Core service interfaces used by the REST adapter. MapLeanCorpusServerGrpc maps the gRPC services over those same interfaces. AddLeanCorpusServerSecurity adds the Server-owned users, API keys, roles and audit log and plugs them into the Core authentication and authorisation ports. AddLeanCorpusStudio registers Studio's Blazor components and the Admin UI; UseLeanCorpusStudio adds Studio's security headers and antiforgery, MapStaticAssets serves the Fluent UI, Admin UI and Studio assets, and MapLeanCorpusStudio maps the pages at /studio with interactive server rendering. Studio requires the Server-owned security. If the host project has no `.razor` files of its own, set `<RequiresAspNetWebAssets>true</RequiresAspNetWebAssets>` in its project file so that `_framework/blazor.web.js` is published, as Server.Local does. When running from build output outside Development, call `builder.WebHost.UseStaticWebAssets()` so that package assets resolve; a published host needs nothing extra.
 
 Without AddLeanCorpusServerSecurity, Core keeps its anonymous default so that a host can supply its own identity through ServerPortSet. To put index management inside an existing application instead of hosting Studio, use the Admin UI package described on the [Studio](06-studio.md) page.
 

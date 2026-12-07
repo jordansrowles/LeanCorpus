@@ -33,6 +33,25 @@ relates-to: [ADR-S006, ADR-S009]
 | Storage | `system/security.json` under the data root, written atomically with owner-only permissions on Unix; `system`, `system/keys` and `system/audit` are owner-only directories. No database. |
 | Audit | Append-only JSONL under `system/audit` with size rotation. Records sign-in, security changes, writes and administration with actor, role, transport, correlation id and outcome; reads only when `AuditReads` is set. Secrets never reach the audit log or the store. |
 
+### Interactive Studio sessions
+
+Studio pages run as Blazor Interactive Server circuits, which outlive the request that signed the user in. Three rules keep a circuit no stronger than a request:
+
+- **Revalidation.** A revalidating authentication state provider checks every 30 seconds that the user still exists and that the security stamp is unchanged, and ends the circuit's signed-in state when it is not. Before every action the Admin UI gate checks the same thing again, so a role or password change refuses the next click with `session_expired` rather than waiting for the interval.
+- **Caller scope.** Each action runs inside an `InvocationCallerScope` that carries the verified principal, the correlation id and transport `studio`. The authentication port reads the scope before the HTTP context, so Core authorises the circuit's user, never the user of whichever request happens to be current. A client cannot set the scope; only the server-side gate enters it.
+- **Account forms stay plain HTTP.** Setup, sign-in and sign-out are static server-rendered forms with antiforgery tokens, so Identity sets and clears its cookie on ordinary responses. Sign-in returns only to Studio addresses and applies the same rate limit and lockout as before.
+
+### Content-Security-Policy
+
+Every Studio response sends:
+
+~~~text
+default-src 'none'; script-src 'self' 'nonce-{per response}'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;
+font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'
+~~~
+
+with `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and `Cache-Control: no-store`. Scripts must come from the host or carry the response's nonce; there is no `unsafe-inline` or `unsafe-eval` for script. `connect-src 'self'` covers the circuit's same-origin WebSocket. Styles allow `'unsafe-inline'`: Fluent UI Blazor's web components inject `<style>` elements and render `style` attributes at run time, which a nonce or hash cannot cover. This was measured under the enforced policy in Chromium and Firefox. Inline styles cannot run script, and every value Studio renders is text, never markup, so the exception does not weaken script protection; it does mean that injected markup could restyle a page, which the text-only rendering rule prevents. A browser test fails on any policy violation, console error or request to another origin.
+
 Account handling is ASP.NET Core Identity rather than Server code, because Identity's password, lockout and session logic is standardised and hardened far beyond what the Server could build. Identity Core is used without Entity Framework: the Server supplies only a user store over `system/security.json`, the fixed role as a claim, and first-run setup. Identity has no API keys, so the key scheme is the Server's own, built from ASP.NET Core authentication handlers, `RandomNumberGenerator`, SHA-256 and fixed-time comparison. Cookies, Data Protection and antiforgery are ASP.NET Core's.
 
 ## Consequences
@@ -45,3 +64,4 @@ A default `Server.Local` start is safe to leave running and fails closed when ex
 | --- | --- | --- | --- |
 | 2026-12-04 | Proposed | Original decision proposed with the Server and Studio CE workstream. | Uncommitted |
 | 2026-12-05 | Amended | Local users moved from Server-written account logic onto ASP.NET Core Identity (`UserManager`, `SignInManager`, `SecurityStampValidator`) over a JSON user store; still Proposed. | Uncommitted |
+| 2026-12-06 | Amended | Added interactive circuit revalidation, the caller scope and the Studio Content-Security-Policy, including the inline style exception that Fluent UI Blazor needs; still Proposed. | `c1dfad54e` |

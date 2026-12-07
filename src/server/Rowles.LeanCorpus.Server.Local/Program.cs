@@ -72,7 +72,13 @@ application.Use(async (context, next) =>
 });
 application.UseLeanCorpusServerSecurity();
 application.UseLeanCorpusStudio();
-application.MapStaticAssets();
+// Build and publish output carry the static assets manifest. Run straight from a package cache it is absent: the API
+// still starts, and Studio needs a built or published host for its scripts and styles.
+string staticAssetsManifest = Path.Combine(AppContext.BaseDirectory, $"{application.Environment.ApplicationName}.staticwebassets.endpoints.json");
+if (File.Exists(staticAssetsManifest))
+    application.MapStaticAssets();
+else
+    application.Logger.LogWarning("Static assets manifest {Manifest} was not found; Studio pages need a built or published host.", staticAssetsManifest);
 application.MapLeanCorpusServerEndpoints();
 application.MapLeanCorpusServerGrpc();
 application.MapLeanCorpusStudio();

@@ -1,8 +1,14 @@
+using System.Net;
+using System.Security.Claims;
+using System.Text.Encodings.Web;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Rowles.LeanCorpus.AdminUI;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Documents;
@@ -11,9 +17,14 @@ using Rowles.LeanCorpus.Server.Abstractions.Contracts.Inspection;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Search;
 using Rowles.LeanCorpus.Server.Abstractions.Services;
 
+// An interactive server Blazor host that renders the packaged Admin UI under its own prefix and serves the package's
+// static assets from the installed packages, with nothing fetched from anywhere else.
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls("http://127.0.0.1:0");
-builder.Services.AddAuthorization(options => options.AddPolicy("consumer-open", policy => policy.RequireAssertion(static _ => true)));
+builder.WebHost.UseStaticWebAssets();
+builder.Services.AddAuthentication(ConsumerAuthentication.SchemeName).AddScheme<AuthenticationSchemeOptions, ConsumerAuthentication>(ConsumerAuthentication.SchemeName, null);
+builder.Services.AddAuthorization(options => options.AddPolicy("consumer-open", policy => policy.RequireAuthenticatedUser()));
+builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 builder.Services.AddSingleton<ConsumerServices>();
 builder.Services.AddSingleton<IIndexService>(static provider => provider.GetRequiredService<ConsumerServices>());
 builder.Services.AddSingleton<IInspectionService>(static provider => provider.GetRequiredService<ConsumerServices>());
@@ -29,21 +40,47 @@ builder.Services.AddLeanCorpusAdminUI(options =>
     options.AdministerPolicy = "consumer-open";
 });
 var app = builder.Build();
+app.UseAuthentication();
 app.UseAuthorization();
-app.MapLeanCorpusAdminUI();
+app.UseAntiforgery();
+app.MapStaticAssets();
+app.MapRazorComponents<Consumer.App>().AddInteractiveServerRenderMode();
 try
 {
     await app.StartAsync();
     string address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()?.Addresses.Single()
         ?? throw new InvalidOperationException("Admin UI consumer did not bind an endpoint.");
-    using var client = new HttpClient();
-    string html = await client.GetStringAsync(new Uri(new Uri(address), "/admin/search"));
+    using var client = new HttpClient { BaseAddress = new Uri(address) };
+    string html = await client.GetStringAsync("/admin/search");
     if (!html.Contains("<h1>Indices</h1>", StringComparison.Ordinal) || !html.Contains("No indices.", StringComparison.Ordinal))
         throw new InvalidDataException("The packaged Admin UI did not render its index list under the host prefix.");
+    foreach ((string asset, string marker) in new[]
+    {
+        ("/_content/Rowles.LeanCorpus.AdminUI/leancorpus-admin.css", ".lc-workbench"),
+        ("/_content/Microsoft.FluentUI.AspNetCore.Components/Microsoft.FluentUI.AspNetCore.Components.bundle.scp.css", "{"),
+        ("/_framework/blazor.web.js", "Blazor"),
+    })
+    {
+        using HttpResponseMessage response = await client.GetAsync(asset);
+        string body = await response.Content.ReadAsStringAsync();
+        if (response.StatusCode != HttpStatusCode.OK || !body.Contains(marker, StringComparison.Ordinal))
+            throw new InvalidDataException($"The host did not serve '{asset}' from the installed packages: {(int)response.StatusCode}, {body.Length} characters.");
+    }
     await app.StopAsync();
 }
 finally { await app.DisposeAsync(); }
 Console.WriteLine("ADMINUI package host passed.");
+
+// Signs every request in as one user, standing in for the host application's own sign-in.
+sealed class ConsumerAuthentication(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
+    : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+{
+    public const string SchemeName = "consumer";
+
+    protected override Task<AuthenticateResult> HandleAuthenticateAsync() =>
+        Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, "consumer")], SchemeName)), SchemeName)));
+}
 
 sealed class ConsumerServices : IIndexService, IInspectionService, IHealthService, IIndexMaintenanceService, ISearchService, IDocumentService
 {

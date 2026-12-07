@@ -30,7 +30,7 @@ Public contracts remain safe to consume from different hosts. Each host retains 
 
 ## Proposed amendment (2026-12-04)
 
-The AOT boundary covers `Server.Abstractions`, `Server.Core` and the `LeanCorpus.Client` gRPC client package, which has no ASP.NET Core dependency. `LeanCorpus.AdminUI` and `LeanCorpus.Studio` use Razor Pages and cookie authentication and are JIT-only ([ADR-S006](ADR-S006-admin-ui-and-studio-packaging-and-hosting.md)), so the default `Server.Local` host is JIT. A headless AOT host serving only gRPC and REST with API keys remains possible, but needs its own publish-and-run qualification, including the API key authentication handler.
+The AOT boundary covers `Server.Abstractions`, `Server.Core` and the `LeanCorpus.Client` gRPC client package, which has no ASP.NET Core dependency. `LeanCorpus.AdminUI` and `LeanCorpus.Studio` use Blazor Interactive Server, Fluent UI Blazor and cookie authentication and are JIT-only ([ADR-S006](ADR-S006-admin-ui-and-studio-packaging-and-hosting.md)), so the default `Server.Local` host is JIT. A headless AOT host serving only gRPC and REST with API keys remains possible, but needs its own publish-and-run qualification, including the API key authentication handler.
 
 ## Changes
 
@@ -39,3 +39,4 @@ The AOT boundary covers `Server.Abstractions`, `Server.Core` and the `LeanCorpus
 | 2026-08-07 | Accepted | Original decision accepted. | `fb02e9398` |
 | 2026-10-17 | Amended | Added the supported .NET 10 and .NET 11 framework matrix and separated managed-test evidence from Native AOT qualification. | `0b84efc64` |
 | 2026-12-04 | Amended | Proposed, pending acceptance: Added the client package to the AOT boundary and placed Admin UI, Studio and the default Server.Local host outside it. | Uncommitted |
+| 2026-12-06 | Amended | Proposed, pending acceptance: Admin UI and Studio now use Blazor Interactive Server and Fluent UI Blazor; they remain outside the AOT boundary. | `c1dfad54e` |
