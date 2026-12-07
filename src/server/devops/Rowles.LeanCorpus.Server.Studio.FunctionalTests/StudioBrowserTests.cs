@@ -120,6 +120,10 @@ public sealed class StudioBrowserTests
         await RunToolAsync(page, "aliases", "list-aliases", null);
         await Assertions.Expect(page.Page.Locator("[data-workbench='aliases'] .lc-json")).ToContainTextAsync("current");
 
+        // The settings view shows the limits this host was configured with.
+        await page.GotoAsync("studio/diagnostics");
+        await Assertions.Expect(page.Page.Locator("[data-limit='MaximumBulkOperations'] td").Last).ToHaveTextAsync("100");
+
         await page.AssertCleanAsync();
     }
 

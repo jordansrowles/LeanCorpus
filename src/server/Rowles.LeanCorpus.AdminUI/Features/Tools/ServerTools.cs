@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Rowles.LeanCorpus.AdminUI.Components.Workbench;
 using Rowles.LeanCorpus.AdminUI.Hosting;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Administration;
+using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Operations;
 using Rowles.LeanCorpus.Server.Abstractions.Serialisation;
@@ -13,7 +14,7 @@ namespace Rowles.LeanCorpus.AdminUI.Features.Tools;
 /// Server-wide service calls: aliases, long-running operations and diagnostics. A host that does not provide a
 /// service, such as an application hosting only the dependency-injection adapter, simply offers none of its actions.
 /// </summary>
-public sealed class ServerTools(WorkbenchActions actions, IServiceProvider services)
+public sealed class ServerTools(WorkbenchActions actions, LeanCorpusAdminAccess access, IServiceProvider services)
 {
     private readonly IIndexService? _indices = services.GetService<IIndexService>();
     private readonly IDiagnosticsService? _diagnostics = services.GetService<IDiagnosticsService>();
@@ -26,6 +27,15 @@ public sealed class ServerTools(WorkbenchActions actions, IServiceProvider servi
 
     /// <summary>Whether the host provides diagnostics or administration calls.</summary>
     public bool HasDiagnostics => _diagnostics is not null || _administration is not null;
+
+    /// <summary>
+    /// Reads the server's capabilities, with its effective limits, as an administrator; <see langword="null"/> when
+    /// the host has no index service.
+    /// </summary>
+    public async ValueTask<ServiceResult<ServerCapabilities>?> ReadCapabilitiesAsync(CancellationToken cancellationToken = default) =>
+        _indices is { } indices
+            ? await access.RunAsync(AdminPermission.Administer, token => indices.GetCapabilitiesAsync(token), cancellationToken).ConfigureAwait(false)
+            : null;
 
     #region Aliases
 
