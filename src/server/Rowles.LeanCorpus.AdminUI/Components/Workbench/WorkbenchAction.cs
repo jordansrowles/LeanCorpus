@@ -1,4 +1,5 @@
 using Rowles.LeanCorpus.AdminUI.Hosting;
+using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
 
 namespace Rowles.LeanCorpus.AdminUI.Components.Workbench;
 
@@ -12,8 +13,10 @@ public sealed class WorkbenchAction
         AdminPermission permission,
         string? template,
         bool changesData,
+        OperationKind? operation,
         Func<string?, CancellationToken, ValueTask<WorkbenchOutcome>> run)
     {
+        Operation = operation;
         Key = key;
         Title = title;
         Description = description;
@@ -40,6 +43,9 @@ public sealed class WorkbenchAction
 
     /// <summary>Whether running the action changes data, so the user must confirm it first.</summary>
     public bool ChangesData { get; }
+
+    /// <summary>The operation the action needs from the services, when they may not support it; the action is not offered then.</summary>
+    public OperationKind? Operation { get; }
 
     internal Func<string?, CancellationToken, ValueTask<WorkbenchOutcome>> Run { get; }
 }

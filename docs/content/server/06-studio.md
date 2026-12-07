@@ -91,6 +91,8 @@ Render the `LeanCorpusAdmin` component from one page under the prefix, passing t
 <link rel="stylesheet" href="_content/Rowles.LeanCorpus.AdminUI/leancorpus-admin.css" />
 ~~~
 
+An application mounted below a path base calls `app.UsePathBase("/apps")` and then `app.UseRouting()` before authentication, so that endpoints, including the interactive connection, are matched without the path base, and sets the document's `<base href>` from `Request.PathBase`. The Admin UI builds its links from the base address and its prefix, so it needs nothing more. NDJSON import accepts files up to `MaximumImportBytes` (256 MiB by default), streamed in batches.
+
 `OperationsPanel`, `Workbench` with `IndexTools` or `ServerTools`, and `NdjsonImport` can also be placed on the host's own pages. If the host project has no `.razor` files of its own, set `<RequiresAspNetWebAssets>true</RequiresAspNetWebAssets>` in its project file so that `_framework/blazor.web.js` is published.
 
 Applications that register their indexes in code with `LeanCorpus.DI`, rather than embedding Server Core, can run the same components over those indexes with the `LeanCorpus.AdminUI.DI` package:
@@ -106,7 +108,7 @@ builder.Services
     .AddLeanCorpusAdminUI();
 ~~~
 
-These indexes have no server schema, so the components list, inspect and maintain them, search them with match-all, term, terms, prefix, query-string and boolean queries, and show stored fields as they are. Creating, deleting and writing are refused with `feature_unavailable`; the application owns those. Operations, aliases and diagnostics need a Server and are not offered. The adapter does no authorisation of its own, so do not expose its services through another transport.
+These indexes have no server schema, so the components list, inspect and maintain them, search them with match-all, term, terms, prefix, query-string and boolean queries, and show stored fields as they are. Creating, deleting, changing settings or schema and writing documents are refused with `feature_unavailable`, because the application owns those; the adapter declares them through `IServiceFeatures` (in `LeanCorpus.Server.Abstractions`), so the components do not offer them. Any other set of services can register `IServiceFeatures` in the same way. Operations, aliases and diagnostics need a Server and are not offered. The adapter does no authorisation of its own, so do not expose its services through another transport.
 
 The application supplies identity and the three policies; the defaults only require an authenticated user. Every action is checked against the policy when it runs and passed to the services as the signed-in user. To check more than the policy on each action, as Studio does with the security stamp, register an `ILeanCorpusAdminCallerValidator`. Set `AuditTransport` to name the UI in the audit log.
 

@@ -21,7 +21,7 @@
     }
 }
 
-@if (Access.CanOperate)
+@if (Access.CanOperate && Access.Supports(OperationKind.WriteDocuments))
 {
     <h2>Index or replace a document</h2>
     <div class="lc-form">

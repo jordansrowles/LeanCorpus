@@ -9,10 +9,12 @@ using Rowles.LeanCorpus.AdminUI.Features.Maintenance;
 using Rowles.LeanCorpus.AdminUI.Features.Search;
 using Rowles.LeanCorpus.AdminUI.Features.Tools;
 using Rowles.LeanCorpus.AdminUI.Components.Workbench;
+using Rowles.LeanCorpus.AdminUI.Hosting;
 using Rowles.LeanCorpus.DependencyInjection;
 using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Document.Fields;
 using Rowles.LeanCorpus.Index;
+using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Documents;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Inspection;
@@ -77,6 +79,13 @@ public sealed class AdminUIDIAdapterTests
             Assert.Null(server.Operations);
             Assert.Empty(server.StartOperations());
             Assert.Equal(["capabilities"], server.Diagnostics().Select(static action => action.Key));
+            // What the adapter refuses is declared, so the components do not offer it.
+            AdminAccess access = await scope.ServiceProvider.GetRequiredService<LeanCorpusAdminAccess>().GetAccessAsync(Ct);
+            Assert.True(access.CanAdminister);
+            Assert.False(access.Supports(OperationKind.CreateIndex));
+            Assert.False(access.Supports(OperationKind.WriteDocuments));
+            Assert.True(access.Supports(OperationKind.CommitIndex));
+            Assert.All(tools.Documents("products").Where(static action => action.ChangesData), action => Assert.False(access.Supports(action.Operation!.Value)));
             Assert.Equal("invalid_request", SearchActions.Parse("""{ "query": { "kind": "matchAll" }, "size": 1000 }""").Failure?.Code);
             Assert.Equal("invalid_json", SearchActions.Parse("{").Failure?.Code);
 

@@ -6,7 +6,7 @@
 
 <header class="lc-page-header">
     <h1>Indices</h1>
-    @if (_access.CanAdminister)
+    @if (_canCreate)
     {
         <FluentButton Appearance="ButtonAppearance.Primary" OnClick="OpenCreateAsync" data-action="create-index">Create index</FluentButton>
     }
@@ -24,7 +24,7 @@
 }
 else if (_rows.Count == 0)
 {
-    <p class="lc-empty">No indices.@(_access.CanAdminister ? " Create one to get started." : string.Empty)</p>
+    <p class="lc-empty">No indices.@(_canCreate ? " Create one to get started." : string.Empty)</p>
 }
 else
 {
@@ -53,7 +53,7 @@ else
     </ul>
 }
 
-@if (_access.CanAdminister)
+@if (_canCreate)
 {
     <FluentDialog @ref="_createDialog" Modal="true" aria-label="Create index">
         <FluentDialogBody>
@@ -80,6 +80,7 @@ else
     private readonly RequestGate _gate = new();
     private readonly GridSort<IndexRow> _byName = GridSort<IndexRow>.ByAscending(row => row.Name);
     private AdminAccess _access = AdminAccess.None;
+    private bool _canCreate;
     private IReadOnlyList<IndexRow>? _rows;
     private ApiFailure? _failure;
     private string? _requestId;
@@ -95,6 +96,7 @@ else
     protected override async Task OnInitializedAsync()
     {
         _access = await Access.GetAccessAsync();
+        _canCreate = _access.CanAdminister && _access.Supports(OperationKind.CreateIndex);
         await LoadAsync();
     }
 

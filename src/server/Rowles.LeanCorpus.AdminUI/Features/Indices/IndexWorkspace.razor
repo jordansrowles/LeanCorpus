@@ -83,7 +83,7 @@
     private bool IsVisible(string section) => section switch
     {
         IndexSections.Maintenance => _access.CanOperate,
-        IndexSections.Delete => _access.CanAdminister,
+        IndexSections.Delete => _access.CanAdminister && _access.Supports(OperationKind.DeleteIndex),
         _ => true,
     };
 

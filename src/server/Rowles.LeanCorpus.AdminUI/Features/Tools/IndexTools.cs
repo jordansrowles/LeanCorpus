@@ -48,11 +48,11 @@ public sealed class IndexTools(
             actions.Create("update-schema", "Update schema",
                 "Applies a compatible schema change. Run the check first; a change that needs confirmation returns a token to send back.",
                 AdminPermission.Administer, schema, Contracts.UpdateIndexSchemaRequest, Contracts.SchemaCompatibilityResponse,
-                (request, token) => indices.UpdateSchemaAsync(request with { IndexName = indexName }, token), changesData: true),
+                (request, token) => indices.UpdateSchemaAsync(request with { IndexName = indexName }, token), changesData: true, OperationKind.UpdateIndexSchema),
             actions.Create("update-settings", "Update settings",
                 "Changes the refresh and commit intervals, the default field and the query clause limit. Intervals are written as hh:mm:ss.",
                 AdminPermission.Administer, new UpdateIndexSettingsRequest(indexName, current.Settings), Contracts.UpdateIndexSettingsRequest, Contracts.IndexSummary,
-                (request, token) => indices.UpdateSettingsAsync(request with { IndexName = indexName }, token), changesData: true),
+                (request, token) => indices.UpdateSettingsAsync(request with { IndexName = indexName }, token), changesData: true, OperationKind.UpdateIndexSettings),
         ];
     }
 
@@ -77,7 +77,7 @@ public sealed class IndexTools(
             actions.Create("delete-by-query", "Delete by query",
                 "Deletes every document matching the query. Preview the count first with the same query; this cannot be undone.",
                 AdminPermission.Operate, new DeleteByQueryRequest(sampleQuery, Refresh: true), Contracts.DeleteByQueryRequest, Contracts.DeleteByQueryResponse,
-                (request, token) => documents.DeleteByQueryAsync(indexName, request, token), changesData: true),
+                (request, token) => documents.DeleteByQueryAsync(indexName, request, token), changesData: true, OperationKind.WriteDocuments),
             actions.Create("bulk", "Bulk write",
                 "Indexes, updates and deletes several documents in one request. An idempotency key makes a retried request safe.",
                 AdminPermission.Operate,
@@ -87,7 +87,7 @@ public sealed class IndexTools(
                     new BulkDocumentOperation(DocumentOperationKind.Delete, "second-id"),
                 ], Refresh: true, IdempotencyKey: "replace-with-a-unique-key"),
                 Contracts.BulkDocumentsRequest, Contracts.BulkDocumentsResponse,
-                (request, token) => documents.BulkAsync(request with { IndexName = indexName }, token), changesData: true),
+                (request, token) => documents.BulkAsync(request with { IndexName = indexName }, token), changesData: true, OperationKind.WriteDocuments),
         ];
     }
 

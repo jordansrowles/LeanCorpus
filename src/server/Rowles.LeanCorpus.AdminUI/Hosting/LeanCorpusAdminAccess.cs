@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
@@ -5,6 +6,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
 using Rowles.LeanCorpus.Server.Abstractions.Ports;
+using Rowles.LeanCorpus.Server.Abstractions.Services;
 
 namespace Rowles.LeanCorpus.AdminUI.Hosting;
 
@@ -28,8 +30,14 @@ public sealed class LeanCorpusAdminAccess(
     LeanCorpusAdminUIOptions options,
     IEnumerable<ILeanCorpusAdminCallerValidator> validators,
     ILogger<LeanCorpusAdminAccess> logger,
-    IHttpContextAccessor? httpContextAccessor = null)
+    IHttpContextAccessor? httpContextAccessor = null,
+    IServiceFeatures? features = null)
 {
+    // What the services cannot do never changes while the host runs.
+    private readonly FrozenSet<OperationKind>? _unsupported = features is null
+        ? null
+        : Enum.GetValues<OperationKind>().Where(operation => !features.Supports(operation)).ToFrozenSet();
+
     private readonly ILeanCorpusAdminCallerValidator[] _validators = validators.ToArray();
 
     /// <summary>Returns what the current user may do, to decide which actions to show.</summary>
@@ -43,7 +51,8 @@ public sealed class LeanCorpusAdminAccess(
             principal.Identity.Name,
             await MeetsAsync(principal, options.ViewPolicy).ConfigureAwait(false),
             await MeetsAsync(principal, options.OperatePolicy).ConfigureAwait(false),
-            await MeetsAsync(principal, options.AdministerPolicy).ConfigureAwait(false));
+            await MeetsAsync(principal, options.AdministerPolicy).ConfigureAwait(false),
+            _unsupported);
     }
 
     /// <summary>Checks that the current user may take an action that needs the permission.</summary>

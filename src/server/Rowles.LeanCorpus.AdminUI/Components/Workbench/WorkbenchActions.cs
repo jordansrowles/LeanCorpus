@@ -21,12 +21,13 @@ public sealed class WorkbenchActions(LeanCorpusAdminAccess access)
         JsonTypeInfo<TRequest> request,
         JsonTypeInfo<TResponse> response,
         Func<TRequest, CancellationToken, ValueTask<ServiceResult<TResponse>>> call,
-        bool changesData = false)
+        bool changesData = false,
+        OperationKind? operation = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(call);
         string template = Template(JsonSerializer.SerializeToElement(sample, request));
-        return new WorkbenchAction(key, title, description, permission, template, changesData, async (json, cancellationToken) =>
+        return new WorkbenchAction(key, title, description, permission, template, changesData, operation, async (json, cancellationToken) =>
         {
             if (!AdminResults.TryParse(json, request, "request", out TRequest? parsed, out ApiFailure? invalid))
                 return new WorkbenchOutcome(invalid, null, null);
@@ -43,10 +44,11 @@ public sealed class WorkbenchActions(LeanCorpusAdminAccess access)
         AdminPermission permission,
         JsonTypeInfo<TResponse> response,
         Func<CancellationToken, ValueTask<ServiceResult<TResponse>>> call,
-        bool changesData = false)
+        bool changesData = false,
+        OperationKind? operation = null)
     {
         ArgumentNullException.ThrowIfNull(call);
-        return new WorkbenchAction(key, title, description, permission, null, changesData, async (_, cancellationToken) =>
+        return new WorkbenchAction(key, title, description, permission, null, changesData, operation, async (_, cancellationToken) =>
         {
             ServiceResult<TResponse> result = await access.RunAsync(permission, call, cancellationToken).ConfigureAwait(false);
             return Outcome(result, response);

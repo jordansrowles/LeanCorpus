@@ -33,6 +33,7 @@ public static class LeanCorpusIndexAdminServiceCollectionExtensions
         services.AddSingleton<IIndexMaintenanceService>(static provider => provider.GetRequiredService<LeanCorpusIndexAdminServices>());
         services.AddSingleton<ISearchService>(static provider => provider.GetRequiredService<LeanCorpusIndexAdminServices>());
         services.AddSingleton<IDocumentService>(static provider => provider.GetRequiredService<LeanCorpusIndexAdminServices>());
+        services.AddSingleton<IServiceFeatures, LeanCorpusIndexAdminFeatures>();
         return services;
     }
 }

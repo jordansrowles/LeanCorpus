@@ -83,7 +83,7 @@ else
     {
         _access ??= await Access.GetAccessAsync();
         AdminAccess access = _access;
-        _visible = Actions.Where(action => access.Allows(action.Permission)).ToList();
+        _visible = Actions.Where(action => access.Allows(action.Permission) && (action.Operation is not { } operation || access.Supports(operation))).ToList();
         // A parent may rebuild its actions; keep the user's selection and request when the same action is still offered.
         WorkbenchAction? same = _selected is null ? null : _visible.FirstOrDefault(action => action.Key == _selected.Key);
         if (same is not null)
