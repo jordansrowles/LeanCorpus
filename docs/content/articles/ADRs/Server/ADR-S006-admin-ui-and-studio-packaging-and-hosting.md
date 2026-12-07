@@ -2,6 +2,7 @@
 adr: ADR-S006
 title: "Admin UI and Studio packaging and hosting"
 date: 2026-12-04
+last-updated: 2026-12-06
 status: Proposed
 version-added: vNext
 summary: "Ships the management UI as Fluent UI Blazor components over the Server service interfaces, rendered with Interactive Server in the Server.Local process as Studio, with no Orchard Core host."

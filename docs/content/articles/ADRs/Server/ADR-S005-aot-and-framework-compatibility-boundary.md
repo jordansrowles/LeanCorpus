@@ -2,7 +2,7 @@
 adr: ADR-S005
 title: "AOT and framework compatibility boundary"
 date: 2026-08-07
-last-updated: 2026-12-04
+last-updated: 2026-12-06
 status: Accepted
 version-added: vNext
 summary: "Keeps the public contracts Native AOT-ready while isolating framework-specific compatibility work."

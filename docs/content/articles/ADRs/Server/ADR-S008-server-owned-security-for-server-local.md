@@ -2,7 +2,7 @@
 adr: ADR-S008
 title: "Server-owned security for Server.Local"
 date: 2026-12-04
-last-updated: 2026-12-05
+last-updated: 2026-12-06
 status: Proposed
 version-added: vNext
 summary: "Makes the shipped Server.Local host secure by default with local users, hashed API keys, three fixed roles, a single-use setup token, an exposure guard and a JSONL audit log; local users are ASP.NET Core Identity users."
