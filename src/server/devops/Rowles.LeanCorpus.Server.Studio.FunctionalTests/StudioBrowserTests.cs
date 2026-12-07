@@ -23,9 +23,10 @@ public sealed class StudioBrowserTests
         await CreateIndexAsync(page, "books");
 
         foreach (string address in new[] { "studio/indices/books", "studio/indices/books/documents", "studio/indices/books/search", "studio/indices/books/schema", "studio/indices/books/analysis", "studio/indices/books/inspector", "studio/indices/books/maintenance", "studio/aliases", "studio/operations", "studio/diagnostics", "studio/users", "studio/api-keys", "studio/audit", "studio" })
+        {
             await page.GotoAsync(address);
-
-        await page.Page.ScreenshotAsync(new PageScreenshotOptions { Path = Path.Combine(AppContext.BaseDirectory, $"studio-overview-{engine}.png"), FullPage = true });
+            await SaveScreenshotAsync(page, engine, address);
+        }
         await page.AssertCleanAsync();
     }
 
@@ -216,12 +217,31 @@ public sealed class StudioBrowserTests
             await page.GotoAsync(address);
             int overflow = await page.Page.EvaluateAsync<int>("() => document.documentElement.scrollWidth - document.documentElement.clientWidth");
             Assert.True(overflow <= 0, $"{address} scrolls sideways by {overflow}px at phone width.");
+            // The header area has a fixed height: anything that wraps out of it is drawn over or clipped.
+            string? outside = await page.Page.EvaluateAsync<string?>("""
+                () => {
+                    const header = document.querySelector('.st-header').getBoundingClientRect();
+                    const items = [...document.querySelectorAll('.st-header-bar > *, .st-who > *')];
+                    const item = items.find(e => { const r = e.getBoundingClientRect(); return r.height > 0 && (r.top < header.top - 1 || r.bottom > header.bottom + 1 || r.left < header.left - 1 || r.right > header.right + 1); });
+                    return item ? item.textContent.trim() : null;
+                }
+                """);
+            Assert.True(outside is null, $"{address} draws '{outside}' outside the header at phone width.");
+            await SaveScreenshotAsync(page, "phone", address);
         }
-        await page.Page.ScreenshotAsync(new PageScreenshotOptions { Path = Path.Combine(AppContext.BaseDirectory, "studio-phone.png"), FullPage = true });
         await page.AssertCleanAsync();
     }
 
     #endregion
+
+    // Each page is kept beside the test output, so a run's screenshots can be compared and reviewed.
+    private static async Task SaveScreenshotAsync(StudioPage page, string set, string address)
+    {
+        string directory = Path.Combine(AppContext.BaseDirectory, "screenshots", set);
+        Directory.CreateDirectory(directory);
+        string name = address.Replace('/', '-') + ".png";
+        await page.Page.ScreenshotAsync(new PageScreenshotOptions { Path = Path.Combine(directory, name), FullPage = true });
+    }
 
     private static async Task RunToolAsync(StudioPage page, string workbench, string tool, string? request, bool confirm = false)
     {

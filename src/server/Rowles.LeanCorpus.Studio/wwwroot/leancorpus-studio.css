@@ -245,8 +245,20 @@ h1[tabindex="-1"]:focus {
         padding: 1rem 0.75rem 2rem;
     }
 
+    /* The header area has a fixed height, so on a phone the bar keeps to one line with only the brand and the
+       account controls; the edition, user and role are left out. */
+    .st-header-bar {
+        flex-wrap: nowrap;
+        gap: 0.75rem;
+        white-space: nowrap;
+    }
+
+    .st-header-bar .st-edition,
+    .st-header-bar .st-user {
+        display: none;
+    }
+
     .st-who {
-        margin-left: 0;
-        width: 100%;
+        flex-wrap: nowrap;
     }
 }
