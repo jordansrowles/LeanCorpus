@@ -1,0 +1,37 @@
+@* A small trend line drawn as inline SVG. It uses attributes and classes only, so it needs no script and no style
+   attribute under the Studio content security policy. *@
+@if (Values.Count > 1)
+{
+    <svg class="lc-sparkline" viewBox="0 0 @Width @Height" width="@Width" height="@Height" role="img" aria-label="@Description">
+        <polyline points="@Points" />
+    </svg>
+}
+
+@code {
+    private const int Width = 96;
+    private const int Height = 24;
+
+    /// <summary>The values, oldest first. Fewer than two draw nothing.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<double> Values { get; set; } = [];
+
+    private string Description =>
+        $"Trend from {Values[0].ToString("0.##", CultureInfo.CurrentCulture)} to {Values[^1].ToString("0.##", CultureInfo.CurrentCulture)}";
+
+    private string Points
+    {
+        get
+        {
+            double minimum = Values.Min();
+            double range = Values.Max() - minimum;
+            System.Text.StringBuilder points = new();
+            for (int i = 0; i < Values.Count; i++)
+            {
+                double x = i * (Width - 2.0) / (Values.Count - 1) + 1;
+                double y = range > 0 ? Height - 1 - (Values[i] - minimum) / range * (Height - 2) : Height / 2.0;
+                points.Append(x.ToString("0.#", CultureInfo.InvariantCulture)).Append(',')
+                    .Append(y.ToString("0.#", CultureInfo.InvariantCulture)).Append(' ');
+            }
+            return points.ToString().TrimEnd();
+        }
+    }
+}

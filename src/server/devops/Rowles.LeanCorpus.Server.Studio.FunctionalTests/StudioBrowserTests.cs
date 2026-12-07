@@ -22,7 +22,7 @@ public sealed class StudioBrowserTests
 
         await CreateIndexAsync(page, "books");
 
-        foreach (string address in new[] { "studio/indices/books", "studio/indices/books/documents", "studio/indices/books/search", "studio/indices/books/schema", "studio/indices/books/analysis", "studio/indices/books/inspector", "studio/indices/books/maintenance", "studio/aliases", "studio/operations", "studio/diagnostics", "studio/users", "studio/api-keys", "studio/audit", "studio" })
+        foreach (string address in new[] { "studio/indices/books", "studio/indices/books/documents", "studio/indices/books/search", "studio/indices/books/schema", "studio/indices/books/analysis", "studio/indices/books/inspector", "studio/indices/books/maintenance", "studio/aliases", "studio/operations", "studio/telemetry", "studio/diagnostics", "studio/users", "studio/api-keys", "studio/audit", "studio" })
         {
             await page.GotoAsync(address);
             await SaveScreenshotAsync(page, engine, address);
@@ -174,6 +174,59 @@ public sealed class StudioBrowserTests
 
     #endregion
 
+    #region Telemetry
+
+    [Fact]
+    public async Task TelemetryIsSwitchedOnByAnAdministratorAndReadByAnOperator()
+    {
+        await using StudioBrowserHost host = await StudioBrowserHost.StartAsync(static options => options.TelemetryInterval = TimeSpan.FromSeconds(1));
+        using IPlaywright playwright = await Playwright.CreateAsync();
+        await using IBrowser browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = true });
+        await using StudioPage administrator = await host.SignInAsync(browser, "admin", StudioBrowserHost.AdministratorPassword);
+        await using StudioPage @operator = await host.SignInAsync(browser, "operator", StudioBrowserHost.OperatorPassword);
+        await using StudioPage viewer = await host.SignInAsync(browser, "viewer", StudioBrowserHost.ViewerPassword);
+
+        await viewer.GotoAsync("studio");
+        Assert.Equal(0, await viewer.Page.GetByRole(AriaRole.Link, new() { Name = "Telemetry" }).CountAsync());
+
+        await @operator.GotoAsync("studio/telemetry");
+        await Assertions.Expect(@operator.Page.Locator("[data-telemetry='off']")).ToContainTextAsync("Telemetry not enabled");
+        Assert.Equal(0, await @operator.Page.Locator("[data-action='enable-telemetry']").CountAsync());
+
+        await administrator.GotoAsync("studio/telemetry");
+        await administrator.Page.Locator("[data-action='enable-telemetry']").ClickAsync();
+        await Assertions.Expect(administrator.Page.Locator("[data-telemetry='on']")).ToContainTextAsync("Collecting since");
+        await CreateIndexAsync(administrator, "measured");
+
+        // Readings appear once an interval closes; reload until the operator's view shows the index creation.
+        ILocator created = @operator.Page.Locator("[data-table='operations'] tr[data-row='CreateIndex']");
+        for (int attempt = 0; attempt < 20 && await created.CountAsync() == 0; attempt++)
+        {
+            await Task.Delay(500, TestContext.Current.CancellationToken);
+            await @operator.GotoAsync("studio/telemetry");
+        }
+        await Assertions.Expect(created).ToBeVisibleAsync();
+        Assert.Equal(0, await @operator.Page.Locator("[data-action='disable-telemetry']").CountAsync());
+        Assert.Equal(0, await @operator.Page.Locator("[data-table='spans']").CountAsync());
+
+        await administrator.GotoAsync("studio/telemetry");
+        await Assertions.Expect(administrator.Page.Locator("[data-table='spans'] tr[data-span='CreateIndex']").First).ToBeVisibleAsync();
+        await SaveScreenshotAsync(administrator, "telemetry", "studio/telemetry-on");
+        await administrator.Page.SetViewportSizeAsync(390, 844);
+        int overflow = await administrator.Page.EvaluateAsync<int>("() => document.documentElement.scrollWidth - document.documentElement.clientWidth");
+        Assert.True(overflow <= 0, $"The telemetry readings scroll sideways by {overflow}px at phone width.");
+        await SaveScreenshotAsync(administrator, "telemetry", "studio/telemetry-on-phone");
+        await administrator.Page.SetViewportSizeAsync(1440, 900);
+        await administrator.Page.Locator("[data-action='disable-telemetry']").ClickAsync();
+        await Assertions.Expect(administrator.Page.Locator("[data-telemetry='off']")).ToBeVisibleAsync();
+
+        await administrator.AssertCleanAsync();
+        await @operator.AssertCleanAsync();
+        await viewer.AssertCleanAsync();
+    }
+
+    #endregion
+
     #region Rendering
 
     [Fact]
@@ -216,7 +269,7 @@ public sealed class StudioBrowserTests
         await using StudioPage page = await host.SignInAsync(browser, "admin", StudioBrowserHost.AdministratorPassword, new ViewportSize { Width = 390, Height = 844 });
         await CreateIndexAsync(page, "a-rather-long-index-name-for-a-phone-screen");
 
-        foreach (string address in new[] { "studio", "studio/indices", "studio/indices/a-rather-long-index-name-for-a-phone-screen", "studio/indices/a-rather-long-index-name-for-a-phone-screen/search", "studio/users", "studio/api-keys", "studio/audit" })
+        foreach (string address in new[] { "studio", "studio/indices", "studio/indices/a-rather-long-index-name-for-a-phone-screen", "studio/indices/a-rather-long-index-name-for-a-phone-screen/search", "studio/telemetry", "studio/users", "studio/api-keys", "studio/audit" })
         {
             await page.GotoAsync(address);
             int overflow = await page.Page.EvaluateAsync<int>("() => document.documentElement.scrollWidth - document.documentElement.clientWidth");

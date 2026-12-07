@@ -437,3 +437,20 @@
     outline: 2px solid var(--colorStrokeFocus2);
     outline-offset: 2px;
 }
+
+.lc-sparkline {
+    display: block;
+}
+
+.lc-sparkline polyline {
+    fill: none;
+    stroke: var(--colorBrandForeground1);
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+}
+
+.lc-telemetry-status {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}

@@ -3,6 +3,7 @@ using Rowles.LeanCorpus.AdminUI.Components.Workbench;
 using Rowles.LeanCorpus.AdminUI.Hosting;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Administration;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
+using Rowles.LeanCorpus.Server.Abstractions.Contracts.Diagnostics;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Operations;
 using Rowles.LeanCorpus.Server.Abstractions.Serialisation;
@@ -36,6 +37,37 @@ public sealed class ServerTools(WorkbenchActions actions, LeanCorpusAdminAccess 
         _indices is { } indices
             ? await access.RunAsync(AdminPermission.Administer, token => indices.GetCapabilitiesAsync(token), cancellationToken).ConfigureAwait(false)
             : null;
+
+    #region Telemetry
+
+    /// <summary>Whether the host provides the telemetry switch and readings.</summary>
+    public bool HasTelemetry => _diagnostics is not null;
+
+    /// <summary>Reads the telemetry switch as an operator; <see langword="null"/> when the host has no diagnostics service.</summary>
+    public async ValueTask<ServiceResult<TelemetryStatusResponse>?> ReadTelemetryStatusAsync(CancellationToken cancellationToken = default) =>
+        _diagnostics is { } diagnostics
+            ? await access.RunAsync(AdminPermission.Operate, token => diagnostics.GetTelemetryStatusAsync(token), cancellationToken).ConfigureAwait(false)
+            : null;
+
+    /// <summary>Switches telemetry collection on or off as an administrator.</summary>
+    public async ValueTask<ServiceResult<TelemetryStatusResponse>?> SetTelemetryAsync(bool enabled, CancellationToken cancellationToken = default) =>
+        _diagnostics is { } diagnostics
+            ? await access.RunAsync(AdminPermission.Administer, token => diagnostics.SetTelemetryAsync(new SetTelemetryRequest(enabled), token), cancellationToken).ConfigureAwait(false)
+            : null;
+
+    /// <summary>Reads the collected telemetry readings as an operator.</summary>
+    public async ValueTask<ServiceResult<TelemetrySeriesResponse>?> ReadTelemetrySeriesAsync(TelemetrySeriesRequest request, CancellationToken cancellationToken = default) =>
+        _diagnostics is { } diagnostics
+            ? await access.RunAsync(AdminPermission.Operate, token => diagnostics.GetTelemetrySeriesAsync(request, token), cancellationToken).ConfigureAwait(false)
+            : null;
+
+    /// <summary>Reads the recent span summaries as an administrator.</summary>
+    public async ValueTask<ServiceResult<TelemetryTracesResponse>?> ReadTelemetryTracesAsync(CancellationToken cancellationToken = default) =>
+        _diagnostics is { } diagnostics
+            ? await access.RunAsync(AdminPermission.Administer, token => diagnostics.GetTelemetryTracesAsync(token), cancellationToken).ConfigureAwait(false)
+            : null;
+
+    #endregion
 
     #region Aliases
 

@@ -1,0 +1,11 @@
+@page "/studio/telemetry"
+@attribute [Authorize(Policy = LeanCorpusSecurityServiceCollectionExtensions.OperatorPolicy)]
+
+<PageTitle>Telemetry - LeanCorpus Studio</PageTitle>
+<div class="lc-admin">
+    <div class="lc-page-header">
+        <h1>Telemetry</h1>
+    </div>
+    <p class="lc-note">Request, search, commit and storage readings collected inside the server. Collection is off until an administrator enables it, and the readings refresh every 10 seconds while this page is open.</p>
+    <TelemetryPanel />
+</div>

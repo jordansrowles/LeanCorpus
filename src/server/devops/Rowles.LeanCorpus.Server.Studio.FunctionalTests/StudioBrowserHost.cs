@@ -8,6 +8,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Playwright;
 using Rowles.LeanCorpus.Server.AspNetCore;
 using Rowles.LeanCorpus.Server.AspNetCore.DependencyInjection;
+using Rowles.LeanCorpus.Server.Core.Configuration;
 using Rowles.LeanCorpus.Server.Security;
 using Rowles.LeanCorpus.Server.Security.DependencyInjection;
 using Rowles.LeanCorpus.Server.Security.Models;
@@ -36,7 +37,7 @@ internal sealed class StudioBrowserHost : IAsyncDisposable
 
     internal IServiceProvider Services => _application.Services;
 
-    internal static async Task<StudioBrowserHost> StartAsync()
+    internal static async Task<StudioBrowserHost> StartAsync(Action<ServerCoreOptions>? configure = null)
     {
         string root = RepositoryTemporaryStorage.NewPath("server-tests", "studio-browser-");
         WebApplicationBuilder builder = WebApplication.CreateBuilder(new WebApplicationOptions
@@ -54,6 +55,7 @@ internal sealed class StudioBrowserHost : IAsyncDisposable
                 options.DataRoot = root;
                 options.MaximumBulkOperations = 100;
                 options.MaximumSearchResults = 100;
+                configure?.Invoke(options);
             })
             .AddLeanCorpusServerAspNetCore()
             .AddLeanCorpusServerSecurity(root, static options => options.AllowInsecureHttp = true)
