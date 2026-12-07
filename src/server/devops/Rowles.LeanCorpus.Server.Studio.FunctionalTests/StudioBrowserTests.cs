@@ -253,7 +253,16 @@ public sealed class StudioBrowserTests
         await bench.Locator($"[data-tool='{tool}']").ClickAsync();
         await Assertions.Expect(bench.Locator($"[data-tool='{tool}'][aria-pressed='true']")).ToBeVisibleAsync();
         if (request is not null)
-            await bench.Locator("[data-field='workbench-request'] textarea, textarea[data-field='workbench-request']").First.FillAsync(request);
+        {
+            // The text area receives the tool's template after the selection renders; typing before it arrives is
+            // overwritten. Wait for the template, type, confirm the field holds the request, then leave the field so
+            // its change reaches the server before the run.
+            ILocator field = bench.Locator("[data-field='workbench-request'] textarea, textarea[data-field='workbench-request']").First;
+            await Assertions.Expect(field).Not.ToHaveValueAsync(string.Empty);
+            await field.FillAsync(request);
+            await Assertions.Expect(field).ToHaveValueAsync(request);
+            await field.PressAsync("Tab");
+        }
         if (confirm)
             await bench.Locator("[data-field='workbench-confirm']").ClickAsync();
         await bench.Locator("[data-action='workbench-run']").ClickAsync();
