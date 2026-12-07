@@ -62,7 +62,7 @@ else
                 <div class="lc-form">
                     <FluentTextInput Label="Name" @bind-Value="_newName" Required="true" MaxLength="128"
                                      Message="Letters, digits, underscores and hyphens." AutoComplete="off" Spellcheck="false" data-field="index-name" />
-                    <FluentTextArea Label="Schema (JSON)" @bind-Value="_newSchema" Required="true" Height="16rem" Resize="TextAreaResize.Vertical"
+                    <FluentTextArea Label="Schema (JSON)" Immediate="true" @bind-Value="_newSchema" Required="true" Height="16rem" Resize="TextAreaResize.Vertical"
                                     Spellcheck="false" class="lc-code-input" data-field="index-schema" />
                     <p class="lc-note">Field <code>type</code> uses the index field type numbers: 0 Text, 1 Keyword, 2 Int64. One shard, no replicas.</p>
                     <FailureMessage Failure="_createFailure" RequestId="@_createRequestId" Summary="The index was not created." />

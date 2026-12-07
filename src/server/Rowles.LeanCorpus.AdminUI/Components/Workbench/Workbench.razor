@@ -28,7 +28,7 @@ else
                 <p class="lc-note">@selected.Description</p>
                 @if (selected.Template is not null)
                 {
-                    <FluentTextArea Label="Request (JSON)" @bind-Value="_request" Height="14rem" Resize="TextAreaResize.Vertical"
+                    <FluentTextArea Label="Request (JSON)" Immediate="true" @bind-Value="_request" Height="14rem" Resize="TextAreaResize.Vertical"
                                     Spellcheck="false" class="lc-code-input" data-field="workbench-request" />
                 }
                 @if (selected.ChangesData)

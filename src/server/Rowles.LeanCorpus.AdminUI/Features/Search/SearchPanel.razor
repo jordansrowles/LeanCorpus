@@ -6,7 +6,7 @@
 
 <h2>Search</h2>
 <div class="lc-form">
-    <FluentTextArea Label="Search request (JSON)" @bind-Value="_requestJson" Height="12rem" Resize="TextAreaResize.Vertical"
+    <FluentTextArea Label="Search request (JSON)" Immediate="true" @bind-Value="_requestJson" Height="12rem" Resize="TextAreaResize.Vertical"
                     Spellcheck="false" class="lc-code-input" data-field="search-request" />
     <p class="lc-note">The full search request: query, size, sort, searchAfter, facets, aggregations, highlight, collapse and rescore. Highlights are shown with Studio's own markers.</p>
     <div class="lc-actions">

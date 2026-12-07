@@ -26,7 +26,7 @@
     <h2>Index or replace a document</h2>
     <div class="lc-form">
         <FluentTextInput Label="Document identifier" @bind-Value="_writeId" @bind-Value:after="InputChanged" AutoComplete="off" Spellcheck="false" data-field="write-id" />
-        <FluentTextArea Label="Document (JSON object)" @bind-Value="_writeJson" @bind-Value:after="InputChanged" Height="12rem" Resize="TextAreaResize.Vertical"
+        <FluentTextArea Label="Document (JSON object)" Immediate="true" @bind-Value="_writeJson" @bind-Value:after="InputChanged" Height="12rem" Resize="TextAreaResize.Vertical"
                         Spellcheck="false" class="lc-code-input" data-field="write-json" />
         <FluentCheckbox Label="Refresh so searches see it at once" @bind-Value="_refresh" />
         <FluentCheckbox Label="Wait for a durable commit" @bind-Value="_durable" />
