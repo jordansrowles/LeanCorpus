@@ -51,7 +51,7 @@ public static class LeanCorpusRoles
     {
         OperationKind.ReadHealth or OperationKind.ReadReadiness or OperationKind.SignIn => 0,
         OperationKind.ListIndexes or OperationKind.ReadIndexMetadata or OperationKind.Search or OperationKind.Scan or OperationKind.Inspect => 1,
-        OperationKind.WriteDocuments or OperationKind.RefreshIndex or OperationKind.CommitIndex or OperationKind.ForceMergeIndex or OperationKind.ReadOperations => 2,
+        OperationKind.WriteDocuments or OperationKind.RefreshIndex or OperationKind.CommitIndex or OperationKind.ForceMergeIndex or OperationKind.ReadOperations or OperationKind.ReadTelemetry => 2,
         _ => 3,
     };
 }

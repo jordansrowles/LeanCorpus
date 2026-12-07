@@ -57,6 +57,8 @@ internal static class ServerCapabilitiesBuilder
             [nameof(options.MaximumSearchSessions)] = options.MaximumSearchSessions,
             [nameof(options.MaximumSearchSessionKeepAlive)] = (long)options.MaximumSearchSessionKeepAlive.TotalMilliseconds,
             [nameof(options.MaximumInspectionItems)] = options.MaximumInspectionItems,
+            [nameof(options.MaximumTelemetrySeries)] = options.MaximumTelemetrySeries,
+            [nameof(options.MaximumTelemetryTraces)] = options.MaximumTelemetryTraces,
         },
         Enum.GetValues<AggregationKind>());
 }

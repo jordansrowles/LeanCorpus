@@ -45,7 +45,7 @@ internal static partial class GrpcContractMapper
         "schema_incompatible" or "alias_conflict" => StatusCode.FailedPrecondition,
         "idempotency_conflict" or "scan_expired" or "write_conflict" => StatusCode.Aborted,
         "unauthenticated" => StatusCode.Unauthenticated,
-        "forbidden" or "inspection_denied" or "feature_unavailable" => StatusCode.PermissionDenied,
+        "forbidden" or "inspection_denied" or "feature_unavailable" or "telemetry_not_allowed" => StatusCode.PermissionDenied,
         "route_unavailable" or "consistency_unavailable" or "consistency_wait_cancelled" or "server_stopping" or "inspection_unavailable" => StatusCode.Unavailable,
         "consistency_wait_timeout" => StatusCode.DeadlineExceeded,
         "document_too_large" or "scan_limit_reached" or "search_session_limit_reached" or "operation_queue_full" => StatusCode.ResourceExhausted,

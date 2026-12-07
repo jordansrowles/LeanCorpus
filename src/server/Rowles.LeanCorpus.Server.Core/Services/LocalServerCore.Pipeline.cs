@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
 using Rowles.LeanCorpus.Server.Abstractions.Ports;
+using Rowles.LeanCorpus.Server.Core.Diagnostics.Telemetry;
 using Rowles.LeanCorpus.Server.Core.Operations;
 using Rowles.LeanCorpus.Server.Core.Runtime;
 
@@ -12,12 +14,14 @@ public sealed partial class LocalServerCore
     private async ValueTask<OperationStart> BeginAsync(OperationKind operation, string? indexName, string? correlationId, string? idempotencyKey, CancellationToken cancellationToken)
     {
         string requestId = Guid.NewGuid().ToString("N");
+        long startedTimestamp = Stopwatch.GetTimestamp();
         RequestCounter.Add(1, new KeyValuePair<string, object?>("operation", operation.ToString()));
+        Activity? activity = StartRequestActivity(requestId, operation, indexName);
         bool observesLifecycleOnly = operation is OperationKind.ReadHealth or OperationKind.ReadReadiness;
         if (!observesLifecycleOnly && !TryEnterOperation())
         {
             OperationContext rejected = new(requestId, operation, CallerIdentity.Anonymous, DateTimeOffset.UtcNow, indexName, correlationId, idempotencyKey);
-            return new OperationStart(this, rejected, new ApiFailure("server_stopping", "The server is stopping and is not accepting new operations."), entered: false);
+            return new OperationStart(this, rejected, new ApiFailure("server_stopping", "The server is stopping and is not accepting new operations."), entered: false, startedTimestamp, activity);
         }
 
         AuthenticationResult authentication;
@@ -25,17 +29,64 @@ public sealed partial class LocalServerCore
         {
             authentication = await _ports.Authentication.AuthenticateAsync(new AuthenticationRequest(null, null), cancellationToken).ConfigureAwait(false);
         }
-        catch
+        catch (Exception exception)
         {
             if (!observesLifecycleOnly)
                 ExitOperation();
+            EndRequestActivity(requestId, activity, exception.GetType().Name);
             throw;
         }
         CallerIdentity caller = authentication.Caller ?? CallerIdentity.Anonymous;
         OperationContext context = new(requestId, operation, caller, DateTimeOffset.UtcNow, indexName, correlationId, idempotencyKey);
         return authentication.FailureReason is { Length: > 0 } reason
-            ? new OperationStart(this, context, new ApiFailure("unauthenticated", reason), !observesLifecycleOnly)
-            : new OperationStart(this, context, null, !observesLifecycleOnly);
+            ? new OperationStart(this, context, new ApiFailure("unauthenticated", reason), !observesLifecycleOnly, startedTimestamp, activity)
+            : new OperationStart(this, context, null, !observesLifecycleOnly, startedTimestamp, activity);
+    }
+
+    /// <summary>
+    /// Starts the request's span when something listens to the Server's activity source, which is only while telemetry
+    /// or a host's own tracing is on. The span carries the operation and index name only. Health probes and telemetry
+    /// reads start none: they repeat every few seconds and would push every other span out of the recent traces.
+    /// </summary>
+    private Activity? StartRequestActivity(string requestId, OperationKind operation, string? indexName)
+    {
+        if (operation is OperationKind.ReadHealth or OperationKind.ReadReadiness or OperationKind.ReadTelemetry)
+            return null;
+        Activity? activity = ActivitySource.StartActivity(operation.ToString(), ActivityKind.Server);
+        if (activity is null)
+            return null;
+        activity.SetTag("operation", operation.ToString());
+        if (indexName is not null)
+            activity.SetTag(TelemetryTraceBuffer.IndexTag, indexName);
+        _requestActivities[requestId] = activity;
+        return activity;
+    }
+
+    /// <summary>Marks the request's span as failed with <paramref name="code"/>.</summary>
+    private void MarkRequestFailed(string requestId, string code)
+    {
+        if (!_requestActivities.IsEmpty && _requestActivities.TryGetValue(requestId, out Activity? activity))
+        {
+            activity.SetStatus(ActivityStatusCode.Error);
+            activity.SetTag(TelemetryTraceBuffer.ErrorTypeTag, code);
+        }
+    }
+
+    private void EndRequestActivity(string requestId, Activity? activity, string? failureCode)
+    {
+        if (activity is null)
+            return;
+        _requestActivities.TryRemove(requestId, out _);
+        if (failureCode is not null)
+        {
+            activity.SetStatus(ActivityStatusCode.Error);
+            activity.SetTag(TelemetryTraceBuffer.ErrorTypeTag, failureCode);
+        }
+        else if (activity.Status == ActivityStatusCode.Unset)
+        {
+            activity.SetStatus(ActivityStatusCode.Ok);
+        }
+        activity.Stop();
     }
 
     private bool TryEnterOperation()
@@ -96,9 +147,13 @@ public sealed partial class LocalServerCore
 
     private ServiceResult<T> Success<T>(OperationContext context, T value) => ServiceResult<T>.Success(Metadata(context), value);
 
-    private ServiceResult<T> Failure<T>(OperationContext context, ApiFailure failure) => ServiceResult<T>.Failed(Metadata(context), failure);
+    private ServiceResult<T> Failure<T>(OperationContext context, ApiFailure failure)
+    {
+        MarkRequestFailed(context.RequestId, failure.Code);
+        return ServiceResult<T>.Failed(Metadata(context), failure);
+    }
 
-    private sealed class OperationStart(LocalServerCore owner, OperationContext context, ApiFailure? failure, bool entered) : IDisposable
+    private sealed class OperationStart(LocalServerCore owner, OperationContext context, ApiFailure? failure, bool entered, long startedTimestamp, Activity? activity) : IDisposable
     {
         private int _disposed;
 
@@ -108,7 +163,11 @@ public sealed partial class LocalServerCore
 
         public void Dispose()
         {
-            if (entered && Interlocked.Exchange(ref _disposed, 1) == 0)
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+                return;
+            RequestDuration.Record(Stopwatch.GetElapsedTime(startedTimestamp).TotalMilliseconds, new KeyValuePair<string, object?>("operation", Context.Operation.ToString()));
+            owner.EndRequestActivity(Context.RequestId, activity, Failure?.Code);
+            if (entered)
                 owner.ExitOperation();
         }
     }

@@ -53,8 +53,12 @@ internal sealed class IndexScope : IAsyncDisposable
         return scope;
     }
 
-    internal static async Task<IndexScope> AttachAsync(string root) =>
-        new(root, await LocalServerCore.OpenAsync(new ServerCoreOptions { DataRoot = root, MaximumSearchResults = 100 }), deleteRoot: false);
+    internal static async Task<IndexScope> AttachAsync(string root, Action<ServerCoreOptions>? configure = null)
+    {
+        ServerCoreOptions options = new() { DataRoot = root, MaximumSearchResults = 100 };
+        configure?.Invoke(options);
+        return new(root, await LocalServerCore.OpenAsync(options), deleteRoot: false);
+    }
 
     internal async Task IndexAsync(params (string Id, string Json)[] documents)
     {

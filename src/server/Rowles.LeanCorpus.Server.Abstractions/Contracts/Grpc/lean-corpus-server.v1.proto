@@ -636,9 +636,78 @@ message SearchAnalyticsResponse {
   double max_duration_milliseconds = 10;
   repeated QueryFrequency top_zero_hit_queries = 11;
 }
+message TelemetryStatusResponse {
+  ResponseMetadata metadata = 1;
+  bool enabled = 2;
+  bool allowed_by_host = 3;
+  // Empty while collection is off.
+  string collecting_since_utc = 4;
+  double interval_milliseconds = 5;
+  double retention_milliseconds = 6;
+  int32 series = 7;
+  int32 maximum_series = 8;
+  int64 dropped_readings = 9;
+  int32 traces = 10;
+  int64 memory_budget_bytes = 11;
+}
+message SetTelemetryRequest { bool enabled = 1; }
+message TelemetrySeriesRequest {
+  // Only instruments whose name starts with this prefix; every instrument when empty.
+  string instrument = 1;
+  // Only intervals that started at or after this ISO 8601 time; the whole history when empty.
+  string since_utc = 2;
+}
+enum TelemetryInstrumentKind {
+  TELEMETRY_INSTRUMENT_KIND_COUNTER = 0;
+  TELEMETRY_INSTRUMENT_KIND_GAUGE = 1;
+  TELEMETRY_INSTRUMENT_KIND_HISTOGRAM = 2;
+}
+message TelemetryPoint {
+  string start_utc = 1;
+  double value = 2;
+  int64 count = 3;
+  optional double minimum = 4;
+  optional double maximum = 5;
+  optional double p50 = 6;
+  optional double p95 = 7;
+  optional double p99 = 8;
+}
+message TelemetrySeries {
+  string meter = 1;
+  string instrument = 2;
+  string unit = 3;
+  TelemetryInstrumentKind kind = 4;
+  map<string, string> tags = 5;
+  repeated TelemetryPoint points = 6;
+}
+message TelemetrySeriesResponse {
+  ResponseMetadata metadata = 1;
+  bool enabled = 2;
+  string collecting_since_utc = 3;
+  double interval_milliseconds = 4;
+  repeated TelemetrySeries series = 5;
+}
+message TelemetrySpan {
+  string source = 1;
+  string name = 2;
+  string start_utc = 3;
+  double duration_milliseconds = 4;
+  string status = 5;
+  string index_name = 6;
+  string error_type = 7;
+  string trace_id = 8;
+  string span_id = 9;
+  string parent_span_id = 10;
+}
+message TelemetryTracesResponse { ResponseMetadata metadata = 1; bool enabled = 2; repeated TelemetrySpan spans = 3; }
 service DiagnosticsService {
   rpc GetSlowQueries (google.protobuf.Empty) returns (SlowQueryLogResponse);
   rpc GetSearchAnalytics (SearchAnalyticsRequest) returns (SearchAnalyticsResponse);
+  rpc GetTelemetryStatus (google.protobuf.Empty) returns (TelemetryStatusResponse);
+  // Switches collection on or off without a restart; switching off discards the history.
+  rpc SetTelemetry (SetTelemetryRequest) returns (TelemetryStatusResponse);
+  rpc GetTelemetrySeries (TelemetrySeriesRequest) returns (TelemetrySeriesResponse);
+  rpc GetTelemetryTraces (google.protobuf.Empty) returns (TelemetryTracesResponse);
 }
 service InspectionService {
   rpc Inspect (InspectionRequest) returns (InspectionResponse);

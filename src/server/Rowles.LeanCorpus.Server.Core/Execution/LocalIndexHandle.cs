@@ -1,5 +1,6 @@
 ﻿using Rowles.LeanCorpus.DependencyInjection;
 using Rowles.LeanCorpus.DependencyInjection.Internal;
+using Rowles.LeanCorpus.Diagnostics;
 using Rowles.LeanCorpus.Index;
 using Rowles.LeanCorpus.Search.Searcher;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
@@ -22,6 +23,7 @@ public sealed partial class LocalIndexHandle : IAsyncDisposable, IDisposable
     private readonly ILeanCorpusIndexFactory _indexes;
     private readonly IAsyncDisposable? _ownedIndexes;
     private readonly LeanCorpusConfigurationProfile? _engineProfile;
+    private readonly IMetricsCollector? _metrics;
     private IndexRuntime _runtime;
     private int _disposed;
     private int _installing;
@@ -46,6 +48,7 @@ public sealed partial class LocalIndexHandle : IAsyncDisposable, IDisposable
         _indexes = ownership.Indexes;
         _ownedIndexes = ownership.Owned;
         _engineProfile = ownership.EngineProfile;
+        _metrics = ownership.Metrics;
         _observer = observer ?? NullLocalCommitObserver.Instance;
         _installOperations = installOperations ?? DefaultCommitInstallOperations.Instance;
         _runtime = null!;
@@ -65,11 +68,12 @@ public sealed partial class LocalIndexHandle : IAsyncDisposable, IDisposable
         ICommitInstallOperations? installOperations = null,
         ILeanCorpusIndexFactory? indexes = null,
         LeanCorpusConfigurationProfile? engineProfile = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IMetricsCollector? metrics = null)
     {
         LeanCorpusIndexRegistry? owned = indexes is null ? new LeanCorpusIndexRegistry(new LeanCorpusIndexCollection()) : null;
         var handle = new LocalIndexHandle(descriptor, path, commitInterval, refreshInterval,
-            new LocalIndexOpenOwnership(indexes ?? owned!, owned, engineProfile), observer, installOperations);
+            new LocalIndexOpenOwnership(indexes ?? owned!, owned, engineProfile, metrics), observer, installOperations);
         try
         {
             handle._runtime = await handle.CreateRuntimeAsync(mode, cancellationToken).ConfigureAwait(false);
@@ -241,9 +245,9 @@ public sealed partial class LocalIndexHandle : IAsyncDisposable, IDisposable
     // The commit observer runs for every commit for the runtime's lifetime, so it must not take the open's token.
     private ValueTask<IndexRuntime> CreateRuntimeAsync(LocalIndexOpenMode mode, CancellationToken cancellationToken) =>
         IndexRuntime.OpenAsync(_indexes, _path, CompiledIndexSchema.Create(Descriptor.Schema, Descriptor.Topology ?? new(1, 0), Descriptor.Settings),
-            _commitInterval, _refreshInterval, mode, _engineProfile, receipt => _observer.OnCommittedAsync(Descriptor, receipt, CancellationToken.None), cancellationToken);
+            _commitInterval, _refreshInterval, mode, _engineProfile, receipt => _observer.OnCommittedAsync(Descriptor, receipt, CancellationToken.None), cancellationToken, _metrics);
 
-    private readonly record struct LocalIndexOpenOwnership(ILeanCorpusIndexFactory Indexes, IAsyncDisposable? Owned, LeanCorpusConfigurationProfile? EngineProfile);
+    private readonly record struct LocalIndexOpenOwnership(ILeanCorpusIndexFactory Indexes, IAsyncDisposable? Owned, LeanCorpusConfigurationProfile? EngineProfile, IMetricsCollector? Metrics);
 
     private static void TryDeleteDirectory(string path)
     {

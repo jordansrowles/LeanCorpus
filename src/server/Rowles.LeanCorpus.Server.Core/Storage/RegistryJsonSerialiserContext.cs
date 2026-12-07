@@ -7,4 +7,5 @@ namespace Rowles.LeanCorpus.Server.Core.Storage;
 [JsonSerializable(typeof(ServerRegistry))]
 [JsonSerializable(typeof(Rowles.LeanCorpus.Server.Core.Operations.OperationStoreFile))]
 [JsonSerializable(typeof(Rowles.LeanCorpus.Server.Core.Operations.ServerBackupDescriptor))]
+[JsonSerializable(typeof(Rowles.LeanCorpus.Server.Core.Diagnostics.Telemetry.TelemetryStateFile))]
 internal partial class RegistryJsonSerialiserContext : JsonSerializerContext;

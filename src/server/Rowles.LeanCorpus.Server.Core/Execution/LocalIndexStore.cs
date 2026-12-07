@@ -1,5 +1,6 @@
 ﻿using Rowles.LeanCorpus.DependencyInjection;
 using Rowles.LeanCorpus.DependencyInjection.Internal;
+using Rowles.LeanCorpus.Diagnostics;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
 using Rowles.LeanCorpus.Store;
 
@@ -17,6 +18,7 @@ public sealed class LocalIndexStore : ILocalIndexStore
     private readonly ILeanCorpusIndexFactory _indexes;
     private readonly LeanCorpusIndexRegistry? _ownedIndexes;
     private readonly LeanCorpusConfigurationProfile? _engineProfile;
+    private readonly IMetricsCollector? _metrics;
     private readonly Action<LocalIndexHandle>? _beforeHandlePublished;
     private readonly Dictionary<PhysicalIndexId, LocalIndexHandle> _handles = [];
     private readonly Dictionary<PhysicalIndexId, long> _replacementGenerations = [];
@@ -42,8 +44,10 @@ public sealed class LocalIndexStore : ILocalIndexStore
         Action<string, bool>? deleteDirectory = null,
         Action<LocalIndexHandle>? beforeHandlePublished = null,
         ILeanCorpusIndexFactory? indexes = null,
-        LeanCorpusConfigurationProfile? engineProfile = null)
+        LeanCorpusConfigurationProfile? engineProfile = null,
+        IMetricsCollector? metrics = null)
     {
+        _metrics = metrics;
         _ownedIndexes = indexes is null ? new LeanCorpusIndexRegistry(new LeanCorpusIndexCollection()) : null;
         _indexes = indexes ?? _ownedIndexes!;
         _engineProfile = engineProfile;
@@ -337,5 +341,5 @@ public sealed class LocalIndexStore : ILocalIndexStore
 
     private ValueTask<LocalIndexHandle> OpenHandleAsync(LocalIndexDescriptor descriptor, string path, LocalIndexOpenMode mode, CancellationToken cancellationToken)
         => LocalIndexHandle.OpenAsync(descriptor, path, descriptor.Settings.CommitInterval ?? _commitInterval, descriptor.Settings.RefreshInterval ?? _refreshInterval,
-            mode, _observer, _installOperations, _indexes, _engineProfile, cancellationToken);
+            mode, _observer, _installOperations, _indexes, _engineProfile, cancellationToken, _metrics);
 }

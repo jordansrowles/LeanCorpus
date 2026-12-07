@@ -1,4 +1,5 @@
 ﻿using Rowles.LeanCorpus.DependencyInjection;
+using Rowles.LeanCorpus.Diagnostics;
 using Rowles.LeanCorpus.Server.Core.Storage;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
 using Rowles.LeanCorpus.Server.Core.Configuration;
@@ -27,12 +28,13 @@ internal sealed class LocalIndexRegistry : IDisposable
         ILocalCommitObserver? observer,
         Func<string, LocalIndexStore>? physicalStoreFactory,
         ILeanCorpusIndexFactory? indexes,
-        LeanCorpusConfigurationProfile? engineProfile)
+        LeanCorpusConfigurationProfile? engineProfile,
+        IMetricsCollector? metrics)
     {
         _indicesPath = Path.Combine(dataRoot, "indices");
         _store = new RegistryStore(dataRoot);
         _physicalStore = physicalStoreFactory?.Invoke(_indicesPath)
-            ?? new LocalIndexStore(_indicesPath, commitInterval, refreshInterval, observer, installOperations: null, indexes: indexes, engineProfile: engineProfile);
+            ?? new LocalIndexStore(_indicesPath, commitInterval, refreshInterval, observer, installOperations: null, indexes: indexes, engineProfile: engineProfile, metrics: metrics);
         _commitInterval = commitInterval;
         _refreshInterval = refreshInterval;
     }
@@ -42,10 +44,11 @@ internal sealed class LocalIndexRegistry : IDisposable
         ServerCoreOptions options,
         CancellationToken cancellationToken,
         Func<string, LocalIndexStore>? physicalStoreFactory = null,
-        ILeanCorpusIndexFactory? indexes = null)
+        ILeanCorpusIndexFactory? indexes = null,
+        IMetricsCollector? metrics = null)
     {
         Directory.CreateDirectory(dataRoot);
-        LocalIndexRegistry registry = new(dataRoot, options.CommitInterval, options.RefreshInterval, options.CommitObserver, physicalStoreFactory, indexes, options.EngineProfile);
+        LocalIndexRegistry registry = new(dataRoot, options.CommitInterval, options.RefreshInterval, options.CommitObserver, physicalStoreFactory, indexes, options.EngineProfile, metrics);
         Directory.CreateDirectory(registry._indicesPath);
 
         try

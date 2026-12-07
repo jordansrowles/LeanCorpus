@@ -61,4 +61,13 @@ public enum OperationKind
 
     /// <summary>Reads or watches long-running operations and lists backups.</summary>
     ReadOperations,
+
+    /// <summary>Reads the telemetry switch and the collected readings.</summary>
+    ReadTelemetry,
+
+    /// <summary>Switches telemetry collection on.</summary>
+    EnableTelemetry,
+
+    /// <summary>Switches telemetry collection off and discards the collected history.</summary>
+    DisableTelemetry,
 }

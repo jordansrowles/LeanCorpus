@@ -187,6 +187,24 @@ public sealed class ServerCoreOptions
     public TimeSpan ShutdownTimeout { get; set; } = TimeSpan.FromSeconds(30);
 
     /// <summary>
+    /// Gets or sets whether an administrator may switch telemetry collection on. When <see langword="false"/>, collection
+    /// stays off whatever was recorded before, and requests to switch it on are refused.
+    /// </summary>
+    public bool AllowTelemetry { get; set; } = true;
+
+    /// <summary>Gets or sets the width of one telemetry aggregation interval; at least one second.</summary>
+    public TimeSpan TelemetryInterval { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>Gets or sets how much telemetry history is kept; at least one interval and at most 8,640 intervals.</summary>
+    public TimeSpan TelemetryRetention { get; set; } = TimeSpan.FromHours(1);
+
+    /// <summary>Gets or sets the most distinct telemetry series kept; readings for further series are counted as dropped.</summary>
+    public int MaximumTelemetrySeries { get; set; } = 512;
+
+    /// <summary>Gets or sets the most recent span summaries kept while telemetry is on.</summary>
+    public int MaximumTelemetryTraces { get; set; } = 2_000;
+
+    /// <summary>
     /// Gets or sets the engine settings for every index this server opens. When <see langword="null"/>, the process-wide
     /// <see cref="LeanCorpusDefaults"/> apply. The server still sets each index's schema, analysers, sequence tracking and
     /// refresh interval itself. Hosts usually set this from <c>LeanCorpus:Defaults</c> through LeanCorpus.Options.
@@ -268,7 +286,16 @@ public sealed class ServerCoreOptions
             throw new ArgumentOutOfRangeException(nameof(MaximumConsistencyWait));
         if (ShutdownTimeout <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(ShutdownTimeout));
+        if (TelemetryInterval < TimeSpan.FromSeconds(1))
+            throw new ArgumentOutOfRangeException(nameof(TelemetryInterval), "The telemetry interval must be at least one second.");
+        if (TelemetryRetention < TelemetryInterval || TelemetryRetention / TelemetryInterval > MaximumTelemetryIntervals)
+            throw new ArgumentOutOfRangeException(nameof(TelemetryRetention), $"The telemetry retention must cover between one and {MaximumTelemetryIntervals} intervals.");
+        ValidatePositive(MaximumTelemetrySeries, nameof(MaximumTelemetrySeries));
+        ValidatePositive(MaximumTelemetryTraces, nameof(MaximumTelemetryTraces));
     }
+
+    /// <summary>The most telemetry intervals the retention may cover: a day at ten-second intervals.</summary>
+    private const int MaximumTelemetryIntervals = 8_640;
 
     private static void ValidatePositive(long value, string name)
     {

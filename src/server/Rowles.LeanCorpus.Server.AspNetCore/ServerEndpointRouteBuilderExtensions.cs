@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Rowles.LeanCorpus.Server.Abstractions.Contracts.Diagnostics;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Documents;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Inspection;
@@ -107,6 +108,16 @@ public static class ServerEndpointRouteBuilderExtensions
             (await service.GetSlowQueriesAsync(cancellationToken)).ToHttpResult());
         endpoints.MapGet("/v1/indices/{name}/analytics", async (string name, [FromServices] IDiagnosticsService service, CancellationToken cancellationToken) =>
             (await service.GetSearchAnalyticsAsync(name, cancellationToken)).ToHttpResult());
+        endpoints.MapGet("/v1/diagnostics/telemetry", async ([FromServices] IDiagnosticsService service, CancellationToken cancellationToken) =>
+            (await service.GetTelemetryStatusAsync(cancellationToken)).ToHttpResult());
+        endpoints.MapPost("/v1/diagnostics/telemetry:enable", async ([FromServices] IDiagnosticsService service, CancellationToken cancellationToken) =>
+            (await service.SetTelemetryAsync(new SetTelemetryRequest(true), cancellationToken)).ToHttpResult());
+        endpoints.MapPost("/v1/diagnostics/telemetry:disable", async ([FromServices] IDiagnosticsService service, CancellationToken cancellationToken) =>
+            (await service.SetTelemetryAsync(new SetTelemetryRequest(false), cancellationToken)).ToHttpResult());
+        endpoints.MapGet("/v1/diagnostics/telemetry/series", async ([FromQuery] string? instrument, [FromQuery] DateTimeOffset? since, [FromServices] IDiagnosticsService service, CancellationToken cancellationToken) =>
+            (await service.GetTelemetrySeriesAsync(new TelemetrySeriesRequest(instrument, since), cancellationToken)).ToHttpResult());
+        endpoints.MapGet("/v1/diagnostics/telemetry/traces", async ([FromServices] IDiagnosticsService service, CancellationToken cancellationToken) =>
+            (await service.GetTelemetryTracesAsync(cancellationToken)).ToHttpResult());
         endpoints.MapGet("/v1/backups", async ([FromServices] IOperationService service, CancellationToken cancellationToken) =>
             (await service.ListBackupsAsync(cancellationToken)).ToHttpResult());
         endpoints.MapPost("/v1/operations:reindex", async ([FromBody] StartReindexRequest request, [FromServices] IOperationService service, CancellationToken cancellationToken) =>

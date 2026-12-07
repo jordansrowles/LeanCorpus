@@ -1,0 +1,256 @@
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
+using Rowles.LeanCorpus.Diagnostics;
+using Rowles.LeanCorpus.Server.Abstractions.Contracts.Diagnostics;
+using Rowles.LeanCorpus.Server.Core.Configuration;
+
+namespace Rowles.LeanCorpus.Server.Core.Diagnostics.Telemetry;
+
+/// <summary>
+/// Owns the runtime telemetry switch. While off, nothing listens: engine readings go to the no-op collector, meters
+/// have no listener and activity sources start no spans. Switching on attaches a <see cref="MeterListener"/> and an
+/// <see cref="ActivityListener"/> and routes engine readings to a meter collector; switching off disposes them and
+/// discards the history. Indexes never reopen, because every index already holds <see cref="Collector"/>.
+/// </summary>
+internal sealed class ServerTelemetry : IDisposable
+{
+    /// <summary>The meters whose instruments are collected.</summary>
+    internal static readonly string[] MeterNames = ["Rowles.LeanCorpus", "Rowles.LeanCorpus.FileSystem", "Rowles.LeanCorpus.Server", "Rowles.LeanCorpus.Server.Security"];
+
+    /// <summary>The activity sources whose spans are summarised.</summary>
+    internal static readonly string[] SourceNames = ["Rowles.LeanCorpus", "Rowles.LeanCorpus.FileSystem", "Rowles.LeanCorpus.Server"];
+
+    private readonly TelemetryStateStore _store;
+    private readonly TimeProvider _time;
+    private readonly SemaphoreSlim _toggle = new(1, 1);
+    private readonly TimeSpan _interval;
+    private readonly TimeSpan _retention;
+    private readonly int _intervals;
+    private readonly int _maximumSeries;
+    private readonly int _maximumTraces;
+    private volatile Session? _session;
+    private int _disposed;
+
+    private ServerTelemetry(string dataRoot, ServerCoreOptions options, TimeProvider time)
+    {
+        _store = new TelemetryStateStore(dataRoot);
+        _time = time;
+        _interval = options.TelemetryInterval;
+        _retention = options.TelemetryRetention;
+        _intervals = IntervalsFor(options.TelemetryRetention, options.TelemetryInterval);
+        _maximumSeries = options.MaximumTelemetrySeries;
+        _maximumTraces = options.MaximumTelemetryTraces;
+        AllowedByHost = options.AllowTelemetry;
+    }
+
+    /// <summary>The collector every index this server opens receives.</summary>
+    internal SwitchableMetricsCollector Collector { get; } = new();
+
+    /// <summary>Whether the host allows collection.</summary>
+    internal bool AllowedByHost { get; }
+
+    /// <summary>Whether collection is on.</summary>
+    internal bool Enabled => _session is not null;
+
+    /// <summary>
+    /// Creates the telemetry service and, when collection was on before the last stop and the host allows it, switches
+    /// it on again before any index opens.
+    /// </summary>
+    internal static async ValueTask<ServerTelemetry> OpenAsync(string dataRoot, ServerCoreOptions options, TimeProvider time, CancellationToken cancellationToken)
+    {
+        var telemetry = new ServerTelemetry(dataRoot, options, time);
+        if (telemetry.AllowedByHost && await telemetry._store.LoadAsync(cancellationToken).ConfigureAwait(false))
+            telemetry.Start();
+        return telemetry;
+    }
+
+    internal static int IntervalsFor(TimeSpan retention, TimeSpan interval) => (int)Math.Ceiling(retention / interval);
+
+    /// <summary>
+    /// Switches collection on or off and records the choice so it survives a restart. Returns <see langword="false"/>,
+    /// changing nothing, when switching on is asked for and the host does not allow it.
+    /// </summary>
+    internal async ValueTask<bool> SetAsync(bool enabled, CancellationToken cancellationToken)
+    {
+        if (enabled && !AllowedByHost)
+            return false;
+        await _toggle.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+            // Record the choice first: if the write fails, the switch is unchanged and the caller sees the failure.
+            await _store.SaveAsync(enabled, cancellationToken).ConfigureAwait(false);
+            if (enabled)
+                Start();
+            else
+                Stop();
+            return true;
+        }
+        finally
+        {
+            _toggle.Release();
+        }
+    }
+
+    /// <summary>The switch state and how much history is kept.</summary>
+    internal TelemetryStatusResponse Status()
+    {
+        Session? session = _session;
+        return new TelemetryStatusResponse(
+            session is not null,
+            AllowedByHost,
+            session?.Since,
+            _interval.TotalMilliseconds,
+            _retention.TotalMilliseconds,
+            session?.History.SeriesCount ?? 0,
+            _maximumSeries,
+            session?.History.DroppedReadings ?? 0,
+            session?.Traces.Count ?? 0,
+            TelemetryHistory.MemoryBudget(_maximumSeries, _intervals));
+    }
+
+    /// <summary>The retained readings that match <paramref name="request"/>.</summary>
+    internal TelemetrySeriesResponse Series(TelemetrySeriesRequest request)
+    {
+        Session? session = _session;
+        return session is null
+            ? new TelemetrySeriesResponse(false, null, _interval.TotalMilliseconds, [])
+            : new TelemetrySeriesResponse(true, session.Since, _interval.TotalMilliseconds, session.History.Read(request.Instrument, request.SinceUtc));
+    }
+
+    /// <summary>The retained span summaries, newest first.</summary>
+    internal TelemetryTracesResponse Traces()
+    {
+        Session? session = _session;
+        return session is null ? new TelemetryTracesResponse(false, []) : new TelemetryTracesResponse(true, session.Traces.Read());
+    }
+
+    /// <summary>Closes the current interval now instead of waiting for the timer.</summary>
+    internal void CloseIntervalForTesting() => _session?.CloseInterval();
+
+    /// <summary>Stops collecting without recording a change, so a restart restores the recorded state.</summary>
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            return;
+        _toggle.Wait();
+        try
+        {
+            Stop();
+        }
+        finally
+        {
+            _toggle.Release();
+            _toggle.Dispose();
+        }
+    }
+
+    private void Start()
+    {
+        if (_session is not null)
+            return;
+        var session = new Session(this);
+        _session = session;
+        Collector.Switch(session.Engine);
+    }
+
+    private void Stop()
+    {
+        Session? session = _session;
+        if (session is null)
+            return;
+        // Readings stop first, so no engine call reaches the collector being disposed.
+        Collector.Switch(null);
+        _session = null;
+        session.Dispose();
+    }
+
+    /// <summary>One period of collection: listeners, the engine collector and the history, all discarded together.</summary>
+    private sealed class Session : IDisposable
+    {
+        private readonly object _closeLock = new();
+        private readonly TimeProvider _time;
+        private readonly MeterListener _meters;
+        private readonly ActivityListener _activities;
+        private readonly ITimer _timer;
+        private DateTimeOffset _intervalStart;
+        private bool _disposed;
+
+        internal Session(ServerTelemetry owner)
+        {
+            _time = owner._time;
+            Since = _intervalStart = _time.GetUtcNow();
+            History = new TelemetryHistory(owner._maximumSeries, owner._intervals);
+            Traces = new TelemetryTraceBuffer(owner._maximumTraces);
+
+            TelemetryHistory history = History;
+            _meters = new MeterListener
+            {
+                InstrumentPublished = static (instrument, listener) =>
+                {
+                    if (Array.IndexOf(MeterNames, instrument.Meter.Name) >= 0)
+                        listener.EnableMeasurementEvents(instrument, TelemetryInstrument.From(instrument));
+                },
+            };
+            _meters.SetMeasurementEventCallback<double>((_, value, tags, state) => Record(history, state, value, tags));
+            _meters.SetMeasurementEventCallback<float>((_, value, tags, state) => Record(history, state, value, tags));
+            _meters.SetMeasurementEventCallback<long>((_, value, tags, state) => Record(history, state, value, tags));
+            _meters.SetMeasurementEventCallback<int>((_, value, tags, state) => Record(history, state, value, tags));
+            _meters.SetMeasurementEventCallback<short>((_, value, tags, state) => Record(history, state, value, tags));
+            _meters.SetMeasurementEventCallback<byte>((_, value, tags, state) => Record(history, state, value, tags));
+            _meters.SetMeasurementEventCallback<decimal>((_, value, tags, state) => Record(history, state, (double)value, tags));
+            // Start also reports instruments created before this listener, so start-up instruments are collected.
+            _meters.Start();
+            Engine = new MeterMetricsCollector();
+
+            TelemetryTraceBuffer traces = Traces;
+            _activities = new ActivityListener
+            {
+                ShouldListenTo = static source => Array.IndexOf(SourceNames, source.Name) >= 0,
+                // Asking for all data here never lowers another listener's sampling, so a host's own tracing keeps working.
+                Sample = static (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+                ActivityStopped = traces.Add,
+            };
+            ActivitySource.AddActivityListener(_activities);
+
+            _timer = _time.CreateTimer(static state => ((Session)state!).CloseInterval(), this, owner._interval, owner._interval);
+        }
+
+        internal DateTimeOffset Since { get; }
+
+        internal TelemetryHistory History { get; }
+
+        internal TelemetryTraceBuffer Traces { get; }
+
+        internal MeterMetricsCollector Engine { get; }
+
+        internal void CloseInterval()
+        {
+            lock (_closeLock)
+            {
+                if (_disposed)
+                    return;
+                _meters.RecordObservableInstruments();
+                DateTimeOffset start = _intervalStart;
+                _intervalStart = _time.GetUtcNow();
+                History.Close(start);
+            }
+        }
+
+        public void Dispose()
+        {
+            lock (_closeLock)
+                _disposed = true;
+            _timer.Dispose();
+            _activities.Dispose();
+            _meters.Dispose();
+            Engine.Dispose();
+        }
+
+        private static void Record(TelemetryHistory history, object? state, double value, ReadOnlySpan<KeyValuePair<string, object?>> tags)
+        {
+            if (state is TelemetryInstrument instrument)
+                history.Record(instrument, value, tags);
+        }
+    }
+}

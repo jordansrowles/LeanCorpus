@@ -5,6 +5,7 @@ using Rowles.LeanCorpus.DependencyInjection;
 using Rowles.LeanCorpus.Server.Abstractions.Services;
 using Rowles.LeanCorpus.Server.Core.Configuration;
 using Rowles.LeanCorpus.Server.Core.Diagnostics;
+using Rowles.LeanCorpus.Server.Core.Diagnostics.Telemetry;
 using Rowles.LeanCorpus.Server.Core.Execution;
 using Rowles.LeanCorpus.Server.Core.Operations;
 using Rowles.LeanCorpus.Server.Core.Runtime;
@@ -33,14 +34,17 @@ public sealed partial class LocalServerCore : IIndexService, IHealthService, IDo
     private readonly LocalSearchSessionRegistry _sessions;
     private readonly OperationRegistry _operations;
     private readonly SearchDiagnostics _diagnostics;
+    private readonly ServerTelemetry _telemetry;
+    private readonly ConcurrentDictionary<string, Activity> _requestActivities = new(StringComparer.Ordinal);
     private int _openScans;
     private int _activeOperations;
     private int _draining;
     private int _disposed;
 
-    private LocalServerCore(LocalIndexRegistry registry, ServerCoreOptions options, ServerPortSet ports, ILocalIndexExecutor executor, OperationRegistry operations)
+    private LocalServerCore(LocalIndexRegistry registry, ServerCoreOptions options, ServerPortSet ports, ILocalIndexExecutor executor, OperationRegistry operations, ServerTelemetry telemetry)
     {
         _registry = registry;
+        _telemetry = telemetry;
         _operations = operations;
         _options = options;
         _ports = ports;
@@ -77,9 +81,21 @@ public sealed partial class LocalServerCore : IIndexService, IHealthService, IDo
         ArgumentNullException.ThrowIfNull(options);
         options.Validate();
         string dataRoot = Path.GetFullPath(options.DataRoot);
-        LocalIndexRegistry registry = await LocalIndexRegistry
-            .OpenAsync(dataRoot, options, cancellationToken, indexes: indexes)
-            .ConfigureAwait(false);
+        Directory.CreateDirectory(dataRoot);
+        // Telemetry opens first, so an index opened below is collected from its first reading when collection was on.
+        ServerTelemetry telemetry = await ServerTelemetry.OpenAsync(dataRoot, options, TimeProvider.System, cancellationToken).ConfigureAwait(false);
+        LocalIndexRegistry registry;
+        try
+        {
+            registry = await LocalIndexRegistry
+                .OpenAsync(dataRoot, options, cancellationToken, indexes: indexes, metrics: telemetry.Collector)
+                .ConfigureAwait(false);
+        }
+        catch
+        {
+            telemetry.Dispose();
+            throw;
+        }
         OperationRegistry operations;
         try
         {
@@ -92,9 +108,10 @@ public sealed partial class LocalServerCore : IIndexService, IHealthService, IDo
         catch
         {
             registry.Dispose();
+            telemetry.Dispose();
             throw;
         }
-        return new LocalServerCore(registry, options, ports ?? ServerPortSet.Community, new LocalIndexExecutor(options), operations);
+        return new LocalServerCore(registry, options, ports ?? ServerPortSet.Community, new LocalIndexExecutor(options), operations, telemetry);
     }
 
     /// <summary>Disposes all local index resources.</summary>
@@ -116,9 +133,13 @@ public sealed partial class LocalServerCore : IIndexService, IHealthService, IDo
             _operations.Dispose();
             _sessions.Dispose();
             _registry.Dispose();
+            // Telemetry stops last, after every index has closed; disposing records nothing, so a restart restores the switch.
+            _telemetry.Dispose();
             Volatile.Write(ref _disposed, 1);
         }
     }
+
+    internal ServerTelemetry TelemetryForTesting => _telemetry;
 
     internal LocalIndexHandle? GetHandleForTesting(string indexName) => TryGetEntry(indexName, out IndexRuntimeEntry? entry) ? entry!.Handle : null;
 

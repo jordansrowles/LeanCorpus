@@ -2,6 +2,7 @@
 using Rowles.LeanCorpus.Index;
 using Rowles.LeanCorpus.DependencyInjection;
 using Rowles.LeanCorpus.Diagnostics;
+using Rowles.LeanCorpus.Server.Core.Diagnostics.Telemetry;
 using Rowles.LeanCorpus.Server.Core.Execution;
 using Rowles.LeanCorpus.Server.Core.Schema;
 
@@ -48,7 +49,8 @@ internal sealed class IndexRuntime : IDisposable, IAsyncDisposable
         LocalIndexOpenMode mode,
         LeanCorpusConfigurationProfile? engineProfile,
         Func<LocalCommitReceipt, ValueTask>? onCommitted,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IMetricsCollector? metrics = null)
     {
         ArgumentNullException.ThrowIfNull(indexes);
         var definition = new LeanCorpusIndexDefinition(path)
@@ -63,6 +65,9 @@ internal sealed class IndexRuntime : IDisposable, IAsyncDisposable
         {
             config.Schema = schema.EngineSchema;
             config.TrackSequenceNumbers = true;
+            // The Server's collector is installed beside any collector the engine profile configured, never instead of it.
+            if (metrics is not null)
+                config.Metrics = FanOutMetricsCollector.Combine(config.Metrics, metrics);
             config.StoreTermVectors = schema.Fields.Values.Any(field => field.Source.TermVectors);
             config.FieldAnalysers = schema.Fields
                 .Where(pair => pair.Value.Analyser is not null)
@@ -71,6 +76,8 @@ internal sealed class IndexRuntime : IDisposable, IAsyncDisposable
         definition.ConfigureSearchers(config =>
         {
             config.RefreshInterval = refreshInterval;
+            if (metrics is not null)
+                config.SearcherConfig.Metrics = FanOutMetricsCollector.Combine(config.SearcherConfig.Metrics, metrics);
             if (schema.Similarities is { } similarities)
                 config.SearcherConfig.PerFieldSimilarities = similarities;
         });
