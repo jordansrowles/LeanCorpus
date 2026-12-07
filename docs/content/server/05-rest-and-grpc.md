@@ -9,7 +9,8 @@ REST routes are under /v1:
 - analysis of text against an index field, a named analyser or an inline chain;
 - bounded inspection for inventory, fields, reader state, segments, storage and document samples, and typed inspection of terms, postings, documents, commits and field statistics;
 - long-running operations and backups;
-- the slow-query log and per-index search analytics.
+- the slow-query log and per-index search analytics;
+- the runtime telemetry switch, its readings and recent span summaries ([Telemetry](10-telemetry.md)).
 
 The full route list is in the Community OpenAPI document. [Search and explain](04-search-and-explain.md) and [Operations, backups and aliases](09-operations-backups-and-aliases.md) describe the request shapes.
 

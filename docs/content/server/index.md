@@ -26,4 +26,5 @@ Topics:
 - [Persistence and security](07-persistence-and-security.md)
 - [Operational limits and alpha limitations](08-operational-limits.md)
 - [Operations, backups and aliases](09-operations-backups-and-aliases.md)
+- [Telemetry](10-telemetry.md)
 - [Orchard Core search provider](orchard-core-search-provider.md)

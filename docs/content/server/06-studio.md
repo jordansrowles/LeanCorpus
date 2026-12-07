@@ -28,6 +28,7 @@ With no users, the host logs a single-use setup link at start-up. Open it, choos
 | Delete | Administrator | Deletion needs the index name typed again |
 | Aliases (`/studio/aliases`) | Viewer | List aliases. Administrators change them in one atomic request |
 | Operations (`/studio/operations`) | Operator | Long-running operations, followed live. Administrators start backups, restores, codec migrations, reindexes and tracked merges, and cancel them |
+| Telemetry (`/studio/telemetry`) | Operator | Whether telemetry is on and, while it is, request latency by operation, search latency by index and every collected series. Administrators switch collection on and off and see the most recent spans |
 | Diagnostics (`/studio/diagnostics`) | Administrator | Server settings (the effective limits and supported features, read-only), slow queries, search analytics, capabilities, server diagnostics, cluster and licence |
 | Users (`/studio/users`) | Administrator | Create users, change roles and passwords, delete users; the last Administrator cannot be removed |
 | API keys (`/studio/api-keys`) | Administrator | Create keys for one role with optional expiry, and revoke them. A key is shown once |

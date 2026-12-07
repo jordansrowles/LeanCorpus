@@ -109,9 +109,9 @@ These are known gaps for the alpha, not planned behaviour:
   from `LeanCorpus:Defaults` or `ServerCoreOptions.EngineProfile`. Index
   settings cover the refresh and commit intervals, the default field and the
   query clause limit only.
-- **Telemetry export.** The server publishes .NET meters and activity sources
-  but configures no exporter; a host adds OpenTelemetry and an OTLP exporter
-  itself.
+- **Telemetry export.** The server can collect its own readings in memory
+  ([Telemetry](10-telemetry.md)) but configures no exporter; a host adds
+  OpenTelemetry and an OTLP exporter itself.
 - **Closing and opening indexes.** There is no close or open API. An index is
   open while it is registered; delete it to release it.
 - **Qualification evidence.** `LeanCorpus.Client` is marked AOT-compatible and
