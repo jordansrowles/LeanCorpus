@@ -33,6 +33,12 @@ public sealed class LeanCorpusAdminUIOptions
     /// <summary>Transport recorded in the audit log for actions taken through the components. Default <c>admin-ui</c>.</summary>
     public string AuditTransport { get; set; } = "admin-ui";
 
+    /// <summary>
+    /// Largest NDJSON file the import accepts, in bytes. The file is streamed in batches and never held whole, so this
+    /// bounds the upload rather than memory. Default 256 MiB.
+    /// </summary>
+    public long MaximumImportBytes { get; set; } = 256L * 1024 * 1024;
+
     /// <summary>Returns the normalised prefix.</summary>
     internal string NormalisedPrefix => PathPrefix.Trim('/');
 }

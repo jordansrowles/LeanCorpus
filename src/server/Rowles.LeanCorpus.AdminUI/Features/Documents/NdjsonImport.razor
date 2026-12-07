@@ -5,9 +5,10 @@
 @using Rowles.LeanCorpus.Server.Abstractions.Contracts.Documents
 @implements IDisposable
 @inject DocumentActions Documents
+@inject LeanCorpusAdminUIOptions Options
 
 <div class="lc-form">
-    <p class="lc-note">One JSON object per line. Each document's identifier is read from the field named below. Files up to @DisplayFormat.Bytes(MaximumFileBytes) are sent in batches; a batch may not exceed the server's bulk limit@(_serverLimit is { } limit ? $" of {DisplayFormat.Count(limit)}" : string.Empty).</p>
+    <p class="lc-note">One JSON object per line. Each document's identifier is read from the field named below. Files up to @DisplayFormat.Bytes(Options.MaximumImportBytes) are sent in batches; a batch may not exceed the server's bulk limit@(_serverLimit is { } limit ? $" of {DisplayFormat.Count(limit)}" : string.Empty).</p>
     <FluentTextInput Label="Identifier field" @bind-Value="_identifierField" AutoComplete="off" Spellcheck="false" data-field="import-id-field" />
     <label class="lc-file">
         <span>NDJSON file</span>
@@ -46,9 +47,6 @@
 </div>
 
 @code {
-    /// <summary>Largest file accepted.</summary>
-    public const long MaximumFileBytes = 256L * 1024 * 1024;
-
     private readonly RequestGate _gate = new();
     private readonly List<BulkDocumentResult> _rejected = [];
     private IBrowserFile? _file;
@@ -80,9 +78,9 @@
         _file = args.File;
         _message = null;
         _failure = null;
-        if (_file.Size > MaximumFileBytes)
+        if (_file.Size > Options.MaximumImportBytes)
         {
-            _failure = new ApiFailure("request_too_large", $"The file is larger than {DisplayFormat.Bytes(MaximumFileBytes)}. Split it and import each part.");
+            _failure = new ApiFailure("request_too_large", $"The file is larger than {DisplayFormat.Bytes(Options.MaximumImportBytes)}. Split it and import each part.");
             _file = null;
         }
     }
@@ -104,7 +102,7 @@
         _failureSummary = null;
         try
         {
-            await using Stream stream = file.OpenReadStream(MaximumFileBytes, token);
+            await using Stream stream = file.OpenReadStream(Options.MaximumImportBytes, token);
             await foreach ((NdjsonBatch? batch, ApiFailure? invalid) in NdjsonBatches.ReadAsync(stream, string.IsNullOrWhiteSpace(_identifierField) ? "id" : _identifierField.Trim(), Math.Max(1, _batchSize), token))
             {
                 if (invalid is not null)

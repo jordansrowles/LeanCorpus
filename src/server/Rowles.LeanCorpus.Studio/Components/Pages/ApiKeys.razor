@@ -113,15 +113,14 @@
         string role = _role;
         DateTimeOffset? expires = _expiresInDays > 0 ? DateTimeOffset.UtcNow.AddDays(_expiresInDays) : null;
         string createdBy = await Actions.CallerNameAsync() ?? "studio";
-        CreatedApiKey? created = null;
+        _created = null;
         await RunAsync(() =>
         {
             (CreatedApiKey? key, string? error) = Security.CreateApiKey(name, role, createdBy, expires);
-            created = key;
+            _created = key;
             return Task.FromResult(key is null ? new SecurityResult(false, error) : new SecurityResult(true));
-        }, () => created is null ? $"create API key {name}" : $"create API key {created.Summary.Id} ({name}) as {role}", $"Created API key {name}.");
-        _created = created;
-        if (created is not null)
+        }, () => _created is { } created ? $"create API key {created.Summary.Id} ({name}) as {role}" : $"create API key {name}", $"Created API key {name}.");
+        if (_created is not null)
             _name = null;
     }
 

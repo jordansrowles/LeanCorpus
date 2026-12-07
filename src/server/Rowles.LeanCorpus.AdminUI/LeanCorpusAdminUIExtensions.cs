@@ -29,6 +29,8 @@ public static class LeanCorpusAdminUIExtensions
         configure?.Invoke(options);
         if (options.NormalisedPrefix.Length == 0)
             throw new ArgumentException("The Admin UI path prefix must not be empty.", nameof(configure));
+        if (options.MaximumImportBytes <= 0)
+            throw new ArgumentException("The Admin UI import limit must be positive.", nameof(configure));
 
         services.TryAddSingleton(options);
         services.AddFluentUIComponents();
