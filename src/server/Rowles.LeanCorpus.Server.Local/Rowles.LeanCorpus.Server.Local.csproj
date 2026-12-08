@@ -7,6 +7,9 @@
     <AssemblyName>Rowles.LeanCorpus.Server.Local</AssemblyName>
     <RootNamespace>Rowles.LeanCorpus.Server.Local</RootNamespace>
     <PackageId>LeanCorpus.Server.Local</PackageId>
+    <!-- Blazor reads the JavaScript initialiser list from {ApplicationName}.modules.json, and the application name is the
+         assembly name. The SDK names the file after the package ID, so without this Fluent UI's scripts never load. -->
+    <JSModuleManifestRelativePath>$(AssemblyName).modules.json</JSModuleManifestRelativePath>
     <Version>0.1.0-alpha.1</Version>
     <Authors>Jordan Rowles</Authors>
     <PackageReadmeFile>README.md</PackageReadmeFile>
