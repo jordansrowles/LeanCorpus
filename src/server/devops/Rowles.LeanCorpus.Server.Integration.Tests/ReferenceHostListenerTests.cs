@@ -56,6 +56,23 @@ public sealed class ReferenceHostListenerTests
         }
     }
 
+    [Fact]
+    public void TheReferenceHostServesItsJavaScriptInitialiserListUnderItsApplicationName()
+    {
+        // Blazor loads JavaScript initialisers, Fluent UI's among them, from {ApplicationName}.modules.json, and the
+        // application name is the assembly name. The SDK names that file after the package ID unless told otherwise,
+        // which left Studio without Fluent UI's scripts in a published host.
+        string assembly = HostAssembly();
+        string name = Path.GetFileNameWithoutExtension(assembly);
+        string manifest = Path.Combine(Path.GetDirectoryName(assembly)!, name + ".staticwebassets.endpoints.json");
+        Assert.True(File.Exists(manifest), $"'{manifest}' does not exist.");
+
+        using System.Text.Json.JsonDocument endpoints = System.Text.Json.JsonDocument.Parse(File.ReadAllText(manifest));
+        Assert.Contains(
+            endpoints.RootElement.GetProperty("Endpoints").EnumerateArray(),
+            endpoint => endpoint.GetProperty("Route").GetString() == name + ".modules.json");
+    }
+
     // The muxer that runs this test host: DOTNET_HOST_PATH when the SDK sets it, otherwise the root of the running runtime.
     private static string DotnetHost()
     {
