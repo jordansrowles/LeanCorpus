@@ -26,7 +26,7 @@ internal sealed record LabSource(string Commit, bool Dirty, string Fingerprint)
 
     private static async Task<string> Git(string root, string[] arguments, CancellationToken token)
     {
-        using var process = new Process { StartInfo = new ProcessStartInfo("git") { WorkingDirectory = root, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false } };
+        using var process = new Process { StartInfo = new ProcessStartInfo("git") { WorkingDirectory = root, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false } }; // NOSONAR S4036: resolved from PATH, like every DevOps git probe.
         foreach (var argument in arguments) process.StartInfo.ArgumentList.Add(argument);
         if (!process.Start()) throw new IOException("Could not start git provenance probe.");
         var stdout = process.StandardOutput.ReadToEndAsync(token);

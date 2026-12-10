@@ -64,7 +64,7 @@ internal static class HistoricalVectorWorkload
                     var hits = searcher.Search(new VectorQuery("embedding", queries[i], topK: 2), 2).ScoreDocs;
                     var elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
                     var ids = hits.Select(h => Array.IndexOf(logical, searcher.GetStoredFields(h.DocId)["id"].Single())).ToArray();
-                    if (VectorOracle.Recall(source, queries[i], truth[i], ids) != 1) throw new InvalidDataException("Historical engine retrieval differs from the hand-computed sparse fixture oracle.");
+                    if (VectorOracle.Recall(source, queries[i], truth[i], ids) < 1) throw new InvalidDataException("Historical engine retrieval differs from the hand-computed sparse fixture oracle.");
                     for (var j = 0; j < hits.Length; j++)
                         if (Math.Abs(hits[j].Score - VectorOracle.Cosine(queries[i], source[ids[j]])) > 1e-5)
                             throw new InvalidDataException("Historical decoded score differs from scalar fixture reference.");

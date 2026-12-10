@@ -37,7 +37,7 @@ internal static class VectorWorkload
         else
         {
             if (distribution is not "uniform" and not "clustered") throw new InvalidDataException("Unknown vector distribution.");
-            var random = new Random(seed);
+            var random = new Random(seed); // NOSONAR S2245: seeded for a reproducible fixture, not for security.
             var centres = Enumerable.Range(0, 32).Select(_ => RandomVector(random, dimensions)).ToArray();
             corpus = Enumerable.Range(0, count).Select(i => distribution == "uniform" ? RandomVector(random, dimensions)
                 : centres[i % centres.Length].Select(v => v + (float)(random.NextDouble() - 0.5) * 0.1f).ToArray()).ToArray();
@@ -91,7 +91,7 @@ internal static class VectorWorkload
                 for (var j = 0; j < hits.Length; j++)
                     if (!float.IsFinite(hits[j].Score) || Math.Abs(hits[j].Score - VectorOracle.Cosine(queries[i], corpus[ids[i][j]])) > 1e-5)
                         throw new InvalidDataException("Vector distance differs from independent scalar reference.");
-                if (!graph && VectorOracle.Recall(corpus, queries[i], truth[i], ids[i]) != 1)
+                if (!graph && VectorOracle.Recall(corpus, queries[i], truth[i], ids[i]) < 1)
                     throw new InvalidDataException("Exact vector results omit a required oracle neighbour.");
             }
             elapsed = latencies;
