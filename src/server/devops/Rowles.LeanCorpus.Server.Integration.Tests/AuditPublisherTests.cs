@@ -69,6 +69,29 @@ public sealed class AuditPublisherTests
         }
     }
 
+    [Fact]
+    public async Task WithoutTheWriterAFailedWriteIsCountedInsteadOfFailingTheCaller()
+    {
+        string root = RepositoryTemporaryStorage.NewPath("server-tests", "audit-");
+        try
+        {
+            // Never started, as in a host that does not run hosted services: records are written inline.
+            LeanCorpusSecurityOptions options = new() { SystemRoot = root };
+            await using JsonlAuditPublisher publisher = new(options);
+            Directory.CreateDirectory(Path.Combine(root, "audit", "audit.jsonl"));
+
+            await publisher.PublishSecurityEventAsync(OperationKind.SignIn, CallerIdentity.Anonymous, false, "invalid_credentials", null, Ct);
+
+            Assert.Equal(1, publisher.Status.LostRecords);
+            Assert.NotNull(publisher.Status.LastFailure);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
     private static async Task WaitUntilAsync(Func<bool> condition)
     {
         Stopwatch elapsed = Stopwatch.StartNew();

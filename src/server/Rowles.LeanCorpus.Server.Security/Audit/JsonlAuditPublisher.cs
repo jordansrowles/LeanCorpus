@@ -118,7 +118,7 @@ public sealed class JsonlAuditPublisher : IAuditPublisher, IHostedService, IAsyn
         if (_writer is null)
         {
             // Not hosted (for example a unit test or an embedded host without hosted services): write inline.
-            WriteBatch([record]);
+            WriteInline(record);
             return;
         }
         if (!_queue.Writer.TryWrite(record))
@@ -129,8 +129,27 @@ public sealed class JsonlAuditPublisher : IAuditPublisher, IHostedService, IAsyn
             }
             catch (ChannelClosedException)
             {
-                WriteBatch([record]);
+                WriteInline(record);
             }
+        }
+    }
+
+    /// <summary>
+    /// Writes one record on the caller's thread. With no writer to retry it, a failed write loses the record, which is
+    /// counted and reported; the request still never fails because of the audit log.
+    /// </summary>
+    private void WriteInline(AuditRecord record)
+    {
+        try
+        {
+            WriteBatch([record]);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            WriteFailureCounter.Add(1);
+            _logger?.LogError(exception, "An audit record could not be written and there is no writer to retry it.");
+            Lose(1);
+            UpdateStatus(status => status with { LastFailureUtc = _time.GetUtcNow(), LastFailure = exception.Message });
         }
     }
 
@@ -254,10 +273,22 @@ public sealed class JsonlAuditPublisher : IAuditPublisher, IHostedService, IAsyn
             string active = Path.Combine(_directory, ActiveFileName);
             RotateIfNeeded(active, bytes.Length);
             using FileStream stream = new(active, FileMode.Append, FileAccess.Write, FileShare.Read);
-            if (!OperatingSystem.IsWindows() && stream.Position == 0)
+            long start = stream.Position;
+            if (!OperatingSystem.IsWindows() && start == 0)
                 File.SetUnixFileMode(active, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-            stream.Write(bytes);
-            stream.Flush(flushToDisk: true);
+            try
+            {
+                stream.Write(bytes);
+                stream.Flush(flushToDisk: true);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // Cut off whatever part of the batch reached the file, so the retry does not write those lines twice.
+                // If even that fails, the retry can duplicate them: delivery is at least once.
+                try { stream.SetLength(start); }
+                catch (Exception truncation) when (truncation is IOException or UnauthorizedAccessException) { _logger?.LogWarning(truncation, "A partly written audit batch could not be removed before its retry."); }
+                throw;
+            }
         }
     }
 

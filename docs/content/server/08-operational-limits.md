@@ -94,8 +94,13 @@ records, retries with a backoff of up to five seconds, and keeps at most
 oldest. Records still pending when the server stops are lost. Losses are counted
 by the `leancorpus.server.audit.lost` metric, write failures by
 `leancorpus.server.audit.write_failures`, and the Studio audit page shows a
-warning while records are pending or have been lost. The audit log is therefore
-best-effort evidence, not a transactional record of every request.
+warning while records are pending or have been lost. A host that does not run
+hosted services, or a record published after the writer has stopped, is written
+inline; if that write fails the record is lost and counted, and the request is
+unaffected. A batch that fails part-way is cut back before its retry; if that
+also fails, the retry can repeat lines, so delivery is at least once. The audit
+log is therefore best-effort evidence, not a transactional record of every
+request.
 
 ## Admin UI over code-registered indexes
 
