@@ -530,6 +530,9 @@ public sealed class DocsSiteAcceptanceTests
     {
         await using var site = await BrowserSite.StartAsync();
         var page = await site.NewPageAsync();
+        // Only local resources are under test. Abort external requests, such as the README's badge images,
+        // so a slow third-party host cannot hold NetworkIdle open past the navigation timeout.
+        await page.RouteAsync("**/*", route => site.IsSameOrigin(route.Request.Url) ? route.ContinueAsync() : route.AbortAsync());
         var browserErrors = new List<string>();
         page.PageError += (_, message) => browserErrors.Add(message);
         page.Response += (_, response) =>
@@ -769,7 +772,9 @@ public sealed class DocsSiteAcceptanceTests
         var diagnosticsDirectory = Path.Combine(repositoryRoot, "artifacts", "docs", "diagnostics", "docs-site-visuals");
         Directory.CreateDirectory(diagnosticsDirectory);
         var actualPath = Path.Combine(diagnosticsDirectory, $"{name}.actual.png");
-        var actual = await page.ScreenshotAsync(new PageScreenshotOptions { FullPage = false });
+        // Finish CSS transitions before capturing: switching the theme fades nav link colours over 0.15 s,
+        // so a capture taken mid-fade varies with runner timing.
+        var actual = await page.ScreenshotAsync(new PageScreenshotOptions { FullPage = false, Animations = ScreenshotAnimations.Disabled });
         await File.WriteAllBytesAsync(actualPath, actual);
 
         if (string.Equals(Environment.GetEnvironmentVariable("LEAN_CORPUS_UPDATE_DOCS_VISUAL_BASELINES"), "1", StringComparison.Ordinal))
