@@ -75,6 +75,26 @@ public sealed class ProcessRunnerTests
     }
 
     [Fact]
+    public async Task NullEnvironmentOverrideRemovesInheritedValueOnlyInChild()
+    {
+        using var directory = TemporaryDirectory.Create("DevOps environment removal ");
+        var key = "LEANCORPUS_PROCESS_REMOVE_" + Guid.NewGuid().ToString("N");
+        Environment.SetEnvironmentVariable(key, "parent-value");
+        try
+        {
+            var request = CreateRequest(directory.Path, "environment", key) with
+            {
+                EnvironmentVariables = new Dictionary<string, string?> { [key] = null }
+            };
+            var result = await new ProcessRunner().RunAsync(request, TestContext.Current.CancellationToken);
+            Assert.Equal(OutcomeKind.Success, result.Outcome);
+            Assert.DoesNotContain("parent-value", result.StandardOutputTail);
+            Assert.Equal("parent-value", Environment.GetEnvironmentVariable(key));
+        }
+        finally { Environment.SetEnvironmentVariable(key, null); }
+    }
+
+    [Fact]
     public async Task ForwardsExplicitStandardInputText()
     {
         using var directory = TemporaryDirectory.Create("DevOps child stdin ");

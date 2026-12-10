@@ -180,3 +180,5 @@ internal sealed record LexiconCommandOptions(
     string? RepositoryPath = null);
 
 internal sealed record BackupRestoreMatrixCommandOptions(BackupRestoreMatrixOptions MatrixOptions, string? RepositoryPath = null);
+
+internal sealed record LabCommandOptions(string Action, string Playlist, bool DryRun, string? RepositoryPath = null);

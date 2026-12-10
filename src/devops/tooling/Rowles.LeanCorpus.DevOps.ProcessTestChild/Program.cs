@@ -9,6 +9,9 @@ if (Environment.GetEnvironmentVariable("LEANCORPUS_BOOTSTRAP_TEST_STUB") == "1")
     return await RunBootstrapStubAsync(args);
 }
 
+if (args.Length == 2 && args[0].EndsWith("input.json", StringComparison.Ordinal))
+    return await Rowles.LeanCorpus.DevOps.ProcessTestChild.LabTestChild.RunAsync(args);
+
 if (args.Length == 0)
 {
     await Console.Error.WriteLineAsync("A process fixture mode is required.");

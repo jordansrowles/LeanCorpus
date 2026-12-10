@@ -21,7 +21,7 @@ public sealed class DevOpsToolPackageProfileTests
             Assert.Equal("true", toolProperties["IsPackable"]);
             Assert.Equal("true", toolProperties["PackAsTool"]);
             Assert.Equal("Rowles.LeanCorpus.DevOps", toolProperties["PackageId"]);
-            Assert.Equal("1.0.0", toolProperties["PackageVersion"]);
+            Assert.Equal("1.1.0", toolProperties["PackageVersion"]);
             Assert.Equal("Jordan Rowles", toolProperties["Authors"]);
             Assert.Equal("Managed command-line tooling for building, testing, documenting, validating and packaging LeanCorpus.", toolProperties["Description"]);
             Assert.Equal("leancorpus;devops;dotnet-tool", toolProperties["PackageTags"]);
@@ -35,9 +35,9 @@ public sealed class DevOpsToolPackageProfileTests
             Assert.Equal("false", toolProperties["SelfContained"]);
             Assert.Equal("false", toolProperties["PublishAot"]);
             Assert.Equal("false", toolProperties["CreateRidSpecificToolPackages"]);
-            Assert.Equal("1.0.0", toolProperties["Version"]);
-            Assert.Equal("1.0.0.0", toolProperties["AssemblyVersion"]);
-            Assert.Equal("1.0.0.0", toolProperties["FileVersion"]);
+            Assert.Equal("1.1.0", toolProperties["Version"]);
+            Assert.Equal("1.1.0.0", toolProperties["AssemblyVersion"]);
+            Assert.Equal("1.1.0.0", toolProperties["FileVersion"]);
             Assert.Equal("packages.tool.lock.json", Path.GetFileName(toolProperties["NuGetLockFilePath"]));
             Assert.Equal("true", toolProperties["RestorePackagesWithLockFile"]);
             Assert.Equal(string.Empty, toolProperties["RuntimeIdentifier"]);
@@ -54,10 +54,10 @@ public sealed class DevOpsToolPackageProfileTests
 
             var repositoryProperties = await ReadPropertiesAsync(checkout.RepositoryRoot, runDirectory, profile: null);
             Assert.Equal("leancorpus-devops", repositoryProperties["AssemblyName"]);
-            Assert.Equal("1.0.0", repositoryProperties["Version"]);
-            Assert.Equal("1.0.0", repositoryProperties["PackageVersion"]);
-            Assert.Equal("1.0.0.0", repositoryProperties["AssemblyVersion"]);
-            Assert.Equal("1.0.0.0", repositoryProperties["FileVersion"]);
+            Assert.Equal("1.1.0", repositoryProperties["Version"]);
+            Assert.Equal("1.1.0", repositoryProperties["PackageVersion"]);
+            Assert.Equal("1.1.0.0", repositoryProperties["AssemblyVersion"]);
+            Assert.Equal("1.1.0.0", repositoryProperties["FileVersion"]);
             Assert.Equal("false", repositoryProperties["IsPackable"]);
             Assert.Equal("true", repositoryProperties["UseAppHost"]);
             Assert.Equal("win-x64;win-arm64;linux-x64;linux-arm64;osx-x64;osx-arm64", repositoryProperties["RuntimeIdentifiers"]);

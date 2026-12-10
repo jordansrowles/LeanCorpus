@@ -13,5 +13,6 @@
     <PackageReference Include="Lucene.Net" />
     <PackageReference Include="Lucene.Net.Analysis.Common" />
     <InternalsVisibleTo Include="Rowles.DataForge.Tests" />
+    <InternalsVisibleTo Include="Rowles.LeanCorpus.Lab.Workload" />
   </ItemGroup>
 </Project>

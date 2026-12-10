@@ -37,3 +37,5 @@ For an archive installation, remove the directory you extracted. Check the
 archive sidecar and payload `SHA256SUMS` before running a downloaded executable.
 Archive creation is local; tool/feed publication and platform qualification are
 separate operations.
+
+DevOps 1.1.0 includes `devops lab validate <playlist>` and `devops lab run <playlist> [--dry-run]` for serial research workloads with retained evidence. See the repository contributor guide for the versioned contracts.

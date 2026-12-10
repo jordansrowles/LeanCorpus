@@ -15,7 +15,8 @@ internal enum ArtifactRunCategoryKind
     Docs,
     Data,
     DataForge,
-    Server
+    Server,
+    Lab
 }
 
 internal sealed record ArtifactRunCategoryDescriptor(ArtifactRunCategoryKind Kind, string Id);
@@ -28,6 +29,7 @@ internal sealed class ArtifactPaths
         new(ArtifactRunCategoryKind.Test, "test"),
         new(ArtifactRunCategoryKind.Coverage, "coverage"),
         new(ArtifactRunCategoryKind.Benchmark, "benchmark"),
+        new(ArtifactRunCategoryKind.Lab, "lab"),
         new(ArtifactRunCategoryKind.Diagnostics, "diagnostics"),
         new(ArtifactRunCategoryKind.Report, "report"),
         new(ArtifactRunCategoryKind.Package, "package"),

@@ -1003,6 +1003,9 @@ public sealed class ManagedBootstrapTestFixture : IAsyncLifetime
         Directory.CreateDirectory(projectDirectory);
         var sourcePath = Path.Combine(RepositoryRoot, "src", "devops", "tooling", "Rowles.LeanCorpus.DevOps.ProcessTestChild", "Program.cs");
         File.Copy(sourcePath, Path.Combine(projectDirectory, "Program.cs"));
+        File.Copy(Path.Combine(Path.GetDirectoryName(sourcePath)!, "LabTestChild.cs"), Path.Combine(projectDirectory, "LabTestChild.cs"));
+        File.Copy(Path.Combine(RepositoryRoot, "src/devops/tooling/Rowles.LeanCorpus.DevOps/Labs/LabProtocol.cs"), Path.Combine(projectDirectory, "LabProtocol.cs"));
+        File.Copy(Path.Combine(RepositoryRoot, "src/devops/benchmarks/Rowles.LeanCorpus.Lab.Workload/RuntimeAttestation.cs"), Path.Combine(projectDirectory, "RuntimeAttestation.cs"));
         await File.WriteAllTextAsync(Path.Combine(projectDirectory, "BootstrapStub.csproj"), """
             <Project Sdk="Microsoft.NET.Sdk">
               <PropertyGroup>

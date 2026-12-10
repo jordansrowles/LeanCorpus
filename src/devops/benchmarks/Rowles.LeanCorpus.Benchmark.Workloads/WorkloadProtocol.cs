@@ -13,6 +13,8 @@ internal sealed record WorkloadRequest
     public int DatasetVersion { get; init; } = 1;
     public ulong Seed { get; init; } = 42;
     public int DocumentCount { get; init; } = 128;
+    public int SearchArrivalRatePerSecond { get; init; }
+    public bool RecordAllLatencies { get; init; }
     public int SearchOperations { get; init; }
     public int Concurrency { get; init; } = 2;
     public int QueueCapacity { get; init; } = 16;
@@ -76,7 +78,7 @@ internal static class WorkloadProtocol
             !Engines.Contains(request.Engine, StringComparer.Ordinal) || request.Dataset != "leancorpus-search" || request.DatasetVersion != 1)
             throw new InvalidDataException("Unsupported workload schema, scenario, engine or dataset identity.");
         if (request.DocumentCount is < 2 or > 100_000 || request.Concurrency is < 1 or > 32 ||
-            request.QueueCapacity is < 1 or > 4096 || request.SearchOperations is < 0 or > 1_000_000 ||
+            request.SearchArrivalRatePerSecond is < 0 or > 100_000 || request.QueueCapacity is < 1 or > 4096 || request.SearchOperations is < 0 or > 1_000_000 ||
             request.RefreshEveryDocuments < 1 || request.DurationMilliseconds is < 1 or > 3_600_000 ||
             request.MemoryBudgetMiB is < 128 or > 65_536)
             throw new InvalidDataException("Workload counts, concurrency, queue, refresh and resource budgets must be bounded.");
@@ -112,6 +114,7 @@ internal static class WorkloadProtocol
             a.Engine != b.Engine &&
             a.SourceCommit == b.SourceCommit && a.Scenario == b.Scenario && a.Dataset == b.Dataset && a.DatasetVersion == b.DatasetVersion &&
             a.Seed == b.Seed && a.DocumentCount == b.DocumentCount && a.SearchOperations == b.SearchOperations &&
+            a.SearchArrivalRatePerSecond == b.SearchArrivalRatePerSecond && a.RecordAllLatencies == b.RecordAllLatencies &&
             a.Concurrency == b.Concurrency && a.QueueCapacity == b.QueueCapacity && a.RefreshEveryDocuments == b.RefreshEveryDocuments &&
             a.Durability == b.Durability && a.MemoryBudgetMiB == b.MemoryBudgetMiB && a.DurationMilliseconds == b.DurationMilliseconds &&
             left.PreloadedDocuments == ExpectedPreload(a) && right.PreloadedDocuments == ExpectedPreload(b) &&

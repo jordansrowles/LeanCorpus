@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "name": "vector-research",
+  "labs": [
+    {
+      "definition": "vector-research.lab.json"
+    }
+  ]
+}
