@@ -82,7 +82,9 @@ public sealed class ProviderShellLifecycleTests
                 Console.WriteLine($"Retained shell {oldShell.GetHashCode()}, replacement {replacement.GetHashCode()}, shared state {oldOwnership.SharedStateId}, runtime {Assert.Single(oldOwnership.RuntimeIds)}, shell owners {replacementOwnership.ShellReferences}.");
             }
 
-            string lockPath = Assert.Single(Directory.EnumerateFiles(root, "write.lock", SearchOption.AllDirectories));
+            // Search only the LeanCorpus index: the site's Lucene index also names its lock write.lock and holds it while
+            // Orchard indexes the new content, which on a slow runner can still be running here.
+            string lockPath = Assert.Single(Directory.EnumerateFiles(oldPaths.IndexDirectory, "write.lock", SearchOption.AllDirectories));
             Assert.Throws<IOException>(() => File.Open(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None).Dispose());
 
             await OrchardSearchTestHost.StopIsolatedAsync(app);
