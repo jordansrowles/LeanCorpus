@@ -2,12 +2,16 @@
 @if (Failure is not null)
 {
     <FluentMessageBar Intent="MessageBarIntent.Error" Layout="MessageBarLayout.MultiLine" class="lc-message" data-failure-code="@Failure.Code">
-        <span>@(Summary ?? Failure.Message)</span>
+        <span>@Lead(Failure)</span>
         <details class="lc-details">
             <summary>Technical details</summary>
             <dl class="lc-pairs">
                 <dt>Code</dt><dd><code>@Failure.Code</code></dd>
-                @if (Summary is not null)
+                @if (Summary is not null && Lead(Failure) != Summary)
+                {
+                    <dt>Action</dt><dd>@Summary</dd>
+                }
+                @if (Lead(Failure) != Failure.Message)
                 {
                     <dt>Message</dt><dd>@Failure.Message</dd>
                 }
@@ -40,4 +44,15 @@
 
     /// <summary>Optional sentence describing the action that failed, shown before the server's message.</summary>
     [Parameter] public string? Summary { get; set; }
+
+    /// <summary>
+    /// The sentence shown first. An ended session or a changed role says so, whatever the action was, so the user knows
+    /// to sign in again or reload rather than retry.
+    /// </summary>
+    private string Lead(ApiFailure failure) => failure.Code switch
+    {
+        "session_expired" or "unauthenticated" => "Your session has ended or your account changed. Sign in again to continue.",
+        "forbidden" => "Your role does not allow this action. If an administrator changed your role, reload the page to see what you can do.",
+        _ => Summary ?? failure.Message,
+    };
 }

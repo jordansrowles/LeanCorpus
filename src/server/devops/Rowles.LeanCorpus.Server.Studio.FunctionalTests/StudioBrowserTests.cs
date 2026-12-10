@@ -82,6 +82,7 @@ public sealed class StudioBrowserTests
         await operatorPage.Page.Locator("[data-action='refresh']").ClickAsync();
 
         await Assertions.Expect(operatorPage.Page.Locator("[data-failure-code='session_expired']")).ToBeVisibleAsync();
+        await Assertions.Expect(operatorPage.Page.Locator("[data-failure-code='session_expired']")).ToContainTextAsync("Sign in again");
         await operatorPage.AssertCleanAsync();
     }
 
