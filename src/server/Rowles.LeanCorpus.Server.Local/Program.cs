@@ -45,6 +45,8 @@ builder.Services
     .AddLeanCorpusServerAspNetCore()
     .AddLeanCorpusServerSecurity(dataRoot, options => builder.Configuration.GetSection(LeanCorpusSecurityOptions.SectionName).Bind(options))
     .AddLeanCorpusStudio();
+// Throw on malformed requests so the exception handler can answer them with the standard failure envelope.
+builder.Services.Configure<Microsoft.AspNetCore.Routing.RouteHandlerOptions>(options => options.ThrowOnBadRequest = true);
 builder.Services.AddGrpc();
 builder.Services.AddRequestDecompression();
 builder.Services.AddResponseCompression(options =>

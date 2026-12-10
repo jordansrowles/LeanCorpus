@@ -13,7 +13,7 @@ REST routes are under /v1:
 
 The full route list is in the Community OpenAPI document. [Search and explain](04-search-and-explain.md) and [Operations, backups and aliases](09-operations-backups-and-aliases.md) describe the request shapes.
 
-The normal REST response is an envelope containing isSuccess, metadata, and either value or failure. Responses include X-Request-ID and X-API-Version: 1.
+The normal REST response is an envelope containing isSuccess, metadata, and either value or failure. Responses include X-Request-ID and X-API-Version: 1. A body that is not valid JSON, or does not match the request contract, is refused with HTTP 400 and `invalid_request`; the message names the JSON path that failed, such as `$.query`.
 
 For example:
 

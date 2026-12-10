@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
+using System.Text.Json;
 using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
 using Rowles.LeanCorpus.Client;
@@ -46,6 +47,12 @@ public sealed class ReferenceHostListenerTests
             await AssetAsync(browser, "/" + fluentModule);
             await AssetAsync(browser, "/_framework/blazor.web.js");
 
+            // A body that cannot be bound is answered with the standard envelope, naming the JSON location when known.
+            using JsonDocument notJson = await RefusedBodyAsync(browser, "/v1/indices/books/search", "not json");
+            Assert.Equal("invalid_request", notJson.RootElement.GetProperty("failure").GetProperty("code").GetString());
+            using JsonDocument wrongKind = await RefusedBodyAsync(browser, "/v1/indices/books/search", """{"query":{"kind":"NoSuchKind"}}""");
+            Assert.Contains("$.query", wrongKind.RootElement.GetProperty("failure").GetProperty("message").GetString(), StringComparison.Ordinal);
+
             using LeanCorpusClient grpc = new(new Uri($"http://127.0.0.1:{grpcPort}"));
             Assert.True((await grpc.Health.GetHealthAsync(new Empty(), cancellationToken: Ct)).IsHealthy);
             // Authentication applies on the gRPC listener: an anonymous administrative call is refused.
@@ -75,7 +82,7 @@ public sealed class ReferenceHostListenerTests
         string manifest = Path.Combine(Path.GetDirectoryName(assembly)!, name + ".staticwebassets.endpoints.json");
         Assert.True(File.Exists(manifest), $"'{manifest}' does not exist.");
 
-        using System.Text.Json.JsonDocument endpoints = System.Text.Json.JsonDocument.Parse(File.ReadAllText(manifest));
+        using JsonDocument endpoints = JsonDocument.Parse(File.ReadAllText(manifest));
         Assert.Contains(
             endpoints.RootElement.GetProperty("Endpoints").EnumerateArray(),
             endpoint => endpoint.GetProperty("Route").GetString() == name + ".modules.json");
@@ -99,6 +106,17 @@ public sealed class ReferenceHostListenerTests
         string body = await response.Content.ReadAsStringAsync(Ct);
         Assert.True(body.Length > 0, $"{path} was served empty.");
         return body;
+    }
+
+    /// <summary>Posts a body the endpoint cannot bind and returns the failure envelope it was refused with.</summary>
+    private static async Task<JsonDocument> RefusedBodyAsync(HttpClient client, string path, string body)
+    {
+        using StringContent content = new(body, System.Text.Encoding.UTF8, "application/json");
+        using HttpResponseMessage response = await client.PostAsync(path, content, Ct);
+        string text = await response.Content.ReadAsStringAsync(Ct);
+        Assert.True(response.StatusCode == HttpStatusCode.BadRequest, $"{path} returned {(int)response.StatusCode}: {text}");
+        Assert.True(response.Headers.Contains("X-Request-ID"), $"{path} carried no request ID.");
+        return JsonDocument.Parse(text);
     }
 
     private static Process Start(string workingDirectory, params string[] arguments)
