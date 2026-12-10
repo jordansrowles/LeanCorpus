@@ -74,6 +74,7 @@ public sealed class LeanCorpusIndexHandle : IDisposable, IAsyncDisposable
         if (create && !directoryExists)
             IndexDirectoryProbe.Create(fullPath);
         PhysicalIndexRuntime? runtime = null;
+        Dictionary<string, (long Length, DateTime LastWriteUtc)>? owned = null;
         try
         {
             IndexWriterConfig? writerConfig = options.Mode == LeanCorpusIndexOpenMode.ReadWrite
@@ -81,7 +82,10 @@ public sealed class LeanCorpusIndexHandle : IDisposable, IAsyncDisposable
                 : null;
             runtime = new PhysicalIndexRuntime(fullPath, writerConfig, options.SearcherConfig);
             if (create)
+            {
+                IndexDirectoryProbe.BeforeFirstCommit?.Invoke(fullPath);
                 runtime.Commit(refresh: true);
+            }
             return new LeanCorpusIndexHandle(runtime, options.Mode);
         }
         catch (Exception openFailure)
@@ -89,18 +93,26 @@ public sealed class LeanCorpusIndexHandle : IDisposable, IAsyncDisposable
             List<Exception> failures = [openFailure];
             if (runtime is not null)
             {
+                // While this call still holds the writer lock, every file in the directory, a partial commit
+                // included, is its own. Record them before the lock is released.
+                if (create && !directoryExists && options.Mode == LeanCorpusIndexOpenMode.ReadWrite)
+                {
+                    try { owned = IndexDirectoryProbe.Snapshot(fullPath); }
+                    catch (Exception snapshotFailure) when (snapshotFailure is IOException or UnauthorizedAccessException) { failures.Add(snapshotFailure); }
+                }
                 try { runtime.Dispose(); }
                 catch (Exception closeFailure) { failures.Add(closeFailure); }
             }
             if (create && !directoryExists && failures.Count == 1)
             {
-                // Creating a missing directory does not make it ours: a competing opener may have created it too and
-                // won the writer lock. Contents are removed only when this call held the writer and nobody has
-                // committed since; otherwise only an empty directory is removed.
+                // Creating a missing directory does not make it ours: a competing opener may have created it too, or
+                // taken the writer lock once this call released it. The recorded files are removed only if this call
+                // can take the lock again and finds them unchanged; otherwise only an empty directory is removed.
+                IndexDirectoryProbe.AfterFailedCreationRelease?.Invoke(fullPath);
                 try
                 {
-                    if (runtime is not null && !IndexDirectoryProbe.HasCommit(fullPath))
-                        IndexDirectoryProbe.Delete(fullPath);
+                    if (owned is not null)
+                        IndexDirectoryProbe.DeleteOwned(fullPath, owned);
                     else
                         IndexDirectoryProbe.DeleteIfEmpty(fullPath);
                 }

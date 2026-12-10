@@ -229,6 +229,64 @@ public sealed class LeanCorpusIndexHandleTests
         }
     }
 
+    [Fact]
+    public async Task AFailedFirstCommitLeavesAWriterThatArrivesAfterTheLockIsReleasedAlone()
+    {
+        string path = NewPath();
+        IndexWriter? competitor = null;
+        MMapDirectory? competitorDirectory = null;
+        try
+        {
+            // This call creates the directory and holds the lock, then its first commit fails. Once it releases the
+            // lock, a competing writer takes it before cleanup runs and has not committed yet.
+            IndexDirectoryProbe.BeforeFirstCommit = _ => throw new IOException("The first commit failed.");
+            IndexDirectoryProbe.AfterFailedCreationRelease = released =>
+            {
+                competitorDirectory = new MMapDirectory(released);
+                competitor = new IndexWriter(competitorDirectory, new IndexWriterConfig { DurableCommits = false });
+                competitor.AddDocument(Document("competitor"));
+            };
+
+            Assert.Throws<IOException>(() => Open(path, LeanCorpusIndexCreation.OpenOrCreate));
+
+            Assert.NotNull(competitor);
+            competitor.Commit();
+            competitor.Dispose();
+            competitor = null;
+            await using LeanCorpusIndexHandle reopened = Open(path, LeanCorpusIndexCreation.OpenExisting);
+            using LeanCorpusIndexOperation operation = reopened.EnterOperation();
+            using SearcherLease lease = operation.AcquireSearcher();
+            Assert.Equal(1, lease.Searcher.Search(new TermQuery("body", "competitor"), 10, Ct).TotalHits);
+        }
+        finally
+        {
+            IndexDirectoryProbe.BeforeFirstCommit = null;
+            IndexDirectoryProbe.AfterFailedCreationRelease = null;
+            competitor?.Dispose();
+            competitorDirectory?.Dispose();
+            if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void AFailedFirstCommitWithNoCompetitorRemovesTheDirectoryItCreated()
+    {
+        string path = NewPath();
+        try
+        {
+            IndexDirectoryProbe.BeforeFirstCommit = _ => throw new IOException("The first commit failed.");
+
+            Assert.Throws<IOException>(() => Open(path, LeanCorpusIndexCreation.OpenOrCreate));
+
+            Assert.False(Directory.Exists(path));
+        }
+        finally
+        {
+            IndexDirectoryProbe.BeforeFirstCommit = null;
+            if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
+        }
+    }
+
     private static LeanCorpusIndexHandle Open(string path, LeanCorpusIndexCreation creation) => LeanCorpusIndexHandle.Open(path, new()
     {
         Creation = creation,
