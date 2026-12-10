@@ -54,7 +54,18 @@ Storage spans from `Rowles.LeanCorpus.FileSystem` (file opens, mappings and read
 
 Studio lists the newest request first with the spans it caused indented under it.
 
-The engine reports search latency only from some search overloads. Use `leancorpus.server.search.duration`, tagged by index, for search latency through the server.
+### What the request and search instruments count
+
+| Instrument | Counts |
+| --- | --- |
+| `leancorpus.server.requests` | Every request the server receives, tagged by `operation`, including refused and failed ones |
+| `leancorpus.server.request.duration` | The time from receiving a request to its response, tagged by `operation` |
+| `leancorpus.server.search.duration` | Each search through the server, tagged by `index`: every search, sorted, faceted, highlighted or paged |
+| `leancorpus.search.count`, `leancorpus.search.duration` | Engine searches through the plain top-N entry point only. Searches with sorting, cursors, search options or ranking use other engine entry points and are not counted here, so these usually read lower than the server instruments |
+
+Use `leancorpus.server.search.duration` for search latency through the server, and `leancorpus.server.requests` with `operation=Search` for how many searches arrived.
+
+For streamed responses, the request duration and span cover setting the stream up, not reading it: a scan (`OpenScan`, and REST and gRPC `Scan`) and an operation watch (`Watch`) end their measurement once the stream is open. A gRPC `Ingest` stream records one `Bulk` request per batch.
 
 ## Readings
 
