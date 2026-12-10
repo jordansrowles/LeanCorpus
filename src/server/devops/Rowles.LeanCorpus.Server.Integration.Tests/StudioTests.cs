@@ -11,7 +11,7 @@ using Rowles.LeanCorpus.Server.Abstractions.Contracts.Documents;
 using Rowles.LeanCorpus.Server.Security;
 using Rowles.LeanCorpus.Server.Security.Audit;
 using Rowles.LeanCorpus.Server.Security.Models;
-using Rowles.LeanCorpus.Studio.Components.Shared;
+using Rowles.LeanCorpus.Server.Studio.Components.Shared;
 
 namespace Rowles.LeanCorpus.Server.Integration.Tests;
 

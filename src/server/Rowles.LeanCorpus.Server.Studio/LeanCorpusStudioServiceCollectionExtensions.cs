@@ -5,12 +5,12 @@ using Microsoft.Extensions.DependencyInjection;
 using Rowles.LeanCorpus.AdminUI;
 using Rowles.LeanCorpus.AdminUI.Hosting;
 using Rowles.LeanCorpus.Server.Security.DependencyInjection;
-using Rowles.LeanCorpus.Studio.Authentication;
-using Rowles.LeanCorpus.Studio.Components;
-using Rowles.LeanCorpus.Studio.Components.Shared;
-using Rowles.LeanCorpus.Studio.Hosting;
+using Rowles.LeanCorpus.Server.Studio.Authentication;
+using Rowles.LeanCorpus.Server.Studio.Components;
+using Rowles.LeanCorpus.Server.Studio.Components.Shared;
+using Rowles.LeanCorpus.Server.Studio.Hosting;
 
-namespace Rowles.LeanCorpus.Studio;
+namespace Rowles.LeanCorpus.Server.Studio;
 
 /// <summary>Registers and maps the Community Studio.</summary>
 public static class LeanCorpusStudioServiceCollectionExtensions

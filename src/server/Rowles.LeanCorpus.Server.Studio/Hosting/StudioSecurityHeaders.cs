@@ -1,6 +1,6 @@
 using Microsoft.AspNetCore.Http;
 
-namespace Rowles.LeanCorpus.Studio.Hosting;
+namespace Rowles.LeanCorpus.Server.Studio.Hosting;
 
 /// <summary>
 /// Adds browser hardening headers, including the Content Security Policy, to every Studio document (ADR-S008).

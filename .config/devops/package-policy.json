@@ -24,7 +24,7 @@
       "LeanCorpus.Client",
       "LeanCorpus.AdminUI",
       "LeanCorpus.AdminUI.DI",
-      "LeanCorpus.Studio",
+      "LeanCorpus.Server.Studio",
       "LeanCorpus.OrchardCore.Search"
     ]
   },
@@ -308,8 +308,8 @@
       "consumerScenario": "server-local"
     },
     {
-      "packageId": "LeanCorpus.Studio",
-      "projectPath": "src/server/Rowles.LeanCorpus.Studio/Rowles.LeanCorpus.Studio.csproj",
+      "packageId": "LeanCorpus.Server.Studio",
+      "projectPath": "src/server/Rowles.LeanCorpus.Server.Studio/Rowles.LeanCorpus.Server.Studio.csproj",
       "kind": "razor-library",
       "expectedFrameworks": ["net10.0", "net11.0"],
       "baselineVersion": null,

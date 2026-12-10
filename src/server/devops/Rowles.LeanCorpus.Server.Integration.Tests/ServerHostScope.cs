@@ -11,7 +11,7 @@ using Rowles.LeanCorpus.Server.Grpc;
 using Rowles.LeanCorpus.Server.Security;
 using Rowles.LeanCorpus.Server.Security.DependencyInjection;
 using Rowles.LeanCorpus.Server.Security.Models;
-using Rowles.LeanCorpus.Studio;
+using Rowles.LeanCorpus.Server.Studio;
 
 namespace Rowles.LeanCorpus.Server.Integration.Tests;
 

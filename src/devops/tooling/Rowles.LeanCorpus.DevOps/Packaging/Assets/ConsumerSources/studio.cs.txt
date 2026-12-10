@@ -7,7 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Rowles.LeanCorpus.Server.AspNetCore;
 using Rowles.LeanCorpus.Server.AspNetCore.DependencyInjection;
 using Rowles.LeanCorpus.Server.Security.DependencyInjection;
-using Rowles.LeanCorpus.Studio;
+using Rowles.LeanCorpus.Server.Studio;
 
 string root = Path.Combine(Path.GetTempPath(), "leancorpus-studio-consumer-" + Guid.NewGuid().ToString("N"));
 var builder = WebApplication.CreateBuilder(args);
@@ -40,7 +40,7 @@ try
         throw new InvalidDataException($"The packaged Studio did not send its Content-Security-Policy: '{policy}'.");
     foreach ((string asset, string marker) in new[]
     {
-        ("/_content/Rowles.LeanCorpus.Studio/leancorpus-studio.css", ".st-"),
+        ("/_content/Rowles.LeanCorpus.Server.Studio/leancorpus-studio.css", ".st-"),
         ("/_content/Rowles.LeanCorpus.AdminUI/leancorpus-admin.css", ".lc-"),
         ("/_content/Microsoft.FluentUI.AspNetCore.Components/Microsoft.FluentUI.AspNetCore.Components.bundle.scp.css", "{"),
         ("/_framework/blazor.web.js", "Blazor"),

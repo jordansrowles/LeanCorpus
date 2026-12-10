@@ -44,7 +44,7 @@
   <Project Path="server/Rowles.LeanCorpus.Server.Grpc/Rowles.LeanCorpus.Server.Grpc.csproj" />
   <Project Path="server/Rowles.LeanCorpus.Server.Local/Rowles.LeanCorpus.Server.Local.csproj" />
   <Project Path="server/Rowles.LeanCorpus.Server.Security/Rowles.LeanCorpus.Server.Security.csproj" />
-  <Project Path="server/Rowles.LeanCorpus.Studio/Rowles.LeanCorpus.Studio.csproj" />
+  <Project Path="server/Rowles.LeanCorpus.Server.Studio/Rowles.LeanCorpus.Server.Studio.csproj" />
   <Project Path="server/devops/Rowles.LeanCorpus.OrchardCore.Search.FunctionalTests/Rowles.LeanCorpus.OrchardCore.Search.FunctionalTests.csproj" />
   <Project Path="server/devops/Rowles.LeanCorpus.OrchardCore.Search.TestHost/Rowles.LeanCorpus.OrchardCore.Search.TestHost.csproj" />
   <Project Path="server/devops/Rowles.LeanCorpus.OrchardCore.Search.TestModule/Rowles.LeanCorpus.OrchardCore.Search.TestModule.csproj" />

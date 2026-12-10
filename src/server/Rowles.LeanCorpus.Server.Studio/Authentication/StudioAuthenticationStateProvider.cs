@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Components.Server;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
-namespace Rowles.LeanCorpus.Studio.Authentication;
+namespace Rowles.LeanCorpus.Server.Studio.Authentication;
 
 /// <summary>
 /// Re-checks a live Studio connection's user periodically, so an idle page also notices a deleted user or a changed

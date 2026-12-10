@@ -23,7 +23,7 @@
   <ItemGroup>
     <ProjectReference Include="../../Rowles.LeanCorpus.Server.AspNetCore/Rowles.LeanCorpus.Server.AspNetCore.csproj" />
     <ProjectReference Include="../../Rowles.LeanCorpus.Server.Security/Rowles.LeanCorpus.Server.Security.csproj" />
-    <ProjectReference Include="../../Rowles.LeanCorpus.Studio/Rowles.LeanCorpus.Studio.csproj" />
+    <ProjectReference Include="../../Rowles.LeanCorpus.Server.Studio/Rowles.LeanCorpus.Server.Studio.csproj" />
     <ProjectReference Include="../../Rowles.LeanCorpus.AdminUI.DI/Rowles.LeanCorpus.AdminUI.DI.csproj" />
   </ItemGroup>
   <ItemGroup>

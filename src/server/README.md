@@ -62,7 +62,7 @@ The complete alpha guide is in [`docs/server`](../../docs/content/server/index.m
 | `LeanCorpus.Server.Local` | Reference executable and composition root |
 | `LeanCorpus.Client` | gRPC client: generated contract, API key credentials, query builders and stream helpers; no ASP.NET Core dependency |
 | `LeanCorpus.AdminUI` | Fluent UI Blazor index management components that applications with interactive server rendering can host under their own prefix and policies |
-| `LeanCorpus.Studio` | The Server's management UI: sign-in, setup, indices, aliases, operations, diagnostics, users, API keys and audit |
+| `LeanCorpus.Server.Studio` | The Server's management UI: sign-in, setup, indices, aliases, operations, diagnostics, users, API keys and audit |
 
 The Community implementation deliberately has no Enterprise or distributed-server dependency.
 

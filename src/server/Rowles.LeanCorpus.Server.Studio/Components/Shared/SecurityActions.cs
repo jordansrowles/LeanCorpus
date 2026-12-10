@@ -3,7 +3,7 @@ using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
 using Rowles.LeanCorpus.Server.Security.Audit;
 using Rowles.LeanCorpus.Server.Security.Models;
 
-namespace Rowles.LeanCorpus.Studio.Components.Shared;
+namespace Rowles.LeanCorpus.Server.Studio.Components.Shared;
 
 /// <summary>Outcome of a Studio security action: success, a refusal of the caller, or a rejection of the change.</summary>
 internal sealed record SecurityOutcome(bool Succeeded, string? Message, ApiFailure? Refusal, string? CorrelationId);

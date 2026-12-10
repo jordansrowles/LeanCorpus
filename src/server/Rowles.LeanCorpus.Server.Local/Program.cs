@@ -9,7 +9,7 @@ using Rowles.LeanCorpus.Server.Local;
 using Rowles.LeanCorpus.Server.Security;
 using Rowles.LeanCorpus.Server.Security.DependencyInjection;
 using Rowles.LeanCorpus.Server.Security.Hosting;
-using Rowles.LeanCorpus.Studio;
+using Rowles.LeanCorpus.Server.Studio;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 string dataRoot = Path.GetFullPath(builder.Configuration["LeanCorpus:DataRoot"]

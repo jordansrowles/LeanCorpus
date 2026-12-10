@@ -4,7 +4,7 @@ using Microsoft.Extensions.Options;
 using Rowles.LeanCorpus.AdminUI.Hosting;
 using Rowles.LeanCorpus.Server.Security;
 
-namespace Rowles.LeanCorpus.Studio.Authentication;
+namespace Rowles.LeanCorpus.Server.Studio.Authentication;
 
 /// <summary>
 /// Confirms before each Studio action that the signed-in user still exists with the same security stamp. Identity

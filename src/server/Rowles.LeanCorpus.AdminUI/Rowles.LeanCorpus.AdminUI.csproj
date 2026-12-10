@@ -28,7 +28,7 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Rowles.LeanCorpus.Server.Integration.Tests" />
-    <InternalsVisibleTo Include="Rowles.LeanCorpus.Studio" />
+    <InternalsVisibleTo Include="Rowles.LeanCorpus.Server.Studio" />
   </ItemGroup>
   <ItemGroup>
     <None Include="..\README.md" Pack="true" PackagePath="\" />

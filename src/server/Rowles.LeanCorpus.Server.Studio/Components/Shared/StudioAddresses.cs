@@ -1,4 +1,4 @@
-namespace Rowles.LeanCorpus.Studio.Components.Shared;
+namespace Rowles.LeanCorpus.Server.Studio.Components.Shared;
 
 /// <summary>Studio addresses, relative to the document base.</summary>
 internal static class StudioAddresses
