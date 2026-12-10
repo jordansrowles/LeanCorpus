@@ -142,6 +142,7 @@ public sealed class StudioBrowserTests
 
         await page.GotoAsync("studio/operations");
         await RunToolAsync(page, "operations", "start-force-merge", """{ "indexName": "kept", "maxSegments": 1 }""", confirm: true);
+        await Assertions.Expect(page.Page.Locator("[data-workbench='operations'] [data-status='success']")).ToContainTextAsync("started as operation");
         await page.Page.Locator("[data-action='list-operations']").ClickAsync();
         await page.Page.Locator("[data-operation] .lc-link-button").First.ClickAsync();
         ILocator watched = page.Page.Locator("[data-watched]");

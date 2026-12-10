@@ -103,6 +103,7 @@ public sealed class AliasTests
         OperationStatus final = await WaitAsync(scope.Server, started.Value!.OperationId);
         Assert.True(final.State == OperationState.Succeeded, final.Failure?.Message);
         Assert.Equal("live", final.Result!.Value.Deserialize(ServerJsonSerialiserContext.Default.ReindexResult)!.SwappedAlias);
+        Assert.Equal("completed", final.Progress?.Stage);
         Assert.Equal("fields-v2", Assert.Single((await scope.Server.ListAliasesAsync()).Value!.Aliases).IndexName);
         Assert.Equal(2, await CountAsync(scope.Server, "live"));
 
