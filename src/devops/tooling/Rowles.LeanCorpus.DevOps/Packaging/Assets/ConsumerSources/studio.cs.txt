@@ -35,7 +35,8 @@ try
     if (signIn.StatusCode != HttpStatusCode.OK || !html.Contains("LeanCorpus Studio", StringComparison.Ordinal))
         throw new InvalidDataException("The packaged Studio sign-in page did not render.");
     string policy = signIn.Headers.TryGetValues("Content-Security-Policy", out var values) ? string.Join(";", values) : string.Empty;
-    if (!policy.Contains("script-src 'self' 'nonce-", StringComparison.Ordinal) || policy.Contains("'unsafe-eval'", StringComparison.Ordinal))
+    // Scripts come only from the host: no nonce, no inline script and no eval.
+    if (!policy.Contains("script-src 'self';", StringComparison.Ordinal) || policy.Contains("'nonce-", StringComparison.Ordinal) || policy.Contains("'unsafe-eval'", StringComparison.Ordinal))
         throw new InvalidDataException($"The packaged Studio did not send its Content-Security-Policy: '{policy}'.");
     foreach ((string asset, string marker) in new[]
     {

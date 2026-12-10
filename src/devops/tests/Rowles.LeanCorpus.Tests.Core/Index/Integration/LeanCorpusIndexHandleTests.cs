@@ -250,7 +250,7 @@ public sealed class LeanCorpusIndexHandleTests
             Assert.Throws<IOException>(() => Open(path, LeanCorpusIndexCreation.OpenOrCreate));
 
             Assert.NotNull(competitor);
-            competitor.Commit();
+            await competitor.CommitAsync(Ct);
             competitor.Dispose();
             competitor = null;
             await using LeanCorpusIndexHandle reopened = Open(path, LeanCorpusIndexCreation.OpenExisting);
