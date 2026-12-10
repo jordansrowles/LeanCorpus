@@ -25,7 +25,8 @@ internal sealed class StudioSecurityHeaders(RequestDelegate next)
         if (context.Request.Path.StartsWithSegments(LeanCorpusStudioServiceCollectionExtensions.BasePath, StringComparison.OrdinalIgnoreCase))
         {
             IHeaderDictionary headers = context.Response.Headers;
-            headers.ContentSecurityPolicy = ContentSecurityPolicy;
+            // 'unsafe-inline' is for styles only: Fluent UI sets inline style attributes (ADR-S008). Scripts come only from the host.
+            headers.ContentSecurityPolicy = ContentSecurityPolicy; // NOSONAR S7039
             headers.XContentTypeOptions = "nosniff";
             headers.XFrameOptions = "DENY";
             headers["Referrer-Policy"] = "no-referrer";
