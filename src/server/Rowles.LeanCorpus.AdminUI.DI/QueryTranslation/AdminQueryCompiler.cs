@@ -30,8 +30,7 @@ internal sealed class AdminQueryCompiler(LeanCorpusIndexAdminOptions options)
         }
         catch (QueryParseException exception)
         {
-            // Parser budgets report "configured ... limit"; anything else is a syntax error.
-            string code = exception.Message.Contains("configured", StringComparison.Ordinal) ? "query_too_complex" : "invalid_query";
+            string code = exception.IsLimitExceeded ? "query_too_complex" : "invalid_query";
             return (null, new ApiFailure(code, exception.Message));
         }
     }
