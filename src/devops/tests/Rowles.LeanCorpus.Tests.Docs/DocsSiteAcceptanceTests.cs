@@ -726,6 +726,9 @@ public sealed class DocsSiteAcceptanceTests
             var page = await site.NewPageAsync(layout.Width, layout.Height);
             try
             {
+                // Switching theme fades link colours and input borders over 150 ms, so a capture shortly after the
+                // switch could land mid-transition. Reduced motion makes the theme's transitions instant.
+                await page.EmulateMediaAsync(new PageEmulateMediaOptions { ReducedMotion = ReducedMotion.Reduce });
                 await page.GotoAsync(site.Url(layout.Route), new PageGotoOptions { WaitUntil = WaitUntilState.NetworkIdle });
                 await page.WaitForFunctionAsync("() => document.fonts.status === 'loaded'");
 
