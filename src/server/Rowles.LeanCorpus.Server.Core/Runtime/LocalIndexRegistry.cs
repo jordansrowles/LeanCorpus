@@ -163,18 +163,21 @@ internal sealed class LocalIndexRegistry : IDisposable
 
             LocalIndexHandle handle = await _physicalStore.CreateAsync(ToDescriptor(registration), LocalIndexOpenMode.ReadWrite, cancellationToken).ConfigureAwait(false);
             IndexRuntimeEntry entry = new(registration, handle);
+            IndexRegistration[] registrations;
             lock (_entries)
-                _entries.Add(registration.Name, entry);
+                registrations = [.. _entries.Values.Select(existing => existing.Registration), registration];
 
+            // Persist first and publish after, so no request can write into an index a failed save then removes. The
+            // gate keeps the name free in between.
             try
             {
-                await PersistAsync(cancellationToken).ConfigureAwait(false);
+                await PersistAsync(cancellationToken, registrationsOverride: registrations).ConfigureAwait(false);
+                lock (_entries)
+                    _entries.Add(registration.Name, entry);
                 return entry;
             }
             catch (Exception persistenceFailure)
             {
-                lock (_entries)
-                    _entries.Remove(registration.Name);
                 try
                 {
                     await _physicalStore.DeleteAsync(new PhysicalIndexId(registration.Id), CancellationToken.None).ConfigureAwait(false);

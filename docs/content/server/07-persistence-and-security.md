@@ -16,7 +16,7 @@ The configured data root contains:
       audit-<timestamp>.jsonl
 ~~~
 
-registry.json is version-one JSON containing logical names, opaque physical IDs, schema, schema hash, topology and mutable settings. Registry writes use a temporary file and atomic replacement. Startup validates names, IDs, schema hashes, topology and the expected physical directories before opening an index. Temporary install directories are recovered or removed according to their publication state.
+registry.json is version-one JSON containing logical names, opaque physical IDs, schema, schema hash, topology and mutable settings. Registry writes use a temporary file and atomic replacement. Startup validates names, IDs, schema hashes, topology and the expected physical directories before opening an index. Temporary install directories are recovered or removed according to their publication state. A new index becomes visible only after `registry.json` records it. If saving the registry fails, creation is rolled back and its storage removed; in the rare case where the atomic replacement landed but reported an error, the next start stops with "missing its storage directory" for that index. Remove its entry from `registry.json` (with the server stopped) and start again.
 
 Committed engine files and registrations are reopened after a clean stop and restart. A logical name never becomes an implicit directory name, and an unknown name does not create storage.
 
