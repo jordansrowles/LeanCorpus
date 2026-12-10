@@ -14,6 +14,12 @@ public static class LeanCorpusAuthenticationDefaults
     /// <summary>The <c>Authorization</c> header prefix for API keys.</summary>
     public const string ApiKeyAuthorizationPrefix = "ApiKey ";
 
+    /// <summary>
+    /// The <c>HttpContext.Items</c> key under which a refused API key's reason is kept for the audit record, such as
+    /// "API key 'k1' was revoked". It never holds a secret.
+    /// </summary>
+    internal const string ApiKeyRejectionItem = "LeanCorpus.ApiKeyRejection";
+
     /// <summary>Cookie sign-in used by Studio: ASP.NET Core Identity's application scheme.</summary>
     public static string CookieScheme => IdentityConstants.ApplicationScheme;
 }

@@ -87,16 +87,41 @@ public sealed class LeanCorpusSecurityService
     });
 
     /// <summary>Verifies a presented API key.</summary>
-    public VerifiedPrincipal? VerifyApiKey(string presented)
+    public VerifiedPrincipal? VerifyApiKey(string presented) => VerifyApiKey(presented, out _);
+
+    /// <summary>Verifies a presented API key and, when it is refused, says why.</summary>
+    /// <param name="presented">The key as presented.</param>
+    /// <param name="rejection">
+    /// Why the key was refused, for the audit log. A revoked or expired key is named by its identifier only when its
+    /// secret matched, so the log shows a retired credential still in use without echoing guesses.
+    /// </param>
+    public VerifiedPrincipal? VerifyApiKey(string presented, out string? rejection)
     {
+        rejection = null;
         if (!TryParseApiKey(presented, out string id, out string secret))
+        {
+            rejection = "The API key is not in the expected format.";
             return null;
+        }
         StoredApiKey? key = Store.Current.ApiKeys.FirstOrDefault(existing => string.Equals(existing.Id, id, StringComparison.Ordinal));
         byte[] presentedHash = Convert.FromHexString(HashSecret(secret));
         byte[] storedHash = key is null ? new byte[presentedHash.Length] : Convert.FromHexString(key.SecretHash);
         bool matches = CryptographicOperations.FixedTimeEquals(presentedHash, storedHash);
-        if (key is null || !matches || !ToSummary(key).IsActive(_time.GetUtcNow()))
+        if (key is null || !matches)
+        {
+            rejection = "The API key is unknown.";
             return null;
+        }
+        if (key.RevokedUtc is not null)
+        {
+            rejection = $"API key '{key.Id}' was revoked.";
+            return null;
+        }
+        if (!ToSummary(key).IsActive(_time.GetUtcNow()))
+        {
+            rejection = $"API key '{key.Id}' has expired.";
+            return null;
+        }
         return new VerifiedPrincipal("apikey:" + key.Id, key.Name, key.Role);
     }
 

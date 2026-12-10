@@ -8,6 +8,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
 using Rowles.LeanCorpus.Server.Abstractions.Ports;
+using Rowles.LeanCorpus.Server.Security.Authentication;
 using Rowles.LeanCorpus.Server.Security.Serialisation;
 
 namespace Rowles.LeanCorpus.Server.Security.Audit;
@@ -177,7 +178,7 @@ public sealed class JsonlAuditPublisher : IAuditPublisher, IHostedService, IAsyn
             invocation is null ? http?.Connection.RemoteIpAddress?.ToString() : invocation.RemoteAddress,
             succeeded,
             failureCode,
-            detail);
+            detail ?? (succeeded ? null : http?.Items[LeanCorpusAuthenticationDefaults.ApiKeyRejectionItem] as string));
     }
 
     internal static string Transport(HttpContext? http)
