@@ -289,7 +289,15 @@ public sealed class StudioBrowserTests
             // its change reaches the server before the run.
             ILocator field = bench.Locator("[data-field='workbench-request'] textarea, textarea[data-field='workbench-request']").First;
             await Assertions.Expect(field).Not.ToHaveValueAsync(string.Empty);
-            await field.FillAsync(request);
+            // On a slow runner the template can land again just after the fill; fill again until the field holds only
+            // the request.
+            for (int attempt = 0; attempt < 5; attempt++)
+            {
+                await field.FillAsync(request);
+                await Task.Delay(100, TestContext.Current.CancellationToken);
+                if (await field.InputValueAsync() == request)
+                    break;
+            }
             await Assertions.Expect(field).ToHaveValueAsync(request);
             await field.PressAsync("Tab");
         }
