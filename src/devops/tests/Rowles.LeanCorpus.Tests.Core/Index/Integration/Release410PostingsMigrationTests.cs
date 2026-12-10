@@ -100,6 +100,52 @@ public sealed class Release410PostingsMigrationTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData("postings-publication", false)]
+    [InlineData("commit-publication", false)]
+    [InlineData("commit-publication", true)]
+    public void InterruptedMigrationKeepsTheSourceAndRecoversExactly(string interruption, bool abandon)
+    {
+        string path = Path.Combine(_root, $"interrupted-{interruption}-{abandon}");
+        JsonElement manifest = Extract(compound: false, path);
+        var expectedPostings = CapturePostings(path, out _, out _);
+        var sourceBytes = Directory.GetFiles(path).ToDictionary(Path.GetFileName, File.ReadAllBytes, StringComparer.Ordinal);
+        long generation = IndexFileInspector.FindCommitFiles(path)[0].Generation;
+
+        // Occupy a publication target with a directory so the move fails at that action boundary.
+        string blocked = interruption == "postings-publication"
+            ? Path.Combine(path, $"{IndexRecovery.RecoverLatestCommit(path, cleanupOrphans: false)!.SegmentIds.Order(StringComparer.Ordinal).ElementAt(1)}_migrated_{generation}.pos")
+            : Path.Combine(path, $"segments_{generation + 1}");
+        Directory.CreateDirectory(blocked);
+
+        using (var directory = new MMapDirectory(path))
+        {
+            var failed = IndexCodecMigrator.Migrate(directory, new IndexCodecMigrationOptions { DryRun = false });
+            Assert.False(failed.Succeeded);
+        }
+
+        Assert.Equal(IndexMigrationState.Failed, IndexMigrationRecovery.GetState(path).State);
+        Assert.Equal(generation, IndexFileInspector.FindCommitFiles(path)[0].Generation);
+        foreach (var (name, bytes) in sourceBytes)
+            Assert.Equal(bytes, File.ReadAllBytes(Path.Combine(path, name!)));
+
+        Directory.Delete(blocked);
+        if (abandon)
+        {
+            IndexMigrationRecovery.Abandon(path);
+            Assert.Equal(IndexMigrationState.None, IndexMigrationRecovery.GetState(path).State);
+            AssertPinnedQueries(path, manifest);
+        }
+
+        // Resuming a failed migration skips pre-validation, which refuses an index with a Failed marker.
+        Migrate(path, validateBefore: abandon);
+        AssertHealthy(path);
+        AssertPinnedQueries(path, manifest);
+        var migrated = CapturePostings(path, out _, out byte version);
+        Assert.Equal(CodecConstants.PostingsVersion, version);
+        Assert.Equal(expectedPostings, migrated);
+    }
+
     #endregion
 
     #region Helpers
@@ -121,10 +167,14 @@ public sealed class Release410PostingsMigrationTests : IDisposable
         return manifest;
     }
 
-    private static void Migrate(string path)
+    private static void Migrate(string path, bool validateBefore = true)
     {
         using var directory = new MMapDirectory(path);
-        var result = IndexCodecMigrator.Migrate(directory, new IndexCodecMigrationOptions { DryRun = false });
+        var result = IndexCodecMigrator.Migrate(directory, new IndexCodecMigrationOptions
+        {
+            DryRun = false,
+            ValidateBeforeMigration = validateBefore,
+        });
         Assert.True(result.Succeeded, string.Join("; ", result.Issues.Select(issue => $"{issue.Code}: {issue.Message}")));
     }
 
