@@ -22,6 +22,16 @@ Committed engine files and registrations are reopened after a clean stop and res
 
 The reference host is secure by default. `system/security.json` holds users, API keys (secret hashes only) and their roles. Users are ASP.NET Core Identity users: Identity hashes passwords, applies lockout and issues the security stamp that ends sessions. It is written atomically and, on Unix, readable only by the owner; `system`, `system/keys` (Data Protection keys for sign-in cookies) and `system/audit` are owner-only directories. Back up `system/` with the indexes, and treat it as a secret.
 
+Each user and key holds one role, and each role includes the ones above it. REST, gRPC and Studio apply the same table because all three call the server core:
+
+| Role | Allows |
+| --- | --- |
+| Viewer | Listing indexes, reading index metadata, search, scan and inspection |
+| Operator | Document writes, refresh, commit and a synchronous force merge (`POST /v1/indices/{name}/forcemerge`); listing, reading and watching long-running operations and backups |
+| Administrator | Everything else: index creation, deletion and schema changes, aliases, starting and cancelling long-running operations (including the tracked force merge), users, API keys, audit and diagnostics |
+
+The synchronous force merge holds the request until it finishes and runs within an Operator's ordinary maintenance rights. A tracked force merge is a background operation, so it follows the operation rules: Administrators start and cancel it, and Operators follow it. Studio offers each role only the controls it can use.
+
 The audit log is append-only JSON Lines under `system/audit`, rotated by size (`MaximumAuditFileBytes`, `MaximumAuditFiles`). Each record carries time, actor, role, transport, operation, index, outcome, failure code and correlation id. Sign-in, user and key changes, writes, maintenance and index administration are always recorded; reads only when `LeanCorpus:Security:AuditReads` is true. Secrets never appear in the audit log. Delivery is best-effort: records are written in the background and can be lost if the audit disk fails for long enough or the process stops; see [Audit log delivery](08-operational-limits.md#audit-log-delivery). Sign-in attempts are rate limited per client address; see [Sign-in rate limiting](08-operational-limits.md#sign-in-rate-limiting).
 
 Keep the default loopback listeners for local use. A non-loopback plain HTTP listener fails at start-up unless `LeanCorpus:Security:AllowInsecureHttp=true` acknowledges a trusted network or a TLS-terminating proxy.

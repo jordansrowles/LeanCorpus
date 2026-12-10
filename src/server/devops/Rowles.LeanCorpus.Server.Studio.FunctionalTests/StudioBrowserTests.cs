@@ -72,6 +72,10 @@ public sealed class StudioBrowserTests
         await using StudioPage administrator = await host.SignInAsync(browser, "admin", StudioBrowserHost.AdministratorPassword);
         await CreateIndexAsync(administrator, "revocable");
         await using StudioPage operatorPage = await host.SignInAsync(browser, "operator", StudioBrowserHost.OperatorPassword);
+        // Operators follow operations but cannot start them, so Studio offers them no start controls.
+        await operatorPage.GotoAsync("studio/operations");
+        await Assertions.Expect(operatorPage.Page.Locator("[data-role='operations-read-only']")).ToBeVisibleAsync();
+        await Assertions.Expect(operatorPage.Page.Locator("[data-workbench='operations']")).ToHaveCountAsync(0);
         await operatorPage.GotoAsync("studio/indices/revocable/maintenance");
 
         Assert.True((await host.WithUsersAsync(users => users.SetRoleAsync("operator", "Viewer"))).Succeeded);

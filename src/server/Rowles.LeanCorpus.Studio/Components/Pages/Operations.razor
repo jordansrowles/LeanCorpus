@@ -1,6 +1,7 @@
 @page "/studio/operations"
 @attribute [Authorize(Policy = LeanCorpusSecurityServiceCollectionExtensions.OperatorPolicy)]
 @inject ServerTools Tools
+@inject LeanCorpusAdminAccess Access
 
 <PageTitle>Operations - LeanCorpus Studio</PageTitle>
 <div class="lc-admin">
@@ -9,13 +10,27 @@
     </div>
     <p class="lc-note">Backups, restores, codec migrations, reindexes and tracked merges run in the background. Select one to follow it live.</p>
     <OperationsPanel />
-    <h2>Start an operation</h2>
-    <Workbench Actions="_actions" Heading="Operation actions" Name="operations" />
+    @if (_canStart)
+    {
+        <h2>Start an operation</h2>
+        <Workbench Actions="_actions" Heading="Operation actions" Name="operations" />
+    }
+    else
+    {
+        <p class="lc-note" data-role="operations-read-only">Operators follow operations here. Starting and cancelling them needs an Administrator; a plain force merge is on each index's maintenance view.</p>
+    }
 </div>
 
 @code {
     private IReadOnlyList<WorkbenchAction> _actions = [];
+    private bool _canStart;
 
     /// <inheritdoc />
-    protected override void OnInitialized() => _actions = Tools.StartOperations();
+    protected override async Task OnInitializedAsync()
+    {
+        // The server admits operation starts for Administrators only, so Operators are not offered controls that fail.
+        _canStart = (await Access.GetAccessAsync()).CanAdminister;
+        if (_canStart)
+            _actions = Tools.StartOperations();
+    }
 }
