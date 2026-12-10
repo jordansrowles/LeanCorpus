@@ -39,4 +39,35 @@ public enum OperationKind
     ManageSnapshot,
     /// <summary>Read bounded diagnostics.</summary>
     ReadDiagnostics,
+    /// <summary>Make pending writes durable without changing visibility guarantees.</summary>
+    CommitIndex,
+    /// <summary>Merge an index down to a bounded number of segments.</summary>
+    ForceMergeIndex,
+    /// <summary>Sign in to a host-owned security realm.</summary>
+    SignIn,
+    /// <summary>Manage users, API keys or other security state.</summary>
+    ManageSecurity,
+    /// <summary>Read the server audit log.</summary>
+    ReadAudit,
+    /// <summary>Stream every match of a query from one snapshot.</summary>
+    Scan,
+    /// <summary>Applies a compatible schema change to an index.</summary>
+    UpdateIndexSchema,
+    /// <summary>Reads the server's capabilities.</summary>
+    ReadCapabilities,
+
+    /// <summary>Starts or cancels a long-running operation such as a backup, restore, migration or reindex.</summary>
+    ManageOperations,
+
+    /// <summary>Reads or watches long-running operations and lists backups.</summary>
+    ReadOperations,
+
+    /// <summary>Reads the telemetry switch and the collected readings.</summary>
+    ReadTelemetry,
+
+    /// <summary>Switches telemetry collection on.</summary>
+    EnableTelemetry,
+
+    /// <summary>Switches telemetry collection off and discards the collected history.</summary>
+    DisableTelemetry,
 }

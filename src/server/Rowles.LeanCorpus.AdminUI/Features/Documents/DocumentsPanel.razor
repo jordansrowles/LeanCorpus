@@ -1,0 +1,182 @@
+@using Rowles.LeanCorpus.Server.Abstractions.Contracts.Documents
+@implements IDisposable
+@inject DocumentActions Documents
+@inject IndexTools Tools
+
+<h2>Read a document</h2>
+<div class="lc-form lc-inline-form">
+    <FluentTextInput Label="Document identifier" @bind-Value="_readId" AutoComplete="off" Spellcheck="false" data-field="read-id" />
+    <FluentButton OnClick="ReadAsync" Loading="_reading" data-action="read-document">Read</FluentButton>
+</div>
+<FailureMessage Failure="_readFailure" RequestId="@_readRequestId" />
+@if (_document is { } found)
+{
+    @if (found.Found && found.Document is { } body)
+    {
+        <JsonView Value="body" Label="@($"Document {found.DocumentId}")" />
+    }
+    else
+    {
+        <p class="lc-empty">No document with identifier @found.DocumentId.</p>
+    }
+}
+
+@if (Access.CanOperate && Access.Supports(OperationKind.WriteDocuments))
+{
+    <h2>Index or replace a document</h2>
+    <div class="lc-form">
+        <FluentTextInput Label="Document identifier" @bind-Value="_writeId" @bind-Value:after="InputChanged" AutoComplete="off" Spellcheck="false" data-field="write-id" />
+        <FluentTextArea Label="Document (JSON object)" Immediate="true" @bind-Value="_writeJson" @bind-Value:after="InputChanged" Height="12rem" Resize="TextAreaResize.Vertical"
+                        Spellcheck="false" class="lc-code-input" data-field="write-json" />
+        <FluentCheckbox Label="Refresh so searches see it at once" @bind-Value="_refresh" />
+        <FluentCheckbox Label="Wait for a durable commit" @bind-Value="_durable" />
+        <div class="lc-actions">
+            <FluentButton Appearance="ButtonAppearance.Primary" OnClick="WriteAsync" Loading="_writing" data-action="index-document">Index document</FluentButton>
+            <FluentButton OnClick="DeleteAsync" Loading="_deleting" Disabled="@string.IsNullOrWhiteSpace(_writeId)" data-action="delete-document">Delete by identifier</FluentButton>
+        </div>
+        <StatusMessage Text="@_writeMessage" />
+        <FailureMessage Failure="_writeFailure" RequestId="@_writeRequestId" Summary="The write was not applied." />
+        @if (_itemFailures.Count > 0)
+        {
+            <ul class="lc-item-failures" aria-label="Rejected documents">
+                @foreach (BulkDocumentResult item in _itemFailures)
+                {
+                    <li><code>@item.DocumentId</code>: @(item.Failure?.Message ?? "Rejected.") <code>@item.Failure?.Code</code></li>
+                }
+            </ul>
+        }
+    </div>
+
+    <h2>Import NDJSON</h2>
+    <NdjsonImport IndexName="@IndexName" />
+}
+
+<h2>More document tools</h2>
+<Workbench Actions="_tools" Heading="Document tools" Name="documents" />
+
+@code {
+    private readonly RequestGate _readGate = new();
+    private IReadOnlyList<WorkbenchAction> _tools = [];
+    private string? _toolsFor;
+    private string? _readId;
+    private bool _reading;
+    private DocumentResponse? _document;
+    private ApiFailure? _readFailure;
+    private string? _readRequestId;
+
+    private string? _writeId;
+    private string? _writeJson = "{\n  \n}";
+    private bool _refresh = true;
+    private bool _durable;
+    private bool _writing;
+    private bool _deleting;
+    private string? _writeMessage;
+    private ApiFailure? _writeFailure;
+    private string? _writeRequestId;
+    private IReadOnlyList<BulkDocumentResult> _itemFailures = [];
+    // Reused when the same write is retried after an unknown outcome, so the server applies it once.
+    private string _idempotencyKey = NewKey();
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        if (IndexName == _toolsFor)
+            return;
+        _toolsFor = IndexName;
+        _tools = Tools.Documents(IndexName);
+    }
+
+    /// <summary>The index whose documents to show.</summary>
+    [Parameter, EditorRequired] public string IndexName { get; set; } = string.Empty;
+
+    /// <summary>What the current user may do.</summary>
+    [Parameter, EditorRequired] public AdminAccess Access { get; set; } = AdminAccess.None;
+
+    private async Task ReadAsync()
+    {
+        CancellationToken token = _readGate.Next();
+        _reading = true;
+        try
+        {
+            ServiceResult<DocumentResponse> result = await Documents.GetAsync(IndexName, _readId ?? string.Empty, token);
+            if (!_readGate.IsCurrent(token))
+                return;
+            _document = result.Value;
+            _readFailure = result.Failure;
+            _readRequestId = result.Metadata.RequestId;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+        }
+        finally
+        {
+            _reading = false;
+        }
+    }
+
+    private void InputChanged() => _idempotencyKey = NewKey();
+
+    private async Task WriteAsync()
+    {
+        if (_writing)
+            return;
+        _writing = true;
+        ClearWriteResult();
+        try
+        {
+            ServiceResult<BulkDocumentsResponse> result = await Documents.IndexAsync(IndexName, _writeId ?? string.Empty, _writeJson ?? string.Empty,
+                _refresh, _durable ? RequestedWriteDurability.LocalFsync : RequestedWriteDurability.Memory, _idempotencyKey);
+            ShowWriteResult(result, $"Indexed document {_writeId?.Trim()}.");
+        }
+        finally
+        {
+            _writing = false;
+        }
+    }
+
+    private async Task DeleteAsync()
+    {
+        if (_deleting)
+            return;
+        _deleting = true;
+        ClearWriteResult();
+        try
+        {
+            ServiceResult<BulkDocumentsResponse> result = await Documents.DeleteAsync(IndexName, _writeId ?? string.Empty, _refresh, _idempotencyKey);
+            ShowWriteResult(result, $"Deleted document {_writeId?.Trim()}.");
+        }
+        finally
+        {
+            _deleting = false;
+        }
+    }
+
+    private void ClearWriteResult()
+    {
+        _writeMessage = null;
+        _writeFailure = null;
+        _itemFailures = [];
+    }
+
+    private void ShowWriteResult(ServiceResult<BulkDocumentsResponse> result, string success)
+    {
+        _writeRequestId = result.Metadata.RequestId;
+        if (result.Value is not { } response)
+        {
+            _writeFailure = result.Failure;
+            return;
+        }
+        _itemFailures = response.Items.Where(static item => !item.Accepted).ToArray();
+        if (_itemFailures.Count == 0)
+        {
+            string visibility = response.CommitGeneration is { } generation ? $" Committed at generation {generation}." : string.Empty;
+            _writeMessage = success + visibility;
+            _idempotencyKey = NewKey();
+        }
+    }
+
+    private static string NewKey() => "studio-" + Guid.NewGuid().ToString("N");
+
+    /// <inheritdoc />
+    public void Dispose() => _readGate.Dispose();
+}

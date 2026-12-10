@@ -8,7 +8,9 @@ Community Server 0.1.0-alpha.1 targets .NET 10 and .NET 11. Building from source
 
 Select .NET 10 with `./devops server start -Framework net10.0`; the default is `net11.0`.
 
-The default listeners are http://127.0.0.1:5080 and http://[::1]:5080. Indexes are stored below data/ in the host content root. Press Ctrl+C to stop the process. Set LeanCorpus:DataRoot in configuration, or pass an application argument, to select another data root.
+Studio's scripts and styles are served from the static assets manifest that build and publish output carry. Run from a NuGet package cache, `LeanCorpus.Server.Local` has no manifest: REST and gRPC still start, the host logs a warning, and Studio needs a built or published host.
+
+The default listeners are http://127.0.0.1:5080 and http://[::1]:5080 for browsers, Studio and REST, and http://127.0.0.1:5081 and http://[::1]:5081 for gRPC. The gRPC listeners accept HTTP/2 only, because plain HTTP cannot negotiate HTTP/2 alongside HTTP/1.1; with HTTPS, both protocols share one listener. Indexes are stored below data/ in the host content root. Press Ctrl+C to stop the process. Set LeanCorpus:DataRoot in configuration, or pass an application argument, to select another data root.
 
 For a trusted network only:
 
@@ -16,15 +18,19 @@ For a trusted network only:
 ./devops server start -External
 ~~~
 
-This binds http://0.0.0.0:5080 and permits remote host headers. It does not add authentication or TLS. Put it behind the host's network and authentication controls before allowing untrusted clients.
+This binds http://0.0.0.0:5080 for browsers and REST and http://0.0.0.0:5081 for gRPC, keeps the IPv6 loopback listeners, and permits remote host headers. Authentication still applies, but traffic is plain HTTP, so use it only on a trusted network or behind a TLS-terminating proxy. Outside DevOps, the host refuses to start with a non-loopback plain HTTP listener unless `LeanCorpus:Security:AllowInsecureHttp=true` is set.
+
+## Signing in
+
+Every route except health and readiness needs a credential, on loopback too. On first start, with no users, the host logs a single-use setup link; open it to create the first Administrator, then use [Studio](06-studio.md) to add users and API keys. Applications send an API key as `Authorization: ApiKey <key>` on REST and as `authorization` metadata on gRPC.
 
 Arguments after -- are passed to the reference application. For example:
 
 ~~~
-./devops server start -- --urls http://127.0.0.1:5081
+./devops server start -- --LeanCorpus:DataRoot=/srv/leancorpus
 ~~~
 
-The reference host also accepts LeanCorpus:Listeners and the bounded LeanCorpus:Maximum* settings from appsettings.json.
+The reference host reads `LeanCorpus:Listeners` and `LeanCorpus:GrpcListeners`, and the bounded `LeanCorpus:Maximum*` settings, from appsettings.json. Setting `--urls` or `Kestrel:Endpoints` replaces both listener sets, so configure gRPC there yourself: a plain HTTP endpoint for gRPC must use HTTP/2 only.
 
 ## Health and readiness
 

@@ -2,6 +2,8 @@
   <Project Path="core/Rowles.LeanCorpus.Compression.LZ4/Rowles.LeanCorpus.Compression.LZ4.csproj" />
   <Project Path="core/Rowles.LeanCorpus.Compression.Snappy/Rowles.LeanCorpus.Compression.Snappy.csproj" />
   <Project Path="core/Rowles.LeanCorpus.Compression.Zstandard/Rowles.LeanCorpus.Compression.Zstandard.csproj" />
+  <Project Path="core/Rowles.LeanCorpus.DI/Rowles.LeanCorpus.DI.csproj" />
+  <Project Path="core/Rowles.LeanCorpus.Options/Rowles.LeanCorpus.Options.csproj" />
   <Project Path="core/Rowles.LeanCorpus.SourceGen/Rowles.LeanCorpus.SourceGen.csproj" />
   <Project Path="core/Rowles.LeanCorpus/Rowles.LeanCorpus.csproj" />
   <Project Path="core/Rowles.Text/Rowles.Text.csproj" />
@@ -23,6 +25,7 @@
   <Project Path="devops/tests/Rowles.LeanCorpus.Tests.Core/Rowles.LeanCorpus.Tests.Core.csproj" />
   <Project Path="devops/tests/Rowles.LeanCorpus.Tests.Docs/Rowles.LeanCorpus.Tests.Docs.csproj" />
   <Project Path="devops/tests/Rowles.LeanCorpus.Tests.Shared/Rowles.LeanCorpus.Tests.Shared.csproj" />
+  <Project Path="devops/tests/Rowles.LeanCorpus.Tests.Hosting/Rowles.LeanCorpus.Tests.Hosting.csproj" />
   <Project Path="devops/tests/Rowles.LeanCorpus.Tests.SourceGen/Rowles.LeanCorpus.Tests.SourceGen.csproj" />
   <Project Path="devops/tests/Rowles.Text.Tests/Rowles.Text.Tests.csproj" />
   <Project Path="devops/tooling/Rowles.LeanCorpus.Cli/Rowles.LeanCorpus.Cli.csproj" />
@@ -32,11 +35,15 @@
   <Project Path="devops/tooling/Rowles.LeanCorpus.LexiconTool/Rowles.LeanCorpus.LexiconTool.csproj" />
   <Project Path="examples/e2e/Rowles.LeanCorpus.Example.LinuxKernelCodeSearch/Rowles.LeanCorpus.Example.LinuxKernelCodeSearch.csproj" />
   <Project Path="server/Rowles.LeanCorpus.OrchardCore.Search/Rowles.LeanCorpus.OrchardCore.Search.csproj" />
+  <Project Path="server/Rowles.LeanCorpus.AdminUI/Rowles.LeanCorpus.AdminUI.csproj" />
+  <Project Path="server/Rowles.LeanCorpus.AdminUI.DI/Rowles.LeanCorpus.AdminUI.DI.csproj" />
+  <Project Path="server/Rowles.LeanCorpus.Client/Rowles.LeanCorpus.Client.csproj" />
   <Project Path="server/Rowles.LeanCorpus.Server.Abstractions/Rowles.LeanCorpus.Server.Abstractions.csproj" />
   <Project Path="server/Rowles.LeanCorpus.Server.AspNetCore/Rowles.LeanCorpus.Server.AspNetCore.csproj" />
   <Project Path="server/Rowles.LeanCorpus.Server.Core/Rowles.LeanCorpus.Server.Core.csproj" />
   <Project Path="server/Rowles.LeanCorpus.Server.Grpc/Rowles.LeanCorpus.Server.Grpc.csproj" />
   <Project Path="server/Rowles.LeanCorpus.Server.Local/Rowles.LeanCorpus.Server.Local.csproj" />
+  <Project Path="server/Rowles.LeanCorpus.Server.Security/Rowles.LeanCorpus.Server.Security.csproj" />
   <Project Path="server/Rowles.LeanCorpus.Studio/Rowles.LeanCorpus.Studio.csproj" />
   <Project Path="server/devops/Rowles.LeanCorpus.OrchardCore.Search.FunctionalTests/Rowles.LeanCorpus.OrchardCore.Search.FunctionalTests.csproj" />
   <Project Path="server/devops/Rowles.LeanCorpus.OrchardCore.Search.TestHost/Rowles.LeanCorpus.OrchardCore.Search.TestHost.csproj" />
@@ -45,4 +52,5 @@
   <Project Path="server/devops/Rowles.LeanCorpus.Server.Abstractions.Tests/Rowles.LeanCorpus.Server.Abstractions.Tests.csproj" />
   <Project Path="server/devops/Rowles.LeanCorpus.Server.Core.Tests/Rowles.LeanCorpus.Server.Core.Tests.csproj" />
   <Project Path="server/devops/Rowles.LeanCorpus.Server.Integration.Tests/Rowles.LeanCorpus.Server.Integration.Tests.csproj" />
+  <Project Path="server/devops/Rowles.LeanCorpus.Server.Studio.FunctionalTests/Rowles.LeanCorpus.Server.Studio.FunctionalTests.csproj" />
 </Solution>

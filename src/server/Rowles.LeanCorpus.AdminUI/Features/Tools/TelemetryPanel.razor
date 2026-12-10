@@ -1,0 +1,340 @@
+@* Shows the runtime telemetry switch and, while it is on, the readings collected in memory. Operators read; only
+   administrators switch collection and see span summaries. The view polls while it is open and stops when it closes. *@
+@using Rowles.LeanCorpus.Server.Abstractions.Contracts.Diagnostics
+@implements IDisposable
+@inject ServerTools Tools
+@inject LeanCorpusAdminAccess Access
+
+@if (!Tools.HasTelemetry)
+{
+    <p class="lc-empty" data-unavailable="telemetry">This host does not provide telemetry.</p>
+}
+else if (!_loaded)
+{
+    <LoadingState Text="Loading telemetry" />
+}
+else
+{
+    <FailureMessage Failure="_failure" RequestId="@_requestId" Summary="Telemetry could not be read." />
+    <StatusMessage Text="@_message" />
+    @if (_status is { } status)
+    {
+        <section class="lc-telemetry-status" aria-label="Telemetry state" data-telemetry="@(status.Enabled ? "on" : "off")">
+            @if (status.StateWarning is { Length: > 0 } warning)
+            {
+                <p class="lc-note" data-telemetry-warning="true">@warning</p>
+            }
+            @if (!status.AllowedByHost)
+            {
+                <p class="lc-empty" data-telemetry-forbidden="true">The host does not allow telemetry collection.</p>
+            }
+            else if (!status.Enabled)
+            {
+                <p class="lc-empty">Telemetry not enabled. Collection costs nothing while off, and starts without restarting the server or reopening indexes.</p>
+                @if (_canAdminister)
+                {
+                    <div class="lc-actions">
+                        <FluentButton Appearance="ButtonAppearance.Primary" OnClick="() => SwitchAsync(true)" Loading="_switching" data-action="enable-telemetry">Enable telemetry</FluentButton>
+                    </div>
+                }
+            }
+            else
+            {
+                <p class="lc-note">Collecting since @DisplayFormat.Time(status.CollectingSinceUtc), in @Interval(status.IntervalMilliseconds) intervals kept for @Interval(status.RetentionMilliseconds). History is in memory only and is cleared when collection stops.</p>
+                @if (_canAdminister)
+                {
+                    <div class="lc-actions">
+                        <FluentButton OnClick="() => SwitchAsync(false)" Loading="_switching" data-action="disable-telemetry">Disable telemetry</FluentButton>
+                    </div>
+                }
+                <div class="lc-summary">
+                    <div class="lc-tile"><span class="lc-tile-label">Requests, latest interval</span><span class="lc-tile-value" data-figure="requests">@DisplayFormat.Count(_latestRequests)</span></div>
+                    <div class="lc-tile"><span class="lc-tile-label">Slowest operation p95</span><span class="lc-tile-value" data-figure="request-p95">@Milliseconds(_latestRequestP95)</span></div>
+                    <div class="lc-tile"><span class="lc-tile-label">Series</span><span class="lc-tile-value" data-figure="series">@DisplayFormat.Count(status.Series) of @DisplayFormat.Count(status.MaximumSeries)</span></div>
+                    <div class="lc-tile"><span class="lc-tile-label">Memory at the series limit</span><span class="lc-tile-value">@DisplayFormat.Bytes(status.MemoryBudgetBytes)</span></div>
+                    <div class="lc-tile"><span class="lc-tile-label">Dropped readings</span><span class="lc-tile-value" data-figure="dropped">@DisplayFormat.Count(status.DroppedReadings)</span></div>
+                </div>
+            }
+        </section>
+    }
+
+    @if (_status is { Enabled: true })
+    {
+        <h2>Request latency by operation</h2>
+        <LatencyTable Rows="_byOperation" Label="Operation" Empty="No requests have been recorded yet." Name="operations" />
+
+        <h2>Search latency by index</h2>
+        <LatencyTable Rows="_byIndex" Label="Index" Empty="No searches have been recorded yet." Name="indices" />
+
+        <h2>All series</h2>
+        @if (_series.Count == 0)
+        {
+            <p class="lc-empty">No readings yet. The first interval closes after @Interval(_status.IntervalMilliseconds).</p>
+        }
+        else
+        {
+            <div class="lc-scroll" role="region" aria-label="Telemetry series" tabindex="0">
+            <table class="lc-table" data-table="series">
+                <thead><tr><th scope="col">Instrument</th><th scope="col">Tags</th><th scope="col">Latest</th><th scope="col">Trend</th></tr></thead>
+                <tbody>
+                    @foreach (TelemetrySeries series in _series.Take(MaximumRows))
+                    {
+                        <tr>
+                            <td><code>@series.Instrument</code></td>
+                            <td>@Tags(series)</td>
+                            <td>@Latest(series)</td>
+                            <td><Sparkline Values="@Trend(series)" /></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            </div>
+            @if (_series.Count > MaximumRows)
+            {
+                <p class="lc-note">Showing @MaximumRows of @_series.Count series.</p>
+            }
+        }
+
+        @if (_canAdminister)
+        {
+            <h2>Recent spans</h2>
+            @if (_spans.Count == 0)
+            {
+                <p class="lc-empty">No spans have been recorded yet.</p>
+            }
+            else
+            {
+                <div class="lc-scroll" role="region" aria-label="Recent spans" tabindex="0">
+                <table class="lc-table" data-table="spans">
+                    <caption>Newest request first; the spans a request caused are indented under it.</caption>
+                    <thead><tr><th scope="col">Name</th><th scope="col">Index</th><th scope="col">Duration</th><th scope="col">Status</th><th scope="col">Started</th></tr></thead>
+                    <tbody>
+                        @foreach ((TelemetrySpan span, int depth) in SpanTree(_spans.Take(MaximumSpans).ToList()).Take(MaximumRows))
+                        {
+                            <tr data-span="@span.Name" data-depth="@Math.Min(depth, MaximumIndent)" data-trace="@span.TraceId">
+                                <td>@span.Name</td>
+                                <td>@span.IndexName</td>
+                                <td>@Milliseconds(span.DurationMilliseconds)</td>
+                                <td><span class="lc-state" data-state="@span.Status">@span.Status</span>@(span.ErrorType is { } error ? $" ({error})" : string.Empty)</td>
+                                <td>@DisplayFormat.Time(span.StartUtc)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                </div>
+            }
+        }
+    }
+}
+
+@code {
+    private const int MaximumRows = 100;
+    private const int MaximumSpans = 1_000;
+    private const int MaximumIndent = 4;
+    private const string RequestDuration = "leancorpus.server.request.duration";
+    private const string SearchDuration = "leancorpus.server.search.duration";
+    private const string Requests = "leancorpus.server.requests";
+    private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(10);
+
+    private readonly RequestGate _gate = new();
+    private readonly CancellationTokenSource _closing = new();
+    private TelemetryStatusResponse? _status;
+    private IReadOnlyList<TelemetrySeries> _series = [];
+    private IReadOnlyList<TelemetrySpan> _spans = [];
+    private IReadOnlyList<LatencyRow> _byOperation = [];
+    private IReadOnlyList<LatencyRow> _byIndex = [];
+    private long _latestRequests;
+    private double? _latestRequestP95;
+    private ApiFailure? _failure;
+    private string? _requestId;
+    private string? _message;
+    private bool _loaded;
+    private bool _switching;
+    private bool _canAdminister;
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Tools.HasTelemetry)
+            return;
+        _canAdminister = (await Access.GetAccessAsync()).CanAdminister;
+        await RefreshAsync();
+        _loaded = true;
+        _ = PollAsync(_closing.Token);
+    }
+
+    private async Task PollAsync(CancellationToken token)
+    {
+        using PeriodicTimer timer = new(PollInterval);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(token))
+            {
+                await InvokeAsync(RefreshAsync);
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // The view closed.
+        }
+    }
+
+    private async Task RefreshAsync()
+    {
+        CancellationToken token = _gate.Next();
+        ServiceResult<TelemetryStatusResponse>? status = await Tools.ReadTelemetryStatusAsync(token);
+        if (!_gate.IsCurrent(token) || status is null)
+            return;
+        _failure = status.Failure;
+        _requestId = status.Metadata.RequestId;
+        _status = status.Value;
+        if (_status is not { Enabled: true })
+        {
+            Clear();
+            return;
+        }
+
+        ServiceResult<TelemetrySeriesResponse>? series = await Tools.ReadTelemetrySeriesAsync(new TelemetrySeriesRequest(), token);
+        if (!_gate.IsCurrent(token) || series is null)
+            return;
+        if (series.Value is not { } readings)
+        {
+            _failure = series.Failure;
+            _requestId = series.Metadata.RequestId;
+            return;
+        }
+        _series = readings.Series.OrderBy(static item => item.Instrument, StringComparer.Ordinal).ThenBy(Tags, StringComparer.Ordinal).ToList();
+        _byOperation = LatencyRows(_series, RequestDuration, "operation");
+        _byIndex = LatencyRows(_series, SearchDuration, "index");
+        DateTimeOffset? newest = _series.Where(static item => item.Points.Count > 0).Select(static item => (DateTimeOffset?)item.Points[^1].StartUtc).Max();
+        _latestRequests = _series.Where(item => item.Instrument == Requests && item.Points.Count > 0 && item.Points[^1].StartUtc == newest)
+            .Sum(static item => (long)item.Points[^1].Value);
+        _latestRequestP95 = _series.Where(item => item.Instrument == RequestDuration && item.Points.Count > 0 && item.Points[^1].StartUtc == newest)
+            .Select(static item => item.Points[^1].P95).Max();
+
+        if (_canAdminister)
+        {
+            ServiceResult<TelemetryTracesResponse>? traces = await Tools.ReadTelemetryTracesAsync(token);
+            if (_gate.IsCurrent(token) && traces?.Value is { } spans)
+                _spans = spans.Spans;
+        }
+    }
+
+    private async Task SwitchAsync(bool enabled)
+    {
+        if (_switching)
+            return;
+        _switching = true;
+        _message = null;
+        try
+        {
+            ServiceResult<TelemetryStatusResponse>? result = await Tools.SetTelemetryAsync(enabled);
+            if (result is null)
+                return;
+            _failure = result.Failure;
+            _requestId = result.Metadata.RequestId;
+            if (result.Value is { } status)
+            {
+                _status = status;
+                _message = status.Enabled ? "Telemetry collection started." : "Telemetry collection stopped and its history was cleared.";
+                await RefreshAsync();
+            }
+        }
+        finally
+        {
+            _switching = false;
+        }
+    }
+
+    private void Clear()
+    {
+        _series = [];
+        _spans = [];
+        _byOperation = [];
+        _byIndex = [];
+        _latestRequests = 0;
+        _latestRequestP95 = null;
+    }
+
+    private static IReadOnlyList<LatencyRow> LatencyRows(IReadOnlyList<TelemetrySeries> series, string instrument, string tag) =>
+        series.Where(item => item.Instrument == instrument && item.Points.Count > 0)
+            .Select(item =>
+            {
+                TelemetryPoint latest = item.Points[^1];
+                return new LatencyRow(
+                    item.Tags.TryGetValue(tag, out string? value) ? value : "(none)",
+                    item.Points.Sum(static point => point.Count),
+                    latest.P50, latest.P95, latest.P99,
+                    item.Points.Select(static point => point.P95 ?? 0).ToList());
+            })
+            .OrderByDescending(static row => row.Count)
+            .Take(MaximumRows)
+            .ToList();
+
+    /// <summary>
+    /// Orders spans by trace, newest trace first, with each span under its parent. A span whose parent is not in the
+    /// list, because it was never collected or has been replaced by newer spans, starts its own group.
+    /// </summary>
+    private static IEnumerable<(TelemetrySpan Span, int Depth)> SpanTree(IReadOnlyList<TelemetrySpan> spans)
+    {
+        HashSet<string> ids = spans.Select(static span => span.SpanId).ToHashSet(StringComparer.Ordinal);
+        ILookup<string, TelemetrySpan> children = spans
+            .Where(span => span.ParentSpanId is { } parent && ids.Contains(parent))
+            .ToLookup(static span => span.ParentSpanId!, StringComparer.Ordinal);
+        // The list is newest first, so roots keep that order.
+        foreach (TelemetrySpan root in spans.Where(span => span.ParentSpanId is not { } parent || !ids.Contains(parent)))
+        {
+            Stack<(TelemetrySpan Span, int Depth)> pending = new();
+            pending.Push((root, 0));
+            while (pending.TryPop(out (TelemetrySpan Span, int Depth) item))
+            {
+                yield return item;
+                foreach (TelemetrySpan child in children[item.Span.SpanId].OrderByDescending(static span => span.StartUtc))
+                    pending.Push((child, item.Depth + 1));
+            }
+        }
+    }
+
+    private static string Tags(TelemetrySeries series) =>
+        series.Tags.Count == 0
+            ? string.Empty
+            : string.Join(", ", series.Tags.OrderBy(static tag => tag.Key, StringComparer.Ordinal).Select(static tag => $"{tag.Key}={tag.Value}"));
+
+    private static string Latest(TelemetrySeries series)
+    {
+        if (series.Points.Count == 0)
+            return string.Empty;
+        TelemetryPoint point = series.Points[^1];
+        string unit = string.IsNullOrEmpty(series.Unit) || series.Unit.StartsWith('{') ? string.Empty : " " + series.Unit;
+        return series.Kind == TelemetryInstrumentKind.Histogram
+            ? $"{DisplayFormat.Count(point.Count)} readings, p95 {Number(point.P95)}{unit}"
+            : Number(point.Value) + unit;
+    }
+
+    private static IReadOnlyList<double> Trend(TelemetrySeries series) =>
+        series.Points.Select(point => series.Kind == TelemetryInstrumentKind.Histogram ? point.P95 ?? 0 : point.Value).ToList();
+
+    private static string Number(double? value) =>
+        value is { } number ? number.ToString(Math.Abs(number) >= 100 ? "N0" : "0.##", CultureInfo.CurrentCulture) : "-";
+
+    internal static string Milliseconds(double? value) => value is null ? "-" : Number(value) + " ms";
+
+    private static string Interval(double milliseconds)
+    {
+        TimeSpan span = TimeSpan.FromMilliseconds(milliseconds);
+        if (span.Ticks >= TimeSpan.TicksPerHour && span.Ticks % TimeSpan.TicksPerHour == 0)
+            return $"{span.Ticks / TimeSpan.TicksPerHour} h";
+        if (span.Ticks >= TimeSpan.TicksPerMinute && span.Ticks % TimeSpan.TicksPerMinute == 0)
+            return $"{span.Ticks / TimeSpan.TicksPerMinute} min";
+        return span.TotalSeconds.ToString("0.#", CultureInfo.CurrentCulture) + " s";
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _closing.Cancel();
+        _closing.Dispose();
+        _gate.Dispose();
+    }
+}

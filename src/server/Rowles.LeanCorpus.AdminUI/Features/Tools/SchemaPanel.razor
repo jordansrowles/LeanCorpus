@@ -1,0 +1,51 @@
+@* The index's current schema and settings, with checking and applying changes. *@
+@inject IndexTools Tools
+
+<h2>Schema and settings</h2>
+@if (_current is null && _failure is null)
+{
+    <LoadingState Text="Loading the schema" />
+}
+<FailureMessage Failure="_failure" RequestId="@_requestId" Summary="The schema could not be read." />
+@if (_current is not null)
+{
+    <dl class="lc-pairs">
+        <dt>Schema hash</dt><dd><code>@_current.SchemaHash</code></dd>
+    </dl>
+    <details class="lc-details">
+        <summary>Current schema and settings</summary>
+        <JsonView Value="_currentJson" Label="Current schema and settings" />
+    </details>
+    <h3>Changes</h3>
+    <Workbench Actions="_actions" Heading="Schema actions" Name="schema" />
+}
+
+@code {
+    private IndexSchemaResponse? _current;
+    private JsonElement? _currentJson;
+    private IReadOnlyList<WorkbenchAction> _actions = [];
+    private ApiFailure? _failure;
+    private string? _requestId;
+    private string? _loadedFor;
+
+    /// <summary>The index whose schema is shown.</summary>
+    [Parameter, EditorRequired] public string IndexName { get; set; } = string.Empty;
+
+    /// <inheritdoc />
+    protected override async Task OnParametersSetAsync()
+    {
+        if (IndexName == _loadedFor)
+            return;
+        _loadedFor = IndexName;
+        _current = null;
+        ServiceResult<IndexSchemaResponse> read = await Tools.ReadSchemaAsync(IndexName);
+        _failure = read.Failure;
+        _requestId = read.Metadata.RequestId;
+        if (read.Value is { } current)
+        {
+            _current = current;
+            _currentJson = JsonSerializer.SerializeToElement(current, ServerJsonSerialiserContext.Default.IndexSchemaResponse);
+            _actions = Tools.Schema(current);
+        }
+    }
+}

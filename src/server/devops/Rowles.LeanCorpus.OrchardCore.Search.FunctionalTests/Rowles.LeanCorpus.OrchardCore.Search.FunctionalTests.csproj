@@ -22,6 +22,7 @@
     <ProjectReference Include="../Rowles.LeanCorpus.OrchardCore.Search.TestHost/Rowles.LeanCorpus.OrchardCore.Search.TestHost.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="..\..\..\devops\tests\Rowles.LeanCorpus.Tests.Core\Metadata\TestMetadata.cs" Link="Metadata\TestMetadata.cs" />
     <Compile Include="..\..\..\devops\tests\Rowles.LeanCorpus.Tests.Shared\Fixtures\RepositoryTemporaryStorage.cs" Link="Infrastructure\RepositoryTemporaryStorage.cs" />
     <Using Include="Rowles.LeanCorpus.Tests.Shared.Fixtures" />
   </ItemGroup>

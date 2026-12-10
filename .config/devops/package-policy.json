@@ -10,16 +10,22 @@
       "LeanCorpus.Korean",
       "LeanCorpus.SouthEastAsian",
       "LeanCorpus.SourceGen",
+      "LeanCorpus.DI",
+      "LeanCorpus.Options",
       "LeanCorpus.Compression.LZ4",
       "LeanCorpus.Compression.Snappy",
       "LeanCorpus.Compression.Zstandard",
-      "Rowles.LeanCorpus.Server.Abstractions",
-      "Rowles.LeanCorpus.Server.Core",
-      "Rowles.LeanCorpus.Server.AspNetCore",
-      "Rowles.LeanCorpus.Server.Grpc",
-      "Rowles.LeanCorpus.Server.Local",
-      "Rowles.LeanCorpus.Studio",
-      "Rowles.LeanCorpus.OrchardCore.Search"
+      "LeanCorpus.Server.Abstractions",
+      "LeanCorpus.Server.Core",
+      "LeanCorpus.Server.AspNetCore",
+      "LeanCorpus.Server.Grpc",
+      "LeanCorpus.Server.Security",
+      "LeanCorpus.Server.Local",
+      "LeanCorpus.Client",
+      "LeanCorpus.AdminUI",
+      "LeanCorpus.AdminUI.DI",
+      "LeanCorpus.Studio",
+      "LeanCorpus.OrchardCore.Search"
     ]
   },
   "compressionContract": {
@@ -167,7 +173,7 @@
       "consumerScenario": "compression"
     },
     {
-      "packageId": "Rowles.LeanCorpus.Server.Abstractions",
+      "packageId": "LeanCorpus.Server.Abstractions",
       "projectPath": "src/server/Rowles.LeanCorpus.Server.Abstractions/Rowles.LeanCorpus.Server.Abstractions.csproj",
       "kind": "library",
       "expectedFrameworks": ["net10.0", "net11.0"],
@@ -180,7 +186,7 @@
       "consumerScenario": "server-abstractions"
     },
     {
-      "packageId": "Rowles.LeanCorpus.Server.Core",
+      "packageId": "LeanCorpus.Server.Core",
       "projectPath": "src/server/Rowles.LeanCorpus.Server.Core/Rowles.LeanCorpus.Server.Core.csproj",
       "kind": "library",
       "expectedFrameworks": ["net10.0", "net11.0"],
@@ -192,7 +198,7 @@
       "consumerScenario": "server-core"
     },
     {
-      "packageId": "Rowles.LeanCorpus.Server.AspNetCore",
+      "packageId": "LeanCorpus.Server.AspNetCore",
       "projectPath": "src/server/Rowles.LeanCorpus.Server.AspNetCore/Rowles.LeanCorpus.Server.AspNetCore.csproj",
       "kind": "library",
       "expectedFrameworks": ["net10.0", "net11.0"],
@@ -204,7 +210,7 @@
       "consumerScenario": "server-aspnetcore"
     },
     {
-      "packageId": "Rowles.LeanCorpus.Server.Grpc",
+      "packageId": "LeanCorpus.Server.Grpc",
       "projectPath": "src/server/Rowles.LeanCorpus.Server.Grpc/Rowles.LeanCorpus.Server.Grpc.csproj",
       "kind": "library",
       "expectedFrameworks": ["net10.0", "net11.0"],
@@ -216,7 +222,80 @@
       "consumerScenario": "server-grpc"
     },
     {
-      "packageId": "Rowles.LeanCorpus.Server.Local",
+      "packageId": "LeanCorpus.Server.Security",
+      "projectPath": "src/server/Rowles.LeanCorpus.Server.Security/Rowles.LeanCorpus.Server.Security.csproj",
+      "kind": "library",
+      "expectedFrameworks": ["net10.0", "net11.0"],
+      "baselineVersion": null,
+      "enableApiCompatibility": true,
+      "requireXmlDocs": true,
+      "requireSymbols": true,
+      "packageGroups": [],
+      "consumerScenario": "server-security"
+    },
+    {
+      "packageId": "LeanCorpus.DI",
+      "projectPath": "src/core/Rowles.LeanCorpus.DI/Rowles.LeanCorpus.DI.csproj",
+      "kind": "library",
+      "expectedFrameworks": ["net10.0", "net11.0"],
+      "baselineVersion": null,
+      "enableApiCompatibility": true,
+      "requireXmlDocs": true,
+      "requireSymbols": true,
+      "packageGroups": [],
+      "consumerScenario": "dependency-injection"
+    },
+    {
+      "packageId": "LeanCorpus.Options",
+      "projectPath": "src/core/Rowles.LeanCorpus.Options/Rowles.LeanCorpus.Options.csproj",
+      "kind": "library",
+      "expectedFrameworks": ["net10.0", "net11.0"],
+      "baselineVersion": null,
+      "enableApiCompatibility": true,
+      "requireXmlDocs": true,
+      "requireSymbols": true,
+      "packageGroups": [],
+      "consumerScenario": "options"
+    },
+    {
+      "packageId": "LeanCorpus.Client",
+      "projectPath": "src/server/Rowles.LeanCorpus.Client/Rowles.LeanCorpus.Client.csproj",
+      "kind": "library",
+      "expectedFrameworks": ["net10.0", "net11.0"],
+      "baselineVersion": null,
+      "enableApiCompatibility": true,
+      "requireXmlDocs": true,
+      "requireSymbols": true,
+      "packageGroups": [],
+      "consumerScenario": "client"
+    },
+    {
+      "packageId": "LeanCorpus.AdminUI",
+      "projectPath": "src/server/Rowles.LeanCorpus.AdminUI/Rowles.LeanCorpus.AdminUI.csproj",
+      "kind": "razor-library",
+      "expectedFrameworks": ["net10.0", "net11.0"],
+      "baselineVersion": null,
+      "enableApiCompatibility": true,
+      "requireXmlDocs": true,
+      "requireSymbols": true,
+      "packageGroups": [],
+      "allowedAssetCategories": ["build", "buildMultiTargeting", "buildTransitive", "staticwebassets"],
+      "consumerScenario": "admin-ui"
+    },
+    {
+      "packageId": "LeanCorpus.AdminUI.DI",
+      "projectPath": "src/server/Rowles.LeanCorpus.AdminUI.DI/Rowles.LeanCorpus.AdminUI.DI.csproj",
+      "kind": "library",
+      "expectedFrameworks": ["net10.0", "net11.0"],
+      "baselineVersion": null,
+      "enableApiCompatibility": true,
+      "requireXmlDocs": true,
+      "requireSymbols": true,
+      "packageGroups": [],
+      "consumerScenario": "admin-ui-di"
+    },
+    {
+      "packageId": "LeanCorpus.Server.Local",
       "projectPath": "src/server/Rowles.LeanCorpus.Server.Local/Rowles.LeanCorpus.Server.Local.csproj",
       "kind": "application",
       "expectedFrameworks": ["net10.0", "net11.0"],
@@ -229,7 +308,7 @@
       "consumerScenario": "server-local"
     },
     {
-      "packageId": "Rowles.LeanCorpus.Studio",
+      "packageId": "LeanCorpus.Studio",
       "projectPath": "src/server/Rowles.LeanCorpus.Studio/Rowles.LeanCorpus.Studio.csproj",
       "kind": "razor-library",
       "expectedFrameworks": ["net10.0", "net11.0"],
@@ -242,7 +321,7 @@
       "consumerScenario": "studio"
     },
     {
-      "packageId": "Rowles.LeanCorpus.OrchardCore.Search",
+      "packageId": "LeanCorpus.OrchardCore.Search",
       "projectPath": "src/server/Rowles.LeanCorpus.OrchardCore.Search/Rowles.LeanCorpus.OrchardCore.Search.csproj",
       "kind": "razor-library",
       "expectedFrameworks": ["net10.0", "net11.0"],

@@ -1,0 +1,20 @@
+@page "/studio/diagnostics"
+@attribute [Authorize(Policy = LeanCorpusSecurityServiceCollectionExtensions.AdministratorPolicy)]
+@inject ServerTools Tools
+
+<PageTitle>Diagnostics - LeanCorpus Studio</PageTitle>
+<div class="lc-admin">
+    <div class="lc-page-header">
+        <h1>Diagnostics</h1>
+    </div>
+    <p class="lc-note">Slow queries, search analytics, the server's capabilities and limits, and its runtime state. Nothing here changes data.</p>
+    <ServerSettingsPanel />
+    <Workbench Actions="_actions" Heading="Diagnostics" Name="diagnostics" />
+</div>
+
+@code {
+    private IReadOnlyList<WorkbenchAction> _actions = [];
+
+    /// <inheritdoc />
+    protected override void OnInitialized() => _actions = Tools.Diagnostics();
+}

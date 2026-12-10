@@ -1,0 +1,28 @@
+@* The Studio document. Account pages stay static forms so that sign-in sets its cookie on an ordinary response;
+   every other page runs interactively over the same-origin connection. *@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <base href="@BaseHref" />
+    <link rel="stylesheet" href="@Assets["_content/Microsoft.FluentUI.AspNetCore.Components/css/reboot.css"]" />
+    <link rel="stylesheet" href="@Assets["_content/Microsoft.FluentUI.AspNetCore.Components/Microsoft.FluentUI.AspNetCore.Components.bundle.scp.css"]" />
+    <link rel="stylesheet" href="@Assets["_content/Rowles.LeanCorpus.AdminUI/leancorpus-admin.css"]" />
+    <link rel="stylesheet" href="@Assets["_content/Rowles.LeanCorpus.Studio/leancorpus-studio.css"]" />
+    <HeadOutlet @rendermode="PageRenderMode" />
+</head>
+<body>
+    <Routes @rendermode="PageRenderMode" />
+    <script src="_framework/blazor.web.js"></script>
+</body>
+</html>
+
+@code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+
+    private string BaseHref => HttpContext.Request.PathBase.Add("/").Value ?? "/";
+
+    private IComponentRenderMode? PageRenderMode => HttpContext.AcceptsInteractiveRouting() ? InteractiveServer : null;
+}

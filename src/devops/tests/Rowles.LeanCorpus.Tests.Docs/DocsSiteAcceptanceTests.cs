@@ -568,6 +568,10 @@ public sealed class DocsSiteAcceptanceTests
             "changelog/engine/3.1.0 - 2026-09-03.html",
             "changelog/text/2.0.0 - 2026-11-26.html",
             "changelog/text/1.0.0 - 2026-08-08.html",
+            "changelog/text/langs/ja/1.0.0 - 2026-12-04.html",
+            "changelog/text/langs/sea/1.0.0 - 2026-12-04.html",
+            "changelog/di/0.1.0-alpha.1 - unreleased.html",
+            "changelog/options/0.1.0-alpha.1 - unreleased.html",
             "benchmarks/overview.html"
             };
 
@@ -589,6 +593,17 @@ public sealed class DocsSiteAcceptanceTests
                 Assert.Equal(200, response.Status);
                 Assert.True(await page.Locator("article :is(h1, h2, h3)").CountAsync() > 0, $"Route '{route}' has no article heading.");
             }
+
+            // Language packs are their own release streams, listed under Rowles.Text rather than in its version history.
+            await page.GotoAsync(site.Url("changelog/index.html"));
+            var changelogIndex = await page.Locator("article").InnerTextAsync();
+            foreach (var stream in new[] { "LeanCorpus.DI", "LeanCorpus.Options", "Language packs", "LeanCorpus.Chinese",
+                "LeanCorpus.Japanese", "LeanCorpus.Korean", "LeanCorpus.SouthEastAsian" })
+            {
+                Assert.Contains(stream, changelogIndex, StringComparison.Ordinal);
+            }
+            Assert.True(changelogIndex.IndexOf("Rowles.Text 1.0.0", StringComparison.Ordinal) <
+                changelogIndex.IndexOf("Language packs", StringComparison.Ordinal));
 
             await page.GotoAsync(site.Url("benchmarks/overview.html"));
             var benchmarkOverview = await page.Locator("article").InnerTextAsync();
@@ -711,6 +726,9 @@ public sealed class DocsSiteAcceptanceTests
             var page = await site.NewPageAsync(layout.Width, layout.Height);
             try
             {
+                // Switching theme fades link colours and input borders over 150 ms, so a capture shortly after the
+                // switch could land mid-transition. Reduced motion makes the theme's transitions instant.
+                await page.EmulateMediaAsync(new PageEmulateMediaOptions { ReducedMotion = ReducedMotion.Reduce });
                 await page.GotoAsync(site.Url(layout.Route), new PageGotoOptions { WaitUntil = WaitUntilState.NetworkIdle });
                 await page.WaitForFunctionAsync("() => document.fonts.status === 'loaded'");
 

@@ -1,4 +1,7 @@
-﻿using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
+﻿using Rowles.LeanCorpus.DependencyInjection;
+using Rowles.LeanCorpus.DependencyInjection.Internal;
+using Rowles.LeanCorpus.Diagnostics;
+using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
 using Rowles.LeanCorpus.Store;
 
 namespace Rowles.LeanCorpus.Server.Core.Execution;
@@ -12,6 +15,10 @@ public sealed class LocalIndexStore : ILocalIndexStore
     private readonly ILocalCommitObserver _observer;
     private readonly ICommitInstallOperations _installOperations;
     private readonly Action<string, bool> _deleteDirectory;
+    private readonly ILeanCorpusIndexFactory _indexes;
+    private readonly LeanCorpusIndexRegistry? _ownedIndexes;
+    private readonly LeanCorpusConfigurationProfile? _engineProfile;
+    private readonly IMetricsCollector? _metrics;
     private readonly Action<LocalIndexHandle>? _beforeHandlePublished;
     private readonly Dictionary<PhysicalIndexId, LocalIndexHandle> _handles = [];
     private readonly Dictionary<PhysicalIndexId, long> _replacementGenerations = [];
@@ -35,8 +42,15 @@ public sealed class LocalIndexStore : ILocalIndexStore
         ILocalCommitObserver? observer,
         ICommitInstallOperations? installOperations,
         Action<string, bool>? deleteDirectory = null,
-        Action<LocalIndexHandle>? beforeHandlePublished = null)
+        Action<LocalIndexHandle>? beforeHandlePublished = null,
+        ILeanCorpusIndexFactory? indexes = null,
+        LeanCorpusConfigurationProfile? engineProfile = null,
+        IMetricsCollector? metrics = null)
     {
+        _metrics = metrics;
+        _ownedIndexes = indexes is null ? new LeanCorpusIndexRegistry(new LeanCorpusIndexCollection()) : null;
+        _indexes = indexes ?? _ownedIndexes!;
+        _engineProfile = engineProfile;
         _root = Path.GetFullPath(root);
         _commitInterval = commitInterval;
         _refreshInterval = refreshInterval;
@@ -69,7 +83,7 @@ public sealed class LocalIndexStore : ILocalIndexStore
             {
                 Directory.CreateDirectory(path);
                 pathCreated = true;
-                handle = new LocalIndexHandle(descriptor, path, descriptor.Settings.CommitInterval ?? _commitInterval, descriptor.Settings.RefreshInterval ?? _refreshInterval, mode, _observer, _installOperations);
+                handle = await OpenHandleAsync(descriptor, path, mode, cancellationToken).ConfigureAwait(false);
                 _beforeHandlePublished?.Invoke(handle);
                 _handles.Add(descriptor.Id, handle);
                 return handle;
@@ -136,7 +150,7 @@ public sealed class LocalIndexStore : ILocalIndexStore
                     string closedPath = PathFor(descriptor.Id);
                     if (!Directory.Exists(closedPath))
                         throw new DirectoryNotFoundException("The physical index does not exist after its previous owner closed.");
-                    LocalIndexHandle replacement = new(descriptor, closedPath, descriptor.Settings.CommitInterval ?? _commitInterval, descriptor.Settings.RefreshInterval ?? _refreshInterval, mode, _observer, _installOperations);
+                    LocalIndexHandle replacement = await OpenHandleAsync(descriptor, closedPath, mode, cancellationToken).ConfigureAwait(false);
                     _handles.Add(descriptor.Id, replacement);
                     _replacementGenerations[descriptor.Id] = _replacementGenerations.GetValueOrDefault(descriptor.Id) + 1;
                     return replacement;
@@ -154,7 +168,7 @@ public sealed class LocalIndexStore : ILocalIndexStore
             if (IsFailedCreateCleanupUnresolved(descriptor.Id, path))
                 throw new InvalidOperationException("The physical index has a retained failed-create directory that requires recovery.");
             if (!Directory.Exists(path)) throw new DirectoryNotFoundException("The physical index does not exist.");
-            LocalIndexHandle handle = new(descriptor, path, descriptor.Settings.CommitInterval ?? _commitInterval, descriptor.Settings.RefreshInterval ?? _refreshInterval, mode, _observer, _installOperations);
+            LocalIndexHandle handle = await OpenHandleAsync(descriptor, path, mode, cancellationToken).ConfigureAwait(false);
             _handles.Add(descriptor.Id, handle);
             return handle;
         }
@@ -311,6 +325,11 @@ public sealed class LocalIndexStore : ILocalIndexStore
                 if (entry.Close.IsCompletedSuccessfully) _handles.Remove(entry.Key);
                 else if (entry.Close.Exception is { } failure) failures.Add(failure);
             }
+            if (failures.Count == 0 && _ownedIndexes is not null)
+            {
+                try { await _ownedIndexes.DisposeAsync().ConfigureAwait(false); }
+                catch (Exception failure) { failures.Add(failure); }
+            }
             if (failures.Count == 0) _closed.TrySetResult();
             else _closed.TrySetException(new AggregateException("Physical index store shutdown failed.", failures));
         }
@@ -319,4 +338,8 @@ public sealed class LocalIndexStore : ILocalIndexStore
     }
 
     private void ThrowIfClosing() => ObjectDisposedException.ThrowIf(Volatile.Read(ref _closing) != 0, this);
+
+    private ValueTask<LocalIndexHandle> OpenHandleAsync(LocalIndexDescriptor descriptor, string path, LocalIndexOpenMode mode, CancellationToken cancellationToken)
+        => LocalIndexHandle.OpenAsync(descriptor, path, descriptor.Settings.CommitInterval ?? _commitInterval, descriptor.Settings.RefreshInterval ?? _refreshInterval,
+            mode, _observer, _installOperations, _indexes, _engineProfile, cancellationToken, _metrics);
 }

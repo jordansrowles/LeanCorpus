@@ -1,63 +1,52 @@
-﻿using System.Net;
-using Microsoft.AspNetCore.Hosting;
+﻿using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.RequestDecompression;
 using Microsoft.AspNetCore.ResponseCompression;
+using Rowles.LeanCorpus.Configuration;
 using Rowles.LeanCorpus.Server.AspNetCore;
 using Rowles.LeanCorpus.Server.AspNetCore.DependencyInjection;
 using Rowles.LeanCorpus.Server.Grpc;
+using Rowles.LeanCorpus.Server.Local;
+using Rowles.LeanCorpus.Server.Security;
+using Rowles.LeanCorpus.Server.Security.DependencyInjection;
+using Rowles.LeanCorpus.Server.Security.Hosting;
 using Rowles.LeanCorpus.Studio;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
-string dataRoot = builder.Configuration["LeanCorpus:DataRoot"]
-    ?? Path.Combine(builder.Environment.ContentRootPath, "data");
+string dataRoot = Path.GetFullPath(builder.Configuration["LeanCorpus:DataRoot"]
+    ?? Path.Combine(builder.Environment.ContentRootPath, "data"));
 
+string[] configuredListeners = builder.Configuration.GetSection("LeanCorpus:Listeners").Get<string[]>()
+    ?? ReferenceHostListeners.DefaultListeners;
+string[] configuredGrpcListeners = builder.Configuration.GetSection("LeanCorpus:GrpcListeners").Get<string[]>()
+    ?? ReferenceHostListeners.DefaultGrpcListeners;
+// An explicit --urls or Kestrel endpoint configuration replaces the host's own listeners, and with them the plain
+// HTTP/2 gRPC listener: gRPC then needs an https:// address or an HTTP/2 Kestrel endpoint.
+bool hostOwnsListeners = string.IsNullOrWhiteSpace(builder.Configuration["urls"])
+    && !builder.Configuration.GetSection("Kestrel:Endpoints").Exists();
+// Build output carries the development static web assets manifest, which maps Studio's and Fluent UI's files to their
+// project and package folders; without it a host run from build output outside Development serves empty assets.
+// Published output has no such manifest and serves its own wwwroot, so this does nothing there.
+builder.WebHost.UseStaticWebAssets();
 builder.WebHost.ConfigureKestrel(options =>
 {
     options.Limits.MaxRequestBodySize = builder.Configuration.GetValue<long?>("LeanCorpus:MaximumRequestBodyBytes") ?? 104_857_600;
+    if (hostOwnsListeners)
+        ReferenceHostListeners.Configure(options, configuredListeners, configuredGrpcListeners);
 });
-string[] configuredListeners = builder.Configuration.GetSection("LeanCorpus:Listeners").Get<string[]>()
-    ?? ["http://127.0.0.1:5080", "http://[::1]:5080"];
-if (string.IsNullOrWhiteSpace(builder.Configuration["urls"]))
-{
-    builder.WebHost.UseUrls(configuredListeners);
-}
 
 builder.Services
     .AddLeanCorpusServerCore(options =>
     {
+        // Every ServerCoreOptions property binds from the LeanCorpus section; OpenAsync validates the result.
+        builder.Configuration.GetSection("LeanCorpus").Bind(options);
         options.DataRoot = dataRoot;
-        options.MaximumBulkOperations = builder.Configuration.GetValue("LeanCorpus:MaximumBulkOperations", options.MaximumBulkOperations);
-        options.MaximumSearchResults = builder.Configuration.GetValue("LeanCorpus:MaximumSearchResults", options.MaximumSearchResults);
-        options.MaximumDocumentBytes = builder.Configuration.GetValue("LeanCorpus:MaximumDocumentBytes", options.MaximumDocumentBytes);
-        options.MaximumQueryDepth = builder.Configuration.GetValue("LeanCorpus:MaximumQueryDepth", options.MaximumQueryDepth);
-        options.MaximumQueryInputChars = builder.Configuration.GetValue("LeanCorpus:MaximumQueryInputChars", options.MaximumQueryInputChars);
-        options.MaximumQueryTokens = builder.Configuration.GetValue("LeanCorpus:MaximumQueryTokens", options.MaximumQueryTokens);
-        options.MaximumQuerySyntaxNodes = builder.Configuration.GetValue("LeanCorpus:MaximumQuerySyntaxNodes", options.MaximumQuerySyntaxNodes);
-        options.MaximumBooleanClauses = builder.Configuration.GetValue("LeanCorpus:MaximumBooleanClauses", options.MaximumBooleanClauses);
-        options.MaximumWildcardExpansions = builder.Configuration.GetValue("LeanCorpus:MaximumWildcardExpansions", options.MaximumWildcardExpansions);
-        options.MaximumWildcardPatternChars = builder.Configuration.GetValue("LeanCorpus:MaximumWildcardPatternChars", options.MaximumWildcardPatternChars);
-        options.MaximumRegexpPatternChars = builder.Configuration.GetValue("LeanCorpus:MaximumRegexpPatternChars", options.MaximumRegexpPatternChars);
-        options.MaximumRegexpExpansions = builder.Configuration.GetValue("LeanCorpus:MaximumRegexpExpansions", options.MaximumRegexpExpansions);
-        options.MaximumRegexpComplexity = builder.Configuration.GetValue("LeanCorpus:MaximumRegexpComplexity", options.MaximumRegexpComplexity);
-        options.MaximumPhraseTokens = builder.Configuration.GetValue("LeanCorpus:MaximumPhraseTokens", options.MaximumPhraseTokens);
-        options.MaximumPhraseGraphEdges = builder.Configuration.GetValue("LeanCorpus:MaximumPhraseGraphEdges", options.MaximumPhraseGraphEdges);
-        options.MaximumPhraseGraphTraversalSteps = builder.Configuration.GetValue("LeanCorpus:MaximumPhraseGraphTraversalSteps", options.MaximumPhraseGraphTraversalSteps);
-        options.MaximumPhraseGraphPaths = builder.Configuration.GetValue("LeanCorpus:MaximumPhraseGraphPaths", options.MaximumPhraseGraphPaths);
-        options.MaximumCompiledPhraseTerms = builder.Configuration.GetValue("LeanCorpus:MaximumCompiledPhraseTerms", options.MaximumCompiledPhraseTerms);
-        options.MaximumCompiledPhraseClauses = builder.Configuration.GetValue("LeanCorpus:MaximumCompiledPhraseClauses", options.MaximumCompiledPhraseClauses);
-        options.MaximumFuzzyEdits = builder.Configuration.GetValue("LeanCorpus:MaximumFuzzyEdits", options.MaximumFuzzyEdits);
-        options.MaximumPhraseSlop = builder.Configuration.GetValue("LeanCorpus:MaximumPhraseSlop", options.MaximumPhraseSlop);
-        options.MaximumInspectionItems = builder.Configuration.GetValue("LeanCorpus:MaximumInspectionItems", options.MaximumInspectionItems);
-        options.MaximumInspectionValueLength = builder.Configuration.GetValue("LeanCorpus:MaximumInspectionValueLength", options.MaximumInspectionValueLength);
-        options.MaximumIdempotencyEntries = builder.Configuration.GetValue("LeanCorpus:MaximumIdempotencyEntries", options.MaximumIdempotencyEntries);
-        options.MaximumUncommittedOperations = builder.Configuration.GetValue("LeanCorpus:MaximumUncommittedOperations", options.MaximumUncommittedOperations);
-        options.MaximumConsistencyWait = builder.Configuration.GetValue("LeanCorpus:MaximumConsistencyWait", options.MaximumConsistencyWait);
-        options.CommitInterval = builder.Configuration.GetValue("LeanCorpus:CommitInterval", options.CommitInterval);
-        options.RefreshInterval = builder.Configuration.GetValue("LeanCorpus:RefreshInterval", options.RefreshInterval);
-        options.ShutdownTimeout = builder.Configuration.GetValue("LeanCorpus:ShutdownTimeout", options.ShutdownTimeout);
     })
+    .AddLeanCorpusOptions(builder.Configuration.GetSection("LeanCorpus"))
     .AddLeanCorpusServerAspNetCore()
+    .AddLeanCorpusServerSecurity(dataRoot, options => builder.Configuration.GetSection(LeanCorpusSecurityOptions.SectionName).Bind(options))
     .AddLeanCorpusStudio();
+// Throw on malformed requests so the exception handler can answer them with the standard failure envelope.
+builder.Services.Configure<Microsoft.AspNetCore.Routing.RouteHandlerOptions>(options => options.ThrowOnBadRequest = true);
 builder.Services.AddGrpc();
 builder.Services.AddRequestDecompression();
 builder.Services.AddResponseCompression(options =>
@@ -71,21 +60,13 @@ builder.Services.AddResponseCompression(options =>
 });
 
 WebApplication application = builder.Build();
-string[] effectiveListeners = builder.Configuration["urls"]?
-    .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-    ?? configuredListeners;
-foreach (string listener in effectiveListeners)
-{
-    string host = Uri.TryCreate(listener, UriKind.Absolute, out Uri? uri)
-        ? uri.Host.Trim('[', ']')
-        : string.Empty;
-    if (uri is not null
-        && host is not ("localhost" or "127.0.0.1" or "::1")
-        && !(IPAddress.TryParse(host, out IPAddress? address) && IPAddress.IsLoopback(address)))
-    {
-        application.Logger.LogWarning("LeanCorpus Server is listening on {Listener}; bind only to trusted networks and configure authentication before exposing it.", listener);
-    }
-}
+string[] effectiveListeners = hostOwnsListeners
+    ? [.. configuredListeners, .. configuredGrpcListeners]
+    : builder.Configuration["urls"]?.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        ?? builder.Configuration.GetSection("Kestrel:Endpoints").GetChildren().Select(endpoint => endpoint["Url"]).OfType<string>().ToArray();
+// Refuse plain HTTP beyond loopback before binding. SecurityBootstrapService re-checks the bound addresses after start.
+ListenerExposureGuard.Validate(effectiveListeners, application.Services.GetRequiredService<LeanCorpusSecurityOptions>().AllowInsecureHttp);
+
 application.UseExceptionHandler();
 application.UseRequestDecompression();
 application.UseResponseCompression();
@@ -95,6 +76,15 @@ application.Use(async (context, next) =>
     context.Response.Headers["X-Api-Version"] = "1";
     await next(context);
 });
+application.UseLeanCorpusServerSecurity();
+application.UseLeanCorpusStudio();
+// Build and publish output carry the static assets manifest. Run straight from a package cache it is absent: the API
+// still starts, and Studio needs a built or published host for its scripts and styles.
+string staticAssetsManifest = Path.Combine(AppContext.BaseDirectory, $"{application.Environment.ApplicationName}.staticwebassets.endpoints.json");
+if (File.Exists(staticAssetsManifest))
+    application.MapStaticAssets();
+else
+    application.Logger.LogWarning("Static assets manifest {Manifest} was not found; Studio pages need a built or published host.", staticAssetsManifest);
 application.MapLeanCorpusServerEndpoints();
 application.MapLeanCorpusServerGrpc();
 application.MapLeanCorpusStudio();

@@ -1,0 +1,23 @@
+@* The document of an application that embeds the Admin UI, as the Studio page describes: its own layout, the
+   Fluent UI and Admin UI stylesheets, and a base address that follows the path base it is mounted under. *@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <base href="@BaseHref" />
+    <link rel="stylesheet" href="@Assets["_content/Microsoft.FluentUI.AspNetCore.Components/Microsoft.FluentUI.AspNetCore.Components.bundle.scp.css"]" />
+    <link rel="stylesheet" href="@Assets["_content/Rowles.LeanCorpus.AdminUI/leancorpus-admin.css"]" />
+    <HeadOutlet @rendermode="InteractiveServer" />
+</head>
+<body>
+    <EmbeddedRoutes @rendermode="InteractiveServer" />
+    <script src="_framework/blazor.web.js"></script>
+</body>
+</html>
+
+@code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+
+    private string BaseHref => HttpContext.Request.PathBase.Add("/").Value ?? "/";
+}

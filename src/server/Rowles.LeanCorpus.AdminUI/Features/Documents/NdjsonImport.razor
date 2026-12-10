@@ -1,0 +1,156 @@
+@* Imports a newline-delimited JSON file in bounded batches. The file is streamed, never held whole, and each batch
+   carries an idempotency key so a retried import does not apply a batch twice. The import stops at the first batch
+   the server refuses, and reports where. *@
+@using Microsoft.AspNetCore.Components.Forms
+@using Rowles.LeanCorpus.Server.Abstractions.Contracts.Documents
+@implements IDisposable
+@inject DocumentActions Documents
+@inject LeanCorpusAdminUIOptions Options
+
+<div class="lc-form">
+    <p class="lc-note">One JSON object per line. Each document's identifier is read from the field named below. Files up to @DisplayFormat.Bytes(Options.MaximumImportBytes) are sent in batches; a batch may not exceed the server's bulk limit@(_serverLimit is { } limit ? $" of {DisplayFormat.Count(limit)}" : string.Empty).</p>
+    <FluentTextInput Label="Identifier field" @bind-Value="_identifierField" AutoComplete="off" Spellcheck="false" data-field="import-id-field" />
+    <label class="lc-file">
+        <span>NDJSON file</span>
+        <InputFile OnChange="Choose" accept=".ndjson,.jsonl,.json,application/x-ndjson" data-field="import-file" disabled="@_running" />
+    </label>
+    <NumberField Label="Documents per batch" @bind-Value="_batchSize" Min="1" Max="@(_serverLimit ?? 10_000)" Field="import-batch-size" />
+    <FluentCheckbox Label="Refresh after each batch so searches see it" @bind-Value="_refresh" data-field="import-refresh" />
+    <div class="lc-actions">
+        <FluentButton Appearance="ButtonAppearance.Primary" OnClick="ImportAsync" Loading="_running" Disabled="@(_file is null)" data-action="import">Import</FluentButton>
+        @if (_running)
+        {
+            <FluentButton Appearance="ButtonAppearance.Subtle" OnClick="Cancel" data-action="cancel-import">Stop</FluentButton>
+        }
+    </div>
+    @if (_running || _imported > 0)
+    {
+        <p role="status" aria-live="polite" data-import-progress="@_imported">
+            @DisplayFormat.Count(_imported) documents imported in @_batches batches@(_running ? "; importing" : ".")
+            @if (_rejected.Count > 0)
+            {
+                <span> @_rejected.Count rejected.</span>
+            }
+        </p>
+    }
+    <StatusMessage Text="@_message" />
+    <FailureMessage Failure="_failure" RequestId="@_requestId" Summary="@_failureSummary" />
+    @if (_rejected.Count > 0)
+    {
+        <ul class="lc-item-failures" aria-label="Rejected documents">
+            @foreach (BulkDocumentResult item in _rejected.Take(50))
+            {
+                <li><code>@item.DocumentId</code>: @(item.Failure?.Message ?? "Rejected.") <code>@item.Failure?.Code</code></li>
+            }
+        </ul>
+    }
+</div>
+
+@code {
+    private readonly RequestGate _gate = new();
+    private readonly List<BulkDocumentResult> _rejected = [];
+    private IBrowserFile? _file;
+    private string _identifierField = "id";
+    private bool _refresh;
+    private int _batchSize = NdjsonBatches.BatchSize;
+    private int? _serverLimit;
+    private bool _running;
+    private long _imported;
+    private int _batches;
+    private string? _message;
+    private ApiFailure? _failure;
+    private string? _failureSummary;
+    private string? _requestId;
+
+    /// <summary>The index to import into.</summary>
+    [Parameter, EditorRequired] public string IndexName { get; set; } = string.Empty;
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        _serverLimit = await Documents.BulkLimitAsync();
+        if (_serverLimit is { } limit)
+            _batchSize = Math.Min(_batchSize, limit);
+    }
+
+    private void Choose(InputFileChangeEventArgs args)
+    {
+        _file = args.File;
+        _message = null;
+        _failure = null;
+        if (_file.Size > Options.MaximumImportBytes)
+        {
+            _failure = new ApiFailure("request_too_large", $"The file is larger than {DisplayFormat.Bytes(Options.MaximumImportBytes)}. Split it and import each part.");
+            _file = null;
+        }
+    }
+
+    private void Cancel() => _gate.Next();
+
+    private async Task ImportAsync()
+    {
+        if (_file is not { } file || _running)
+            return;
+        CancellationToken token = _gate.Next();
+        string importKey = Guid.NewGuid().ToString("N");
+        _running = true;
+        _imported = 0;
+        _batches = 0;
+        _rejected.Clear();
+        _message = null;
+        _failure = null;
+        _failureSummary = null;
+        try
+        {
+            await using Stream stream = file.OpenReadStream(Options.MaximumImportBytes, token);
+            await foreach ((NdjsonBatch? batch, ApiFailure? invalid) in NdjsonBatches.ReadAsync(stream, string.IsNullOrWhiteSpace(_identifierField) ? "id" : _identifierField.Trim(), Math.Max(1, _batchSize), token))
+            {
+                if (invalid is not null)
+                {
+                    _failure = invalid;
+                    _failureSummary = $"The import stopped. Batches before the bad line were imported ({DisplayFormat.Count(_imported)} documents).";
+                    break;
+                }
+                ServiceResult<BulkDocumentsResponse> sent = await Documents.ImportBatchAsync(IndexName, batch!, importKey, _refresh, token);
+                if (sent.Value is not { } response)
+                {
+                    _failure = sent.Failure;
+                    _requestId = sent.Metadata.RequestId;
+                    _failureSummary = $"Batch {batch!.Number} (lines {batch.FirstLine} to {batch.LastLine}) was refused, and the import stopped. Earlier batches were imported."
+                        + (sent.Failure?.Code == "invalid_bulk_request" ? " The batch may be larger than the server allows; lower the documents per batch." : string.Empty);
+                    break;
+                }
+                _batches++;
+                foreach (BulkDocumentResult item in response.Items)
+                {
+                    if (item.Accepted)
+                        _imported++;
+                    else if (_rejected.Count < 1000)
+                        _rejected.Add(item);
+                }
+                // An event handler renders only when it first yields and when it ends; this shows each batch's progress.
+#pragma warning disable BL0012
+                StateHasChanged();
+#pragma warning restore BL0012
+            }
+            if (_failure is null && !token.IsCancellationRequested)
+                _message = $"Imported {DisplayFormat.Count(_imported)} documents in {_batches} batches.";
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            _message = $"Stopped after {DisplayFormat.Count(_imported)} documents. Importing the same file again re-sends every batch.";
+        }
+        catch (IOException exception)
+        {
+            _failure = new ApiFailure("upload_failed", exception.Message);
+            _failureSummary = "The file could not be read from the browser.";
+        }
+        finally
+        {
+            _running = false;
+        }
+    }
+
+    /// <inheritdoc />
+    public void Dispose() => _gate.Dispose();
+}

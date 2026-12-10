@@ -1,25 +1,62 @@
+using System.Net;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
+using Rowles.LeanCorpus.Server.AspNetCore;
+using Rowles.LeanCorpus.Server.AspNetCore.DependencyInjection;
+using Rowles.LeanCorpus.Server.Security.DependencyInjection;
 using Rowles.LeanCorpus.Studio;
 
+string root = Path.Combine(Path.GetTempPath(), "leancorpus-studio-consumer-" + Guid.NewGuid().ToString("N"));
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls("http://127.0.0.1:0");
-builder.Services.AddLeanCorpusStudio();
+builder.WebHost.UseStaticWebAssets();
+builder.Services.AddLeanCorpusServerCore(options => options.DataRoot = root).AddLeanCorpusServerAspNetCore();
+builder.Services.AddLeanCorpusServerSecurity(root).AddLeanCorpusStudio();
 var app = builder.Build();
+app.UseLeanCorpusServerSecurity();
+app.UseLeanCorpusStudio();
+app.MapStaticAssets();
+app.MapLeanCorpusServerEndpoints();
 app.MapLeanCorpusStudio();
 try
 {
     await app.StartAsync();
     string address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()?.Addresses.Single()
         ?? throw new InvalidOperationException("Studio consumer did not bind an endpoint.");
-    using var client = new HttpClient();
-    string html = await client.GetStringAsync(new Uri(new Uri(address), "/studio"));
-    if (!html.Contains("LeanCorpus Studio", StringComparison.Ordinal))
-        throw new InvalidDataException("The packaged Studio endpoint did not return its page.");
+    using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = new Uri(address) };
+    using HttpResponseMessage overview = await client.GetAsync("/studio");
+    if (overview.StatusCode != HttpStatusCode.Redirect || overview.Headers.Location?.OriginalString.Contains("/studio/sign-in", StringComparison.Ordinal) != true)
+        throw new InvalidDataException($"The packaged Studio did not require sign-in: {(int)overview.StatusCode} {overview.Headers.Location}.");
+    using HttpResponseMessage signIn = await client.GetAsync("/studio/sign-in");
+    string html = await signIn.Content.ReadAsStringAsync();
+    if (signIn.StatusCode != HttpStatusCode.OK || !html.Contains("LeanCorpus Studio", StringComparison.Ordinal))
+        throw new InvalidDataException("The packaged Studio sign-in page did not render.");
+    string policy = signIn.Headers.TryGetValues("Content-Security-Policy", out var values) ? string.Join(";", values) : string.Empty;
+    // Scripts come only from the host: no nonce, no inline script and no eval.
+    if (!policy.Contains("script-src 'self';", StringComparison.Ordinal) || policy.Contains("'nonce-", StringComparison.Ordinal) || policy.Contains("'unsafe-eval'", StringComparison.Ordinal))
+        throw new InvalidDataException($"The packaged Studio did not send its Content-Security-Policy: '{policy}'.");
+    foreach ((string asset, string marker) in new[]
+    {
+        ("/_content/Rowles.LeanCorpus.Studio/leancorpus-studio.css", ".st-"),
+        ("/_content/Rowles.LeanCorpus.AdminUI/leancorpus-admin.css", ".lc-"),
+        ("/_content/Microsoft.FluentUI.AspNetCore.Components/Microsoft.FluentUI.AspNetCore.Components.bundle.scp.css", "{"),
+        ("/_framework/blazor.web.js", "Blazor"),
+    })
+    {
+        using HttpResponseMessage response = await client.GetAsync(asset);
+        string body = await response.Content.ReadAsStringAsync();
+        if (response.StatusCode != HttpStatusCode.OK || !body.Contains(marker, StringComparison.Ordinal))
+            throw new InvalidDataException($"The host did not serve '{asset}' from the installed packages: {(int)response.StatusCode}, {body.Length} characters.");
+    }
     await app.StopAsync();
 }
-finally { await app.DisposeAsync(); }
+finally
+{
+    await app.DisposeAsync();
+    if (Directory.Exists(root))
+        Directory.Delete(root, recursive: true);
+}
 Console.WriteLine("STUDIO package host passed.");

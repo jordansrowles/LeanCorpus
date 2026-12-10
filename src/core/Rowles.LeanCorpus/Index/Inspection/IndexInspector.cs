@@ -9,9 +9,15 @@ using Rowles.LeanCorpus.Store;
 namespace Rowles.LeanCorpus.Index.Inspection;
 
 /// <summary>
-/// Provides stable read-only inspection views over a committed LeanCorpus index snapshot.
-/// The inspector owns its directory and reader lifetimes and does not expose codec readers.
+/// Provides stable read-only inspection views over a committed LeanCorpus index snapshot. The inspector does not
+/// expose codec readers.
 /// </summary>
+/// <remarks>
+/// An inspector created with <see cref="IndexInspector(string)"/> opens and owns its own directory and readers, so use
+/// it only on an index no other component has open. For an open index, use
+/// <see cref="LeanCorpusIndexHandle.OpenInspector"/>: that inspector reads the handle's own searcher snapshot and keeps
+/// the handle from closing until it is disposed.
+/// </remarks>
 public sealed class IndexInspector : IDisposable
 {
     private readonly MMapDirectory _directory;
@@ -19,6 +25,7 @@ public sealed class IndexInspector : IDisposable
     private readonly SegmentInfo[] _infos;
     private readonly SegmentReader[] _readers;
     private readonly int[] _documentBases;
+    private readonly IDisposable? _binding;
     private bool _disposed;
 
     /// <summary>Opens a committed index for read-only inspection.</summary>
@@ -54,6 +61,29 @@ public sealed class IndexInspector : IDisposable
                     reader?.Dispose();
             _directory.Dispose();
             throw;
+        }
+    }
+
+    /// <summary>Creates an inspector over a handle's leased searcher readers; the readers and directory are borrowed.</summary>
+    /// <exception cref="InvalidDataException">The leased searcher does not read every segment of the inventory's commit.</exception>
+    internal IndexInspector(MMapDirectory directory, IndexFormatInventory format, IReadOnlyList<SegmentReader> leasedReaders, IDisposable binding)
+    {
+        _directory = directory;
+        _format = format;
+        _binding = binding;
+        _infos = format.SegmentIds
+            .Select(id => SegmentInfo.ReadFrom(Path.Combine(directory.DirectoryPath, id + ".seg")))
+            .ToArray();
+        _readers = new SegmentReader[_infos.Length];
+        _documentBases = new int[_infos.Length];
+        int documentBase = 0;
+        for (int index = 0; index < _infos.Length; index++)
+        {
+            string segmentId = _infos[index].SegmentId;
+            _documentBases[index] = documentBase;
+            _readers[index] = leasedReaders.FirstOrDefault(reader => string.Equals(reader.Info.SegmentId, segmentId, StringComparison.Ordinal))
+                ?? throw new InvalidDataException($"The leased searcher does not read segment '{segmentId}' of the inspected commit.");
+            documentBase = checked(documentBase + _infos[index].DocCount);
         }
     }
 
@@ -389,12 +419,20 @@ public sealed class IndexInspector : IDisposable
     private static IndexInspectionDocValue DocValue(string field, string kind, string value)
         => new(field, kind, Array.AsReadOnly([value]));
 
-    /// <summary>Releases the inspector's segment readers and directory snapshot.</summary>
+    /// <summary>
+    /// Releases the inspector's segment readers and directory snapshot, or, for an inspector opened from a
+    /// <see cref="LeanCorpusIndexHandle"/>, its searcher lease and admitted operation.
+    /// </summary>
     public void Dispose()
     {
         if (_disposed)
             return;
         _disposed = true;
+        if (_binding is not null)
+        {
+            _binding.Dispose();
+            return;
+        }
         foreach (SegmentReader reader in _readers)
             reader.Dispose();
         _directory.Dispose();

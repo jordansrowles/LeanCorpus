@@ -1,0 +1,126 @@
+using System.Net;
+using System.Security.Claims;
+using System.Text.Encodings.Web;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Rowles.LeanCorpus.AdminUI;
+using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
+using Rowles.LeanCorpus.Server.Abstractions.Contracts.Documents;
+using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
+using Rowles.LeanCorpus.Server.Abstractions.Contracts.Inspection;
+using Rowles.LeanCorpus.Server.Abstractions.Contracts.Search;
+using Rowles.LeanCorpus.Server.Abstractions.Services;
+
+// An interactive server Blazor host that renders the packaged Admin UI under its own prefix and serves the package's
+// static assets from the installed packages, with nothing fetched from anywhere else.
+var builder = WebApplication.CreateBuilder(args);
+builder.WebHost.UseUrls("http://127.0.0.1:0");
+builder.WebHost.UseStaticWebAssets();
+builder.Services.AddAuthentication(ConsumerAuthentication.SchemeName).AddScheme<AuthenticationSchemeOptions, ConsumerAuthentication>(ConsumerAuthentication.SchemeName, null);
+builder.Services.AddAuthorization(options => options.AddPolicy("consumer-open", policy => policy.RequireAuthenticatedUser()));
+builder.Services.AddRazorComponents().AddInteractiveServerComponents();
+builder.Services.AddSingleton<ConsumerServices>();
+builder.Services.AddSingleton<IIndexService>(static provider => provider.GetRequiredService<ConsumerServices>());
+builder.Services.AddSingleton<IInspectionService>(static provider => provider.GetRequiredService<ConsumerServices>());
+builder.Services.AddSingleton<IHealthService>(static provider => provider.GetRequiredService<ConsumerServices>());
+builder.Services.AddSingleton<IIndexMaintenanceService>(static provider => provider.GetRequiredService<ConsumerServices>());
+builder.Services.AddSingleton<ISearchService>(static provider => provider.GetRequiredService<ConsumerServices>());
+builder.Services.AddSingleton<IDocumentService>(static provider => provider.GetRequiredService<ConsumerServices>());
+builder.Services.AddLeanCorpusAdminUI(options =>
+{
+    options.PathPrefix = "admin/search";
+    options.ViewPolicy = "consumer-open";
+    options.OperatePolicy = "consumer-open";
+    options.AdministerPolicy = "consumer-open";
+});
+var app = builder.Build();
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseAntiforgery();
+app.MapStaticAssets();
+app.MapRazorComponents<Consumer.App>().AddInteractiveServerRenderMode();
+try
+{
+    await app.StartAsync();
+    string address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()?.Addresses.Single()
+        ?? throw new InvalidOperationException("Admin UI consumer did not bind an endpoint.");
+    using var client = new HttpClient { BaseAddress = new Uri(address) };
+    string html = await client.GetStringAsync("/admin/search");
+    if (!html.Contains("<h1>Indices</h1>", StringComparison.Ordinal) || !html.Contains("No indices.", StringComparison.Ordinal))
+        throw new InvalidDataException("The packaged Admin UI did not render its index list under the host prefix.");
+    foreach ((string asset, string marker) in new[]
+    {
+        ("/_content/Rowles.LeanCorpus.AdminUI/leancorpus-admin.css", ".lc-workbench"),
+        ("/_content/Microsoft.FluentUI.AspNetCore.Components/Microsoft.FluentUI.AspNetCore.Components.bundle.scp.css", "{"),
+        ("/_framework/blazor.web.js", "Blazor"),
+    })
+    {
+        using HttpResponseMessage response = await client.GetAsync(asset);
+        string body = await response.Content.ReadAsStringAsync();
+        if (response.StatusCode != HttpStatusCode.OK || !body.Contains(marker, StringComparison.Ordinal))
+            throw new InvalidDataException($"The host did not serve '{asset}' from the installed packages: {(int)response.StatusCode}, {body.Length} characters.");
+    }
+    await app.StopAsync();
+}
+finally { await app.DisposeAsync(); }
+Console.WriteLine("ADMINUI package host passed.");
+
+// Signs every request in as one user, standing in for the host application's own sign-in.
+sealed class ConsumerAuthentication(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
+    : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+{
+    public const string SchemeName = "consumer";
+
+    protected override Task<AuthenticateResult> HandleAuthenticateAsync() =>
+        Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, "consumer")], SchemeName)), SchemeName)));
+}
+
+sealed class ConsumerServices : IIndexService, IInspectionService, IHealthService, IIndexMaintenanceService, ISearchService, IDocumentService
+{
+    private static ResponseMetadata Metadata => new("consumer", "1", DateTimeOffset.UtcNow);
+
+    public ValueTask<ServiceResult<IReadOnlyList<IndexSummary>>> ListAsync(CancellationToken cancellationToken = default) =>
+        ValueTask.FromResult(ServiceResult<IReadOnlyList<IndexSummary>>.Success(Metadata, []));
+
+    public ValueTask<ServiceResult<IndexSummary>> CreateAsync(CreateIndexRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<bool>> DeleteAsync(DeleteIndexRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<IndexSummary>> UpdateSettingsAsync(UpdateIndexSettingsRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<IndexSchemaResponse>> GetSchemaAsync(string indexName, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<IndexStatisticsResponse>> GetStatisticsAsync(string indexName, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<RefreshIndexResponse>> RefreshAsync(RefreshIndexRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<InspectionResponse>> InspectAsync(string indexName, InspectionRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<HealthResponse>> GetHealthAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<ReadinessResponse>> GetReadinessAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<IndexMaintenanceResponse>> CommitAsync(string indexName, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<IndexMaintenanceResponse>> ForceMergeAsync(string indexName, int maxSegments, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<SearchResponse>> SearchAsync(string indexName, SearchRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<ExplainResponse>> ExplainAsync(string indexName, ExplainRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<BulkDocumentsResponse>> BulkAsync(BulkDocumentsRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<AnalyseResponse>> AnalyseAsync(string? indexName, AnalyseRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<AliasesResponse>> ListAliasesAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<AliasesResponse>> UpdateAliasesAsync(UpdateAliasesRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<ServerCapabilities>> GetCapabilitiesAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<SchemaCompatibilityResponse>> CheckSchemaAsync(UpdateIndexSchemaRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<SchemaCompatibilityResponse>> UpdateSchemaAsync(UpdateIndexSchemaRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<TermsInspectionResponse>> InspectTermsAsync(string indexName, TermsInspectionRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<PostingsInspectionResponse>> InspectPostingsAsync(string indexName, PostingsInspectionRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<DocumentInspectionResponse>> InspectDocumentAsync(string indexName, string documentId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<CommitInspectionResponse>> InspectCommitAsync(string indexName, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<FieldStatisticsResponse>> InspectFieldStatisticsAsync(string indexName, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<CountResponse>> CountAsync(string indexName, CountRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<SuggestResponse>> SuggestAsync(string indexName, SuggestRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<RankEvaluationResponse>> EvaluateRankingAsync(string indexName, RankEvaluationRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<ValidateQueryResponse>> ValidateQueryAsync(string indexName, ValidateQueryRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<SearchSessionResponse>> OpenSearchSessionAsync(string indexName, OpenSearchSessionRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<SearchSessionResponse>> CloseSearchSessionAsync(string indexName, string sessionId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<DocumentResponse>> GetAsync(string indexName, string documentId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<MultiGetResponse>> MultiGetAsync(string indexName, MultiGetRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public ValueTask<ServiceResult<DeleteByQueryResponse>> DeleteByQueryAsync(string indexName, DeleteByQueryRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+}

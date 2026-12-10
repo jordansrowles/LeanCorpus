@@ -5,8 +5,10 @@ namespace Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
 /// <param name="Schema">Immutable schema.</param>
 /// <param name="SchemaHash">Stable schema hash.</param>
 /// <param name="Settings">Current mutable settings.</param>
+/// <param name="Capabilities">What each schema field supports, by field name.</param>
 public sealed record IndexSchemaResponse(
     string IndexName,
     IndexSchema Schema,
     string SchemaHash,
-    MutableIndexSettings Settings);
+    MutableIndexSettings Settings,
+    IReadOnlyDictionary<string, IndexFieldCapabilities>? Capabilities = null);

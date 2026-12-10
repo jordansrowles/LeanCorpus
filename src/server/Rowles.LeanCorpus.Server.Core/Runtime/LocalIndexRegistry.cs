@@ -1,7 +1,10 @@
-﻿using Rowles.LeanCorpus.Server.Core.Storage;
+﻿using Rowles.LeanCorpus.DependencyInjection;
+using Rowles.LeanCorpus.Diagnostics;
+using Rowles.LeanCorpus.Server.Core.Storage;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
 using Rowles.LeanCorpus.Server.Core.Configuration;
 using Rowles.LeanCorpus.Server.Core.Execution;
+using Rowles.LeanCorpus.Server.Core.Schema;
 
 namespace Rowles.LeanCorpus.Server.Core.Runtime;
 
@@ -14,6 +17,8 @@ internal sealed class LocalIndexRegistry : IDisposable
     private readonly TimeSpan _commitInterval;
     private readonly TimeSpan _refreshInterval;
     private readonly Dictionary<string, IndexRuntimeEntry> _entries = new(StringComparer.Ordinal);
+    private Dictionary<string, string> _aliases = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _reserved = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     private LocalIndexRegistry(
@@ -21,12 +26,15 @@ internal sealed class LocalIndexRegistry : IDisposable
         TimeSpan commitInterval,
         TimeSpan refreshInterval,
         ILocalCommitObserver? observer,
-        Func<string, LocalIndexStore>? physicalStoreFactory)
+        Func<string, LocalIndexStore>? physicalStoreFactory,
+        ILeanCorpusIndexFactory? indexes,
+        LeanCorpusConfigurationProfile? engineProfile,
+        IMetricsCollector? metrics)
     {
         _indicesPath = Path.Combine(dataRoot, "indices");
         _store = new RegistryStore(dataRoot);
         _physicalStore = physicalStoreFactory?.Invoke(_indicesPath)
-            ?? new LocalIndexStore(_indicesPath, commitInterval, refreshInterval, observer);
+            ?? new LocalIndexStore(_indicesPath, commitInterval, refreshInterval, observer, installOperations: null, indexes: indexes, engineProfile: engineProfile, metrics: metrics);
         _commitInterval = commitInterval;
         _refreshInterval = refreshInterval;
     }
@@ -35,16 +43,19 @@ internal sealed class LocalIndexRegistry : IDisposable
         string dataRoot,
         ServerCoreOptions options,
         CancellationToken cancellationToken,
-        Func<string, LocalIndexStore>? physicalStoreFactory = null)
+        Func<string, LocalIndexStore>? physicalStoreFactory = null,
+        ILeanCorpusIndexFactory? indexes = null,
+        IMetricsCollector? metrics = null)
     {
         Directory.CreateDirectory(dataRoot);
-        LocalIndexRegistry registry = new(dataRoot, options.CommitInterval, options.RefreshInterval, options.CommitObserver, physicalStoreFactory);
+        LocalIndexRegistry registry = new(dataRoot, options.CommitInterval, options.RefreshInterval, options.CommitObserver, physicalStoreFactory, indexes, options.EngineProfile, metrics);
         Directory.CreateDirectory(registry._indicesPath);
 
         try
         {
             ServerRegistry persisted = await registry._store.LoadAsync(cancellationToken).ConfigureAwait(false);
             ValidatePersistedRegistrations(persisted.Indices, registry._indicesPath);
+            registry._aliases = ValidatePersistedAliases(persisted.Aliases, persisted.Indices);
             foreach (IndexRegistration registration in persisted.Indices)
             {
                 LocalIndexDescriptor descriptor = ToDescriptor(registration);
@@ -62,16 +73,84 @@ internal sealed class LocalIndexRegistry : IDisposable
         }
     }
 
+    internal RegistryStore StoreForTesting => _store;
+
     internal IReadOnlyList<IndexRuntimeEntry> List()
     {
         lock (_entries)
             return _entries.Values.ToArray();
     }
 
+    /// <summary>Finds an index by its own name or by an alias that resolves to it.</summary>
     internal bool TryGet(string name, out IndexRuntimeEntry? entry)
     {
         lock (_entries)
-            return _entries.TryGetValue(name, out entry);
+        {
+            if (_entries.TryGetValue(name, out entry))
+                return true;
+            return _aliases.TryGetValue(name, out string? target) && _entries.TryGetValue(target, out entry);
+        }
+    }
+
+    internal bool IsAlias(string name)
+    {
+        lock (_entries)
+            return _aliases.ContainsKey(name);
+    }
+
+    internal IReadOnlyList<(string Alias, string IndexName)> ListAliases()
+    {
+        lock (_entries)
+            return _aliases.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => (pair.Key, pair.Value)).ToArray();
+    }
+
+    /// <summary>
+    /// Applies alias actions to a copy, validates the result and publishes it only after it is persisted, so readers see
+    /// either every action or none.
+    /// </summary>
+    /// <returns>A failure code and message, or <see langword="null"/> when the aliases changed.</returns>
+    internal async ValueTask<(string Code, string Message)?> UpdateAliasesAsync(IReadOnlyList<(bool Add, string Alias, string IndexName)> actions, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            Dictionary<string, string> next;
+            lock (_entries)
+            {
+                next = new Dictionary<string, string>(_aliases, StringComparer.Ordinal);
+                foreach ((bool add, string alias, string indexName) in actions)
+                {
+                    if (!IndexName.IsValid(alias))
+                        return ("invalid_alias", $"Alias '{alias}' may contain only ASCII letters, digits, underscores, and hyphens.");
+                    if (add)
+                    {
+                        if (_entries.ContainsKey(alias) || _reserved.Contains(alias))
+                            return ("alias_conflict", $"'{alias}' is the name of an index.");
+                        if (!_entries.ContainsKey(indexName))
+                            return ("index_not_found", $"Index '{indexName}' does not exist. Aliases point at index names, not at other aliases.");
+                        if (next.TryGetValue(alias, out string? current) && current != indexName)
+                            return ("alias_conflict", $"Alias '{alias}' points at '{current}'. Remove it from '{current}' earlier in the same request to swap it.");
+                        next[alias] = indexName;
+                    }
+                    else
+                    {
+                        if (!next.TryGetValue(alias, out string? current) || current != indexName)
+                            return ("alias_not_found", $"Alias '{alias}' does not point at '{indexName}'.");
+                        next.Remove(alias);
+                    }
+                }
+            }
+            // Readers keep resolving through the current map until the candidate is durable. Mutations are serialised
+            // by the gate, so nothing else can change the map between the snapshot and publication.
+            await PersistAsync(cancellationToken, aliasesOverride: next).ConfigureAwait(false);
+            lock (_entries)
+                _aliases = next;
+            return null;
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
 
     internal async ValueTask<IndexRuntimeEntry?> CreateAsync(IndexRegistration registration, CancellationToken cancellationToken)
@@ -81,24 +160,27 @@ internal sealed class LocalIndexRegistry : IDisposable
         {
             lock (_entries)
             {
-                if (_entries.ContainsKey(registration.Name))
+                if (IsTaken(registration.Name))
                     return null;
             }
 
             LocalIndexHandle handle = await _physicalStore.CreateAsync(ToDescriptor(registration), LocalIndexOpenMode.ReadWrite, cancellationToken).ConfigureAwait(false);
             IndexRuntimeEntry entry = new(registration, handle);
+            IndexRegistration[] registrations;
             lock (_entries)
-                _entries.Add(registration.Name, entry);
+                registrations = [.. _entries.Values.Select(existing => existing.Registration), registration];
 
+            // Persist first and publish after, so no request can write into an index a failed save then removes. The
+            // gate keeps the name free in between.
             try
             {
-                await PersistAsync(cancellationToken).ConfigureAwait(false);
+                await PersistAsync(cancellationToken, registrationsOverride: registrations).ConfigureAwait(false);
+                lock (_entries)
+                    _entries.Add(registration.Name, entry);
                 return entry;
             }
             catch (Exception persistenceFailure)
             {
-                lock (_entries)
-                    _entries.Remove(registration.Name);
                 try
                 {
                     await _physicalStore.DeleteAsync(new PhysicalIndexId(registration.Id), CancellationToken.None).ConfigureAwait(false);
@@ -117,18 +199,104 @@ internal sealed class LocalIndexRegistry : IDisposable
         }
     }
 
+    /// <summary>
+    /// Reserves <paramref name="registration"/>'s name and creates its storage without publishing it: requests cannot
+    /// resolve the name, and the registry file does not record it, until <see cref="PublishReservedAsync"/>.
+    /// </summary>
+    /// <returns>The unpublished handle, or <see langword="null"/> when the name is already an index, an alias or reserved.</returns>
+    internal async ValueTask<LocalIndexHandle?> CreateReservedAsync(IndexRegistration registration, CancellationToken cancellationToken)
+    {
+        LocalIndexHandle? handle = await ReserveAndCreateAsync(registration, cancellationToken).ConfigureAwait(false);
+        if (handle is not null && ReservedForTesting is { } reserved)
+            await reserved(registration.Name).ConfigureAwait(false);
+        return handle;
+    }
+
+    /// <summary>Gets or sets a callback awaited after a reservation's storage is created; tests use it to pause there.</summary>
+    internal Func<string, ValueTask>? ReservedForTesting { get; set; }
+
+    private async ValueTask<LocalIndexHandle?> ReserveAndCreateAsync(IndexRegistration registration, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            lock (_entries)
+            {
+                if (IsTaken(registration.Name))
+                    return null;
+                _reserved.Add(registration.Name);
+            }
+            try
+            {
+                return await _physicalStore.CreateAsync(ToDescriptor(registration), LocalIndexOpenMode.ReadWrite, cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+                lock (_entries)
+                    _reserved.Remove(registration.Name);
+                throw;
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>Publishes a reserved index once its storage is ready: it is persisted first, then becomes visible.</summary>
+    internal async ValueTask<IndexRuntimeEntry> PublishReservedAsync(IndexRegistration registration, LocalIndexHandle handle, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            IndexRuntimeEntry entry = new(registration, handle);
+            IndexRegistration[] registrations;
+            lock (_entries)
+                registrations = [.. _entries.Values.Select(existing => existing.Registration), registration];
+            await PersistAsync(cancellationToken, registrationsOverride: registrations).ConfigureAwait(false);
+            lock (_entries)
+            {
+                _entries.Add(registration.Name, entry);
+                _reserved.Remove(registration.Name);
+            }
+            return entry;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>Deletes a reserved index's unpublished storage and releases its name.</summary>
+    internal async ValueTask DiscardReservedAsync(IndexRegistration registration, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _physicalStore.DeleteAsync(new PhysicalIndexId(registration.Id), cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_entries)
+                _reserved.Remove(registration.Name);
+        }
+    }
+
     internal async ValueTask<bool> DeleteAsync(string name, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             IndexRuntimeEntry? entry;
+            Dictionary<string, string> previousAliases;
             lock (_entries)
             {
                 if (!_entries.TryGetValue(name, out entry))
                     return false;
 
                 _entries.Remove(name);
+                // Aliases never dangle: those that resolved to the deleted index go with it.
+                previousAliases = _aliases;
+                _aliases = _aliases.Where(pair => pair.Value != name).ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
             }
 
             // Publish the registry change before disposing the runtime. If persistence
@@ -148,7 +316,10 @@ internal sealed class LocalIndexRegistry : IDisposable
                 if (!registryPersisted)
                 {
                     lock (_entries)
+                    {
                         _entries[name] = entry;
+                        _aliases = previousAliases;
+                    }
                     try { await PersistAsync(cancellationToken).ConfigureAwait(false); }
                     catch { /* retain the original failure */ }
                 }
@@ -195,6 +366,42 @@ internal sealed class LocalIndexRegistry : IDisposable
         }
     }
 
+    /// <summary>Applies a compatible schema: the runtime reopens with it first, then the registry records it.</summary>
+    internal async ValueTask<IndexRuntimeEntry?> UpdateSchemaAsync(string name, IndexSchema schema, string schemaHash, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            IndexRuntimeEntry? entry;
+            lock (_entries)
+            {
+                if (!_entries.TryGetValue(name, out entry))
+                    return null;
+            }
+
+            IndexRegistration previous = entry.Registration;
+            await entry.Handle.ReplaceSchemaAsync(schema, schemaHash, cancellationToken).ConfigureAwait(false);
+            lock (_entries)
+                entry.Registration = previous with { Schema = schema, SchemaHash = schemaHash };
+            try
+            {
+                await PersistAsync(cancellationToken).ConfigureAwait(false);
+                return entry;
+            }
+            catch
+            {
+                lock (_entries)
+                    entry.Registration = previous;
+                await entry.Handle.ReplaceSchemaAsync(previous.Schema, previous.SchemaHash, CancellationToken.None).ConfigureAwait(false);
+                throw;
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     public void Dispose()
     {
         // The physical store owns all handles and continues cleanup after an
@@ -204,12 +411,23 @@ internal sealed class LocalIndexRegistry : IDisposable
         _gate.Dispose();
     }
 
-    private ValueTask PersistAsync(CancellationToken cancellationToken)
+    /// <summary>Is the name an index, an alias or reserved? Callers hold the entries lock.</summary>
+    private bool IsTaken(string name) => _entries.ContainsKey(name) || _aliases.ContainsKey(name) || _reserved.Contains(name);
+
+    /// <summary>Saves the registry; an override saves a candidate state before it is published to readers.</summary>
+    private ValueTask PersistAsync(
+        CancellationToken cancellationToken,
+        IReadOnlyDictionary<string, string>? aliasesOverride = null,
+        IndexRegistration[]? registrationsOverride = null)
     {
         IndexRegistration[] registrations;
+        Dictionary<string, string> aliases;
         lock (_entries)
-            registrations = _entries.Values.Select(entry => entry.Registration).ToArray();
-        return _store.SaveAsync(new ServerRegistry(registrations, RegistryStore.CurrentFormatVersion), cancellationToken);
+        {
+            registrations = registrationsOverride ?? _entries.Values.Select(entry => entry.Registration).ToArray();
+            aliases = new Dictionary<string, string>(aliasesOverride ?? _aliases, StringComparer.Ordinal);
+        }
+        return _store.SaveAsync(new ServerRegistry(registrations, RegistryStore.CurrentFormatVersion, aliases.Count == 0 ? null : aliases), cancellationToken);
     }
 
     private static void ValidatePersistedRegistrations(IReadOnlyList<IndexRegistration> registrations, string indicesPath)
@@ -242,6 +460,23 @@ internal sealed class LocalIndexRegistry : IDisposable
             if (!Directory.Exists(path))
                 throw new InvalidDataException($"The registered index '{registration.Name}' is missing its storage directory.");
         }
+    }
+
+    private static Dictionary<string, string> ValidatePersistedAliases(IReadOnlyDictionary<string, string>? aliases, IReadOnlyList<IndexRegistration> registrations)
+    {
+        Dictionary<string, string> validated = new(StringComparer.Ordinal);
+        if (aliases is null)
+            return validated;
+        HashSet<string> names = registrations.Select(registration => registration.Name).ToHashSet(StringComparer.Ordinal);
+        foreach ((string alias, string target) in aliases)
+        {
+            if (!IndexName.IsValid(alias) || names.Contains(alias))
+                throw new InvalidDataException($"The persisted alias '{alias}' is invalid or collides with an index name.");
+            if (!names.Contains(target))
+                throw new InvalidDataException($"The persisted alias '{alias}' points at missing index '{target}'.");
+            validated[alias] = target;
+        }
+        return validated;
     }
 
     private static LocalIndexDescriptor ToDescriptor(IndexRegistration registration) =>

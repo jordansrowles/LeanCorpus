@@ -1,0 +1,41 @@
+@using Rowles.LeanCorpus.Server.Abstractions.Contracts.Search
+@* Shows a score explanation as a nested list, bounded in depth and breadth. *@
+<ul class="lc-explain">
+    <li>
+        <span class="lc-explain-score">@(Node.Score?.ToString("0.####", CultureInfo.InvariantCulture) ?? "-")</span>
+        <span>@Node.Description</span>
+        @if (!Node.IsMatch)
+        {
+            <FluentBadge Appearance="BadgeAppearance.Outline" Color="BadgeColor.Warning">no match</FluentBadge>
+        }
+        @if (Node.Details is { Count: > 0 } details)
+        {
+            if (Depth >= MaximumDepth)
+            {
+                <p class="lc-note">@details.Count more levels not shown.</p>
+            }
+            else
+            {
+                @foreach (ExplainResponse child in details.Take(MaximumChildren))
+                {
+                    <ExplainTree Node="child" Depth="Depth + 1" />
+                }
+                @if (details.Count > MaximumChildren)
+                {
+                    <p class="lc-note">@(details.Count - MaximumChildren) more clauses not shown.</p>
+                }
+            }
+        }
+    </li>
+</ul>
+
+@code {
+    private const int MaximumDepth = 12;
+    private const int MaximumChildren = 50;
+
+    /// <summary>The explanation node.</summary>
+    [Parameter, EditorRequired] public ExplainResponse Node { get; set; } = default!;
+
+    /// <summary>Nesting depth, set by the tree itself.</summary>
+    [Parameter] public int Depth { get; set; }
+}

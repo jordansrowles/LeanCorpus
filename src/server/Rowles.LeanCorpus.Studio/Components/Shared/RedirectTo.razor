@@ -1,0 +1,22 @@
+@* Sends the browser to another Studio page with a full load, so account pages run as ordinary forms. *@
+@inject NavigationManager Navigation
+
+@code {
+    /// <summary>The Studio-relative address to go to.</summary>
+    [Parameter, EditorRequired] public string Address { get; set; } = string.Empty;
+
+    /// <summary>Whether to come back to the current page afterwards.</summary>
+    [Parameter] public bool ReturnToCurrent { get; set; }
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        string target = Address;
+        if (ReturnToCurrent)
+        {
+            string current = "/" + Navigation.ToBaseRelativePath(Navigation.Uri);
+            target += "?ReturnUrl=" + Uri.EscapeDataString(current);
+        }
+        Navigation.NavigateTo(target, forceLoad: true);
+    }
+}

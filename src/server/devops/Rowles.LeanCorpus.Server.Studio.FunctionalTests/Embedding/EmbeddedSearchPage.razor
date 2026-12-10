@@ -1,0 +1,11 @@
+@page "/search/{*Path}"
+
+@* The host's one page under the Admin UI prefix, passing it the rest of the address. *@
+<header class="embedded-header"><p>Host application</p></header>
+<main data-interactive="@(RendererInfo.IsInteractive ? "true" : "false")">
+    <LeanCorpusAdmin Path="@Path" />
+</main>
+
+@code {
+    [Parameter] public string? Path { get; set; }
+}

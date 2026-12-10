@@ -16,7 +16,7 @@ Community Server must remain usable as a public local server package. Distribute
 
 ## Decision
 
-`Rowles.LeanCorpus.Server.Abstractions` is a BCL-only, transport-neutral public package. It contains contracts, service interfaces, an authentication hook and the eight ports: routing, authorisation, entitlement, write acknowledgement, index lifecycle, audit, consistency and inspection.
+`Rowles.LeanCorpus.Server.Abstractions` (published to NuGet as `LeanCorpus.Server.Abstractions`) is a BCL-only, transport-neutral public package. It contains contracts, service interfaces, an authentication hook and the eight ports: routing, authorisation, entitlement, write acknowledgement, index lifecycle, audit, consistency and inspection.
 
 The package also supplies Community defaults. They route locally, use local fsync acknowledgement, support local consistency and otherwise provide no-op or host-replaceable behaviour. Private modules may replace these ports but must not require the public package to reference them.
 

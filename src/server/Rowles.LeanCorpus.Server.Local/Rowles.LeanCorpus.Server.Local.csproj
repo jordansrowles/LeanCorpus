@@ -6,7 +6,10 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>Rowles.LeanCorpus.Server.Local</AssemblyName>
     <RootNamespace>Rowles.LeanCorpus.Server.Local</RootNamespace>
-    <PackageId>Rowles.LeanCorpus.Server.Local</PackageId>
+    <PackageId>LeanCorpus.Server.Local</PackageId>
+    <!-- Blazor reads the JavaScript initialiser list from {ApplicationName}.modules.json, and the application name is the
+         assembly name. The SDK names the file after the package ID, so without this Fluent UI's scripts never load. -->
+    <JSModuleManifestRelativePath>$(AssemblyName).modules.json</JSModuleManifestRelativePath>
     <Version>0.1.0-alpha.1</Version>
     <Authors>Jordan Rowles</Authors>
     <PackageReadmeFile>README.md</PackageReadmeFile>
@@ -18,15 +21,25 @@
     <Description>Reference executable for the local LeanCorpus Community Server.</Description>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Studio's components live in a library, so the host asks for the framework's browser scripts explicitly. -->
+    <RequiresAspNetWebAssets>true</RequiresAspNetWebAssets>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Grpc.AspNetCore" />
     <ProjectReference Include="../Rowles.LeanCorpus.Server.Core/Rowles.LeanCorpus.Server.Core.csproj" />
     <ProjectReference Include="../Rowles.LeanCorpus.Server.AspNetCore/Rowles.LeanCorpus.Server.AspNetCore.csproj" />
     <ProjectReference Include="../Rowles.LeanCorpus.Server.Grpc/Rowles.LeanCorpus.Server.Grpc.csproj" />
+    <ProjectReference Include="../Rowles.LeanCorpus.Server.Security/Rowles.LeanCorpus.Server.Security.csproj" />
     <ProjectReference Include="../Rowles.LeanCorpus.Studio/Rowles.LeanCorpus.Studio.csproj" />
   </ItemGroup>
   <ItemGroup>
     <None Include="..\README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
+  <!-- The browser scripts belong to the built or published host, not to this application package, which would otherwise
+       carry them as library static web assets with build props for anything that references it. -->
+  <Target Name="ExcludeStaticWebAssetsFromPackage" AfterTargets="IncludeStaticWebAssetsPackItems;CrossTargetingIncludeStaticWebAssets">
+    <ItemGroup>
+      <Content Remove="@(_StaticWebAssetsFilesToPack)" />
+    </ItemGroup>
+  </Target>
 </Project>

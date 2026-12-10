@@ -37,6 +37,43 @@ public sealed class PackageProjectInspectorTests
         Assert.Equal(["Example.Another", "Example.Dependency", "Thing.Package"], dependencies);
     }
 
+    [Fact]
+    public void ReadsPackagesPrunedByEachTargetFrameworkFromRestoreOutput()
+    {
+        using var repository = new TemporaryRepository();
+        var project = repository.WriteProject("src/Example/Example.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <ItemGroup><PackageReference Include="Framework.Supplied" /></ItemGroup>
+            </Project>
+            """);
+        Assert.Empty(PackageProjectInspector.ReadPrunedPackageIds(project, repository.Root));
+
+        // net11.0 supplies Framework.Supplied 10.0.0, so pack prunes it there. net10.0 only supplies older versions,
+        // Newer.Package is referenced above net11.0's range, and Not.Referenced is not a dependency of the project.
+        repository.WriteProject("artifacts/obj/Example/project.assets.json", """
+            {
+              "project": { "frameworks": {
+                "net10.0": {
+                  "dependencies": { "Framework.Supplied": { "target": "Package", "version": "[10.0.0, )" } },
+                  "packagesToPrune": { "Framework.Supplied": "(,9.0.32767]" }
+                },
+                "net11.0": {
+                  "dependencies": {
+                    "Framework.Supplied": { "target": "Package", "version": "[10.0.0, )" },
+                    "Newer.Package": { "target": "Package", "version": "[12.0.0-preview.1, )" }
+                  },
+                  "packagesToPrune": { "Framework.Supplied": "(,11.0.32767]", "Newer.Package": "(,11.0.32767]", "Not.Referenced": "(,11.0.32767]" }
+                }
+              } }
+            }
+            """);
+
+        var pruned = PackageProjectInspector.ReadPrunedPackageIds(project, repository.Root);
+
+        Assert.False(pruned.ContainsKey("net10.0"));
+        Assert.Equal("Framework.Supplied", Assert.Single(pruned["net11.0"]));
+    }
+
     private sealed class TemporaryRepository : IDisposable
     {
         public TemporaryRepository()

@@ -1,0 +1,101 @@
+@inject LeanCorpusAdminAccess Access
+@inject LeanCorpusAdminUIOptions Options
+
+<nav class="lc-breadcrumbs" aria-label="Breadcrumb">
+    <a href="@AdminLinks.Root(Options)">Indices</a>
+    <span aria-hidden="true">/</span>
+    <span aria-current="page">@IndexName</span>
+</nav>
+<header class="lc-page-header">
+    <h1>@IndexName</h1>
+</header>
+
+<nav class="lc-sections" aria-label="Index sections">
+    @foreach (string section in IndexSections.All)
+    {
+        if (!IsVisible(section))
+            continue;
+        bool current = string.Equals(section, Section, StringComparison.Ordinal);
+        <a href="@AdminLinks.Index(Options, IndexName, section == IndexSections.Overview ? null : section)"
+           class="@(current ? "lc-section lc-section-current" : "lc-section")"
+           aria-current="@(current ? "page" : null)">@Title(section)</a>
+    }
+</nav>
+
+<section class="lc-section-body" aria-label="@Title(Section)">
+    @if (!_loaded)
+    {
+        <LoadingState Text="Checking your access" />
+    }
+    else if (!IsVisible(Section))
+    {
+        <p class="lc-empty" data-section-unavailable="@Section">@Title(Section) is not available for your role.</p>
+    }
+    else
+    {
+    @switch (Section)
+    {
+        case IndexSections.Documents:
+            <DocumentsPanel IndexName="@IndexName" Access="_access" />
+            break;
+        case IndexSections.Search:
+            <SearchPanel IndexName="@IndexName" />
+            break;
+        case IndexSections.Schema:
+            <SchemaPanel IndexName="@IndexName" />
+            break;
+        case IndexSections.Analysis:
+        case IndexSections.Inspector:
+            <ToolsPanel IndexName="@IndexName" Section="@Section" />
+            break;
+        case IndexSections.Maintenance:
+            <MaintenancePanel IndexName="@IndexName" />
+            break;
+        case IndexSections.Delete:
+            <DeleteIndexPanel IndexName="@IndexName" />
+            break;
+        default:
+            <IndexOverviewPanel IndexName="@IndexName" />
+            break;
+    }
+    }
+</section>
+
+@code {
+    private AdminAccess _access = AdminAccess.None;
+    private bool _loaded;
+
+    /// <summary>The index to show.</summary>
+    [Parameter, EditorRequired] public string IndexName { get; set; } = string.Empty;
+
+    /// <summary>The section to show; see <see cref="IndexSections"/>.</summary>
+    [Parameter] public string Section { get; set; } = IndexSections.Overview;
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        _access = await Access.GetAccessAsync();
+        _loaded = true;
+    }
+
+    // Hiding a section, or refusing to show one opened by address, is presentation only: each action is authorised
+    // again when it runs.
+    private bool IsVisible(string section) => section switch
+    {
+        IndexSections.Maintenance => _access.CanOperate,
+        IndexSections.Delete => _access.CanAdminister && _access.Supports(OperationKind.DeleteIndex),
+        _ => true,
+    };
+
+    private static string Title(string section) => section switch
+    {
+        IndexSections.Documents => "Documents",
+        IndexSections.Search => "Search",
+        IndexSections.Schema => "Schema",
+        IndexSections.Analysis => "Analysis",
+        IndexSections.Inspector => "Inspector",
+        IndexSections.Maintenance => "Maintenance",
+        IndexSections.Delete => "Delete",
+        _ => "Overview",
+    };
+}

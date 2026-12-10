@@ -47,7 +47,7 @@ public sealed class DocumentationSectionCatalogWriterTests
         File.WriteAllText(Path.Combine(changelog, "devops", "unreleased.md"), "# DevOps unreleased\n");
 
         new DocumentationSectionCatalogWriter().Generate(changelog, "Changelog",
-            "Versioned product release notes.", separateServerChangelog: true);
+            "Versioned product release notes.", groupByReleaseStream: true);
 
         var toc = File.ReadAllText(Path.Combine(changelog, "toc.yml"));
         // The writer uses platform line endings; compare headings independently of them.
@@ -84,7 +84,7 @@ public sealed class DocumentationSectionCatalogWriterTests
         File.WriteAllText(Path.Combine(engine, "2.3.0 - 2026-08-08.md"), "# LeanCorpus 2.3.0\n");
 
         new DocumentationSectionCatalogWriter().Generate(changelog, "Changelog",
-            "Versioned product release notes.", separateServerChangelog: true);
+            "Versioned product release notes.", groupByReleaseStream: true);
 
         var toc = File.ReadAllText(Path.Combine(changelog, "toc.yml"));
         var index = File.ReadAllText(Path.Combine(changelog, "index.md")).ReplaceLineEndings("\n");
@@ -109,9 +109,87 @@ public sealed class DocumentationSectionCatalogWriterTests
         File.WriteAllText(Path.Combine(changelog, "3.1.1 - 2026-09-13.md"), "# Orphaned 3.1.1\n");
 
         var exception = Assert.Throws<InvalidDataException>(() => new DocumentationSectionCatalogWriter().Generate(
-            changelog, "Changelog", "Versioned product release notes.", separateServerChangelog: true));
+            changelog, "Changelog", "Versioned product release notes.", groupByReleaseStream: true));
         Assert.Contains("3.1.1 - 2026-09-13.md", exception.Message, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void ListsEveryStreamOnceAndNestsLanguagePacksUnderTextWithTheirOwnVersions()
+    {
+        using var directory = new TemporaryDirectory();
+        var changelog = Path.Combine(directory.Path, "changelog");
+        void Page(string relative, string title)
+        {
+            var path = Path.Combine(changelog, relative.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, $"# {title}\n");
+        }
+
+        Page("engine/4.1.0 - 2026-12-04.md", "LeanCorpus 4.1.0");
+        Page("di/0.1.0-alpha.1 - unreleased.md", "LeanCorpus.DI alpha");
+        Page("options/0.1.0-alpha.1 - unreleased.md", "LeanCorpus.Options alpha");
+        Page("text/2.1.0 - 2026-12-04.md", "Rowles.Text 2.1.0");
+        Page("text/1.0.0 - 2026-08-08.md", "Rowles.Text 1.0.0");
+        Page("text/langs/zh/1.0.0 - 2026-12-04.md", "LeanCorpus.Chinese 1.0.0");
+        Page("text/langs/ja/1.0.0 - 2026-12-04.md", "LeanCorpus.Japanese 1.0.0");
+        Page("text/langs/ja/_template.md", "LeanCorpus.Japanese template");
+        Page("text/langs/ko/1.0.0 - 2026-12-04.md", "LeanCorpus.Korean 1.0.0");
+        Page("text/langs/sea/1.0.0 - 2026-12-04.md", "LeanCorpus.SouthEastAsian 1.0.0");
+        Page("server/0.1.0-alpha.1 - unreleased.md", "Community Server alpha");
+        Page("devops/unreleased.md", "DevOps unreleased");
+
+        new DocumentationSectionCatalogWriter().Generate(changelog, "Changelog",
+            "Versioned product release notes.", groupByReleaseStream: true);
+
+        var toc = File.ReadAllText(Path.Combine(changelog, "toc.yml")).ReplaceLineEndings("\n");
+        var index = File.ReadAllText(Path.Combine(changelog, "index.md")).ReplaceLineEndings("\n");
+        foreach (var stream in ChangelogStreams.All)
+            Assert.Equal(1, CountOccurrences(toc, $"name: '{stream.Name}'\n"));
+        Assert.Equal(1, CountOccurrences(toc, "name: 'Language packs'"));
+        Assert.Equal(0, CountOccurrences(toc, "template"));
+        foreach (var page in new[] { "LeanCorpus.Japanese 1.0.0", "Rowles.Text 1.0.0", "LeanCorpus.DI alpha" })
+            Assert.Equal(1, CountOccurrences(index, $"[{page}]"));
+
+        AssertInOrder(index, "## LeanCorpus\n", "## LeanCorpus.DI\n", "## LeanCorpus.Options\n", "## Rowles.Text\n",
+            "### 2.x\n", "[Rowles.Text 2.1.0]", "### 1.x\n", "[Rowles.Text 1.0.0]", "### Language packs\n",
+            "#### LeanCorpus.Chinese\n", "##### 1.x\n", "[LeanCorpus.Chinese 1.0.0]",
+            "#### LeanCorpus.Japanese\n", "##### 1.x\n", "[LeanCorpus.Japanese 1.0.0](text/langs/ja/1.0.0%20-%202026-12-04.md)",
+            "#### LeanCorpus.Korean\n", "#### LeanCorpus.SouthEastAsian\n", "## Community Server\n", "## LeanCorpus DevOps\n");
+
+        // The pack's 1.0.0 is nested below Language packs, not listed in Text's own 1.x release line.
+        AssertInOrder(toc, "    - name: 'Rowles.Text'\n", "        - name: '1.x'\n", "            - name: 'Rowles.Text 1.0.0'\n",
+            "        - name: 'Language packs'\n", "            - name: 'LeanCorpus.Japanese'\n",
+            "                - name: '1.x'\n", "                    - name: 'LeanCorpus.Japanese 1.0.0'\n",
+            "                      href: 'text/langs/ja/1.0.0 - 2026-12-04.md'\n", "    - name: 'Community Server'\n");
+    }
+
+    [Theory]
+    [InlineData("text/langs/fr/1.0.0 - 2026-12-04.md")]
+    [InlineData("text/langs/1.0.0 - 2026-12-04.md")]
+    [InlineData("languages/ja/1.0.0 - 2026-12-04.md")]
+    public void RejectsUnknownLanguagePackAndStreamFolders(string relative)
+    {
+        using var directory = new TemporaryDirectory();
+        var changelog = Path.Combine(directory.Path, "changelog");
+        var path = Path.Combine(changelog, relative.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        Directory.CreateDirectory(Path.Combine(changelog, "text"));
+        File.WriteAllText(path, "# Misplaced\n");
+        File.WriteAllText(Path.Combine(changelog, "text", "2.1.0 - 2026-12-04.md"), "# Rowles.Text 2.1.0\n");
+
+        var exception = Assert.Throws<InvalidDataException>(() => new DocumentationSectionCatalogWriter().Generate(
+            changelog, "Changelog", "Versioned product release notes.", groupByReleaseStream: true));
+        Assert.Contains(relative, exception.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("text/langs/ja/1.0.0.md", "LeanCorpus.Japanese")]
+    [InlineData("text\\langs\\sea\\unreleased.md", "LeanCorpus.SouthEastAsian")]
+    [InlineData("TEXT/Langs/KO/1.0.0.md", "LeanCorpus.Korean")]
+    [InlineData("text/2.1.0.md", "Rowles.Text")]
+    [InlineData("di/unreleased.md", "LeanCorpus.DI")]
+    public void ClassifiesPagesByTheLongestStreamFolder(string relative, string stream)
+        => Assert.Equal(stream, ChangelogStreams.Classify(relative)?.Name);
 
     private static int CountOccurrences(string text, string value)
     {

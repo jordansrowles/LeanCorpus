@@ -21,6 +21,45 @@ public sealed class ServerLayeringTests
         AssertDoesNotReference("Rowles.LeanCorpus.Server.AspNetCore", "Rowles.LeanCorpus.Studio");
         AssertDoesNotReference("Rowles.LeanCorpus.Server.Grpc", "Rowles.LeanCorpus.Studio");
     }
+    [Fact]
+    public void Admin_UI_must_reference_only_the_service_contracts() =>
+        AssertDoesNotReference("Rowles.LeanCorpus.AdminUI", "Rowles.LeanCorpus.Server.Core", "Rowles.LeanCorpus.Server.AspNetCore", "Rowles.LeanCorpus.Server.Grpc", "Rowles.LeanCorpus.Studio", "Rowles.LeanCorpus.Server.Local", "Rowles.LeanCorpus.DI", "core/Rowles.LeanCorpus/");
+
+    [Fact]
+    public void Admin_UI_DI_adapter_must_not_reference_the_server_runtime_or_transports() =>
+        AssertDoesNotReference("Rowles.LeanCorpus.AdminUI.DI", "Rowles.LeanCorpus.Server.Core", "Rowles.LeanCorpus.Server.AspNetCore", "Rowles.LeanCorpus.Server.Grpc", "Rowles.LeanCorpus.Studio", "Rowles.LeanCorpus.Server.Local");
+
+    [Theory]
+    [InlineData("core", "Rowles.LeanCorpus")]
+    [InlineData("core", "Rowles.LeanCorpus.DI")]
+    [InlineData("core", "Rowles.LeanCorpus.Options")]
+    [InlineData("server", "Rowles.LeanCorpus.Client")]
+    [InlineData("server", "Rowles.LeanCorpus.Server.Abstractions")]
+    [InlineData("server", "Rowles.LeanCorpus.Server.Core")]
+    [InlineData("server", "Rowles.LeanCorpus.Server.AspNetCore")]
+    [InlineData("server", "Rowles.LeanCorpus.Server.Grpc")]
+    [InlineData("server", "Rowles.LeanCorpus.Server.Security")]
+    [InlineData("server", "Rowles.LeanCorpus.AdminUI.DI")]
+    public void Fluent_UI_stays_in_the_UI_packages(string area, string project)
+    {
+        // Only the Admin UI and Studio render UI; the engine, client, hosting and adapter packages stay free of it.
+        string[] packages = XDocument.Load(RepositoryPaths.FromRoot("src", area, project, $"{project}.csproj"))
+            .Descendants("PackageReference")
+            .Select(static reference => (string?)reference.Attribute("Include"))
+            .OfType<string>()
+            .ToArray();
+        Assert.DoesNotContain(packages, static package => package.StartsWith("Microsoft.FluentUI.", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(GetProjectReferencesFrom(area, project), static reference =>
+            reference.Contains("Rowles.LeanCorpus.AdminUI.csproj", StringComparison.OrdinalIgnoreCase) ||
+            reference.Contains("Rowles.LeanCorpus.Studio.csproj", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string[] GetProjectReferencesFrom(string area, string project) => XDocument.Load(RepositoryPaths.FromRoot("src", area, project, $"{project}.csproj"))
+        .Descendants("ProjectReference")
+        .Select(static reference => (string?)reference.Attribute("Include"))
+        .OfType<string>()
+        .ToArray();
+
     private static void AssertDoesNotReference(string project, params string[] forbiddenProjects)
     {
         string[] references = GetProjectReferences(project);

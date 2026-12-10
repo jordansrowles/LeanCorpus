@@ -472,7 +472,7 @@ internal static class Program
         };
         var noBuild = new Option<bool>("--no-build", ["-NoBuild"]) { Description = "Skip the build performed by dotnet run.", Recursive = true };
         var noRestore = new Option<bool>("--no-restore", ["-NoRestore"]) { Description = "Skip restore performed by dotnet run.", Recursive = true };
-        var external = new Option<bool>("--external", ["-External"]) { Description = "Listen on all IPv4 interfaces at port 5080.", Recursive = true };
+        var external = new Option<bool>("--external", ["-External"]) { Description = "Listen on all IPv4 interfaces at port 5080 for browsers and REST, and 5081 for gRPC.", Recursive = true };
 
         ServerStartCommandOptions CreateOptions(ParseResult result, Argument<string[]>? applicationArguments)
         {

@@ -1,0 +1,28 @@
+@* The workbench for an index section that has no guided view of its own. *@
+@inject IndexTools Tools
+
+<h2>@Heading</h2>
+<Workbench Actions="_actions" Heading="@Heading" Name="@Section" />
+
+@code {
+    private IReadOnlyList<WorkbenchAction> _actions = [];
+    private string? _builtFor;
+
+    /// <summary>The index the actions run against.</summary>
+    [Parameter, EditorRequired] public string IndexName { get; set; } = string.Empty;
+
+    /// <summary>The section, as in <see cref="IndexSections"/>.</summary>
+    [Parameter, EditorRequired] public string Section { get; set; } = string.Empty;
+
+    private string Heading => Section == IndexSections.Analysis ? "Analysis" : "Inspector";
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        string key = IndexName + "/" + Section;
+        if (key == _builtFor)
+            return;
+        _builtFor = key;
+        _actions = Section == IndexSections.Analysis ? Tools.Analysis(IndexName) : Tools.Inspector(IndexName);
+    }
+}

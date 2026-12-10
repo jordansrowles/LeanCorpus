@@ -36,8 +36,13 @@ internal sealed class RegistryStore
         return registry;
     }
 
+    /// <summary>Gets or sets a callback awaited before each save; tests use it to pause or fail persistence.</summary>
+    internal Func<ServerRegistry, ValueTask>? BeforeSaveForTesting { get; set; }
+
     internal async ValueTask SaveAsync(ServerRegistry registry, CancellationToken cancellationToken)
     {
+        if (BeforeSaveForTesting is { } beforeSave)
+            await beforeSave(registry).ConfigureAwait(false);
         string directory = Path.GetDirectoryName(_registryPath)!;
         string temporaryPath = Path.Combine(directory, $".{RegistryFileName}.{Guid.NewGuid():N}.tmp");
 

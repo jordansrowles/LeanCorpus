@@ -86,7 +86,7 @@ public static class LeanCorpusDefaults
             throw new InvalidOperationException("LeanCorpusDefaults cannot be configured recursively on the same thread.");
     }
 
-    private static void ValidateCandidate(LeanCorpusDefaultSnapshot snapshot)
+    internal static void ValidateCandidate(LeanCorpusDefaultSnapshot snapshot)
     {
         var writer = new Index.Indexer.IndexWriterConfig(snapshot, applyFactories: false);
         writer.Validate();

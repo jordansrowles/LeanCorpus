@@ -65,22 +65,20 @@ internal sealed class DocumentationStaticValidator
         {
             RequireFile(Path.Combine(contentRoot, relative.Replace('/', Path.DirectorySeparatorChar)), $"Required staged document is missing: {relative}");
         }
-        foreach (var stream in RequiredChangelogStreams)
+        foreach (var stream in ChangelogStreams.All)
         {
-            RequireReleasePage(Path.Combine(contentRoot, "changelog", stream), $"changelog/{stream}");
+            var folder = stream.Folder.TrimEnd('/');
+            RequireReleasePage(Path.Combine(contentRoot, "changelog", folder.Replace('/', Path.DirectorySeparatorChar)), $"changelog/{folder}");
         }
         var changelogIndex = File.ReadAllText(Path.Combine(contentRoot, "changelog", "index.md"));
         var changelogToc = File.ReadAllText(Path.Combine(contentRoot, "changelog", "toc.yml"));
-        if (!changelogIndex.Contains("## LeanCorpus DevOps", StringComparison.Ordinal) ||
-            !changelogToc.Contains("name: 'LeanCorpus DevOps'", StringComparison.Ordinal))
+        foreach (var name in ChangelogStreams.All.Select(static stream => stream.Name).Append(ChangelogStreams.LanguagePackGroupName))
         {
-            throw new InvalidDataException("The changelog navigation does not keep the DevOps release stream independent.");
-        }
-
-        if (!changelogIndex.Contains("## Rowles.Text", StringComparison.Ordinal) ||
-            !changelogToc.Contains("name: 'Rowles.Text'", StringComparison.Ordinal))
-        {
-            throw new InvalidDataException("The changelog navigation does not keep the Rowles.Text release stream independent.");
+            if (!Regex.IsMatch(changelogIndex, $"(?m)^#{{2,6}} {Regex.Escape(name)}\\r?$", RegexOptions.CultureInvariant, RegexMatchTimeoutPolicy.MatchTimeout) ||
+                !changelogToc.Contains($"name: '{name}'", StringComparison.Ordinal))
+            {
+                throw new InvalidDataException($"The changelog navigation does not keep the {name} release stream independent.");
+            }
         }
 
         RequireFile(Path.Combine(siteRoot, "index.html"), "The generated site homepage is missing.");
@@ -205,9 +203,7 @@ internal sealed class DocumentationStaticValidator
         if (!File.Exists(path)) throw new FileNotFoundException(message, path);
     }
 
-    // A release moves a stream's unreleased.md to a dated version file, so a stream needs either.
-    private static readonly string[] RequiredChangelogStreams = ["engine", "text", "devops"];
-
+    // A release moves a stream's unreleased.md to a dated version file, so every stream needs either.
     private static void RequireReleasePage(string directory, string relative)
     {
         bool hasReleasePage = Directory.Exists(directory) && Directory.EnumerateFiles(directory, "*.md")
