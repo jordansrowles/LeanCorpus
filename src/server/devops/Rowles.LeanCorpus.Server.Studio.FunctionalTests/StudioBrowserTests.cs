@@ -200,7 +200,7 @@ public sealed class StudioBrowserTests
         await Assertions.Expect(page.Page.Locator("[data-status='success']")).ToBeVisibleAsync();
 
         await page.GotoAsync("studio/indices/hostile/search");
-        await Field(page, "search-request").FillAsync("""{ "query": { "kind": "match", "field": "title", "text": "kettle bold" }, "highlight": { "fields": ["title"] }, "size": 10 }""");
+        await Field(page, "search-request").FillAsync("""{ "query": { "kind": "match", "field": "title", "text": "kettle bold" }, "highlight": { "fields": ["title"] }, "facets": [{ "name": "ids", "field": "id", "kind": 0 }], "size": 10 }""");
         await page.Page.Locator("[data-action='search']").ClickAsync();
         ILocator hit = page.Page.Locator(".lc-hit").First;
         await Assertions.Expect(hit).ToBeVisibleAsync();
@@ -210,6 +210,30 @@ public sealed class StudioBrowserTests
         Assert.True(await hit.Locator("mark").CountAsync() > 0, "The highlight markers were not turned into marks.");
         Assert.Contains("<script>", await hit.Locator(".lc-highlights").InnerTextAsync(), StringComparison.Ordinal);
         Assert.Null(await page.Page.EvaluateAsync<int?>("() => window.__pwned ?? null"));
+        // Facets are tables with their completeness as a word, not a numeric enum.
+        ILocator facet = page.Page.Locator("[data-facet='ids']");
+        await Assertions.Expect(facet.Locator("caption")).ToHaveTextAsync("ids (complete)");
+        await Assertions.Expect(facet.Locator("tbody tr")).ToHaveTextAsync(["x1"]);
+        await page.AssertCleanAsync();
+    }
+
+    [Fact]
+    public async Task TheApiKeyFormControlsLineUp()
+    {
+        await using StudioBrowserHost host = await StudioBrowserHost.StartAsync();
+        using IPlaywright playwright = await Playwright.CreateAsync();
+        await using IBrowser browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = true });
+        await using StudioPage page = await host.SignInAsync(browser, "admin", StudioBrowserHost.AdministratorPassword);
+
+        await page.GotoAsync("studio/api-keys");
+        double[] bottoms = new double[3];
+        string[] fields = ["key-name", "key-role", "key-expiry"];
+        for (int i = 0; i < fields.Length; i++)
+        {
+            LocatorBoundingBoxResult box = (await page.Page.Locator($"[data-field='{fields[i]}']").BoundingBoxAsync())!;
+            bottoms[i] = box.Y + box.Height;
+        }
+        Assert.True(bottoms.Max() - bottoms.Min() <= 2, $"The key form controls end at {string.Join(", ", bottoms)}.");
         await page.AssertCleanAsync();
     }
 

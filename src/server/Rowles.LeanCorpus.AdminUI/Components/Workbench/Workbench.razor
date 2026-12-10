@@ -47,6 +47,10 @@ else
                         <FluentButton Appearance="ButtonAppearance.Subtle" OnClick="Cancel" data-action="workbench-cancel">Cancel</FluentButton>
                     }
                 </div>
+                @if (selected.ChangesData && !_confirmed)
+                {
+                    <p class="lc-note" data-role="workbench-confirm-hint">Tick "I understand this changes data" to enable @selected.Title.</p>
+                }
             </div>
             <FailureMessage Failure="_outcome?.Failure" RequestId="@_outcome?.RequestId" />
             @if (_outcome is { Failure: null, Result: { } result })

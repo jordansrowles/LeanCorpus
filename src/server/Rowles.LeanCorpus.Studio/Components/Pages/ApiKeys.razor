@@ -27,7 +27,11 @@
 
     <h2>Create a key</h2>
     <div class="lc-form lc-inline-form">
-        <FluentTextInput Label="Name" @bind-Value="_name" MaxLength="64" AutoComplete="off" data-field="key-name" />
+        @* Native, like Role and Expiry beside it, so the three controls share one baseline. *@
+        <label class="st-select-label">
+            Name
+            <input type="text" class="st-select" @bind="_name" @bind:event="oninput" maxlength="64" autocomplete="off" data-field="key-name" />
+        </label>
         <label class="st-select-label">
             Role
             <select class="st-select" @bind="_role" data-field="key-role">
