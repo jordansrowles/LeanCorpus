@@ -752,6 +752,34 @@ public sealed unsafe class IndexInput : IDisposable
         return (int)result;
     }
 
+    /// <summary>Reads a non-negative 64-bit unsigned LEB128 integer at a caller-supplied cursor.</summary>
+    /// <exception cref="InvalidDataException">The value is malformed or exceeds <see cref="long.MaxValue"/>.</exception>
+    public long ReadVarInt64(ref long position)
+    {
+        using var operation = EnterReadScope();
+        return ReadVarInt64Core(ref position);
+    }
+
+    private long ReadVarInt64Core(ref long position)
+    {
+        ulong result = 0;
+        int shift = 0;
+        byte b;
+        do
+        {
+            EnsureAvailable(position, sizeof(byte));
+            b = _ptr[position++];
+            if (shift > 63 || (shift == 63 && (b & 0x7E) != 0))
+                throw new InvalidDataException("VarInt64 is too large or malformed.");
+            result |= (ulong)(b & 0x7F) << shift;
+            shift += 7;
+        } while ((b & 0x80) != 0);
+
+        if (result > long.MaxValue)
+            throw new InvalidDataException("VarInt64 exceeds Int64 range.");
+        return (long)result;
+    }
+
     /// <summary>
     /// Unrolled VarInt decoder with a single per-value bounds check. If at least 5 bytes
     /// remain, uses the branchless unrolled path. Otherwise falls back to the safe
@@ -1071,6 +1099,8 @@ public sealed unsafe class IndexInput : IDisposable
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal int ReadVarInt(ref long position) => _input.ReadVarIntCore(ref position);
+
+        internal long ReadVarInt64(ref long position) => _input.ReadVarInt64Core(ref position);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal int ReadVarIntFast(ref long position) => _input.ReadVarIntFastCore(ref position);

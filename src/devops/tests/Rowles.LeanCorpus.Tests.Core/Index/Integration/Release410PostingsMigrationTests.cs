@@ -1,0 +1,254 @@
+using System.Text;
+using System.Text.Json;
+using Rowles.LeanCorpus.Codecs.Postings;
+using Rowles.LeanCorpus.Codecs.TermDictionary;
+using Rowles.LeanCorpus.Index.Inspection;
+
+namespace Rowles.LeanCorpus.Tests.Core.Index.Migration;
+
+/// <summary>
+/// Migrates the package-generated 4.1.0 postings corpus (postings version 4) to the current
+/// postings version and proves the result is exact: every term's options, documents,
+/// frequencies, positions and payloads, and the 4.1.0 writer's own query results and scores.
+/// </summary>
+[Category(TestCategory.Integration)]
+[Area(TestArea.Index)]
+[Area(TestArea.Search)]
+[Area(TestArea.CodecKit)]
+public sealed class Release410PostingsMigrationTests : IDisposable
+{
+    private readonly string _root = RepositoryTemporaryStorage.NewPath("tests", "release-410-postings-");
+
+    public void Dispose() => TestDirectoryFixture.TryDeleteDirectory(_root);
+
+    #region Tests
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PinnedQueriesMatchTheFourOneWriterBeforeAndAfterMigration(bool compound)
+    {
+        string path = Path.Combine(_root, compound ? "compound" : "loose");
+        JsonElement manifest = Extract(compound, path);
+
+        // The 4.1.0 index is readable before migration and must answer like its writer did.
+        AssertPinnedQueries(path, manifest);
+        using (var directory = new MMapDirectory(path))
+        {
+            var compatibility = IndexCompatibility.Check(directory);
+            Assert.True(compatibility.CanRead);
+            Assert.False(compatibility.CanWrite);
+            Assert.True(compatibility.CanMigrate);
+            Assert.Contains(compatibility.MigrationActions, action =>
+                action.FormatId == "leancorpus.postings.data" && action.FromVersion == 4 &&
+                action.ToVersion == CodecConstants.PostingsVersion);
+        }
+
+        Migrate(path);
+        AssertHealthy(path);
+        AssertPinnedQueries(path, manifest);
+        using (var directory = new MMapDirectory(path))
+            Assert.True(IndexCompatibility.Check(directory).CanWrite);
+    }
+
+    [Fact]
+    public void MigrationPreservesEveryPostingAndShrinksPostings()
+    {
+        string path = Path.Combine(_root, "postings");
+        Extract(compound: false, path);
+        var before = CapturePostings(path, out long bytesBefore, out byte versionBefore);
+        Assert.Equal(PostingsFileHeader.V4, versionBefore);
+
+        Migrate(path);
+
+        var after = CapturePostings(path, out long bytesAfter, out byte versionAfter);
+        Assert.Equal(CodecConstants.PostingsVersion, versionAfter);
+        Assert.Equal(before.Count, after.Count);
+        for (int i = 0; i < before.Count; i++)
+            Assert.Equal(before[i], after[i]);
+        Assert.True(bytesAfter < bytesBefore, $"Postings grew from {bytesBefore} to {bytesAfter} bytes.");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MigratedCorpusMergesAndKeepsEveryHit(bool compound)
+    {
+        string path = Path.Combine(_root, compound ? "merge-compound" : "merge-loose");
+        JsonElement manifest = Extract(compound, path);
+        Migrate(path);
+
+        using (var directory = new MMapDirectory(path))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig
+        {
+            UseCompoundFile = compound,
+            MergePolicy = NoMergePolicy.Instance,
+        }))
+        {
+            writer.ForceMerge(1);
+            writer.Commit();
+        }
+
+        AssertHealthy(path);
+        // Merging drops deleted documents, which changes collection statistics but not membership.
+        AssertPinnedQueries(path, manifest, compareScores: false);
+        if (!compound)
+        {
+            var segments = CapturePostings(path, out _, out byte version);
+            Assert.Equal(CodecConstants.PostingsVersion, version);
+            Assert.Single(segments);
+        }
+    }
+
+    #endregion
+
+    #region Helpers
+
+    private static JsonElement Extract(bool compound, string path)
+    {
+        string layout = compound ? "compound" : "loose";
+        HistoricalIndexFixtures.Extract(compound
+            ? HistoricalIndexFixture.Version410PostingsCompound
+            : HistoricalIndexFixture.Version410PostingsLoose, path);
+        using Stream resource = typeof(HistoricalIndexFixtures).Assembly.GetManifestResourceStream(
+            $"Rowles.LeanCorpus.Tests.Shared.Fixtures.Indexes.4.1.0-postings-{layout}.manifest.json")
+            ?? throw new InvalidDataException("The 4.1.0 postings manifest is missing.");
+        using JsonDocument document = JsonDocument.Parse(resource);
+        JsonElement manifest = document.RootElement.Clone();
+        Assert.Equal("4.1.0", manifest.GetProperty("LeanCorpusPackageVersion").GetString());
+        Assert.Equal(compound, manifest.GetProperty("IsCompound").GetBoolean());
+        Release311Fixture.VerifyFiles(manifest, path);
+        return manifest;
+    }
+
+    private static void Migrate(string path)
+    {
+        using var directory = new MMapDirectory(path);
+        var result = IndexCodecMigrator.Migrate(directory, new IndexCodecMigrationOptions { DryRun = false });
+        Assert.True(result.Succeeded, string.Join("; ", result.Issues.Select(issue => $"{issue.Code}: {issue.Message}")));
+    }
+
+    private static void AssertHealthy(string path)
+    {
+        using var directory = new MMapDirectory(path);
+        var health = IndexValidator.Check(directory, new IndexCheckOptions { Deep = true });
+        Assert.True(health.IsHealthy, string.Join("; ", health.DetailedIssues.Select(issue => issue.Message)));
+    }
+
+    private static (string Name, Query Query)[] PinnedQueries() =>
+    [
+        ("term-common", new TermQuery("body", "common")),
+        ("term-rare", new TermQuery("body", "zenith")),
+        ("term-repeated", new TermQuery("body", "echo")),
+        ("term-unique", new TermQuery("body", "unique0119")),
+        ("phrase", new PhraseQuery("body", "quick", "brown")),
+        ("phrase-slop", new PhraseQuery("body", 2, "lazy", "dog")),
+        ("phrase-repeated", new PhraseQuery("body", "echo", "echo")),
+        ("boolean", Boolean(("body", "river", Occur.Must), ("body", "stone", Occur.Should), ("tag", "tag-2", Occur.MustNot))),
+        ("prefix", new PrefixQuery("body", "har")),
+        ("fuzzy", new FuzzyQuery("body", "lanterm", 1)),
+        ("docs-only", new TermQuery("tag", "tag-3")),
+        ("mixed-term", new TermQuery("mixed", "alpha")),
+        ("mixed-phrase", new PhraseQuery("mixed", "alpha", "beta")),
+        ("id", new TermQuery("id", "doc-0042")),
+        ("int64-range", new Int64RangeQuery("year", 1990, 2005)),
+    ];
+
+    private static BooleanQuery Boolean(params (string Field, string Term, Occur Occur)[] clauses)
+    {
+        var query = new BooleanQuery();
+        foreach (var (field, term, occur) in clauses)
+            query.Add(new TermQuery(field, term), occur);
+        return query;
+    }
+
+    private static void AssertPinnedQueries(string path, JsonElement manifest, bool compareScores = true)
+    {
+        var expectedByName = manifest.GetProperty("Queries").EnumerateArray()
+            .ToDictionary(query => query.GetProperty("Name").GetString()!, StringComparer.Ordinal);
+        var queries = PinnedQueries();
+        Assert.Equal(expectedByName.Count, queries.Length);
+
+        using var directory = new MMapDirectory(path);
+        using var searcher = new IndexSearcher(directory);
+        foreach (var (name, query) in queries)
+        {
+            var expected = expectedByName[name].GetProperty("Hits").EnumerateArray()
+                .Select(hit => (Id: hit.GetProperty("Id").GetString()!, ScoreBits: hit.GetProperty("ScoreBits").GetInt32()))
+                .ToArray();
+            Assert.NotEmpty(expected);
+            var actual = searcher.Search(query, 1000).ScoreDocs
+                .Select(hit => (Id: searcher.GetStoredFields(hit.DocId)["id"].Single(),
+                    ScoreBits: BitConverter.SingleToInt32Bits(hit.Score)))
+                .ToArray();
+
+            if (compareScores)
+            {
+                Assert.True(expected.SequenceEqual(actual), $"Query '{name}' differs from the 4.1.0 writer's results.");
+            }
+            else
+            {
+                var expectedIds = expected.Select(hit => hit.Id).Order(StringComparer.Ordinal).ToArray();
+                var actualIds = actual.Select(hit => hit.Id).Order(StringComparer.Ordinal).ToArray();
+                Assert.True(expectedIds.SequenceEqual(actualIds),
+                    $"Query '{name}' hits differ. Missing: {string.Join(", ", expectedIds.Except(actualIds))}; extra: {string.Join(", ", actualIds.Except(expectedIds))}.");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Renders every loose segment's postings, in term order, with each term's recorded options,
+    /// documents, frequencies, positions and payloads.
+    /// </summary>
+    private static List<string> CapturePostings(string path, out long postingsBytes, out byte version)
+    {
+        var segments = new List<string>();
+        postingsBytes = 0;
+        version = 0;
+        var latestCommit = IndexFileInspector.FindCommitFiles(path)[0];
+        var commit = IndexFileInspector.TryReadCommit(latestCommit.FilePath, latestCommit.Generation, new IndexCheckResult())
+            ?? throw new InvalidDataException("The latest commit could not be read.");
+        foreach (string segmentId in commit.Segments.Order(StringComparer.Ordinal))
+        {
+            string posPath = Path.Combine(path, segmentId + ".pos");
+            postingsBytes += new FileInfo(posPath).Length;
+            var text = new StringBuilder();
+            using var input = new IndexInput(posPath);
+            version = PostingsEnum.ValidateFileHeader(input);
+            using var dictionary = TermDictionaryReader.Open(Path.ChangeExtension(posPath, ".dic"));
+            foreach (var (term, offset) in dictionary.EnumerateAllTerms())
+            {
+                var metadata = PostingsTermMetadata.Read(input, offset);
+                text.Append(term.Replace('\0', '|')).Append(' ')
+                    .Append(metadata.HasFreqs ? 'f' : '-')
+                    .Append(metadata.HasPositions ? 'p' : '-')
+                    .Append(metadata.HasPayloads ? 'y' : '-')
+                    .Append(':');
+                using var postings = PostingsEnum.CreateWithPositions(input, offset);
+                while (postings.MoveNext())
+                {
+                    text.Append(' ').Append(postings.DocId).Append('x').Append(postings.Freq);
+                    var positions = postings.GetCurrentPositions();
+                    if (positions.Length > 0)
+                    {
+                        text.Append('@').Append(string.Join(',', positions.ToArray()));
+                        for (int i = 0; i < positions.Length; i++)
+                        {
+                            var payload = postings.GetPayload(i);
+                            if (payload.Length > 0)
+                                text.Append('#').Append(Convert.ToHexString(payload));
+                        }
+                    }
+                }
+
+                text.Append('\n');
+            }
+
+            segments.Add(text.ToString());
+        }
+
+        return segments;
+    }
+
+    #endregion
+}

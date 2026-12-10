@@ -468,9 +468,7 @@ internal sealed partial class SegmentReaderState : IDisposable
         if (!TryGetCachedOffset(qualifiedTerm, out long offset))
             return 0;
 
-        PostingsEnum.ReadTermMetadata(PostingsInput, offset, out _, out int docFreq,
-            out _, out _, out _, out _);
-        return docFreq;
+        return PostingsEnum.ReadDocFreq(PostingsInput, offset);
     }
 
     /// <summary>
@@ -484,9 +482,7 @@ internal sealed partial class SegmentReaderState : IDisposable
         if (!DictionaryReader.TryGetPostingsOffset(qualifiedTerm, out long offset))
             return 0;
 
-        PostingsEnum.ReadTermMetadata(PostingsInput, offset, out _, out int docFreq,
-            out _, out _, out _, out _);
-        return docFreq;
+        return PostingsEnum.ReadDocFreq(PostingsInput, offset);
     }
     /// <summary>
     /// Sums all per-document term frequencies for the given qualified term.
@@ -505,9 +501,7 @@ internal sealed partial class SegmentReaderState : IDisposable
     /// <summary>Reads docFreq directly from a known postings file offset (no dictionary lookup).</summary>
     internal int ReadDocFreqAtOffset(long offset)
     {
-        PostingsEnum.ReadTermMetadata(PostingsInput, offset, out _, out int docFreq,
-            out _, out _, out _, out _);
-        return docFreq;
+        return PostingsEnum.ReadDocFreq(PostingsInput, offset);
     }
 
     /// <summary>Thread-safe cache for recent term lookups.</summary>

@@ -179,20 +179,12 @@ public sealed class PostingsEnumGapsTests : IDisposable
         {
             using var _scope = CodecFileHeader.BeginStreamingWrite(output, CodecConstants.PostingsVersion);
 
-            long bodyOffset = output.Position;
-            using var blockWriter = new BlockPostingsWriter(output);
-            blockWriter.StartTerm();
-            blockWriter.AddPosting(2, 1);
-            blockWriter.AddPosting(5, 2);
-            blockWriter.AddPosting(9, 3);
-            var meta = blockWriter.FinishTerm();
-            offset = output.Position;
-            output.WriteInt64(bodyOffset);
-            output.WriteInt32(meta.DocFreq);
-            output.WriteInt64(meta.SkipOffset);
-            output.WriteBoolean(true);
-            output.WriteBoolean(false);
-            output.WriteBoolean(false);
+            var encoder = new PostingsTermEncoder(output);
+            encoder.StartTerm(hasFreqs: true, hasPositions: false, hasPayloads: false);
+            encoder.AddPosting(2, 1, 0, positionCount: 0);
+            encoder.AddPosting(5, 2, 0, positionCount: 0);
+            encoder.AddPosting(9, 3, 0, positionCount: 0);
+            offset = encoder.FinishTerm();
         }
 
         return (path, offset);

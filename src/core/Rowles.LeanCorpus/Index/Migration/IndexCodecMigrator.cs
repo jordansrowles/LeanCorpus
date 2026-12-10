@@ -1473,43 +1473,43 @@ public static class IndexCodecMigrator
                 var descriptor = catalog.GetFile("leancorpus.postings.data");
                 using var frame = CodecFileWriter.Begin(output, descriptor);
                 var bodyOutput = frame.Output;
-                using var blockWriter = new BlockPostingsWriter(bodyOutput);
+                var encoder = new PostingsTermEncoder(bodyOutput);
 
                 foreach (var (term, offset) in dictionary.EnumerateTerms())
                 {
+                    // Carry the source term's recorded options exactly; inferring them from the
+                    // decoded values would drop frequencies or positions that happen to be trivial.
+                    var sourceMetadata = PostingsTermMetadata.Read(input, offset);
                     var postings = ReadPostingRows(input, offset);
-                    termList.Add(term);
+                    if (postings.Count == 0)
+                        continue;
 
-                    bool hasFreqs = postings.Any(static p => p.Frequency != 1);
-                    bool hasPositions = postings.Any(static p => p.Positions.Length > 0);
-                    bool hasPayloads = postings.Any(static p => p.Payloads.Any(static pl => pl.Length > 0));
+                    bool hasFreqs = sourceMetadata.HasFreqs;
+                    bool hasPositions = sourceMetadata.HasPositions;
+                    bool hasPayloads = sourceMetadata.HasPayloads;
 
                     string fieldName = QualifiedTermHelpers.GetFieldName(term).ToString();
                     normsData.Norms.TryGetValue(fieldName, out var fieldNormBytes);
 
-                    long bodyOffset = bodyOutput.Position;
-                    blockWriter.StartTerm();
+                    encoder.StartTerm(hasFreqs, hasPositions, hasPayloads);
                     foreach (var posting in postings)
                     {
                         int docId = posting.DocId;
                         byte norm = fieldNormBytes is not null && (uint)docId < (uint)fieldNormBytes.Length
                             ? fieldNormBytes[docId]
                             : (byte)0;
-                        blockWriter.AddPosting(docId, hasFreqs ? posting.Frequency : 1, norm);
+                        encoder.AddPosting(docId, posting.Frequency, norm, posting.Positions.Length);
                     }
-                    var metadata = blockWriter.FinishTerm();
+                    encoder.FinishDocuments();
 
                     if (hasPositions)
-                        WritePositionRows(bodyOutput, postings, hasPayloads);
+                    {
+                        foreach (var posting in postings)
+                            encoder.WritePositions(posting.Positions, posting.Payloads);
+                    }
 
-                    long metadataOffset = bodyOutput.Position;
-                    postingsOffsets[term] = metadataOffset;
-                    bodyOutput.WriteInt64(bodyOffset);
-                    bodyOutput.WriteInt32(metadata.DocFreq);
-                    bodyOutput.WriteInt64(metadata.SkipOffset);
-                    bodyOutput.WriteBoolean(hasFreqs);
-                    bodyOutput.WriteBoolean(hasPositions);
-                    bodyOutput.WriteBoolean(hasPayloads);
+                    termList.Add(term);
+                    postingsOffsets[term] = encoder.FinishTerm();
                 }
                 frame.Complete();
             }
@@ -1790,28 +1790,6 @@ public static class IndexCodecMigrator
         }
 
         return rows;
-    }
-
-    private static void WritePositionRows(ISequentialIndexOutput output, List<PostingRow> postings, bool hasPayloads)
-    {
-        foreach (var posting in postings)
-        {
-            output.WriteVarInt(posting.Positions.Length);
-            int previousPosition = 0;
-            for (int i = 0; i < posting.Positions.Length; i++)
-            {
-                output.WriteVarInt(posting.Positions[i] - previousPosition);
-                previousPosition = posting.Positions[i];
-
-                if (hasPayloads)
-                {
-                    var payload = posting.Payloads[i];
-                    output.WriteVarInt(payload.Length);
-                    if (payload.Length > 0)
-                        output.WriteBytes(payload);
-                }
-            }
-        }
     }
 
     private static void RewriteStoredFields(

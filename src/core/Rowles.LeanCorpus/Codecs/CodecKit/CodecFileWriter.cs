@@ -342,6 +342,18 @@ public sealed class CodecBodyOutput : IBufferWriter<byte>, IDisposable, ISequent
         WriteByte((byte)remaining);
     }
 
+    public void WriteVarInt64(long value)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(value);
+        ulong remaining = (ulong)value;
+        while (remaining >= 0x80)
+        {
+            WriteByte((byte)(remaining | 0x80));
+            remaining >>= 7;
+        }
+        WriteByte((byte)remaining);
+    }
+
     public void WriteBytes(ReadOnlySpan<byte> data)
     {
         ThrowIfClosed();

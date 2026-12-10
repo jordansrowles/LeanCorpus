@@ -120,27 +120,19 @@ public sealed class StreamingPostingsMergerTests : IDisposable
         var offsets = new Dictionary<string, long>(StringComparer.Ordinal);
         var terms = postings.Keys.OrderBy(term => term, StringComparer.Ordinal).ToList();
 
-        // Write current postings directly using sequential body then metadata records.
+        // Write current postings through the shared term encoder.
         using (var posOutput = new IndexOutput(posPath))
         {
             using var _scope = CodecFileHeader.BeginStreamingWrite(posOutput, CodecConstants.PostingsVersion);
 
-            using var blockWriter = new BlockPostingsWriter(posOutput);
+            var encoder = new PostingsTermEncoder(posOutput);
             foreach (var term in terms)
             {
-                long bodyOffset = posOutput.Position;
-                blockWriter.StartTerm();
+                encoder.StartTerm(hasFreqs: true, hasPositions: false, hasPayloads: false);
                 foreach (int docId in postings[term].OrderBy(docId => docId))
-                    blockWriter.AddPosting(docId, 1);
+                    encoder.AddPosting(docId, 1, 0, positionCount: 0);
 
-                var meta = blockWriter.FinishTerm();
-                offsets[term] = posOutput.Position;
-                posOutput.WriteInt64(bodyOffset);
-                posOutput.WriteInt32(meta.DocFreq);
-                posOutput.WriteInt64(meta.SkipOffset);
-                posOutput.WriteBoolean(true);
-                posOutput.WriteBoolean(false);
-                posOutput.WriteBoolean(false);
+                offsets[term] = encoder.FinishTerm();
             }
         }
 
@@ -188,17 +180,126 @@ public sealed class StreamingPostingsMergerTests : IDisposable
         using var dic = TermDictionaryReader.Open(outDic);
         long offset = dic.EnumerateAllTerms().Single(t => t.Term == "body\0term").Offset;
 
-        input.Seek(offset);
-        long docStart = input.ReadInt64();
-        int docFreq = input.ReadInt32();
-        long skipOffset = input.ReadInt64();
-        input.ReadBoolean(); // hasFreqs
-        input.ReadBoolean(); // hasPositions
-        input.ReadBoolean(); // hasPayloads
-        var enumv = BlockPostingsEnum.Create(input, docStart, skipOffset, docFreq);
+        var enumv = BlockPostingsEnum.Create(input, PostingsTermMetadata.Read(input, offset));
         Assert.Equal(1, enumv.SkipEntries.Length);
         Assert.Equal((byte)200, enumv.SkipEntries[0].MaxNormInBlock);
     }
+    [Theory(DisplayName = "StreamingPostingsMerger: Deleted postings drop their positions")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Merge_DeletedPosting_DropsItsPositions(bool explicitCounts)
+    {
+        // Explicit counts arise when a document's position count differs from its frequency.
+        int middleFreq = explicitCounts ? 3 : 2;
+        var source = WritePositionalSource("pos_deleted", "body\0term", hasPayloads: false,
+        [
+            (0, 1, [4], null),
+            (1, middleFreq, [7, 9], null),
+            (2, 2, [1, 5], null),
+        ], deletedDocId: 1);
+
+        var outPos = Path.Combine(_dir, "merged_pos_deleted.pos");
+        var outDic = Path.Combine(_dir, "merged_pos_deleted.dic");
+        StreamingPostingsMerger.Merge([source], outPos, outDic);
+
+        var postings = ReadPositions(outDic, outPos, "body\0term");
+        Assert.Equal([(0, 1, "4", ""), (1, 2, "1,5", "")], postings);
+    }
+
+    [Fact(DisplayName = "StreamingPostingsMerger: Mixed position and payload sources stay aligned")]
+    public void Merge_MixedPositionAndPayloadSources_StayAligned()
+    {
+        var withPayloads = WritePositionalSource("pos_payloads", "body\0term", hasPayloads: true,
+        [
+            (0, 2, [1, 3], [[0xAA], []]),
+            (1, 1, [2], [[0xBB, 0xCC]]),
+        ]);
+        var plain = WritePositionalSource("pos_plain", "body\0term", hasPayloads: false,
+        [
+            (0, 1, [6], null),
+        ], docIdOffset: 2);
+        var docsOnly = WritePositionalSource("pos_docs_only", "body\0term", hasPayloads: false,
+        [
+            (0, 1, null, null),
+        ], docIdOffset: 3);
+
+        var outPos = Path.Combine(_dir, "merged_mixed.pos");
+        var outDic = Path.Combine(_dir, "merged_mixed.dic");
+        StreamingPostingsMerger.Merge([withPayloads, plain, docsOnly], outPos, outDic);
+
+        var postings = ReadPositions(outDic, outPos, "body\0term");
+        Assert.Equal(
+            [(0, 2, "1,3", "AA|"), (1, 1, "2", "BBCC"), (2, 1, "6", ""), (3, 1, "", "")],
+            postings);
+    }
+
+    /// <summary>
+    /// Writes one positional term through the shared encoder. A null position array writes a
+    /// term without positions. Doc IDs map to <c>docIdOffset + id</c>, except <paramref name="deletedDocId"/>.
+    /// </summary>
+    private StreamingPostingsMerger.Source WritePositionalSource(
+        string name,
+        string term,
+        bool hasPayloads,
+        (int DocId, int Freq, int[]? Positions, byte[][]? Payloads)[] postings,
+        int deletedDocId = -1,
+        int docIdOffset = 0)
+    {
+        var posPath = Path.Combine(_dir, name + ".pos");
+        var dicPath = Path.Combine(_dir, name + ".dic");
+        NormsWriter.Write(Path.Combine(_dir, name + ".nrm"), new Dictionary<string, float[]>(), docCount: 0);
+        bool hasPositions = postings.All(posting => posting.Positions is not null);
+        long offset;
+        using (var posOutput = new IndexOutput(posPath))
+        {
+            using var _scope = CodecFileHeader.BeginStreamingWrite(posOutput, CodecConstants.PostingsVersion);
+            var encoder = new PostingsTermEncoder(posOutput);
+            encoder.StartTerm(hasFreqs: true, hasPositions, hasPayloads);
+            foreach (var posting in postings)
+                encoder.AddPosting(posting.DocId, posting.Freq, 0, posting.Positions?.Length ?? 0);
+            encoder.FinishDocuments();
+            if (hasPositions)
+            {
+                foreach (var posting in postings)
+                    encoder.WritePositions(posting.Positions, posting.Payloads ?? []);
+            }
+
+            offset = encoder.FinishTerm();
+        }
+
+        TermDictionaryWriter.Write(dicPath, [term], new Dictionary<string, long> { [term] = offset });
+        var docMap = new int[postings.Max(posting => posting.DocId) + 1];
+        for (int i = 0; i < docMap.Length; i++)
+            docMap[i] = i == deletedDocId ? -1 : docIdOffset + i - (deletedDocId >= 0 && i > deletedDocId ? 1 : 0);
+        string basePath = Path.Combine(_dir, name);
+        return new StreamingPostingsMerger.Source
+        {
+            OpenInput = extension => new IndexInput(basePath + extension),
+            DocIdMap = docMap
+        };
+    }
+
+    private static List<(int DocId, int Freq, string Positions, string Payloads)> ReadPositions(
+        string dicPath, string posPath, string term)
+    {
+        using var dic = TermDictionaryReader.Open(dicPath);
+        Assert.True(dic.TryGetPostingsOffset(term, out long offset));
+        using var input = new IndexInput(posPath);
+        _ = PostingsEnum.ValidateFileHeader(input);
+        using var postings = PostingsEnum.CreateWithPositions(input, offset);
+        var rows = new List<(int, int, string, string)>();
+        while (postings.MoveNext())
+        {
+            var positions = postings.GetCurrentPositions().ToArray();
+            var payloads = Enumerable.Range(0, positions.Length)
+                .Select(i => Convert.ToHexString(postings.GetPayload(i))).ToArray();
+            rows.Add((postings.DocId, postings.Freq, string.Join(',', positions),
+                payloads.All(string.IsNullOrEmpty) ? "" : string.Join('|', payloads)));
+        }
+
+        return rows;
+    }
+
     private static int[] ReadDocIds(string dicPath, string posPath, string term)
     {
         using var dic = TermDictionaryReader.Open(dicPath);

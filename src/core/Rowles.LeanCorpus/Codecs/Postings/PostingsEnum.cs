@@ -360,12 +360,10 @@ public unsafe struct PostingsEnum : IDisposable
 
     private static PostingsEnum CreateCore(IndexInput input, long offset)
     {
-        ReadTermMetadata(input, offset, out long docStartOffset, out int docFreq,
-            out long skipOffset, out _, out _, out _);
+        var metadata = PostingsTermMetadata.Read(input, offset);
+        if (metadata.DocFreq <= 0) return Empty;
 
-        if (docFreq <= 0) return Empty;
-
-        var blockEnum = BlockPostingsEnum.Create(input, docStartOffset, skipOffset, docFreq);
+        var blockEnum = BlockPostingsEnum.Create(input, metadata);
         return new PostingsEnum(blockEnum);
     }
 
@@ -395,54 +393,94 @@ public unsafe struct PostingsEnum : IDisposable
 
     private static PostingsEnum CreateWithPositionsCore(IndexInput input, long offset)
     {
-        ReadTermMetadata(input, offset, out long docStartOffset, out int docFreq,
-            out long skipOffset, out bool hasFreqs, out bool hasPositions, out bool hasPayloads);
+        var metadata = PostingsTermMetadata.Read(input, offset);
+        int docFreq = metadata.DocFreq;
+        bool hasFreqs = metadata.HasFreqs;
+        bool hasPositions = metadata.HasPositions;
+        bool hasPayloads = metadata.HasPayloads;
 
         if (docFreq <= 0) return Empty;
 
         if (docFreq > MaxPositionPreloadDocs && hasPositions)
         {
-            var blockEnumLazy = BlockPostingsEnum.Create(input, docStartOffset, skipOffset, docFreq);
-            var (posOffsets, posCounts) = PreloadPositionMetadata(
-                input, skipOffset, docFreq, hasPayloads);
+            var blockEnumLazy = BlockPostingsEnum.Create(input, metadata);
+            var (posOffsets, posCounts) = PreloadPositionMetadata(input, metadata, freqs: null);
 
             return new PostingsEnum(blockEnumLazy, posOffsets, posCounts,
                 input.BasePointer, input, hasPayloads);
         }
 
-        var blockEnum = BlockPostingsEnum.Create(input, docStartOffset, skipOffset, docFreq);
+        var blockEnum = BlockPostingsEnum.Create(input, metadata);
         var docIds = ArrayPool<int>.Shared.Rent(docFreq);
         int[]? freqs = hasFreqs ? ArrayPool<int>.Shared.Rent(docFreq) : null;
-        int idx = 0;
-        while (blockEnum.NextDoc() != BlockPostingsEnum.NoMoreDocs)
+        try
         {
-            docIds[idx] = blockEnum.DocId;
-            if (freqs != null) freqs[idx] = blockEnum.Freq;
-            idx++;
+            int idx = 0;
+            while (blockEnum.NextDoc() != BlockPostingsEnum.NoMoreDocs)
+            {
+                docIds[idx] = blockEnum.DocId;
+                if (freqs != null) freqs[idx] = blockEnum.Freq;
+                idx++;
+            }
+        }
+        finally
+        {
+            blockEnum.Dispose();
         }
 
         if (!hasPositions)
             return new PostingsEnum(docIds, freqs, docFreq);
 
-        var (positionByteOffsets, positionCounts) = PreloadPositionMetadata(
-            input, skipOffset, docFreq, hasPayloads);
+        var (positionByteOffsets, positionCounts) = PreloadPositionMetadata(input, metadata, freqs);
 
         return new PostingsEnum(docIds, freqs, docFreq, positionByteOffsets, positionCounts, input.BasePointer, input, hasPayloads);
     }
 
+    /// <summary>
+    /// Records each document's position count and the byte offset of its first position delta.
+    /// Version 5 terms without explicit counts take each count from the document's frequency:
+    /// <paramref name="freqs"/> when decoded already, otherwise from a separate pass over the doc blocks.
+    /// </summary>
     private static (long[] Offsets, int[] Counts) PreloadPositionMetadata(
-        IndexInput input, long skipOffset, int docFreq, bool hasPayloads)
+        IndexInput input, in PostingsTermMetadata metadata, int[]? freqs)
     {
-        long cursor = skipOffset;
-        using var reader = input.BeginReadSession();
-        int skipCount = reader.ReadInt32(ref cursor);
-        cursor += (long)skipCount * 15;
-
+        int docFreq = metadata.DocFreq;
+        bool hasPayloads = metadata.HasPayloads;
+        bool explicitCounts = metadata.ExplicitPositionCounts;
         var offsets = RentPosOffsets(docFreq);
         var counts = RentPosCounts(docFreq);
+
+        if (!explicitCounts)
+        {
+            if (!metadata.HasFreqs)
+            {
+                Array.Fill(counts, 1, 0, docFreq);
+            }
+            else if (freqs is not null)
+            {
+                Array.Copy(freqs, counts, docFreq);
+            }
+            else
+            {
+                var frequencies = BlockPostingsEnum.Create(input, metadata);
+                try
+                {
+                    int i = 0;
+                    while (frequencies.NextDoc() != BlockPostingsEnum.NoMoreDocs)
+                        counts[i++] = frequencies.Freq;
+                }
+                finally
+                {
+                    frequencies.Dispose();
+                }
+            }
+        }
+
+        long cursor = metadata.PositionsStart;
+        using var reader = input.BeginReadSession();
         for (int i = 0; i < docFreq; i++)
         {
-            int posCount = reader.ReadVarInt(ref cursor);
+            int posCount = explicitCounts ? reader.ReadVarInt(ref cursor) : counts[i];
             counts[i] = posCount;
             offsets[i] = cursor;
             for (int j = 0; j < posCount; j++)
@@ -457,41 +495,15 @@ public unsafe struct PostingsEnum : IDisposable
             }
         }
 
+        if (metadata.IsV5 && cursor != metadata.PositionsEnd)
+            throw new InvalidDataException("Postings data is corrupt: positions do not end at the term record.");
+
         return (offsets, counts);
     }
 
-    internal static void ReadTermMetadata(IndexInput input, long offset, out long docStartOffset,
-        out int docFreq, out long skipOffset, out bool hasFreqs, out bool hasPositions,
-        out bool hasPayloads)
-    {
-        using var reader = input.BeginReadSession();
-        long versionCursor = 0;
-        byte version = reader.ReadByte(ref versionCursor);
-        long cursor = offset;
-        docStartOffset = version >= PostingsFileHeader.V4 ? reader.ReadInt64(ref cursor) : cursor;
-        docFreq = reader.ReadInt32(ref cursor);
-        skipOffset = reader.ReadInt64(ref cursor);
-        hasFreqs = reader.ReadByte(ref cursor) != 0;
-        hasPositions = reader.ReadByte(ref cursor) != 0;
-        hasPayloads = reader.ReadByte(ref cursor) != 0;
-        if (version < PostingsFileHeader.V4)
-        {
-            docStartOffset = cursor;
-            if (docFreq <= 0 || skipOffset < docStartOffset || skipOffset >= input.Length)
-            {
-                // Migration tests and interrupted upgrades may expose v4-shaped data
-                // whose version byte still identifies the previous layout.
-                cursor = offset;
-                docStartOffset = reader.ReadInt64(ref cursor);
-                docFreq = reader.ReadInt32(ref cursor);
-                skipOffset = reader.ReadInt64(ref cursor);
-                hasFreqs = reader.ReadByte(ref cursor) != 0;
-                hasPositions = reader.ReadByte(ref cursor) != 0;
-                hasPayloads = reader.ReadByte(ref cursor) != 0;
-            }
-        }
-
-    }
+    /// <summary>Reads only the document frequency of the term record at <paramref name="offset"/>.</summary>
+    internal static int ReadDocFreq(IndexInput input, long offset)
+        => PostingsTermMetadata.ReadDocFreq(input, offset);
 
     /// <summary>
     /// Returns positions for the current document. Supports both eager (pre-decoded) and
@@ -1020,6 +1032,7 @@ public unsafe struct PostingsEnum : IDisposable
                 $"Unsupported postings (.pos) format version {version}. " +
                 $"This build supports up to version {CodecConstants.PostingsVersion}. " +
                 "Please upgrade LeanCorpus.");
+        PostingsFileHeader.RememberVersion(input, version);
         return version;
     }
 }
