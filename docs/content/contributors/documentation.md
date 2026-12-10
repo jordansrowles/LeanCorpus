@@ -37,6 +37,25 @@ the appropriate local TOC when introducing a new hierarchy.
 
 Use relative links between conceptual pages. DocFX validates links during the documentation build.
 
+## Presentation assets
+
+The custom theme self-hosts Inter for body text, Space Grotesk for landing-page
+headings and the navigation brand, and JetBrains Mono for code. Font files and
+their Open Font Licences live under `docs/site-config/template/public/assets/fonts`.
+Lucide 0.468.0 SVG icons and their licence live under `docs/content/assets/lucide`. Keep the licences with these assets when updating them.
+
+Landing-page cards use `lc-feature-card` inside `lc-feature-grid`. Put each
+card's `lc-button` link inside a final `lc-card-action` paragraph in the
+`lc-card-body`, after its description. Decorative icons have empty alternative text; the heading
+provides the accessible label.
+
+The homepage examples use `lc-example-panel` sections inside `lc-examples`.
+Each panel has a unique ID, a label and an icon name. Keep prerequisites next
+to the snippet and link to the full guide. The theme enhances these sections
+into vertical tabs or a mobile selector; without JavaScript all snippets remain
+visible. Copy controls support both secure sites and HTTP network previews,
+and report a failure if browser permissions prevent copying.
+
 ## Diagrams
 
 Use Mermaid for relationships, sequence, state, and flow diagrams. DocFX Modern renders fenced `mermaid` blocks with its built-in renderer, including dark-theme support.
@@ -89,3 +108,14 @@ Git status.
 ## Style
 
 Use British English (just for consistency). Prefer a direct explanation, then an example, then operational caveats. State defaults explicitly when they affect behaviour. Distinguish public API from contributor internals and avoid promising a binary layout that the implementation does not guarantee.
+
+The homepage installation commands use `lc-install-panel` sections inside
+`lc-install`. Keep the NuGet command formats and version aligned across all four
+panels. The theme adds horizontal keyboard tabs and copy buttons; without
+JavaScript all commands remain readable. Package tables use native `details`
+elements, with Core libraries initially open and contrasting summary colours
+that follow the selected theme.
+
+Homepage feature cards use native `details` and `summary` elements. Keep the
+heading and decorative chevron in the summary, with descriptions and
+guide links in `lc-card-body`. They remain keyboard operable without JavaScript.

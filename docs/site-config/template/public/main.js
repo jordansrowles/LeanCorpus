@@ -236,6 +236,192 @@ async function startNavigation() {
   }
 }
 
+async function copyExampleText(text) {
+  if (window.isSecureContext && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Network previews can deny clipboard access; try the selection-based path.
+    }
+  }
+
+  const previousFocus = document.activeElement;
+  const selection = document.getSelection();
+  const ranges = selection ? Array.from({ length: selection.rangeCount }, (_, index) => selection.getRangeAt(index).cloneRange()) : [];
+  const temporary = document.createElement("textarea");
+  temporary.value = text;
+  temporary.readOnly = true;
+  temporary.tabIndex = -1;
+  temporary.style.cssText = "position:fixed;top:0;left:0;opacity:0;pointer-events:none";
+  document.body.append(temporary);
+  try {
+    temporary.focus({ preventScroll: true });
+    temporary.select();
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    temporary.remove();
+    if (selection) {
+      selection.removeAllRanges();
+      ranges.forEach(range => selection.addRange(range));
+    }
+    previousFocus?.focus({ preventScroll: true });
+  }
+}
+
+function startInstallTabs() {
+  document.querySelectorAll("[data-install-tabs]").forEach(container => {
+    if (container.classList.contains("is-ready")) return;
+    const list = container.querySelector(".lc-install-tabs");
+    const panels = Array.from(container.querySelectorAll(".lc-install-panel"));
+    const tabs = [];
+    function activate(index, focus = false) {
+      panels.forEach((panel, i) => {
+        panel.hidden = i !== index;
+        tabs[i].setAttribute("aria-selected", String(i === index));
+        tabs[i].tabIndex = i === index ? 0 : -1;
+      });
+      if (focus) tabs[index].focus();
+    }
+    panels.forEach((panel, index) => {
+      const tab = document.createElement("button");
+      tab.type = "button";
+      tab.id = `${panel.id}-tab`;
+      tab.textContent = panel.dataset.installLabel;
+      tab.setAttribute("role", "tab");
+      tab.setAttribute("aria-controls", panel.id);
+      tab.addEventListener("click", () => activate(index));
+      tab.addEventListener("keydown", event => {
+        let next;
+        if (event.key === "ArrowRight") next = (index + 1) % panels.length;
+        if (event.key === "ArrowLeft") next = (index - 1 + panels.length) % panels.length;
+        if (event.key === "Home") next = 0;
+        if (event.key === "End") next = panels.length - 1;
+        if (next === undefined) return;
+        event.preventDefault();
+        activate(next, true);
+      });
+      tabs.push(tab);
+      list.append(tab);
+      panel.setAttribute("role", "tabpanel");
+      panel.setAttribute("aria-labelledby", tab.id);
+      const pre = panel.querySelector("pre");
+      const command = document.createElement("div");
+      command.className = "lc-install-command";
+      pre.before(command);
+      const copy = document.createElement("button");
+      copy.type = "button";
+      copy.className = "lc-button lc-install-copy";
+      copy.textContent = "Copy";
+      copy.setAttribute("aria-label", `Copy ${panel.dataset.installLabel} command`);
+      const status = document.createElement("span");
+      status.className = "lc-install-status";
+      status.setAttribute("role", "status");
+      copy.addEventListener("click", async () => {
+        status.textContent = "";
+        status.textContent = await copyExampleText(pre.querySelector("code").textContent.trim()) ? "Copied." : "Could not copy. Select the command and copy it manually.";
+      });
+      command.append(pre, copy);
+      command.after(status);
+    });
+    activate(0);
+    list.hidden = false;
+    container.classList.add("is-ready");
+  });
+}
+
+function startExampleShowcases() {
+  document.querySelectorAll("[data-example-showcase]").forEach(showcase => {
+    if (showcase.classList.contains("is-ready")) return;
+    const navigation = showcase.querySelector(".lc-example-navigation");
+    const tabList = showcase.querySelector(".lc-example-tabs");
+    const selector = showcase.querySelector("select");
+    const panels = Array.from(showcase.querySelectorAll(".lc-example-panel"));
+    if (!navigation || !tabList || !selector || !panels.length) return;
+    const tabs = [];
+
+    function activate(index, focusTab = false) {
+      panels.forEach((panel, panelIndex) => {
+        const active = panelIndex === index;
+        panel.hidden = !active;
+        tabs[panelIndex].setAttribute("aria-selected", String(active));
+        tabs[panelIndex].tabIndex = active ? 0 : -1;
+      });
+      selector.value = panels[index].id;
+      selector.setAttribute("aria-controls", panels[index].id);
+      if (focusTab) tabs[index].focus();
+    }
+
+    panels.forEach((panel, index) => {
+      const label = panel.dataset.exampleLabel;
+      const tab = document.createElement("button");
+      tab.type = "button";
+      tab.id = `${panel.id}-tab`;
+      tab.className = "lc-example-tab";
+      tab.setAttribute("role", "tab");
+      tab.setAttribute("aria-controls", panel.id);
+      const icon = document.createElement("img");
+      icon.src = new URL(`assets/lucide/${panel.dataset.exampleIcon}.svg`, findSiteRoot() || window.location.href).href;
+      icon.className = "lc-feature-icon";
+      icon.alt = "";
+      icon.setAttribute("aria-hidden", "true");
+      tab.append(icon, document.createTextNode(label));
+      tab.addEventListener("click", () => activate(index));
+      tab.addEventListener("keydown", event => {
+        let next;
+        if (event.key === "ArrowDown") next = (index + 1) % panels.length;
+        if (event.key === "ArrowUp") next = (index - 1 + panels.length) % panels.length;
+        if (event.key === "Home") next = 0;
+        if (event.key === "End") next = panels.length - 1;
+        if (next === undefined) return;
+        event.preventDefault();
+        activate(next, true);
+      });
+      tabs.push(tab);
+      tabList.append(tab);
+      selector.add(new Option(label, panel.id));
+      panel.setAttribute("role", "tabpanel");
+      panel.setAttribute("aria-labelledby", tab.id);
+      panel.tabIndex = 0;
+
+      const code = panel.querySelector("pre code");
+      if (!code) return;
+      const actions = document.createElement("div");
+      actions.className = "lc-example-actions";
+      const copy = document.createElement("button");
+      copy.type = "button";
+      copy.className = "lc-button lc-example-copy";
+      copy.textContent = "Copy code";
+      copy.setAttribute("aria-label", `Copy ${label} example`);
+      const status = document.createElement("span");
+      status.className = "lc-example-copy-status";
+      status.setAttribute("role", "status");
+      copy.addEventListener("click", async () => {
+        status.textContent = "";
+        const copied = await copyExampleText(code.textContent);
+        status.textContent = copied ? "Copied." : "Could not copy. Select the code and copy it manually.";
+      });
+      actions.append(copy, status);
+      panel.querySelector("pre").before(actions);
+    });
+
+    selector.addEventListener("change", () => activate(panels.findIndex(panel => panel.id === selector.value)));
+    function selectLinkedExample() {
+      let target;
+      try { target = document.getElementById(decodeURIComponent(window.location.hash.slice(1))); } catch { return; }
+      const index = panels.findIndex(panel => panel === target || panel.contains(target));
+      if (index >= 0) activate(index);
+    }
+    activate(0);
+    selectLinkedExample();
+    window.addEventListener("hashchange", selectLinkedExample);
+    showcase.classList.add("is-ready");
+    navigation.hidden = false;
+  });
+}
+
 export default {
   iconLinks: [
     {
@@ -246,6 +432,8 @@ export default {
   ],
   start: () => {
     normaliseSearchPunctuation();
+    startInstallTabs();
+    startExampleShowcases();
     void startNavigation();
   }
 };

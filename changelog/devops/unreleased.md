@@ -12,9 +12,21 @@
 
 ## Changed
 
+- The homepage moves Feature tour above the code examples and adds cards for embedded search, typed mapping, document modelling, configuration, production, recovery, highlighting, geo search, query syntax, pagination and rescoring.
+
+- The homepage installation box offers .NET CLI, PowerShell, Paket and PackageReference tabs with keyboard navigation and copy controls.
+
+- The homepage package catalogue uses contrasting slate native accordion headings and matching current-page navigation highlights for core libraries, compression, language resources and the planned 5.0 server family, with separate server component and implementation tables, and removes the separate Navigate list.
+
+- The homepage includes feature examples with desktop tabs, a mobile selector, copy controls and guides for configuration, telemetry, typed documents, LINQ, analysis and search. Examples remain readable without JavaScript.
+
+- Homepage feature cards use compact native accordions with chevron controls, slate backgrounds, light text and icons, and permanently highlighted guide buttons. The documentation site uses self-hosted Inter, Space Grotesk and JetBrains Mono fonts and Lucide feature icons. Navigation groups Engine and Server ADRs, links to Engine 4.1.0 and Rowles.Text 2.1.0 releases, and uses shorter Managed DevOps labels. All homepage feature cards have icons; the package table shows NuGet versions without a separate repository-version column.
+
 - `./devops pack --validate-packages` checks the LeanCorpus API against the published 4.0.1 package instead of 3.1.1, so a 4.0.x patch that removes or changes an API shipped in 4.0.0 now fails validation. The compression consumer check takes the Core version the codecs must reject from a new `incompatibleCoreVersion` field in the compression contract of `.config/devops/package-policy.json` (still 3.1.1), so the two settings no longer share one value. ([afd094024](https://github.com/jordansrowles/LeanCorpus/commit/afd094024bb0c439749939851c4319bd34a9686d))
 
 ## Fixed
+
+- Homepage feature cards render inline code identifiers correctly after their HTML headings.
 
 - The DevOps release archive dependency lock now matches the ILLink version requested by the pinned stable SDK, so locked distribution builds can complete.
 
