@@ -271,6 +271,20 @@ public sealed class TelemetryTests
     }
 
     [Fact]
+    public async Task EngineSpansAreChildrenOfTheRequestSpan()
+    {
+        await using IndexScope scope = await IndexScope.OpenAsync(Fields);
+        await scope.Server.SetTelemetryAsync(new SetTelemetryRequest(true));
+        // The bulk request refreshes, so the engine commits inside it.
+        await scope.IndexAsync(("a", """{"brand":"swift"}"""));
+
+        IReadOnlyList<TelemetrySpan> spans = (await scope.Server.GetTelemetryTracesAsync()).Value!.Spans;
+        TelemetrySpan request = Assert.Single(spans, span => span.Source == "Rowles.LeanCorpus.Server" && span.IndexName == IndexScope.IndexName);
+        TelemetrySpan commit = Assert.Single(spans, span => span.Name == "leancorpus.index.commit" && span.TraceId == request.TraceId);
+        Assert.Equal(request.SpanId, commit.ParentSpanId);
+    }
+
+    [Fact]
     public void ATraceSummaryKeepsOnlyItsFixedFields()
     {
         using ActivitySource source = new("Rowles.LeanCorpus.Tests.Telemetry");

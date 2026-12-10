@@ -11,12 +11,22 @@ public sealed partial class LocalServerCore
 {
     #region Request pipeline
 
-    private async ValueTask<OperationStart> BeginAsync(OperationKind operation, string? indexName, string? correlationId, string? idempotencyKey, CancellationToken cancellationToken)
+    /// <summary>
+    /// Starts a request. The request's span starts here, in a method that is not async, so it stays
+    /// <see cref="Activity.Current"/> for the caller and the engine spans the request causes become its children.
+    /// Starting it inside the async part would undo that when the part returns.
+    /// </summary>
+    private ValueTask<OperationStart> BeginAsync(OperationKind operation, string? indexName, string? correlationId, string? idempotencyKey, CancellationToken cancellationToken)
     {
         string requestId = Guid.NewGuid().ToString("N");
         long startedTimestamp = Stopwatch.GetTimestamp();
         RequestCounter.Add(1, new KeyValuePair<string, object?>("operation", operation.ToString()));
         Activity? activity = StartRequestActivity(requestId, operation, indexName);
+        return AuthenticateRequestAsync(requestId, startedTimestamp, activity, operation, indexName, correlationId, idempotencyKey, cancellationToken);
+    }
+
+    private async ValueTask<OperationStart> AuthenticateRequestAsync(string requestId, long startedTimestamp, Activity? activity, OperationKind operation, string? indexName, string? correlationId, string? idempotencyKey, CancellationToken cancellationToken)
+    {
         bool observesLifecycleOnly = operation is OperationKind.ReadHealth or OperationKind.ReadReadiness;
         if (!observesLifecycleOnly && !TryEnterOperation())
         {
