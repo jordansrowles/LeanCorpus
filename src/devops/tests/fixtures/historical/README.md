@@ -38,6 +38,14 @@ The `migration` scenario preserves the comprehensive release corpus in loose
 and compound layouts, including stored fields, deletions, vector and Geo
 compatibility data.
 
+The 4.1.0 `postings` scenario (`./devops fixtures generate --version 4.1.0 --scenario postings`)
+is the 5.0 postings migration oracle. It writes 450 documents in three segments with the published
+4.1.0 package: analysed text with positions and repeated terms, docs-only string terms, single-posting
+terms, one field whose terms have positions in some documents only, full 128-document blocks with
+skip data, default string and numeric side structures, and three deletions, in loose and compound
+layouts. The manifest records 4.1.0's own hits and exact score bits for a fixed query set. Its
+version project compiles only `PostingsScenario`, selected by the `HISTORICAL_POSTINGS` constant.
+
 The `branchSnapshots` entry is a frozen compatibility input, not a package
 generation scenario. Its one-purpose generator lives in
 `branch-snapshots/pre-v3-bbq`, requires the pinned baseline commit, and writes

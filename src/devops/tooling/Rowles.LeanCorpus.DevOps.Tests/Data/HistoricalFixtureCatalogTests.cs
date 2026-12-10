@@ -11,8 +11,9 @@ public sealed class HistoricalFixtureCatalogTests
         string repositoryRoot = RepositoryPaths.Resolve(null, Directory.GetCurrentDirectory(), AppContext.BaseDirectory).RepositoryRoot;
 
         HistoricalFixtureCatalog catalog = HistoricalFixtureCatalog.Load(repositoryRoot);
-        HistoricalFixtureVersion version = Assert.Single(catalog.Versions);
+        HistoricalFixtureVersion version = catalog.GetVersion("3.1.1");
 
+        Assert.Equal(new[] { "3.1.1", "4.1.0" }, catalog.Versions.Select(static item => item.Version).Order(StringComparer.Ordinal));
         Assert.Equal("3.1.1", version.Version);
         Assert.Equal("LeanCorpus", version.PackageId);
         Assert.Equal("3.1.1", version.PackageVersion);
@@ -29,6 +30,23 @@ public sealed class HistoricalFixtureCatalogTests
         Assert.Equal(128, snapshot.Dimension);
         Assert.Equal(2, snapshot.BodyVersion);
         Assert.Equal("189d29dbe1fe84cbd5806ab56c32babcada457efdb1c3ff5da9f6530b11f2b9c", snapshot.ArchiveSha256);
+    }
+
+    [Fact]
+    public void LoadsThePinned410PostingsScenario()
+    {
+        string repositoryRoot = RepositoryPaths.Resolve(null, Directory.GetCurrentDirectory(), AppContext.BaseDirectory).RepositoryRoot;
+
+        HistoricalFixtureCatalog catalog = HistoricalFixtureCatalog.Load(repositoryRoot);
+        HistoricalFixtureVersion version = catalog.GetVersion("4.1.0");
+
+        Assert.Equal("LeanCorpus", version.PackageId);
+        Assert.Equal("5329a08f13276cc41788af23255a5ac82fdd1189108437b07aac654dd1fe9f80", version.PackageSha256);
+        Assert.Equal("86cf40693205c998e0da83bbea9a79c4030281c64c9d3266e56e8740527f1293", version.PackageAssemblySha256);
+        HistoricalFixtureScenario scenario = Assert.Single(version.Scenarios);
+        Assert.Equal("postings", scenario.Id);
+        Assert.Equal(new[] { "compound", "loose" }, scenario.Outputs.Select(static output => output.ArchiveRoot).Order(StringComparer.Ordinal));
+        Assert.All(scenario.Outputs, static output => Assert.NotNull(output.BaselineManifestSha256));
     }
 
     [Fact]
