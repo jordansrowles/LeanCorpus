@@ -2,7 +2,7 @@
 
 Indexes are explicitly registered by logical name and stored under an opaque physical ID. Community requires one shard and zero replicas. The schema is authoritative: unknown document fields, reserved _id and _raw names, invalid values, unsupported analyser references, and vector dimension mismatches are rejected.
 
-The schema field-type values are:
+The schema field-type values are numbers in REST JSON; `/v1/capabilities` lists the names this server supports:
 
 | Value | Type | Notes |
 | ---: | --- | --- |
@@ -14,6 +14,9 @@ The schema field-type values are:
 | 5 | DateTime | UTC date/time representation |
 | 6 | Binary | Binary value |
 | 7 | Vector | One fixed-size floating-point array |
+| 8 | GeoPoint | `{"lat":..,"lon":..}`, a GeoJSON `[lon, lat]` array or a `"lat,lon"` string |
+| 9 | GeoShape | A GeoJSON geometry object |
+| 10 | Ip | An IPv4 or IPv6 address |
 
 Text fields may name a configured analyser. Arrays require multiValued: true, except Vector fields, which are one fixed-size array. _id is generated from the operation document ID and _raw retains source JSON for bounded projection and inspection.
 
