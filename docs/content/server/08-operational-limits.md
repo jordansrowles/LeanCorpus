@@ -63,7 +63,10 @@ prefix.
 
 A start call over either queue limit is refused with `operation_queue_full`
 (HTTP 429, gRPC `ResourceExhausted`), marked retryable, and nothing is
-recorded. Finished operations count only towards the retention limit.
+recorded. A start that cannot be written to `operations.json`, for example
+because the disk is full, is refused with retryable `operation_store_unavailable`
+(HTTP 503, gRPC `Unavailable`) and the operation never runs. Finished operations
+count only towards the retention limit.
 
 ## Sign-in rate limiting
 
@@ -116,4 +119,4 @@ These are known gaps for the alpha, not planned behaviour:
   open while it is registered; delete it to release it.
 - **Qualification evidence.** `LeanCorpus.Client` is marked AOT-compatible and
   built with the trimming and AOT analysers, but no publish-and-run Native AOT
-  gate covers it yet. Studio has no automated browser test coverage.
+  gate covers it yet. Studio's browser suite runs on Linux only.

@@ -96,11 +96,15 @@ internal sealed class OperationRegistry : IDisposable
     /// <param name="keys">The scheduling keys; operations sharing a key run one at a time, in arrival order.</param>
     /// <param name="context">The caller's context, kept for the work and its audit.</param>
     /// <param name="work">The work; returns the result to publish.</param>
-    /// <exception cref="LocalExecutionException">The queue is full; the failure is retryable.</exception>
+    /// <exception cref="LocalExecutionException">
+    /// The queue is full, or the operation could not be recorded; both failures are retryable and the operation is
+    /// not kept, so it never runs.
+    /// </exception>
     internal async ValueTask<OperationStatus> StartAsync(OperationType type, string target, IReadOnlyList<string> keys, OperationContext context, Func<OperationRun, CancellationToken, Task<JsonElement?>> work)
     {
         ArgumentOutOfRangeException.ThrowIfZero(keys.Count);
         OperationEntry entry = new(new OperationStatus(Guid.NewGuid().ToString("N"), type, target, context.Caller.SubjectId, OperationState.Queued, _time.GetUtcNow()));
+        QueuedOperation queued = new(entry, keys, context, work);
         lock (_schedule)
         {
             ObjectDisposedException.ThrowIf(_shutdown.IsCancellationRequested, this);
@@ -114,9 +118,28 @@ internal sealed class OperationRegistry : IDisposable
                 _entries[entry.Status.OperationId] = entry;
                 Trim();
             }
-            _queue.AddLast(new QueuedOperation(entry, keys, context, work));
+            _queue.AddLast(queued);
         }
-        await PersistAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            await PersistAsync(CancellationToken.None).ConfigureAwait(false);
+            lock (_schedule)
+                queued.Recorded = true;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // An operation the store could not record is withdrawn, so a retry cannot run the same work twice.
+            lock (_schedule)
+            {
+                Remove(entry);
+                lock (_entries)
+                    _entries.Remove(entry.Status.OperationId);
+            }
+            throw new LocalExecutionException(new ApiFailure(
+                "operation_store_unavailable",
+                "The operation could not be recorded, so it was not started. Retry once the data root is writable.",
+                Retryable: true));
+        }
         Dispatch();
         return entry.Status;
     }
@@ -146,17 +169,22 @@ internal sealed class OperationRegistry : IDisposable
             return null;
         if (!entry.TryUpdate(status => status.IsTerminal ? null : status with { State = OperationState.Cancelling }))
             return entry.Status;
-        await PersistAsync(CancellationToken.None).ConfigureAwait(false);
         // Snapshot before cancelling: the operation can finish as soon as the token fires.
         OperationStatus requested = entry.Status;
         bool dequeued;
         lock (_schedule)
             dequeued = Remove(entry);
+        // Cancel before recording anything: a failed write must never leave the work running while it reports
+        // Cancelling. Completion records the final state.
         await entry.Cancellation.CancelAsync().ConfigureAwait(false);
         if (dequeued)
         {
             await CompleteAsync(entry, OperationState.Cancelled, null, null).ConfigureAwait(false);
             Dispatch();
+        }
+        else
+        {
+            await PersistQuietlyAsync().ConfigureAwait(false);
         }
         return requested;
     }
@@ -220,7 +248,8 @@ internal sealed class OperationRegistry : IDisposable
             {
                 LinkedListNode<QueuedOperation>? next = node.Next;
                 QueuedOperation queued = node.Value;
-                if (queued.Keys.Any(key => _busyKeys.Contains(key) || claimed.Contains(key)))
+                // An operation not yet recorded keeps its place but never starts, so a failed record can withdraw it.
+                if (!queued.Recorded || queued.Keys.Any(key => _busyKeys.Contains(key) || claimed.Contains(key)))
                 {
                     claimed.UnionWith(queued.Keys);
                 }
@@ -291,14 +320,7 @@ internal sealed class OperationRegistry : IDisposable
         ServerMetrics.CompletedOperations.Add(1,
             new KeyValuePair<string, object?>("type", entry.Status.Type.ToString()),
             new KeyValuePair<string, object?>("state", state.ToString()));
-        try
-        {
-            await PersistAsync(CancellationToken.None).ConfigureAwait(false);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            // The in-memory state stays truthful; the next successful save records it.
-        }
+        await PersistQuietlyAsync().ConfigureAwait(false);
     }
 
     /// <summary>Removes a still-queued operation. Callers hold the schedule lock.</summary>
@@ -328,8 +350,32 @@ internal sealed class OperationRegistry : IDisposable
             _entries.Remove(stale.Status.OperationId);
     }
 
+    private Exception? _failNextPersist;
+
+    /// <summary>When set, the next persist throws this instead of writing; tests use it to simulate a failing disk.</summary>
+    internal Exception? FailNextPersistForTesting
+    {
+        get => Volatile.Read(ref _failNextPersist);
+        set => Volatile.Write(ref _failNextPersist, value);
+    }
+
+    /// <summary>Records the current state, leaving it in memory only if the store cannot be written.</summary>
+    private async ValueTask PersistQuietlyAsync()
+    {
+        try
+        {
+            await PersistAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // The in-memory state stays truthful; the next successful save records it.
+        }
+    }
+
     private async ValueTask PersistAsync(CancellationToken cancellationToken)
     {
+        if (Interlocked.Exchange(ref _failNextPersist, null) is { } simulated)
+            throw simulated;
         await _persistLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         string temporary = Path.Combine(Path.GetDirectoryName(_path)!, $".{FileName}.{Guid.NewGuid():N}.tmp");
         try
@@ -350,5 +396,9 @@ internal sealed class OperationRegistry : IDisposable
     }
 
     /// <summary>An accepted operation waiting for a worker and its keys.</summary>
-    private sealed record QueuedOperation(OperationEntry Entry, IReadOnlyList<string> Keys, OperationContext Context, Func<OperationRun, CancellationToken, Task<JsonElement?>> Work);
+    private sealed record QueuedOperation(OperationEntry Entry, IReadOnlyList<string> Keys, OperationContext Context, Func<OperationRun, CancellationToken, Task<JsonElement?>> Work)
+    {
+        /// <summary>Whether <c>operations.json</c> holds the operation, so it may start. Read and written under the schedule lock.</summary>
+        internal bool Recorded { get; set; }
+    }
 }

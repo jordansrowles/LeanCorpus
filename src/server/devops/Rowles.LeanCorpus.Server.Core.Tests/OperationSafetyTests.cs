@@ -1,9 +1,11 @@
+using System.Text.Json;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Operations;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Search;
 using Rowles.LeanCorpus.Server.Abstractions.Serialisation;
 using Rowles.LeanCorpus.Server.Core.Configuration;
+using Rowles.LeanCorpus.Server.Core.Execution;
 using Rowles.LeanCorpus.Server.Core.Operations;
 using Rowles.LeanCorpus.Server.Core.Runtime;
 using Rowles.LeanCorpus.Server.Core.Services;
@@ -129,6 +131,52 @@ public sealed class OperationSafetyTests
         {
             await scope.DisposeAsync();
         }
+    }
+
+    [Fact]
+    public async Task AnOperationTheStoreCannotRecordIsRefusedAndNeverRuns()
+    {
+        await using IndexScope scope = await OpenAsync(options => options.MaximumConcurrentOperations = 1);
+        OperationRegistry registry = scope.Server.OperationsForTesting;
+
+        registry.FailNextPersistForTesting = new IOException("The disk is full.");
+        ServiceResult<OperationStatus> refused = await scope.Server.StartForceMergeAsync(new StartForceMergeRequest(IndexScope.IndexName));
+        Assert.Equal(("operation_store_unavailable", true), (refused.Failure?.Code, refused.Failure?.Retryable));
+        Assert.Empty((await scope.Server.ListOperationsAsync()).Value!);
+
+        // A refused operation must not be started later by another operation's dispatch.
+        int refusedRuns = 0;
+        registry.FailNextPersistForTesting = new IOException("The disk is full.");
+        LocalExecutionException failure = await Assert.ThrowsAsync<LocalExecutionException>(async () =>
+            await registry.StartAsync(OperationType.ForceMerge, "refused", Tester, (_, _) =>
+            {
+                Interlocked.Increment(ref refusedRuns);
+                return Task.FromResult<JsonElement?>(null);
+            }));
+        Assert.Equal("operation_store_unavailable", failure.Failure.Code);
+        OperationStatus later = await registry.StartAsync(OperationType.ForceMerge, "later", Tester, (_, _) => Task.FromResult<JsonElement?>(null));
+        Assert.Equal(OperationState.Succeeded, (await WatchAsync(scope.Server, later.OperationId))[^1].State);
+        Assert.Equal(0, Volatile.Read(ref refusedRuns));
+        Assert.Equal([later.OperationId], (await scope.Server.ListOperationsAsync()).Value!.Select(status => status.OperationId));
+    }
+
+    [Fact]
+    public async Task CancellingARunningOperationStopsItEvenWhenTheStoreCannotBeWritten()
+    {
+        await using IndexScope scope = await OpenAsync();
+        OperationRegistry registry = scope.Server.OperationsForTesting;
+        TaskCompletionSource running = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        OperationStatus started = await registry.StartAsync(OperationType.ForceMerge, "target", Tester, async (_, token) =>
+        {
+            running.SetResult();
+            await Task.Delay(Timeout.Infinite, token);
+            return null;
+        });
+        await running.Task.WaitAsync(Deadline);
+
+        registry.FailNextPersistForTesting = new IOException("The disk is full.");
+        Assert.Equal(OperationState.Cancelling, (await scope.Server.CancelOperationAsync(started.OperationId)).Value!.State);
+        Assert.Equal(OperationState.Cancelled, (await WatchAsync(scope.Server, started.OperationId))[^1].State);
     }
 
     #endregion
