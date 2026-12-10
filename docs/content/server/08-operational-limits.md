@@ -63,7 +63,10 @@ prefix.
 
 A start call over either queue limit is refused with `operation_queue_full`
 (HTTP 429, gRPC `ResourceExhausted`), marked retryable, and nothing is
-recorded. Finished operations count only towards the retention limit.
+recorded. A start that cannot be written to `operations.json`, for example
+because the disk is full, is refused with retryable `operation_store_unavailable`
+(HTTP 503, gRPC `Unavailable`) and the operation never runs. Finished operations
+count only towards the retention limit.
 
 ## Sign-in rate limiting
 
@@ -77,9 +80,17 @@ hashing. These settings live under `LeanCorpus:Security`.
 | `SignInWindow` | 1 minute | The fixed window for the per-address limit |
 | `MaximumConcurrentSignIns` | 4 | Sign-ins checked at once across the server |
 | `MaximumFailedSignIns` | 5 | Failures before Identity locks a user out |
+| `LockoutDuration` | 5 minutes | How long a locked-out user stays locked |
 
 A refused attempt returns HTTP 429 with `Retry-After` and is audited as
-`rate_limited`. Behind a reverse proxy, configure forwarded headers so the
+`rate_limited`. A wrong password and a locked account show the same message, so
+the page does not reveal which user names exist; the audit log records
+`invalid_credentials` or `locked_out`. An administrator can end a lockout from
+the Users page (Unlock) or by setting a new password. Anyone who can reach the
+sign-in page can lock an account, the last administrator included, for
+`LockoutDuration`; if no other administrator is available, wait for it to pass.
+Keep the default loopback listeners, or limit who can reach the sign-in page,
+when that matters. Behind a reverse proxy, configure forwarded headers so the
 client address is the caller's, not the proxy's.
 
 ## Audit log delivery
@@ -91,8 +102,13 @@ records, retries with a backoff of up to five seconds, and keeps at most
 oldest. Records still pending when the server stops are lost. Losses are counted
 by the `leancorpus.server.audit.lost` metric, write failures by
 `leancorpus.server.audit.write_failures`, and the Studio audit page shows a
-warning while records are pending or have been lost. The audit log is therefore
-best-effort evidence, not a transactional record of every request.
+warning while records are pending or have been lost. A host that does not run
+hosted services, or a record published after the writer has stopped, is written
+inline; if that write fails the record is lost and counted, and the request is
+unaffected. A batch that fails part-way is cut back before its retry; if that
+also fails, the retry can repeat lines, so delivery is at least once. The audit
+log is therefore best-effort evidence, not a transactional record of every
+request.
 
 ## Admin UI over code-registered indexes
 
@@ -116,4 +132,4 @@ These are known gaps for the alpha, not planned behaviour:
   open while it is registered; delete it to release it.
 - **Qualification evidence.** `LeanCorpus.Client` is marked AOT-compatible and
   built with the trimming and AOT analysers, but no publish-and-run Native AOT
-  gate covers it yet. Studio has no automated browser test coverage.
+  gate covers it yet. Studio's browser suite runs on Linux only.

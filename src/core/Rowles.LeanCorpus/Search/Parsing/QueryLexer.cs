@@ -16,10 +16,7 @@ internal sealed class QueryLexer
         if (_limitsAreComplexity)
             throw new QueryParseLimitException(message, offset);
 
-        if (offset is int value)
-            throw new QueryParseException(message, value);
-
-        throw new QueryParseException(message);
+        throw QueryParseException.LimitExceeded(message, offset);
     }
 
     private static bool ContainsEscape(ReadOnlySpan<char> raw)

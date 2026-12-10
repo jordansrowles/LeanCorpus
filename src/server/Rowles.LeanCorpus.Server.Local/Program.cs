@@ -23,6 +23,10 @@ string[] configuredGrpcListeners = builder.Configuration.GetSection("LeanCorpus:
 // HTTP/2 gRPC listener: gRPC then needs an https:// address or an HTTP/2 Kestrel endpoint.
 bool hostOwnsListeners = string.IsNullOrWhiteSpace(builder.Configuration["urls"])
     && !builder.Configuration.GetSection("Kestrel:Endpoints").Exists();
+// Build output carries the development static web assets manifest, which maps Studio's and Fluent UI's files to their
+// project and package folders; without it a host run from build output outside Development serves empty assets.
+// Published output has no such manifest and serves its own wwwroot, so this does nothing there.
+builder.WebHost.UseStaticWebAssets();
 builder.WebHost.ConfigureKestrel(options =>
 {
     options.Limits.MaxRequestBodySize = builder.Configuration.GetValue<long?>("LeanCorpus:MaximumRequestBodyBytes") ?? 104_857_600;
@@ -41,6 +45,8 @@ builder.Services
     .AddLeanCorpusServerAspNetCore()
     .AddLeanCorpusServerSecurity(dataRoot, options => builder.Configuration.GetSection(LeanCorpusSecurityOptions.SectionName).Bind(options))
     .AddLeanCorpusStudio();
+// Throw on malformed requests so the exception handler can answer them with the standard failure envelope.
+builder.Services.Configure<Microsoft.AspNetCore.Routing.RouteHandlerOptions>(options => options.ThrowOnBadRequest = true);
 builder.Services.AddGrpc();
 builder.Services.AddRequestDecompression();
 builder.Services.AddResponseCompression(options =>

@@ -52,7 +52,7 @@ Accounts are ASP.NET Core Identity users. Sign-in uses Identity's application co
 
 An open Studio page keeps its own connection to the server. Before every action Studio checks that the user still exists and that their role and password have not changed, and it rechecks open pages every 30 seconds, so changing a user's role or password stops their open pages at once: the next action is refused with `session_expired` and they must sign in again. Each action is audited with transport `studio` under the user who took it.
 
-Pages send a Content-Security-Policy that allows scripts only from the host or with a nonce issued for that response, forbids framing, foreign form targets and connections to other origins, and allows inline styles, which Fluent UI's components need. Document text, index names and search results are always shown as text, never as markup.
+Pages send a Content-Security-Policy that allows scripts only from the host, forbids framing, foreign form targets and connections to other origins, and allows inline styles, which Fluent UI's components need. Document text, index names and search results are always shown as text, never as markup.
 
 ## Admin UI in your own application
 

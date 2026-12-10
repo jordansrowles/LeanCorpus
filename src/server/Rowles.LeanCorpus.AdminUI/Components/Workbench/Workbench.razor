@@ -47,11 +47,22 @@ else
                         <FluentButton Appearance="ButtonAppearance.Subtle" OnClick="Cancel" data-action="workbench-cancel">Cancel</FluentButton>
                     }
                 </div>
+                @if (selected.ChangesData && !_confirmed)
+                {
+                    <p class="lc-note" data-role="workbench-confirm-hint">Tick "I understand this changes data" to enable @selected.Title.</p>
+                }
             </div>
             <FailureMessage Failure="_outcome?.Failure" RequestId="@_outcome?.RequestId" />
             @if (_outcome is { Failure: null, Result: { } result })
             {
-                <p class="lc-note" data-status="success">@selected.Title finished. Request <code>@_outcome.RequestId</code>.</p>
+                @if (StartedOperation(result) is { } operationId)
+                {
+                    <p class="lc-note" data-status="success">@selected.Title started as operation <code>@operationId</code>; it runs in the background. Follow it under Operations. Request <code>@_outcome.RequestId</code>.</p>
+                }
+                else
+                {
+                    <p class="lc-note" data-status="success">@selected.Title finished. Request <code>@_outcome.RequestId</code>.</p>
+                }
                 <JsonView Value="result" Label="@($"{selected.Title} response")" />
             }
         }
@@ -59,6 +70,12 @@ else
 }
 
 @code {
+    /// <summary>The operation identifier when the response is a background operation the action started.</summary>
+    private static string? StartedOperation(JsonElement result) =>
+        result.ValueKind == JsonValueKind.Object && result.TryGetProperty("operationId", out JsonElement id) && id.ValueKind == JsonValueKind.String
+            ? id.GetString()
+            : null;
+
     private readonly RequestGate _gate = new();
     private List<WorkbenchAction> _visible = [];
     private WorkbenchAction? _selected;

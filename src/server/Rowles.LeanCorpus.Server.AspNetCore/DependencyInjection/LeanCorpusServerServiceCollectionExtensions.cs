@@ -79,6 +79,9 @@ public static class LeanCorpusServerServiceCollectionExtensions
         // still replace it with their own provider by registering one afterwards.
         services.AddSingleton<IAuthenticationProvider, AspNetCoreAuthenticationProvider>();
         services.AddProblemDetails();
+        // Binding failures reach this only when the host sets RouteHandlerOptions.ThrowOnBadRequest and uses the
+        // exception handler middleware; otherwise ASP.NET Core answers them with an empty 400.
+        services.AddExceptionHandler<RequestBindingExceptionHandler>();
         return services;
     }
 }

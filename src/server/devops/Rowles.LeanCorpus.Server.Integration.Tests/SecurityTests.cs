@@ -87,6 +87,12 @@ public sealed class SecurityTests
         Assert.True(host.Security.RevokeApiKey(id).Succeeded);
         await SendAsync(viewer, HttpMethod.Get, "/v1/indices", null, HttpStatusCode.Unauthorized);
         Assert.Null(host.Security.VerifyApiKey(key));
+        // The audit record names the retired key, so an administrator can see it is still in use.
+        AuditLogReader reader = host.Services.GetRequiredService<AuditLogReader>();
+        IReadOnlyList<AuditRecord> records = await WaitForAuditAsync(reader, static records => records.Any(record => record.FailureCode == "unauthenticated"));
+        Assert.Equal($"API key '{id}' was revoked.", Assert.Single(records, record => record.FailureCode == "unauthenticated").Detail);
+        Assert.Null(host.Security.VerifyApiKey(key + "x", out string? guessed));
+        Assert.Equal("The API key is unknown.", guessed);
 
         (CreatedApiKey? expired, string? error) = host.Security.CreateApiKey("short", LeanCorpusRoles.Viewer, "test", DateTimeOffset.UtcNow.AddMinutes(-1));
         Assert.Null(expired);

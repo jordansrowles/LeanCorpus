@@ -23,7 +23,7 @@ internal static class ServiceResultHttpExtensions
         "idempotency_conflict" or "write_conflict" => StatusCodes.Status409Conflict,
         "unauthenticated" => StatusCodes.Status401Unauthorized,
         "forbidden" => StatusCodes.Status403Forbidden,
-        "route_unavailable" or "consistency_unavailable" or "consistency_wait_timeout" or "consistency_wait_cancelled" or "server_stopping" or "inspection_unavailable" => StatusCodes.Status503ServiceUnavailable,
+        "route_unavailable" or "consistency_unavailable" or "consistency_wait_timeout" or "consistency_wait_cancelled" or "server_stopping" or "inspection_unavailable" or "operation_store_unavailable" => StatusCodes.Status503ServiceUnavailable,
         "document_too_large" => StatusCodes.Status413PayloadTooLarge,
         "search_session_limit_reached" or "scan_limit_reached" or "operation_queue_full" => StatusCodes.Status429TooManyRequests,
         "unsupported_query" or "unsupported_search" or "unsupported_facet" or "explain_not_supported" or "inspection_not_supported" or "durability_not_supported" => StatusCodes.Status422UnprocessableEntity,

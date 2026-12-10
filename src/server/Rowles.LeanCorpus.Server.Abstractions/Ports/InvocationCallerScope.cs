@@ -13,8 +13,9 @@ namespace Rowles.LeanCorpus.Server.Abstractions.Ports;
 /// <para>
 /// The scope flows with the asynchronous call and is restored when the returned handle is disposed, so concurrent
 /// users never see each other's caller. Only trusted host code can set it: values must come from verified server
-/// state, never from request data. Background work started by a call keeps the operation context it was accepted
-/// with, not this scope.
+/// state, never from request data. <see cref="System.Threading.AsyncLocal{T}"/> values flow into tasks and timers
+/// started inside the scope, so server code that starts long-lived background work suppresses execution context flow
+/// there; that work acts for the operation context it was accepted with, not for this scope.
 /// </para>
 /// </remarks>
 public static class InvocationCallerScope

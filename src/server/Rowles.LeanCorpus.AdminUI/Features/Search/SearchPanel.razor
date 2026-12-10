@@ -90,7 +90,31 @@
     {
         <details class="lc-details" open>
             <summary>Facets</summary>
-            <JsonView Value="facets" Label="Facets" />
+            @if (facets.ValueKind == JsonValueKind.Array)
+            {
+                @foreach (JsonElement facet in facets.EnumerateArray())
+                {
+                    <div class="lc-scroll" data-facet="@Text(facet, "name")">
+                        <table class="lc-table">
+                            <caption>@Text(facet, "name") (@Completeness(facet))</caption>
+                            <thead><tr><th scope="col">Value</th><th scope="col">Documents</th></tr></thead>
+                            <tbody>
+                                @if (facet.TryGetProperty("buckets", out JsonElement buckets) && buckets.ValueKind == JsonValueKind.Array)
+                                {
+                                    @foreach (JsonElement bucket in buckets.EnumerateArray())
+                                    {
+                                        <tr><td>@Text(bucket, "key")</td><td>@Text(bucket, "count")</td></tr>
+                                    }
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            }
+            <details class="lc-details">
+                <summary>Facets as JSON</summary>
+                <JsonView Value="facets" Label="Facets" />
+            </details>
         </details>
     }
     @if (Part("aggregations") is { } aggregations)
@@ -233,7 +257,25 @@
         _requestId = requestId;
     }
 
-    // Facets, aggregations and the next cursor are shown as the JSON the API returns.
+    /// <summary>A property as text: strings as they are, numbers and other values as their JSON.</summary>
+    private static string Text(JsonElement element, string property) =>
+        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(property, out JsonElement value)
+            ? value.ValueKind == JsonValueKind.String ? value.GetString() ?? string.Empty : value.GetRawText()
+            : string.Empty;
+
+    /// <summary>A facet's completeness as a word, whether the API sent the name or its number.</summary>
+    private static string Completeness(JsonElement facet)
+    {
+        if (!facet.TryGetProperty("completeness", out JsonElement value))
+            return "completeness unknown";
+        if (value.ValueKind == JsonValueKind.String)
+            return (value.GetString() ?? string.Empty).ToLowerInvariant();
+        return value.TryGetInt32(out int number) && Enum.IsDefined((FacetCompleteness)number)
+            ? ((FacetCompleteness)number).ToString().ToLowerInvariant()
+            : value.GetRawText();
+    }
+
+    // Aggregations and the next cursor are shown as the JSON the API returns; facets as tables, with their JSON.
     private JsonElement? Part(string name) =>
         _responseJson is { ValueKind: JsonValueKind.Object } json && json.TryGetProperty(name, out JsonElement part)
             && part.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined)

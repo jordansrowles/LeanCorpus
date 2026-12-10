@@ -444,7 +444,10 @@ public sealed partial class LocalServerCore
         run.Report(copied + failed, total, "committing");
         Current(destination).Runtime.CommitOrThrow(refresh: true);
         if (request.SwapAlias is not { } alias)
+        {
+            run.Report(copied + failed, total, "completed");
             return JsonSerializer.SerializeToElement(new ReindexResult(copied, failed, failures), ServerJsonSerialiserContext.Default.ReindexResult);
+        }
         if (failed > 0)
         {
             // An incomplete copy never takes live traffic: the alias stays where it was, and the operation fails with
@@ -459,6 +462,7 @@ public sealed partial class LocalServerCore
         run.Report(copied, total, "swapping alias");
         if (await SwapAliasAsync(alias, Current(destination).Registration.Name, CancellationToken.None).ConfigureAwait(false) is { } refused)
             throw new LocalExecutionException(refused);
+        run.Report(copied, total, "completed");
         return JsonSerializer.SerializeToElement(new ReindexResult(copied, failed, failures, alias), ServerJsonSerialiserContext.Default.ReindexResult);
     }
 

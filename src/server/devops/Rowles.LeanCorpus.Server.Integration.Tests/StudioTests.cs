@@ -168,6 +168,16 @@ public sealed partial class StudioTests
                 await SubmitAsync(browser, "/studio/sign-in", "/studio/sign-in", "sign-in", new() { ["Input.UserName"] = "admin", ["Input.Password"] = AdministratorPassword },
                     HttpStatusCode.OK, expectText: "temporarily locked");
                 Assert.True(Assert.Single(host.Security.ListUsers()).IsLockedOut);
+                // An unknown user gets the same message, so the page does not reveal which names exist.
+                await SubmitAsync(browser, "/studio/sign-in", "/studio/sign-in", "sign-in", new() { ["Input.UserName"] = "nobody", ["Input.Password"] = "not the password" },
+                    HttpStatusCode.OK, expectText: "The user name or password is incorrect, or the account is temporarily locked.");
+
+                // Unlocking keeps the password and lets the user sign in again.
+                Assert.True((await host.WithUsersAsync(users => users.UnlockUserAsync("admin"))).Succeeded);
+                Assert.False(Assert.Single(host.Security.ListUsers()).IsLockedOut);
+                for (int attempt = 0; attempt < 3; attempt++)
+                    await SubmitAsync(browser, "/studio/sign-in", "/studio/sign-in", "sign-in", new() { ["Input.UserName"] = "admin", ["Input.Password"] = "not the password" }, HttpStatusCode.OK);
+                Assert.True(Assert.Single(host.Security.ListUsers()).IsLockedOut);
 
                 // An administrator password reset clears the lockout.
                 Assert.True((await host.WithUsersAsync(users => users.SetPasswordAsync("admin", "a replacement password"))).Succeeded);
@@ -325,9 +335,9 @@ public sealed partial class StudioTests
         Match script = ScriptPolicyPattern().Match(policy);
         Assert.True(script.Success, policy);
         Assert.DoesNotContain("unsafe", script.Value, StringComparison.Ordinal);
-        // Fluent UI needs inline styles (ADR-S008); scripts stay limited to same-origin files and the nonce.
+        // Fluent UI needs inline styles (ADR-S008); scripts stay limited to same-origin files.
         Assert.Contains("style-src 'self' 'unsafe-inline'", policy, StringComparison.Ordinal);
-        Assert.Contains("'nonce-", script.Value, StringComparison.Ordinal);
+        Assert.Equal("script-src 'self'", script.Value.TrimEnd(';', ' '));
         Assert.Equal("nosniff", Assert.Single(response.Headers.GetValues("X-Content-Type-Options")));
         Assert.Equal("DENY", Assert.Single(response.Headers.GetValues("X-Frame-Options")));
     }

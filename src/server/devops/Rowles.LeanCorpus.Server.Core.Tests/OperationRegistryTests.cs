@@ -104,6 +104,7 @@ public sealed class OperationRegistryTests
 
         OperationStatus copied = await RunAsync(scope.Server, await scope.Server.StartReindexAsync(new StartReindexRequest(IndexScope.IndexName, "target", new TermQueryDefinition("brand", "peak"), BatchSize: 1)));
         Assert.Equal(OperationState.Succeeded, copied.State);
+        Assert.Equal("completed", copied.Progress?.Stage);
         ReindexResult result = copied.Result!.Value.Deserialize(ServerJsonSerialiserContext.Default.ReindexResult)!;
         // price 12.5 does not fit the destination's Int64 field.
         Assert.Equal((2L, 1L), (result.Copied, result.Failed));

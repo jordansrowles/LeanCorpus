@@ -21,9 +21,13 @@ public sealed class ApiKeyAuthenticationHandler(
         if (header is null || !header.StartsWith(LeanCorpusAuthenticationDefaults.ApiKeyAuthorizationPrefix, StringComparison.OrdinalIgnoreCase))
             return Task.FromResult(AuthenticateResult.NoResult());
         string presented = header[LeanCorpusAuthenticationDefaults.ApiKeyAuthorizationPrefix.Length..].Trim();
-        VerifiedPrincipal? principal = security.VerifyApiKey(presented);
+        VerifiedPrincipal? principal = security.VerifyApiKey(presented, out string? rejection);
         if (principal is null)
+        {
+            // The caller still sees one generic failure; the audit record says which credential was refused and why.
+            Context.Items[LeanCorpusAuthenticationDefaults.ApiKeyRejectionItem] = rejection;
             return Task.FromResult(AuthenticateResult.Fail("The API key is not valid, has expired or was revoked."));
+        }
         ClaimsIdentity identity = new(
             [
                 new Claim(ClaimTypes.NameIdentifier, principal.SubjectId),

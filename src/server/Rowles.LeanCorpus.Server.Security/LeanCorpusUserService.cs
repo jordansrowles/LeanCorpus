@@ -72,6 +72,17 @@ public sealed class LeanCorpusUserService(
         return From(await users.ResetAccessFailedCountAsync(user).ConfigureAwait(false));
     }
 
+    /// <summary>Ends a user's lockout and clears their failed sign-in count without changing their password.</summary>
+    public async Task<SecurityResult> UnlockUserAsync(string userName)
+    {
+        if (await FindAsync(userName).ConfigureAwait(false) is not { } user)
+            return SecurityResult.Fail("The user does not exist.");
+        IdentityResult unlocked = await users.SetLockoutEndDateAsync(user, null).ConfigureAwait(false);
+        if (!unlocked.Succeeded)
+            return From(unlocked);
+        return From(await users.ResetAccessFailedCountAsync(user).ConfigureAwait(false));
+    }
+
     /// <summary>Deletes a user. The last administrator cannot be deleted.</summary>
     public async Task<SecurityResult> DeleteUserAsync(string userName)
     {
