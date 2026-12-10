@@ -20,7 +20,7 @@ registry.json is version-one JSON containing logical names, opaque physical IDs,
 
 Committed engine files and registrations are reopened after a clean stop and restart. A logical name never becomes an implicit directory name, and an unknown name does not create storage.
 
-The reference host is secure by default. `system/security.json` holds users, API keys (secret hashes only) and their roles. Users are ASP.NET Core Identity users: Identity hashes passwords, applies lockout and issues the security stamp that ends sessions. It is written atomically and, on Unix, readable only by the owner; `system`, `system/keys` (Data Protection keys for sign-in cookies) and `system/audit` are owner-only directories. Back up `system/` with the indexes, and treat it as a secret.
+The reference host is secure by default. `system/security.json` holds users, API keys (secret hashes only) and their roles. Users are ASP.NET Core Identity users: Identity hashes passwords, applies lockout and issues the security stamp that ends sessions. It is written atomically and, on Unix, readable only by the owner; `system`, `system/keys` (Data Protection keys for sign-in cookies) and `system/audit` are owner-only directories. Back up `system/` with the indexes, and treat it as a secret. The Data Protection keys are stored unencrypted at rest, protected only by those file permissions; that is acceptable for a loopback host. When hosting for other machines, protect the key ring with an encryptor in the host (for example `ProtectKeysWithCertificate`), or keep the data root on an encrypted volume.
 
 Each user and key holds one role, and each role includes the ones above it. REST, gRPC and Studio apply the same table because all three call the server core:
 

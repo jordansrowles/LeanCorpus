@@ -37,7 +37,8 @@ internal static class ReferenceHostListeners
     {
         (bool https, string host, int port) = Parse(listener);
         // HTTPS negotiates HTTP/1.1 or HTTP/2 per connection; plain HTTP cannot, so a gRPC listener there is HTTP/2 only.
-        HttpProtocols protocols = https ? HttpProtocols.Http1AndHttp2 : grpcOnly ? HttpProtocols.Http2 : HttpProtocols.Http1AndHttp2;
+        // Cleartext HTTP/2 needs prior knowledge, which browsers never use, so a plain browser listener speaks HTTP/1.1 only.
+        HttpProtocols protocols = https ? HttpProtocols.Http1AndHttp2 : grpcOnly ? HttpProtocols.Http2 : HttpProtocols.Http1;
         void Configure(Microsoft.AspNetCore.Server.Kestrel.Core.ListenOptions options)
         {
             options.Protocols = protocols;

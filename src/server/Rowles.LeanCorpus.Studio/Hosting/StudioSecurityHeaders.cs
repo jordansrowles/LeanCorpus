@@ -29,7 +29,10 @@ internal sealed class StudioSecurityHeaders(RequestDelegate next)
             headers.XContentTypeOptions = "nosniff";
             headers.XFrameOptions = "DENY";
             headers["Referrer-Policy"] = "no-referrer";
-            headers.CacheControl = "no-store";
+            // The values antiforgery sets on pages with forms; setting anything else makes it override them and log a
+            // warning on every response.
+            headers.CacheControl = "no-cache, no-store";
+            headers.Pragma = "no-cache";
         }
         return next(context);
     }
