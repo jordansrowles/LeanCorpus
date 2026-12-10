@@ -17,7 +17,7 @@ public sealed class CleanServiceTests
             CreateFile(paths.ArtifactRoot, relative);
         }
 
-        foreach (var relative in new[] { "package/release/package.nupkg", "benchmark/cache/data/corpus.bin", "benchmark/runs/previous/report.json", "dataforge/reference/corpus.bin" })
+        foreach (var relative in new[] { "package/release/package.nupkg", "benchmark/cache/data/corpus.bin", "benchmark/runs/previous/report.json", "dataforge/reference/corpus.bin", "lab/runs/previous/preparation/workload.dll" })
         {
             CreateFile(paths.ArtifactRoot, relative);
         }
@@ -32,6 +32,7 @@ public sealed class CleanServiceTests
         Assert.True(File.Exists(Path.Combine(paths.ArtifactRoot, "benchmark", "cache", "data", "corpus.bin")));
         Assert.True(File.Exists(Path.Combine(paths.ArtifactRoot, "benchmark", "runs", "previous", "report.json")));
         Assert.True(File.Exists(Path.Combine(paths.ArtifactRoot, "dataforge", "reference", "corpus.bin")));
+        Assert.True(File.Exists(Path.Combine(paths.ArtifactRoot, "lab", "runs", "previous", "preparation", "workload.dll")));
     }
 
     [Fact]
@@ -99,7 +100,7 @@ public sealed class CleanServiceTests
     public void RunCategoryCataloguePreservesStableNamesAndDistribution()
     {
         Assert.Equal(
-            ["build", "test", "coverage", "benchmark", "diagnostics", "report", "package", "distribution", "docs", "data", "dataforge", "server"],
+            ["build", "test", "coverage", "benchmark", "lab", "diagnostics", "report", "package", "distribution", "docs", "data", "dataforge", "server"],
             ArtifactPaths.RunCategories.Select(static category => category.Id));
     }
 

@@ -18,6 +18,7 @@ Use this directory when you need to run or extend LeanCorpus tests, benchmarks, 
 | Validate Native AOT through the managed executor | `./devops aot` |
 | Attach standard .NET diagnostics | `./devops diagnostics ps` |
 | Generate coverage and HTML | `./devops coverage -Clean -GenerateReport` |
+| Run a serial research playlist | `./devops lab run src/devops/labs/integrated-qualification.playlist.json` |
 | List benchmark suites | `./devops benchmark --list` |
 | Build a release archive | `./devops distribute --rid linux-x64` |
 | Build documentation | `./devops docs build` |
@@ -331,3 +332,5 @@ in the contributor guide's DevOps entry point and defined in
 > configuration or generator.
 
 To add tests or tooling, continue with [CONTRIBUTING.md](CONTRIBUTING.md).
+
+Lab definitions and workload contracts are documented in [the lab runner guide](../../docs/content/contributors/lab-runner.md).

@@ -16,7 +16,7 @@ internal sealed class WorkloadRunner(Func<WorkloadRequest, IWorkloadEngine>? eng
         if (Directory.Exists(request.IndexPath) && Directory.EnumerateFileSystemEntries(request.IndexPath).Any())
             throw new InvalidDataException("The workload requires a new empty index directory; existing data is never removed.");
         Directory.CreateDirectory(request.IndexPath);
-        var samples = new SampleRecorder(request.DocumentCount + request.SearchOperations);
+        var samples = new SampleRecorder(request.DocumentCount + request.SearchOperations, request.RecordAllLatencies);
         var committedIds = new HashSet<string>(StringComparer.Ordinal);
         var pending = new Dictionary<string, (int Ordinal, long Started)>(StringComparer.Ordinal);
         var searchIds = new ConcurrentDictionary<int, string>();
@@ -37,8 +37,10 @@ internal sealed class WorkloadRunner(Func<WorkloadRequest, IWorkloadEngine>? eng
         var peakQueue = 0;
         var verifiedIds = Array.Empty<string>();
         var clock = new Stopwatch();
+        long measureStarted = 0;
         var gcBefore = new[] { GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2) };
         long allocationBefore = 0;
+        var pauseBefore = GC.GetTotalPauseDuration();
         using var process = Process.GetCurrentProcess();
         var cpuBefore = TimeSpan.Zero;
         var cpuAvailable = true;
@@ -63,6 +65,8 @@ internal sealed class WorkloadRunner(Func<WorkloadRequest, IWorkloadEngine>? eng
         WorkloadResult Snapshot(string state) => new()
         {
             Request = request, Outcome = state, DatasetSha256 = datasetHash,
+            SamplePolicy = request.RecordAllLatencies ? "all-operations" : "deterministic-operation-stride; at-most-4096-per-kind",
+            QueryContract = request.SearchArrivalRatePerSecond > 0 ? "uncached-positive-id-term; fixed-arrival-rate; latency-from-scheduled-start" : "uncached-positive-id-term; matched-preloaded-query-sequence",
             PreloadedDocuments = preload, AdmittedDocuments = admitted, CommittedDocuments = committed,
             VisibleDocuments = visible, CompletedSearches = searches, FailedOperations = failed,
             CancelledOperations = state is "Cancelled" or "TimedOut" || state == "Failed" && clock.Elapsed > TimeSpan.Zero
@@ -160,6 +164,8 @@ internal sealed class WorkloadRunner(Func<WorkloadRequest, IWorkloadEngine>? eng
                 try { cpuBefore = process.TotalProcessorTime; }
                 catch (Exception exception) { cpuAvailable = false; unavailable["cpuSeconds"] = exception.Message; }
             }
+            pauseBefore = GC.GetTotalPauseDuration();
+            measureStarted = Stopwatch.GetTimestamp();
             clock.Start();
             deadline.CancelAfter(request.DurationMilliseconds);
             var queue = Channel.CreateBounded<(int Ordinal, WorkloadDocument Document)>(new BoundedChannelOptions(request.QueueCapacity)
@@ -202,7 +208,7 @@ internal sealed class WorkloadRunner(Func<WorkloadRequest, IWorkloadEngine>? eng
                 catch { await linked.CancelAsync().ConfigureAwait(false); throw; }
             }, CancellationToken.None)).ToArray();
             var queryOrdinal = -1;
-            var queryWorkers = Enumerable.Range(0, request.Concurrency).Select(_ => Task.Run(() =>
+            var queryWorkers = Enumerable.Range(0, request.Concurrency).Select(_ => Task.Run(async () =>
             {
                 try
                 {
@@ -214,7 +220,16 @@ internal sealed class WorkloadRunner(Func<WorkloadRequest, IWorkloadEngine>? eng
                         if (ordinal % 128 == 0) CheckBudget();
                         // The query sequence never depends on engine ingestion speed or refresh races.
                         var id = documents[ordinal % preload].Id;
-                        var started = Stopwatch.GetTimestamp();
+                        var started = request.SearchArrivalRatePerSecond == 0 ? Stopwatch.GetTimestamp()
+                            : measureStarted + (long)(ordinal * (double)Stopwatch.Frequency / request.SearchArrivalRatePerSecond);
+                        if (request.SearchArrivalRatePerSecond > 0)
+                        {
+                            while (Stopwatch.GetTimestamp() < started)
+                            {
+                                var remaining = Stopwatch.GetElapsedTime(Stopwatch.GetTimestamp(), started);
+                                await Task.Delay(remaining > TimeSpan.FromMilliseconds(1) ? remaining : TimeSpan.FromMilliseconds(1), token).ConfigureAwait(false);
+                            }
+                        }
                         var actual = engine.Find(id);
                         var ended = Stopwatch.GetTimestamp();
                         if (actual != id) throw new InvalidDataException("A positive term request returned an incorrect logical ID.");
@@ -257,6 +272,9 @@ internal sealed class WorkloadRunner(Func<WorkloadRequest, IWorkloadEngine>? eng
         {
             clock.Stop();
             deadline.CancelAfter(Timeout.Infinite);
+            counters["gcPauseMilliseconds"] = (GC.GetTotalPauseDuration() - pauseBefore).TotalMilliseconds;
+            counters["managedHeapBytes"] = GC.GetGCMemoryInfo().HeapSizeBytes;
+            counters["managedCommittedBytes"] = GC.GetGCMemoryInfo().TotalCommittedBytes;
             counters["allocatedBytes"] = allocationBefore == 0 ? 0 : GC.GetTotalAllocatedBytes(precise: true) - allocationBefore;
             for (var generation = 0; generation < 3; generation++) counters[$"gcGen{generation}"] = GC.CollectionCount(generation) - gcBefore[generation];
             try
@@ -285,11 +303,11 @@ internal sealed class WorkloadRunner(Func<WorkloadRequest, IWorkloadEngine>? eng
     }
 }
 
-internal sealed class SampleRecorder(int operations)
+internal sealed class SampleRecorder(int operations, bool recordAll = false)
 {
     private readonly object gate = new();
     private readonly List<LatencySample> samples = [];
-    private readonly int stride = Math.Max(1, (operations + 4095) / 4096);
+    private readonly int stride = recordAll ? 1 : Math.Max(1, (operations + 4095) / 4096);
     public void Add(string kind, int ordinal, long start, long end)
     {
         if (ordinal % stride != 0) return;

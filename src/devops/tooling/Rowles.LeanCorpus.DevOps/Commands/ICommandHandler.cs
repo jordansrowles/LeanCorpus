@@ -2,6 +2,8 @@ namespace Rowles.LeanCorpus.DevOps.Commands;
 
 internal interface ICommandHandler
 {
+    int Lab(LabCommandOptions options);
+
     int Build(BuildCommandOptions options);
 
     int Clean(CleanCommandOptions options);

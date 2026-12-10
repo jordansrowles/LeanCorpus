@@ -47,6 +47,7 @@ Callers should not need to reproduce long `dotnet` command lines or know which g
 | `aot` | Managed: publish and run Native AOT smoke tests; release qualification remains open | `./devops aot --framework net10.0` |
 | `coverage` | Managed apphost: run coverage-eligible suites and optionally generate a pinned HTML report | `./devops coverage -Suite sourcegen -GenerateReport` |
 | `benchmark` | Managed apphost: local and affected BenchmarkDotNet suites plus remote SSH/tmux lifecycle | `./devops benchmark --list` |
+| `lab` | Validate and run serial research playlists with retained evidence | `./devops lab run src/devops/labs/integrated-qualification.playlist.json --dry-run` |
 | `config` | Print a bounded checkout and configuration summary; `config validate` checks metadata, while `--deep` compares built benchmark host manifests and `--solution-inventory` checks tracked projects and filters | `./devops config`; `./devops config validate --solution-inventory` |
 | `diagnostics` | Managed apphost: list processes and capture .NET diagnostics with run evidence | `./devops diagnostics capture --pid 1234 --duration 5s` |
 | `corpus` | Prepare managed benchmark datasets | `./devops corpus gutenberg --book-count 200` |
@@ -92,7 +93,7 @@ dotnet pack src/devops/tooling/Rowles.LeanCorpus.DevOps/Rowles.LeanCorpus.DevOps
   -p:RestoreLockedMode=true
 ```
 
-The profile creates `Rowles.LeanCorpus.DevOps` version `1.0.0`, with command
+The profile creates `Rowles.LeanCorpus.DevOps` version `1.1.0`, with command
 name `devops`. It requires a .NET 10 runtime and does not bundle the SDK, Git,
 repository-pinned tools or Native AOT toolchains. The package is intended to be
 run from a compatible LeanCorpus checkout. Its dependency graph is locked in
@@ -447,3 +448,5 @@ The managed DevOps test suite covers argument selection and rejects invalid or
 empty affected-test selections. The managed bootstrap smoke checks that no
 PowerShell command application or `.psd1` configuration has returned, and the
 managed CLI contract tests cover command-line argument forwarding.
+
+See [the lab runner guide](lab-runner.md) for playlist/workload contracts and research evidence limits.

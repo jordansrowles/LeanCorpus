@@ -1,0 +1,182 @@
+{
+  "schemaVersion": 1,
+  "name": "gc-qualification",
+  "workload": {
+    "project": "src/devops/benchmarks/Rowles.LeanCorpus.Lab.Workload/Rowles.LeanCorpus.Lab.Workload.csproj",
+    "framework": "net10.0",
+    "entrypoint": "Rowles.LeanCorpus.Lab.Workload.dll"
+  },
+  "scenarios": [
+    {
+      "id": "W00",
+      "timeoutSeconds": 30,
+      "parameters": {}
+    },
+    {
+      "id": "W02",
+      "timeoutSeconds": 180,
+      "parameters": {
+        "seed": 42,
+        "documents": 32,
+        "searches": 32,
+        "concurrency": 2,
+        "refreshEvery": 16,
+        "warmupDocuments": 8,
+        "durationSeconds": 120,
+        "cachePolicy": "warm",
+        "memoryMiB": 1024,
+        "arrivalRate": 500
+      }
+    },
+    {
+      "id": "W03",
+      "timeoutSeconds": 180,
+      "parameters": {
+        "seed": 42,
+        "documents": 32,
+        "searches": 32,
+        "concurrency": 2,
+        "refreshEvery": 16,
+        "warmupDocuments": 8,
+        "durationSeconds": 120,
+        "cachePolicy": "warm",
+        "memoryMiB": 1024,
+        "arrivalRate": 0
+      }
+    },
+    {
+      "id": "W10",
+      "timeoutSeconds": 180,
+      "parameters": {
+        "seed": 42,
+        "documents": 32,
+        "searches": 32,
+        "concurrency": 2,
+        "refreshEvery": 16,
+        "warmupDocuments": 8,
+        "durationSeconds": 120,
+        "cachePolicy": "warm",
+        "memoryMiB": 1024,
+        "arrivalRate": 500
+      }
+    }
+  ],
+  "profiles": [
+    {
+      "id": "workstation",
+      "runtimeConfig": {
+        "System.GC.Server": false,
+        "System.GC.Concurrent": true
+      }
+    },
+    {
+      "id": "server-datas",
+      "runtimeConfig": {
+        "System.GC.Server": true,
+        "System.GC.Concurrent": true,
+        "System.GC.DynamicAdaptationMode": 1
+      }
+    },
+    {
+      "id": "server-static",
+      "runtimeConfig": {
+        "System.GC.Server": true,
+        "System.GC.Concurrent": true,
+        "System.GC.DynamicAdaptationMode": 0
+      }
+    }
+  ],
+  "repeatBlocks": 1,
+  "sequence": [
+    {
+      "scenario": "W00",
+      "profile": "workstation",
+      "label": "A1"
+    },
+    {
+      "scenario": "W00",
+      "profile": "workstation",
+      "label": "A2"
+    },
+    {
+      "scenario": "W00",
+      "profile": "workstation",
+      "label": "A1"
+    },
+    {
+      "scenario": "W00",
+      "profile": "workstation",
+      "label": "A2"
+    },
+    {
+      "scenario": "W00",
+      "profile": "workstation",
+      "label": "A1"
+    },
+    {
+      "scenario": "W00",
+      "profile": "workstation",
+      "label": "A2"
+    },
+    {
+      "scenario": "W02",
+      "profile": "workstation",
+      "label": "A1"
+    },
+    {
+      "scenario": "W02",
+      "profile": "server-datas",
+      "label": "B"
+    },
+    {
+      "scenario": "W02",
+      "profile": "server-static",
+      "label": "C"
+    },
+    {
+      "scenario": "W02",
+      "profile": "workstation",
+      "label": "A2"
+    },
+    {
+      "scenario": "W03",
+      "profile": "workstation",
+      "label": "A1"
+    },
+    {
+      "scenario": "W03",
+      "profile": "server-datas",
+      "label": "B"
+    },
+    {
+      "scenario": "W03",
+      "profile": "server-static",
+      "label": "C"
+    },
+    {
+      "scenario": "W03",
+      "profile": "workstation",
+      "label": "A2"
+    },
+    {
+      "scenario": "W10",
+      "profile": "workstation",
+      "label": "A1"
+    },
+    {
+      "scenario": "W10",
+      "profile": "server-datas",
+      "label": "B"
+    },
+    {
+      "scenario": "W10",
+      "profile": "server-static",
+      "label": "C"
+    },
+    {
+      "scenario": "W10",
+      "profile": "workstation",
+      "label": "A2"
+    }
+  ]
+}

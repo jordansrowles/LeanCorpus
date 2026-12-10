@@ -1,0 +1,105 @@
+{
+  "schemaVersion": 1,
+  "name": "vector-qualification",
+  "workload": {
+    "project": "src/devops/benchmarks/Rowles.LeanCorpus.Lab.Workload/Rowles.LeanCorpus.Lab.Workload.csproj",
+    "framework": "net10.0",
+    "entrypoint": "Rowles.LeanCorpus.Lab.Workload.dll"
+  },
+  "scenarios": [
+    {
+      "id": "V01",
+      "timeoutSeconds": 900,
+      "parameters": {
+        "seed": 42,
+        "documents": 1000,
+        "queries": 8,
+        "dimension": 32,
+        "topK": 10,
+        "memoryMiB": 2048
+      }
+    },
+    {
+      "id": "V02",
+      "timeoutSeconds": 120,
+      "parameters": {
+        "archiveFile": "src/devops/tests/Rowles.LeanCorpus.Tests.Shared/Fixtures/Indexes/3.1.1-sparse-hnsw.fixture.b64",
+        "repeats": 32
+      }
+    }
+  ],
+  "profiles": [
+    {
+      "id": "exact-clustered",
+      "parameters": {
+        "graph": 0,
+        "distribution": "clustered"
+      }
+    },
+    {
+      "id": "graph-ef16",
+      "parameters": {
+        "graph": 1,
+        "distribution": "clustered",
+        "efSearch": 16
+      }
+    },
+    {
+      "id": "graph-ef32",
+      "parameters": {
+        "graph": 1,
+        "distribution": "clustered",
+        "efSearch": 32
+      }
+    },
+    {
+      "id": "exact-uniform",
+      "parameters": {
+        "graph": 0,
+        "distribution": "uniform"
+      }
+    },
+    {
+      "id": "historical-float32",
+      "parameters": {
+        "representation": "float32"
+      }
+    },
+    {
+      "id": "historical-int8",
+      "parameters": {
+        "representation": "int8"
+      }
+    }
+  ],
+  "repeatBlocks": 1,
+  "sequence": [
+    {
+      "scenario": "V01",
+      "profile": "exact-clustered"
+    },
+    {
+      "scenario": "V01",
+      "profile": "graph-ef16"
+    },
+    {
+      "scenario": "V01",
+      "profile": "graph-ef32"
+    },
+    {
+      "scenario": "V01",
+      "profile": "exact-uniform"
+    },
+    {
+      "scenario": "V02",
+      "profile": "historical-float32"
+    },
+    {
+      "scenario": "V02",
+      "profile": "historical-int8"
+    }
+  ],
+  "fixtures": [
+    "../tests/Rowles.LeanCorpus.Tests.Shared/Fixtures/Indexes/3.1.1-sparse-hnsw.fixture.b64"
+  ]
+}

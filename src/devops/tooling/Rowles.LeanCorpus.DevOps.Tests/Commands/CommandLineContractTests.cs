@@ -1289,8 +1289,23 @@ public sealed class CommandLineContractTests
         Assert.Equal(applicationArguments, actual.ApplicationArguments);
     }
 
+    [Theory]
+    [InlineData("validate", false)]
+    [InlineData("run", false)]
+    [InlineData("run", true)]
+    public void LabRoutesPlaylistAndRecursiveRepository(string action, bool dry)
+    {
+        var handler = new RecordingCommandHandler();
+        var arguments = new List<string> { "--repo", "selected checkout", "lab", action, "playlist with spaces.json" };
+        if (dry) arguments.Add("--dry-run");
+        var exit = CommandLineApplication.Run(arguments.ToArray(), TextWriter.Null, TextWriter.Null, handler);
+        Assert.Equal(0, exit);
+        Assert.Equal(new LabCommandOptions(action, "playlist with spaces.json", dry, "selected checkout"), Assert.Single(handler.Calls));
+    }
+
     private sealed class RecordingCommandHandler : ICommandHandler
     {
+        public int Lab(LabCommandOptions options) { Calls.Add(options); return 0; }
         public List<object> Calls { get; } = [];
 
         public int Build(BuildCommandOptions options)

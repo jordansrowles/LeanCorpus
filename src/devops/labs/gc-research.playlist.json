@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "name": "gc-research",
+  "labs": [
+    {
+      "definition": "gc-research.lab.json"
+    }
+  ]
+}
