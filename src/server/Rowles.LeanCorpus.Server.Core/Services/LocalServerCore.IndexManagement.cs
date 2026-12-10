@@ -101,7 +101,7 @@ public sealed partial class LocalServerCore
         if (AliasRefusal(request.IndexName) is { } aliasRefusal)
             return Failure<bool>(start.Context, aliasRefusal);
         if (!ConfirmationTokens.IsValid(request.ConfirmationToken, "delete-index", request.IndexName))
-            return Failure<bool>(start.Context, new ApiFailure("confirmation_required", "Deleting an index requires a valid confirmation token."));
+            return Failure<bool>(start.Context, ConfirmationRequired("delete-index", request.IndexName, "Deleting an index requires a valid confirmation token."));
 
         await _ports.Lifecycle.OnTransitionAsync(
             new IndexLifecycleEvent(start.Context, request.IndexName, IndexLifecycleStage.Deleting), cancellationToken).ConfigureAwait(false);
@@ -186,7 +186,7 @@ public sealed partial class LocalServerCore
         if (AliasRefusal(request.IndexName) is { } aliasRefusal)
             return Failure<SchemaCompatibilityResponse>(start.Context, aliasRefusal);
         if (!ConfirmationTokens.IsValid(request.ConfirmationToken ?? string.Empty, "update-schema", request.IndexName))
-            return Failure<SchemaCompatibilityResponse>(start.Context, new ApiFailure("confirmation_required", "Changing an index schema requires a valid confirmation token."));
+            return Failure<SchemaCompatibilityResponse>(start.Context, ConfirmationRequired("update-schema", request.IndexName, "Changing an index schema requires a valid confirmation token."));
         if (!TryGetEntry(request.IndexName, out IndexRuntimeEntry? entry))
             return Failure<SchemaCompatibilityResponse>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
         if (CompareSchema(entry!.Registration, request.Schema, out SchemaCompatibilityResponse? comparison) is { } invalid)
@@ -213,6 +213,15 @@ public sealed partial class LocalServerCore
             return Failure<SchemaCompatibilityResponse>(start.Context, new ApiFailure("storage_error", "The local index storage operation failed."));
         }
     }
+
+    /// <summary>
+    /// Refuses an unconfirmed change and returns the token that confirms it, so a caller confirms in two steps: send the
+    /// request, then send it again with the token. The token guards against accidents, not against callers; only callers
+    /// already authorised for the change reach this point.
+    /// </summary>
+    private static ApiFailure ConfirmationRequired(string operation, string indexName, string message) =>
+        new("confirmation_required", message + " Send the request again with the confirmationToken from these details.",
+            Details: new Dictionary<string, string>(StringComparer.Ordinal) { ["confirmationToken"] = ConfirmationTokens.Create(operation, indexName) });
 
     private static ApiFailure? CompareSchema(IndexRegistration registration, IndexSchema? proposed, out SchemaCompatibilityResponse? comparison)
     {
@@ -278,7 +287,7 @@ public sealed partial class LocalServerCore
         if (AliasRefusal(request.IndexName) is { } aliasRefusal)
             return Failure<IndexSummary>(start.Context, aliasRefusal);
         if (!ConfirmationTokens.IsValid(request.ConfirmationToken ?? string.Empty, "update-settings", request.IndexName))
-            return Failure<IndexSummary>(start.Context, new ApiFailure("confirmation_required", "Changing index settings requires a valid confirmation token."));
+            return Failure<IndexSummary>(start.Context, ConfirmationRequired("update-settings", request.IndexName, "Changing index settings requires a valid confirmation token."));
         if (!TryGetEntry(request.IndexName, out IndexRuntimeEntry? existing))
             return Failure<IndexSummary>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
 

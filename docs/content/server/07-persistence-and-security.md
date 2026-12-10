@@ -36,4 +36,4 @@ The audit log is append-only JSON Lines under `system/audit`, rotated by size (`
 
 Keep the default loopback listeners for local use. A non-loopback plain HTTP listener fails at start-up unless `LeanCorpus:Security:AllowInsecureHttp=true` acknowledges a trusted network or a TLS-terminating proxy.
 
-Destructive index deletion requires a server-side confirmation token. Request bodies, documents, bulk operations, queries, inspection output and retained idempotency entries are bounded by ServerCoreOptions.
+Index deletion and schema or settings changes need a confirmation token, a guard against accidental changes rather than an access control: an authorised request without one is refused with `confirmation_required`, whose details carry the token to send with the repeated request. Request bodies, documents, bulk operations, queries, inspection output and retained idempotency entries are bounded by ServerCoreOptions.

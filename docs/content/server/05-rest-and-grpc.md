@@ -15,6 +15,15 @@ The full route list is in the Community OpenAPI document. [Search and explain](0
 
 The normal REST response is an envelope containing isSuccess, metadata, and either value or failure. Responses include X-Request-ID and X-API-Version: 1. A body that is not valid JSON, or does not match the request contract, is refused with HTTP 400 and `invalid_request`; the message names the JSON path that failed, such as `$.query`.
 
+Deleting an index and changing its schema or settings need confirmation. Send the request; the response is `confirmation_required` (HTTP 400) with the token in `failure.details.confirmationToken`. Send the same request again with that token, in the body's `confirmationToken` or the `X-LeanCorpus-Confirm` header:
+
+~~~bash
+curl -X DELETE http://127.0.0.1:5080/v1/indices/books -H 'Authorization: ApiKey <key>'
+curl -X DELETE http://127.0.0.1:5080/v1/indices/books -H 'Authorization: ApiKey <key>' -H 'X-LeanCorpus-Confirm: <confirmationToken>'
+~~~
+
+The token is the same for every request that makes the same change to the same index, so a script can keep it.
+
 For example:
 
 ~~~bash

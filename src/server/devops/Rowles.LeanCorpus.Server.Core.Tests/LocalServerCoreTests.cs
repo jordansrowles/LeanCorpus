@@ -734,7 +734,10 @@ public sealed class LocalServerCoreTests
             Assert.False(missing.IsSuccess);
             Assert.Equal("confirmation_required", missing.Failure!.Code);
 
-            ServiceResult<bool> deleted = await scope.Server.DeleteAsync(new DeleteIndexRequest("books", ConfirmationTokens.Create("delete-index", "books")));
+            // The refusal carries the token that confirms this change, so the caller repeats the request with it.
+            string token = missing.Failure.Details!["confirmationToken"];
+            Assert.Equal(ConfirmationTokens.Create("delete-index", "books"), token);
+            ServiceResult<bool> deleted = await scope.Server.DeleteAsync(new DeleteIndexRequest("books", token));
             Assert.True(deleted.IsSuccess);
             ServiceResult<IReadOnlyList<IndexSummary>> remaining = await scope.Server.ListAsync();
             Assert.Empty(remaining.Value!);
