@@ -74,7 +74,8 @@
         {
             string failure = outcome.IsLockedOut ? "locked_out" : "invalid_credentials";
             await Audit.PublishSecurityEventAsync(OperationKind.SignIn, attempted, false, failure, null, aborted);
-            _error = outcome.IsLockedOut ? "The account is temporarily locked. Try again later." : "The user name or password is incorrect.";
+            // One message for both, so the page does not reveal which user names exist; the audit log tells them apart.
+            _error = "The user name or password is incorrect, or the account is temporarily locked. Try again later.";
             return;
         }
         await Audit.PublishSecurityEventAsync(OperationKind.SignIn, attempted with { Roles = [outcome.Role!], IsAuthenticated = true }, true, null, null, aborted);

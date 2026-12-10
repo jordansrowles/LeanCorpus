@@ -80,9 +80,17 @@ hashing. These settings live under `LeanCorpus:Security`.
 | `SignInWindow` | 1 minute | The fixed window for the per-address limit |
 | `MaximumConcurrentSignIns` | 4 | Sign-ins checked at once across the server |
 | `MaximumFailedSignIns` | 5 | Failures before Identity locks a user out |
+| `LockoutDuration` | 5 minutes | How long a locked-out user stays locked |
 
 A refused attempt returns HTTP 429 with `Retry-After` and is audited as
-`rate_limited`. Behind a reverse proxy, configure forwarded headers so the
+`rate_limited`. A wrong password and a locked account show the same message, so
+the page does not reveal which user names exist; the audit log records
+`invalid_credentials` or `locked_out`. An administrator can end a lockout from
+the Users page (Unlock) or by setting a new password. Anyone who can reach the
+sign-in page can lock an account, the last administrator included, for
+`LockoutDuration`; if no other administrator is available, wait for it to pass.
+Keep the default loopback listeners, or limit who can reach the sign-in page,
+when that matters. Behind a reverse proxy, configure forwarded headers so the
 client address is the caller's, not the proxy's.
 
 ## Audit log delivery

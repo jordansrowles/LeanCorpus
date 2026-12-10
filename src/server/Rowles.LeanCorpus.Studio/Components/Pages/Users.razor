@@ -75,6 +75,10 @@
                                 }
                                 else
                                 {
+                                    @if (user.IsLockedOut)
+                                    {
+                                        <FluentButton Size="ButtonSize.Small" OnClick="() => UnlockAsync(user.UserName)" Disabled="_busy" data-action="unlock-user">Unlock</FluentButton>
+                                    }
                                     <FluentButton Size="ButtonSize.Small" OnClick="() => StartReset(user.UserName)" Disabled="_busy" data-action="reset-password">Set password</FluentButton>
                                     <FluentButton Size="ButtonSize.Small" OnClick="() => _deleting = user.UserName" Disabled="_busy" data-action="delete-user">Delete</FluentButton>
                                 }
@@ -131,6 +135,9 @@
         string password = _resetPassword ?? string.Empty;
         return RunAsync(() => UserService.SetPasswordAsync(userName, password), $"reset password of {userName}", $"Password changed for {userName}.", CancelReset);
     }
+
+    private Task UnlockAsync(string userName) =>
+        RunAsync(() => UserService.UnlockUserAsync(userName), $"unlock user {userName}", $"Unlocked {userName}.", null);
 
     private Task DeleteAsync(string userName) =>
         RunAsync(() => UserService.DeleteUserAsync(userName), $"delete user {userName}", $"Deleted user {userName}.", () => _deleting = null);
