@@ -43,6 +43,32 @@ public sealed class AdminUINdjsonImportTests
     }
 
     [Fact]
+    public async Task ALineOfExactlyTheLimitIsReadAndALongerOneIsRefused()
+    {
+        const string prefix = "{\"id\":\"edge\",\"pad\":\"";
+        string atLimit = prefix + new string('a', NdjsonBatches.MaximumLineCharacters - prefix.Length - 2) + "\"}";
+        Assert.Equal(NdjsonBatches.MaximumLineCharacters, atLimit.Length);
+        Assert.Equal("edge", Assert.Single(Assert.Single(await ReadAsync(atLimit + "\n", batchSize: 10)).Batch!.Operations).DocumentId);
+
+        // Four times the limit on one line: refused by its length, without being read into one string.
+        string tooLong = "{\"id\":\"long\",\"pad\":\"" + new string('a', NdjsonBatches.MaximumLineCharacters * 4) + "\"}";
+        List<(NdjsonBatch? Batch, ApiFailure? Failure)> read = await ReadAsync("{\"id\":\"ok\"}\n" + tooLong + "\n{\"id\":\"never\"}\n", batchSize: 10);
+        (NdjsonBatch? batch, ApiFailure? failure) = Assert.Single(read);
+        Assert.Null(batch);
+        Assert.StartsWith("Line 2 is longer than", failure!.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task CarriageReturnsEndLinesOnTheirOwn()
+    {
+        List<(NdjsonBatch? Batch, ApiFailure? Failure)> read = await ReadAsync("{\"id\":\"a\"}\r{\"id\":\"b\"}\r\n\r{\"id\":\"c\"}", batchSize: 10);
+
+        NdjsonBatch batch = Assert.Single(read).Batch!;
+        Assert.Equal(["a", "b", "c"], batch.Operations.Select(static operation => operation.DocumentId));
+        Assert.Equal((1L, 4L), (batch.FirstLine, batch.LastLine));
+    }
+
+    [Fact]
     public async Task TheIdentifierFieldCanBeChosen()
     {
         List<(NdjsonBatch? Batch, ApiFailure? Failure)> read = await ReadAsync("{\"sku\":\"x-1\",\"id\":\"ignored\"}", batchSize: 10, identifierField: "sku");

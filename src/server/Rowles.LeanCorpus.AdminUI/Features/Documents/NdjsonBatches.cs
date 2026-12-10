@@ -36,16 +36,22 @@ public static class NdjsonBatches
         ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, 1);
 
         using StreamReader reader = new(input, leaveOpen: true);
+        BoundedLineReader lines = new(reader, MaximumLineCharacters);
         List<BulkDocumentOperation> operations = new(batchSize);
         long lineNumber = 0;
         long firstLine = 0;
         int batchNumber = 0;
-        while (await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false) is { } line)
+        while (await lines.ReadAsync(cancellationToken).ConfigureAwait(false) is { } line)
         {
             lineNumber++;
-            if (string.IsNullOrWhiteSpace(line))
+            if (line.TooLong)
+            {
+                yield return (null, new ApiFailure("invalid_request", $"Line {lineNumber} is longer than {MaximumLineCharacters:N0} characters."));
+                yield break;
+            }
+            if (string.IsNullOrWhiteSpace(line.Text))
                 continue;
-            if (!TryRead(line, identifierField, lineNumber, out BulkDocumentOperation? operation, out ApiFailure? failure))
+            if (!TryRead(line.Text, identifierField, lineNumber, out BulkDocumentOperation? operation, out ApiFailure? failure))
             {
                 yield return (null, failure);
                 yield break;
@@ -67,11 +73,6 @@ public static class NdjsonBatches
     {
         operation = null;
         failure = null;
-        if (line.Length > MaximumLineCharacters)
-        {
-            failure = new ApiFailure("invalid_request", $"Line {lineNumber} is longer than {MaximumLineCharacters:N0} characters.");
-            return false;
-        }
         try
         {
             using JsonDocument document = JsonDocument.Parse(line, new JsonDocumentOptions { MaxDepth = 64 });
@@ -99,6 +100,72 @@ public static class NdjsonBatches
         {
             failure = new ApiFailure("invalid_request", $"Line {lineNumber} is not valid JSON: {exception.Message}");
             return false;
+        }
+    }
+
+    /// <summary>One line, or a marker that it passed the length limit.</summary>
+    private readonly record struct NdjsonLine(string Text, bool TooLong);
+
+    /// <summary>
+    /// Reads lines ending in <c>\n</c>, <c>\r\n</c> or <c>\r</c>, keeping at most the limit's characters of any one
+    /// line, so an over-long line is refused without being held in memory.
+    /// </summary>
+    private sealed class BoundedLineReader(StreamReader reader, int maximumCharacters)
+    {
+        private readonly char[] _buffer = new char[16 * 1024];
+        private readonly System.Text.StringBuilder _line = new();
+        private int _position;
+        private int _length;
+        private bool _skipLineFeed;
+
+        internal async ValueTask<NdjsonLine?> ReadAsync(CancellationToken cancellationToken)
+        {
+            _line.Clear();
+            bool tooLong = false;
+            bool readAny = false;
+            while (true)
+            {
+                if (_position == _length)
+                {
+                    _length = await reader.ReadAsync(_buffer.AsMemory(), cancellationToken).ConfigureAwait(false);
+                    _position = 0;
+                    if (_length == 0)
+                        return readAny ? new NdjsonLine(_line.ToString(), tooLong) : null;
+                }
+                if (_skipLineFeed)
+                {
+                    _skipLineFeed = false;
+                    if (_buffer[_position] == '\n')
+                    {
+                        _position++;
+                        continue;
+                    }
+                }
+                readAny = true;
+                int start = _position;
+                int found = _buffer.AsSpan(start, _length - start).IndexOfAny('\n', '\r');
+                int end = found < 0 ? -1 : start + found;
+                int stop = end < 0 ? _length : end;
+                if (!tooLong)
+                {
+                    int take = Math.Min(stop - start, maximumCharacters - _line.Length);
+                    _line.Append(_buffer, start, take);
+                    if (take < stop - start)
+                    {
+                        // Over the limit: keep reading to the end of the line, but discard it.
+                        tooLong = true;
+                        _line.Clear();
+                    }
+                }
+                if (end < 0)
+                {
+                    _position = _length;
+                    continue;
+                }
+                _position = end + 1;
+                _skipLineFeed = _buffer[end] == '\r';
+                return new NdjsonLine(tooLong ? string.Empty : _line.ToString(), tooLong);
+            }
         }
     }
 }
