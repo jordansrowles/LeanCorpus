@@ -313,6 +313,61 @@ public sealed class TelemetryTests
         TelemetrySpan request = Assert.Single(spans, span => span.Source == "Rowles.LeanCorpus.Server" && span.IndexName == IndexScope.IndexName);
         TelemetrySpan commit = Assert.Single(spans, span => span.Name == "leancorpus.index.commit" && span.TraceId == request.TraceId);
         Assert.Equal(request.SpanId, commit.ParentSpanId);
+        // The engine does not know the index name; the summary takes it from the request span.
+        Assert.Equal(IndexScope.IndexName, commit.IndexName);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StorageSpansAreKeptOnlyWhenTheHostAsksForThem(bool storageSpans)
+    {
+        await using IndexScope scope = await IndexScope.OpenAsync(Fields, options => options.TelemetryStorageSpans = storageSpans);
+        await scope.Server.SetTelemetryAsync(new SetTelemetryRequest(true));
+        await scope.IndexAsync(("a", """{"brand":"swift"}"""));
+        await scope.SearchAsync(new SearchRequest(new TermQueryDefinition("brand", "swift")));
+
+        IReadOnlyList<TelemetrySpan> spans = (await scope.Server.GetTelemetryTracesAsync()).Value!.Spans;
+        Assert.Contains(spans, span => span.Source == ServerTelemetry.ServerSourceName);
+        Assert.Equal(storageSpans, spans.Any(span => span.Source == ServerTelemetry.StorageSourceName));
+    }
+
+    [Fact]
+    public void ABusySourceCannotPushAnotherSourcesSpansOut()
+    {
+        using ActivitySource busy = new("Rowles.LeanCorpus.Tests.Telemetry.Busy");
+        using ActivitySource quiet = new("Rowles.LeanCorpus.Tests.Telemetry.Quiet");
+        using ActivityListener listener = new()
+        {
+            ShouldListenTo = candidate => candidate == busy || candidate == quiet,
+            Sample = static (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+        };
+        ActivitySource.AddActivityListener(listener);
+        TelemetryTraceBuffer buffer = new(4, [quiet.Name, busy.Name]);
+
+        using (Activity request = quiet.StartActivity("request")!)
+        {
+            request.SetTag(TelemetryTraceBuffer.IndexTag, "products");
+            request.Stop();
+            buffer.Add(request);
+        }
+        for (int i = 0; i < 50; i++)
+        {
+            using Activity chatter = busy.StartActivity($"chatter-{i}")!;
+            chatter.Stop();
+            buffer.Add(chatter);
+        }
+        using (Activity unlisted = new Activity("other"))
+        {
+            unlisted.Start().Stop();
+            buffer.Add(unlisted);
+        }
+
+        IReadOnlyList<TelemetrySpan> spans = buffer.Read();
+        Assert.Equal(3, buffer.Count);
+        Assert.Equal(["chatter-49", "chatter-48", "request"], spans.Select(span => span.Name));
+        Assert.Single(spans, span => span.Name == "request" && span.IndexName == "products");
+        Assert.DoesNotContain(spans, span => span.Name == "other");
     }
 
     [Fact]

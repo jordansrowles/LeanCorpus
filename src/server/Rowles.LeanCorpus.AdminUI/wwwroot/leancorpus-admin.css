@@ -454,3 +454,9 @@
     flex-direction: column;
     gap: 0.75rem;
 }
+
+/* Span trees: a child span is indented under the span that caused it. */
+.lc-table tr[data-depth="1"] > td:first-child { padding-inline-start: 1.5rem; }
+.lc-table tr[data-depth="2"] > td:first-child { padding-inline-start: 2.5rem; }
+.lc-table tr[data-depth="3"] > td:first-child { padding-inline-start: 3.5rem; }
+.lc-table tr[data-depth="4"] > td:first-child { padding-inline-start: 4.5rem; }

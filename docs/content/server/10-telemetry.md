@@ -48,7 +48,11 @@ While on, the server listens to these meters and activity sources:
 | `Rowles.LeanCorpus.Server` | `leancorpus.server.request.duration` by operation, `leancorpus.server.search.duration` by index, request, bulk and failure counts |
 | `Rowles.LeanCorpus.Server.Security` | audit records lost or not written |
 
-Spans come from `Rowles.LeanCorpus`, `Rowles.LeanCorpus.FileSystem` and `Rowles.LeanCorpus.Server`. The server starts one span per request, except health and readiness probes and telemetry reads. A span is kept only as a summary: source, name, start, duration, status, error type, index name and trace identifiers. Other span tags, which may contain query text or document values, are never read.
+Spans come from `Rowles.LeanCorpus.Server` and `Rowles.LeanCorpus`. The server starts one span per request, except health and readiness probes and telemetry reads, and the engine spans a request causes, such as a commit or a search, are its children in the same trace. A span is kept only as a summary: source, name, start, duration, status, error type, index name and trace identifiers. An engine span takes its index name from the request span above it. Other span tags, which may contain query text or document values, are never read.
+
+Storage spans from `Rowles.LeanCorpus.FileSystem` (file opens, mappings and reads) are kept only when the host sets `TelemetryStorageSpans`. Reader refresh opens the latest commit's files on every poll, so on an idle server with a few indexes they arrive at hundreds per second. Storage metrics are collected either way. Each collected source keeps its own share of `MaximumTelemetryTraces`, so a busy source cannot push request spans out.
+
+Studio lists the newest request first with the spans it caused indented under it.
 
 The engine reports search latency only from some search overloads. Use `leancorpus.server.search.duration`, tagged by index, for search latency through the server.
 
@@ -77,7 +81,8 @@ Percentiles come from fixed exponential buckets, four per doubling, so they are 
 | `TelemetryInterval` | 10 seconds | Length of one interval; at least 1 second |
 | `TelemetryRetention` | 1 hour | History kept; at least one interval and at most 8,640 intervals |
 | `MaximumTelemetrySeries` | 512 | Series across all instruments; readings for more are counted as dropped |
-| `MaximumTelemetryTraces` | 2,000 | Span summaries kept, newest first |
+| `MaximumTelemetryTraces` | 2,000 | Span summaries kept, newest first, split evenly between the collected sources |
+| `TelemetryStorageSpans` | `false` | When `true`, spans from `Rowles.LeanCorpus.FileSystem` are kept as well |
 
 Memory is fixed per series, so the status reports a budget for the series limit: about 11 MiB at the defaults. Recording a reading does not lock or allocate.
 

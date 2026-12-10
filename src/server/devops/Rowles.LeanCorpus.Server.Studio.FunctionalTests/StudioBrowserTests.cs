@@ -216,7 +216,11 @@ public sealed class StudioBrowserTests
         Assert.Equal(0, await @operator.Page.Locator("[data-table='spans']").CountAsync());
 
         await administrator.GotoAsync("studio/telemetry");
-        await Assertions.Expect(administrator.Page.Locator("[data-table='spans'] tr[data-span='CreateIndex']").First).ToBeVisibleAsync();
+        ILocator createSpan = administrator.Page.Locator("[data-table='spans'] tr[data-span='CreateIndex'][data-depth='0']").First;
+        await Assertions.Expect(createSpan).ToBeVisibleAsync();
+        // The engine spans the request caused sit under it, in the same trace.
+        string trace = (await createSpan.GetAttributeAsync("data-trace"))!;
+        Assert.True(await administrator.Page.Locator($"[data-table='spans'] tr[data-trace='{trace}'][data-depth='1']").CountAsync() > 0);
         await SaveScreenshotAsync(administrator, "telemetry", "studio/telemetry-on");
         await administrator.Page.SetViewportSizeAsync(390, 844);
         int overflow = await administrator.Page.EvaluateAsync<int>("() => document.documentElement.scrollWidth - document.documentElement.clientWidth");

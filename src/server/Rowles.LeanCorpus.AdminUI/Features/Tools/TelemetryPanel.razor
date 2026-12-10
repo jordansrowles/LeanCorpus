@@ -106,11 +106,12 @@ else
             {
                 <div class="lc-scroll" role="region" aria-label="Recent spans" tabindex="0">
                 <table class="lc-table" data-table="spans">
+                    <caption>Newest request first; the spans a request caused are indented under it.</caption>
                     <thead><tr><th scope="col">Name</th><th scope="col">Index</th><th scope="col">Duration</th><th scope="col">Status</th><th scope="col">Started</th></tr></thead>
                     <tbody>
-                        @foreach (TelemetrySpan span in _spans.Take(MaximumRows))
+                        @foreach ((TelemetrySpan span, int depth) in SpanTree(_spans.Take(MaximumSpans).ToList()).Take(MaximumRows))
                         {
-                            <tr data-span="@span.Name">
+                            <tr data-span="@span.Name" data-depth="@Math.Min(depth, MaximumIndent)" data-trace="@span.TraceId">
                                 <td>@span.Name</td>
                                 <td>@span.IndexName</td>
                                 <td>@Milliseconds(span.DurationMilliseconds)</td>
@@ -128,6 +129,8 @@ else
 
 @code {
     private const int MaximumRows = 100;
+    private const int MaximumSpans = 1_000;
+    private const int MaximumIndent = 4;
     private const string RequestDuration = "leancorpus.server.request.duration";
     private const string SearchDuration = "leancorpus.server.search.duration";
     private const string Requests = "leancorpus.server.requests";
@@ -268,6 +271,30 @@ else
             .OrderByDescending(static row => row.Count)
             .Take(MaximumRows)
             .ToList();
+
+    /// <summary>
+    /// Orders spans by trace, newest trace first, with each span under its parent. A span whose parent is not in the
+    /// list, because it was never collected or has been replaced by newer spans, starts its own group.
+    /// </summary>
+    private static IEnumerable<(TelemetrySpan Span, int Depth)> SpanTree(IReadOnlyList<TelemetrySpan> spans)
+    {
+        HashSet<string> ids = spans.Select(static span => span.SpanId).ToHashSet(StringComparer.Ordinal);
+        ILookup<string, TelemetrySpan> children = spans
+            .Where(span => span.ParentSpanId is { } parent && ids.Contains(parent))
+            .ToLookup(static span => span.ParentSpanId!, StringComparer.Ordinal);
+        // The list is newest first, so roots keep that order.
+        foreach (TelemetrySpan root in spans.Where(span => span.ParentSpanId is not { } parent || !ids.Contains(parent)))
+        {
+            Stack<(TelemetrySpan Span, int Depth)> pending = new();
+            pending.Push((root, 0));
+            while (pending.TryPop(out (TelemetrySpan Span, int Depth) item))
+            {
+                yield return item;
+                foreach (TelemetrySpan child in children[item.Span.SpanId].OrderByDescending(static span => span.StartUtc))
+                    pending.Push((child, item.Depth + 1));
+            }
+        }
+    }
 
     private static string Tags(TelemetrySeries series) =>
         series.Tags.Count == 0

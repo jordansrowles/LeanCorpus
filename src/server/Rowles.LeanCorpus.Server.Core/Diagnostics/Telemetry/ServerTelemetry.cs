@@ -27,8 +27,14 @@ internal sealed class ServerTelemetry : IDisposable
     /// </summary>
     internal const string SessionMeterName = "LeanCorpus.Server.TelemetrySession";
 
-    /// <summary>The activity sources whose spans are summarised.</summary>
-    internal static readonly string[] SourceNames = ["Rowles.LeanCorpus", "Rowles.LeanCorpus.FileSystem", "Rowles.LeanCorpus.Server"];
+    /// <summary>The source of the Server's request spans.</summary>
+    internal const string ServerSourceName = "Rowles.LeanCorpus.Server";
+
+    /// <summary>The source of the engine's storage spans, kept only when the host asks for them.</summary>
+    internal const string StorageSourceName = "Rowles.LeanCorpus.FileSystem";
+
+    /// <summary>The activity sources whose spans are summarised by default.</summary>
+    internal static readonly string[] SourceNames = [ServerSourceName, "Rowles.LeanCorpus"];
 
     private readonly TelemetryStateStore _store;
     private readonly TimeProvider _time;
@@ -38,6 +44,7 @@ internal sealed class ServerTelemetry : IDisposable
     private readonly int _intervals;
     private readonly int _maximumSeries;
     private readonly int _maximumTraces;
+    private readonly string[] _sources;
     private volatile Session? _session;
     private volatile string? _stateWarning;
     private int _disposed;
@@ -51,6 +58,7 @@ internal sealed class ServerTelemetry : IDisposable
         _intervals = IntervalsFor(options.TelemetryRetention, options.TelemetryInterval);
         _maximumSeries = options.MaximumTelemetrySeries;
         _maximumTraces = options.MaximumTelemetryTraces;
+        _sources = options.TelemetryStorageSpans ? [.. SourceNames, StorageSourceName] : SourceNames;
         AllowedByHost = options.AllowTelemetry;
     }
 
@@ -217,7 +225,7 @@ internal sealed class ServerTelemetry : IDisposable
             _time = owner._time;
             Since = _intervalStart = _time.GetUtcNow();
             History = new TelemetryHistory(owner._maximumSeries, owner._intervals);
-            Traces = new TelemetryTraceBuffer(owner._maximumTraces);
+            Traces = new TelemetryTraceBuffer(owner._maximumTraces, owner._sources);
 
             // The engine collector records on a private meter. A host collector configured through the engine profile
             // records the same instruments on the shared engine meter, so those are left to the host: listening to both
@@ -250,9 +258,10 @@ internal sealed class ServerTelemetry : IDisposable
             _meters.Start();
 
             TelemetryTraceBuffer traces = Traces;
+            string[] sources = owner._sources;
             _activities = new ActivityListener
             {
-                ShouldListenTo = static source => Array.IndexOf(SourceNames, source.Name) >= 0,
+                ShouldListenTo = source => Array.IndexOf(sources, source.Name) >= 0,
                 // Asking for all data here never lowers another listener's sampling, so a host's own tracing keeps working.
                 Sample = static (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
                 ActivityStopped = traces.Add,

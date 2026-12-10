@@ -201,8 +201,18 @@ public sealed class ServerCoreOptions
     /// <summary>Gets or sets the most distinct telemetry series kept; readings for further series are counted as dropped.</summary>
     public int MaximumTelemetrySeries { get; set; } = 512;
 
-    /// <summary>Gets or sets the most recent span summaries kept while telemetry is on.</summary>
+    /// <summary>
+    /// Gets or sets the most recent span summaries kept while telemetry is on, split evenly between the collected
+    /// activity sources.
+    /// </summary>
     public int MaximumTelemetryTraces { get; set; } = 2_000;
+
+    /// <summary>
+    /// Gets or sets whether telemetry also keeps spans from the engine's storage layer
+    /// (<c>Rowles.LeanCorpus.FileSystem</c>: file opens, mappings and reads). They are off by default: reader refresh
+    /// produces hundreds per second on an idle server. Storage metrics are collected either way.
+    /// </summary>
+    public bool TelemetryStorageSpans { get; set; }
 
     /// <summary>
     /// Gets or sets the engine settings for every index this server opens. When <see langword="null"/>, the process-wide
