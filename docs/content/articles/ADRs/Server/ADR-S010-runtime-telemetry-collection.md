@@ -21,7 +21,7 @@ The engine publishes metrics through the `Rowles.LeanCorpus` meter and spans thr
 
 **Off by default.** A new server collects nothing. An administrator switches collection on and off at run time over REST (`POST /v1/diagnostics/telemetry:enable` and `:disable`), gRPC (`DiagnosticsService.SetTelemetry`) or Studio.
 
-**No reopen.** Every index the Server opens receives one shared switchable collector, installed beside any collector the engine profile configured, never instead of it. While off, it forwards to the no-op collector, so each engine call is one volatile read. Switching on points it at a meter collector; switching off points it back. Writer and searcher configurations keep the same collector across commits and refreshes, so indexes never reopen.
+**No reopen.** Every index the Server opens receives one shared switchable collector, installed beside any collector the engine profile configured, never instead of it. While off, it forwards to the no-op collector, so each engine call is one volatile read. Switching on points it at a meter collector; switching off points it back. That collector records on a private meter, created by the Server's own `IMeterFactory` under a name outside the `Rowles.LeanCorpus` prefix, and the session reports its series under `Rowles.LeanCorpus`. The listener ignores the engine collector's instruments on the shared `Rowles.LeanCorpus` meter, so a host that configured its own `MeterMetricsCollector` and exports that meter sees each engine reading once, and so does Studio. Writer and searcher configurations keep the same collector across commits and refreshes, so indexes never reopen.
 
 **Listeners only while on.** Switching on attaches a `MeterListener` to the LeanCorpus meters and an `ActivityListener` to the LeanCorpus activity sources. Instruments created before then are picked up, because the listener reports existing instruments when it starts. Switching off disposes both. Health, readiness, statistics, inspection, the slow-query log and search analytics stay always on and are not part of the switch.
 
@@ -42,3 +42,4 @@ Operators get latency, request, commit, merge and audit views in Studio without 
 | Date | Type | Change | Reference |
 | --- | --- | --- | --- |
 | 2026-12-07 | Proposed | Original decision proposed with runtime telemetry. | Uncommitted |
+| 2026-12-10 | Amended | Engine readings are collected on a private session meter, so a host meter collector is never counted twice. | Implementation review |

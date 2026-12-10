@@ -52,8 +52,11 @@ internal sealed class TelemetryInstrument
     /// <summary>The series shared by tag combinations beyond the per-instrument limit.</summary>
     internal TelemetrySeriesState? Other { get; set; }
 
-    /// <summary>Describes a published instrument, choosing how its readings aggregate from its type.</summary>
-    internal static TelemetryInstrument From(Instrument instrument)
+    /// <summary>
+    /// Describes a published instrument, choosing how its readings aggregate from its type. <paramref name="meter"/>
+    /// reports it under another meter name.
+    /// </summary>
+    internal static TelemetryInstrument From(Instrument instrument, string? meter = null)
     {
         TelemetryAggregation aggregation = instrument switch
         {
@@ -63,7 +66,7 @@ internal sealed class TelemetryInstrument
             // Observable instruments report their current value, and observable counters their cumulative total.
             _ => TelemetryAggregation.Last,
         };
-        return new TelemetryInstrument(instrument.Meter.Name, instrument.Name, instrument.Unit, aggregation);
+        return new TelemetryInstrument(meter ?? instrument.Meter.Name, instrument.Name, instrument.Unit, aggregation);
     }
 
     /// <summary>Finds the series for the kept tag values in <paramref name="tags"/> without allocating.</summary>

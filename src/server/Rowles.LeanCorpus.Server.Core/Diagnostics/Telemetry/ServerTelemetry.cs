@@ -17,6 +17,16 @@ internal sealed class ServerTelemetry : IDisposable
     /// <summary>The meters whose instruments are collected.</summary>
     internal static readonly string[] MeterNames = ["Rowles.LeanCorpus", "Rowles.LeanCorpus.FileSystem", "Rowles.LeanCorpus.Server", "Rowles.LeanCorpus.Server.Security"];
 
+    /// <summary>The meter the engine readings of every index are recorded on.</summary>
+    internal const string EngineMeterName = "Rowles.LeanCorpus";
+
+    /// <summary>
+    /// The name of the private meter a session's engine collector records on. It sits outside the
+    /// <c>Rowles.LeanCorpus</c> prefix so a host exporter, even one subscribed by wildcard, never receives Server
+    /// readings beside its own; the session reports them under <see cref="EngineMeterName"/>.
+    /// </summary>
+    internal const string SessionMeterName = "LeanCorpus.Server.TelemetrySession";
+
     /// <summary>The activity sources whose spans are summarised.</summary>
     internal static readonly string[] SourceNames = ["Rowles.LeanCorpus", "Rowles.LeanCorpus.FileSystem", "Rowles.LeanCorpus.Server"];
 
@@ -165,6 +175,23 @@ internal sealed class ServerTelemetry : IDisposable
         session.Dispose();
     }
 
+    /// <summary>Creates the one private meter a session's engine collector records on, whatever name it asks for.</summary>
+    private sealed class SessionMeterFactory : IMeterFactory
+    {
+        internal Meter? Meter { get; private set; }
+
+        public Meter Create(MeterOptions options)
+        {
+            ArgumentNullException.ThrowIfNull(options);
+            if (Meter is not null)
+                throw new InvalidOperationException("The telemetry session creates one engine meter.");
+            Meter = new Meter(new MeterOptions(SessionMeterName) { Version = options.Version, Tags = options.Tags, Scope = this });
+            return Meter;
+        }
+
+        public void Dispose() => Meter?.Dispose();
+    }
+
     /// <summary>One period of collection: listeners, the engine collector and the history, all discarded together.</summary>
     private sealed class Session : IDisposable
     {
@@ -173,6 +200,7 @@ internal sealed class ServerTelemetry : IDisposable
         private readonly MeterListener _meters;
         private readonly ActivityListener _activities;
         private readonly ITimer _timer;
+        private readonly SessionMeterFactory _meterFactory;
         private DateTimeOffset _intervalStart;
         private bool _disposed;
 
@@ -183,12 +211,23 @@ internal sealed class ServerTelemetry : IDisposable
             History = new TelemetryHistory(owner._maximumSeries, owner._intervals);
             Traces = new TelemetryTraceBuffer(owner._maximumTraces);
 
+            // The engine collector records on a private meter. A host collector configured through the engine profile
+            // records the same instruments on the shared engine meter, so those are left to the host: listening to both
+            // would count every engine reading twice.
+            _meterFactory = new SessionMeterFactory();
+            Engine = new MeterMetricsCollector(_meterFactory);
+            Meter sessionMeter = _meterFactory.Meter!;
+            HashSet<string> engineInstruments = SessionInstrumentNames(sessionMeter);
+
             TelemetryHistory history = History;
             _meters = new MeterListener
             {
-                InstrumentPublished = static (instrument, listener) =>
+                InstrumentPublished = (instrument, listener) =>
                 {
-                    if (Array.IndexOf(MeterNames, instrument.Meter.Name) >= 0)
+                    if (ReferenceEquals(instrument.Meter, sessionMeter))
+                        listener.EnableMeasurementEvents(instrument, TelemetryInstrument.From(instrument, EngineMeterName));
+                    else if (Array.IndexOf(MeterNames, instrument.Meter.Name) >= 0
+                        && !(instrument.Meter.Name == EngineMeterName && engineInstruments.Contains(instrument.Name)))
                         listener.EnableMeasurementEvents(instrument, TelemetryInstrument.From(instrument));
                 },
             };
@@ -201,7 +240,6 @@ internal sealed class ServerTelemetry : IDisposable
             _meters.SetMeasurementEventCallback<decimal>((_, value, tags, state) => Record(history, state, (double)value, tags));
             // Start also reports instruments created before this listener, so start-up instruments are collected.
             _meters.Start();
-            Engine = new MeterMetricsCollector();
 
             TelemetryTraceBuffer traces = Traces;
             _activities = new ActivityListener
@@ -245,6 +283,23 @@ internal sealed class ServerTelemetry : IDisposable
             _activities.Dispose();
             _meters.Dispose();
             Engine.Dispose();
+            _meterFactory.Dispose();
+        }
+
+        /// <summary>The names of the instruments the engine collector created on <paramref name="meter"/>.</summary>
+        private static HashSet<string> SessionInstrumentNames(Meter meter)
+        {
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            using var probe = new MeterListener
+            {
+                InstrumentPublished = (instrument, _) =>
+                {
+                    if (ReferenceEquals(instrument.Meter, meter))
+                        names.Add(instrument.Name);
+                },
+            };
+            probe.Start();
+            return names;
         }
 
         private static void Record(TelemetryHistory history, object? state, double value, ReadOnlySpan<KeyValuePair<string, object?>> tags)

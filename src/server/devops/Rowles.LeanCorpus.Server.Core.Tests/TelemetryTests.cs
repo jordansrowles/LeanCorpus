@@ -170,6 +170,41 @@ public sealed class TelemetryTests
     }
 
     [Fact]
+    public async Task AHostMeterCollectorAndServerTelemetryEachCountAnEngineReadingOnce()
+    {
+        // The host exports engine metrics the usual way: a meter collector in the engine profile, read by a listener.
+        CountingCollector host = new(new MeterMetricsCollector());
+        long exported = 0;
+        using MeterListener exporter = new()
+        {
+            InstrumentPublished = static (instrument, listener) =>
+            {
+                if (instrument.Meter.Name == ServerTelemetry.EngineMeterName && instrument.Name == CommitDuration)
+                    listener.EnableMeasurementEvents(instrument);
+            },
+        };
+        exporter.SetMeasurementEventCallback<double>((_, _, _, _) => Interlocked.Increment(ref exported));
+        exporter.Start();
+        await using IndexScope scope = await IndexScope.OpenAsync(Fields, options =>
+            options.EngineProfile = LeanCorpusConfigurationProfile.Create(defaults => defaults.Diagnostics.MetricsCollectorFactory = () => host));
+        await scope.IndexAsync(("a", """{"brand":"swift"}"""));
+
+        await scope.Server.SetTelemetryAsync(new SetTelemetryRequest(true));
+        int commitsBefore = host.Commits;
+        long exportedBefore = Interlocked.Read(ref exported);
+        await scope.IndexAsync(("b", """{"brand":"swift"}"""));
+        Assert.True((await scope.Server.CommitAsync(IndexScope.IndexName)).IsSuccess);
+        scope.Server.TelemetryForTesting.CloseIntervalForTesting();
+
+        int commits = host.Commits - commitsBefore;
+        Assert.True(commits >= 1);
+        Assert.Equal(commits, Interlocked.Read(ref exported) - exportedBefore);
+        TelemetrySeries series = Assert.Single((await scope.Server.GetTelemetrySeriesAsync(new TelemetrySeriesRequest(CommitDuration))).Value!.Series);
+        Assert.Equal(ServerTelemetry.EngineMeterName, series.Meter);
+        Assert.Equal(commits, series.Points.Sum(point => point.Count));
+    }
+
+    [Fact]
     public async Task SwitchingRepeatedlyDuringSearchesAndWritesIsSafe()
     {
         await using IndexScope scope = await IndexScope.OpenAsync(Fields);
@@ -342,7 +377,7 @@ public sealed class TelemetryTests
 
     #endregion
 
-    private sealed class CountingCollector : IMetricsCollector
+    private sealed class CountingCollector(IMetricsCollector? inner = null) : IMetricsCollector
     {
         private int _commits;
 
@@ -358,7 +393,11 @@ public sealed class TelemetryTests
 
         public void RecordMerge(TimeSpan elapsed, int segmentsMerged) { }
 
-        public void RecordCommit(TimeSpan elapsed) => Interlocked.Increment(ref _commits);
+        public void RecordCommit(TimeSpan elapsed)
+        {
+            inner?.RecordCommit(elapsed);
+            Interlocked.Increment(ref _commits);
+        }
 
         public MetricsSnapshot GetSnapshot() => MetricsSnapshot.Empty;
     }
