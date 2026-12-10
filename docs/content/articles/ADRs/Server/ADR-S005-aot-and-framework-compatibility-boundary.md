@@ -2,7 +2,7 @@
 adr: ADR-S005
 title: "AOT and framework compatibility boundary"
 date: 2026-08-07
-last-updated: 2026-12-06
+last-updated: 2026-12-10
 status: Accepted
 version-added: vNext
 summary: "Keeps the public contracts Native AOT-ready while isolating framework-specific compatibility work."
@@ -40,3 +40,4 @@ The AOT boundary covers `Server.Abstractions`, `Server.Core` and the `LeanCorpus
 | 2026-10-17 | Amended | Added the supported .NET 10 and .NET 11 framework matrix and separated managed-test evidence from Native AOT qualification. | `0b84efc64` |
 | 2026-12-04 | Amended | Proposed, pending acceptance: Added the client package to the AOT boundary and placed Admin UI, Studio and the default Server.Local host outside it. | Uncommitted |
 | 2026-12-06 | Amended | Proposed, pending acceptance: Admin UI and Studio now use Blazor Interactive Server and Fluent UI Blazor; they remain outside the AOT boundary. | `c1dfad54e` |
+| 2026-12-10 | Amended | Renamed the Studio package to `LeanCorpus.Server.Studio` (assembly `Rowles.LeanCorpus.Server.Studio`); still JIT-only. | `80bd55421` |

@@ -2,7 +2,7 @@
 adr: ADR-S006
 title: "Admin UI and Studio packaging and hosting"
 date: 2026-12-04
-last-updated: 2026-12-06
+last-updated: 2026-12-10
 status: Proposed
 version-added: vNext
 summary: "Ships the management UI as Fluent UI Blazor components over the Server service interfaces, rendered with Interactive Server in the Server.Local process as Studio, with no Orchard Core host."
@@ -40,3 +40,4 @@ Server.Local is one process with one listener set, so there is no Studio to Serv
 | --- | --- | --- | --- |
 | 2026-12-04 | Proposed | Original decision proposed with the Server and Studio CE workstream. | Uncommitted |
 | 2026-12-06 | Amended | Razor Pages replaced by Fluent UI Blazor components rendered with Interactive Server; added the caller scope, the hosting requirements for embedding applications and the workbench, operations and import components; still Proposed. | `c1dfad54e` |
+| 2026-12-10 | Amended | Renamed the Studio package to `LeanCorpus.Server.Studio` (assembly `Rowles.LeanCorpus.Server.Studio`, static assets under `_content/Rowles.LeanCorpus.Server.Studio`) to match the other Server packages; still Proposed. | `80bd55421` |
