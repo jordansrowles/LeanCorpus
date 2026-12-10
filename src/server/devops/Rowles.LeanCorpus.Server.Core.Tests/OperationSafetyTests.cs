@@ -3,6 +3,7 @@ using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Operations;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Search;
+using Rowles.LeanCorpus.Server.Abstractions.Ports;
 using Rowles.LeanCorpus.Server.Abstractions.Serialisation;
 using Rowles.LeanCorpus.Server.Core.Configuration;
 using Rowles.LeanCorpus.Server.Core.Execution;
@@ -158,6 +159,23 @@ public sealed class OperationSafetyTests
         Assert.Equal(OperationState.Succeeded, (await WatchAsync(scope.Server, later.OperationId))[^1].State);
         Assert.Equal(0, Volatile.Read(ref refusedRuns));
         Assert.Equal([later.OperationId], (await scope.Server.ListOperationsAsync()).Value!.Select(status => status.OperationId));
+    }
+
+    [Fact]
+    public async Task AnOperationWorkerDoesNotInheritItsStartersCallerScope()
+    {
+        await using IndexScope scope = await OpenAsync();
+        OperationRegistry registry = scope.Server.OperationsForTesting;
+        TaskCompletionSource<InvocationCaller?> seen = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using (InvocationCallerScope.Begin(new InvocationCaller(new CallerIdentity("studio-user", null, [], true), "studio")))
+        {
+            await registry.StartAsync(OperationType.ForceMerge, "target", Tester, (_, _) =>
+            {
+                seen.SetResult(InvocationCallerScope.Current);
+                return Task.FromResult<JsonElement?>(null);
+            });
+        }
+        Assert.Null(await seen.Task.WaitAsync(Deadline));
     }
 
     [Fact]

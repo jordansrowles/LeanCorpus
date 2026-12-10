@@ -258,8 +258,11 @@ internal sealed class OperationRegistry : IDisposable
                     _queue.Remove(node);
                     _busyKeys.UnionWith(queued.Keys);
                     _running++;
-                    // Started under the lock, so a concurrent shutdown always sees the task it has to wait for.
-                    queued.Entry.Execution = Task.Run(() => ExecuteAsync(queued), CancellationToken.None);
+                    // Started under the lock, so a concurrent shutdown always sees the task it has to wait for. The
+                    // worker does not inherit the dispatching caller's ambient state, such as an invocation scope: it
+                    // acts for the context the operation was accepted with.
+                    using (ExecutionContext.SuppressFlow())
+                        queued.Entry.Execution = Task.Run(() => ExecuteAsync(queued), CancellationToken.None);
                 }
                 node = next;
             }

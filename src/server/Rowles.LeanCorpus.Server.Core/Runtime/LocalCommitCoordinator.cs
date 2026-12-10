@@ -27,7 +27,9 @@ public sealed class LocalCommitCoordinator : ILocalCommitCoordinator, IDisposabl
     {
         _runtime = runtime;
         _onCommitted = onCommitted;
-        _timer = new Timer(static state => ((LocalCommitCoordinator)state!).CommitPending(), this, interval, interval);
+        // The timer outlives the call that opened the index, so it must not capture that caller's ambient state.
+        using (ExecutionContext.SuppressFlow())
+            _timer = new Timer(static state => ((LocalCommitCoordinator)state!).CommitPending(), this, interval, interval);
     }
 
     /// <inheritdoc />
