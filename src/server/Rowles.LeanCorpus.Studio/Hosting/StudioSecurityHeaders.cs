@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using Microsoft.AspNetCore.Http;
 
 namespace Rowles.LeanCorpus.Studio.Hosting;
@@ -9,8 +8,8 @@ namespace Rowles.LeanCorpus.Studio.Hosting;
 /// <remarks>
 /// <para>
 /// Studio runs only its own and the Fluent UI library's scripts, all served from the same origin, and talks to the
-/// server over a same-origin WebSocket. Scripts are limited to same-origin files and a per-response nonce; no inline
-/// script or event handler can run.
+/// server over a same-origin WebSocket. Scripts are limited to same-origin files; no inline script or event handler can
+/// run. No script element needs a nonce, so none is issued.
 /// </para>
 /// <para>
 /// Styles allow inline use. Fluent UI Blazor sets style attributes on the elements it renders and adds style
@@ -21,17 +20,12 @@ namespace Rowles.LeanCorpus.Studio.Hosting;
 /// </remarks>
 internal sealed class StudioSecurityHeaders(RequestDelegate next)
 {
-    /// <summary>Key of the per-response nonce in <see cref="HttpContext.Items"/>.</summary>
-    internal const string NonceItemKey = "LeanCorpus.Studio.Nonce";
-
     public Task InvokeAsync(HttpContext context)
     {
         if (context.Request.Path.StartsWithSegments(LeanCorpusStudioServiceCollectionExtensions.BasePath, StringComparison.OrdinalIgnoreCase))
         {
-            string nonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(16));
-            context.Items[NonceItemKey] = nonce;
             IHeaderDictionary headers = context.Response.Headers;
-            headers.ContentSecurityPolicy = ContentSecurityPolicy(nonce);
+            headers.ContentSecurityPolicy = ContentSecurityPolicy;
             headers.XContentTypeOptions = "nosniff";
             headers.XFrameOptions = "DENY";
             headers["Referrer-Policy"] = "no-referrer";
@@ -40,9 +34,9 @@ internal sealed class StudioSecurityHeaders(RequestDelegate next)
         return next(context);
     }
 
-    internal static string ContentSecurityPolicy(string nonce) =>
+    internal const string ContentSecurityPolicy =
         "default-src 'none'; " +
-        $"script-src 'self' 'nonce-{nonce}'; " +
+        "script-src 'self'; " +
         "style-src 'self' 'unsafe-inline'; " +
         "img-src 'self' data:; " +
         "font-src 'self'; " +

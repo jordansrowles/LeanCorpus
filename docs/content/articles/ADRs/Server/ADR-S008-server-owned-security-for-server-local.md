@@ -2,7 +2,7 @@
 adr: ADR-S008
 title: "Server-owned security for Server.Local"
 date: 2026-12-04
-last-updated: 2026-12-06
+last-updated: 2026-12-10
 status: Proposed
 version-added: vNext
 summary: "Makes the shipped Server.Local host secure by default with local users, hashed API keys, three fixed roles, a single-use setup token, an exposure guard and a JSONL audit log; local users are ASP.NET Core Identity users."
@@ -46,11 +46,11 @@ Studio pages run as Blazor Interactive Server circuits, which outlive the reques
 Every Studio response sends:
 
 ~~~text
-default-src 'none'; script-src 'self' 'nonce-{per response}'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;
+default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;
 font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'
 ~~~
 
-with `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and `Cache-Control: no-store`. Scripts must come from the host or carry the response's nonce; there is no `unsafe-inline` or `unsafe-eval` for script. `connect-src 'self'` covers the circuit's same-origin WebSocket. Styles allow `'unsafe-inline'`: Fluent UI Blazor's web components inject `<style>` elements and render `style` attributes at run time, which a nonce or hash cannot cover. This was measured under the enforced policy in Chromium and Firefox. Inline styles cannot run script, and every value Studio renders is text, never markup, so the exception does not weaken script protection; it does mean that injected markup could restyle a page, which the text-only rendering rule prevents. A browser test fails on any policy violation, console error or request to another origin.
+with `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and `Cache-Control: no-store`. Scripts must come from the host; there is no `unsafe-inline` or `unsafe-eval` for script, and no nonce, because Studio has no inline script for one to cover. `connect-src 'self'` covers the circuit's same-origin WebSocket. Styles allow `'unsafe-inline'`: Fluent UI Blazor's web components inject `<style>` elements and render `style` attributes at run time, which a nonce or hash cannot cover. This was measured under the enforced policy in Chromium and Firefox. Inline styles cannot run script, and every value Studio renders is text, never markup, so the exception does not weaken script protection; it does mean that injected markup could restyle a page, which the text-only rendering rule prevents. A browser test fails on any policy violation, console error or request to another origin.
 
 Account handling is ASP.NET Core Identity rather than Server code, because Identity's password, lockout and session logic is standardised and hardened far beyond what the Server could build. Identity Core is used without Entity Framework: the Server supplies only a user store over `system/security.json`, the fixed role as a claim, and first-run setup. Identity has no API keys, so the key scheme is the Server's own, built from ASP.NET Core authentication handlers, `RandomNumberGenerator`, SHA-256 and fixed-time comparison. Cookies, Data Protection and antiforgery are ASP.NET Core's.
 

@@ -325,9 +325,9 @@ public sealed partial class StudioTests
         Match script = ScriptPolicyPattern().Match(policy);
         Assert.True(script.Success, policy);
         Assert.DoesNotContain("unsafe", script.Value, StringComparison.Ordinal);
-        // Fluent UI needs inline styles (ADR-S008); scripts stay limited to same-origin files and the nonce.
+        // Fluent UI needs inline styles (ADR-S008); scripts stay limited to same-origin files.
         Assert.Contains("style-src 'self' 'unsafe-inline'", policy, StringComparison.Ordinal);
-        Assert.Contains("'nonce-", script.Value, StringComparison.Ordinal);
+        Assert.Equal("script-src 'self'", script.Value.TrimEnd(';', ' '));
         Assert.Equal("nosniff", Assert.Single(response.Headers.GetValues("X-Content-Type-Options")));
         Assert.Equal("DENY", Assert.Single(response.Headers.GetValues("X-Frame-Options")));
     }
