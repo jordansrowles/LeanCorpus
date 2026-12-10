@@ -24,7 +24,7 @@ public sealed class LeanCorpusIndexGrpcService(IIndexService indices, IIndexMain
     {
         CreateIndexRequest contract = new(
             request.IndexName,
-            GrpcContractMapper.ToContract(request.Schema),
+            GrpcContractMapper.ToContract(request.Schema)!,
             new IndexTopologySettings(request.ShardCount == 0 ? 1 : request.ShardCount, request.ReplicaCount),
             GrpcContractMapper.ToContract(request.Settings));
         ServiceResult<IndexSummary> result = await indices.CreateAsync(contract, context.CancellationToken).ConfigureAwait(false);
@@ -111,7 +111,7 @@ public sealed class LeanCorpusIndexGrpcService(IIndexService indices, IIndexMain
     }
 
     private static UpdateIndexSchemaRequest ToContract(V1.UpdateSchemaRequest request) =>
-        new(request.IndexName, GrpcContractMapper.ToContract(request.Schema), request.HasConfirmationToken ? request.ConfirmationToken : null);
+        new(request.IndexName, GrpcContractMapper.ToContract(request.Schema)!, request.HasConfirmationToken ? request.ConfirmationToken : null);
 
     /// <inheritdoc />
     public override async Task<V1.IndexStatisticsResponse> GetStatistics(V1.IndexRequest request, ServerCallContext context)

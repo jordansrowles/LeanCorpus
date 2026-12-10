@@ -457,6 +457,12 @@ public sealed class GrpcTransportTests
         Assert.Equal(StatusCode.PermissionDenied, forbidden.StatusCode);
         Assert.Equal("forbidden", Failure(forbidden).Code);
         Assert.False(string.IsNullOrEmpty(Failure(forbidden).RequestId));
+        // Authorisation comes before validation, as over REST: a request without a schema is forbidden to an Operator and
+        // invalid only for a caller who may create indexes.
+        RpcException noSchemaForbidden = await Assert.ThrowsAsync<RpcException>(async () => await operatorClient.Indices.CreateIndexAsync(new CreateIndexRequest { IndexName = "schemaless" }, cancellationToken: Ct));
+        Assert.Equal(StatusCode.PermissionDenied, noSchemaForbidden.StatusCode);
+        RpcException noSchemaInvalid = await Assert.ThrowsAsync<RpcException>(async () => await administrator.Indices.CreateIndexAsync(new CreateIndexRequest { IndexName = "schemaless" }, cancellationToken: Ct));
+        Assert.Equal((StatusCode.InvalidArgument, "invalid_schema"), (noSchemaInvalid.StatusCode, Failure(noSchemaInvalid).Code));
 
         await IndexBooksAsync(operatorClient, 0, 5);
         Assert.Equal(5, (await viewer.Search.SearchAsync(new SearchRequest { IndexName = "books", Query = Queries.QueryString("streaming") }, cancellationToken: Ct)).TotalHits);

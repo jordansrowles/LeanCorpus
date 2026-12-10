@@ -10,10 +10,15 @@ internal static partial class GrpcContractMapper
 {
     #region Schema and settings
 
-    internal static IndexSchema ToContract(V1.IndexSchema? schema)
+    /// <summary>
+    /// Maps a schema, or returns <see langword="null"/> when the request has none. The core authorises the call before
+    /// it validates the request, so an unprivileged caller is refused as forbidden rather than told the schema is missing,
+    /// as over REST.
+    /// </summary>
+    internal static IndexSchema? ToContract(V1.IndexSchema? schema)
     {
         if (schema is null)
-            throw InvalidArgument("An index schema is required.");
+            return null;
         IndexFieldDefinition[] fields = schema.Fields.Select(field => new IndexFieldDefinition(
             field.Name,
             ToContract(field.Type),
