@@ -306,12 +306,26 @@ public sealed class TelemetryTests
     {
         await using IndexScope scope = await IndexScope.OpenAsync(Fields);
         await scope.Server.SetTelemetryAsync(new SetTelemetryRequest(true));
-        // The bulk request refreshes, so the engine commits inside it.
-        await scope.IndexAsync(("a", """{"brand":"swift"}"""));
+        // Spans are collected process-wide and other tests use the same index name, so this test's request runs under
+        // its own root span and is found through it.
+        using ActivitySource source = new("Rowles.LeanCorpus.Tests.Telemetry.Parenting");
+        using ActivityListener listener = new()
+        {
+            ShouldListenTo = candidate => candidate == source,
+            Sample = static (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+        };
+        ActivitySource.AddActivityListener(listener);
+        string rootId;
+        using (Activity root = source.StartActivity("test-root")!)
+        {
+            rootId = root.SpanId.ToHexString();
+            // The bulk request refreshes, so the engine commits inside it.
+            await scope.IndexAsync(("a", """{"brand":"swift"}"""));
+        }
 
         IReadOnlyList<TelemetrySpan> spans = (await scope.Server.GetTelemetryTracesAsync()).Value!.Spans;
-        TelemetrySpan request = Assert.Single(spans, span => span.Source == "Rowles.LeanCorpus.Server" && span.IndexName == IndexScope.IndexName);
-        TelemetrySpan commit = Assert.Single(spans, span => span.Name == "leancorpus.index.commit" && span.TraceId == request.TraceId);
+        TelemetrySpan request = Assert.Single(spans, span => span.Source == "Rowles.LeanCorpus.Server" && span.ParentSpanId == rootId);
+        TelemetrySpan commit = Assert.Single(spans, span => span.Name == "leancorpus.index.commit" && span.ParentSpanId == request.SpanId);
         Assert.Equal(request.SpanId, commit.ParentSpanId);
         // The engine does not know the index name; the summary takes it from the request span.
         Assert.Equal(IndexScope.IndexName, commit.IndexName);
