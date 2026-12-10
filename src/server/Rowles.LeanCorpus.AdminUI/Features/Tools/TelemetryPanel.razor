@@ -20,6 +20,10 @@ else
     @if (_status is { } status)
     {
         <section class="lc-telemetry-status" aria-label="Telemetry state" data-telemetry="@(status.Enabled ? "on" : "off")">
+            @if (status.StateWarning is { Length: > 0 } warning)
+            {
+                <p class="lc-note" data-telemetry-warning="true">@warning</p>
+            }
             @if (!status.AllowedByHost)
             {
                 <p class="lc-empty" data-telemetry-forbidden="true">The host does not allow telemetry collection.</p>

@@ -20,6 +20,8 @@ Switching is audited as `EnableTelemetry` or `DisableTelemetry`. Reads are polle
 
 The choice is stored in `telemetry.json` in the data root and restored when the server starts, before any index opens. The readings themselves are never persisted: switching off, or restarting, clears them.
 
+The file is a preference, not index data. If it cannot be read, holds invalid JSON or has an unknown format version, the server still starts, with telemetry off. The host logs a warning, and the status carries it in `stateWarning` until an administrator next switches telemetry on or off, which rewrites the file. `stateWarning` is omitted when there is nothing to report.
+
 ~~~json
 {
   "enabled": true,

@@ -120,6 +120,37 @@ public sealed class TelemetryTests
         }
     }
 
+    [Theory]
+    [InlineData("{ not json")]
+    [InlineData("""{"formatVersion":99,"enabled":true}""")]
+    public async Task AnUnreadableSwitchFileStartsTheServerWithTelemetryOff(string contents)
+    {
+        string root = RepositoryTemporaryStorage.NewPath("server-tests", "lean-corpus-server-telemetry-");
+        try
+        {
+            Directory.CreateDirectory(root);
+            string path = Path.Combine(root, TelemetryStateStore.FileName);
+            await File.WriteAllTextAsync(path, contents);
+
+            await using IndexScope scope = await IndexScope.OpenAsync(Fields, root: root, deleteRoot: false);
+            TelemetryStatusResponse status = (await scope.Server.GetTelemetryStatusAsync()).Value!;
+            Assert.False(status.Enabled);
+            Assert.Contains(TelemetryStateStore.FileName, status.StateWarning, StringComparison.Ordinal);
+            Assert.Equal(status.StateWarning, scope.Server.TelemetryStateWarning);
+
+            // The next switch records a valid file and clears the warning.
+            TelemetryStatusResponse enabled = (await scope.Server.SetTelemetryAsync(new SetTelemetryRequest(true))).Value!;
+            Assert.True(enabled.Enabled);
+            Assert.Null(enabled.StateWarning);
+            Assert.Null(scope.Server.TelemetryStateWarning);
+            Assert.Equal((true, (string?)null), await new TelemetryStateStore(root).LoadAsync(CancellationToken.None));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     [Fact]
     public async Task TheHostCanForbidCollectionEvenWhenItWasRecordedOn()
     {

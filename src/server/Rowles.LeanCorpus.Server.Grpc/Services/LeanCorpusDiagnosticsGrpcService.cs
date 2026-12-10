@@ -165,6 +165,7 @@ public sealed class LeanCorpusDiagnosticsGrpcService(IDiagnosticsService diagnos
             DroppedReadings = value.DroppedReadings,
             Traces = value.Traces,
             MemoryBudgetBytes = value.MemoryBudgetBytes,
+            StateWarning = value.StateWarning ?? string.Empty,
         };
     }
 

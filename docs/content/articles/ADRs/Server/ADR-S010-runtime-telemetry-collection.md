@@ -29,7 +29,7 @@ The engine publishes metrics through the `Rowles.LeanCorpus` meter and spans thr
 
 **Span summaries only.** The most recent `MaximumTelemetryTraces` spans (default 2,000) are kept as summaries: source, name, timing, status, error type, index name and identifiers. Other span tags, which may hold query text or document values, are never read. The Server starts one span per request, except health probes and telemetry reads, and only while something listens. The listener's sampling decision never lowers another listener's, so a host's own tracing keeps working.
 
-**Persistence and host control.** The switch is stored in `telemetry.json` in the data root, written atomically, separate from the registry so the registry format does not change. A restart restores it before any index opens; history is never back-filled. A host can forbid collection with `AllowTelemetry = false`: the switch then reports that the host does not allow it, refuses to switch on, and ignores a recorded on state.
+**Persistence and host control.** The switch is stored in `telemetry.json` in the data root, written atomically, separate from the registry so the registry format does not change. A restart restores it before any index opens; history is never back-filled. The file is a preference, so one that cannot be read or understood does not stop the server: collection starts off, the host logs a warning, the status reports it in `StateWarning`, and the next switch rewrites the file. A host can forbid collection with `AllowTelemetry = false`: the switch then reports that the host does not allow it, refuses to switch on, and ignores a recorded on state.
 
 **Access.** Reading the switch and the readings needs the Operator role (`ReadTelemetry`); switching needs Administrator (`EnableTelemetry`, `DisableTelemetry`), and both are audited. Span summaries need Administrator (`ReadDiagnostics`), because they name indexes. Successful reads are not audited unless the host audits reads, since Studio polls them. A read while off returns a normal response with `Enabled = false`, not a failure.
 
@@ -43,3 +43,4 @@ Operators get latency, request, commit, merge and audit views in Studio without 
 | --- | --- | --- | --- |
 | 2026-12-07 | Proposed | Original decision proposed with runtime telemetry. | Uncommitted |
 | 2026-12-10 | Amended | Engine readings are collected on a private session meter, so a host meter collector is never counted twice. | Implementation review |
+| 2026-12-10 | Amended | An unreadable `telemetry.json` starts the server with collection off and a warning, instead of stopping it. | Implementation review |

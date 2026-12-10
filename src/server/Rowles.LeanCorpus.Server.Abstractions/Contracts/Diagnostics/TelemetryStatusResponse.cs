@@ -11,6 +11,10 @@ namespace Rowles.LeanCorpus.Server.Abstractions.Contracts.Diagnostics;
 /// <param name="DroppedReadings">Readings that were not kept because the series limit was reached.</param>
 /// <param name="Traces">The number of recent span summaries kept.</param>
 /// <param name="MemoryBudgetBytes">The memory reserved for history while collection is on.</param>
+/// <param name="StateWarning">
+/// Why the switch recorded by an earlier run was ignored at start, for example an unreadable <c>telemetry.json</c>;
+/// <see langword="null"/> otherwise. Collection then started off, and the next switch clears it.
+/// </param>
 public sealed record TelemetryStatusResponse(
     bool Enabled,
     bool AllowedByHost,
@@ -21,4 +25,5 @@ public sealed record TelemetryStatusResponse(
     int MaximumSeries,
     long DroppedReadings,
     int Traces,
-    long MemoryBudgetBytes);
+    long MemoryBudgetBytes,
+    string? StateWarning = null);

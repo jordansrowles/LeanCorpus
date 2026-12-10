@@ -141,6 +141,12 @@ public sealed partial class LocalServerCore : IIndexService, IHealthService, IDo
 
     internal ServerTelemetry TelemetryForTesting => _telemetry;
 
+    /// <summary>
+    /// Why the recorded telemetry switch was ignored when the server opened, or <see langword="null"/>. Collection then
+    /// starts off, and the next switch rewrites the file. Hosts log it at start.
+    /// </summary>
+    public string? TelemetryStateWarning => _telemetry.StateWarning;
+
     internal LocalIndexHandle? GetHandleForTesting(string indexName) => TryGetEntry(indexName, out IndexRuntimeEntry? entry) ? entry!.Handle : null;
 
     private bool TryGetEntry(string indexName, out IndexRuntimeEntry? entry)

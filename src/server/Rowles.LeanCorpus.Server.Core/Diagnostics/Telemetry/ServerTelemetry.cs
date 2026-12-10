@@ -39,6 +39,7 @@ internal sealed class ServerTelemetry : IDisposable
     private readonly int _maximumSeries;
     private readonly int _maximumTraces;
     private volatile Session? _session;
+    private volatile string? _stateWarning;
     private int _disposed;
 
     private ServerTelemetry(string dataRoot, ServerCoreOptions options, TimeProvider time)
@@ -62,6 +63,9 @@ internal sealed class ServerTelemetry : IDisposable
     /// <summary>Whether collection is on.</summary>
     internal bool Enabled => _session is not null;
 
+    /// <summary>Why the recorded switch was ignored at start, until the switch is next recorded.</summary>
+    internal string? StateWarning => _stateWarning;
+
     /// <summary>
     /// Creates the telemetry service and, when collection was on before the last stop and the host allows it, switches
     /// it on again before any index opens.
@@ -69,7 +73,9 @@ internal sealed class ServerTelemetry : IDisposable
     internal static async ValueTask<ServerTelemetry> OpenAsync(string dataRoot, ServerCoreOptions options, TimeProvider time, CancellationToken cancellationToken)
     {
         var telemetry = new ServerTelemetry(dataRoot, options, time);
-        if (telemetry.AllowedByHost && await telemetry._store.LoadAsync(cancellationToken).ConfigureAwait(false))
+        (bool enabled, string? warning) = await telemetry._store.LoadAsync(cancellationToken).ConfigureAwait(false);
+        telemetry._stateWarning = warning;
+        if (telemetry.AllowedByHost && enabled)
             telemetry.Start();
         return telemetry;
     }
@@ -90,6 +96,7 @@ internal sealed class ServerTelemetry : IDisposable
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
             // Record the choice first: if the write fails, the switch is unchanged and the caller sees the failure.
             await _store.SaveAsync(enabled, cancellationToken).ConfigureAwait(false);
+            _stateWarning = null;
             if (enabled)
                 Start();
             else
@@ -116,7 +123,8 @@ internal sealed class ServerTelemetry : IDisposable
             _maximumSeries,
             session?.History.DroppedReadings ?? 0,
             session?.Traces.Count ?? 0,
-            TelemetryHistory.MemoryBudget(_maximumSeries, _intervals));
+            TelemetryHistory.MemoryBudget(_maximumSeries, _intervals),
+            _stateWarning);
     }
 
     /// <summary>The retained readings that match <paramref name="request"/>.</summary>

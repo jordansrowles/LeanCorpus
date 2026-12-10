@@ -649,6 +649,8 @@ message TelemetryStatusResponse {
   int64 dropped_readings = 9;
   int32 traces = 10;
   int64 memory_budget_bytes = 11;
+  // Why the switch recorded by an earlier run was ignored at start; empty otherwise.
+  string state_warning = 12;
 }
 message SetTelemetryRequest { bool enabled = 1; }
 message TelemetrySeriesRequest {

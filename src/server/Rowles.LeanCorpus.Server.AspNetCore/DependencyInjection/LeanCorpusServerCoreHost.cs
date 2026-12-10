@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Rowles.LeanCorpus.Configuration;
 using Rowles.LeanCorpus.DependencyInjection;
@@ -16,7 +17,8 @@ internal sealed class LeanCorpusServerCoreHost(
     IOptions<ServerCoreOptions> options,
     IOptions<LeanCorpusIndexOptions> engineSettings,
     ServerPortSet ports,
-    ILeanCorpusIndexFactory indexes) : IHostedService, IAsyncDisposable
+    ILeanCorpusIndexFactory indexes,
+    ILogger<LeanCorpusServerCoreHost> logger) : IHostedService, IAsyncDisposable
 {
     private readonly Lock _gate = new();
     private LocalServerCore? _core;
@@ -34,6 +36,8 @@ internal sealed class LeanCorpusServerCoreHost(
         LocalServerCore core = await LocalServerCore.OpenAsync(configured, ports, indexes, cancellationToken).ConfigureAwait(false);
         lock (_gate)
             _core = core;
+        if (core.TelemetryStateWarning is { } warning)
+            logger.LogWarning("{Warning}", warning);
     }
 
     public Task StopAsync(CancellationToken cancellationToken)
