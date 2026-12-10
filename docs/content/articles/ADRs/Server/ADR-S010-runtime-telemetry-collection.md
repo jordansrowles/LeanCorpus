@@ -2,7 +2,7 @@
 adr: ADR-S010
 title: "Runtime telemetry collection"
 date: 2026-12-07
-last-updated: 2026-12-07
+last-updated: 2026-12-10
 status: Proposed
 version-added: vNext
 summary: "Lets an administrator switch in-process telemetry collection on and off while the server runs, with no restart or index reopen, keeping bounded in-memory history and span summaries; off by default and separate from any export."
