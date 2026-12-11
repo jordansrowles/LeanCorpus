@@ -100,6 +100,50 @@ public sealed class Release410PostingsMigrationTests : IDisposable
         }
     }
 
+    [Fact]
+    public void UnmigratedCorpusRefusesWritesUntilMigrated()
+    {
+        string path = Path.Combine(_root, "write-guard");
+        JsonElement manifest = Extract(compound: false, path);
+        var sourceBytes = Directory.GetFiles(path).ToDictionary(Path.GetFileName, File.ReadAllBytes, StringComparer.Ordinal);
+
+        // A 5.0 writer must not mix version 5 segments into a 4.x commit.
+        using (var directory = new MMapDirectory(path))
+        {
+            var refused = Assert.Throws<InvalidDataException>(() => new IndexWriter(directory, new IndexWriterConfig()));
+            Assert.Contains("Migrate the index", refused.Message, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(sourceBytes.Keys.Order(StringComparer.Ordinal), Directory.GetFiles(path).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        foreach (var (name, bytes) in sourceBytes)
+            Assert.True(bytes.AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(path, name!))), $"{name} changed.");
+        AssertPinnedQueries(path, manifest);
+
+        Migrate(path);
+        using (var directory = new MMapDirectory(path))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig
+        {
+            UseCompoundFile = false,
+            MergePolicy = NoMergePolicy.Instance,
+        }))
+        {
+            var document = new LeanDocument();
+            document.Add(new StringField("id", "doc-v5-written"));
+            document.Add(new TextField("body", "freshly written vellum"));
+            writer.AddDocument(document);
+            writer.Commit();
+            writer.ForceMerge(1);
+            writer.Commit();
+        }
+
+        AssertHealthy(path);
+        AssertPinnedQueries(path, manifest, compareScores: false);
+        Assert.Equal(1, CountHits(path, new TermQuery("body", "vellum")));
+        var segments = CapturePostings(path, out _, out byte version);
+        Assert.Equal(CodecConstants.PostingsVersion, version);
+        Assert.Single(segments);
+    }
+
     [Theory]
     [InlineData("postings-publication", false)]
     [InlineData("commit-publication", false)]
@@ -203,6 +247,13 @@ public sealed class Release410PostingsMigrationTests : IDisposable
         ("id", new TermQuery("id", "doc-0042")),
         ("int64-range", new Int64RangeQuery("year", 1990, 2005)),
     ];
+
+    private static int CountHits(string path, Query query)
+    {
+        using var directory = new MMapDirectory(path);
+        using var searcher = new IndexSearcher(directory);
+        return searcher.Search(query, 10).TotalHits;
+    }
 
     private static BooleanQuery Boolean(params (string Field, string Term, Occur Occur)[] clauses)
     {
