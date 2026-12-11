@@ -80,3 +80,7 @@ After deployment, a complete line-coverage badge can use the
 Preview badges include “preview” in their labels. Missing evidence produces
 “unavailable”, so a skipped build cannot retain an old percentage. Shields must
 be able to reach the deployed endpoint; a LAN-only preview is not sufficient.
+
+Each badge endpoint also has a local `.svg` variant with the same name, generated
+from the same metrics. The homepage uses these images so coverage badges work
+in local previews and without a request to an external badge service.

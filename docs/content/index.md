@@ -824,3 +824,20 @@ Hosting, services and infrastructure used to run the Community Server.
 ![Live](https://img.shields.io/badge/Live-4.1.0-512BD4) ![Main](https://img.shields.io/badge/Main-4.2.0-512BD4) ![vNext](https://img.shields.io/badge/vNext-5.0.0-512BD4)
 
 </div>
+
+
+<div class="lc-project-badges" markdown="1">
+
+**Coverage**
+
+[![Complete line coverage](coverage/badges/complete-lines.svg)](coverage/complete/index.html) [![Complete branch coverage](coverage/badges/complete-branches.svg)](coverage/complete/index.html)
+
+[![PropertyBased line coverage](coverage/badges/PropertyBased-lines.svg)](coverage/techniques/PropertyBased/index.html) [![PropertyBased branch coverage](coverage/badges/PropertyBased-branches.svg)](coverage/techniques/PropertyBased/index.html)
+
+[![StateMachine line coverage](coverage/badges/StateMachine-lines.svg)](coverage/techniques/StateMachine/index.html) [![StateMachine branch coverage](coverage/badges/StateMachine-branches.svg)](coverage/techniques/StateMachine/index.html)
+
+[![Metamorphic line coverage](coverage/badges/Metamorphic-lines.svg)](coverage/techniques/Metamorphic/index.html) [![Metamorphic branch coverage](coverage/badges/Metamorphic-branches.svg)](coverage/techniques/Metamorphic/index.html)
+
+[Coverage scope and JSON data](reference/coverage.md)
+
+</div>

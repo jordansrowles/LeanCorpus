@@ -286,6 +286,15 @@
   items:
     - name: Coverage reports
       href: reference/coverage.md
+      items:
+        - name: Complete report
+          href: coverage/complete/index.html
+        - name: PropertyBased
+          href: coverage/techniques/PropertyBased/index.html
+        - name: StateMachine
+          href: coverage/techniques/StateMachine/index.html
+        - name: Metamorphic
+          href: coverage/techniques/Metamorphic/index.html
     - name: Releases
       href: changelog/index.md
       items:

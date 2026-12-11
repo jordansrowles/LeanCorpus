@@ -34,6 +34,8 @@ public sealed class DocumentationCoverageReportPreparerTests
         using var badge = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(fixture.Output, "badges", "complete-lines.json"), TestContext.Current.CancellationToken));
         Assert.Equal("82.4%", badge.RootElement.GetProperty("message").GetString());
         Assert.False(badge.RootElement.GetProperty("isError").GetBoolean());
+        var svg = System.Xml.Linq.XDocument.Parse(await File.ReadAllTextAsync(Path.Combine(fixture.Output, "badges", "complete-lines.svg"), TestContext.Current.CancellationToken));
+        Assert.Equal("complete lines: 82.4%", svg.Root!.Attribute("aria-label")!.Value);
         Assert.Contains("Technique reports", await File.ReadAllTextAsync(Path.Combine(fixture.Output, "index.html"), TestContext.Current.CancellationToken), StringComparison.Ordinal);
     }
 
@@ -95,7 +97,9 @@ public sealed class DocumentationCoverageReportPreparerTests
         fixture.WriteRun();
         Assert.NotNull((await fixture.Prepare()).SourceRunId);
         Assert.Null((await fixture.Prepare(dirty: true)).SourceRunId);
-        Assert.False(Directory.Exists(Path.Combine(fixture.Output, "complete")));
+        Assert.False(File.Exists(Path.Combine(fixture.Output, "complete", "Summary.json")));
+        foreach (var report in new[] { "complete", "techniques/PropertyBased", "techniques/StateMachine", "techniques/Metamorphic" })
+            Assert.Contains("Coverage unavailable", await File.ReadAllTextAsync(Path.Combine(fixture.Output, report, "index.html"), TestContext.Current.CancellationToken), StringComparison.Ordinal);
         using var badge = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(fixture.Output, "badges", "complete-lines.json"), TestContext.Current.CancellationToken));
         Assert.Equal("unavailable", badge.RootElement.GetProperty("message").GetString());
         Assert.True(badge.RootElement.GetProperty("isError").GetBoolean());

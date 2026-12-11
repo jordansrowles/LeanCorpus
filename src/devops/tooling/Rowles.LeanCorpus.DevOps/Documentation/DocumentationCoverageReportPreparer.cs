@@ -90,6 +90,19 @@ internal sealed class DocumentationCoverageReportPreparer(IProcessRunner process
             fileCount += report.Run.Files.Length;
         }
 
+        foreach (var path in new[] { "complete", "techniques/PropertyBased", "techniques/StateMachine", "techniques/Metamorphic" })
+        {
+            if (metrics.ContainsKey(path)) continue;
+            var destination = Path.Combine(outputRoot, path.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(destination);
+            var indexLink = Path.GetRelativePath(destination, Path.Combine(outputRoot, "index.html")).Replace('\\', '/');
+            await File.WriteAllTextAsync(Path.Combine(destination, "index.html"),
+                "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" +
+                "<title>Coverage unavailable</title></head><body><h1>Coverage unavailable</h1>" +
+                "<p>This build has no eligible evidence for the selected report.</p>" +
+                $"<p><a href=\"{indexLink}\">Coverage report availability and scope</a></p></body></html>", cancellationToken).ConfigureAwait(false);
+        }
+
         var summary = new
         {
             schemaVersion = 1, status = selected is null ? "unavailable" : "available",
@@ -128,6 +141,17 @@ internal sealed class DocumentationCoverageReportPreparer(IProcessRunner process
                 };
                 await File.WriteAllTextAsync(Path.Combine(badges, $"{key}-{kind}.json"),
                     JsonSerializer.Serialize(badge, JsonOptions), cancellationToken).ConfigureAwait(false);
+                var labelWidth = badge.label.Length * 7 + 12;
+                var valueWidth = message.Length * 7 + 12;
+                var width = labelWidth + valueWidth;
+                var label = WebUtility.HtmlEncode(badge.label);
+                var value = WebUtility.HtmlEncode(message);
+                var svg = $"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"20\" viewBox=\"0 0 {width} 20\" role=\"img\" aria-label=\"{label}: {value}\">" +
+                    $"<title>{label}: {value}</title><rect width=\"{width}\" height=\"20\" fill=\"#555\"/>" +
+                    $"<rect x=\"{labelWidth}\" width=\"{valueWidth}\" height=\"20\" fill=\"{(available ? "#3F3F5B" : "#777")}\"/>" +
+                    "<g fill=\"#fff\" text-anchor=\"middle\" font-family=\"Verdana,DejaVu Sans,sans-serif\" font-size=\"11\">" +
+                    $"<text x=\"{(labelWidth / 2m).ToString(System.Globalization.CultureInfo.InvariantCulture)}\" y=\"14\">{label}</text><text x=\"{(labelWidth + valueWidth / 2m).ToString(System.Globalization.CultureInfo.InvariantCulture)}\" y=\"14\">{value}</text></g></svg>";
+                await File.WriteAllTextAsync(Path.Combine(badges, $"{key}-{kind}.svg"), svg, cancellationToken).ConfigureAwait(false);
             }
         }
         var entries = string.Join("", reports.Select(report =>

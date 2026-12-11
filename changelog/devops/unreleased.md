@@ -2,6 +2,8 @@
 
 ## Added
 
+- Direct Project menu links and local homepage line and branch badges for complete, PropertyBased, StateMachine and Metamorphic coverage reports, with availability pages when evidence is missing.
+
 - Project menu access to coverage reports, explicitly labelled retained-run previews, JSON coverage metrics and Shields badge endpoints.
 
 - Coverage can retain the complete report and collect independent reports for each registered testing technique with `--by-technique`. Documentation publishes both with source-run provenance and explicit suite scope, rejecting partial or mismatched evidence.

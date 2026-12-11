@@ -118,6 +118,11 @@ internal sealed class DocumentationStaticValidator
                 var targetPath = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(toc)!, decoded.Replace('/', Path.DirectorySeparatorChar)));
                 RequireContained(artifactRoot, targetPath, $"TOC target escapes the documentation artefact tree: {toc} -> {target}");
                 if (!File.Exists(targetPath)) targetPath = Path.GetFullPath(Path.Combine(apiRoot, decoded.Replace('/', Path.DirectorySeparatorChar)));
+                if (!File.Exists(targetPath))
+                {
+                    targetPath = Path.GetFullPath(Path.Combine(siteRoot, decoded.Replace('/', Path.DirectorySeparatorChar)));
+                    RequireContained(siteRoot, targetPath, $"Published TOC target escapes the documentation site: {toc} -> {target}");
+                }
                 if (!File.Exists(targetPath)) throw new InvalidDataException($"TOC target is missing: {toc} -> {target}");
             }
         }
