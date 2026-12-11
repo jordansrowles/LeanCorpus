@@ -119,3 +119,31 @@ that follow the selected theme.
 Homepage feature cards use native `details` and `summary` elements. Keep the
 heading and decorative chevron in the summary, with descriptions and
 guide links in `lc-card-body`. They remain keyboard operable without JavaScript.
+
+
+## Discovery and Markdown versions
+
+The managed docs build publishes `robots.txt`, `sitemap.xml` and `llms.txt`.
+Canonical crawler guidance and curated links live in `docs/site-config/discovery`.
+The sitemap is generated once from DocFX's public page manifest, with the
+production origin `https://leancorpus.com`. It follows Cloudflare Pages' extensionless
+HTML routes, excludes raw reports/resources and omits synthetic modification dates.
+
+Every public guide and API page has a sibling `.md` resource and a **View as
+Markdown** link next to its contribution controls. The export uses the rendered
+article, so API references and included content are resolved. It preserves code,
+headings, tables and links, without the site navigation or source front matter.
+Local documentation links point to the corresponding Markdown resources.
+Each export identifies the canonical page and source revision, including an
+explicit marker for uncommitted previews.
+
+The existing maintainer-only publication exclusions apply to both formats.
+A static `404.html` prevents Cloudflare's homepage fallback for missing resources;
+`_headers` supplies the Markdown content type and keeps duplicate Markdown pages
+out of search results. Local DocFX serving does not apply Cloudflare header rules.
+
+Run `./devops docs build --skip-benchmarks` and `./devops docs test --framework
+net10.0 --no-restore` to check generation, links and response semantics. The
+[llms.txt proposal](https://llmstxt.org/) describes the alternate-link metadata;
+[Cloudflare Pages routing](https://developers.cloudflare.com/pages/configuration/serving-pages/)
+defines the deployed canonical URLs and missing-page behaviour.

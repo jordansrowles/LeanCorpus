@@ -1,0 +1,33 @@
+# LeanCorpus
+
+> LeanCorpus is an embeddable .NET search engine with full-text and vector search,
+> typed document mapping, optional compression and telemetry.
+
+Base URL: https://leancorpus.com/
+
+These links describe the documentation build identified in each Markdown page.
+Preview pages explicitly identify uncommitted source. Check package compatibility
+and release notes before treating a branch's documentation as a released API.
+Markdown versions sit beside HTML pages, with the extension replaced by .md.
+API signatures and resolved reference links are included.
+
+## Getting started
+
+- [Overview](https://leancorpus.com/index.md): Features, package catalogue and examples.
+- [Installation](https://leancorpus.com/getting-started/01-installation.md): Install packages and build a first index.
+- [Documents and fields](https://leancorpus.com/concepts/documents-and-fields.md): Document modelling and field choices.
+- [Examples](https://leancorpus.com/examples/index.md): Application examples.
+
+## Reference
+
+- [API reference](https://leancorpus.com/api/index.md): Public namespaces and types.
+- [Analysis](https://leancorpus.com/analysis/01-analysers.md): Tokenisation, stemming and language resources.
+- [Compatibility](https://leancorpus.com/reference/compatibility.md): Supported frameworks and platform limits.
+- [Coverage scope](https://leancorpus.com/reference/coverage.md): Coverage evidence, exclusions and preview status.
+- [Releases](https://leancorpus.com/changelog/index.md): Versioned release notes.
+
+## Project
+
+- [Contributing](https://leancorpus.com/contributors/index.md): Contributor documentation.
+- [Managed DevOps](https://leancorpus.com/contributors/devops-entry-point.md): Repository build and validation commands.
+- [Licence](https://github.com/jordansrowles/LeanCorpus/blob/main/LICENCE): Project licence.

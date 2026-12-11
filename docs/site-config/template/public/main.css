@@ -1013,3 +1013,5 @@ html[data-bs-theme="dark"] {
   .lc-coverage-table-wrap thead th, .lc-coverage-table-wrap tbody td { padding: .75rem .55rem; }
   .lc-coverage-table-wrap tbody td:first-child { width: 44%; }
 }
+
+.lc-markdown-link { display: inline-block; margin-right: 1rem; }

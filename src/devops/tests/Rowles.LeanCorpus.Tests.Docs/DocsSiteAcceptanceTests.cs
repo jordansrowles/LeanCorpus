@@ -105,6 +105,44 @@ public sealed class DocsSiteAcceptanceTests
         }
         """;
 
+    [Fact(DisplayName = "Docs Site: Discovery And Markdown Alternates Are Published")]
+    public async Task DiscoveryAndMarkdownAlternates_ArePublished()
+    {
+        await using var site = await BrowserSite.StartAsync();
+        var page = await site.NewPageAsync(javaScriptEnabled: false);
+        var request = page.Context.APIRequest;
+        var robots = await request.GetAsync(site.Url("robots.txt"));
+        Assert.Equal(200, robots.Status);
+        Assert.StartsWith("text/plain", robots.Headers["content-type"], StringComparison.Ordinal);
+        Assert.Contains("Sitemap: https://leancorpus.com/sitemap.xml", await robots.TextAsync(), StringComparison.Ordinal);
+        var llms = await request.GetAsync(site.Url("llms.txt"));
+        Assert.Equal(200, llms.Status);
+        Assert.StartsWith("# LeanCorpus", await llms.TextAsync(), StringComparison.Ordinal);
+        var response = await request.GetAsync(site.Url("sitemap.xml"));
+        Assert.Equal(200, response.Status);
+        var sitemap = System.Xml.Linq.XDocument.Parse(await response.TextAsync());
+        System.Xml.Linq.XNamespace ns = "http://www.sitemaps.org/schemas/sitemap/0.9";
+        var locations = sitemap.Descendants(ns + "loc").Select(node => node.Value).ToArray();
+        Assert.Contains("https://leancorpus.com/getting-started/01-installation", locations);
+        Assert.Equal(locations.Length, locations.Distinct(StringComparer.Ordinal).Count());
+        Assert.DoesNotContain(locations, url => url.Contains("/coverage/", StringComparison.Ordinal) || url.Contains("/evidence/", StringComparison.Ordinal));
+        foreach (var route in new[] { "concepts/documents-and-fields", "api/Rowles.LeanCorpus.Index.Indexer.IndexWriter" })
+        {
+            await page.GotoAsync(site.Url(route + ".html"));
+            Assert.Equal(Path.GetFileName(route) + ".md", await page.Locator("link[rel=alternate][type='text/markdown']").GetAttributeAsync("href"));
+            Assert.Equal(Path.GetFileName(route) + ".md", await page.GetByRole(AriaRole.Link, new() { Name = "View as Markdown" }).GetAttributeAsync("href"));
+            var markdown = await request.GetAsync(site.Url(route + ".md"));
+            Assert.Equal(200, markdown.Status);
+            Assert.StartsWith("text/markdown", markdown.Headers["content-type"], StringComparison.Ordinal);
+            var body = await markdown.TextAsync();
+            Assert.StartsWith("> Canonical page: https://leancorpus.com/", body, StringComparison.Ordinal);
+            Assert.DoesNotContain("<article", body, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("docurl:", body, StringComparison.Ordinal);
+        }
+        foreach (var route in new[] { "missing-page.md", "server/evidence/private.md", "articles/ADRs/_template.md" })
+            Assert.Equal(404, (await request.GetAsync(site.Url(route))).Status);
+    }
+
     [Fact(DisplayName = "Docs Site: Landing Page Uses LeanCorpus Components")]
     public async Task LandingPage_UsesSemanticLeanCorpusComponents()
     {
@@ -1256,6 +1294,8 @@ internal sealed class BrowserSite : IAsyncDisposable
     {
         ".css" => "text/css; charset=utf-8",
         ".html" => "text/html; charset=utf-8",
+        ".txt" => "text/plain; charset=utf-8",
+        ".md" => "text/markdown; charset=utf-8",
         ".js" or ".mjs" => "text/javascript; charset=utf-8",
         ".json" => "application/json; charset=utf-8",
         ".svg" => "image/svg+xml",

@@ -112,7 +112,7 @@ internal sealed class DocumentationCommandService(
                 case DocumentationAction.Build:
                     versions = await PrepareInputsAsync(request, provenance, runDirectory, childExitCodes, cancellationToken).ConfigureAwait(false);
                     var metadataWarnings = await RegenerateMetadataAsync(runDirectory, childExitCodes, cancellationToken).ConfigureAwait(false);
-                    var buildWarnings = await BuildSiteAsync(runDirectory, childExitCodes, cancellationToken).ConfigureAwait(false);
+                    var buildWarnings = await BuildSiteAsync(runDirectory, childExitCodes, provenance.Commit, provenance.Dirty, cancellationToken).ConfigureAwait(false);
                     manifest = await runStore.UpdateRunningAsync(manifest, provenance.Commit, provenance.Branch, provenance.Dirty,
                         toolVersions: versions.ToolVersions,
                         cancellationToken: cancellationToken,
@@ -160,7 +160,7 @@ internal sealed class DocumentationCommandService(
                 case DocumentationAction.Serve:
                     versions = await PrepareInputsAsync(request, provenance, runDirectory, childExitCodes, cancellationToken).ConfigureAwait(false);
                     var serveMetadataWarnings = await RegenerateMetadataAsync(runDirectory, childExitCodes, cancellationToken).ConfigureAwait(false);
-                    var serveBuildWarnings = await BuildSiteAsync(runDirectory, childExitCodes, cancellationToken).ConfigureAwait(false);
+                    var serveBuildWarnings = await BuildSiteAsync(runDirectory, childExitCodes, provenance.Commit, provenance.Dirty, cancellationToken).ConfigureAwait(false);
                     manifest = await runStore.UpdateRunningAsync(manifest, provenance.Commit, provenance.Branch, provenance.Dirty,
                         toolVersions: versions.ToolVersions,
                         cancellationToken: cancellationToken,
@@ -318,7 +318,7 @@ internal sealed class DocumentationCommandService(
         return CountDocFxWarnings(log);
     }
 
-    private async Task<int> BuildSiteAsync(string runDirectory, List<int> childExitCodes, CancellationToken cancellationToken)
+    private async Task<int> BuildSiteAsync(string runDirectory, List<int> childExitCodes, string sourceCommit, bool sourceDirty, CancellationToken cancellationToken)
     {
         ResetOwnedDirectory(DocsPath("site"));
         var log = Path.Combine(DocsPath("diagnostics"), "docfx-build.jsonl");
@@ -329,6 +329,8 @@ internal sealed class DocumentationCommandService(
             throw new DocumentationOperationException(OutcomeKind.InfrastructureFailure,
                 "DocFX completed but did not create the documentation site homepage.");
         }
+        var publicPages = new DocumentationDiscoveryGenerator().Generate(DocsPath("site"), sourceCommit, sourceDirty);
+        WriteProgress($"Generated discovery resources and Markdown alternates for {publicPages} public pages.");
         DocumentationPublicationPolicy.ValidateOutput(DocsPath("content"), DocsPath("site"));
         return CountDocFxWarnings(log);
     }

@@ -80,6 +80,10 @@
         "dest": "coverage"
       },
       {
+        "files": [ "robots.txt", "llms.txt", "_headers", "404.html" ],
+        "src": "discovery"
+      },
+      {
         "files": [ "_redirects" ],
         "src": "../../artifacts/docs/content"
       }
