@@ -2,6 +2,8 @@
 
 ## Added
 
+- Documentation contribution controls use compact edit and Markdown icons with accessible labels and hover titles.
+
 - Documentation builds publish robots.txt, a canonical sitemap and llms.txt, plus clean Markdown versions of public guides and API pages with alternate links and source provenance. Hosting resources provide explicit Markdown content types and genuine missing-page responses.
 
 - The homepage presents coverage in a responsive table with compact linked badges and explicit preview markers.

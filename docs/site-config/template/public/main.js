@@ -431,6 +431,11 @@ export default {
     }
   ],
   start: () => {
+    document.querySelectorAll(".contribution a.lc-markdown-link, .contribution a.edit-link").forEach(link => {
+      const label = link.textContent.trim();
+      link.setAttribute("aria-label", label);
+      link.title = label;
+    });
     normaliseSearchPunctuation();
     startInstallTabs();
     startExampleShowcases();

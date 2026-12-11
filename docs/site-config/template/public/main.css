@@ -1014,4 +1014,25 @@ html[data-bs-theme="dark"] {
   .lc-coverage-table-wrap tbody td:first-child { width: 44%; }
 }
 
-.lc-markdown-link { display: inline-block; margin-right: 1rem; }
+.contribution { display: flex; align-items: center; gap: .4rem; }
+.contribution a.lc-markdown-link,
+.contribution a.edit-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: .4rem;
+  font-size: 0;
+  text-decoration: none;
+}
+.contribution a:hover { background: rgb(63 63 91 / 18%); }
+.contribution a:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.contribution a.edit-link::before { font-size: 1.25rem; margin: 0; top: 0; }
+.contribution a.lc-markdown-link::before {
+  content: "";
+  width: 1.4rem;
+  height: 1.4rem;
+  background: currentColor;
+  mask: url("assets/markdown.svg") center / contain no-repeat;
+}
