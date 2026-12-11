@@ -813,7 +813,14 @@ Hosting, services and infrastructure used to run the Community Server.
 
 ---
 
-[![Build](https://github.com/jordansrowles/LeanCorpus/actions/workflows/build.yml/badge.svg)](https://github.com/jordansrowles/LeanCorpus/actions/workflows/build.yml)
-![AOT Compatible](https://img.shields.io/badge/AOT%20Compatible-8A2BE2)
-[![Docs](https://img.shields.io/badge/Docs-blue)](https://leancorpus.com)
-[![Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=jordansrowles_LeanCorpus&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=jordansrowles_LeanCorpus)
+<div class="lc-project-badges" markdown="1">
+
+[![Build](https://github.com/jordansrowles/LeanCorpus/actions/workflows/build.yml/badge.svg)](https://github.com/jordansrowles/LeanCorpus/actions/workflows/build.yml) [![LeanCorpus on NuGet](https://img.shields.io/nuget/v/LeanCorpus?label=LeanCorpus&logo=nuget&style=flat)](https://www.nuget.org/packages/LeanCorpus/) ![Downloads](https://img.shields.io/nuget/dt/LeanCorpus?logo=nuget) ![.NET](https://img.shields.io/badge/10%20%7C%2011-512BD4?logo=dotnet)
+
+![Native AOT](https://img.shields.io/badge/Native%20AOT-compatible-8A2BE2) [![Documentation](https://img.shields.io/badge/docs-leancorpus.com-blue)](https://leancorpus.com) [![Changelog](https://img.shields.io/badge/changelog-releases-blue)](https://github.com/jordansrowles/LeanCorpus/tree/main/changelog)
+
+**Branches**
+
+![Live](https://img.shields.io/badge/Live-4.1.0-512BD4) ![Main](https://img.shields.io/badge/Main-4.2.0-512BD4) ![vNext](https://img.shields.io/badge/vNext-5.0.0-512BD4)
+
+</div>

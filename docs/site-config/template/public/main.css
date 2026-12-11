@@ -991,3 +991,6 @@ html[data-bs-theme="dark"] {
 
 /* Expanding cards keep their controls stationary under the pointer. */
 .lc-feature-card:hover { transform: none; }
+
+.lc-project-badges p { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.lc-project-badges img { display: block; max-width: 100%; }

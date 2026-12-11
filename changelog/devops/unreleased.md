@@ -12,6 +12,8 @@
 
 ## Changed
 
+- The homepage groups build, NuGet, download, framework, AOT, documentation and changelog badges, with explicit Live, Main and vNext version badges.
+
 - The homepage moves Feature tour above the code examples and adds cards for embedded search, typed mapping, document modelling, configuration, production, recovery, highlighting, geo search, query syntax, pagination and rescoring.
 
 - The homepage installation box offers .NET CLI, PowerShell, Paket and PackageReference tabs with keyboard navigation and copy controls.
