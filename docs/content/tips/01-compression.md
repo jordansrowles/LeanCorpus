@@ -15,13 +15,18 @@ var config = new IndexWriterConfig
 | Policy | Package | Notes |
 |---|---|---|
 | `None` | Core | No compression. Fastest write, largest disk |
-| `Deflate` (default) | Core | BCL `DeflateStream`. Good ratio |
-| `Brotli` | Core | BCL `BrotliStream`. Better ratio, slower writes |
+| `Deflate` (default) | Core | BCL `DeflateStream` at the Optimal level. Smallest built-in output, slowest writes |
+| `Brotli` | Core | BCL `BrotliStream` at the Fastest level. Faster writes than `Deflate`, slower reads |
 | `Lz4` | `LeanCorpus.Compression.LZ4` | Very fast, modest ratio |
 | `Snappy` | `LeanCorpus.Compression.Snappy` | Similar speed to LZ4 |
 | `Zstandard` | `LeanCorpus.Compression.Zstandard` | Better ratio than LZ4, still fast |
 
-The policy is recorded in the segment header; reads tolerate mixed segments.
+The policy is recorded in the segment header; reads tolerate mixed segments. Merges and `AddIndexes`
+write the merged segment with the writer's current policy and block size.
+
+From 5.0 the default `Deflate` codec compresses at `CompressionLevel.Optimal` instead of `Fastest`.
+Deflate output decodes the same at every level, so segments written by earlier versions need no
+migration; they are recompressed at the new level when they are merged.
 
 ## Optional codecs
 
@@ -58,8 +63,20 @@ Retrieval cost scales with the raw bytes in the selected block. Current readers 
 
 ## Trade-offs
 
-- Write speed: `None` > `Lz4` ≈ `Snappy` > `Deflate` > `Zstandard` > `Brotli`
-- Disk size: `Brotli` ≈ `Zstandard` < `Deflate` < `Lz4` ≈ `Snappy` < `None`
+Measured on real stored-field blocks from three generated datasets (net10.0 and net11.0):
+
+| Policy | Size ratio | Compress MB/s | Decompress MB/s |
+|---|---:|---:|---:|
+| `Deflate` (Optimal) | 3.80 | 76 | 506 |
+| `Zstandard` | 3.65 | 141 | 498 |
+| `Brotli` | 3.30 | 195 | 298 |
+| `Snappy` | 2.58 | 475 | 1048 |
+| `Lz4` | 2.36 | 420 | 1918 |
+| `None` | 1.00 | | |
+
+- Write speed: `None` > `Lz4` ≈ `Snappy` > `Brotli` > `Zstandard` > `Deflate`
+- Disk size: `Deflate` < `Zstandard` < `Brotli` < `Snappy` < `Lz4` < `None`
+- Read speed: `None` > `Lz4` > `Snappy` > `Deflate` ≈ `Zstandard` > `Brotli`
 - Retrieval cost scales with block bytes and the document-count maximum
 
 ## See also
