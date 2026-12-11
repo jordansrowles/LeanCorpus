@@ -234,12 +234,41 @@ internal static class StoredFieldWorkload
 
     #region Files
 
+    private static readonly Lazy<string> BenchmarkArea = new(CreateBenchmarkArea);
+
+    /// <summary>
+    /// A new path under the repository temporary root's owner-only <c>benchmarks</c> area
+    /// (<c>LEANCORPUS_TEMP_ROOT</c>, otherwise <c>artifacts/tmp</c>), as the shared test storage uses.
+    /// </summary>
     internal static string TemporaryPath(string name)
+        => Path.Combine(BenchmarkArea.Value, "stored-fields", $"{name}-{Environment.ProcessId}-{Guid.NewGuid():N}");
+
+    private static string CreateBenchmarkArea()
     {
         string root = Environment.GetEnvironmentVariable("LEANCORPUS_TEMP_ROOT") is { Length: > 0 } configured
-            ? configured
-            : Path.GetTempPath();
-        return Path.Combine(root, "leancorpus-compression-bench", $"{name}-{Environment.ProcessId}-{Guid.NewGuid():N}");
+            ? Path.GetFullPath(configured)
+            : Path.Combine(FindRepositoryRoot(), "artifacts", "tmp");
+        string area = Path.Combine(root, "benchmarks");
+        if (OperatingSystem.IsWindows())
+            Directory.CreateDirectory(area);
+        else
+            Directory.CreateDirectory(area, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        return area;
+    }
+
+    private static string FindRepositoryRoot()
+    {
+        foreach (string start in new[] { Directory.GetCurrentDirectory(), AppContext.BaseDirectory })
+        {
+            for (DirectoryInfo? directory = new(start); directory is not null; directory = directory.Parent)
+            {
+                if (File.Exists(Path.Combine(directory.FullName, ".config", "devops", "test-suites.json")))
+                    return directory.FullName;
+            }
+        }
+
+        throw new InvalidOperationException(
+            "The LeanCorpus repository root could not be found; set LEANCORPUS_TEMP_ROOT to an owner-only directory.");
     }
 
     internal static void TryDelete(string path)
