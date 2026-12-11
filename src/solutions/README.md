@@ -41,9 +41,9 @@ tree, so a deliberate removal can be validated before it is staged.
 | `sourcegen` | Source generator and its tests |
 | `server` | Server abstractions, Core, transports, local host, Studio and non-Orchard Server tests |
 | `orchard` | Orchard provider, provider tests, test host, test module and functional tests |
-| `devops` | Managed DevOps host, host tests, process-test child and LeanCorpus CLI |
+| `devops` | Managed DevOps host, host tests, process-test child, internal analyser and LeanCorpus CLI |
 | `dataforge` | DataForge library, workloads, tool and tests |
 | `benchmarks` | Core, Text, compression, profiling and benchmark workload projects |
 | `aot` | Native AOT smoke test project; publishing and execution remain explicit DevOps commands |
 | `examples` | The retained Linux kernel code-search workload |
-| `tests` | All Core, Text, source-generator, architecture, docs, Server and Orchard test projects |
+| `tests` | All Core, Text, source-generator, internal analyser, architecture, docs, Server and Orchard test projects |
