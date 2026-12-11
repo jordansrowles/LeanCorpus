@@ -30,6 +30,7 @@
 
 ## Fixed
 
+- `./devops report` no longer fails with "An item with the same key has already been added" when two tracked projects share a file name. The project graph is keyed by repository-relative path; each project row also reports its `Path` and `RefPaths`, and dependency cycles are listed by path. ([e0bd98312](https://github.com/jordansrowles/LeanCorpus/commit/e0bd98312f6eadbca6a8e29378f461f173f27999))
 - `./devops pack` no longer rejects a package whose dependency the target framework supplies itself. NuGet prunes such a dependency from that framework's group, as .NET 11 does for `Microsoft.Extensions.DependencyInjection.Abstractions` in `LeanCorpus.DI`; validation now reads the pruned packages from restore output and excuses them for that framework only. ([cb16b669d](https://github.com/jordansrowles/LeanCorpus/commit/cb16b669dd6cf8589f7602ce8b0e35b5148e1a60))
 - The DevOps release archive dependency lock now matches the ILLink version requested by the pinned stable SDK, so locked distribution builds can complete.
 - `./devops docs test` accepts a changelog stream whose only release page is a dated version file, so a release that renames `unreleased.md` no longer fails static validation with "Required staged document is missing". ([fcfce5bfa](https://github.com/jordansrowles/LeanCorpus/commit/fcfce5bfa306e8b8eee90267eda53b23fd6dabf0))
