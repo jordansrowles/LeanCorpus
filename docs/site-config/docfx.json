@@ -66,6 +66,11 @@
     "template": [ "default", "modern", "template" ],
     "resource": [
       {
+        "files": [ "repository-statistics.json" ],
+        "src": "../../artifacts/docs/content/about",
+        "dest": "about"
+      },
+      {
         "files": [ "assets/**" ],
         "src": "../../artifacts/docs/content"
       },

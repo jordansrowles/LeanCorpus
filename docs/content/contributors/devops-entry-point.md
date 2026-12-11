@@ -450,3 +450,8 @@ containing report provenance. It admits only successful, clean, same-revision
 `net10.0` evidence for the full registered coverage scope. Partial runs, another
 framework or modified source cannot replace that report. Missing evidence and
 `--skip-coverage` produce an unavailable page and remove previous generated data.
+
+Documentation builds also collect repository statistics through the managed report
+service. `./devops docs build --skip-statistics` skips collection and publishes an
+unavailable statistics page and JSON. See [repository statistics](../about/repository-statistics.md)
+for scope and history limitations.

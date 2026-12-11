@@ -758,6 +758,7 @@ internal sealed partial class ManagedCommandHandler(
             var commandLine = new List<string> { "./devops", "docs", options.Action };
             if (options.SkipBenchmarks) commandLine.Add("--skip-benchmarks");
             if (options.SkipCoverage) commandLine.Add("--skip-coverage");
+            if (options.SkipStatistics) commandLine.Add("--skip-statistics");
             if (options.CoverageRun is { } coverageRun) commandLine.AddRange(["--coverage-run", coverageRun.ToString("D")]);
             if (options.Action.Equals("test", StringComparison.OrdinalIgnoreCase))
             {
@@ -770,6 +771,7 @@ internal sealed partial class ManagedCommandHandler(
                 Action = options.Action,
                 SkipBenchmarks = options.SkipBenchmarks,
                 SkipCoverage = options.SkipCoverage,
+                SkipStatistics = options.SkipStatistics,
                 CoverageRun = options.CoverageRun,
                 Framework = options.Framework,
                 NoRestore = options.NoRestore,

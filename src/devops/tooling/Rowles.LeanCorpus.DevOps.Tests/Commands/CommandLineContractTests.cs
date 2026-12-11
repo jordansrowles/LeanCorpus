@@ -104,6 +104,14 @@ public sealed class CommandLineContractTests
     }
 
     [Fact]
+    public void DocsCommandAcceptsStatisticsSkipOption()
+    {
+        var handler = new RecordingCommandHandler();
+        Assert.Equal(0, Invoke(["docs", "build", "--skip-statistics"], handler));
+        Assert.True(Assert.IsType<DocsCommandOptions>(Assert.Single(handler.Calls)).SkipStatistics);
+    }
+
+    [Fact]
     public void DocsCommandDefaultsToBuildWhenActionIsOmitted()
     {
         var handler = new RecordingCommandHandler();

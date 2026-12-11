@@ -441,6 +441,10 @@ internal static partial class Program
         {
             Description = "Run docs-site tests without restoring packages."
         };
+        var skipStatistics = new Option<bool>("--skip-statistics")
+        {
+            Description = "Publish an unavailable repository statistics page instead of collecting report metrics."
+        };
         var coverageRun = new Option<Guid?>("--coverage-run")
         {
             Description = "Include a retained coverage collection as explicitly labelled preview evidence."
@@ -450,6 +454,7 @@ internal static partial class Program
         command.Add(skipBenchmarks);
         command.Add(skipCoverage);
         command.Add(coverageRun);
+        command.Add(skipStatistics);
         command.Add(framework);
         command.Add(noRestore);
         command.SetAction(result => handler.Docs(new DocsCommandOptions(
@@ -459,7 +464,8 @@ internal static partial class Program
             result.GetValue(framework) ?? "net10.0",
             result.GetValue(noRestore),
             result.GetValue(repository),
-            result.GetValue(coverageRun))));
+            result.GetValue(coverageRun),
+            result.GetValue(skipStatistics))));
         return command;
     }
 

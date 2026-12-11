@@ -147,3 +147,14 @@ net10.0 --no-restore` to check generation, links and response semantics. The
 [llms.txt proposal](https://llmstxt.org/) describes the alternate-link metadata;
 [Cloudflare Pages routing](https://developers.cloudflare.com/pages/configuration/serving-pages/)
 defines the deployed canonical URLs and missing-page behaviour.
+
+## Repository statistics
+
+Docs preparation runs the existing managed `report all` service and projects a
+small aggregate JSON document beside the [statistics page](../about/repository-statistics.md).
+It records source revision, dirty-preview status, report run ID and whether Git
+history is complete. Raw reports, file lists, contributor identities and process
+logs are not copied to the public site. CI checks out full history for this step.
+Use `--skip-statistics` on docs preparation/build/serve to publish an unavailable
+page and JSON instead. Collection failures fail the docs build rather than
+silently publishing older values.

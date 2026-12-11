@@ -6,6 +6,7 @@ using Rowles.LeanCorpus.DevOps.Build;
 using Rowles.LeanCorpus.DevOps.Configuration;
 using Rowles.LeanCorpus.DevOps.Infrastructure;
 using Rowles.LeanCorpus.DevOps.Repository;
+using Rowles.LeanCorpus.DevOps.Reporting;
 using Rowles.LeanCorpus.DevOps.Terminal;
 using Rowles.LeanCorpus.DevOps.Testing;
 
@@ -17,6 +18,7 @@ internal sealed record DocumentationCommandRequest
     public required string Action { get; init; }
     public bool SkipBenchmarks { get; init; }
     public bool SkipCoverage { get; init; }
+    public bool SkipStatistics { get; init; }
     public Guid? CoverageRun { get; init; }
     public string Framework { get; init; } = "net10.0";
     public bool NoRestore { get; init; }
@@ -54,7 +56,7 @@ internal sealed class DocumentationCommandService(
             throw new InvalidOperationException($"Unknown docs action '{request.Action}'. Expected: {DocumentationActionCatalog.ExpectedNames}.");
         }
         var actionName = DocumentationActionCatalog.GetName(action);
-        if (action == DocumentationAction.Test && (request.SkipBenchmarks || request.SkipCoverage))
+        if (action == DocumentationAction.Test && (request.SkipBenchmarks || request.SkipCoverage || request.SkipStatistics))
         {
             throw new InvalidOperationException("Docs test does not accept preparation skip options.");
         }
@@ -71,6 +73,7 @@ internal sealed class DocumentationCommandService(
             ["action"] = actionName,
             ["skipBenchmarks"] = request.SkipBenchmarks ? "true" : "false",
             ["skipCoverage"] = request.SkipCoverage ? "true" : "false",
+            ["skipStatistics"] = request.SkipStatistics ? "true" : "false",
             ["coverageRun"] = request.CoverageRun?.ToString("D") ?? string.Empty,
             ["framework"] = request.Framework,
             ["noRestore"] = request.NoRestore ? "true" : "false",
@@ -257,6 +260,22 @@ internal sealed class DocumentationCommandService(
         var benchmarkResult = _benchmarkGenerator.Generate(Path.Combine(repository, "artifacts", "benchmark", "runs"),
             benchmarkDirectory, chartBundle, benchmarkScript, configuration, request.SkipBenchmarks, qualificationAudit);
         foreach (var warning in benchmarkResult.Warnings) WriteProgress($"Benchmark docs: {warning}");
+        System.Text.Json.Nodes.JsonObject? statistics = null;
+        if (!request.SkipStatistics)
+        {
+            WriteProgress("Generating repository statistics through the managed report service.");
+            var report = await new ReportService(processRunner, WriteProgress).GenerateAsync(new ReportRequest
+            {
+                Checkout = request.Checkout,
+                Group = "all",
+                Top = 5
+            }, cancellationToken).ConfigureAwait(false);
+            if (report.CommandResult.Outcome != OutcomeKind.Success || report.Document is null)
+                throw new DocumentationOperationException(report.CommandResult.Outcome,
+                    report.CommandResult.Message, report.CommandResult.RawChildExitCode, report.RunDirectory);
+            statistics = report.Document;
+        }
+        new DocumentationRepositoryStatisticsWriter().Write(content, statistics, provenance.Commit!, provenance.Dirty);
         _stager.SetContributionMetadata(repository, content, manifestPath, provenance.Commit!);
         _catalogWriter.GenerateSectionTocs(content);
 

@@ -28,6 +28,8 @@ API signatures and resolved reference links are included.
 
 ## Project
 
+- [Repository statistics](https://leancorpus.com/about/repository-statistics.md): Project counts, source churn and JSON data.
+
 - [Contributing](https://leancorpus.com/contributors/index.md): Contributor documentation.
 - [Managed DevOps](https://leancorpus.com/contributors/devops-entry-point.md): Repository build and validation commands.
 - [Licence](https://github.com/jordansrowles/LeanCorpus/blob/main/LICENCE): Project licence.

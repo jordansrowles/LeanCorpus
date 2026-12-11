@@ -44,7 +44,8 @@ public sealed class DocumentationCommandServiceIntegrationTests
             Action = "prepare",
             SkipBenchmarks = true,
             SkipCoverage = true,
-            CommandLine = "managed docs prepare --skip-benchmarks --skip-coverage"
+            SkipStatistics = true,
+            CommandLine = "managed docs prepare --skip-benchmarks --skip-coverage --skip-statistics"
         }, TestContext.Current.CancellationToken);
         Assert.Equal(OutcomeKind.Success, firstPrepare.CommandResult.Outcome);
         await File.WriteAllTextAsync(Path.Combine(paths.ArtifactRoot, "docs", "content", "stale-test-page.md"), "stale",
@@ -55,7 +56,8 @@ public sealed class DocumentationCommandServiceIntegrationTests
             Action = "prepare",
             SkipBenchmarks = true,
             SkipCoverage = true,
-            CommandLine = "managed docs prepare --skip-benchmarks --skip-coverage"
+            SkipStatistics = true,
+            CommandLine = "managed docs prepare --skip-benchmarks --skip-coverage --skip-statistics"
         }, TestContext.Current.CancellationToken);
         Assert.Equal(OutcomeKind.Success, repeatedPrepare.CommandResult.Outcome);
         Assert.Equal(ReadManifestFileHashes(firstPrepare.RunDirectory), ReadManifestFileHashes(repeatedPrepare.RunDirectory));
@@ -69,7 +71,8 @@ public sealed class DocumentationCommandServiceIntegrationTests
                 Action = "prepare",
                 SkipBenchmarks = true,
                 SkipCoverage = true,
-                CommandLine = "managed docs prepare --skip-benchmarks --skip-coverage"
+                SkipStatistics = true,
+                CommandLine = "managed docs prepare --skip-benchmarks --skip-coverage --skip-statistics"
             }, TestContext.Current.CancellationToken),
             service.RunAsync(new DocumentationCommandRequest
             {
@@ -77,7 +80,8 @@ public sealed class DocumentationCommandServiceIntegrationTests
                 Action = "prepare",
                 SkipBenchmarks = true,
                 SkipCoverage = true,
-                CommandLine = "managed docs prepare --skip-benchmarks --skip-coverage"
+                SkipStatistics = true,
+                CommandLine = "managed docs prepare --skip-benchmarks --skip-coverage --skip-statistics"
             }, TestContext.Current.CancellationToken));
         Assert.All(concurrentPrepares, result => Assert.Equal(OutcomeKind.Success, result.CommandResult.Outcome));
         Assert.Equal(ReadManifestFileHashes(concurrentPrepares[0].RunDirectory), ReadManifestFileHashes(concurrentPrepares[1].RunDirectory));
@@ -88,7 +92,8 @@ public sealed class DocumentationCommandServiceIntegrationTests
             Action = "build",
             SkipBenchmarks = true,
             SkipCoverage = true,
-            CommandLine = "managed docs build --skip-benchmarks --skip-coverage"
+            SkipStatistics = true,
+            CommandLine = "managed docs build --skip-benchmarks --skip-coverage --skip-statistics"
         }, TestContext.Current.CancellationToken);
 
         Assert.True(build.CommandResult.Outcome == OutcomeKind.Success,

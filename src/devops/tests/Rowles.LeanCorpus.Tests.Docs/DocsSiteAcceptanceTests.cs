@@ -105,6 +105,37 @@ public sealed class DocsSiteAcceptanceTests
         }
         """;
 
+    [Fact(DisplayName = "Docs Site: Repository Statistics Match Their Published Json")]
+    public async Task RepositoryStatistics_MatchPublishedJson()
+    {
+        await using var site = await BrowserSite.StartAsync();
+        var page = await site.NewPageAsync(javaScriptEnabled: false);
+        await page.GotoAsync(site.Url("about/repository-statistics.html"));
+        Assert.Equal(1, await page.GetByRole(AriaRole.Heading, new() { Name = "Repository statistics", Exact = true }).CountAsync());
+        var response = await page.Context.APIRequest.GetAsync(site.Url("about/repository-statistics.json"));
+        Assert.Equal(200, response.Status);
+        Assert.StartsWith("application/json", response.Headers["content-type"], StringComparison.Ordinal);
+        using var document = JsonDocument.Parse(await response.TextAsync());
+        var root = document.RootElement;
+        Assert.Equal(1, root.GetProperty("schemaVersion").GetInt32());
+        var article = await page.Locator("article").InnerTextAsync();
+        if (root.GetProperty("available").GetBoolean())
+        {
+            Assert.Contains(root.GetProperty("sourceIdentity").GetProperty("commit").GetString()!, article, StringComparison.Ordinal);
+            Assert.Contains(root.GetProperty("reportRunId").GetString()!, article, StringComparison.Ordinal);
+            var projects = root.GetProperty("metrics").GetProperty("projects").GetInt64()
+                .ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+            Assert.Contains(projects, await page.Locator("article table").InnerTextAsync(), StringComparison.Ordinal);
+            Assert.Equal(8, await page.Locator("article table tbody tr").CountAsync());
+        }
+        else
+        {
+            Assert.Contains("were skipped", article, StringComparison.Ordinal);
+            Assert.False(root.TryGetProperty("metrics", out _));
+        }
+        Assert.DoesNotContain("REPOSITORY_STATISTICS", article, StringComparison.Ordinal);
+    }
+
     [Fact(DisplayName = "Docs Site: Discovery And Markdown Alternates Are Published")]
     public async Task DiscoveryAndMarkdownAlternates_ArePublished()
     {

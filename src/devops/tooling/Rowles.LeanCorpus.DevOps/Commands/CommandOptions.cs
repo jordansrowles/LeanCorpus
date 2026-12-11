@@ -13,7 +13,8 @@ internal sealed record DocsCommandOptions(
     string Framework = "net10.0",
     bool NoRestore = false,
     string? RepositoryPath = null,
-    Guid? CoverageRun = null);
+    Guid? CoverageRun = null,
+    bool SkipStatistics = false);
 
 internal sealed record ServerStartCommandOptions(
     string Framework,

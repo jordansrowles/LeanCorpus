@@ -284,6 +284,8 @@
 - name: Project
   href: about/index.md
   items:
+    - name: Repository statistics
+      href: about/repository-statistics.md
     - name: Coverage reports
       href: reference/coverage.md
       items:

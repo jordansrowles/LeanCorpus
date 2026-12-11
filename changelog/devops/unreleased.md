@@ -2,6 +2,9 @@
 
 ## Added
 
+- Documentation builds publish selected repository report metrics and JSON on a Project statistics page, with source provenance, shallow-history limits and a skip option.
+- The root README lists the full package catalogue, distinguishes planned 5.0 projects and shows current status, branch and coverage badges using GitHub-compatible Markdown.
+
 - Documentation contribution controls use compact edit and Markdown icons with accessible labels and hover titles.
 
 - Documentation builds publish robots.txt, a canonical sitemap and llms.txt, plus clean Markdown versions of public guides and API pages with alternate links and source provenance. Hosting resources provide explicit Markdown content types and genuine missing-page responses.
