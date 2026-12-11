@@ -15,8 +15,8 @@ var config = new IndexWriterConfig
 | Policy | Package | Notes |
 |---|---|---|
 | `None` | Core | No compression. Fastest write, largest disk |
-| `Deflate` (default) | Core | BCL `DeflateStream` at the Optimal level. Smallest built-in output, slowest writes |
-| `Brotli` | Core | BCL `BrotliStream` at the Fastest level. Faster writes than `Deflate`, slower reads |
+| `Deflate` (default) | Core | BCL `DeflateStream` at the Fastest level. Fast writes, moderate ratio |
+| `Brotli` | Core | BCL `BrotliStream` at the Fastest level. Better ratio, slower writes and reads |
 | `Lz4` | `LeanCorpus.Compression.LZ4` | Very fast, modest ratio |
 | `Snappy` | `LeanCorpus.Compression.Snappy` | Similar speed to LZ4 |
 | `Zstandard` | `LeanCorpus.Compression.Zstandard` | Better ratio than LZ4, still fast |
@@ -24,9 +24,18 @@ var config = new IndexWriterConfig
 The policy is recorded in the segment header; reads tolerate mixed segments. Merges and `AddIndexes`
 write the merged segment with the writer's current policy and block size.
 
-From 5.0 the default `Deflate` codec compresses at `CompressionLevel.Optimal` instead of `Fastest`.
-Deflate output decodes the same at every level, so segments written by earlier versions need no
-migration; they are recompressed at the new level when they are merged.
+## Compression levels
+
+Each policy compresses at one fixed level; there is no level setting. The built-in `Deflate` and
+`Brotli` codecs use `CompressionLevel.Fastest`, and `Zstandard` uses the ZstdSharp default level. The level only affects
+writes: every level of a codec decodes with the same reader at about the same speed.
+
+`Deflate` at `CompressionLevel.Optimal` was measured for 5.0 and kept off the default. It makes
+stored fields about 30% smaller (ratio 3.80 against 2.67), but compresses at a third of the speed,
+which made flushes 20 to 50% slower and merges 20 to 34% slower at 10,000 documents. If disk size
+matters more than write speed, choose `Zstandard` (ratio 3.65 at more than half the write speed
+of the Fastest `Deflate` level) or `Brotli` (ratio 3.30, slower reads), rather than a slower `Deflate`
+level.
 
 ## Optional codecs
 
@@ -63,19 +72,21 @@ Retrieval cost scales with the raw bytes in the selected block. Current readers 
 
 ## Trade-offs
 
-Measured on real stored-field blocks from three generated datasets (net10.0 and net11.0):
+Measured on real stored-field blocks from three generated datasets (net11.0; net10.0 within about
+5%). The size ratio is raw bytes over compressed bytes, so higher is smaller on disk.
 
 | Policy | Size ratio | Compress MB/s | Decompress MB/s |
 |---|---:|---:|---:|
-| `Deflate` (Optimal) | 3.80 | 76 | 506 |
 | `Zstandard` | 3.65 | 141 | 498 |
 | `Brotli` | 3.30 | 195 | 298 |
+| `Deflate` (default) | 2.67 | 245 | 503 |
 | `Snappy` | 2.58 | 475 | 1048 |
 | `Lz4` | 2.36 | 420 | 1918 |
 | `None` | 1.00 | | |
+| `Deflate` at Optimal (not shipped, for comparison) | 3.80 | 76 | 506 |
 
-- Write speed: `None` > `Lz4` ≈ `Snappy` > `Brotli` > `Zstandard` > `Deflate`
-- Disk size: `Deflate` < `Zstandard` < `Brotli` < `Snappy` < `Lz4` < `None`
+- Write speed: `None` > `Snappy` ≈ `Lz4` > `Deflate` > `Brotli` > `Zstandard`
+- Disk size: `Zstandard` < `Brotli` < `Deflate` < `Snappy` < `Lz4` < `None`
 - Read speed: `None` > `Lz4` > `Snappy` > `Deflate` ≈ `Zstandard` > `Brotli`
 - Retrieval cost scales with block bytes and the document-count maximum
 

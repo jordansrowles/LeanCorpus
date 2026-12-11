@@ -28,18 +28,12 @@ internal sealed class NoneCompressionCodec : IFieldCompressionCodec
 
 internal sealed class DeflateCompressionCodec : IBufferedFieldCompressionCodec
 {
-    /// <summary>
-    /// Deflate output decodes the same at every level, so the level is a write-time choice only.
-    /// Optimal is about 42% smaller than Fastest on real stored-field blocks at the same decode speed.
-    /// </summary>
-    private const CompressionLevel Level = CompressionLevel.Optimal;
-
     public byte PolicyByte => (byte)FieldCompressionPolicy.Deflate;
 
     public byte[] Compress(ReadOnlySpan<byte> raw)
     {
         using var output = new MemoryStream();
-        using (var deflate = new DeflateStream(output, Level, leaveOpen: true))
+        using (var deflate = new DeflateStream(output, CompressionLevel.Fastest, leaveOpen: true))
             deflate.Write(raw);
         return CompressionBufferHelper.TrimBuffer(output);
     }
@@ -58,7 +52,7 @@ internal sealed class DeflateCompressionCodec : IBufferedFieldCompressionCodec
     public (byte[] Data, int Length) CompressToBuffer(ReadOnlySpan<byte> raw)
     {
         using var output = new MemoryStream();
-        using (var deflate = new DeflateStream(output, Level, leaveOpen: true))
+        using (var deflate = new DeflateStream(output, CompressionLevel.Fastest, leaveOpen: true))
             deflate.Write(raw);
 
         return (output.GetBuffer(), (int)output.Length);

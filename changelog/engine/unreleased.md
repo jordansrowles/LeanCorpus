@@ -11,7 +11,6 @@
 
 ## Changed
 
-- The default `Deflate` stored-field codec compresses at `CompressionLevel.Optimal` instead of `Fastest`, which makes stored fields about 30% smaller (size ratio 2.67 to 3.80 on real blocks) at the same read speed; stored-field writes and merges are slower. The policy byte and format are unchanged, so existing segments need no migration and take the new level when merged. ([a700aca19](https://github.com/jordansrowles/LeanCorpus/commit/a700aca19314f726592c103ffc2cf14714e5b9de))
 - The writer produces postings version 5, which makes `.pos` files about 39% smaller: a term with one document is stored inline in its term record, term records and skip entries are variable-length, documents-only terms store no frequencies, and positions carry no per-document count when it equals the frequency. Versions 1 to 4 stay readable for search, but `IndexWriter` refuses a 4.x index until `IndexCodecMigrator` has rewritten its postings to version 5, which preserves every posting and score exactly. 4.x cannot open an index written or migrated by 5.0. ([3dbe9d312](https://github.com/jordansrowles/LeanCorpus/commit/3dbe9d312000a1357512a700e6bdbbbc9b8edd77))
 
 ## Fixed
