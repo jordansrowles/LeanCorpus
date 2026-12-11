@@ -47,9 +47,9 @@ public sealed class NumericAggregatorPostHocTests : IDisposable
         catch (UnauthorizedAccessException) { /* as above */ }
     }
 
-    private static AggregationRequest[] Requests() => Enumerable.Range(0, RequestCount)
-        .Select(static i => new AggregationRequest($"agg{i}", i % 2 == 0 ? "price" : "rating",
-            i % 3 == 0 ? AggregationType.Histogram : AggregationType.Stats) { HistogramInterval = 10 })
+    private static AggregationRequest[] Requests(double histogramInterval = 10) => Enumerable.Range(0, RequestCount)
+        .Select(i => new AggregationRequest($"agg{i}", i % 2 == 0 ? "price" : "rating",
+            i % 3 == 0 ? AggregationType.Histogram : AggregationType.Stats) { HistogramInterval = histogramInterval })
         .ToArray();
 
     [Fact(DisplayName = "Post-Hoc Aggregation: Empty And Sparse Hits Over Many Segments Allocate Little Scratch")]
@@ -60,7 +60,10 @@ public sealed class NumericAggregatorPostHocTests : IDisposable
         Assert.Equal(SegmentCount, readers.Count);
         int[] docBases = readers.Select(static reader => reader.DocBase).ToArray();
         int total = docBases[^1] + readers[^1].MaxDoc;
-        var requests = Requests();
+        // Histogram results are dense from the lowest to the highest bucket hit, so with a narrow
+        // interval the sparse hits below (prices 13, 107 and 208) would return about 20 buckets per
+        // histogram request. That is result size, not scratch: one bucket keeps the delta on scratch.
+        var requests = Requests(histogramInterval: 1_000);
         int[] sparse = [docBases[3], docBases[97], docBases[198]];
 
         for (int warmup = 0; warmup < 3; warmup++)
