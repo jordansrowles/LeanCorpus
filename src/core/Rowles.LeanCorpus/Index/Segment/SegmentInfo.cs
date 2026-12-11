@@ -272,6 +272,33 @@ public sealed class SegmentInfo
             if (!spatialFieldNames.Add(spatialField.FieldName))
                 throw new InvalidDataException($"Segment '{SegmentId}' contains duplicate spatial metadata for field '{spatialField.FieldName}'.");
         }
+
+        ValidateFieldUsages();
+    }
+
+    /// <summary>
+    /// A usage record covers every indexed field of the segment with a defined usage (ADR060). Extra
+    /// entries, such as stored-only fields, are allowed; a null record marks a segment written before
+    /// usages were recorded. A missing indexed field would let queries treat it as absent from the
+    /// segment, so it is rejected rather than trusted.
+    /// </summary>
+    private void ValidateFieldUsages()
+    {
+        if (FieldUsages is null)
+            return;
+
+        foreach (var (field, usage) in FieldUsages)
+        {
+            ValidateFieldName(field, $"Segment '{SegmentId}' field usages");
+            if ((usage & ~Rowles.LeanCorpus.Index.Indexer.FieldUsages.All) != 0)
+                throw new InvalidDataException($"Segment '{SegmentId}' records an unknown usage {(int)usage} for field '{field}'.");
+        }
+
+        foreach (string field in FieldNames)
+        {
+            if (!FieldUsages.ContainsKey(field))
+                throw new InvalidDataException($"Segment '{SegmentId}' has no usage recorded for indexed field '{field}'.");
+        }
     }
 
     private static void ValidateFieldName(string? fieldName, string description)

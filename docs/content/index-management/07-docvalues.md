@@ -33,8 +33,10 @@ Other field types keep their own structures whatever the usage:
 | `VectorField` | None (vectors use `.vec` and `.hnsw`) |
 
 The index records the usage every segment wrote each field with, and the commit records the
-declarations, so a writer reopened without a schema keeps them. The index sort fields are sortable
-without a declaration. Stored values are retrieved from stored fields; they are not copied into
+declarations, so a writer reopened without a schema keeps them. `AddIndexes` also adopts the usages
+the imported index declares, so documents added afterwards build the same structures; a field the
+writer's own schema maps keeps its configured usage. The index sort fields are sortable without a
+declaration. Stored values are retrieved from stored fields; they are not copied into
 DocValues.
 
 ## Types

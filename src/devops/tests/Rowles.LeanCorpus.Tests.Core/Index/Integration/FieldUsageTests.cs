@@ -1,6 +1,8 @@
 using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Document.Fields;
+using System.Text.Json.Nodes;
 using Rowles.LeanCorpus.Index.Indexer;
+using Rowles.LeanCorpus.Index.Segment;
 using Rowles.LeanCorpus.Search.Aggregations;
 using Rowles.LeanCorpus.Search.Queries;
 using Rowles.LeanCorpus.Search.Scoring;
@@ -212,6 +214,196 @@ public sealed class FieldUsageTests : IDisposable
 
     #endregion
 
+    #region Import
+
+    [Fact(DisplayName = "Field usage: appending after an import in the same writer builds the imported usages")]
+    public void Import_ThenAppendInSameWriter_BuildsImportedUsages()
+    {
+        string source = Write("import-same-source", SortTagFacetColour());
+        string target = NewDirectory("import-same-target");
+
+        using (var writer = new IndexWriter(new MMapDirectory(target), new IndexWriterConfig()))
+        {
+            writer.AddIndexes(new MMapDirectory(source));
+            writer.AddDocument(Document("4", "amber", 4));
+            writer.Commit();
+        }
+
+        AssertSortsAndFacets(target, segments: 2);
+
+        using (var writer = new IndexWriter(new MMapDirectory(target), new IndexWriterConfig()))
+        {
+            writer.ForceMerge(1);
+            writer.Commit();
+        }
+
+        AssertSortsAndFacets(target, segments: 1);
+    }
+
+    [Fact(DisplayName = "Field usage: a writer reopened without a schema after an import builds the imported usages")]
+    public void Import_ThenReopenWithoutSchema_BuildsImportedUsages()
+    {
+        string source = Write("import-reopen-source", SortTagFacetColour());
+        string target = NewDirectory("import-reopen-target");
+
+        using (var writer = new IndexWriter(new MMapDirectory(target), new IndexWriterConfig()))
+        {
+            writer.AddIndexes(new MMapDirectory(source));
+            writer.Commit();
+        }
+
+        using (var writer = new IndexWriter(new MMapDirectory(target), new IndexWriterConfig()))
+        {
+            writer.AddDocument(Document("4", "amber", 4));
+            writer.Commit();
+        }
+
+        AssertSortsAndFacets(target, segments: 2);
+    }
+
+    [Fact(DisplayName = "Field usage: the destination schema takes precedence over imported usages")]
+    public void Import_DestinationSchema_TakesPrecedence()
+    {
+        string source = Write("import-precedence-source", SortTagFacetColour());
+        string target = NewDirectory("import-precedence-target");
+        var explicitNone = new IndexSchema();
+        explicitNone.Add(new FieldMapping("tag", FieldType.String) { Usage = FieldUsage.None });
+
+        using (var writer = new IndexWriter(new MMapDirectory(target), new IndexWriterConfig { Schema = explicitNone }))
+        {
+            writer.AddIndexes(new MMapDirectory(source));
+            writer.AddDocument(Document("4", "amber", 4));
+            writer.Commit();
+        }
+
+        using var searcher = new IndexSearcher(new MMapDirectory(target));
+        Assert.Contains(searcher.GetSegmentReaders(), reader => reader.Info.FieldUsages!["tag"] == FieldUsage.None);
+        Assert.Contains(searcher.GetSegmentReaders(), reader => reader.Info.FieldUsages!["colour"] == FieldUsage.Facet
+            && reader.Info.DocCount == 1);
+        Assert.Throws<FieldUsageException>(() =>
+            searcher.Search(new MatchAllDocsQuery(), 10, SortField.String("tag")));
+    }
+
+    #endregion
+
+    #region Post-hoc aggregation
+
+    [Theory(DisplayName = "Field usage: post-hoc aggregation refuses an undeclared multi-valued field")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PostHocAggregation_RefusesUndeclaredMultiValuedField(bool int64)
+    {
+        string path = WriteMultiValued($"posthoc-refuse-{int64}", int64, declared: false);
+        using var searcher = new IndexSearcher(new MMapDirectory(path));
+        var (readers, docBases, total) = Segments(searcher);
+        TopDocs hits = searcher.Search(new MatchAllDocsQuery(), 10);
+        int[] docIds = hits.ScoreDocs.Select(static hit => hit.DocId).ToArray();
+        AggregationRequest[] requests = [new AggregationRequest("prices", "price")];
+
+        var fromIds = Assert.Throws<FieldUsageException>(() =>
+            NumericAggregator.Aggregate(docIds.AsSpan(), requests, readers, docBases, total));
+        Assert.Equal("price", fromIds.Field);
+        Assert.Throws<FieldUsageException>(() =>
+            NumericAggregator.Aggregate(hits.ScoreDocs.AsSpan(), requests, readers, docBases, total));
+    }
+
+    [Theory(DisplayName = "Field usage: post-hoc aggregation keeps every value of a declared field")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PostHocAggregation_KeepsEveryValueOfDeclaredField(bool int64)
+    {
+        string path = WriteMultiValued($"posthoc-declared-{int64}", int64, declared: true);
+        using var searcher = new IndexSearcher(new MMapDirectory(path));
+        var (readers, docBases, total) = Segments(searcher);
+        TopDocs hits = searcher.Search(new MatchAllDocsQuery(), 10);
+        int[] docIds = hits.ScoreDocs.Select(static hit => hit.DocId).ToArray();
+        AggregationRequest[] requests = [new AggregationRequest("prices", "price")];
+
+        var fromIds = Assert.Single(NumericAggregator.Aggregate(docIds.AsSpan(), requests, readers, docBases, total));
+        var fromHits = Assert.Single(NumericAggregator.Aggregate(hits.ScoreDocs.AsSpan(), requests, readers, docBases, total));
+        var (_, streaming) = searcher.SearchWithAggregations(new MatchAllDocsQuery(), 10, requests[0]);
+        var streamed = Assert.Single(streaming);
+
+        Assert.Equal(2, fromIds.Count);
+        Assert.Equal(30d, fromIds.Sum);
+        Assert.Equal(fromIds.Count, fromHits.Count);
+        Assert.Equal(fromIds.Sum, fromHits.Sum);
+        Assert.Equal(streamed.Count, fromIds.Count);
+        Assert.Equal(streamed.Sum, fromIds.Sum);
+    }
+
+    [Fact(DisplayName = "Field usage: post-hoc aggregation refuses a field undeclared in any segment")]
+    public void PostHocAggregation_RefusesMixedSegments()
+    {
+        var declared = new IndexSchema();
+        declared.Add(new FieldMapping("price", FieldType.Numeric) { Usage = FieldUsage.Sort });
+        string path = Write("posthoc-mixed", declared);
+        var explicitNone = new IndexSchema();
+        explicitNone.Add(new FieldMapping("price", FieldType.Numeric) { Usage = FieldUsage.None });
+        using (var writer = new IndexWriter(new MMapDirectory(path), new IndexWriterConfig { Schema = explicitNone }))
+        {
+            writer.AddDocument(Document("4", "amber", 4));
+            writer.Commit();
+        }
+
+        using var searcher = new IndexSearcher(new MMapDirectory(path));
+        var (readers, docBases, total) = Segments(searcher);
+        Assert.Equal(2, readers.Count);
+        int[] docIds = Enumerable.Range(0, total).ToArray();
+        Assert.Throws<FieldUsageException>(() => NumericAggregator.Aggregate(docIds.AsSpan(),
+            [new AggregationRequest("prices", "price")], readers, docBases, total));
+    }
+
+    [Fact(DisplayName = "Field usage: post-hoc aggregation of an absent field is not refused")]
+    public void PostHocAggregation_AbsentField_IsNotRefused()
+    {
+        string path = Write("posthoc-absent", schema: null);
+        using var searcher = new IndexSearcher(new MMapDirectory(path));
+        var (readers, docBases, total) = Segments(searcher);
+        int[] docIds = Enumerable.Range(0, total).ToArray();
+
+        var result = Assert.Single(NumericAggregator.Aggregate(docIds.AsSpan(),
+            [new AggregationRequest("missing", "missing")], readers, docBases, total));
+        Assert.Equal(0, result.Count);
+    }
+
+    #endregion
+
+    #region Metadata validation
+
+    [Fact(DisplayName = "Field usage: segment metadata missing an indexed field's usage is rejected")]
+    public void SegmentMetadata_MissingIndexedUsage_IsRejected()
+    {
+        string segment = WriteAndEditSegment("metadata-missing", usages => usages.Remove("tag"));
+        Assert.Throws<InvalidDataException>(() => SegmentInfo.ReadFrom(segment));
+    }
+
+    [Fact(DisplayName = "Field usage: segment metadata with an empty field name or unknown usage bits is rejected")]
+    public void SegmentMetadata_InvalidNameOrBits_IsRejected()
+    {
+        string emptyName = WriteAndEditSegment("metadata-empty-name", usages => usages[""] = 0);
+        Assert.Throws<InvalidDataException>(() => SegmentInfo.ReadFrom(emptyName));
+
+        string unknownBits = WriteAndEditSegment("metadata-unknown-bits", usages => usages["tag"] = 8);
+        Assert.Throws<InvalidDataException>(() => SegmentInfo.ReadFrom(unknownBits));
+    }
+
+    [Fact(DisplayName = "Field usage: legacy segments without usages and stored-only entries are accepted")]
+    public void SegmentMetadata_LegacyAndStoredOnlyEntries_AreAccepted()
+    {
+        string current = Write("metadata-stored-only", schema: null);
+        var info = SegmentInfo.ReadFrom(Directory.GetFiles(current, "*.seg").Single());
+        Assert.DoesNotContain("note", info.FieldNames);
+        Assert.Equal(FieldUsage.None, info.FieldUsages!["note"]);
+
+        string legacy = WriteAndEditSegment("metadata-legacy", usages => usages.Clear(), removeMap: true);
+        Assert.Null(SegmentInfo.ReadFrom(legacy).FieldUsages);
+        using var searcher = new IndexSearcher(new MMapDirectory(Path.GetDirectoryName(legacy)!));
+        Assert.Equal(3, searcher.Search(new MatchAllDocsQuery(), 10, SortField.String("tag")).TotalHits);
+    }
+
+    #endregion
+
     #region Helpers
 
     private string Write(string name, IndexSchema? schema, IndexSort? indexSort = null)
@@ -238,6 +430,88 @@ public sealed class FieldUsageTests : IDisposable
         document.Add(new NumericField("price", price, stored: false));
         document.Add(new StoredField("note", $"note-{id}"));
         return document;
+    }
+
+    private string NewDirectory(string name)
+    {
+        string dir = Path.Combine(_root, name);
+        Directory.CreateDirectory(dir);
+        return dir;
+    }
+
+    private static IndexSchema SortTagFacetColour()
+    {
+        var schema = new IndexSchema();
+        schema.Add(new FieldMapping("tag", FieldType.String) { Usage = FieldUsage.Sort });
+        schema.Add(new FieldMapping("colour", FieldType.String) { Usage = FieldUsage.Facet });
+        return schema;
+    }
+
+    private static void AssertSortsAndFacets(string path, int segments)
+    {
+        using var searcher = new IndexSearcher(new MMapDirectory(path));
+        Assert.Equal(segments, searcher.GetSegmentReaders().Count);
+        Assert.All(searcher.GetSegmentReaders(), reader =>
+        {
+            Assert.Equal(FieldUsage.Sort, reader.Info.FieldUsages!["tag"]);
+            Assert.Equal(FieldUsage.Facet, reader.Info.FieldUsages["colour"]);
+        });
+        Assert.Equal(["4", "1", "3", "2"],
+            StoredIds(searcher, searcher.Search(new MatchAllDocsQuery(), 10, SortField.String("tag"))));
+        var (_, facets) = searcher.SearchWithFacets(new MatchAllDocsQuery(), 10, "colour");
+        Assert.Equal(4, Assert.Single(facets).Buckets.Count);
+    }
+
+    private string WriteMultiValued(string name, bool int64, bool declared)
+    {
+        string dir = NewDirectory(name);
+        var config = new IndexWriterConfig();
+        if (declared)
+        {
+            var schema = new IndexSchema();
+            schema.Add(new FieldMapping("price", int64 ? FieldType.Int64 : FieldType.Numeric) { Usage = FieldUsage.Facet });
+            config.Schema = schema;
+        }
+
+        using var writer = new IndexWriter(new MMapDirectory(dir), config);
+        var document = new LeanDocument();
+        document.Add(new StringField("id", "1"));
+        if (int64)
+        {
+            document.Add(new Int64Field("price", 10));
+            document.Add(new Int64Field("price", 20));
+        }
+        else
+        {
+            document.Add(new NumericField("price", 10, stored: false));
+            document.Add(new NumericField("price", 20, stored: false));
+        }
+
+        writer.AddDocument(document);
+        writer.Commit();
+        return dir;
+    }
+
+    private static (IReadOnlyList<SegmentReader> Readers, int[] DocBases, int Total) Segments(IndexSearcher searcher)
+    {
+        var readers = searcher.GetSegmentReaders();
+        int[] docBases = readers.Select(static reader => reader.DocBase).ToArray();
+        return (readers, docBases, docBases[^1] + readers[^1].MaxDoc);
+    }
+
+    private string WriteAndEditSegment(string name, Action<JsonObject> edit, bool removeMap = false)
+    {
+        string path = Write(name, schema: null);
+        string segment = Directory.GetFiles(path, "*.seg").Single();
+        var json = JsonNode.Parse(File.ReadAllText(segment))!.AsObject();
+        string key = json.Select(static pair => pair.Key)
+            .Single(static key => key.Equals("FieldUsages", StringComparison.OrdinalIgnoreCase));
+        if (removeMap)
+            json.Remove(key);
+        else
+            edit(json[key]!.AsObject());
+        File.WriteAllText(segment, json.ToJsonString());
+        return segment;
     }
 
     private static string[] StoredIds(IndexSearcher searcher, TopDocs results)

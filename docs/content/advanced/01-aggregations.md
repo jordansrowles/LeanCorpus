@@ -38,7 +38,20 @@ observations. Non-finite values are rejected for histograms, and a requested
 bucket span beyond the configured 100,000-bucket safety limit fails instead of
 clamping an observation into a false bucket.
 
-The field must be a numeric doc-values field (`NumericField`).
+The field must be a `NumericField` or `Int64Field` declared with `FieldUsage.Sort` or
+`FieldUsage.Facet` in `IndexWriterConfig.Schema`; either usage builds the numeric DocValues that
+aggregations read. Aggregating a field written without one throws `FieldUsageException`, both in
+`SearchWithAggregations` and in `NumericAggregator.Aggregate`:
+
+```csharp
+var schema = new IndexSchema();
+schema.Add(new FieldMapping("price", FieldType.Numeric) { Usage = FieldUsage.Facet });
+var config = new IndexWriterConfig { Schema = schema };
+```
+
+See [declaring field usage](../index-management/07-docvalues.md#declaring-field-usage); a usage
+added to a field that already holds documents applies to new documents only, so reindex the older
+ones.
 
 `Stats.Count` counts observed values, not documents: a multi-valued document
 contributes each numeric value. `Cardinality` instead counts distinct values.

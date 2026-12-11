@@ -25,13 +25,16 @@ internal static class FieldUsageGuard
             return;
         for (int i = 0; i < readers.Count; i++)
         {
-            var usages = readers[i].Info.FieldUsages;
-            if (usages is not null
-                && usages.TryGetValue(field, out FieldUsage written)
-                && (written & accepted) == 0)
-            {
+            var info = readers[i].Info;
+            var usages = info.FieldUsages;
+            if (usages is null)
+                continue;
+            // Validation rejects a record that omits an indexed field; should one get through, the
+            // field was still written, so it counts as written without any usage, not as absent.
+            if (!usages.TryGetValue(field, out FieldUsage written) && !info.FieldNames.Contains(field))
+                continue;
+            if ((written & accepted) == 0)
                 throw new FieldUsageException(field, accepted, written, operation);
-            }
         }
     }
 

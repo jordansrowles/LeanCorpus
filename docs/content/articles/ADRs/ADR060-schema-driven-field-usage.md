@@ -3,6 +3,7 @@ adr: ADR060
 title: "Sort and facet structures follow a persisted, schema-declared field usage"
 date: 2026-12-11
 status: Accepted
+last-updated: 2026-12-11
 version-added: v5.0.0
 summary: "Fields declare FieldUsage.Sort and FieldUsage.Facet in IndexWriterConfig.Schema; the writer builds only the doc values those usages need, records the usages per segment and per commit, and the searcher refuses sort, facet, collapse and aggregation on a field a segment wrote without them. 4.x indexes have their usages inferred during migration."
 areas: [indexing, search, compatibility, storage]
@@ -48,15 +49,23 @@ without a recorded declaration would turn that into the normal case.
    `StringField`, `Int64Field`, `NumericField` and `TextField` are removed.
 4. **Effective usage.** For each field the writer uses the schema mapping, else the usage recorded
    in the last commit, else `IndexSchema.DefaultUsage` (`None`). A writer reopened without a schema
-   keeps writing what the index already declares.
+   keeps writing what the index already declares. `AddIndexes` adopts the usages the imported
+   commit declares (or, without a commit record, its merged segment's): a field the writer's schema
+   maps keeps its configured usage, and any other field takes the union of its current and imported
+   usages, so documents added afterwards build what the imported content serves. A writer buffer
+   keeps the usage it started a field with, so each segment's record stays true.
 5. **Persistence.** Every segment records the usage of every field it wrote
    (`SegmentInfo.FieldUsages`), and every commit records the writer's effective usages
    (`CommitData.FieldUsages`). A merge records, per field, the usages common to all its inputs.
-   Segments without the record are legacy and are not checked.
+   Segments without the record are legacy and are not checked. A segment record must cover every
+   indexed field with a defined usage; one that omits an indexed field, names an empty field or
+   holds unknown bits is rejected when read, because a missing entry would otherwise read as a field
+   absent from the segment. Extra entries, such as stored-only fields, are allowed.
 6. **Enforcement.** The searcher throws `FieldUsageException` when a segment holds the field but
    wrote it without an accepted usage: sorting and collapsing need `Sort`; value facets need
-   `Facet`; range and date facets and numeric aggregations accept either. A field no segment holds
-   is not refused, so sparse fields behave as before. Function scores are not checked because they
+   `Facet`; range and date facets and numeric aggregations accept either, both through
+   `SearchWithAggregations` and the post-hoc `NumericAggregator.Aggregate` overloads. A field no
+   segment holds is not refused, so sparse fields behave as before. Function scores are not checked because they
    fall back to stored values.
 7. **Migration.** `IndexCodecMigrator` infers each 4.x segment's usages from the doc values it
    holds (sorted or binary doc values give `Sort`, sorted-set gives `Facet`, numeric doc values give
@@ -97,3 +106,4 @@ requires reindexing the documents written before the declaration.
 | Date | Type | Change | Reference |
 | --- | --- | --- | --- |
 | 2026-12-11 | Accepted | Original decision recorded as built. | #146 |
+| 2026-12-11 | Amended | `AddIndexes` adopts imported usages; post-hoc aggregation is enforced; segment usage records are validated. | #146 |

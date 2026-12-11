@@ -29,6 +29,7 @@ internal sealed class DocumentsWriterPerThread : IDisposable
     private readonly ArrayPool<byte> _shapePrimitivePool;
     private readonly FieldUsageTracker _fieldUsages;
     private readonly Dictionary<string, FieldUsage> _usageCache = new(StringComparer.Ordinal);
+    private int _usageCacheVersion;
     private Dictionary<string, FieldUsage> _bufferUsages = new(StringComparer.Ordinal);
     internal PostingsStore Postings { get; private set; }
 
@@ -783,12 +784,22 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         DocTokenCounts[fieldName] = counts; // Update reference in case of resize
     }
 
-    /// <summary>The usage the field is written with, cached per thread because it never changes.</summary>
+    /// <summary>
+    /// The usage the field is written with. A buffer keeps the usage it first wrote a field with, so its
+    /// segment record stays true; the per-thread cache is dropped when imported content widens a usage.
+    /// </summary>
     /// <remarks>Called only for the field types whose structures follow the usage.</remarks>
     private FieldUsage UsageOf(string fieldName)
     {
         if (_bufferUsages.TryGetValue(fieldName, out FieldUsage usage))
             return usage;
+        int version = _fieldUsages.Version;
+        if (version != _usageCacheVersion)
+        {
+            _usageCache.Clear();
+            _usageCacheVersion = version;
+        }
+
         if (!_usageCache.TryGetValue(fieldName, out usage))
         {
             usage = _fieldUsages.Resolve(fieldName);

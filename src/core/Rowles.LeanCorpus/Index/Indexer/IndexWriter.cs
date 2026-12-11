@@ -441,6 +441,12 @@ public sealed partial class IndexWriter : IDisposable
                     if (merged is not null)
                     {
                         _committedSegments.Add(merged);
+                        // Later documents build what the imported content serves (ADR060). The source
+                        // commit's declaration is preferred; the merged segment's record covers a source
+                        // commit that has none.
+                        var importedUsages = recovery.FieldUsages ?? merged.FieldUsages;
+                        if (importedUsages is not null)
+                            FieldUsages.Adopt(importedUsages);
                         foreach (var (fieldName, dimension) in incomingDimensions)
                             _vectorDimensions.TryAdd(fieldName, dimension);
                         _contentChangedSinceCommit = true;

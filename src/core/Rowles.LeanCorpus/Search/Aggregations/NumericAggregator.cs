@@ -1,4 +1,6 @@
+using Rowles.LeanCorpus.Index.Indexer;
 using Rowles.LeanCorpus.Search.Scoring;
+using Rowles.LeanCorpus.Search.Searcher;
 
 namespace Rowles.LeanCorpus.Search.Aggregations;
 
@@ -33,6 +35,7 @@ public static class NumericAggregator
         int[] docBases,
         int totalDocCount)
     {
+        RequireUsage(requests, readers);
         return AggregateCore(matchingDocs, requests, readers, docBases, totalDocCount);
     }
 
@@ -53,6 +56,7 @@ public static class NumericAggregator
         int[] docBases,
         int totalDocCount)
     {
+        RequireUsage(requests, readers);
         // Extract doc IDs onto the stack for the shared implementation.
         Span<int> docIds = stackalloc int[Math.Min(matchingDocs.Length, 4096)];
         if (matchingDocs.Length > docIds.Length)
@@ -68,6 +72,22 @@ public static class NumericAggregator
 
         ExtractDocIds(matchingDocs, docIds);
         return AggregateCore(docIds, requests, readers, docBases, totalDocCount);
+    }
+
+    /// <summary>
+    /// Refuses a field written without Sort or Facet before any value is read, as the streaming
+    /// collector does (ADR060). Without either usage a multi-valued numeric field has no sorted-numeric
+    /// doc values, and the scalar fallback would silently keep only one value per document.
+    /// </summary>
+    private static void RequireUsage(AggregationRequest[] requests, IReadOnlyList<Index.Segment.SegmentReader> readers)
+    {
+        if (requests is null || readers is null)
+            return;
+        foreach (AggregationRequest request in requests)
+        {
+            if (request is not null)
+                FieldUsageGuard.Require(readers, request.Field, FieldUsage.Sort | FieldUsage.Facet, "aggregate");
+        }
     }
 
     private static void ExtractDocIds(ReadOnlySpan<ScoreDoc> scoreDocs, Span<int> docIds)
