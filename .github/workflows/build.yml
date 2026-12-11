@@ -226,7 +226,7 @@ jobs:
   coverage:
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/bbq-retrieval-quality' || startsWith(github.ref, 'refs/heads/stabilise/') || startsWith(github.event.head_commit.message, '[deploy]')
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-dotnet@v5
@@ -258,7 +258,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Collect MTP coverage
         shell: pwsh
-        run: ./devops coverage --framework net10.0 --clean
+        run: ./devops coverage --framework net10.0 --clean --by-technique
       - name: Upload coverage run evidence
         if: always()
         uses: actions/upload-artifact@v7
@@ -523,6 +523,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - uses: actions/setup-dotnet@v5
         with: { dotnet-version: '10.0.x' }
       - uses: actions/setup-dotnet@v5
@@ -567,7 +569,7 @@ jobs:
           }
           pwsh $playwrightScript install --with-deps chromium
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Build documentation site
+      - name: Build documentation site with repository statistics
         shell: pwsh
         run: ./devops docs build
       - name: Validate documentation site
@@ -595,6 +597,7 @@ jobs:
           name: docs-site-validation
           path: |
             artifacts/docs/runs
+            artifacts/report/runs
             artifacts/test/runs
             artifacts/build/runs
           if-no-files-found: warn

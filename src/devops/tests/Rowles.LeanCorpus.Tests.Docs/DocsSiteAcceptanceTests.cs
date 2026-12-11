@@ -105,6 +105,75 @@ public sealed class DocsSiteAcceptanceTests
         }
         """;
 
+    [Fact(DisplayName = "Docs Site: Repository Statistics Match Their Published Json")]
+    public async Task RepositoryStatistics_MatchPublishedJson()
+    {
+        await using var site = await BrowserSite.StartAsync();
+        var page = await site.NewPageAsync(javaScriptEnabled: false);
+        await page.GotoAsync(site.Url("about/repository-statistics.html"));
+        Assert.Equal(1, await page.GetByRole(AriaRole.Heading, new() { Name = "Repository statistics", Exact = true }).CountAsync());
+        var response = await page.Context.APIRequest.GetAsync(site.Url("about/repository-statistics.json"));
+        Assert.Equal(200, response.Status);
+        Assert.StartsWith("application/json", response.Headers["content-type"], StringComparison.Ordinal);
+        using var document = JsonDocument.Parse(await response.TextAsync());
+        var root = document.RootElement;
+        Assert.Equal(1, root.GetProperty("schemaVersion").GetInt32());
+        var article = await page.Locator("article").InnerTextAsync();
+        if (root.GetProperty("available").GetBoolean())
+        {
+            Assert.Contains(root.GetProperty("sourceIdentity").GetProperty("commit").GetString()!, article, StringComparison.Ordinal);
+            Assert.Contains(root.GetProperty("reportRunId").GetString()!, article, StringComparison.Ordinal);
+            var projects = root.GetProperty("metrics").GetProperty("projects").GetInt64()
+                .ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+            Assert.Contains(projects, await page.Locator("article table").InnerTextAsync(), StringComparison.Ordinal);
+            Assert.Equal(8, await page.Locator("article table tbody tr").CountAsync());
+        }
+        else
+        {
+            Assert.Contains("were skipped", article, StringComparison.Ordinal);
+            Assert.False(root.TryGetProperty("metrics", out _));
+        }
+        Assert.DoesNotContain("REPOSITORY_STATISTICS", article, StringComparison.Ordinal);
+    }
+
+    [Fact(DisplayName = "Docs Site: Discovery And Markdown Alternates Are Published")]
+    public async Task DiscoveryAndMarkdownAlternates_ArePublished()
+    {
+        await using var site = await BrowserSite.StartAsync();
+        var page = await site.NewPageAsync(javaScriptEnabled: false);
+        var request = page.Context.APIRequest;
+        var robots = await request.GetAsync(site.Url("robots.txt"));
+        Assert.Equal(200, robots.Status);
+        Assert.StartsWith("text/plain", robots.Headers["content-type"], StringComparison.Ordinal);
+        Assert.Contains("Sitemap: https://leancorpus.com/sitemap.xml", await robots.TextAsync(), StringComparison.Ordinal);
+        var llms = await request.GetAsync(site.Url("llms.txt"));
+        Assert.Equal(200, llms.Status);
+        Assert.StartsWith("# LeanCorpus", await llms.TextAsync(), StringComparison.Ordinal);
+        var response = await request.GetAsync(site.Url("sitemap.xml"));
+        Assert.Equal(200, response.Status);
+        var sitemap = System.Xml.Linq.XDocument.Parse(await response.TextAsync());
+        System.Xml.Linq.XNamespace ns = "http://www.sitemaps.org/schemas/sitemap/0.9";
+        var locations = sitemap.Descendants(ns + "loc").Select(node => node.Value).ToArray();
+        Assert.Contains("https://leancorpus.com/getting-started/01-installation", locations);
+        Assert.Equal(locations.Length, locations.Distinct(StringComparer.Ordinal).Count());
+        Assert.DoesNotContain(locations, url => url.Contains("/coverage/", StringComparison.Ordinal) || url.Contains("/evidence/", StringComparison.Ordinal));
+        foreach (var route in new[] { "concepts/documents-and-fields", "api/Rowles.LeanCorpus.Index.Indexer.IndexWriter" })
+        {
+            await page.GotoAsync(site.Url(route + ".html"));
+            Assert.Equal(Path.GetFileName(route) + ".md", await page.Locator("link[rel=alternate][type='text/markdown']").GetAttributeAsync("href"));
+            Assert.Equal(Path.GetFileName(route) + ".md", await page.GetByRole(AriaRole.Link, new() { Name = "View as Markdown" }).GetAttributeAsync("href"));
+            var markdown = await request.GetAsync(site.Url(route + ".md"));
+            Assert.Equal(200, markdown.Status);
+            Assert.StartsWith("text/markdown", markdown.Headers["content-type"], StringComparison.Ordinal);
+            var body = await markdown.TextAsync();
+            Assert.StartsWith("> Canonical page: https://leancorpus.com/", body, StringComparison.Ordinal);
+            Assert.DoesNotContain("<article", body, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("docurl:", body, StringComparison.Ordinal);
+        }
+        foreach (var route in new[] { "missing-page.md", "server/evidence/private.md", "articles/ADRs/_template.md" })
+            Assert.Equal(404, (await request.GetAsync(site.Url(route))).Status);
+    }
+
     [Fact(DisplayName = "Docs Site: Landing Page Uses LeanCorpus Components")]
     public async Task LandingPage_UsesSemanticLeanCorpusComponents()
     {
@@ -116,12 +185,177 @@ public sealed class DocsSiteAcceptanceTests
             await page.GotoAsync(site.Url("index.html"));
 
             Assert.Equal(1, await page.Locator("article .lc-hero").CountAsync());
+            Assert.Equal("SearcherManager", await page.Locator(".lc-feature-card code").Filter(new LocatorFilterOptions { HasText = "SearcherManager" }).TextContentAsync());
+            Assert.Equal(1, await page.Locator(".lc-feature-card code").Filter(new LocatorFilterOptions { HasText = "DefaultMetricsCollector" }).CountAsync());
             Assert.True(await page.Locator("article .lc-feature-grid").CountAsync() > 0);
+            var cards = page.Locator("details.lc-feature-card");
+            Assert.Equal(28, await cards.CountAsync());
+            Assert.Equal(new[] { 9, 6, 13 }, await page.Locator(".lc-feature-grid").EvaluateAllAsync<int[]>("grids => grids.map(grid => grid.querySelectorAll('.lc-feature-card').length)"));
+            Assert.True(await page.EvaluateAsync<bool>("document.getElementById('feature-tour').compareDocumentPosition(document.getElementById('see-it-in-code')) & Node.DOCUMENT_POSITION_FOLLOWING ? true : false"));
+            Assert.Equal(0, await page.Locator(".lc-feature-card[open]").CountAsync());
+            await cards.First.Locator("summary").FocusAsync();
+            await page.Keyboard.PressAsync("Enter");
+            Assert.True(await cards.First.Locator(".lc-card-body").IsVisibleAsync());
+            Assert.True(await cards.First.Locator(".lc-card-body").GetByRole(AriaRole.Link).IsVisibleAsync());
+            await cards.Nth(1).Locator("summary").FocusAsync();
+            await page.Keyboard.PressAsync("Enter");
+            Assert.False(await cards.First.Locator(".lc-card-body").IsVisibleAsync());
+            Assert.True(await cards.Nth(1).Locator(".lc-card-body").IsVisibleAsync());
             Assert.Equal(0, await page.Locator("article .row, article [class*='col-md-']").CountAsync());
         }
         catch
         {
             await site.CaptureFailureAsync(page, nameof(LandingPage_UsesSemanticLeanCorpusComponents));
+            throw;
+        }
+    }
+
+    [Fact(DisplayName = "Docs Site: Installation Tabs Support Keyboard Copy And Mobile")]
+    public async Task InstallationTabs_SupportKeyboardCopyAndMobile()
+    {
+        await using var site = await BrowserSite.StartAsync();
+        var page = await site.NewPageAsync(DocsSiteViewports.Desktop);
+        try
+        {
+            await page.AddInitScriptAsync("Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined }); document.execCommand = command => { window.copiedInstall = document.activeElement.value; return command === 'copy'; };");
+            await page.GotoAsync(site.Url("index.html"));
+            await page.Locator(".lc-install.is-ready").WaitForAsync();
+            var tabs = page.Locator(".lc-install").GetByRole(AriaRole.Tab);
+            Assert.Equal(4, await tabs.CountAsync());
+            await tabs.First.FocusAsync();
+            await page.Keyboard.PressAsync("End");
+            Assert.Equal("true", await tabs.Last.GetAttributeAsync("aria-selected"));
+            await page.Keyboard.PressAsync("ArrowRight");
+            Assert.Equal("true", await tabs.First.GetAttributeAsync("aria-selected"));
+            await page.Keyboard.PressAsync("ArrowLeft");
+            Assert.Equal("true", await tabs.Last.GetAttributeAsync("aria-selected"));
+            await page.Keyboard.PressAsync("Home");
+            foreach (var width in new[] { 1440, 360, 390 })
+            {
+                await page.SetViewportSizeAsync(width, 900);
+                for (var index = 0; index < 4; index++)
+                {
+                    await tabs.Nth(index).ClickAsync();
+                    var panel = page.Locator(".lc-install-panel:visible");
+                    Assert.Equal(1, await panel.CountAsync());
+                    await panel.GetByRole(AriaRole.Button).ClickAsync();
+                    Assert.Equal("Copied.", await panel.GetByRole(AriaRole.Status).TextContentAsync());
+                    Assert.Equal((await panel.Locator("pre code").TextContentAsync())!.Trim(), await page.EvaluateAsync<string>("window.copiedInstall"));
+                    Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= window.innerWidth"));
+                }
+            }
+            Assert.Equal(4, await page.Locator(".lc-package-group").CountAsync());
+            Assert.True(await page.Locator(".lc-package-group").First.EvaluateAsync<bool>("element => element.open"));
+            var server = page.Locator(".lc-package-group").Last;
+            await server.Locator("summary").FocusAsync();
+            await page.Keyboard.PressAsync("Enter");
+            Assert.Equal(2, await server.Locator("table").CountAsync());
+            Assert.Equal(11, await server.Locator("tbody tr").CountAsync());
+        }
+        catch
+        {
+            await site.CaptureFailureAsync(page, nameof(InstallationTabs_SupportKeyboardCopyAndMobile));
+            throw;
+        }
+    }
+
+    [Fact(DisplayName = "Docs Site: Feature Examples Support Tabs Keyboard And Mobile Selection")]
+    public async Task FeatureExamples_SupportTabsKeyboardAndMobileSelection()
+    {
+        await using var site = await BrowserSite.StartAsync();
+        var page = await site.NewPageAsync(DocsSiteViewports.Desktop);
+        try
+        {
+            await page.GotoAsync(site.Url("index.html"));
+            await page.Locator(".lc-examples.is-ready").WaitForAsync();
+            var tabs = page.Locator(".lc-examples").GetByRole(AriaRole.Tab);
+            Assert.Equal(8, await tabs.CountAsync());
+            for (var index = 0; index < 8; index++)
+            {
+                var tab = tabs.Nth(index);
+                await tab.ClickAsync();
+                Assert.Equal("true", await tab.GetAttributeAsync("aria-selected"));
+                Assert.Equal(1, await page.Locator(".lc-example-panel:visible").CountAsync());
+                var target = await tab.GetAttributeAsync("aria-controls");
+                Assert.True(await page.Locator($"#{target}").IsVisibleAsync());
+            }
+
+            await tabs.Last.PressAsync("ArrowDown");
+            Assert.Equal("true", await tabs.First.GetAttributeAsync("aria-selected"));
+            await tabs.First.PressAsync("ArrowUp");
+            Assert.Equal("true", await tabs.Last.GetAttributeAsync("aria-selected"));
+            await tabs.Last.PressAsync("Home");
+            Assert.True(await tabs.First.EvaluateAsync<bool>("tab => tab === document.activeElement"));
+            await tabs.First.PressAsync("End");
+            Assert.True(await tabs.Last.EvaluateAsync<bool>("tab => tab === document.activeElement"));
+
+            foreach (var width in new[] { DocsSiteViewports.NarrowPhone, DocsSiteViewports.Phone })
+            {
+                await page.SetViewportSizeAsync(width, DocsSiteViewports.Height);
+                var selector = page.GetByLabel("Choose an example");
+                Assert.True(await selector.IsVisibleAsync());
+                Assert.False(await page.Locator(".lc-examples").GetByRole(AriaRole.Tablist).IsVisibleAsync());
+                foreach (var id in new[] { "configuration", "defaults", "telemetry", "typed-documents", "linq", "analysis", "text-queries", "vectors" })
+                {
+                    await selector.SelectOptionAsync($"example-{id}");
+                    Assert.True(await page.Locator($"#example-{id}").IsVisibleAsync());
+                    Assert.Equal(1, await page.Locator(".lc-example-panel:visible").CountAsync());
+                    Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"), $"Example '{id}' overflows at {width}px.");
+                    Assert.True(await page.Locator(".lc-example-panel:visible > p").EvaluateAllAsync<bool>("paragraphs => paragraphs.every(p => p.scrollWidth <= p.clientWidth + 1)"), $"Example '{id}' clips descriptive text at {width}px.");
+                }
+            }
+
+            await page.GotoAsync(site.Url("index.html#example-telemetry"));
+            await page.Locator(".lc-examples.is-ready").WaitForAsync();
+            await page.Locator("#example-telemetry").WaitForAsync();
+            Assert.True(await page.Locator("#example-telemetry").IsVisibleAsync());
+        }
+        catch
+        {
+            await site.CaptureFailureAsync(page, nameof(FeatureExamples_SupportTabsKeyboardAndMobileSelection));
+            throw;
+        }
+    }
+
+    [Fact(DisplayName = "Docs Site: Example Copy Reports Success Fallback And Failure")]
+    public async Task FeatureExamples_CopyReportsSuccessFallbackAndFailure()
+    {
+        await using var site = await BrowserSite.StartAsync();
+        var page = await site.NewPageAsync();
+        try
+        {
+            await page.GotoAsync(site.Url("index.html"));
+            await page.Locator(".lc-examples.is-ready").WaitForAsync();
+            var copy = page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Copy Writer configuration example", Exact = true });
+            var expected = await page.Locator("#example-configuration pre code").TextContentAsync();
+            await page.EvaluateAsync("""
+                Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+                    writeText: async text => { window.copiedExample = text; }
+                } });
+                """);
+            await copy.ClickAsync();
+            await page.WaitForFunctionAsync("() => document.querySelector('#example-configuration [role=status]').textContent === 'Copied.'");
+            Assert.Equal(expected, await page.EvaluateAsync<string>("window.copiedExample"));
+
+            await page.EvaluateAsync("""
+                Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+                document.execCommand = command => {
+                    window.copiedExample = document.activeElement.value;
+                    return command === 'copy';
+                };
+                window.copiedExample = '';
+                """);
+            await copy.ClickAsync();
+            Assert.Equal(expected, await page.EvaluateAsync<string>("window.copiedExample"));
+            Assert.True(await copy.EvaluateAsync<bool>("button => button === document.activeElement"));
+
+            await page.EvaluateAsync("document.execCommand = () => false");
+            await copy.ClickAsync();
+            await page.WaitForFunctionAsync("() => document.querySelector('#example-configuration [role=status]').textContent.includes('Could not copy')");
+        }
+        catch
+        {
+            await site.CaptureFailureAsync(page, nameof(FeatureExamples_CopyReportsSuccessFallbackAndFailure));
             throw;
         }
     }
@@ -265,6 +499,7 @@ public sealed class DocsSiteAcceptanceTests
             Assert.Contains("searching/04-query-parser.html", page.Url, StringComparison.Ordinal);
             await page.WaitForFunctionAsync("() => document.querySelector('.lc-menu-category-toggle[data-active=\"true\"]')?.textContent.includes('Engine') === true");
             Assert.Equal("page", await page.Locator(".lc-menu-page-link[aria-current='page']").GetAttributeAsync("aria-current"));
+            Assert.Equal("rgb(63, 63, 91)", await page.Locator(".lc-menu-page-link[aria-current='page']").EvaluateAsync<string>("element => getComputedStyle(element).backgroundColor"));
         }
         catch
         {
@@ -381,6 +616,14 @@ public sealed class DocsSiteAcceptanceTests
             await page.GotoAsync(site.Url("index.html"));
 
             Assert.Equal(1, await page.Locator("article .lc-hero").CountAsync());
+            Assert.Equal(8, await page.Locator(".lc-example-panel:visible").CountAsync());
+            Assert.Equal(4, await page.Locator(".lc-install-panel:visible").CountAsync());
+            Assert.False(await page.Locator(".lc-example-navigation").IsVisibleAsync());
+            var firstCard = page.Locator("details.lc-feature-card").First;
+            await firstCard.Locator("summary").FocusAsync();
+            await page.Keyboard.PressAsync("Enter");
+            Assert.True(await firstCard.Locator(".lc-card-body").IsVisibleAsync());
+            Assert.Contains("AddOpenTelemetry", await page.Locator("#example-telemetry pre code").InnerTextAsync(), StringComparison.Ordinal);
             Assert.Contains("Build your first search", await page.Locator("article").InnerTextAsync(), StringComparison.Ordinal);
             Assert.True(await page.Locator("article a[href='getting-started/01-installation.html']").CountAsync() > 0);
         }
@@ -1082,6 +1325,8 @@ internal sealed class BrowserSite : IAsyncDisposable
     {
         ".css" => "text/css; charset=utf-8",
         ".html" => "text/html; charset=utf-8",
+        ".txt" => "text/plain; charset=utf-8",
+        ".md" => "text/markdown; charset=utf-8",
         ".js" or ".mjs" => "text/javascript; charset=utf-8",
         ".json" => "application/json; charset=utf-8",
         ".svg" => "image/svg+xml",

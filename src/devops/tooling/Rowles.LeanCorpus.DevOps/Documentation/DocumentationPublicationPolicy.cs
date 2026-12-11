@@ -41,6 +41,7 @@ internal static class DocumentationPublicationPolicy
         foreach (var relativePath in MaintainerOnlyFiles)
         {
             RequireMissing(Path.Combine(content, relativePath.Replace('/', Path.DirectorySeparatorChar)), relativePath);
+            RequireMissing(Path.Combine(site, relativePath.Replace('/', Path.DirectorySeparatorChar)), relativePath);
             var sitePage = Path.ChangeExtension(Path.Combine(site, relativePath.Replace('/', Path.DirectorySeparatorChar)), ".html");
             RequireMissing(sitePage, relativePath);
         }

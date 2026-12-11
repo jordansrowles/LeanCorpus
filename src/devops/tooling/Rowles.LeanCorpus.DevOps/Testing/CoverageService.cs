@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Net;
 using Rowles.LeanCorpus.DevOps.Artifacts;
 using Rowles.LeanCorpus.DevOps.Infrastructure;
 using Rowles.LeanCorpus.DevOps.Repository;
@@ -14,7 +15,10 @@ internal sealed record CoverageRequest(
     bool Clean,
     bool IncludePerformance,
     bool GenerateReport,
-    string CommandLine);
+    string CommandLine,
+    bool ByTechnique = false,
+    string Technique = "",
+    Guid? ParentRunId = null);
 
 internal sealed record CoverageServiceResult(
     CommandResult CommandResult,
@@ -50,12 +54,17 @@ internal sealed class CoverageService(
                 Framework = request.Framework,
                 Configuration = request.Configuration,
                 CollectCoverage = true,
+                Technique = request.Technique,
                 Filter = filter
             },
             Profile = "integration",
             HangTimeout = "off",
             CommandLine = request.CommandLine
         }, cancellationToken).ConfigureAwait(false);
+
+        var techniqueSuites = request.ByTechnique
+            ? testPlanner.GetCoverageTechniques(testRequest.Targets)
+            : new Dictionary<string, string[]>();
 
         if (request.Clean)
         {
@@ -78,9 +87,13 @@ internal sealed class CoverageService(
             ["configuration"] = request.Configuration,
             ["includePerformance"] = request.IncludePerformance ? "true" : "false",
             ["generateReport"] = request.GenerateReport ? "true" : "false",
-            ["filter"] = filter
+            ["filter"] = string.Join(';', testRequest.Targets.Select(target => target.Filter).Distinct(StringComparer.Ordinal)),
+            ["suites"] = string.Join(',', testRequest.Targets.Select(target => target.Suite).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)),
+            ["technique"] = request.Technique,
+            ["techniques"] = string.Join(',', techniqueSuites.Keys),
+            ["byTechnique"] = request.ByTechnique ? "true" : "false"
         };
-        var manifest = await runStore.StartAsync("coverage", inputs,
+        var manifest = await runStore.StartAsync("coverage", inputs, parentRunId: request.ParentRunId,
             cancellationToken: cancellationToken).ConfigureAwait(false);
         var runDirectory = paths.GetRunDirectory("coverage", manifest.RunId);
         var rawDirectory = Path.Combine(runDirectory, "raw");
@@ -135,6 +148,11 @@ internal sealed class CoverageService(
                     "The managed test run completed without producing Cobertura coverage reports.",
                     Details: testResult.RunDirectory);
             }
+            else if (commandResult.Outcome == OutcomeKind.Success && coverageFiles.Length < testRequest.Targets.Count)
+            {
+                commandResult = new CommandResult(OutcomeKind.InfrastructureFailure,
+                    "Coverage reports are missing for one or more selected test targets.");
+            }
             else if (commandResult.Outcome == OutcomeKind.Success && request.GenerateReport && coverageFiles.Length > 0)
             {
                 var version = ReadPinnedToolVersion(request.Checkout.RepositoryRoot);
@@ -175,6 +193,51 @@ internal sealed class CoverageService(
                 {
                     artifacts.Add("html");
                 }
+            }
+            if (commandResult.Outcome == OutcomeKind.Success && request.ByTechnique)
+            {
+                foreach (var (technique, suites) in techniqueSuites)
+                {
+                    var child = await RunAsync(request with
+                    {
+                        Suite = string.Join(',', suites), Clean = false, ByTechnique = false,
+                        Technique = technique, ParentRunId = manifest.RunId
+                    }, cancellationToken).ConfigureAwait(false);
+                    if (child.Manifest is { } childManifest)
+                    {
+                        childExitCodes.AddRange(childManifest.ChildExitCodes);
+                        manifest = await runStore.UpdateRunningAsync(manifest, manifest.SourceCommit, manifest.SourceBranch,
+                            manifest.SourceDirty, toolVersions: null, cancellationToken: CancellationToken.None,
+                            additionalInputs: new Dictionary<string, string>
+                            {
+                                [$"technique.{technique}"] = childManifest.RunId.ToString("D")
+                            }).ConfigureAwait(false);
+                        if (childManifest.SourceCommit != manifest.SourceCommit || childManifest.SourceDirty != manifest.SourceDirty)
+                        {
+                            commandResult = new CommandResult(OutcomeKind.InfrastructureFailure,
+                                "Coverage source provenance changed between the complete and technique runs.");
+                            break;
+                        }
+                    }
+                    if (child.CommandResult.Outcome != OutcomeKind.Success)
+                    {
+                        commandResult = child.CommandResult with { Message = $"{technique} coverage did not complete: {child.CommandResult.Message}" };
+                        break;
+                    }
+                }
+            }
+            if (commandResult.Outcome == OutcomeKind.Success && request.GenerateReport)
+            {
+                var links = string.Join("", manifest.Inputs.Where(pair => pair.Key.StartsWith("technique.", StringComparison.Ordinal))
+                    .Select(pair => $"<li><a href=\"../{pair.Value}/html/index.html\">{WebUtility.HtmlEncode(pair.Key[10..])}</a></li>"));
+                var index = $"<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Coverage reports</title></head>" +
+                    "<body><h1>Coverage reports</h1>" +
+                    $"<p>Framework: {WebUtility.HtmlEncode(request.Framework)}. Suites: {WebUtility.HtmlEncode(manifest.Inputs["suites"])}.</p>" +
+                    $"<p>Source: {WebUtility.HtmlEncode(manifest.SourceCommit)}. Uncommitted changes: {manifest.SourceDirty}.</p>" +
+                    $"<ul><li><a href=\"html/index.html\">Complete report</a></li>{links}</ul>" +
+                    "<p>Technique tags overlap; their coverage percentages are not additive.</p></body></html>";
+                await File.WriteAllTextAsync(Path.Combine(runDirectory, "index.html"), index, cancellationToken).ConfigureAwait(false);
+                artifacts.Add("index.html");
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

@@ -2,6 +2,21 @@
 
 ## Added
 
+- Documentation builds publish selected repository report metrics and JSON on a Project statistics page, with source provenance, shallow-history limits and a skip option.
+- The root README lists the full package catalogue, distinguishes planned 5.0 projects and shows current status, branch and coverage badges using GitHub-compatible Markdown.
+
+- Documentation contribution controls use compact edit and Markdown icons with accessible labels and hover titles.
+
+- Documentation builds publish robots.txt, a canonical sitemap and llms.txt, plus clean Markdown versions of public guides and API pages with alternate links and source provenance. Hosting resources provide explicit Markdown content types and genuine missing-page responses.
+
+- The homepage presents coverage in a responsive table with compact linked badges and explicit preview markers.
+
+- Direct Project menu links and local homepage line and branch badges for complete, PropertyBased, StateMachine and Metamorphic coverage reports, with availability pages when evidence is missing.
+
+- Project menu access to coverage reports, explicitly labelled retained-run previews, JSON coverage metrics and Shields badge endpoints.
+
+- Coverage can retain the complete report and collect independent reports for each registered testing technique with `--by-technique`. Documentation publishes both with source-run provenance and explicit suite scope, rejecting partial or mismatched evidence.
+
 - DevOps 1.1.0 adds `lab validate` and `lab run` with strict declarative playlists, publish-once preparation, serial fresh processes, verified runtime settings and retained per-child evidence.
 - GC and vector lab workloads provide deterministic correctness checks, stock-GC controls, scalar vector ground truth, retrieval quality/cost observations and integrated qualification playlists.
 
@@ -12,9 +27,23 @@
 
 ## Changed
 
+- The homepage groups build, NuGet, download, framework, AOT, documentation and changelog badges, with explicit Live, Main and vNext version badges.
+
+- The homepage moves Feature tour above the code examples and adds cards for embedded search, typed mapping, document modelling, configuration, production, recovery, highlighting, geo search, query syntax, pagination and rescoring.
+
+- The homepage installation box offers .NET CLI, PowerShell, Paket and PackageReference tabs with keyboard navigation and copy controls.
+
+- The homepage package catalogue uses contrasting slate native accordion headings and matching current-page navigation highlights for core libraries, compression, language resources and the planned 5.0 server family, with separate server component and implementation tables, and removes the separate Navigate list.
+
+- The homepage includes feature examples with desktop tabs, a mobile selector, copy controls and guides for configuration, telemetry, typed documents, LINQ, analysis and search. Examples remain readable without JavaScript.
+
+- Homepage feature cards use compact native accordions with chevron controls, slate backgrounds, light text and icons, and permanently highlighted guide buttons. The documentation site uses self-hosted Inter, Space Grotesk and JetBrains Mono fonts and Lucide feature icons. Navigation groups Engine and Server ADRs, links to Engine 4.1.0 and Rowles.Text 2.1.0 releases, and uses shorter Managed DevOps labels. All homepage feature cards have icons; the package table shows NuGet versions without a separate repository-version column.
+
 - `./devops pack --validate-packages` checks the LeanCorpus API against the published 4.0.1 package instead of 3.1.1, so a 4.0.x patch that removes or changes an API shipped in 4.0.0 now fails validation. The compression consumer check takes the Core version the codecs must reject from a new `incompatibleCoreVersion` field in the compression contract of `.config/devops/package-policy.json` (still 3.1.1), so the two settings no longer share one value. ([afd094024](https://github.com/jordansrowles/LeanCorpus/commit/afd094024bb0c439749939851c4319bd34a9686d))
 
 ## Fixed
+
+- Homepage feature cards render inline code identifiers correctly after their HTML headings.
 
 - The DevOps release archive dependency lock now matches the ILLink version requested by the pinned stable SDK, so locked distribution builds can complete.
 

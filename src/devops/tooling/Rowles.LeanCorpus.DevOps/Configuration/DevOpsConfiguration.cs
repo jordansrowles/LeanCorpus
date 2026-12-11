@@ -17,6 +17,7 @@ internal sealed record TestSuiteConfiguration(
     bool DataForgeQualification = false)
 {
     public bool RequiresBrowser { get; init; }
+    public ImmutableArray<string> CoverageTechniques { get; init; } = [];
 }
 
 internal sealed record CodeAreaConfiguration(
