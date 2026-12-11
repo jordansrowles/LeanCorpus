@@ -1,4 +1,4 @@
-using Rowles.LeanCorpus.Analysis;
+﻿using Rowles.LeanCorpus.Analysis;
 using Rowles.LeanCorpus.Analysis.Analysers;
 using Rowles.LeanCorpus.Analysis.Tokenisers;
 using Rowles.LeanCorpus.Analysis.Tokenisers.Japanese;
@@ -12,6 +12,23 @@ namespace Rowles.Text.Tests;
 [Area(TestArea.Tokenisers)]
 public sealed class StandalonePackageTests
 {
+    [Fact]
+    public void Removal_annotation_is_internal_and_has_no_analyser_runtime_dependency()
+    {
+        var assembly = typeof(StandardAnalyser).Assembly;
+        var annotation = assembly.GetType("Rowles.LeanCorpus.Annotations.RemoveInAttribute", throwOnError: true)!;
+        Assert.False(annotation.IsVisible);
+        Assert.DoesNotContain(assembly.GetReferencedAssemblies(), reference =>
+            reference.Name == "Rowles.LeanCorpus.Analyzers" || reference.Name!.StartsWith("Microsoft.CodeAnalysis", StringComparison.Ordinal));
+        var deadlines = assembly.GetTypes()
+            .SelectMany(type => type.GetMembers(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic |
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.DeclaredOnly).Cast<System.Reflection.MemberInfo>().Append(type))
+            .SelectMany(member => member.GetCustomAttributesData().Where(attribute =>
+                attribute.AttributeType == annotation)).ToArray();
+        Assert.Equal(2, deadlines.Length);
+        Assert.All(deadlines, attribute => Assert.Equal("3.0.0", attribute.ConstructorArguments[0].Value));
+    }
+
     [Fact]
     public void StandardAnalyser_UsesStandaloneAssembly()
     {

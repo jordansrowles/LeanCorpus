@@ -2,6 +2,8 @@
 
 ## Added
 
+- Internal `RemoveIn` annotations fail Core and Rowles.Text builds when their independently versioned removal deadlines are reached, without adding runtime or consumer package dependencies.
+
 - Documentation builds publish selected repository report metrics and JSON on a Project statistics page, with source provenance, shallow-history limits and a skip option.
 - The root README lists the full package catalogue, distinguishes planned 5.0 projects and shows current status, branch and coverage badges using GitHub-compatible Markdown.
 

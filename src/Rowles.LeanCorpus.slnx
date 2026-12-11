@@ -46,4 +46,6 @@
   <Project Path="server/devops/Rowles.LeanCorpus.Server.Abstractions.Tests/Rowles.LeanCorpus.Server.Abstractions.Tests.csproj" />
   <Project Path="server/devops/Rowles.LeanCorpus.Server.Core.Tests/Rowles.LeanCorpus.Server.Core.Tests.csproj" />
   <Project Path="server/devops/Rowles.LeanCorpus.Server.Integration.Tests/Rowles.LeanCorpus.Server.Integration.Tests.csproj" />
+  <Project Path="devops/tooling/Rowles.LeanCorpus.Analyzers/Rowles.LeanCorpus.Analyzers.csproj" />
+  <Project Path="devops/tests/Rowles.LeanCorpus.Tests.Analyzers/Rowles.LeanCorpus.Tests.Analyzers.csproj" />
 </Solution>

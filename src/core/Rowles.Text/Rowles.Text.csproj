@@ -36,4 +36,11 @@
     <None Include="..\..\..\THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="..\..\shared\Rowles.LeanCorpus.Annotations\RemoveInAttribute.cs" Link="Annotations\RemoveInAttribute.cs" />
+    <CompilerVisibleProperty Include="Version" />
+    <ProjectReference Include="..\..\devops\tooling\Rowles.LeanCorpus.Analyzers\Rowles.LeanCorpus.Analyzers.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+  </ItemGroup>
+
 </Project>

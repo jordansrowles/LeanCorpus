@@ -1,3 +1,4 @@
+﻿using Rowles.LeanCorpus.Annotations;
 namespace Rowles.LeanCorpus.Analysis.Tokenisers;
 
 /// <summary>
@@ -8,6 +9,11 @@ namespace Rowles.LeanCorpus.Analysis.Tokenisers;
 /// It is retained for one compatibility window; new code should use
 /// <see cref="UrlEmailTokeniser"/>.
 /// </remarks>
+#if ROWLES_TEXT
+[RemoveIn("3.0.0")]
+#else
+[RemoveIn("5.0.0")]
+#endif
 [Obsolete("This compatibility type does not implement UAX #29. Use UrlEmailTokeniser instead.")]
 public sealed class Uax29UrlEmailTokeniser : IThreadLocalSpanTokeniser
 {

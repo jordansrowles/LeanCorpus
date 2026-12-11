@@ -223,6 +223,21 @@
       "Name": "Server Integration",
       "Order": 70,
       "DataForgeQualification": true
+    },
+    "analysers": {
+      "Coverage": false,
+      "Project": "src/devops/tests/Rowles.LeanCorpus.Tests.Analyzers/Rowles.LeanCorpus.Tests.Analyzers.csproj",
+      "Runner": "Mtp",
+      "Capabilities": [
+        "Trx"
+      ],
+      "Frameworks": [
+        "net10.0",
+        "net11.0"
+      ],
+      "Name": "Internal analysers",
+      "Order": 35,
+      "IncludeInAll": true
     }
   }
 }

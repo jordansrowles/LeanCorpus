@@ -1,15 +1,18 @@
+﻿using Rowles.LeanCorpus.Annotations;
 using Rowles.LeanCorpus.Document;
 
 namespace Rowles.LeanCorpus.Index.Indexer;
 
 public sealed partial class IndexWriter
 {
+    [RemoveIn("5.0.0")]
     [Obsolete("Configure IndexWriterConfig.IndexingConcurrency before constructing IndexWriter.")]
     public void InitialiseDwptPool(int threadCount = 0)
     {
         DwptManager.InitialiseDwptPool(this);
     }
 
+    [RemoveIn("5.0.0")]
     [Obsolete("Use AddDocument. LeanCorpus uses per-DWPT locking; this method has no separate lock-free path.")]
     public void AddDocumentLockFree(LeanDocument doc)
     {

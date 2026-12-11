@@ -239,6 +239,7 @@ public sealed class PackageBoundaryTests
             static include => include!.Contains("Rowles.Text", StringComparison.OrdinalIgnoreCase));
 
         var textProjectReferences = rowlesText.Descendants("ProjectReference")
+            .Where(static reference => !IsPrivateAnalyserOnlyProjectReference(reference))
             .Select(static element => (string?)element.Attribute("Include"))
             .Where(static include => include is not null)
             .ToArray();
@@ -279,6 +280,11 @@ public sealed class PackageBoundaryTests
                filename.Contains(".Profiling", StringComparison.OrdinalIgnoreCase) ||
                target.StartsWith("src/examples/", StringComparison.OrdinalIgnoreCase);
     }
+
+    private static bool IsPrivateAnalyserOnlyProjectReference(XElement reference) =>
+        string.Equals(GetItemMetadata(reference, "OutputItemType"), "Analyzer", StringComparison.Ordinal) &&
+        string.Equals(GetItemMetadata(reference, "ReferenceOutputAssembly"), "false", StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(GetItemMetadata(reference, "PrivateAssets"), "all", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsRuntimePackageReference(XElement packageReference) =>
         !IsBuildOrAnalyserOnlyPackageReference(packageReference);

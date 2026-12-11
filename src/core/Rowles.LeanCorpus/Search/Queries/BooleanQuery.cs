@@ -1,3 +1,4 @@
+﻿using Rowles.LeanCorpus.Annotations;
 ﻿namespace Rowles.LeanCorpus.Search.Queries;
 
 /// <summary>
@@ -18,6 +19,7 @@ public sealed class BooleanQuery : Query
     }
 
     /// <summary>Initialises a new, mutable <see cref="BooleanQuery"/>.</summary>
+    [RemoveIn("5.0.0")]
     [Obsolete("Construct a BooleanQuery via BooleanQuery.Builder instead. Direct mutation will be removed in a future version.")]
     public BooleanQuery()
     {
@@ -41,6 +43,7 @@ public sealed class BooleanQuery : Query
     /// <param name="query">The sub-query to add.</param>
     /// <param name="occur">How this clause participates in matching and scoring.</param>
     /// <exception cref="InvalidOperationException">Thrown when the query has been frozen via <see cref="Builder.Build"/>.</exception>
+    [RemoveIn("5.0.0")]
     [Obsolete("Use BooleanQuery.Builder.Add() and Build() instead. Direct mutation will be removed in a future version.")]
     public void Add(Query query, Occur occur)
     {
