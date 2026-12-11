@@ -140,6 +140,8 @@ internal static class MergeScheduler
                 hnswSeed: writer.Config.HnswSeed)
             {
                 FileCatalog = writer.Config.CodecCatalog,
+                StoredFieldCompression = writer.Config.CompressionPolicy,
+                StoredFieldBlockSize = writer.Config.StoredFieldBlockSize,
                 BuildVectorGraphs = writer.Config.BuildHnswOnFlush,
                 Metrics = writer.Config.Metrics,
                 PackStatistics = writer.CompoundPacks,

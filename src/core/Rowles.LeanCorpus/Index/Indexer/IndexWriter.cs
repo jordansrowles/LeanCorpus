@@ -426,6 +426,8 @@ public sealed partial class IndexWriter : IDisposable
                         hnswSeed: _config.HnswSeed)
                     {
                         FileCatalog = _config.CodecCatalog,
+                        StoredFieldCompression = _config.CompressionPolicy,
+                        StoredFieldBlockSize = _config.StoredFieldBlockSize,
                         BuildVectorGraphs = _config.BuildHnswOnFlush,
                         Metrics = _config.Metrics,
                         PackStatistics = CompoundPacks,
