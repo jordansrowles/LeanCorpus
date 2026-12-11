@@ -16,6 +16,8 @@
 
 - A `server-studio-functional` Playwright suite and a Linux CI job run Studio in Chromium and Firefox under its enforced Content-Security-Policy, failing on any policy violation, console error, request to another origin or unrendered component text, and cover role-limited sessions, revocation, hostile text, phone width, the data-plane tools and live operations. ([c1dfad54e](https://github.com/jordansrowles/LeanCorpus/commit/c1dfad54ec14e22f155a93cf0b50b87b8fd85c07), [98f2a7ca5](https://github.com/jordansrowles/LeanCorpus/commit/98f2a7ca53414dda093d4452f2dbcd00bc834764), [4f99b031b](https://github.com/jordansrowles/LeanCorpus/commit/4f99b031b72255a3dc508247310aaffbdd81e5ba), [e44400962](https://github.com/jordansrowles/LeanCorpus/commit/e444009628856e06a2f75d6692190ef18d7c9659))
 
+- `./devops fixtures` generates a frozen LeanCorpus 4.1.0 postings fixture (loose and compound) from the published package, pinned by package and assembly hash, as the exact-migration oracle for postings version 5. ([7e3904d3e](https://github.com/jordansrowles/LeanCorpus/commit/7e3904d3e54bf0f9e61ac31d421fee7226b65ec7))
+
 ## Changed
 
 - Package validation checks the Fluent UI Blazor packages: the Admin UI consumer is an interactive server host rendering the Admin UI under its own prefix, and both it and the Studio consumer fetch the Fluent UI, Admin UI, Studio and `blazor.web.js` assets from the installed packages; the Studio consumer also checks the Content-Security-Policy. ([84c0980fd](https://github.com/jordansrowles/LeanCorpus/commit/84c0980fd9006ed23b896351e585b673089f43a3))
