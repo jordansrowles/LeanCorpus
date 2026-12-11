@@ -10,6 +10,28 @@ Read the release changelog before upgrading a deployed index.
 
 Use [CodecKit migrations](../contributors/codeckit/03-migrations.md) for binary-format work and [Changelog](../changelog/index.md) for release notes: [LeanCorpus 4.0.0](<../changelog/engine/4.0.0 - 2026-11-26.md>) and, for standalone analysis, [Rowles.Text 2.0.0](<../changelog/text/2.0.0 - 2026-11-26.md>).
 
+## Upgrading 4.x indexes to 5.0
+
+LeanCorpus 5.0 writes postings version 5, a smaller layout for the `.pos`
+file. It reads postings versions 1 to 4, so a 4.x index opens and searches
+unchanged, and `IndexCompatibility.Check` reports a postings rewrite action from
+version 4 to version 5. `IndexWriter` refuses to open a 4.x index until it has
+been migrated, so a commit never mixes postings versions.
+
+Migrate with `IndexCodecMigrator` or `leancorpus-cli migrate` (dry-run first).
+The migration rewrites every segment's `.pos` file and leaves documents and
+every other file unchanged. It is staged and resumable like the 3.x to 4.0
+migration below.
+
+Migration preserves every term's documents, frequencies, positions and payloads
+exactly, and search results and scores are bit-for-bit identical to those from
+the 4.1 writer. On a 215,778-document Wikipedia abstracts corpus the postings
+file shrank from 109.2 MiB to 66.2 MiB, and the whole index from 238.7 MiB to
+195.6 MiB.
+
+An index written or migrated by 5.0 cannot be opened by 4.x. To roll back an
+application deployment, restore the 4.x backup instead.
+
 ## Upgrading 3.1.1 indexes to 4.0
 
 LeanCorpus 4.0 reads supported 3.x indexes and can migrate them through
