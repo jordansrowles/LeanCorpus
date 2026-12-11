@@ -27,7 +27,7 @@ public sealed class SegmentReaderCorruptionTests : IClassFixture<ChaosDirectoryF
         var path = Path.Combine(_fixture.Path, $"sr_corrupt_dvn_{Guid.NewGuid():N}");
         Directory.CreateDirectory(path);
         using var directory = new MMapDirectory(path);
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             var doc1 = new LeanDocument();
             doc1.Add(new NumericField("price", 1.0));
@@ -56,7 +56,7 @@ public sealed class SegmentReaderCorruptionTests : IClassFixture<ChaosDirectoryF
         Directory.CreateDirectory(path);
         using var directory = new MMapDirectory(path);
         SegmentInfo segmentInfo;
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             var doc = new LeanDocument();
             doc.Add(new NumericField("price", 1.0));
@@ -88,7 +88,7 @@ public sealed class SegmentReaderCorruptionTests : IClassFixture<ChaosDirectoryF
         var path = Path.Combine(_fixture.Path, $"sr_corrupt_vec_{Guid.NewGuid():N}");
         Directory.CreateDirectory(path);
         using var directory = new MMapDirectory(path);
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             var doc1 = new LeanDocument();
             doc1.Add(new VectorField("vec", new ReadOnlyMemory<float>([1.0f, 2.0f, 3.0f]), 3));
@@ -117,7 +117,7 @@ public sealed class SegmentReaderCorruptionTests : IClassFixture<ChaosDirectoryF
         var path = Path.Combine(_fixture.Path, $"sr_corrupt_nrm_{Guid.NewGuid():N}");
         Directory.CreateDirectory(path);
         using var directory = new MMapDirectory(path);
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             var doc = new LeanDocument();
             doc.Add(new TextField("body", "hello world"));
@@ -142,7 +142,7 @@ public sealed class SegmentReaderCorruptionTests : IClassFixture<ChaosDirectoryF
         Directory.CreateDirectory(path);
         using var directory = new MMapDirectory(path);
         SegmentInfo segmentInfo;
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             var doc = new LeanDocument();
             doc.Add(new NumericField("price", 1.5));

@@ -37,7 +37,7 @@ public sealed class HierarchicalFacetAndDrillDownTests : IClassFixture<TestDirec
         var directoryPath = SubDir(nameof(Facets_HierarchicalRequests_ReturnImmediateChildren));
         using (var writer = new IndexWriter(
             new MMapDirectory(directoryPath),
-            new IndexWriterConfig { MaxBufferedDocs = 1, MergePolicy = NoMergePolicy.Instance }))
+            new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MaxBufferedDocs = 1, MergePolicy = NoMergePolicy.Instance }))
         {
             AddHierarchyDocument(writer, [new FacetPath("Technology", "Programming", "C#"), new FacetPath("Technology", "Programming", ".NET")]);
             AddHierarchyDocument(writer, [new FacetPath("Technology", "Programming", "Java")]);
@@ -88,7 +88,7 @@ public sealed class HierarchicalFacetAndDrillDownTests : IClassFixture<TestDirec
         var directoryPath = SubDir(nameof(DrillDownQuery_CombineDimensionsWithAndAndValuesWithOr));
         using (var writer = new IndexWriter(
             new MMapDirectory(directoryPath),
-            new IndexWriterConfig { MaxBufferedDocs = 1, MergePolicy = NoMergePolicy.Instance }))
+            new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MaxBufferedDocs = 1, MergePolicy = NoMergePolicy.Instance }))
         {
             AddDrillDownDocument(writer, "one", "books", "en", new FacetPath("Technology", "Programming", "C#"));
             AddDrillDownDocument(writer, "two", "magazines", "en", new FacetPath("Technology", "Programming", "Java"));

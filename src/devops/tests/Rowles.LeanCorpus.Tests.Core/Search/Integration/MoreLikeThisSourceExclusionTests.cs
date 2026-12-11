@@ -62,6 +62,7 @@ public sealed class MoreLikeThisSourceExclusionTests : IClassFixture<TestDirecto
         var directory = new MMapDirectory(Path.Combine(_fixture.Path, Guid.NewGuid().ToString("N")));
         using var writer = new IndexWriter(directory, new IndexWriterConfig
         {
+            Schema = FieldUsageSchemas.SortAndFacet,
             MaxBufferedDocs = segmentSize,
             MergePolicy = NoMergePolicy.Instance,
             StoreTermVectors = true

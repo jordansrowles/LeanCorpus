@@ -64,7 +64,7 @@ public sealed class NumericDocValuesFuzzTests : IClassFixture<ChaosDirectoryFixt
         string path = System.IO.Path.Combine(_fixture.Path, "sorted_single_" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(path);
         using var directory = new MMapDirectory(path);
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig { MaxBufferedDocs = documents.Length + 1 }))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MaxBufferedDocs = documents.Length + 1 }))
         {
             for (int i = 0; i < documents.Length; i++)
             {

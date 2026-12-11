@@ -265,4 +265,22 @@ public sealed class DiagnosticTests
             """;
         Assert.True(Has(GeneratorTestHarness.Run(source), "LCGEN013"));
     }
+
+    [Fact]
+    public void LCGEN014_stored_only_decimal_cannot_declare_usage()
+    {
+        const string source = """
+            using Rowles.LeanCorpus.Index.Indexer;
+            using Rowles.LeanCorpus.Mapping;
+            using Rowles.LeanCorpus.Mapping.Attributes;
+            namespace Sample;
+            [LeanDocument]
+            public partial class MoneyDoc
+            {
+                [LeanString("id", Required = true)] public required string Id { get; init; }
+                [LeanNumeric("amount", Encoding = LeanNumericEncoding.DecimalAsString, Usage = FieldUsage.Sort)] public decimal Amount { get; init; }
+            }
+            """;
+        Assert.True(Has(GeneratorTestHarness.Run(source), "LCGEN014"));
+    }
 }

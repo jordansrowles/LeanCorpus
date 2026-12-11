@@ -43,6 +43,7 @@ public sealed class DwptTests
         {
             using var writer = new IndexWriter(new MMapDirectory(dir), new IndexWriterConfig
             {
+                Schema = FieldUsageSchemas.SortAndFacet,
                 IndexingConcurrency = 3,
                 MaxBufferedDocs = 100,
             });
@@ -69,7 +70,7 @@ public sealed class DwptTests
         try
         {
             var mmap = new MMapDirectory(dir);
-            var config = new IndexWriterConfig { IndexingConcurrency = 1, MaxBufferedDocs = 500 };
+            var config = new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, IndexingConcurrency = 1, MaxBufferedDocs = 500 };
             using var writer = new IndexWriter(mmap, config);
 
             // Act
@@ -105,7 +106,7 @@ public sealed class DwptTests
         try
         {
             var mmap = new MMapDirectory(dir);
-            var config = new IndexWriterConfig { IndexingConcurrency = 4, MaxBufferedDocs = 5000 };
+            var config = new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, IndexingConcurrency = 4, MaxBufferedDocs = 5000 };
             using var writer = new IndexWriter(mmap, config);
 
             writer.AddDocumentsConcurrent(Enumerable.Range(0, 1000).Select(CreateDocument).ToArray());
@@ -137,7 +138,7 @@ public sealed class DwptTests
         try
         {
             var mmap = new MMapDirectory(dir);
-            var config = new IndexWriterConfig { MaxBufferedDocs = 1000 };
+            var config = new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MaxBufferedDocs = 1000 };
             using var writer = new IndexWriter(mmap, config);
 
             var docs = new List<LeanDocument>(500);
@@ -171,7 +172,7 @@ public sealed class DwptTests
         try
         {
             var mmap = new MMapDirectory(dir);
-            using var writer = new IndexWriter(mmap, new IndexWriterConfig { MaxBufferedDocs = 1000 });
+            using var writer = new IndexWriter(mmap, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MaxBufferedDocs = 1000 });
             var docs = Enumerable.Range(0, 64).Select(CreateBinaryDocument).ToArray();
 
             writer.AddDocumentsConcurrent(docs);
@@ -184,9 +185,8 @@ public sealed class DwptTests
                 {
                     var storedId = reader.GetStoredFields(docId)["id"][0];
 
-                    Assert.True(reader.TryGetBinaryDocValues("id", docId, out var idValues));
-                    var idValue = Assert.Single(idValues);
-                    Assert.Equal(storedId, System.Text.Encoding.UTF8.GetString(idValue));
+                    // Stored strings are retrieved from stored fields only; they are not mirrored into doc values.
+                    Assert.False(reader.TryGetBinaryDocValues("id", docId, out _));
 
                     Assert.True(reader.TryGetBinaryDocValues("payload", docId, out var payloadValues));
                     var payloadValue = Assert.Single(payloadValues);
@@ -211,6 +211,7 @@ public sealed class DwptTests
             var mmap = new MMapDirectory(dir);
             using var writer = new IndexWriter(mmap, new IndexWriterConfig
             {
+                Schema = FieldUsageSchemas.SortAndFacet,
                 MaxBufferedDocs = 10_000,
                 RamBufferSizeMB = 0.001
             });
@@ -254,6 +255,7 @@ public sealed class DwptTests
             var mmap = new MMapDirectory(dir);
             var config = new IndexWriterConfig
             {
+                Schema = FieldUsageSchemas.SortAndFacet,
                 IndexingConcurrency = producers,
                 RamBufferSizeMB = 4,
                 MaxBufferedDocs = 0,
@@ -312,7 +314,7 @@ public sealed class DwptTests
     {
         // Arrange — create a DWPT directly (internal class, accessible via InternalsVisibleTo)
         var analyser = new StandardAnalyser();
-        var dwpt = new DocumentsWriterPerThread(analyser, new Dictionary<string, IAnalyser>(), new IndexWriterConfig());
+        var dwpt = new DocumentsWriterPerThread(analyser, new Dictionary<string, IAnalyser>(), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
 
         long baselineBytes = dwpt.EstimatedRamBytes;
         Assert.True(baselineBytes > 0);
@@ -342,7 +344,7 @@ public sealed class DwptTests
         try
         {
             var mmap = new MMapDirectory(dir);
-            var config = new IndexWriterConfig { IndexingConcurrency = 2, MaxBufferedDocs = 5000 };
+            var config = new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, IndexingConcurrency = 2, MaxBufferedDocs = 5000 };
             using var writer = new IndexWriter(mmap, config);
 
             // Act — ordinary documents use the configured pool.
@@ -380,6 +382,7 @@ public sealed class DwptTests
         {
             var config = new IndexWriterConfig
             {
+                Schema = FieldUsageSchemas.SortAndFacet,
                 StoreTermVectors = true,
                 MaxBufferedDocs = 10,
                 MergeThrottleSegments = 0

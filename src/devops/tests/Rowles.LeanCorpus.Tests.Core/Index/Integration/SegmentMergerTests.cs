@@ -87,6 +87,7 @@ public sealed class SegmentMergerTests : IClassFixture<TestDirectoryFixture>
     private static IndexWriterConfig SmallSegmentMergeConfig(bool storeTermVectors = false, IndexSort? sort = null)
         => new()
         {
+            Schema = FieldUsageSchemas.SortAndFacet,
             MaxBufferedDocs = 1,
             MergeThreshold = 100,
             StoreTermVectors = storeTermVectors,
@@ -124,6 +125,7 @@ public sealed class SegmentMergerTests : IClassFixture<TestDirectoryFixture>
 
         using (var writer = new IndexWriter(mmap, new IndexWriterConfig
         {
+            Schema = FieldUsageSchemas.SortAndFacet,
             MaxBufferedDocs = 2,
             MergeThreshold = 100,
             StoreTermVectors = true,
@@ -180,6 +182,7 @@ public sealed class SegmentMergerTests : IClassFixture<TestDirectoryFixture>
 
         using (var writer = new IndexWriter(mmap, new IndexWriterConfig
         {
+            Schema = FieldUsageSchemas.SortAndFacet,
             MaxBufferedDocs = documentCount / 2,
             RamBufferSizeMB = 128,
             MergeThreshold = 100,
@@ -264,6 +267,7 @@ public sealed class SegmentMergerTests : IClassFixture<TestDirectoryFixture>
 
         using (var writer = new IndexWriter(targetDirectory, new IndexWriterConfig
         {
+            Schema = FieldUsageSchemas.SortAndFacet,
             MergePolicy = NoMergePolicy.Instance,
             MergeThreshold = 100,
         }))
@@ -311,6 +315,7 @@ public sealed class SegmentMergerTests : IClassFixture<TestDirectoryFixture>
         using var targetDirectory = new MMapDirectory(targetPath);
         using (var writer = new IndexWriter(targetDirectory, new IndexWriterConfig
         {
+            Schema = FieldUsageSchemas.SortAndFacet,
             MergePolicy = NoMergePolicy.Instance,
             MergeThreshold = 100,
             NormaliseVectors = true,
@@ -366,6 +371,7 @@ public sealed class SegmentMergerTests : IClassFixture<TestDirectoryFixture>
         using (var directory = new MMapDirectory(path))
         using (var writer = new IndexWriter(directory, new IndexWriterConfig
         {
+            Schema = FieldUsageSchemas.SortAndFacet,
             MaxBufferedDocs = 10,
             MergeThreshold = 100,
             NormaliseVectors = normalised,
@@ -469,7 +475,7 @@ public sealed class SegmentMergerTests : IClassFixture<TestDirectoryFixture>
         var dir = SubDir(nameof(Merge_PreservesNumericDocValuesPresenceWithoutSparsePointIndexes));
         var mmap = new MMapDirectory(dir);
 
-        using (var writer = new IndexWriter(mmap, new IndexWriterConfig { MaxBufferedDocs = 2, MergeThreshold = 100 }))
+        using (var writer = new IndexWriter(mmap, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MaxBufferedDocs = 2, MergeThreshold = 100 }))
         {
             var present = new LeanDocument();
             present.Add(new NumericField("sparse-double", 42));
@@ -559,7 +565,7 @@ public sealed class SegmentMergerTests : IClassFixture<TestDirectoryFixture>
         var dir = SubDir(nameof(Merge_PreservesRicherDocValues_ForLiveDocuments));
         var mmap = new MMapDirectory(dir);
 
-        using (var writer = new IndexWriter(mmap, new IndexWriterConfig { MaxBufferedDocs = 2, MergeThreshold = 100 }))
+        using (var writer = new IndexWriter(mmap, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MaxBufferedDocs = 2, MergeThreshold = 100 }))
         {
             var doc1 = new LeanDocument();
             doc1.Add(new StringField("id", "live-a"));
@@ -570,8 +576,8 @@ public sealed class SegmentMergerTests : IClassFixture<TestDirectoryFixture>
             doc1.Add(new Int64Field("count64", 10));
             doc1.Add(new Int64Field("rank64", 2));
             doc1.Add(new Int64Field("rank64", 1));
-            doc1.Add(new StoredField("note", "first"));
-            doc1.Add(new StoredField("note", "second"));
+            doc1.Add(new BinaryField("note", System.Text.Encoding.UTF8.GetBytes("first")));
+            doc1.Add(new BinaryField("note", System.Text.Encoding.UTF8.GetBytes("second")));
             writer.AddDocument(doc1);
 
             var victim = new LeanDocument();
@@ -580,7 +586,7 @@ public sealed class SegmentMergerTests : IClassFixture<TestDirectoryFixture>
             victim.Add(new NumericField("score", 99));
             victim.Add(new Int64Field("count64", 99));
             victim.Add(new Int64Field("rank64", 99));
-            victim.Add(new StoredField("note", "deleted"));
+            victim.Add(new BinaryField("note", System.Text.Encoding.UTF8.GetBytes("deleted")));
             writer.AddDocument(victim);
 
             var doc2 = new LeanDocument();
@@ -589,7 +595,7 @@ public sealed class SegmentMergerTests : IClassFixture<TestDirectoryFixture>
             doc2.Add(new NumericField("score", 3));
             doc2.Add(new Int64Field("count64", 30));
             doc2.Add(new Int64Field("rank64", 3));
-            doc2.Add(new StoredField("note", "third"));
+            doc2.Add(new BinaryField("note", System.Text.Encoding.UTF8.GetBytes("third")));
             writer.AddDocument(doc2);
 
             writer.Commit();
@@ -702,6 +708,7 @@ public sealed class SegmentMergerTests : IClassFixture<TestDirectoryFixture>
         // We Commit() between blocks to force a flush per block.
         var config = new IndexWriterConfig
         {
+            Schema = FieldUsageSchemas.SortAndFacet,
             MaxBufferedDocs = 16,
             MergeThreshold = 100,
         };
@@ -826,6 +833,7 @@ public sealed class SegmentMergerTests : IClassFixture<TestDirectoryFixture>
 
         using (var writer = new IndexWriter(mmap, new IndexWriterConfig
         {
+            Schema = FieldUsageSchemas.SortAndFacet,
             IndexSort = sort,
             MaxBufferedDocs = 2,
             MergeThreshold = 100,
@@ -861,6 +869,7 @@ public sealed class SegmentMergerTests : IClassFixture<TestDirectoryFixture>
 
         using (var writer = new IndexWriter(mmap, new IndexWriterConfig
         {
+            Schema = FieldUsageSchemas.SortAndFacet,
             IndexSort = sort,
             MaxBufferedDocs = 1,
             MergeThreshold = 100,
@@ -927,6 +936,7 @@ public sealed class SegmentMergerTests : IClassFixture<TestDirectoryFixture>
 
         using (var writer = new IndexWriter(mmap, new IndexWriterConfig
         {
+            Schema = FieldUsageSchemas.SortAndFacet,
             IndexSort = sort,
             MaxBufferedDocs = 2,
             MergeThreshold = 100,

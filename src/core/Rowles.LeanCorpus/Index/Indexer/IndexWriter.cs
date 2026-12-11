@@ -1278,6 +1278,9 @@ public sealed partial class IndexWriter : IDisposable
     /// <summary>Records and enforces each analysed field's analysis identity (ADR051).</summary>
     internal AnalysisIdentityTracker AnalysisIdentities { get; set; } = null!;
 
+    /// <summary>The field usages this writer builds structures for (ADR060).</summary>
+    internal FieldUsageTracker FieldUsages { get; set; } = null!;
+
     internal List<DeleteTerm> PendingDeletes => _deleteQueue.GetOrderedList();
     internal PendingDeleteQueue DeleteQueue => _deleteQueue;
     /// <summary>Returns or creates a compact field ordinal for the given field name.</summary>

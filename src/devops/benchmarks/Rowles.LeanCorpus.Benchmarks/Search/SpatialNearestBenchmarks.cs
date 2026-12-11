@@ -162,13 +162,13 @@ public class SpatialNearestBenchmarks
             var document = new LeanDocument();
             if (documentId % 2 == 0)
                 document.Add(new StringField("spatial_eligibility", "half", stored: false, boost: 1,
-                    storeDocValues: false, indexOptions: FieldIndexOptions.DocsOnly));
+                    indexOptions: FieldIndexOptions.DocsOnly));
             if (documentId % 10 == 0)
                 document.Add(new StringField("spatial_eligibility", "tenth", stored: false, boost: 1,
-                    storeDocValues: false, indexOptions: FieldIndexOptions.DocsOnly));
+                    indexOptions: FieldIndexOptions.DocsOnly));
             if (documentId % 100 == 0)
                 document.Add(new StringField("spatial_eligibility", "one", stored: false, boost: 1,
-                    storeDocValues: false, indexOptions: FieldIndexOptions.DocsOnly));
+                    indexOptions: FieldIndexOptions.DocsOnly));
 
             if (SpatialKind == "Geo")
             {

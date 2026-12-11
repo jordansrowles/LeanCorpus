@@ -58,7 +58,11 @@ internal sealed class CompiledIndexSchema
             {
                 IsStored = definition.Stored,
                 IsIndexed = definition.Indexed,
-                Analyser = analyser
+                Analyser = analyser,
+                // Doc values serve both sorting and facets or aggregations in the server contract.
+                Usage = FieldCapabilityRules.HasDocValues(definition)
+                    ? FieldUsage.Sort | FieldUsage.Facet
+                    : FieldUsage.None
             });
         }
 

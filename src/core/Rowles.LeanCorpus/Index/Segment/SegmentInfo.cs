@@ -65,6 +65,13 @@ public sealed class SegmentInfo
     public List<string> FieldNames { get; init; } = [];
 
     /// <summary>
+    /// The usage each field in this segment was written with, stored-only fields included (ADR060).
+    /// Null when the segment was written before usages were recorded; queries then rely on the
+    /// structures the segment happens to hold.
+    /// </summary>
+    public Dictionary<string, Rowles.LeanCorpus.Index.Indexer.FieldUsage>? FieldUsages { get; init; }
+
+    /// <summary>
     /// Serialised index sort fields for this segment. Null if the segment is unsorted.
     /// Each entry is "Type:FieldName:Descending" (e.g. "Numeric:price:True").
     /// </summary>
@@ -149,6 +156,9 @@ public sealed class SegmentInfo
         IsCompoundFile = IsCompoundFile,
         PositionContract = PositionContract,
         FieldNames = [.. FieldNames],
+        FieldUsages = FieldUsages is null
+            ? null
+            : new Dictionary<string, Rowles.LeanCorpus.Index.Indexer.FieldUsage>(FieldUsages, StringComparer.Ordinal),
         IndexSortFields = IndexSortFields is null ? null : [.. IndexSortFields],
         VectorFields = VectorFields.Select(static field => new VectorFieldInfo
         {

@@ -67,6 +67,7 @@ internal static class SegmentFlusher
             CommitGeneration = commitGeneration,
             PositionContract = SegmentInfo.CurrentPositionContract,
             FieldNames = fieldNames,
+            FieldUsages = source.FieldUsages,
             SpatialFields = source.SpatialFieldKinds
                 .OrderBy(static pair => pair.Key, StringComparer.Ordinal)
                 .Select(static pair => new SpatialFieldInfo { FieldName = pair.Key, Kind = pair.Value })

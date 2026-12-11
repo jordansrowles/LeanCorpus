@@ -65,7 +65,7 @@ doc.Add(new TextField("body", "hello world"));
 | `TextField` | `TextField` | Analysed. Stored is opt-in. |
 | `Int32Field` / `Int64Field` / `SingleField` / `DoubleField` | `NumericField` | Single numeric field type for all numeric types. |
 | `StoredField` | `StoredField` | Identical. |
-| `BinaryDocValuesField` / `SortedDocValuesField` / etc. | DocValues are implicit | String, numeric and shape fields populate DocValues by default; `TextField` does not. Pass `storeDocValues: false` to the field constructor to opt out. |
+| `BinaryDocValuesField` / `SortedDocValuesField` / etc. | `FieldMapping.Usage` | Declare `FieldUsage.Sort` or `FieldUsage.Facet` in `IndexWriterConfig.Schema`; the writer builds the DocValues for string and numeric fields. Shape fields write Shape DocValues by default. |
 | -- | `VectorField` | Dense float vectors. No Lucene.Net 4.8 equivalent. |
 | -- | `GeoPointField` | Latitude/longitude. No Lucene.Net 4.8 equivalent (requires `Lucene.Net.Spatial`). |
 | -- | `BinaryField` | Raw byte arrays. |

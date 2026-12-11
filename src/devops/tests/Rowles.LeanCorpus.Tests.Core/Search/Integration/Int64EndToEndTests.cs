@@ -36,7 +36,7 @@ public sealed class Int64EndToEndTests : IClassFixture<TestDirectoryFixture>
     public void Int64Field_IndexesStoresAndRanges()
     {
         var dir = new MMapDirectory(SubDir(nameof(Int64Field_IndexesStoresAndRanges)));
-        using (var writer = new IndexWriter(dir, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             writer.AddDocument(MakeDoc("a", 1_000_000_000_000L));
             writer.AddDocument(MakeDoc("b", 2_000_000_000_000L));
@@ -93,7 +93,7 @@ public sealed class Int64EndToEndTests : IClassFixture<TestDirectoryFixture>
         var dir = new MMapDirectory(SubDir(nameof(JsonDocumentMapper_LargeIntegerRoundTripsThroughIndex)));
         const long snowflake = 9_223_372_036_854_775_807L;
 
-        using (var writer = new IndexWriter(dir, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             var json = $$"""{"id": "snowflake", "value": {{snowflake}}}""";
             var doc = JsonDocumentMapper.FromJsonString(json);
@@ -114,7 +114,7 @@ public sealed class Int64EndToEndTests : IClassFixture<TestDirectoryFixture>
         var dir = new MMapDirectory(SubDir(nameof(Int64Field_StoredValueIsReadable)));
         const long value = -9_223_372_036_854_775_808L;
 
-        using (var writer = new IndexWriter(dir, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             var doc = new LeanDocument();
             doc.Add(new StringField("id", "min"));

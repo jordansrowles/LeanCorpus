@@ -128,7 +128,7 @@ public sealed class WriterEquivalenceTests : IDisposable
         string path = Path.Combine(_root, subDir);
         Directory.CreateDirectory(path);
         var dir = new MMapDirectory(path);
-        using (var writer = new IndexWriter(dir, new IndexWriterConfig { MaxBufferedDocs = 8 }))
+        using (var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MaxBufferedDocs = 8 }))
         {
             index(writer);
             writer.Commit();
@@ -142,7 +142,7 @@ public sealed class WriterEquivalenceTests : IDisposable
         string path = Path.Combine(_root, subDir);
         Directory.CreateDirectory(path);
         var dir = new MMapDirectory(path);
-        using (var writer = new IndexWriter(dir, new IndexWriterConfig { MaxBufferedDocs = 8 }))
+        using (var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MaxBufferedDocs = 8 }))
         {
             index(writer);
             writer.Commit();
@@ -159,7 +159,7 @@ public sealed class WriterEquivalenceTests : IDisposable
         string path = Path.Combine(_root, subDir);
         Directory.CreateDirectory(path);
         var dir = new MMapDirectory(path);
-        using (var writer = new IndexWriter(dir, new IndexWriterConfig { MaxBufferedDocs = 8 }))
+        using (var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MaxBufferedDocs = 8 }))
         {
             index(writer);
             writer.Commit();

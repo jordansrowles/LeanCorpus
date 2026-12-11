@@ -8,7 +8,7 @@ version-added: v5.0.0
 summary: "Postings version 5 drops derivable position counts, stores per-term metadata in a variable-length record with inline singletons and compact skip data, and cuts .pos by 39%; 4.x indexes stay searchable and are migrated exactly before 5.0 writes to them. Default Deflate stored-field compression moves to the Optimal level. Opt-in side structures move to a separate field-usage decision."
 areas: [codecs, compatibility, storage]
 depends-on: [ADR025]
-relates-to: [ADR036, ADR057]
+relates-to: [ADR036, ADR057, ADR060]
 ---
 
 # ADR058: Postings framing, term metadata and implicit per-field structures are reduced in the 5.0 index format
@@ -67,7 +67,7 @@ writer generation, and older indexes need migration before mutation, so this bel
 3. **Side structures.** Not changed by this decision. Removing the implicit doc values of keyword
    and numeric fields changes what an index can answer, and the existing options are not a sound
    long-term API for it. A persisted, schema-driven field-usage model replaces this item and is
-   recorded separately.
+   recorded in ADR060.
 4. **Migration.** 5.0 opens 4.x indexes for search. `IndexWriter` refuses them until
    `IndexCodecMigrator` has rewritten each segment's postings from version 4 to 5, carrying each
    term's recorded options exactly. Migration is staged and resumable as ADR025 requires.

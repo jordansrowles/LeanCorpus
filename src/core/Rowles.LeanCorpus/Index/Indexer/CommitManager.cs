@@ -244,7 +244,8 @@ internal static class CommitManager
                 .ToList(),
             Generation = gen,
             ContentToken = writer.ContentToken,
-            FieldAnalysisIdentities = writer.AnalysisIdentities.Snapshot()
+            FieldAnalysisIdentities = writer.AnalysisIdentities.Snapshot(),
+            FieldUsages = writer.FieldUsages.Snapshot()
         };
         var commitJson = JsonSerializer.Serialize(commitData, LeanCorpusJsonContext.Default.CommitData);
 
@@ -488,6 +489,7 @@ internal static class CommitManager
         {
             writer.AnalysisIdentities = AnalysisIdentityTracker.Create(
                 config, writer.DefaultAnalyser, new Dictionary<string, string>(StringComparer.Ordinal), hasCommittedSegments: false);
+            writer.FieldUsages = FieldUsageTracker.Create(config, recorded: null);
             return;
         }
         IndexOpenGuard.EnsureCanOpenSegments(
@@ -504,6 +506,7 @@ internal static class CommitManager
         writer.CommittedSegments.AddRange(recovery.SegmentInfos);
         writer.AnalysisIdentities = AnalysisIdentityTracker.Create(
             config, writer.DefaultAnalyser, recovery.FieldAnalysisIdentities, recovery.SegmentInfos.Count > 0);
+        writer.FieldUsages = FieldUsageTracker.Create(config, recovery.FieldUsages);
 
         writer.DurabilityBaseline = writer.DurabilityBaseline with { OpenedGeneration = recovery.Generation };
         if (config.DurableCommits)

@@ -43,7 +43,7 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
         var path = Path.Combine(_fixture.Path, name);
         Directory.CreateDirectory(path);
         using var directory = new MMapDirectory(path);
-        using var writer = new IndexWriter(directory, new IndexWriterConfig());
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         var doc = new LeanDocument();
         doc.Add(new TextField("body", "hello world test migration"));
         doc.Add(new NumericField("count", 42));
@@ -67,7 +67,7 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
         var path = Path.Combine(_fixture.Path, name);
         Directory.CreateDirectory(path);
         using var directory = new MMapDirectory(path);
-        using var writer = new IndexWriter(directory, new IndexWriterConfig());
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         for (int i = 0; i < 10; i++)
         {
             var doc = new LeanDocument();
@@ -86,7 +86,7 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
         var path = Path.Combine(_fixture.Path, name);
         Directory.CreateDirectory(path);
         using var directory = new MMapDirectory(path);
-        using var writer = new IndexWriter(directory, new IndexWriterConfig());
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
 
         var present = new LeanDocument();
         present.Add(new TextField("body", "first migration document"));
@@ -130,6 +130,7 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
         using (var directory = new MMapDirectory(path))
         using (var writer = new IndexWriter(directory, new IndexWriterConfig
         {
+            Schema = FieldUsageSchemas.SortAndFacet,
             VectorQuantisation = VectorQuantisation.None,
             BuildHnswOnFlush = false,
         }))
@@ -157,7 +158,7 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
         var path = Path.Combine(_fixture.Path, name);
         Directory.CreateDirectory(path);
         using var directory = new MMapDirectory(path);
-        using var writer = new IndexWriter(directory, new IndexWriterConfig { StoreTermVectors = true });
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, StoreTermVectors = true });
         for (int i = 0; i < 3; i++)
         {
             var doc = new LeanDocument();
@@ -1331,7 +1332,7 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
     {
         var path = CreateIndexWithMultipleDocuments("migrate_legacy_live_docs");
         using (var directory = new MMapDirectory(path))
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             writer.DeleteDocuments(new TermQuery("id", "doc-1"));
             writer.Commit();
@@ -1686,7 +1687,7 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
             $"Migration failed: {string.Join("; ", migration.Issues.Select(i => $"{i.Code}: {i.Message}"))}");
 
         using (var directory = new MMapDirectory(path))
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             var document = new LeanDocument();
             document.Add(new TextField("body", "document added after migration"));

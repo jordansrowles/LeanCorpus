@@ -29,7 +29,7 @@ public sealed class SegmentReaderDocValuesTests: IDisposable
     private (MMapDirectory Dir, IndexSearcher Searcher) BuildAndOpen(Action<IndexWriter> populate)
     {
         var mmap = new MMapDirectory(_dir);
-        using (var writer = new IndexWriter(mmap, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(mmap, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             populate(writer);
             writer.Commit();
@@ -63,7 +63,7 @@ public sealed class SegmentReaderDocValuesTests: IDisposable
         var path = Path.Combine(_dir, nameof(StoredTextField_DoesNotCreateBinaryDocValues));
         Directory.CreateDirectory(path);
         var mmap = new MMapDirectory(path);
-        using (var writer = new IndexWriter(mmap, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(mmap, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             var doc = new LeanDocument();
             doc.Add(new TextField("body", "hello world"));

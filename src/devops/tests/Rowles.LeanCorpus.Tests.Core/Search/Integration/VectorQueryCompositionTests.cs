@@ -52,7 +52,7 @@ public sealed class VectorQueryCompositionTests(TestDirectoryFixture fixture) : 
         string path = SubDir("ties");
         using (var directory = new MMapDirectory(path))
         {
-            using var writer = new IndexWriter(directory, new IndexWriterConfig());
+            using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
             writer.AddDocument(VectorDoc("first", [1f, 1f], "keep", 0));
             writer.Commit();
             writer.AddDocument(VectorDoc("second", [1f, 1f], "keep", 1));
@@ -94,7 +94,7 @@ public sealed class VectorQueryCompositionTests(TestDirectoryFixture fixture) : 
         string path = SubDir("block-join-vector");
         using (var directory = new MMapDirectory(path))
         {
-            using var writer = new IndexWriter(directory, new IndexWriterConfig());
+            using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
             writer.AddDocumentBlock([ChildVector([0f, 1f]), Parent("p1", "first parent", [1f, 0f])]);
             writer.Commit();
             writer.AddDocumentBlock([ChildVector([1f, 0.1f]), Parent("p2", "second parent", [1f, 0f])]);
@@ -168,7 +168,7 @@ public sealed class VectorQueryCompositionTests(TestDirectoryFixture fixture) : 
         float[] probe = [MathF.Cos(MathF.PI / 36f), MathF.Sin(MathF.PI / 36f)];
         var query = new VectorQuery("vec", probe, topK: 1);
         using var directory = new MMapDirectory(path);
-        using var writer = new IndexWriter(directory, new IndexWriterConfig());
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         foreach (var (id, degrees) in new[] { ("v0", 0f), ("v1", 10f), ("v2", 20f) })
         {
             writer.AddDocument(VectorDoc(id, Angle(degrees), "keep", 0));
@@ -198,14 +198,14 @@ public sealed class VectorQueryCompositionTests(TestDirectoryFixture fixture) : 
         string second = SubDir("multi-second");
         using (var directory = new MMapDirectory(first))
         {
-            using var writer = new IndexWriter(directory, new IndexWriterConfig());
+            using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
             writer.AddDocument(VectorDoc("a20", Angle(20), "keep", 0));
             writer.AddDocument(VectorDoc("a40", Angle(40), "keep", 0));
             writer.Commit();
         }
         using (var directory = new MMapDirectory(second))
         {
-            using var writer = new IndexWriter(directory, new IndexWriterConfig());
+            using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
             writer.AddDocument(VectorDoc("b10", Angle(10), "keep", 0));
             writer.AddDocument(VectorDoc("b30", Angle(30), "keep", 0));
             writer.Commit();
@@ -430,7 +430,7 @@ public sealed class VectorQueryCompositionTests(TestDirectoryFixture fixture) : 
     private OpenIndex OpenVectors(string name, bool multiSegment, IndexSearcherConfig? config = null)
     {
         var directory = new MMapDirectory(SubDir(name));
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             for (int i = 0; i < Ordered.Length; i++)
             {
@@ -454,14 +454,14 @@ public sealed class VectorQueryCompositionTests(TestDirectoryFixture fixture) : 
         string second = SubDir(name + "-second");
         using (var directory = new MMapDirectory(first))
         {
-            using var writer = new IndexWriter(directory, new IndexWriterConfig());
+            using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
             writer.AddDocument(VectorDoc("a20", Angle(20), "keep", 0));
             writer.AddDocument(VectorDoc("a40", Angle(40), "keep", 0));
             writer.Commit();
         }
         using (var directory = new MMapDirectory(second))
         {
-            using var writer = new IndexWriter(directory, new IndexWriterConfig());
+            using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
             writer.AddDocument(VectorDoc("b10", Angle(10), "keep", 0));
             writer.AddDocument(VectorDoc("b30", Angle(30), "keep", 0));
             writer.Commit();

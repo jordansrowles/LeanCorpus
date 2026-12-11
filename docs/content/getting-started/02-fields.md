@@ -16,17 +16,23 @@ Built-in field types implement `IField`.
 | `XYShapeField` | yes (Packed BKD) | no | Cartesian points, lines, rectangles, polygons and collections |
 
 
-## StoreDocValues
+## Sorting and faceting
 
-DocValues support is field-specific. `StringField`, `NumericField`, `Int64Field`
-and the shape fields write DocValues by default; `TextField` does not. For
-fields that expose a `storeDocValues` constructor option, set it to `false` to
-skip DocValues population when the field is used only for matching:
+`StringField`, `NumericField` and `Int64Field` match and range-query without
+any extra declaration. To sort, collapse, facet or aggregate on one, declare its
+usage in the writer's schema; the writer then builds the DocValues it needs:
 
 ```csharp
-doc.Add(new StringField("tenant", "acme", stored: false, boost: 1, storeDocValues: false));
+var schema = new IndexSchema();
+schema.Add(new FieldMapping("tenant", FieldType.String) { Usage = FieldUsage.Facet });
+schema.Add(new FieldMapping("price", FieldType.Numeric) { Usage = FieldUsage.Sort });
+var config = new IndexWriterConfig { Schema = schema };
 ```
-Turn it off for fields you never sort, facet, collapse, or aggregate on. The inverted index still serves queries; only column-store operations are affected.
+
+Undeclared fields write no DocValues, and sorting or faceting on them throws
+`FieldUsageException`. See [DocValues](../index-management/07-docvalues.md).
+Shape fields write Shape DocValues by default; pass `storeDocValues: false` to
+omit them.
 
 ## Index a document
 

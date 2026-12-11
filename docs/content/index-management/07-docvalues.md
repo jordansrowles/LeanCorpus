@@ -2,18 +2,40 @@
 
 DocValues are per-document column stores that enable sorting, faceting, aggregations, and field collapsing without reading the inverted index. They live in separate sidecar files (`*.dvn`, `*.dvs`, etc.) and are populated at index time alongside postings.
 
-## Which fields populate DocValues
+## Declaring field usage
 
-| Field type | Default | DocValues populated |
+Keyword and numeric fields write DocValues only when the schema declares what they are for. Set
+`FieldMapping.Usage` in `IndexWriterConfig.Schema`, or `IndexSchema.DefaultUsage` for every field
+the schema does not map:
+
+```csharp
+var schema = new IndexSchema();
+schema.Add(new FieldMapping("category", FieldType.String) { Usage = FieldUsage.Facet });
+schema.Add(new FieldMapping("title-key", FieldType.String) { Usage = FieldUsage.Sort });
+schema.Add(new FieldMapping("price", FieldType.Numeric) { Usage = FieldUsage.Sort | FieldUsage.Facet });
+
+using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = schema });
+```
+
+| Field type | `FieldUsage.Sort` | `FieldUsage.Facet` |
 |---|---|---|
-| `StringField` | on | `SortedDocValues`, `SortedSetDocValues`, `BinaryDocValues` |
-| `NumericField` | on | `NumericDocValues`, `SortedNumericDocValues` |
-| `Int64Field` | on | `NumericDocValues`, `SortedNumericDocValues` |
-| `BinaryField` | on (hardcoded) | `BinaryDocValues` |
-| `StoredField` | on (hardcoded) | `BinaryDocValues` |
-| `GeoPointField` | on (hardcoded) | `NumericDocValues` (encoded lat/lon) |
-| `TextField` | off | Does not populate DocValues |
-| `VectorField` | off (hardcoded) | None (vectors use `.vec` and `.hnsw`) |
+| `StringField` | `SortedDocValues` | `SortedSetDocValues` |
+| `NumericField`, `Int64Field` | `NumericDocValues`, `SortedNumericDocValues` | the same |
+
+Other field types keep their own structures whatever the usage:
+
+| Field type | DocValues populated |
+|---|---|
+| `BinaryField` | `BinaryDocValues` |
+| `GeoPointField` | `NumericDocValues` (encoded lat/lon) |
+| Shape fields | Shape DocValues, unless `storeDocValues: false` |
+| `TextField`, `StoredField` | None |
+| `VectorField` | None (vectors use `.vec` and `.hnsw`) |
+
+The index records the usage every segment wrote each field with, and the commit records the
+declarations, so a writer reopened without a schema keeps them. The index sort fields are sortable
+without a declaration. Stored values are retrieved from stored fields; they are not copied into
+DocValues.
 
 ## Types
 
@@ -23,20 +45,14 @@ DocValues are per-document column stores that enable sorting, faceting, aggregat
 | `SortedDocValues` | `.dvs` | Single-valued string ordinal per document. Backs string sort fields, faceting, and field collapsing. |
 | `SortedSetDocValues` | `.dss` | Multi-valued string ordinals. Populated for `StringField` when a document has multiple values for the same field. |
 | `SortedNumericDocValues` | `.dsn` | Multi-valued numeric values. Populated for `NumericField` and `Int64Field`. |
-| `BinaryDocValues` | `.dvb` | Multi-valued byte arrays. Populated for `BinaryField`, `StoredField`, and `StringField`. |
+| `BinaryDocValues` | `.dvb` | Multi-valued byte arrays. Populated for `BinaryField`. |
 
-## Opting out
+Fields without a usage write no DocValues, which cuts indexing buffers, flush I/O and index size.
+The inverted index still serves every query type for them.
 
-```csharp
-// Skip DocValues for a field you never sort or facet on
-doc.Add(new NumericField("internal-id", id, stored: false, boost: 1f, storeDocValues: false));
-```
+To sort or facet on text, index a separate `StringField` with the value and declare its usage.
 
-Turning off DocValues cuts per-document buffer overhead during indexing and reduces the flush I/O footprint. Only column-store operations are affected; the inverted index still serves all query types.
-
-For `TextField`, DocValues are off by default. If you need to sort or facet on a text field, use a separate `StringField` with the same value.
-
-For `BinaryField`, `StoredField`, and `GeoPointField`, DocValues are always on and cannot be disabled.
+`BinaryField` and `GeoPointField` always write their DocValues.
 
 For hierarchical facets, use `FacetPathIndexer.AddToDocument`. It writes each
 path prefix as a queryable `StringField` with sorted-set DocValues, so
@@ -54,7 +70,14 @@ component delimiters as identity.
 | Field collapsing | `SortedDocValues` |
 | Numeric aggregations | `NumericDocValues` or `SortedNumericDocValues` |
 
-If a field lacks the required DocValues, the operation fails with an error. There is no fallback to the inverted index for sorting, faceting, or aggregations.
+Sorting and collapsing need `FieldUsage.Sort`; value facets need `FieldUsage.Facet`; range facets,
+date facets and numeric aggregations accept either. When a segment holds the field but wrote it
+without the usage, the search throws `FieldUsageException`, naming the field and the usage to
+declare. A field that no segment holds is not an error. There is no fallback to the inverted index
+for sorting, faceting, or aggregations.
+
+Declaring a usage applies to documents written afterwards. Reindex the documents written before the
+declaration before sorting or faceting on the field.
 
 ## Reading DocValues
 

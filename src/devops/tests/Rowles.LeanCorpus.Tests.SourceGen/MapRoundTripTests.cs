@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Rowles.LeanCorpus.Document.Fields;
+using Rowles.LeanCorpus.Index.Indexer;
 using Rowles.LeanCorpus.Mapping;
 using Rowles.LeanCorpus.Tests.SourceGen.Models;
 using Xunit;
@@ -18,6 +19,15 @@ public sealed class MapRoundTripTests
         Assert.Equal("Product", map.DocumentName);
         Assert.Contains(map.Fields, f => f.Name == "id" && f.IsRequired);
         Assert.Contains(map.Fields, f => f.Name == "title" && !f.IsRequired);
+    }
+
+    [Fact]
+    public void Generated_Map_CreateSchema_declares_attribute_usages()
+    {
+        var mappings = UsageProductIndex.Map.CreateSchema().Mappings;
+        Assert.Equal(FieldUsage.None, mappings["id"].Usage);
+        Assert.Equal(FieldUsage.Sort | FieldUsage.Facet, mappings["brand"].Usage);
+        Assert.Equal(FieldUsage.Sort, mappings["price"].Usage);
     }
 
     [Fact]

@@ -131,8 +131,7 @@ internal static class StoredFieldWorkload
     internal static LeanDocument ToLeanDocument(StoredDocument document)
     {
         var lean = new LeanDocument();
-        lean.Add(new StringField("key", document.Id, stored: false, boost: 1.0f, StringDocValues.None,
-            FieldIndexOptions.DocsOnly));
+        lean.Add(new StringField("key", document.Id, stored: false, boost: 1.0f, FieldIndexOptions.DocsOnly));
         foreach (var (name, value) in document.Fields)
             lean.Add(new StoredField(name, value));
         return lean;

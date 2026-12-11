@@ -31,7 +31,7 @@ public sealed class FacetAggregationCollapseCorrectnessTests : IDisposable
     [Fact(DisplayName = "Facets: Count All Matching Documents Not Only Top N")]
     public void Facets_CountAllMatchingDocuments_NotOnlyTopN()
     {
-        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig());
+        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         for (int i = 0; i < 12; i++)
             writer.AddDocument(MakeDocument("common", i < 11 ? "dominant" : "rare", i));
         writer.Commit();
@@ -54,7 +54,7 @@ public sealed class FacetAggregationCollapseCorrectnessTests : IDisposable
     [Fact(DisplayName = "Aggregations: Count All Matching Documents Not Only Top N")]
     public void Aggregations_CountAllMatchingDocuments_NotOnlyTopN()
     {
-        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig());
+        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         for (int i = 0; i < 12; i++)
             writer.AddDocument(MakeDocument("common", "all", i));
         writer.Commit();
@@ -75,7 +75,7 @@ public sealed class FacetAggregationCollapseCorrectnessTests : IDisposable
     [Fact(DisplayName = "Facets: Multi Valued String Fields Use Doc Values")]
     public void Facets_MultiValuedStringFields_UseDocValues()
     {
-        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig());
+        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         var doc1 = new LeanDocument();
         doc1.Add(new TextField("body", "common"));
         doc1.Add(new StringField("tag", "red", stored: false));
@@ -103,7 +103,7 @@ public sealed class FacetAggregationCollapseCorrectnessTests : IDisposable
     [Fact(DisplayName = "Facets: Multi Valued Values Count Once Per Document With Missing")]
     public void Facets_MultiValuedValues_CountOncePerDocumentWithMissing()
     {
-        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig());
+        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
 
         var valued = new LeanDocument();
         valued.Add(new TextField("body", "common"));
@@ -137,7 +137,7 @@ public sealed class FacetAggregationCollapseCorrectnessTests : IDisposable
     [Fact(DisplayName = "Facets: Multiple Fields And Duplicate Values Count Once Per Document")]
     public void Facets_MultipleFieldsAndDuplicateValues_CountOncePerDocument()
     {
-        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig());
+        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         var doc = new LeanDocument();
         doc.Add(new TextField("body", "common"));
         doc.Add(new StringField("tag", "red", stored: false));
@@ -160,7 +160,7 @@ public sealed class FacetAggregationCollapseCorrectnessTests : IDisposable
     [Fact(DisplayName = "Facets: Legacy Empty Results And Repeated Fields Remain Compatible")]
     public void Facets_LegacyEmptyResultsAndRepeatedFields_RemainCompatible()
     {
-        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig());
+        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         writer.AddDocument(MakeDocument("common", "books", 10));
         writer.Commit();
 
@@ -183,7 +183,7 @@ public sealed class FacetAggregationCollapseCorrectnessTests : IDisposable
     [Fact(DisplayName = "Facets: Missing Values Collected Through Second Pass")]
     public void Facets_MissingValuesCollectedThroughSecondPass()
     {
-        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig());
+        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         writer.AddDocument(MakeDocument("common", "books", 10));
 
         var missingCategory = new LeanDocument();
@@ -214,7 +214,7 @@ public sealed class FacetAggregationCollapseCorrectnessTests : IDisposable
     [Fact(DisplayName = "Facets: Advanced Ordering Modes Are Deterministic")]
     public void Facets_AdvancedOrderingModes_AreDeterministic()
     {
-        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig());
+        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         AddFacetDocument(writer, "a");
         AddFacetDocument(writer, "a");
         AddFacetDocument(writer, "z");
@@ -253,7 +253,7 @@ public sealed class FacetAggregationCollapseCorrectnessTests : IDisposable
     [Fact(DisplayName = "Facets: Offset And Limit Page Ordered Buckets")]
     public void Facets_OffsetAndLimit_PageOrderedBuckets()
     {
-        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig());
+        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         foreach (string value in new[] { "A", "B", "C", "D", "E" })
             AddFacetDocument(writer, value);
         writer.Commit();
@@ -294,7 +294,7 @@ public sealed class FacetAggregationCollapseCorrectnessTests : IDisposable
     {
         using var writer = new IndexWriter(
             new MMapDirectory(_dir),
-            new IndexWriterConfig { MaxBufferedDocs = 1, MergePolicy = NoMergePolicy.Instance });
+            new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MaxBufferedDocs = 1, MergePolicy = NoMergePolicy.Instance });
         AddFacetDocument(writer, "");
         AddFacetDocument(writer, null);
         writer.Commit();
@@ -321,7 +321,7 @@ public sealed class FacetAggregationCollapseCorrectnessTests : IDisposable
     [Fact(DisplayName = "Facets: High Cardinality Paging Retains Total Count")]
     public void Facets_HighCardinalityPaging_RetainsTotalCount()
     {
-        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig());
+        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         for (int i = 0; i < 128; i++)
             AddFacetDocument(writer, $"value-{i:D3}");
         writer.Commit();
@@ -343,7 +343,7 @@ public sealed class FacetAggregationCollapseCorrectnessTests : IDisposable
     [Fact(DisplayName = "Aggregations: Multi Valued Numeric Fields Use All Values")]
     public void Aggregations_MultiValuedNumericFields_UseAllValues()
     {
-        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig());
+        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         var doc1 = new LeanDocument();
         doc1.Add(new TextField("body", "common"));
         doc1.Add(new NumericField("price", 10, stored: false));
@@ -377,7 +377,7 @@ public sealed class FacetAggregationCollapseCorrectnessTests : IDisposable
     {
         using var writer = new IndexWriter(
             new MMapDirectory(_dir),
-            new IndexWriterConfig { MaxBufferedDocs = 1, MergePolicy = NoMergePolicy.Instance });
+            new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MaxBufferedDocs = 1, MergePolicy = NoMergePolicy.Instance });
 
         writer.AddDocument(MakeDocument("common", "first", 10));
         writer.Commit();
@@ -404,7 +404,7 @@ public sealed class FacetAggregationCollapseCorrectnessTests : IDisposable
     [Fact(DisplayName = "Facets And Aggregations: Deleted Documents Stay Excluded After Force Merge")]
     public void FacetsAndAggregations_ExcludeDeletedDocumentsAfterForceMerge()
     {
-        using (var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { MaxBufferedDocs = 1, MergePolicy = NoMergePolicy.Instance }))
+        using (var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MaxBufferedDocs = 1, MergePolicy = NoMergePolicy.Instance }))
         {
             writer.AddDocument(MakeDocument("common", "kept", 10));
             var deleted = MakeDocument("common", "deleted", 1_000);
@@ -431,7 +431,7 @@ public sealed class FacetAggregationCollapseCorrectnessTests : IDisposable
     [Fact(DisplayName = "Collapse: Sees Groups Outside Original Over Fetch Window")]
     public void Collapse_SeesGroupsOutsideOriginalOverFetchWindow()
     {
-        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig());
+        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         for (int i = 0; i < 11; i++)
             writer.AddDocument(MakeDocument("common", "dominant", i));
         writer.AddDocument(MakeDocument("common", "rare", 99));

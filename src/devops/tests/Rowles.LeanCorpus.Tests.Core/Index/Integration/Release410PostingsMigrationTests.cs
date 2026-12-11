@@ -145,6 +145,59 @@ public sealed class Release410PostingsMigrationTests : IDisposable
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MigrationInfersFieldUsagesFromTheFourOneDocValues(bool compound)
+    {
+        string path = Path.Combine(_root, compound ? "usages-compound" : "usages-loose");
+        Extract(compound, path);
+        var before = CaptureSortAndFacets(path);
+
+        Migrate(path);
+        using (var directory = new MMapDirectory(path))
+        using (var searcher = new IndexSearcher(directory))
+        {
+            foreach (var reader in searcher.GetSegmentReaders())
+            {
+                var usages = reader.Info.FieldUsages;
+                Assert.NotNull(usages);
+                Assert.Equal(FieldUsage.Sort | FieldUsage.Facet, usages["tag"]);
+                Assert.Equal(FieldUsage.Sort | FieldUsage.Facet, usages["year"]);
+                Assert.Equal(FieldUsage.Sort | FieldUsage.Facet, usages["price"]);
+                Assert.Equal(FieldUsage.None, usages["body"]);
+            }
+        }
+
+        Assert.Equal(before, CaptureSortAndFacets(path));
+
+        // A writer opened without a schema keeps the inferred usages for new segments and merges.
+        using (var directory = new MMapDirectory(path))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        {
+            var document = new LeanDocument();
+            document.Add(new StringField("id", "doc-v5-usage"));
+            document.Add(new StringField("tag", "aardvark", stored: false));
+            document.Add(new Int64Field("year", 1066, stored: false));
+            writer.AddDocument(document);
+            writer.Commit();
+            writer.ForceMerge(1);
+            writer.Commit();
+        }
+
+        AssertHealthy(path);
+        using (var directory = new MMapDirectory(path))
+        using (var searcher = new IndexSearcher(directory))
+        {
+            var reader = Assert.Single(searcher.GetSegmentReaders());
+            Assert.Equal(FieldUsage.Sort | FieldUsage.Facet, reader.Info.FieldUsages!["tag"]);
+            TopDocs oldest = searcher.Search(new MatchAllDocsQuery(), 1, SortField.Int64("year"));
+            Assert.Equal("doc-v5-usage", searcher.GetStoredFields(oldest.ScoreDocs[0].DocId)["id"][0]);
+            var (_, facets) = searcher.SearchWithFacets(new MatchAllDocsQuery(), 10, "tag");
+            Assert.Contains(Assert.Single(facets).Buckets, bucket => bucket.Value == "aardvark");
+        }
+    }
+
+    [Theory]
     [InlineData("postings-publication", false)]
     [InlineData("commit-publication", false)]
     [InlineData("commit-publication", true)]
@@ -220,6 +273,28 @@ public sealed class Release410PostingsMigrationTests : IDisposable
             ValidateBeforeMigration = validateBefore,
         });
         Assert.True(result.Succeeded, string.Join("; ", result.Issues.Select(issue => $"{issue.Code}: {issue.Message}")));
+    }
+
+    /// <summary>Sort orders and facet counts the 4.x doc values serve, as comparable text.</summary>
+    private static List<string> CaptureSortAndFacets(string path)
+    {
+        using var directory = new MMapDirectory(path);
+        using var searcher = new IndexSearcher(directory);
+        var all = new MatchAllDocsQuery();
+        var captured = new List<string>();
+        foreach (SortField sort in new[]
+                 {
+                     SortField.Int64("year"), SortField.Numeric("price", descending: true), SortField.String("tag"),
+                 })
+        {
+            TopDocs hits = searcher.Search(all, 1000, [sort, SortField.DocId]);
+            captured.Add(sort.FieldName + ": " + string.Join(",",
+                hits.ScoreDocs.Select(hit => searcher.GetStoredFields(hit.DocId)["id"][0])));
+        }
+
+        var (_, facets) = searcher.SearchWithFacets(all, 0, "tag");
+        captured.AddRange(Assert.Single(facets).Buckets.Select(bucket => $"tag={bucket.Value}:{bucket.Count}"));
+        return captured;
     }
 
     private static void AssertHealthy(string path)

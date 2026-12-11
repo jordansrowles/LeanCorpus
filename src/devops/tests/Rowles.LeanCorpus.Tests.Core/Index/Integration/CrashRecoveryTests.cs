@@ -39,7 +39,7 @@ public class CrashRecoveryTests : IDisposable
     public void EmptyDirectory_StartsCleanIndex()
     {
         // Arrange — empty directory, no commit files
-        var config = new IndexWriterConfig();
+        var config = new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet };
         using (var writer = new IndexWriter(new MMapDirectory(_dir), config))
         {
             var doc = new LeanDocument();
@@ -57,7 +57,7 @@ public class CrashRecoveryTests : IDisposable
     [Fact(DisplayName = "Recovery: accepts a current canonical compound segment")]
     public void RecoverLatestCommit_AcceptsCurrentCanonicalCompoundSegment()
     {
-        using (var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { UseCompoundFile = true }))
+        using (var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, UseCompoundFile = true }))
         {
             writer.AddDocument(CreateDocument("canonical recovery frame"));
             writer.Commit();
@@ -80,6 +80,7 @@ public class CrashRecoveryTests : IDisposable
         // Arrange — create 2 valid commits, keeping both generations
         var config = new IndexWriterConfig
         {
+            Schema = FieldUsageSchemas.SortAndFacet,
             DeletionPolicy = new KeepLastNCommitsPolicy(2)
         };
         using (var writer = new IndexWriter(new MMapDirectory(_dir), config))
@@ -111,6 +112,7 @@ public class CrashRecoveryTests : IDisposable
     {
         var config = new IndexWriterConfig
         {
+            Schema = FieldUsageSchemas.SortAndFacet,
             DeletionPolicy = new KeepLastNCommitsPolicy(2),
             MergePolicy = NoMergePolicy.Instance,
             MaxBufferedDocs = 100,
@@ -185,6 +187,7 @@ public class CrashRecoveryTests : IDisposable
     {
         var config = new IndexWriterConfig
         {
+            Schema = FieldUsageSchemas.SortAndFacet,
             DeletionPolicy = new KeepLastNCommitsPolicy(3),
             MergePolicy = NoMergePolicy.Instance,
             MaxBufferedDocs = 1,
@@ -215,6 +218,7 @@ public class CrashRecoveryTests : IDisposable
     {
         var config = new IndexWriterConfig
         {
+            Schema = FieldUsageSchemas.SortAndFacet,
             DeletionPolicy = new KeepLastNCommitsPolicy(2)
         };
         using (var writer = new IndexWriter(new MMapDirectory(_dir), config))
@@ -251,6 +255,7 @@ public class CrashRecoveryTests : IDisposable
     {
         var config = new IndexWriterConfig
         {
+            Schema = FieldUsageSchemas.SortAndFacet,
             DeletionPolicy = new KeepLastNCommitsPolicy(2)
         };
         using (var writer = new IndexWriter(new MMapDirectory(_dir), config))
@@ -299,6 +304,7 @@ public class CrashRecoveryTests : IDisposable
     {
         var config = new IndexWriterConfig
         {
+            Schema = FieldUsageSchemas.SortAndFacet,
             DeletionPolicy = new KeepLastNCommitsPolicy(2)
         };
         using (var writer = new IndexWriter(new MMapDirectory(_dir), config))
@@ -332,7 +338,7 @@ public class CrashRecoveryTests : IDisposable
     [Fact(DisplayName = "Partial Temp Commit: Is Ignored And Stable Commit Remains Searchable")]
     public void PartialTempCommit_IsIgnoredAndStableCommitRemainsSearchable()
     {
-        using (var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig()))
+        using (var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             writer.AddDocument(CreateDocument("stable commit"));
             writer.Commit();
@@ -352,7 +358,7 @@ public class CrashRecoveryTests : IDisposable
     [Fact(DisplayName = "Corrupt Stats File: Falls Back To Recomputed Search Stats")]
     public void CorruptStatsFile_FallsBackToRecomputedSearchStats()
     {
-        using (var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig()))
+        using (var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             writer.AddDocument(CreateDocument("alpha"));
             writer.AddDocument(CreateDocument("bravo"));
@@ -374,7 +380,7 @@ public class CrashRecoveryTests : IDisposable
     public void OrphanedSegmentFiles_CleanedUpOnStartup()
     {
         // Arrange — create an index with 1 commit
-        var config = new IndexWriterConfig();
+        var config = new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet };
         using (var writer = new IndexWriter(new MMapDirectory(_dir), config))
         {
             var doc = new LeanDocument();
@@ -390,7 +396,7 @@ public class CrashRecoveryTests : IDisposable
         File.WriteAllText(Path.Combine(_dir, orphanId + ".pos"), "fake");
 
         // Act — re-open triggers recovery which cleans orphans
-        using var writer2 = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig());
+        using var writer2 = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
 
         // Assert — orphaned files removed
         Assert.False(File.Exists(Path.Combine(_dir, orphanId + ".seg")));
@@ -405,7 +411,7 @@ public class CrashRecoveryTests : IDisposable
     public void TempFiles_CleanedUpOnStartup()
     {
         // Arrange — create an index, then leave temp files behind
-        var config = new IndexWriterConfig();
+        var config = new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet };
         using (var writer = new IndexWriter(new MMapDirectory(_dir), config))
         {
             var doc = new LeanDocument();
@@ -421,7 +427,7 @@ public class CrashRecoveryTests : IDisposable
         File.WriteAllText(Path.Combine(_dir, "data.tmp"), "partial");
 
         // Act
-        using var writer2 = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig());
+        using var writer2 = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
 
         // Assert: recognised temp files are removed, unrelated temp files are left alone.
         Assert.False(File.Exists(Path.Combine(_dir, "segments_99.tmp")));
@@ -433,7 +439,7 @@ public class CrashRecoveryTests : IDisposable
     [Fact(DisplayName = "Recovery: custom catalogue temporary files are cleaned up")]
     public void RecoverLatestCommit_CustomCatalogue_CleansCustomTemporaryFile()
     {
-        using (var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig()))
+        using (var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             writer.AddDocument(CreateDocument("custom catalogue"));
             writer.Commit();
@@ -465,7 +471,7 @@ public class CrashRecoveryTests : IDisposable
     [Fact(DisplayName = "Delete Commit And Reopen: Deleted Document Remains Deleted")]
     public void DeleteCommitAndReopen_DeletedDocumentRemainsDeleted()
     {
-        using (var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig()))
+        using (var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             writer.AddDocument(CreateDocument("keep survivor"));
             writer.AddDocument(CreateDocument("delete victim"));
@@ -491,6 +497,7 @@ public class CrashRecoveryTests : IDisposable
         // Arrange — create 2 commits, keeping both generations
         var config = new IndexWriterConfig
         {
+            Schema = FieldUsageSchemas.SortAndFacet,
             DeletionPolicy = new KeepLastNCommitsPolicy(2)
         };
         using (var writer = new IndexWriter(new MMapDirectory(_dir), config))
@@ -528,6 +535,7 @@ public class CrashRecoveryTests : IDisposable
     {
         var config = new IndexWriterConfig
         {
+            Schema = FieldUsageSchemas.SortAndFacet,
             DeletionPolicy = new KeepLastNCommitsPolicy(2)
         };
         using (var writer = new IndexWriter(new MMapDirectory(_dir), config))
@@ -562,7 +570,7 @@ public class CrashRecoveryTests : IDisposable
     [Fact(DisplayName = "Orphaned Sidecar Files: Cleaned Up On Startup")]
     public void OrphanedSidecarFiles_CleanedUpOnStartup()
     {
-        var config = new IndexWriterConfig();
+        var config = new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet };
         using (var writer = new IndexWriter(new MMapDirectory(_dir), config))
         {
             var doc = new LeanDocument();
@@ -579,7 +587,7 @@ public class CrashRecoveryTests : IDisposable
         File.WriteAllText(Path.Combine(_dir, orphanId + "_v_embedding.vec"), "fake");
         File.WriteAllText(Path.Combine(_dir, orphanId + "_v_embedding.hnsw"), "fake");
 
-        using var writer2 = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig());
+        using var writer2 = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
 
         Assert.False(File.Exists(Path.Combine(_dir, orphanId + ".seg")));
         Assert.False(File.Exists(Path.Combine(_dir, orphanId + ".stats.json")));
