@@ -41,7 +41,7 @@ internal sealed class CompiledIndexSchema
         IndexSchemaValidator.Validate(schema, topology, settings);
         Dictionary<string, CompiledFieldDefinition> fields = new(StringComparer.Ordinal);
         Rowles.LeanCorpus.Index.Indexer.IndexSchema engine = new() { StrictMode = true };
-        engine.Add(new FieldMapping(ServerDocumentMapper.DocumentIdField, FieldType.String) { IsStored = true, IsIndexed = true });
+        engine.Add(new FieldMapping(ServerDocumentMapper.DocumentIdField, FieldType.String) { IsStored = true, IsIndexed = true, Usage = FieldUsage.Sort });
         engine.Add(new FieldMapping(ServerDocumentMapper.RawDocumentField, FieldType.Text) { IsStored = true, IsIndexed = true });
 
         foreach (var definition in schema.Fields)
