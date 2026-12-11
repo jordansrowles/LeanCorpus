@@ -16,7 +16,7 @@ namespace Rowles.LeanCorpus.Benchmarks.Compression;
 /// </summary>
 internal static class ExperimentalCodecs
 {
-    internal const byte DeflateFastest = 200;
+    internal const byte DeflateOptimal = 200;
     internal const byte DeflateSmallest = 201;
     internal const byte BrotliQuality4 = 202;
     internal const byte BrotliQuality6 = 203;
@@ -46,7 +46,7 @@ internal static class ExperimentalCodecs
             TryRegister(Lz4Compression.Register);
             TryRegister(SnappyCompression.Register);
             TryRegister(ZstandardCompression.Register);
-            Register(new DeflateLevelCodec(DeflateFastest, CompressionLevel.Fastest));
+            Register(new DeflateLevelCodec(DeflateOptimal, CompressionLevel.Optimal));
             Register(new DeflateLevelCodec(DeflateSmallest, CompressionLevel.SmallestSize));
             Register(new BrotliQualityCodec(BrotliQuality4, 4));
             Register(new BrotliQualityCodec(BrotliQuality6, 6));
@@ -85,7 +85,7 @@ internal static class ExperimentalCodecs
             ("Lz4", (byte)FieldCompressionPolicy.Lz4),
             ("Snappy", (byte)FieldCompressionPolicy.Snappy),
             ("Zstandard", (byte)FieldCompressionPolicy.Zstandard),
-            ("Deflate-Fastest", DeflateFastest),
+            ("Deflate-Optimal", DeflateOptimal),
             ("Deflate-Smallest", DeflateSmallest),
             ("Brotli-Q4", BrotliQuality4),
             ("Brotli-Q6", BrotliQuality6),

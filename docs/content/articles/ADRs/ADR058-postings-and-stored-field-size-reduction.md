@@ -3,9 +3,9 @@ adr: ADR058
 title: "Postings framing, term metadata and implicit per-field structures are reduced in the 5.0 index format"
 date: 2026-12-02
 status: Accepted
-last-updated: 2026-12-10
+last-updated: 2026-12-11
 version-added: v5.0.0
-summary: "Postings version 5 drops derivable position counts, stores per-term metadata in a variable-length record with inline singletons and compact skip data, and cuts .pos by 39%; 4.x indexes stay searchable and are migrated exactly before 5.0 writes to them. Default Deflate stored-field compression moves to the Optimal level. Opt-in side structures move to a separate field-usage decision."
+summary: "Postings version 5 drops derivable position counts, stores per-term metadata in a variable-length record with inline singletons and compact skip data, and cuts .pos by 39%; 4.x indexes stay searchable and are migrated exactly before 5.0 writes to them. Default Deflate stored-field compression stays at the Fastest level. Opt-in side structures move to a separate field-usage decision."
 areas: [codecs, compatibility, storage]
 depends-on: [ADR025]
 relates-to: [ADR036, ADR057, ADR060]
@@ -71,15 +71,16 @@ writer generation, and older indexes need migration before mutation, so this bel
 4. **Migration.** 5.0 opens 4.x indexes for search. `IndexWriter` refuses them until
    `IndexCodecMigrator` has rewritten each segment's postings from version 4 to 5, carrying each
    term's recorded options exactly. Migration is staged and resumable as ADR025 requires.
-5. **Stored fields.** The default policy stays Deflate, and its codec compresses at
-   `CompressionLevel.Optimal` instead of `Fastest`. On real stored-field blocks from three DataForge
-   datasets this raises the size ratio from 2.67 to 3.80, slightly ahead of Zstandard level 3
-   (3.65), at the same decode speed and about a third of the compress speed (76 MB/s against
-   245 MB/s). Deflate output decodes the same at every level, so the policy byte, the stored-fields
-   format and existing segments are unchanged. Zstandard as the default was rejected because the
-   default must decode on every framework the package supports, and the base class library
-   Zstandard encoder exists only on .NET 11. Merges now write stored fields with the writer's
-   policy and block size; before 5.0 they always wrote Deflate.
+5. **Stored fields.** The default policy stays Deflate at `CompressionLevel.Fastest`. On real
+   stored-field blocks from three DataForge datasets, the Optimal level raises the size ratio from
+   2.67 to 3.80 at the same decode speed, but compresses at about a third of the speed (76 MB/s
+   against 245 MB/s). In the flush and merge benchmarks at 10,000 documents that made flushes 20 to
+   50% slower and merges 20 to 34% slower, which is too high a write cost for a default. Users who
+   want smaller stored fields choose the `Zstandard` policy (ratio 3.65 at 141 MB/s) or `Brotli`
+   (3.30); the trade-offs are documented with the compression policies. Zstandard as the default
+   was rejected because the default must decode on every framework the package supports, and the
+   base class library Zstandard encoder exists only on .NET 11. Merges now write stored fields with
+   the writer's policy and block size; before 5.0 they always wrote Deflate.
 
 ## Results
 
@@ -111,7 +112,7 @@ clear error, rather than defaults that fail at query time.
 - 5.0 indexes cannot be read by 4.x.
 - A 4.x index must be migrated before a 5.0 writer opens it.
 - `IndexOutput.WriteVarInt64` and `IndexInput.ReadVarInt64` are public.
-- Stored-field writes and merges with the default policy are slower; reads are unchanged.
+- Stored fields keep their 4.x size and write speed under the default policy.
 - The 5.0 work is tracked in #146.
 
 ## Changes
@@ -120,3 +121,4 @@ clear error, rather than defaults that fail at query time.
 | --- | --- | --- | --- |
 | 2026-12-02 | Proposed | Original proposal recorded. | #145, #146 |
 | 2026-12-10 | Accepted | Accepted as built: postings version 5 and migration; side structures moved to a field-usage decision; default Deflate codec moves to the Optimal level after the stored-field benchmarks. | #146 |
+| 2026-12-11 | Amended | Default Deflate codec kept at the Fastest level: the Optimal level's flush and merge cost outweighed its size gain; the trade-off is documented. | #146 |
