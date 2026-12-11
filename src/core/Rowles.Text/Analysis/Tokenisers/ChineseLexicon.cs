@@ -1,3 +1,4 @@
+﻿using Rowles.LeanCorpus.Annotations;
 using System.Diagnostics;
 
 namespace Rowles.LeanCorpus.Analysis.Tokenisers;
@@ -24,6 +25,11 @@ public static class ChineseLexicon
     /// The fallback is reported through <see cref="IsFallback"/> and a <see cref="Trace"/> warning.
     /// It will be removed in the next major version.
     /// </remarks>
+#if ROWLES_TEXT
+    [RemoveIn("3.0.0")]
+#else
+    [RemoveIn("5.0.0")]
+#endif
     [Obsolete("Register a Chinese lexicon with AnalyserFactory.UseLexicon, for example the Rowles.LeanCorpus.Chinese pack, or load one with ChineseWordGraphTokeniser.FromFile. The built-in fallback will be removed in the next major version.")]
     public static IReadOnlyList<string> Default => _default.Value.Words;
 
