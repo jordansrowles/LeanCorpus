@@ -40,6 +40,59 @@ public sealed class CoverageServiceTests
     }
 
     [Fact]
+    public async Task TechniquesRetainTheCompleteReportAndSeparateFilteredChildren()
+    {
+        using var checkout = new TemporaryCheckout();
+        checkout.WriteToolManifest();
+        var executor = new RecordingTestExecutor(checkout.Root);
+        var service = CreateService(checkout, executor, new RecordingProcessRunner { CreateHtml = true });
+        var result = await service.RunAsync(Request(checkout, "all", generateReport: true) with { ByTechnique = true }, TestContext.Current.CancellationToken);
+        Assert.Equal(OutcomeKind.Success, result.CommandResult.Outcome);
+        Assert.Equal(4, executor.Requests.Count);
+        Assert.Equal(2, executor.Requests[0].Targets.Count);
+        Assert.All(executor.Requests[0].Targets, target => Assert.Equal("Coverage!=Skip", target.Filter));
+        Assert.Equal(2, Directory.GetFiles(Path.Combine(result.RunDirectory!, "raw"), "*.xml", SearchOption.AllDirectories).Length);
+        var store = new ArtifactRunStore(new ArtifactPaths(checkout.Root), runCategory: "coverage");
+        foreach (var name in new[] { "PropertyBased", "StateMachine", "Metamorphic" })
+        {
+            var child = await store.ReadAsync(Guid.Parse(result.Manifest!.Inputs[$"technique.{name}"]), TestContext.Current.CancellationToken);
+            Assert.NotNull(child);
+            Assert.Equal(result.Manifest.RunId, child.ParentRunId);
+            Assert.Equal(RunState.Succeeded, child.State);
+            Assert.Equal(name, child.Inputs["technique"]);
+            Assert.Equal("core", child.Inputs["suites"]);
+            var selected = Assert.Single(executor.Requests.Single(request => request.ParentRunId == child.RunId).Targets);
+            Assert.Contains($"Technique={name}", selected.Filter, StringComparison.Ordinal);
+            Assert.Contains("Coverage!=Skip", selected.Filter, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task MissingCoverageForOneOfTheSelectedSuitesFailsTheCompleteReport()
+    {
+        using var checkout = new TemporaryCheckout();
+        var result = await CreateService(checkout, new RecordingTestExecutor(checkout.Root) { OmitLastCoverage = true },
+            new RecordingProcessRunner()).RunAsync(Request(checkout, "all"), TestContext.Current.CancellationToken);
+        Assert.Equal(OutcomeKind.InfrastructureFailure, result.CommandResult.Outcome);
+        Assert.Equal(RunState.Failed, result.Manifest!.State);
+        Assert.Contains("missing", result.CommandResult.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AFailedTechniqueFailsTheCollectionWithoutDiscardingCompleteCoverage()
+    {
+        using var checkout = new TemporaryCheckout();
+        var executor = new RecordingTestExecutor(checkout.Root) { FailTechnique = "Metamorphic" };
+        var result = await CreateService(checkout, executor, new RecordingProcessRunner()).RunAsync(
+            Request(checkout, "all") with { ByTechnique = true }, TestContext.Current.CancellationToken);
+        Assert.Equal(OutcomeKind.CommandFailure, result.CommandResult.Outcome);
+        Assert.Equal(RunState.Failed, result.Manifest!.State);
+        Assert.Equal(2, executor.Requests.Count);
+        Assert.Equal(2, result.CoverageFileCount);
+        Assert.Contains("Metamorphic", result.CommandResult.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task GenerateReportUsesPinnedLocalToolAndRetainsHtmlOutput()
     {
         using var checkout = new TemporaryCheckout();
@@ -228,7 +281,7 @@ public sealed class CoverageServiceTests
     private static DevOpsConfiguration CreateConfiguration()
     {
         var suites = ImmutableDictionary.Create<string, TestSuiteConfiguration>(StringComparer.OrdinalIgnoreCase)
-            .Add("core", Suite("Core", true))
+            .Add("core", Suite("Core", true) with { CoverageTechniques = ["PropertyBased", "StateMachine", "Metamorphic"] })
             .Add("text", Suite("Text", false))
             .Add("sourcegen", Suite("SourceGen", true));
         return new DevOpsConfiguration(
@@ -248,18 +301,24 @@ public sealed class CoverageServiceTests
     private sealed class RecordingTestExecutor(string repositoryRoot) : IManagedTestExecutor
     {
         public TestExecutorRequest? Request { get; private set; }
+        public List<TestExecutorRequest> Requests { get; } = [];
+        public string? FailTechnique { get; init; }
         public bool WriteCoverage { get; init; } = true;
+        public bool OmitLastCoverage { get; init; }
         public OutcomeKind Outcome { get; init; } = OutcomeKind.Success;
 
         public Task<TestExecutorResult> RunAsync(TestExecutorRequest request, CancellationToken cancellationToken = default)
         {
             Request = request;
-            var runId = Guid.Parse("00000000-0000-0000-0000-000000000001");
+            Requests.Add(request);
+            var outcome = FailTechnique is not null && request.Targets.Any(target => target.Filter.Contains($"Technique={FailTechnique}", StringComparison.Ordinal))
+                ? OutcomeKind.CommandFailure : Outcome;
+            var runId = Guid.Parse($"00000000-0000-0000-0000-{Requests.Count:D12}");
             var runDirectory = Path.Combine(repositoryRoot, "artifacts", "test", "runs", runId.ToString("D"));
             Directory.CreateDirectory(runDirectory);
             if (WriteCoverage)
             {
-                foreach (var target in request.Targets)
+                foreach (var target in OmitLastCoverage ? request.Targets.Take(request.Targets.Count - 1) : request.Targets)
                 {
                     var targetDirectory = Path.Combine(runDirectory, target.Key.Replace('/', Path.DirectorySeparatorChar), "1");
                     Directory.CreateDirectory(targetDirectory);
@@ -274,7 +333,7 @@ public sealed class CoverageServiceTests
                 RunId = runId,
                 ParentRunId = request.ParentRunId,
                 Command = "test",
-                State = Outcome switch
+                State = outcome switch
                 {
                     OutcomeKind.Success => RunState.Succeeded,
                     OutcomeKind.Cancelled => RunState.Cancelled,
@@ -292,7 +351,7 @@ public sealed class CoverageServiceTests
                 Artifacts = []
             };
             return Task.FromResult(new TestExecutorResult(
-                new CommandResult(Outcome, Outcome == OutcomeKind.Success ? "Tests passed." : "Test outcome retained."), runDirectory, null, manifest));
+                new CommandResult(outcome, outcome == OutcomeKind.Success ? "Tests passed." : "Test outcome retained."), runDirectory, null, manifest));
         }
     }
 

@@ -284,6 +284,8 @@
 - name: Project
   href: about/index.md
   items:
+    - name: Coverage reports
+      href: reference/coverage.md
     - name: Releases
       href: changelog/index.md
       items:

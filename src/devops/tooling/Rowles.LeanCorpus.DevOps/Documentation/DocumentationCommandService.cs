@@ -17,6 +17,7 @@ internal sealed record DocumentationCommandRequest
     public required string Action { get; init; }
     public bool SkipBenchmarks { get; init; }
     public bool SkipCoverage { get; init; }
+    public Guid? CoverageRun { get; init; }
     public string Framework { get; init; } = "net10.0";
     public bool NoRestore { get; init; }
     public string CommandLine { get; init; } = "./devops docs build";
@@ -62,11 +63,15 @@ internal sealed class DocumentationCommandService(
             throw new InvalidOperationException("Docs framework and no-restore options are valid only with docs test.");
         }
 
+        if (request.CoverageRun is not null && (request.SkipCoverage || action == DocumentationAction.Test))
+            throw new InvalidOperationException("A retained coverage run cannot be combined with skip-coverage or docs test.");
+
         var inputs = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["action"] = actionName,
             ["skipBenchmarks"] = request.SkipBenchmarks ? "true" : "false",
             ["skipCoverage"] = request.SkipCoverage ? "true" : "false",
+            ["coverageRun"] = request.CoverageRun?.ToString("D") ?? string.Empty,
             ["framework"] = request.Framework,
             ["noRestore"] = request.NoRestore ? "true" : "false",
             ["commandLine"] = request.CommandLine
@@ -255,14 +260,15 @@ internal sealed class DocumentationCommandService(
         _stager.SetContributionMetadata(repository, content, manifestPath, provenance.Commit!);
         _catalogWriter.GenerateSectionTocs(content);
 
-        if (!request.SkipCoverage)
-        {
-            var coverageResult = await _coveragePreparer.PrepareAsync(repository, provenance.Commit, provenance.Dirty,
-                DocsPath("coverage"), runDirectory, cancellationToken).ConfigureAwait(false);
-            WriteProgress(coverageResult.SourceRunId is null
-                ? "Current-commit coverage evidence is unavailable; documentation will be built without a coverage report."
-                : $"Prepared documentation coverage from run {coverageResult.SourceRunId} ({coverageResult.CoverageFileCount} file(s)).");
-        }
+        var coverageSuites = configuration.TestSuites.Where(pair => pair.Value.Coverage &&
+                pair.Value.Frameworks.Contains(request.Framework, StringComparer.Ordinal))
+            .Select(pair => pair.Key).Order(StringComparer.Ordinal).ToArray();
+        var coverageResult = await _coveragePreparer.PrepareAsync(repository,
+            request.SkipCoverage ? null : provenance.Commit, provenance.Dirty,
+            DocsPath("coverage"), runDirectory, cancellationToken, coverageSuites, request.Framework, request.CoverageRun).ConfigureAwait(false);
+        WriteProgress(coverageResult.SourceRunId is null
+            ? "Coverage reports are unavailable for this documentation build."
+            : $"Prepared complete and technique coverage from run {coverageResult.SourceRunId} ({coverageResult.CoverageFileCount} file(s)).");
 
         var versions = await metadataWriter.WriteAsync(request.Checkout, DocsPath("generated"), runDirectory, provenance, cancellationToken).ConfigureAwait(false);
         return versions;

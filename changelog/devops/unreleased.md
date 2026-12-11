@@ -2,6 +2,10 @@
 
 ## Added
 
+- Project menu access to coverage reports, explicitly labelled retained-run previews, JSON coverage metrics and Shields badge endpoints.
+
+- Coverage can retain the complete report and collect independent reports for each registered testing technique with `--by-technique`. Documentation publishes both with source-run provenance and explicit suite scope, rejecting partial or mismatched evidence.
+
 - DevOps 1.1.0 adds `lab validate` and `lab run` with strict declarative playlists, publish-once preparation, serial fresh processes, verified runtime settings and retained per-child evidence.
 - GC and vector lab workloads provide deterministic correctness checks, stock-GC controls, scalar vector ground truth, retrieval quality/cost observations and integrated qualification playlists.
 

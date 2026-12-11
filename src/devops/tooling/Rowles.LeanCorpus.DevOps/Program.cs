@@ -441,10 +441,15 @@ internal static partial class Program
         {
             Description = "Run docs-site tests without restoring packages."
         };
+        var coverageRun = new Option<Guid?>("--coverage-run")
+        {
+            Description = "Include a retained coverage collection as explicitly labelled preview evidence."
+        };
         var command = new Command("docs", "Prepare, build, validate or serve the documentation site.");
         command.Add(action);
         command.Add(skipBenchmarks);
         command.Add(skipCoverage);
+        command.Add(coverageRun);
         command.Add(framework);
         command.Add(noRestore);
         command.SetAction(result => handler.Docs(new DocsCommandOptions(
@@ -453,7 +458,8 @@ internal static partial class Program
             result.GetValue(skipCoverage),
             result.GetValue(framework) ?? "net10.0",
             result.GetValue(noRestore),
-            result.GetValue(repository))));
+            result.GetValue(repository),
+            result.GetValue(coverageRun))));
         return command;
     }
 
@@ -589,6 +595,11 @@ internal static partial class Program
             Description = "Generate an HTML report with the repository-pinned ReportGenerator."
         };
 
+        var byTechnique = new Option<bool>("--by-technique", ["-ByTechnique"])
+        {
+            Description = "Retain the complete report and collect separate reports for every registered testing technique."
+        };
+
         var command = new Command("coverage", "Run eligible test suites with code coverage collection.");
         command.Add(framework);
         command.Add(configuration);
@@ -596,6 +607,7 @@ internal static partial class Program
         command.Add(clean);
         command.Add(includePerformance);
         command.Add(generateReport);
+        command.Add(byTechnique);
         command.SetAction(result => handler.Coverage(new CoverageCommandOptions(
             result.GetValue(framework) ?? "net10.0",
             result.GetValue(configuration) ?? "Release",
@@ -603,7 +615,8 @@ internal static partial class Program
             result.GetValue(clean),
             result.GetValue(includePerformance),
             result.GetValue(generateReport),
-            result.GetValue(repository))));
+            result.GetValue(repository),
+            result.GetValue(byTechnique))));
         return command;
     }
 

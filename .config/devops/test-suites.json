@@ -135,7 +135,12 @@
         "net11.0"
       ],
       "Name": "Core",
-      "Order": 10
+      "Order": 10,
+      "CoverageTechniques": [
+        "PropertyBased",
+        "StateMachine",
+        "Metamorphic"
+      ]
     },
     "docs-site": {
       "Coverage": false,

@@ -1168,7 +1168,7 @@ public sealed class CommandLineContractTests
         var handler = new RecordingCommandHandler();
 
         var exitCode = Invoke(["coverage", "-Suite", "core", "-Framework", "net10.0", "-Configuration", "Debug",
-            "-Clean", "-IncludePerformance", "-GenerateReport"], handler);
+            "-Clean", "-IncludePerformance", "-GenerateReport", "--by-technique"], handler);
 
         Assert.Equal(0, exitCode);
         var actual = Assert.IsType<CoverageCommandOptions>(Assert.Single(handler.Calls));
@@ -1178,6 +1178,7 @@ public sealed class CommandLineContractTests
         Assert.True(actual.Clean);
         Assert.True(actual.IncludePerformance);
         Assert.True(actual.GenerateReport);
+        Assert.True(actual.ByTechnique);
     }
 
     [Fact]

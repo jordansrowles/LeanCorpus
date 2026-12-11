@@ -449,7 +449,8 @@ internal sealed partial class ManagedCommandHandler(
                     options.Clean,
                     options.IncludePerformance,
                     options.GenerateReport,
-                    "./devops coverage"), cancellation.Token).GetAwaiter().GetResult();
+                    "./devops coverage",
+                    ByTechnique: options.ByTechnique), cancellation.Token).GetAwaiter().GetResult();
 
             var commandResult = result.CommandResult with
             {
@@ -757,6 +758,7 @@ internal sealed partial class ManagedCommandHandler(
             var commandLine = new List<string> { "./devops", "docs", options.Action };
             if (options.SkipBenchmarks) commandLine.Add("--skip-benchmarks");
             if (options.SkipCoverage) commandLine.Add("--skip-coverage");
+            if (options.CoverageRun is { } coverageRun) commandLine.AddRange(["--coverage-run", coverageRun.ToString("D")]);
             if (options.Action.Equals("test", StringComparison.OrdinalIgnoreCase))
             {
                 commandLine.AddRange(["--framework", options.Framework]);
@@ -768,6 +770,7 @@ internal sealed partial class ManagedCommandHandler(
                 Action = options.Action,
                 SkipBenchmarks = options.SkipBenchmarks,
                 SkipCoverage = options.SkipCoverage,
+                CoverageRun = options.CoverageRun,
                 Framework = options.Framework,
                 NoRestore = options.NoRestore,
                 CommandLine = string.Join(' ', commandLine)

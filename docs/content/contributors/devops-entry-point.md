@@ -426,3 +426,27 @@ PowerShell command application or `.psd1` configuration has returned, and the
 managed CLI contract tests cover command-line argument forwarding.
 
 See [the lab runner guide](lab-runner.md) for playlist/workload contracts and research evidence limits.
+
+## Complete and technique coverage reports
+
+Run `./devops coverage --framework net10.0 --by-technique --generate-report` to
+retain the complete coverage report and collect independent reports for each
+technique declared in the selected suites' `CoverageTechniques` registry entries.
+This checkout enables coverage for Core and SourceGen; Core declares
+PropertyBased, StateMachine and Metamorphic. The complete report retains all
+eligible tests, including tests without technique tags. Explicit tests and
+`Coverage=Skip` tests remain excluded by default. Standalone Text, Server and
+other ineligible suites are outside this report's scope.
+
+Each technique runs separately with its recorded trait filter. Technique tags
+can overlap, so their percentages must not be added together. They show code
+reach, not assertion quality. Raw data and HTML remain in independent coverage
+run directories. The complete run links the technique run IDs and fails if any
+requested technique fails or is incomplete.
+
+CI collects both forms. The documentation build publishes `/coverage/index.html`,
+with links to the complete report and technique reports and a `summary.json`
+containing report provenance. It admits only successful, clean, same-revision
+`net10.0` evidence for the full registered coverage scope. Partial runs, another
+framework or modified source cannot replace that report. Missing evidence and
+`--skip-coverage` produce an unavailable page and remove previous generated data.
