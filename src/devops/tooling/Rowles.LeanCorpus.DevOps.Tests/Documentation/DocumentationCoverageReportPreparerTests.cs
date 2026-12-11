@@ -124,6 +124,9 @@ public sealed class DocumentationCoverageReportPreparerTests
         Assert.True(summary.RootElement.GetProperty("sourceDirty").GetBoolean());
         Assert.Equal(complete.SourceCommit, summary.RootElement.GetProperty("sourceCommit").GetString());
         Assert.Contains("Preview evidence", await File.ReadAllTextAsync(Path.Combine(fixture.Output, "index.html"), TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        var compact = System.Xml.Linq.XDocument.Parse(await File.ReadAllTextAsync(Path.Combine(fixture.Output, "badges", "complete-lines-value.svg"), TestContext.Current.CancellationToken));
+        Assert.Contains("preview", compact.Root!.Attribute("aria-label")!.Value, StringComparison.Ordinal);
+        Assert.Equal("82.4%*", compact.Root.Element(System.Xml.Linq.XName.Get("text", "http://www.w3.org/2000/svg"))!.Value);
         Assert.Null((await fixture.Prepare()).SourceRunId);
     }
 

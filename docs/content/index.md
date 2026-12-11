@@ -826,18 +826,21 @@ Hosting, services and infrastructure used to run the Community Server.
 </div>
 
 
-<div class="lc-project-badges" markdown="1">
+<section class="lc-coverage-section" aria-label="Coverage reports" markdown="1">
 
-**Coverage**
+## Coverage
 
-[![Complete line coverage](coverage/badges/complete-lines.svg)](coverage/complete/index.html) [![Complete branch coverage](coverage/badges/complete-branches.svg)](coverage/complete/index.html)
+<div class="lc-coverage-table-wrap" markdown="1">
 
-[![PropertyBased line coverage](coverage/badges/PropertyBased-lines.svg)](coverage/techniques/PropertyBased/index.html) [![PropertyBased branch coverage](coverage/badges/PropertyBased-branches.svg)](coverage/techniques/PropertyBased/index.html)
-
-[![StateMachine line coverage](coverage/badges/StateMachine-lines.svg)](coverage/techniques/StateMachine/index.html) [![StateMachine branch coverage](coverage/badges/StateMachine-branches.svg)](coverage/techniques/StateMachine/index.html)
-
-[![Metamorphic line coverage](coverage/badges/Metamorphic-lines.svg)](coverage/techniques/Metamorphic/index.html) [![Metamorphic branch coverage](coverage/badges/Metamorphic-branches.svg)](coverage/techniques/Metamorphic/index.html)
-
-[Coverage scope and JSON data](reference/coverage.md)
+| Report | Lines | Branches |
+|:---|:---:|:---:|
+| **[Complete report](coverage/complete/index.html)** | [![Complete line coverage](coverage/badges/complete-lines-value.svg)](coverage/complete/index.html) | [![Complete branch coverage](coverage/badges/complete-branches-value.svg)](coverage/complete/index.html) |
+| [Property based](coverage/techniques/PropertyBased/index.html) | [![PropertyBased line coverage](coverage/badges/PropertyBased-lines-value.svg)](coverage/techniques/PropertyBased/index.html) | [![PropertyBased branch coverage](coverage/badges/PropertyBased-branches-value.svg)](coverage/techniques/PropertyBased/index.html) |
+| [State machine](coverage/techniques/StateMachine/index.html) | [![StateMachine line coverage](coverage/badges/StateMachine-lines-value.svg)](coverage/techniques/StateMachine/index.html) | [![StateMachine branch coverage](coverage/badges/StateMachine-branches-value.svg)](coverage/techniques/StateMachine/index.html) |
+| [Metamorphic](coverage/techniques/Metamorphic/index.html) | [![Metamorphic line coverage](coverage/badges/Metamorphic-lines-value.svg)](coverage/techniques/Metamorphic/index.html) | [![Metamorphic branch coverage](coverage/badges/Metamorphic-branches-value.svg)](coverage/techniques/Metamorphic/index.html) |
 
 </div>
+
+<p class="lc-coverage-note">Complete covers Core and SourceGen. An asterisk marks preview evidence. Technique coverage overlaps and is not additive. <a href="reference/coverage.html">Scope, source revision and JSON data</a>.</p>
+
+</section>

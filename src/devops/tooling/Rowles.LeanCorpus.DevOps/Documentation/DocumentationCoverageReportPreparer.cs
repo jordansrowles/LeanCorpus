@@ -152,6 +152,12 @@ internal sealed class DocumentationCoverageReportPreparer(IProcessRunner process
                     "<g fill=\"#fff\" text-anchor=\"middle\" font-family=\"Verdana,DejaVu Sans,sans-serif\" font-size=\"11\">" +
                     $"<text x=\"{(labelWidth / 2m).ToString(System.Globalization.CultureInfo.InvariantCulture)}\" y=\"14\">{label}</text><text x=\"{(labelWidth + valueWidth / 2m).ToString(System.Globalization.CultureInfo.InvariantCulture)}\" y=\"14\">{value}</text></g></svg>";
                 await File.WriteAllTextAsync(Path.Combine(badges, $"{key}-{kind}.svg"), svg, cancellationToken).ConfigureAwait(false);
+                var compactMessage = message + (previewRunId is null || !available ? string.Empty : "*");
+                var compactWidth = compactMessage.Length * 8 + 16;
+                var compactSvg = $"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{compactWidth}\" height=\"26\" viewBox=\"0 0 {compactWidth} 26\" role=\"img\" aria-label=\"{label}: {value}\">" +
+                    $"<title>{label}: {value}</title><rect width=\"{compactWidth}\" height=\"26\" rx=\"5\" fill=\"{(available ? "#3F3F5B" : "#777")}\"/>" +
+                    $"<text x=\"{compactWidth / 2}\" y=\"17\" fill=\"#fff\" text-anchor=\"middle\" font-family=\"Verdana,DejaVu Sans,sans-serif\" font-size=\"12\">{WebUtility.HtmlEncode(compactMessage)}</text></svg>";
+                await File.WriteAllTextAsync(Path.Combine(badges, $"{key}-{kind}-value.svg"), compactSvg, cancellationToken).ConfigureAwait(false);
             }
         }
         var entries = string.Join("", reports.Select(report =>

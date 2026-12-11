@@ -2,6 +2,8 @@
 
 ## Added
 
+- The homepage presents coverage in a responsive table with compact linked badges and explicit preview markers.
+
 - Direct Project menu links and local homepage line and branch badges for complete, PropertyBased, StateMachine and Metamorphic coverage reports, with availability pages when evidence is missing.
 
 - Project menu access to coverage reports, explicitly labelled retained-run previews, JSON coverage metrics and Shields badge endpoints.
