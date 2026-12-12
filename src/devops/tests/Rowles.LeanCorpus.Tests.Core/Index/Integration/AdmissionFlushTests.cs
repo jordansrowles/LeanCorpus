@@ -33,23 +33,47 @@ public sealed class AdmissionFlushTests : IClassFixture<TestDirectoryFixture>
             MergePolicy = NoMergePolicy.Instance,
         });
 
-        // Distinct threads fill distinct buffers; the first holds the most documents.
+        // Thread IDs can collide modulo the pool length. Hold the other slots on a
+        // separate thread so normal admission has exactly one available buffer.
+        var pool = writer.DwptPool!;
         int next = 0;
-        for (int producer = 0; producer < Producers; producer++)
+        int[] counts = [13, 9, 9, 9];
+        for (int slot = 0; slot < counts.Length; slot++)
         {
-            int count = producer == 0 ? 13 : 9;
-            var thread = new Thread(() =>
+            var others = pool.Where((_, index) => index != slot).ToArray();
+            using var ready = new ManualResetEventSlim();
+            using var release = new ManualResetEventSlim();
+            var holder = new Thread(() =>
             {
-                for (int i = 0; i < count; i++)
-                    writer.AddDocument(Doc(Interlocked.Increment(ref next) - 1));
+                foreach (var buffer in others)
+                    Monitor.Enter(buffer);
+                try
+                {
+                    ready.Set();
+                    release.Wait();
+                }
+                finally
+                {
+                    foreach (var buffer in others)
+                        Monitor.Exit(buffer);
+                }
             });
-            thread.Start();
-            thread.Join();
+            holder.Start();
+            try
+            {
+                Assert.True(ready.Wait(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+                for (int i = 0; i < counts[slot]; i++)
+                    writer.AddDocument(Doc(next++));
+            }
+            finally
+            {
+                release.Set();
+                holder.Join();
+            }
         }
 
-        int[] before = writer.DwptPool!.Select(static dwpt => dwpt.DocCount).ToArray();
-        Assert.True(before.Count(static count => count > 0) >= 2,
-            $"Precondition: producers should fill several buffers, got [{string.Join(", ", before)}].");
+        int[] before = pool.Select(static dwpt => dwpt.DocCount).ToArray();
+        Assert.Equal(counts, before);
         Assert.Equal(40, before.Sum());
 
         // The semaphore is exhausted: this admission must detach one buffer, the largest.
