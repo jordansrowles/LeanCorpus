@@ -32,6 +32,9 @@ internal static class SegmentMergeFinaliser
                 ? SegmentInfo.CurrentPositionContract
                 : null,
             FieldNames = plan.FieldNames.ToList(),
+            // A merged segment serves a usage for a field only when every source holding the field did.
+            FieldUsages = Rowles.LeanCorpus.Index.Indexer.FieldUsages.Intersect(
+                plan.Segments.Select(static segment => (IReadOnlyDictionary<string, Rowles.LeanCorpus.Index.Indexer.FieldUsage>?)segment.FieldUsages)),
             IndexSortFields = plan.IndexSortFields?.ToList(),
             VectorFields = mergedVectorFields,
             SpatialFields = plan.SpatialFields.ToList(),

@@ -160,6 +160,7 @@ public sealed class MergeEquivalenceTests : IClassFixture<TestDirectoryFixture>
         // Write 6 single-doc segments and delete half.
         using (var writer = new IndexWriter(mmap, new IndexWriterConfig
         {
+            Schema = FieldUsageSchemas.SortAndFacet,
             MaxBufferedDocs = 1,
             MergePolicy = NoMergePolicy.Instance,
         }))
@@ -254,7 +255,7 @@ public sealed class MergeEquivalenceTests : IClassFixture<TestDirectoryFixture>
 
         if (!merged)
         {
-            using var writer = new IndexWriter(mmap, new IndexWriterConfig { MaxBufferedDocs = 500 });
+            using var writer = new IndexWriter(mmap, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MaxBufferedDocs = 500 });
             foreach (var doc in docs)
                 writer.AddDocument(doc);
             writer.Commit();
@@ -262,7 +263,7 @@ public sealed class MergeEquivalenceTests : IClassFixture<TestDirectoryFixture>
         }
 
         // Write each document into its own segment.
-        using (var writer = new IndexWriter(mmap, new IndexWriterConfig { MaxBufferedDocs = 1, MergeThreshold = int.MaxValue }))
+        using (var writer = new IndexWriter(mmap, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MaxBufferedDocs = 1, MergeThreshold = int.MaxValue }))
         {
             foreach (var doc in docs)
             {

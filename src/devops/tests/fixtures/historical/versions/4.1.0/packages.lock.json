@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "LeanCorpus": {
+        "type": "Direct",
+        "requested": "[4.1.0, 4.1.0]",
+        "resolved": "4.1.0",
+        "contentHash": "g/x4wpf36QRngqWb2Car+yJMtWnzhuE3gXRkc13Vkhacx89DEeBsURGqJ7xblteh4OQ5soVHiU3kwCH1oFiRww=="
+      }
+    }
+  }
+}

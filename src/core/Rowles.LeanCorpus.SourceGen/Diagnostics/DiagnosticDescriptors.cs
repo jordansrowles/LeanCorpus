@@ -109,4 +109,12 @@ internal static class DiagnosticDescriptors
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor UsageOnStoredOnlyField = new(
+        id: "LCGEN014",
+        title: "Field usage on a stored-only field",
+        messageFormat: "Property '{0}' is only stored, so it cannot declare a sort or facet Usage; use a numeric encoding that indexes the value",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
 }

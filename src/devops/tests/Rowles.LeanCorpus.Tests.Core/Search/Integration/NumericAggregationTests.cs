@@ -27,7 +27,7 @@ public class NumericAggregationTests : IDisposable
 
     private void IndexProducts()
     {
-        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig());
+        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
 
         for (int i = 0; i < 10; i++)
         {
@@ -122,7 +122,7 @@ public class NumericAggregationTests : IDisposable
     public void Histogram_BucketSpanExceedingLimit_FailsClearly()
     {
         // Two docs with values spanning 1M range, interval 0.1: raw buckets would be ~10M.
-        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig());
+        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         var doc0 = new LeanDocument();
         doc0.Add(new TextField("name", "doc 0"));
         doc0.Add(new NumericField("price", 0.0));
@@ -153,7 +153,7 @@ public class NumericAggregationTests : IDisposable
     [InlineData(double.NegativeInfinity)]
     public void Histogram_NonFiniteValues_AreRejected(double value)
     {
-        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig());
+        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         var document = new LeanDocument();
         document.Add(new TextField("body", "common"));
         document.Add(new NumericField("value", value, stored: false));
@@ -226,7 +226,7 @@ public class NumericAggregationTests : IDisposable
     [Fact(DisplayName = "Stats: Missing Numeric Values Do Not Increment Count")]
     public void Stats_MissingNumericValues_DoNotIncrementCount()
     {
-        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig());
+        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
 
         var first = new LeanDocument();
         first.Add(new TextField("body", "common"));
@@ -263,7 +263,7 @@ public class NumericAggregationTests : IDisposable
     [Fact(DisplayName = "Stats: Non-Finite Values Are Counted")]
     public void Stats_NonFiniteValues_AreCounted()
     {
-        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig());
+        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         foreach (double value in new[] { double.NaN, double.PositiveInfinity, double.NegativeInfinity })
         {
             var doc = new LeanDocument();
@@ -314,7 +314,7 @@ public class NumericAggregationTests : IDisposable
     [Fact(DisplayName = "Sparse Field: DocId 0 Missing Value Still Resolves")]
     public void SparseField_DocId0MissingValue_StillResolves()
     {
-        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig());
+        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
 
         // Doc 0: has name but NO price field.
         var doc0 = new LeanDocument();

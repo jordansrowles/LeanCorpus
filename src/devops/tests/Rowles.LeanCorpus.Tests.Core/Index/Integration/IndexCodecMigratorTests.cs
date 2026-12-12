@@ -43,7 +43,7 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
         var path = Path.Combine(_fixture.Path, name);
         Directory.CreateDirectory(path);
         using var directory = new MMapDirectory(path);
-        using var writer = new IndexWriter(directory, new IndexWriterConfig());
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         var doc = new LeanDocument();
         doc.Add(new TextField("body", "hello world test migration"));
         doc.Add(new NumericField("count", 42));
@@ -67,7 +67,7 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
         var path = Path.Combine(_fixture.Path, name);
         Directory.CreateDirectory(path);
         using var directory = new MMapDirectory(path);
-        using var writer = new IndexWriter(directory, new IndexWriterConfig());
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         for (int i = 0; i < 10; i++)
         {
             var doc = new LeanDocument();
@@ -86,7 +86,7 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
         var path = Path.Combine(_fixture.Path, name);
         Directory.CreateDirectory(path);
         using var directory = new MMapDirectory(path);
-        using var writer = new IndexWriter(directory, new IndexWriterConfig());
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
 
         var present = new LeanDocument();
         present.Add(new TextField("body", "first migration document"));
@@ -130,6 +130,7 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
         using (var directory = new MMapDirectory(path))
         using (var writer = new IndexWriter(directory, new IndexWriterConfig
         {
+            Schema = FieldUsageSchemas.SortAndFacet,
             VectorQuantisation = VectorQuantisation.None,
             BuildHnswOnFlush = false,
         }))
@@ -157,7 +158,7 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
         var path = Path.Combine(_fixture.Path, name);
         Directory.CreateDirectory(path);
         using var directory = new MMapDirectory(path);
-        using var writer = new IndexWriter(directory, new IndexWriterConfig { StoreTermVectors = true });
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, StoreTermVectors = true });
         for (int i = 0; i < 3; i++)
         {
             var doc = new LeanDocument();
@@ -276,8 +277,14 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
     /// Reads the first byte (version) of a matching file.
     /// </summary>
     private static byte ReadVersionByte(string indexPath, string pattern)
+        => ReadFileVersionByte(GetLatestSegmentFile(indexPath, pattern));
+
+    /// <summary>Reads the version of every committed file matching <paramref name="pattern"/>.</summary>
+    private static byte[] ReadVersionBytes(string indexPath, string pattern)
+        => GetLatestSegmentFiles(indexPath, pattern).Select(ReadFileVersionByte).ToArray();
+
+    private static byte ReadFileVersionByte(string path)
     {
-        var path = GetLatestSegmentFile(indexPath, pattern);
         using (var input = new IndexInput(path))
         {
             if (input.Length >= sizeof(int) && unchecked((uint)input.ReadInt32()) == CodecFileWriter.Magic)
@@ -517,6 +524,9 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
     }
 
     private static string GetLatestSegmentFile(string indexPath, string pattern)
+        => Assert.Single(GetLatestSegmentFiles(indexPath, pattern));
+
+    private static string[] GetLatestSegmentFiles(string indexPath, string pattern)
     {
         var commits = IndexFileInspector.FindCommitFiles(indexPath);
         if (commits.Count == 0)
@@ -530,9 +540,10 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
             ?? throw new InvalidDataException(
                 $"Latest commit '{latestCommit.FilePath}' could not be read: {string.Join("; ", commitCheck.Issues)}");
         var segmentIds = commitData.Segments.ToHashSet(StringComparer.Ordinal);
-        var paths = Directory.GetFiles(indexPath, pattern)
-            .Where(path => SegmentFileSet.IsOwnedByAnySegment(Path.GetFileName(path)!, segmentIds));
-        return Assert.Single(paths);
+        return Directory.GetFiles(indexPath, pattern)
+            .Where(path => SegmentFileSet.IsOwnedByAnySegment(Path.GetFileName(path)!, segmentIds))
+            .Order(StringComparer.Ordinal)
+            .ToArray();
     }
 
     /// <summary>
@@ -1321,7 +1332,7 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
     {
         var path = CreateIndexWithMultipleDocuments("migrate_legacy_live_docs");
         using (var directory = new MMapDirectory(path))
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             writer.DeleteDocuments(new TermQuery("id", "doc-1"));
             writer.Commit();
@@ -1418,9 +1429,12 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
     [Fact(DisplayName = "Migrate: Rewrite postings from old version")]
     public void Migrate_Rewrite_Postings()
     {
-        var path = CreateIndexWithMultipleDocuments("migrate_rewrite_pos");
-        DowngradeVersionByte(path, "*.pos", 0);
-        var dicVersion = ReadVersionByte(path, "*.dic");
+        // Postings version 4 bodies differ in shape from version 5, so a relabelled current file
+        // is not an old file. Use the package-generated 4.1.0 postings corpus instead.
+        var path = Path.Combine(_fixture.Path, "migrate_rewrite_pos");
+        HistoricalIndexFixtures.Extract(HistoricalIndexFixture.Version410PostingsLoose, path);
+        Assert.All(ReadVersionBytes(path, "*.pos"), version => Assert.Equal(4, version));
+        var dicVersions = ReadVersionBytes(path, "*.dic");
 
         var result = IndexCodecMigrator.Migrate(
             new MMapDirectory(path),
@@ -1433,9 +1447,9 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
 
         Assert.True(result.Succeeded,
             $"Postings rewrite failed. Issues: {string.Join("; ", result.Issues.Select(i => $"{i.Code}: {i.Message}"))}");
-        Assert.Equal(CodecConstants.PostingsVersion, ReadVersionByte(path, "*.pos"));
-        Assert.Equal(dicVersion, ReadVersionByte(path, "*.dic"));
-        AssertIndexReadable(path, "document");
+        Assert.All(ReadVersionBytes(path, "*.pos"), version => Assert.Equal(CodecConstants.PostingsVersion, version));
+        Assert.Equal(dicVersions, ReadVersionBytes(path, "*.dic"));
+        AssertIndexReadable(path, "common");
     }
 
     // ═══════════════════════════════════════════════════
@@ -1673,7 +1687,7 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
             $"Migration failed: {string.Join("; ", migration.Issues.Select(i => $"{i.Code}: {i.Message}"))}");
 
         using (var directory = new MMapDirectory(path))
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             var document = new LeanDocument();
             document.Add(new TextField("body", "document added after migration"));

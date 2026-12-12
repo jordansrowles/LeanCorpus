@@ -41,23 +41,12 @@ public sealed class StringFieldTests
         Assert.True(f.IsStored);
     }
 
-    [Fact(DisplayName = "StringField: Explicit DocValues Preserves Selection")]
-    public void ExplicitDocValues_PreservesSelection()
+    [Fact(DisplayName = "StringField: Doc values are left to the schema's field usage")]
+    public void DocValues_AreLeftToTheSchemaFieldUsage()
     {
-        var field = new StringField("tag", "value", stored: false, boost: 1.0f,
-            StringDocValues.Sorted);
+        var field = new StringField("tag", "value", stored: false, boost: 1.0f, FieldIndexOptions.DocsOnly);
 
-        Assert.Equal(StringDocValues.Sorted, field.DocValues);
-        Assert.True(field.StoreDocValues);
-    }
-
-    [Fact(DisplayName = "StringField: Legacy DocValues True Preserves All Representations")]
-    public void LegacyDocValuesTrue_PreservesAllRepresentations()
-    {
-        var field = new StringField("tag", "value", stored: false, boost: 1.0f,
-            storeDocValues: true);
-
-        Assert.Equal(StringDocValues.Sorted | StringDocValues.SortedSet | StringDocValues.Binary,
-            field.DocValues);
+        Assert.False(field.StoreDocValues);
+        Assert.Equal(FieldIndexOptions.DocsOnly, field.IndexOptions);
     }
 }

@@ -108,7 +108,7 @@ public sealed class LinqEndToEndTests : IClassFixture<TestDirectoryFixture>, IDi
     private LeanQueryable<Article> BuildQueryable(string testName)
     {
         var dir = new MMapDirectory(SubDir(testName));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         IndexArticles(writer);
         writer.Commit();
 
@@ -552,7 +552,7 @@ public sealed class LinqEndToEndTests : IClassFixture<TestDirectoryFixture>, IDi
     public void SearchOptions_Timeout_DoesNotThrow()
     {
         var dir = new MMapDirectory(SubDir(nameof(SearchOptions_Timeout_DoesNotThrow)));
-        using (var writer = new IndexWriter(dir, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             IndexArticles(writer);
             writer.Commit();
@@ -571,7 +571,7 @@ public sealed class LinqEndToEndTests : IClassFixture<TestDirectoryFixture>, IDi
     public void SearchOptions_CancelledToken_ReturnsEmpty()
     {
         var dir = new MMapDirectory(SubDir(nameof(SearchOptions_CancelledToken_ReturnsEmpty)));
-        using (var writer = new IndexWriter(dir, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             IndexArticles(writer);
             writer.Commit();

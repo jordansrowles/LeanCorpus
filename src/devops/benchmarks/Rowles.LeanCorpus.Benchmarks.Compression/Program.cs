@@ -4,9 +4,6 @@ using BenchmarkDotNet.Running;
 using System.Text.Json;
 using Rowles.LeanCorpus.Benchmarks.Infrastructure;
 using Rowles.LeanCorpus.Benchmarks.Compression;
-using Rowles.LeanCorpus.Compression.LZ4;
-using Rowles.LeanCorpus.Compression.Snappy;
-using Rowles.LeanCorpus.Compression.Zstandard;
 
 namespace Rowles.LeanCorpus.Benchmarks.Compression;
 
@@ -20,30 +17,40 @@ internal static class Program
             {
                 schemaVersion = 1,
                 project = "compression",
-                benchmarkClasses = new[] { new { type = typeof(CompressionBenchmarks).FullName } },
-                discoveredBenchmarkClasses = new[] { new { type = typeof(CompressionBenchmarks).FullName } }
+                benchmarkClasses = BenchmarkTypes.Select(static type => new { type = type.FullName }),
+                discoveredBenchmarkClasses = BenchmarkTypes.Select(static type => new { type = type.FullName })
             }, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }));
             return 0;
         }
 
-        // Register extension codecs in the parent process so the Ratio column can compress
-        // payloads for ratio computation during report generation. Child processes receive
-        // their own registrations via [GlobalSetup] in CompressionBenchmarks.
-        Lz4Compression.Register();
-        SnappyCompression.Register();
-        ZstandardCompression.Register();
+        // Register every codec in the parent process so the size columns can compress payloads
+        // during report generation. Child processes register their own in [GlobalSetup].
+        ExperimentalCodecs.RegisterAll();
 
         var artifactsPath = Environment.GetEnvironmentVariable("LEANCORPUS_ARTIFACT_DIR")
             ?? Path.Combine(FindRepositoryRoot(), "artifacts", "benchmark", "runs", "direct", "compression");
         Directory.CreateDirectory(artifactsPath);
         var config = BenchmarkParameterSelectionFilter.Apply(
             DefaultConfig.Instance.WithArtifactsPath(Path.Combine(artifactsPath, "_runner")));
-        var summary = BenchmarkRunner.Run<CompressionBenchmarks>(config, args);
+        if (!args.Contains("--filter", StringComparer.OrdinalIgnoreCase)
+            && !args.Contains("-f", StringComparer.OrdinalIgnoreCase))
+            args = [.. args, "--filter", "*"];
+        var summaries = BenchmarkSwitcher.FromTypes(BenchmarkTypes).Run(args, config).ToArray();
         if (args.Any(static argument => argument.Equals("--list", StringComparison.OrdinalIgnoreCase) ||
             argument.StartsWith("--list=", StringComparison.OrdinalIgnoreCase)))
             return 0;
-        return HasInvalidResults(summary) ? 1 : 0;
+        return summaries.Length == 0 || summaries.Any(HasInvalidResults) ? 1 : 0;
     }
+
+    /// <summary>The synthetic codec benchmark and the stored-field benchmarks B1 to B4.</summary>
+    private static Type[] BenchmarkTypes { get; } =
+    [
+        typeof(CompressionBenchmarks),
+        typeof(RealBlockCodecBenchmarks),
+        typeof(StoredFieldIndexingBenchmarks),
+        typeof(StoredFieldRetrievalBenchmarks),
+        typeof(StoredFieldMergeBenchmarks),
+    ];
 
     private static string FindRepositoryRoot()
     {

@@ -253,8 +253,10 @@ internal static class DocumentMapEmitter
             sb.Append("        schema.Add(new FieldMapping(").Append(StringLit(f.FieldName)).Append(", FieldType.").Append(ft).Append(")")
               .Append(" { IsStored = ").Append(B(f.IsStored))
               .Append(", IsIndexed = ").Append(B(f.IsIndexed))
-              .Append(", IsRequired = ").Append(B(f.IsRequired))
-              .AppendLine(" });");
+              .Append(", IsRequired = ").Append(B(f.IsRequired));
+            if (f.Usage != 0)
+                sb.Append(", Usage = (FieldUsage)").Append(f.Usage.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            sb.AppendLine(" });");
         }
         sb.AppendLine("        return schema;");
         sb.AppendLine("    }");

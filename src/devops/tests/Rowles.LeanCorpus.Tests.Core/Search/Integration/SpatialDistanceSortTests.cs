@@ -23,7 +23,7 @@ public sealed class SpatialDistanceSortTests : IDisposable
     public void GeoSortUsesMinimumPointDistanceAndKeepsMissingLastInBothDirections()
     {
         using (var directory = new MMapDirectory(_path))
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             var multi = new LeanDocument();
             multi.Add(new GeoPointField("location", 0, 5));
@@ -58,7 +58,7 @@ public sealed class SpatialDistanceSortTests : IDisposable
     public void XYSortUsesMinimumPointDistanceAndOrdersCompoundFieldsFirst()
     {
         using (var directory = new MMapDirectory(_path))
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             var first = new LeanDocument();
             first.Add(new NumericField("rank", 1));
@@ -106,7 +106,7 @@ public sealed class SpatialDistanceSortTests : IDisposable
     public void SearchAfterAndSessionCursorsKeepSpatialSortOriginAndMissingState()
     {
         using (var directory = new MMapDirectory(_path))
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             AddGeo(writer, 0, 1);
             AddGeo(writer, 0, 2);

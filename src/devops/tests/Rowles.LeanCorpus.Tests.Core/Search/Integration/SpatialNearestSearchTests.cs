@@ -25,7 +25,7 @@ public sealed class SpatialNearestSearchTests : IDisposable
     {
         string path = Path.Combine(_path, "geo");
         using (var directory = new MMapDirectory(path))
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig { BKDMaxLeafSize = 4 }))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, BKDMaxLeafSize = 4 }))
         {
             AddGeo(writer, 0, 2);
             AddGeo(writer, 0, -2);
@@ -73,7 +73,7 @@ public sealed class SpatialNearestSearchTests : IDisposable
     {
         string path = Path.Combine(_path, "xy");
         using (var directory = new MMapDirectory(path))
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig { BKDMaxLeafSize = 4 }))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, BKDMaxLeafSize = 4 }))
         {
             AddXY(writer, 3, 4);
             AddXY(writer, -3, -4);
@@ -120,7 +120,7 @@ public sealed class SpatialNearestSearchTests : IDisposable
     {
         string path = Path.Combine(_path, "filtered");
         using (var directory = new MMapDirectory(path))
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig { BKDMaxLeafSize = 4 }))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, BKDMaxLeafSize = 4 }))
         {
             for (int i = 0; i < 60; i++)
             {
@@ -173,7 +173,7 @@ public sealed class SpatialNearestSearchTests : IDisposable
         {
             string path = Path.Combine(_path, $"matrix-{kind}-{distribution}");
             using (var directory = new MMapDirectory(path))
-            using (var writer = new IndexWriter(directory, new IndexWriterConfig { BKDMaxLeafSize = 4 }))
+            using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, BKDMaxLeafSize = 4 }))
             {
                 for (int i = 0; i < documentCount; i++)
                 {
@@ -236,7 +236,7 @@ public sealed class SpatialNearestSearchTests : IDisposable
     {
         string path = Path.Combine(_path, "mixed-geo");
         using (var directory = new MMapDirectory(path))
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             AddLegacyGeo(writer, 0, 0.02);
             AddLegacyGeo(writer, 0, -0.01);
@@ -245,7 +245,7 @@ public sealed class SpatialNearestSearchTests : IDisposable
         }
 
         using (var directory = new MMapDirectory(path))
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig { BKDMaxLeafSize = 2 }))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, BKDMaxLeafSize = 2 }))
         {
             AddGeo(writer, 0, 0.01);
             AddGeo(writer, 0, -0.01);
@@ -272,14 +272,14 @@ public sealed class SpatialNearestSearchTests : IDisposable
         const int topN = 3;
         string path = Path.Combine(_path, "force-merged-mixed-geo");
         using (var directory = new MMapDirectory(path))
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             AddLegacyGeo(writer, 0, 0.00001, includeInEligibilityFilter: true);
             writer.Commit();
         }
 
         using (var directory = new MMapDirectory(path))
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig { BKDMaxLeafSize = 2 }))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, BKDMaxLeafSize = 2 }))
         {
             for (int i = 1; i <= 5; i++)
                 AddGeo(writer, 0, i / 10d, includeInEligibilityFilter: i <= topN);

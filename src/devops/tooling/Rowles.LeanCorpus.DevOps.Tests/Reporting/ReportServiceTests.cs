@@ -299,6 +299,37 @@ public sealed class ReportServiceTests
     }
 
     [Fact]
+    public async Task CodeReportKeysProjectsByPathWhenFileNamesRepeat()
+    {
+        using var repository = await TemporaryGitRepository.CreateAsync();
+        await repository.WriteAsync("global.json", "{\"sdk\":{\"version\":\"11.0.100-preview.7.26381.103\",\"rollForward\":\"latestPatch\",\"allowPrerelease\":true}}\n");
+        await repository.WriteAsync("Directory.Build.props", "<Project />\n");
+        await repository.WriteAsync("src/One/One.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup><ItemGroup><ProjectReference Include=\"../A/Generator.csproj\" /></ItemGroup></Project>\n");
+        await repository.WriteAsync("src/A/Generator.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>\n");
+        await repository.WriteAsync("src/B/Generator.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>\n");
+        await repository.CommitAsync("feat: add projects sharing a file name", DateTimeOffset.UtcNow);
+
+        var result = await new ReportService(new ProcessRunner()).GenerateAsync(new ReportRequest
+        {
+            Checkout = repository.Identity,
+            Group = "code",
+            Top = 10
+        }, TestContext.Current.CancellationToken);
+
+        Assert.Equal(OutcomeKind.Success, result.CommandResult.Outcome);
+        var dependencies = Assert.IsType<JsonObject>(result.Document!["report"]!["Code"]!["Dependencies"]);
+        Assert.Equal(3, dependencies["ProjectCount"]!.GetValue<int>());
+        var projects = Assert.IsType<JsonArray>(dependencies["Projects"]);
+        var referenced = Assert.Single(projects, item => item!["Path"]!.GetValue<string>() == "src/A/Generator.csproj");
+        var unreferenced = Assert.Single(projects, item => item!["Path"]!.GetValue<string>() == "src/B/Generator.csproj");
+        Assert.Equal(1, referenced!["Inbound"]!.GetValue<int>());
+        Assert.Equal(0, unreferenced!["Inbound"]!.GetValue<int>());
+        var one = Assert.Single(projects, item => item!["Name"]!.GetValue<string>() == "One");
+        Assert.Equal("src/A/Generator.csproj", one!["RefPaths"]![0]!.GetValue<string>());
+        Assert.Empty(Assert.IsType<JsonArray>(dependencies["Cycles"]));
+    }
+
+    [Fact]
     public async Task CodeReportIncludesTrackedProjectsOutsideTheRootSolution()
     {
         using var repository = await TemporaryGitRepository.CreateAsync();

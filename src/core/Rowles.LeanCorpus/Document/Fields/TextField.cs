@@ -31,10 +31,6 @@ public sealed class TextField : IField
     /// <param name="value">The text content to analyse and index. Must not be null.</param>
     /// <param name="stored">Whether the original text value should be persisted in stored fields.</param>
     /// <param name="boost">Index-time boost applied to scoring queries against this field.</param>
-    /// <param name="storeDocValues">
-    /// Whether to populate DocValues for this field. Defaults to <c>false</c>
-    /// because <see cref="TextField"/> does not currently populate DocValues.
-    /// </param>
     /// <param name="indexOptions">
     /// Controls which postings data is written to the inverted index.
     /// Defaults to <see cref="FieldIndexOptions.DocsAndFreqsAndPositions"/>.
@@ -42,14 +38,13 @@ public sealed class TextField : IField
     /// <see cref="FieldIndexOptions.DocsAndFreqs"/> when phrase queries and
     /// highlighting are not required.
     /// </param>
-    public TextField(string name, string value, bool stored, float boost, bool storeDocValues = false,
+    public TextField(string name, string value, bool stored, float boost,
         FieldIndexOptions indexOptions = FieldIndexOptions.DocsAndFreqsAndPositions)
     {
         Name = FieldNameValidator.Validate(name, nameof(name));
         Value = value ?? throw new ArgumentNullException(nameof(value));
         IsStored = stored;
         Boost = FieldBoostValidator.Validate(boost, nameof(boost));
-        StoreDocValues = storeDocValues;
         IndexOptions = indexOptions;
     }
 
@@ -72,7 +67,8 @@ public sealed class TextField : IField
     public float Boost { get; }
 
     /// <inheritdoc/>
-    public bool StoreDocValues { get; }
+    /// <remarks>Always <see langword="false"/>: the index schema's field usage decides doc values.</remarks>
+    public bool StoreDocValues => false;
 
     /// <inheritdoc/>
     public FieldIndexOptions IndexOptions { get; }

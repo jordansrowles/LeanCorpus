@@ -206,7 +206,7 @@ public sealed class LeanQueryProviderTests : IClassFixture<TestDirectoryFixture>
         System.IO.Directory.CreateDirectory(path);
 
         var directory = new MMapDirectory(path);
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             IndexArticles(writer);
             writer.Commit();

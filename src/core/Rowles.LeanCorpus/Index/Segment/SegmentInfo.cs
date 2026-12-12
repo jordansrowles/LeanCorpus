@@ -65,6 +65,13 @@ public sealed class SegmentInfo
     public List<string> FieldNames { get; init; } = [];
 
     /// <summary>
+    /// The usage each field in this segment was written with, stored-only fields included (ADR060).
+    /// Null when the segment was written before usages were recorded; queries then rely on the
+    /// structures the segment happens to hold.
+    /// </summary>
+    public Dictionary<string, Rowles.LeanCorpus.Index.Indexer.FieldUsage>? FieldUsages { get; init; }
+
+    /// <summary>
     /// Serialised index sort fields for this segment. Null if the segment is unsorted.
     /// Each entry is "Type:FieldName:Descending" (e.g. "Numeric:price:True").
     /// </summary>
@@ -149,6 +156,9 @@ public sealed class SegmentInfo
         IsCompoundFile = IsCompoundFile,
         PositionContract = PositionContract,
         FieldNames = [.. FieldNames],
+        FieldUsages = FieldUsages is null
+            ? null
+            : new Dictionary<string, Rowles.LeanCorpus.Index.Indexer.FieldUsage>(FieldUsages, StringComparer.Ordinal),
         IndexSortFields = IndexSortFields is null ? null : [.. IndexSortFields],
         VectorFields = VectorFields.Select(static field => new VectorFieldInfo
         {
@@ -261,6 +271,33 @@ public sealed class SegmentInfo
             spatialField.Validate();
             if (!spatialFieldNames.Add(spatialField.FieldName))
                 throw new InvalidDataException($"Segment '{SegmentId}' contains duplicate spatial metadata for field '{spatialField.FieldName}'.");
+        }
+
+        ValidateFieldUsages();
+    }
+
+    /// <summary>
+    /// A usage record covers every indexed field of the segment with a defined usage (ADR060). Extra
+    /// entries, such as stored-only fields, are allowed; a null record marks a segment written before
+    /// usages were recorded. A missing indexed field would let queries treat it as absent from the
+    /// segment, so it is rejected rather than trusted.
+    /// </summary>
+    private void ValidateFieldUsages()
+    {
+        if (FieldUsages is null)
+            return;
+
+        foreach (var (field, usage) in FieldUsages)
+        {
+            ValidateFieldName(field, $"Segment '{SegmentId}' field usages");
+            if ((usage & ~Rowles.LeanCorpus.Index.Indexer.FieldUsages.All) != 0)
+                throw new InvalidDataException($"Segment '{SegmentId}' records an unknown usage {(int)usage} for field '{field}'.");
+        }
+
+        foreach (string field in FieldNames)
+        {
+            if (!FieldUsages.ContainsKey(field))
+                throw new InvalidDataException($"Segment '{SegmentId}' has no usage recorded for indexed field '{field}'.");
         }
     }
 

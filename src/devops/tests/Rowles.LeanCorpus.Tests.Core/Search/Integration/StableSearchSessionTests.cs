@@ -45,7 +45,7 @@ public sealed class StableSearchSessionTests : IDisposable
         var query = new TermQuery("body", "common");
         var first = session.Search(query, 4);
 
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig { SoftDeletesEnabled = true }))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, SoftDeletesEnabled = true }))
         {
             writer.DeleteDocuments(new TermQuery("id", "doc-00"));
             writer.SoftDeleteDocuments(new TermQuery("id", "doc-01"));
@@ -76,7 +76,7 @@ public sealed class StableSearchSessionTests : IDisposable
     public void ShapeQueryCursorIdentityIncludesGeometryAndRelation()
     {
         using (var directory = new MMapDirectory(_path))
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             foreach (XYRectangle rectangle in new[]
                      {
@@ -237,7 +237,7 @@ public sealed class StableSearchSessionTests : IDisposable
     }
     private void Seed(int count)
     {
-        using var directory = new MMapDirectory(_path); using var writer = new IndexWriter(directory, new IndexWriterConfig());
+        using var directory = new MMapDirectory(_path); using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         for (int i = 0; i < count; i++) { Add(writer, i); if (i % 4 == 3) writer.Commit(); } writer.Commit();
     }
     private static void Add(IndexWriter writer, int value)

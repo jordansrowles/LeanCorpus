@@ -78,7 +78,6 @@ internal static class ServerDocumentMapper
         {
             bool indexed = field.Source.Indexed;
             bool stored = field.Source.Stored;
-            bool docValues = field.DocValues;
             switch (field.Source.Type)
             {
                 case ServerFieldType.Text:
@@ -89,27 +88,27 @@ internal static class ServerDocumentMapper
                 case ServerFieldType.Keyword:
                     if (value.ValueKind != JsonValueKind.String)
                         return Fail("schema_validation", $"Field '{name}' requires a JSON string.", out code, out message);
-                    AddKeyword(target, name, FieldValueCodec.NormaliseKeyword(field, value.GetString() ?? string.Empty), indexed, stored, docValues);
+                    AddKeyword(target, name, FieldValueCodec.NormaliseKeyword(field, value.GetString() ?? string.Empty), indexed, stored);
                     return true;
                 case ServerFieldType.Int64:
                     if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt64(out long integer))
                         return Fail("schema_validation", $"Field '{name}' requires a JSON integer.", out code, out message);
-                    AddInt64(target, name, integer, indexed, stored, docValues);
+                    AddInt64(target, name, integer, indexed, stored);
                     return true;
                 case ServerFieldType.Double:
                     if (value.ValueKind != JsonValueKind.Number || !value.TryGetDouble(out double number) || !double.IsFinite(number))
                         return Fail("schema_validation", $"Field '{name}' requires a finite JSON number.", out code, out message);
-                    AddDouble(target, name, number, indexed, stored, docValues);
+                    AddDouble(target, name, number, indexed, stored);
                     return true;
                 case ServerFieldType.Boolean:
                     if (value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                         return Fail("schema_validation", $"Field '{name}' requires a JSON Boolean.", out code, out message);
-                    AddKeyword(target, name, value.GetBoolean() ? "true" : "false", indexed, stored, docValues);
+                    AddKeyword(target, name, value.GetBoolean() ? "true" : "false", indexed, stored);
                     return true;
                 case ServerFieldType.DateTime:
                     if (!FieldValueCodec.TryReadDate(field.Source, value, out long timestamp, out string dateError))
                         return Fail("schema_validation", dateError, out code, out message);
-                    AddInt64(target, name, timestamp, indexed, stored, docValues);
+                    AddInt64(target, name, timestamp, indexed, stored);
                     return true;
                 case ServerFieldType.GeoPoint:
                     if (!FieldValueCodec.TryReadGeoPoint(value, out GeoPoint point, out string pointError))
@@ -168,26 +167,27 @@ internal static class ServerDocumentMapper
             target.Add(new StoredField(name, value));
     }
 
-    private static void AddKeyword(LeanDocument target, string name, string value, bool indexed, bool stored, bool docValues)
+    // Doc values follow the field usage the compiled engine schema declares.
+    private static void AddKeyword(LeanDocument target, string name, string value, bool indexed, bool stored)
     {
         if (indexed)
-            target.Add(new StringField(name, value, stored, 1f, docValues));
+            target.Add(new StringField(name, value, stored));
         else if (stored)
             target.Add(new StoredField(name, value));
     }
 
-    private static void AddInt64(LeanDocument target, string name, long value, bool indexed, bool stored, bool docValues)
+    private static void AddInt64(LeanDocument target, string name, long value, bool indexed, bool stored)
     {
         if (indexed)
-            target.Add(new Int64Field(name, value, stored, 1f, docValues));
+            target.Add(new Int64Field(name, value, stored));
         else if (stored)
             target.Add(new StoredField(name, value));
     }
 
-    private static void AddDouble(LeanDocument target, string name, double value, bool indexed, bool stored, bool docValues)
+    private static void AddDouble(LeanDocument target, string name, double value, bool indexed, bool stored)
     {
         if (indexed)
-            target.Add(new NumericField(name, value, stored, 1f, docValues));
+            target.Add(new NumericField(name, value, stored));
         else if (stored)
             target.Add(new StoredField(name, value));
     }

@@ -426,6 +426,8 @@ public sealed partial class IndexWriter : IDisposable
                         hnswSeed: _config.HnswSeed)
                     {
                         FileCatalog = _config.CodecCatalog,
+                        StoredFieldCompression = _config.CompressionPolicy,
+                        StoredFieldBlockSize = _config.StoredFieldBlockSize,
                         BuildVectorGraphs = _config.BuildHnswOnFlush,
                         Metrics = _config.Metrics,
                         PackStatistics = CompoundPacks,
@@ -439,6 +441,12 @@ public sealed partial class IndexWriter : IDisposable
                     if (merged is not null)
                     {
                         _committedSegments.Add(merged);
+                        // Later documents build what the imported content serves (ADR060). The source
+                        // commit's declaration is preferred; the merged segment's record covers a source
+                        // commit that has none.
+                        var importedUsages = recovery.FieldUsages ?? merged.FieldUsages;
+                        if (importedUsages is not null)
+                            FieldUsages.Adopt(importedUsages);
                         foreach (var (fieldName, dimension) in incomingDimensions)
                             _vectorDimensions.TryAdd(fieldName, dimension);
                         _contentChangedSinceCommit = true;
@@ -1275,6 +1283,9 @@ public sealed partial class IndexWriter : IDisposable
 
     /// <summary>Records and enforces each analysed field's analysis identity (ADR051).</summary>
     internal AnalysisIdentityTracker AnalysisIdentities { get; set; } = null!;
+
+    /// <summary>The field usages this writer builds structures for (ADR060).</summary>
+    internal FieldUsageTracker FieldUsages { get; set; } = null!;
 
     internal List<DeleteTerm> PendingDeletes => _deleteQueue.GetOrderedList();
     internal PendingDeleteQueue DeleteQueue => _deleteQueue;

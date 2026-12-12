@@ -360,7 +360,8 @@ internal static partial class IndexCreator
         bool buildHnsw,
         VectorQuantisation quantisation,
         IndexWriterConfigOptions indexOptions,
-        Func<TRecord, LeanDocument> map)
+        Func<TRecord, LeanDocument> map,
+        IndexSchema? schema = null)
     {
         string fullPath = Path.GetFullPath(outputPath);
         if (File.Exists(fullPath))
@@ -382,7 +383,9 @@ internal static partial class IndexCreator
                 VectorQuantisation = quantisation,
                 StoreTermVectors = true,
                 HnswSeed = (long)(options.Seed % (ulong)long.MaxValue),
-                MergePolicy = indexOptions.ManySmallSegments ? NoMergePolicy.Instance : new TieredMergePolicy()
+                MergePolicy = indexOptions.ManySmallSegments ? NoMergePolicy.Instance : new TieredMergePolicy(),
+                // Preset indexes are for exploration, so every field can be sorted and faceted.
+                Schema = schema ?? new IndexSchema { DefaultUsage = FieldUsage.Sort | FieldUsage.Facet }
             };
             using (var directory = new MMapDirectory(fullPath))
             using (var writer = new IndexWriter(directory, config))

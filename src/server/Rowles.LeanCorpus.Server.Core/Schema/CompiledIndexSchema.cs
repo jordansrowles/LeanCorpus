@@ -41,7 +41,7 @@ internal sealed class CompiledIndexSchema
         IndexSchemaValidator.Validate(schema, topology, settings);
         Dictionary<string, CompiledFieldDefinition> fields = new(StringComparer.Ordinal);
         Rowles.LeanCorpus.Index.Indexer.IndexSchema engine = new() { StrictMode = true };
-        engine.Add(new FieldMapping(ServerDocumentMapper.DocumentIdField, FieldType.String) { IsStored = true, IsIndexed = true });
+        engine.Add(new FieldMapping(ServerDocumentMapper.DocumentIdField, FieldType.String) { IsStored = true, IsIndexed = true, Usage = FieldUsage.Sort });
         engine.Add(new FieldMapping(ServerDocumentMapper.RawDocumentField, FieldType.Text) { IsStored = true, IsIndexed = true });
 
         foreach (var definition in schema.Fields)
@@ -58,7 +58,11 @@ internal sealed class CompiledIndexSchema
             {
                 IsStored = definition.Stored,
                 IsIndexed = definition.Indexed,
-                Analyser = analyser
+                Analyser = analyser,
+                // Doc values serve both sorting and facets or aggregations in the server contract.
+                Usage = FieldCapabilityRules.HasDocValues(definition)
+                    ? FieldUsage.Sort | FieldUsage.Facet
+                    : FieldUsage.None
             });
         }
 

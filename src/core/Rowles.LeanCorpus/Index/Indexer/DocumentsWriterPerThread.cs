@@ -27,6 +27,10 @@ internal sealed class DocumentsWriterPerThread : IDisposable
     private readonly ArrayPool<PostingTermState> _postingsStatePool;
     private readonly ArrayPool<byte> _postingsBytePool;
     private readonly ArrayPool<byte> _shapePrimitivePool;
+    private readonly FieldUsageTracker _fieldUsages;
+    private readonly Dictionary<string, FieldUsage> _usageCache = new(StringComparer.Ordinal);
+    private int _usageCacheVersion;
+    private Dictionary<string, FieldUsage> _bufferUsages = new(StringComparer.Ordinal);
     internal PostingsStore Postings { get; private set; }
 
     /// <summary>Stored-field name-to-ID mapping transferred to a detached flush snapshot.</summary>
@@ -86,9 +90,20 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         IAnalyser defaultAnalyser,
         Dictionary<string, IAnalyser> fieldAnalysers,
         IndexWriterConfig config,
+        FieldUsageTracker fieldUsages)
+        : this(defaultAnalyser, fieldAnalysers, config,
+            ArrayPool<PostingTermState>.Shared, ArrayPool<byte>.Shared, ArrayPool<byte>.Shared, fieldUsages)
+    {
+    }
+
+    internal DocumentsWriterPerThread(
+        IAnalyser defaultAnalyser,
+        Dictionary<string, IAnalyser> fieldAnalysers,
+        IndexWriterConfig config,
         ArrayPool<PostingTermState> postingsStatePool,
         ArrayPool<byte> postingsBytePool,
-        ArrayPool<byte>? shapePrimitivePool = null)
+        ArrayPool<byte>? shapePrimitivePool = null,
+        FieldUsageTracker? fieldUsages = null)
     {
         ArgumentNullException.ThrowIfNull(defaultAnalyser);
         ArgumentNullException.ThrowIfNull(fieldAnalysers);
@@ -101,6 +116,7 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         _postingsStatePool = postingsStatePool;
         _postingsBytePool = postingsBytePool;
         _shapePrimitivePool = shapePrimitivePool ?? ArrayPool<byte>.Shared;
+        _fieldUsages = fieldUsages ?? FieldUsageTracker.Create(config, recorded: null);
         Postings = new PostingsStore(
             config.StorePayloads,
             config.StoreTermVectors,
@@ -135,6 +151,7 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         StoredValues = [];
         StoredFieldIdToName = [];
         _storedFieldNameToId = new(StringComparer.Ordinal);
+        _bufferUsages = new(StringComparer.Ordinal);
         NumericIndex = new();
         Int64Index = new();
         NumericDocValues = new(StringComparer.Ordinal);
@@ -478,43 +495,41 @@ internal sealed class DocumentsWriterPerThread : IDisposable
                     IndexTextField(tf.Name, tf.Value, localDocId, tf.IndexOptions);
                     if (tf.IsStored)
                     {
-                        AppendStored(tf.Name, StoredFieldValue.FromString(tf.Value), mirrorStringToBinaryDocValues: false, storeDocValues: tf.StoreDocValues);
+                        AppendStored(tf.Name, StoredFieldValue.FromString(tf.Value), storeDocValues: false);
                         _estimatedRamBytes += tf.Value.Length * 2 + 64;
                     }
                     break;
                 case StringField sf:
                     TrackFieldBoost(sf.Name, localDocId, sf.Boost);
-                    IndexStringField(sf.Name, sf.Value, localDocId, sf.DocValues);
+                    IndexStringField(sf.Name, sf.Value, localDocId, UsageOf(sf.Name));
                     if (sf.IsStored)
                     {
                         AppendStored(sf.Name, StoredFieldValue.FromString(sf.Value), storeDocValues: false);
                         _estimatedRamBytes += sf.Value.Length * 2 + 64;
                     }
-                    if ((sf.DocValues & StringDocValues.Binary) != 0)
-                        AddBinaryDocValue(sf.Name, localDocId, sf.Value);
                     break;
                 case NumericField nf:
                     TrackFieldBoost(nf.Name, localDocId, nf.Boost);
-                    IndexNumericField(nf.Name, nf.Value, localDocId, nf.StoreDocValues);
+                    IndexNumericField(nf.Name, nf.Value, localDocId, UsageOf(nf.Name) != FieldUsage.None);
                     if (nf.IsStored)
                     {
                         var storedValue = nf.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                        AppendStored(nf.Name, StoredFieldValue.FromString(storedValue), storeDocValues: nf.StoreDocValues);
+                        AppendStored(nf.Name, StoredFieldValue.FromString(storedValue), storeDocValues: false);
                         _estimatedRamBytes += 48;
                     }
                     break;
                 case Int64Field lf:
                     TrackFieldBoost(lf.Name, localDocId, lf.Boost);
-                    IndexInt64Field(lf.Name, lf.Value, localDocId, lf.StoreDocValues);
+                    IndexInt64Field(lf.Name, lf.Value, localDocId, UsageOf(lf.Name) != FieldUsage.None);
                     if (lf.IsStored)
                     {
                         var storedValue = lf.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                        AppendStored(lf.Name, StoredFieldValue.FromString(storedValue), storeDocValues: lf.StoreDocValues);
+                        AppendStored(lf.Name, StoredFieldValue.FromString(storedValue), storeDocValues: false);
                         _estimatedRamBytes += 48;
                     }
                     break;
                 case StoredField sf:
-                    AppendStored(sf.Name, StoredFieldValue.FromString(sf.Value), storeDocValues: sf.StoreDocValues);
+                    AppendStored(sf.Name, StoredFieldValue.FromString(sf.Value), storeDocValues: false);
                     _estimatedRamBytes += sf.Value.Length * 2 + 64;
                     break;
                 case BinaryField bf:
@@ -551,7 +566,10 @@ internal sealed class DocumentsWriterPerThread : IDisposable
                     IndexNumericField(gf.LonFieldName, gf.Longitude, localDocId, gf.StoreDocValues);
                     if (gf.IsStored)
                     {
-                        AppendStored(gf.Name, StoredFieldValue.FromString(gf.Value), storeDocValues: gf.StoreDocValues);
+                        AppendStored(gf.Name, StoredFieldValue.FromString(gf.Value), storeDocValues: false);
+                        // The point field keeps its own text value as binary doc values (unchanged by ADR060).
+                        if (gf.StoreDocValues)
+                            AddBinaryDocValue(gf.Name, localDocId, gf.Value);
                         _estimatedRamBytes += gf.Value.Length * 2 + 64;
                     }
                     break;
@@ -702,7 +720,7 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         }
     }
 
-    private void AppendStored(string name, StoredFieldValue value, bool mirrorStringToBinaryDocValues = true, bool storeDocValues = true)
+    private void AppendStored(string name, StoredFieldValue value, bool storeDocValues)
     {
         if (!_storedFieldNameToId.TryGetValue(name, out int id))
         {
@@ -715,13 +733,7 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         if (storeDocValues)
         {
             if (value.IsBinary)
-            {
                 AddBinaryDocValue(name, DocCount, value.BinaryValue ?? []);
-            }
-            else if (mirrorStringToBinaryDocValues && value.StringValue is not null)
-            {
-                AddBinaryDocValue(name, DocCount, value.StringValue);
-            }
         }
     }
 
@@ -772,12 +784,54 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         DocTokenCounts[fieldName] = counts; // Update reference in case of resize
     }
 
-    private void IndexStringField(string fieldName, string value, int docId, StringDocValues docValues)
+    /// <summary>
+    /// The usage the field is written with. A buffer keeps the usage it first wrote a field with, so its
+    /// segment record stays true; the per-thread cache is dropped when imported content widens a usage.
+    /// </summary>
+    /// <remarks>Called only for the field types whose structures follow the usage.</remarks>
+    private FieldUsage UsageOf(string fieldName)
+    {
+        if (_bufferUsages.TryGetValue(fieldName, out FieldUsage usage))
+            return usage;
+        int version = _fieldUsages.Version;
+        if (version != _usageCacheVersion)
+        {
+            _usageCache.Clear();
+            _usageCacheVersion = version;
+        }
+
+        if (!_usageCache.TryGetValue(fieldName, out usage))
+        {
+            usage = _fieldUsages.Resolve(fieldName);
+            _usageCache[fieldName] = usage;
+        }
+
+        _bufferUsages[fieldName] = usage;
+        return usage;
+    }
+
+    /// <summary>
+    /// Every field this buffer holds, with the usage it was written with. Fields whose type builds no
+    /// usage structures (text, stored-only, spatial and vector fields) are recorded as
+    /// <see cref="FieldUsage.None"/>.
+    /// </summary>
+    internal Dictionary<string, FieldUsage> SegmentFieldUsages()
+    {
+        var usages = new Dictionary<string, FieldUsage>(_bufferUsages, StringComparer.Ordinal);
+        foreach (string field in FieldNames)
+            usages.TryAdd(field, FieldUsage.None);
+        foreach (string field in StoredFieldIdToName)
+            usages.TryAdd(field, FieldUsage.None);
+        return usages;
+    }
+
+    private void IndexStringField(string fieldName, string value, int docId, FieldUsage usage)
     {
         FieldNames.Add(fieldName);
         Postings.AddDocOnly(fieldName, value.AsSpan(), docId);
+        _estimatedRamBytes += value.Length * 2 + 16;
 
-        if ((docValues & StringDocValues.Sorted) != 0)
+        if ((usage & FieldUsage.Sort) != 0)
         {
             // Populate sorted DV column so collapse/facet behave the same as on the main writer.
             if (!SortedDocValues.TryGetValue(fieldName, out var dvList))
@@ -788,9 +842,8 @@ internal sealed class DocumentsWriterPerThread : IDisposable
             while (dvList.Count <= docId) dvList.Add(null);
             dvList[docId] = value;
         }
-        if ((docValues & StringDocValues.SortedSet) != 0)
+        if ((usage & FieldUsage.Facet) != 0)
             AddSortedSetDocValue(fieldName, docId, value);
-        _estimatedRamBytes += value.Length * 2 + 16;
     }
 
     private void IndexNumericField(string fieldName, double value, int docId, bool storeDocValues = true)

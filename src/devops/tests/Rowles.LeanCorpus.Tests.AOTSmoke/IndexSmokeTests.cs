@@ -112,6 +112,8 @@ public class IndexSmokeTests : IClassFixture<IndexSmokeFixture>
         // --- Indexing ---
         using (var writer = new IndexWriter(directory, new IndexWriterConfig
         {
+            // Sorting, facets and collapse run below, so every field declares both usages.
+            Schema = new IndexSchema { DefaultUsage = FieldUsage.Sort | FieldUsage.Facet },
             CompressionPolicy = policy,
             MaxBufferedDocs = 2,
             RamBufferSizeMB = 1,

@@ -391,6 +391,8 @@ internal sealed class LeanCorpusIndexHandleCache : IDisposable, IAsyncDisposable
                 {
                     DurableCommits = true,
                     DefaultAnalyser = defaultAnalyser,
+                    // Orchard queries may sort or facet on any field, so every field keeps those structures.
+                    Schema = new IndexSchema { DefaultUsage = FieldUsage.Sort | FieldUsage.Facet },
                 });
                 if (!HasCommit(paths.IndexDirectory))
                 {

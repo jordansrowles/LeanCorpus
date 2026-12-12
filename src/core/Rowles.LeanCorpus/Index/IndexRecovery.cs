@@ -261,6 +261,7 @@ public static class IndexRecovery
                 Generation = generation,
                 ContentToken = commitData.ContentToken,
                 FieldAnalysisIdentities = commitData.FieldAnalysisIdentities,
+                FieldUsages = commitData.FieldUsages,
                 SegmentIds = validSegments,
                 SegmentInfos = resolvedSegments,
                 CommitFilePath = commitFilePath,
@@ -659,6 +660,7 @@ public static class IndexRecovery
         /// predates recorded identities (ADR051).
         /// </summary>
         internal IReadOnlyDictionary<string, string>? FieldAnalysisIdentities { get; init; }
+        internal IReadOnlyDictionary<string, Indexer.FieldUsage>? FieldUsages { get; init; }
 
         /// <summary>Gets immutable segment metadata overlaid with this commit's deletion state.</summary>
         internal List<Segment.SegmentInfo> SegmentInfos { get; init; } = [];

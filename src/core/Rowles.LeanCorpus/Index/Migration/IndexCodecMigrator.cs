@@ -13,6 +13,7 @@ using Rowles.LeanCorpus.Diagnostics;
 using Rowles.LeanCorpus.Codecs.TermDictionary;
 using Rowles.LeanCorpus.Index.Format;
 using Rowles.LeanCorpus.Index.Compatibility;
+using Rowles.LeanCorpus.Index.Indexer;
 using Rowles.LeanCorpus.Index.Segment;
 using Rowles.LeanCorpus.Serialisation;
 using Rowles.LeanCorpus.Store;
@@ -401,6 +402,7 @@ public static class IndexCodecMigrator
 
             if (resumableStagingDirectory is null)
             {
+                var inferredUsages = InferSegmentFieldUsages(directory, segmentIdMap.Keys, options.Catalog);
                 CleanupTemporaryFiles(targetDirectory, options.Catalog);
                 MaterialiseCompoundMembers(targetDirectory, plan.Actions);
 
@@ -418,10 +420,10 @@ public static class IndexCodecMigrator
                     executed.Add(action);
                 }
 
-                MigrateSegmentSidecars(targetDirectory, segmentIdMap, rewrittenTargetPaths, options.Catalog);
+                MigrateSegmentSidecars(targetDirectory, segmentIdMap, rewrittenTargetPaths, options.Catalog, inferredUsages);
                 RepackMigratedCompoundSegments(targetDirectory, plan.Actions, segmentIdMap, options.Catalog);
 
-                WriteMigratedCommit(targetDirectory, plan, segmentIdMap, newCommitGeneration);
+                WriteMigratedCommit(targetDirectory, plan, segmentIdMap, newCommitGeneration, inferredUsages);
                 CopyMigratedStats(sourceDirectory, targetDirectory, sourceCommitGeneration, newCommitGeneration);
             }
             else
@@ -885,11 +887,37 @@ public static class IndexCodecMigrator
         }
     }
 
+    /// <summary>
+    /// The usages each migrated segment can serve when its metadata predates usage records, read from
+    /// the doc values in the source segment (ADR060).
+    /// </summary>
+    private static Dictionary<string, Dictionary<string, FieldUsage>> InferSegmentFieldUsages(
+        MMapDirectory source,
+        IEnumerable<string> segmentIds,
+        CodecCatalog catalog)
+    {
+        var inferred = new Dictionary<string, Dictionary<string, FieldUsage>>(StringComparer.Ordinal);
+        foreach (string segmentId in segmentIds)
+        {
+            string segmentPath = Path.Combine(source.DirectoryPath, segmentId + ".seg");
+            if (!FileOpenRetry.FileExists(segmentPath))
+                continue;
+            var info = SegmentInfo.ReadFrom(segmentPath);
+            if (info.FieldUsages is not null)
+                continue;
+            using var reader = new SegmentReader(source, info, catalog);
+            inferred[segmentId] = FieldUsages.Infer(reader, info.FieldNames);
+        }
+
+        return inferred;
+    }
+
     private static void MigrateSegmentSidecars(
         string targetDirectory,
         IReadOnlyDictionary<string, string> segmentIdMap,
         HashSet<string> rewrittenTargetPaths,
-        CodecCatalog catalog)
+        CodecCatalog catalog,
+        IReadOnlyDictionary<string, Dictionary<string, FieldUsage>> inferredUsages)
     {
         foreach (var (oldSegmentId, newSegmentId) in segmentIdMap)
         {
@@ -908,6 +936,7 @@ public static class IndexCodecMigrator
                     IsCompoundFile = info.IsCompoundFile,
                     PositionContract = info.PositionContract,
                     FieldNames = info.FieldNames,
+                    FieldUsages = info.FieldUsages ?? inferredUsages.GetValueOrDefault(oldSegmentId),
                     IndexSortFields = info.IndexSortFields,
                     VectorFields = info.VectorFields,
                     SpatialFields = info.SpatialFields,
@@ -1012,7 +1041,8 @@ public static class IndexCodecMigrator
         string targetDirectory,
         IndexCodecMigrationPlan plan,
         IReadOnlyDictionary<string, string> segmentIdMap,
-        int newGeneration)
+        int newGeneration,
+        IReadOnlyDictionary<string, Dictionary<string, FieldUsage>> inferredUsages)
     {
         if (plan.Inventory.SegmentStates.Count != plan.Inventory.SegmentIds.Count)
             throw new InvalidDataException("The selected commit's segment state could not be fully resolved for migration.");
@@ -1042,7 +1072,11 @@ public static class IndexCodecMigrator
             // Migration rewrites codecs, not terms, so the analysis identities carry over unchanged.
             FieldAnalysisIdentities = plan.Inventory.FieldAnalysisIdentities is null
                 ? null
-                : new Dictionary<string, string>(plan.Inventory.FieldAnalysisIdentities, StringComparer.Ordinal)
+                : new Dictionary<string, string>(plan.Inventory.FieldAnalysisIdentities, StringComparer.Ordinal),
+            // Usages carry over; an index that predates them declares what its segments serve (ADR060).
+            FieldUsages = plan.Inventory.FieldUsages is not null
+                ? new Dictionary<string, FieldUsage>(plan.Inventory.FieldUsages, StringComparer.Ordinal)
+                : inferredUsages.Count > 0 ? FieldUsages.Union(inferredUsages.Values) : null
         };
         var json = JsonSerializer.Serialize(commitData, LeanCorpusJsonContext.Default.CommitData);
         var content = CommitFileFormat.Wrap(json);
@@ -1473,43 +1507,43 @@ public static class IndexCodecMigrator
                 var descriptor = catalog.GetFile("leancorpus.postings.data");
                 using var frame = CodecFileWriter.Begin(output, descriptor);
                 var bodyOutput = frame.Output;
-                using var blockWriter = new BlockPostingsWriter(bodyOutput);
+                var encoder = new PostingsTermEncoder(bodyOutput);
 
                 foreach (var (term, offset) in dictionary.EnumerateTerms())
                 {
+                    // Carry the source term's recorded options exactly; inferring them from the
+                    // decoded values would drop frequencies or positions that happen to be trivial.
+                    var sourceMetadata = PostingsTermMetadata.Read(input, offset);
                     var postings = ReadPostingRows(input, offset);
-                    termList.Add(term);
+                    if (postings.Count == 0)
+                        continue;
 
-                    bool hasFreqs = postings.Any(static p => p.Frequency != 1);
-                    bool hasPositions = postings.Any(static p => p.Positions.Length > 0);
-                    bool hasPayloads = postings.Any(static p => p.Payloads.Any(static pl => pl.Length > 0));
+                    bool hasFreqs = sourceMetadata.HasFreqs;
+                    bool hasPositions = sourceMetadata.HasPositions;
+                    bool hasPayloads = sourceMetadata.HasPayloads;
 
                     string fieldName = QualifiedTermHelpers.GetFieldName(term).ToString();
                     normsData.Norms.TryGetValue(fieldName, out var fieldNormBytes);
 
-                    long bodyOffset = bodyOutput.Position;
-                    blockWriter.StartTerm();
+                    encoder.StartTerm(hasFreqs, hasPositions, hasPayloads);
                     foreach (var posting in postings)
                     {
                         int docId = posting.DocId;
                         byte norm = fieldNormBytes is not null && (uint)docId < (uint)fieldNormBytes.Length
                             ? fieldNormBytes[docId]
                             : (byte)0;
-                        blockWriter.AddPosting(docId, hasFreqs ? posting.Frequency : 1, norm);
+                        encoder.AddPosting(docId, posting.Frequency, norm, posting.Positions.Length);
                     }
-                    var metadata = blockWriter.FinishTerm();
+                    encoder.FinishDocuments();
 
                     if (hasPositions)
-                        WritePositionRows(bodyOutput, postings, hasPayloads);
+                    {
+                        foreach (var posting in postings)
+                            encoder.WritePositions(posting.Positions, posting.Payloads);
+                    }
 
-                    long metadataOffset = bodyOutput.Position;
-                    postingsOffsets[term] = metadataOffset;
-                    bodyOutput.WriteInt64(bodyOffset);
-                    bodyOutput.WriteInt32(metadata.DocFreq);
-                    bodyOutput.WriteInt64(metadata.SkipOffset);
-                    bodyOutput.WriteBoolean(hasFreqs);
-                    bodyOutput.WriteBoolean(hasPositions);
-                    bodyOutput.WriteBoolean(hasPayloads);
+                    termList.Add(term);
+                    postingsOffsets[term] = encoder.FinishTerm();
                 }
                 frame.Complete();
             }
@@ -1790,28 +1824,6 @@ public static class IndexCodecMigrator
         }
 
         return rows;
-    }
-
-    private static void WritePositionRows(ISequentialIndexOutput output, List<PostingRow> postings, bool hasPayloads)
-    {
-        foreach (var posting in postings)
-        {
-            output.WriteVarInt(posting.Positions.Length);
-            int previousPosition = 0;
-            for (int i = 0; i < posting.Positions.Length; i++)
-            {
-                output.WriteVarInt(posting.Positions[i] - previousPosition);
-                previousPosition = posting.Positions[i];
-
-                if (hasPayloads)
-                {
-                    var payload = posting.Payloads[i];
-                    output.WriteVarInt(payload.Length);
-                    if (payload.Length > 0)
-                        output.WriteBytes(payload);
-                }
-            }
-        }
     }
 
     private static void RewriteStoredFields(

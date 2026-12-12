@@ -75,6 +75,7 @@ public sealed partial class IndexSearcher
             throw new ArgumentException("At least one sort field is required.", nameof(sorts));
         if (sorts.Count == 1)
             return Search(query, topN, sorts[0], options);
+        FieldUsageGuard.RequireSort(_readers, sorts);
         if (topN <= 0)
             return TopDocs.Empty;
 
@@ -114,6 +115,7 @@ public sealed partial class IndexSearcher
                 "The search-after document is outside this searcher snapshot.");
         if (sorts.Length == 0)
             sorts = [SortField.Score];
+        FieldUsageGuard.RequireSort(_readers, sorts);
 
         ITopNCollectorStrategy strategy = sorts.Length == 1
             && sorts[0].Type == SortFieldType.Score
@@ -145,6 +147,7 @@ public sealed partial class IndexSearcher
             throw new ArgumentException("The search-after value count must match the sort field count.", nameof(afterValues));
         if (topN <= 0)
             return TopDocs.Empty;
+        FieldUsageGuard.RequireSort(_readers, sorts);
 
         for (int i = 0; i < sorts.Count; i++)
         {
@@ -212,6 +215,7 @@ public sealed partial class IndexSearcher
 
         if (topN <= 0)
             return TopDocs.Empty;
+        FieldUsageGuard.RequireSort(_readers, [sort]);
 
         ValidateSortedTopNBudget(topN, options);
         ResetSortedSearchPeakCandidateCountForTesting();

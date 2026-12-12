@@ -25,6 +25,7 @@ public sealed class NumericAggregatorPostHocTests : IDisposable
         Directory.CreateDirectory(_dir);
         using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig
         {
+            Schema = FieldUsageSchemas.SortAndFacet,
             MaxBufferedDocs = 1,
             MergePolicy = NoMergePolicy.Instance,
             DurableCommits = false,

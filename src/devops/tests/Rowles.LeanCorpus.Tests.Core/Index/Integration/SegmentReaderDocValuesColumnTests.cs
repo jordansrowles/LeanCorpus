@@ -20,6 +20,7 @@ public sealed class SegmentReaderDocValuesColumnTests(ITestOutputHelper output)
             using var directory = new MMapDirectory(path);
             using (var writer = new IndexWriter(directory, new IndexWriterConfig
             {
+                Schema = FieldUsageSchemas.SortAndFacet,
                 MaxBufferedDocs = documentCount + 1
             }))
             {
@@ -67,6 +68,7 @@ public sealed class SegmentReaderDocValuesColumnTests(ITestOutputHelper output)
             using var directory = new MMapDirectory(path);
             using (var writer = new IndexWriter(directory, new IndexWriterConfig
             {
+                Schema = FieldUsageSchemas.SortAndFacet,
                 MaxBufferedDocs = documentCount + 1
             }))
             {

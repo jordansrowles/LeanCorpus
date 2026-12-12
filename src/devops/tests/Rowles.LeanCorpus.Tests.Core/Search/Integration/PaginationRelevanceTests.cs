@@ -148,7 +148,7 @@ public sealed class PaginationRelevanceTests : IClassFixture<TestDirectoryFixtur
     {
         string path = SubDir(nameof(FieldMaskingSpanQuery_AllowsCrossFieldPositionComposition));
         var directory = new MMapDirectory(path);
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             var document = new LeanDocument();
             document.Add(new StringField("id", "match"));
@@ -258,7 +258,7 @@ public sealed class PaginationRelevanceTests : IClassFixture<TestDirectoryFixtur
     {
         string path = SubDir(name);
         var directory = new MMapDirectory(path);
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             foreach (var document in documents)
             {
@@ -281,7 +281,7 @@ public sealed class PaginationRelevanceTests : IClassFixture<TestDirectoryFixtur
     {
         string path = SubDir(nameof(CreateSpanSearcher));
         var directory = new MMapDirectory(path);
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             foreach (var (id, body) in new[]
                      {

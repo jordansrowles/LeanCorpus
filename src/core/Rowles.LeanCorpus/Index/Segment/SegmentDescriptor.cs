@@ -23,6 +23,9 @@ public sealed class SegmentDescriptor
         IsCompoundFile = snapshot.IsCompoundFile;
         HasPositionContract = snapshot.HasPositionContract;
         FieldNames = snapshot.FieldNames.AsReadOnly();
+        FieldUsages = snapshot.FieldUsages is null
+            ? null
+            : new ReadOnlyDictionary<string, Rowles.LeanCorpus.Index.Indexer.FieldUsage>(snapshot.FieldUsages);
         IndexSortFields = snapshot.IndexSortFields?.AsReadOnly();
         VectorFields = snapshot.VectorFields.AsReadOnly();
         SpatialFields = snapshot.SpatialFields.AsReadOnly();
@@ -60,6 +63,12 @@ public sealed class SegmentDescriptor
 
     /// <summary>Gets the immutable names of indexed fields in this segment.</summary>
     public IReadOnlyList<string> FieldNames { get; }
+
+    /// <summary>
+    /// Gets the usage each field in this segment was written with, or null when the segment predates
+    /// usage records (ADR060).
+    /// </summary>
+    public IReadOnlyDictionary<string, Rowles.LeanCorpus.Index.Indexer.FieldUsage>? FieldUsages { get; }
 
     /// <summary>Gets the immutable index-sort key, or null when the segment is unsorted.</summary>
     public IReadOnlyList<string>? IndexSortFields { get; }

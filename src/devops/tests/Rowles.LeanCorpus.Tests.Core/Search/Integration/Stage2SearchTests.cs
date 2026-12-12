@@ -89,7 +89,7 @@ public sealed class Stage2SearchTests : IClassFixture<TestDirectoryFixture>
     public void IndexSearcher_WithTfIdfSimilarity_ReturnsResults()
     {
         var dir = new MMapDirectory(SubDir("sim_tfidf"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         var doc = new LeanDocument();
         doc.Add(new TextField("body", "the quick brown fox"));
         writer.AddDocument(doc);
@@ -110,7 +110,7 @@ public sealed class Stage2SearchTests : IClassFixture<TestDirectoryFixture>
     public void FunctionScoreQuery_Multiply_BoostsScoreByFieldValue()
     {
         var dir = new MMapDirectory(SubDir("fsq_multiply"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         for (int i = 1; i <= 3; i++)
         {
             var doc = new LeanDocument();
@@ -136,7 +136,7 @@ public sealed class Stage2SearchTests : IClassFixture<TestDirectoryFixture>
     public void FunctionScoreQuery_Replace_UsesFieldValueAsScore()
     {
         var dir = new MMapDirectory(SubDir("fsq_replace"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         var doc1 = new LeanDocument();
         doc1.Add(new TextField("body", "test"));
         doc1.Add(new NumericField("rank", 100.0));
@@ -176,7 +176,7 @@ public sealed class Stage2SearchTests : IClassFixture<TestDirectoryFixture>
     public void SpanNearQuery_AdjacentTerms_FindsMatch()
     {
         var dir = new MMapDirectory(SubDir("span_near"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         var doc = new LeanDocument();
         doc.Add(new TextField("body", "the quick brown fox jumps over the lazy dog"));
         writer.AddDocument(doc);
@@ -197,7 +197,7 @@ public sealed class Stage2SearchTests : IClassFixture<TestDirectoryFixture>
     public void SpanNearQuery_WithSlop_FindsNonAdjacentTerms()
     {
         var dir = new MMapDirectory(SubDir("span_slop"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         var doc = new LeanDocument();
         doc.Add(new TextField("body", "the quick brown fox jumps over the lazy dog"));
         writer.AddDocument(doc);
@@ -218,7 +218,7 @@ public sealed class Stage2SearchTests : IClassFixture<TestDirectoryFixture>
     public void SpanNearQuery_ExceedsSlop_NoMatch()
     {
         var dir = new MMapDirectory(SubDir("span_noslop"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         var doc = new LeanDocument();
         doc.Add(new TextField("body", "the quick brown fox jumps over the lazy dog"));
         writer.AddDocument(doc);
@@ -239,7 +239,7 @@ public sealed class Stage2SearchTests : IClassFixture<TestDirectoryFixture>
     public void SpanOrQuery_ReturnsUnionOfMatches()
     {
         var dir = new MMapDirectory(SubDir("span_or"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         var doc1 = new LeanDocument();
         doc1.Add(new TextField("body", "the quick fox"));
         writer.AddDocument(doc1);
@@ -263,7 +263,7 @@ public sealed class Stage2SearchTests : IClassFixture<TestDirectoryFixture>
     public void SpanNotQuery_ExcludesMatchingSpans()
     {
         var dir = new MMapDirectory(SubDir("span_not"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         var doc1 = new LeanDocument();
         doc1.Add(new TextField("body", "the quick brown fox"));
         writer.AddDocument(doc1);
@@ -296,7 +296,7 @@ public sealed class Stage2SearchTests : IClassFixture<TestDirectoryFixture>
     public void SearchWithFacets_ReturnsFacetCounts()
     {
         var dir = new MMapDirectory(SubDir("facets"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         foreach (var (color, size) in new[] { ("red", "small"), ("red", "large"), ("blue", "small"), ("blue", "small") })
         {
             var doc = new LeanDocument();

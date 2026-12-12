@@ -21,7 +21,7 @@ public sealed class ApproximateAggregationIntegrationTests : IClassFixture<TestD
         string path = Path.Combine(_fixture.Path, nameof(SearchWithAggregations_HandlesMultiSegmentValuesDuplicatesAndMissing));
         if (Directory.Exists(path)) Directory.Delete(path, true);
         Directory.CreateDirectory(path);
-        using (var writer = new IndexWriter(new MMapDirectory(path), new IndexWriterConfig { MaxBufferedDocs = 1, MergePolicy = NoMergePolicy.Instance }))
+        using (var writer = new IndexWriter(new MMapDirectory(path), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MaxBufferedDocs = 1, MergePolicy = NoMergePolicy.Instance }))
         {
             Add(writer, 1, 10); Add(writer, 1, 100); Add(writer, 2, 1_000); Add(writer);
             writer.Commit();
@@ -42,7 +42,7 @@ public sealed class ApproximateAggregationIntegrationTests : IClassFixture<TestD
     {
         string path = Path.Combine(_fixture.Path, nameof(SearchWithAggregations_ZeroTopNRetainsCountAndResults));
         Directory.CreateDirectory(path);
-        using (var writer = new IndexWriter(new MMapDirectory(path), new IndexWriterConfig()))
+        using (var writer = new IndexWriter(new MMapDirectory(path), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             Add(writer, 1); Add(writer, 2); Add(writer, 2); writer.Commit();
         }
@@ -83,7 +83,7 @@ public sealed class ApproximateAggregationIntegrationTests : IClassFixture<TestD
         {
             if (Directory.Exists(path)) Directory.Delete(path, true);
             Directory.CreateDirectory(path);
-            using var writer = new IndexWriter(new MMapDirectory(path), new IndexWriterConfig { MaxBufferedDocs = maxBufferedDocs, MergePolicy = NoMergePolicy.Instance });
+            using var writer = new IndexWriter(new MMapDirectory(path), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MaxBufferedDocs = maxBufferedDocs, MergePolicy = NoMergePolicy.Instance });
             Add(writer, 10); Add(writer, 100); Add(writer, 1_000);
             var deleted = new LeanDocument(); deleted.Add(new TextField("body", "common")); deleted.Add(new TextField("id", "deleted")); deleted.Add(new Int64Field("value", 9_999, stored: false)); deleted.Add(new Int64Field("latency", 9_999, stored: false)); writer.AddDocument(deleted);
             writer.Commit(); writer.DeleteDocuments(new TermQuery("id", "deleted")); writer.Commit();

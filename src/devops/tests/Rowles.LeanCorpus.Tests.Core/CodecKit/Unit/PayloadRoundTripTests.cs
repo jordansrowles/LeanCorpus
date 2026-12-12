@@ -85,18 +85,10 @@ public sealed class PayloadRoundTripTests : IDisposable
         using var output = new IndexOutput(posPath);
         using var _scope = CodecFileHeader.BeginStreamingWrite(output, CodecConstants.PostingsVersion);
 
-        using var bw = new BlockPostingsWriter(output);
-        long bodyOffset = output.Position;
-        bw.StartTerm();
+        var encoder = new PostingsTermEncoder(output);
+        encoder.StartTerm(hasFreqs: true, hasPositions: false, hasPayloads: false);
         for (int i = 0; i < docIds.Length; i++)
-            bw.AddPosting(docIds[i], freqs[i]);
-        var meta = bw.FinishTerm();
-        termOffset = output.Position;
-        output.WriteInt64(bodyOffset);
-        output.WriteInt32(meta.DocFreq);
-        output.WriteInt64(meta.SkipOffset);
-        output.WriteBoolean(true);
-        output.WriteBoolean(false);
-        output.WriteBoolean(false);
+            encoder.AddPosting(docIds[i], freqs[i], 0, positionCount: 0);
+        termOffset = encoder.FinishTerm();
     }
 }

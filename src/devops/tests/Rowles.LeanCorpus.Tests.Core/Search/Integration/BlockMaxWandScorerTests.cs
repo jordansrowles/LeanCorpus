@@ -295,14 +295,8 @@ public sealed class BlockMaxWandScorerTests
             using var dictionary = TermDictionaryReader.Open(segDic);
             var termEntry = dictionary.EnumerateAllTerms().Single(t => t.Term == "body\0term");
 
-            input.Seek(termEntry.Offset);
-            long docStart = input.ReadInt64();
-            int docFreq = input.ReadInt32();
-            long skipOffset = input.ReadInt64();
-            input.ReadBoolean(); // hasFreqs
-            input.ReadBoolean(); // hasPositions
-            input.ReadBoolean(); // hasPayloads
-            var postings = BlockPostingsEnum.Create(input, docStart, skipOffset, docFreq);
+            var metadata = PostingsTermMetadata.Read(input, termEntry.Offset);
+            var postings = BlockPostingsEnum.Create(input, metadata);
             Assert.True(postings.SkipEntries.Length > 0, "Expected at least one skip entry for 300 docs.");
             foreach (var skip in postings.SkipEntries)
                 Assert.True(skip.MaxNormInBlock > 0, "MaxNormInBlock should carry the real quantised norm after flush.");

@@ -29,6 +29,12 @@ public enum HistoricalIndexFixture
     /// <summary>Package-generated comprehensive 3.1.1 compound release corpus.</summary>
     Version311ReleaseCompound,
 
+    /// <summary>Package-generated 4.1.0 loose postings corpus (postings version 4) with a pinned query manifest.</summary>
+    Version410PostingsLoose,
+
+    /// <summary>Package-generated 4.1.0 compound postings corpus (postings version 4) with a pinned query manifest.</summary>
+    Version410PostingsCompound,
+
     /// <summary>Loose and compound BBQ v2 indexes generated from the pinned 31 October branch baseline.</summary>
     PreV3BbqV2,
 
@@ -98,6 +104,12 @@ public static class HistoricalIndexFixtures
             HistoricalIndexFixture.Version311ReleaseCompound => new(
                 prefix + "3.1.1-release-compound.fixture.b64",
                 "52991bcbe7a5dc553fed239dcbc291f11074220d09bca2ca1077c2d1357e5166"),
+            HistoricalIndexFixture.Version410PostingsLoose => new(
+                prefix + "4.1.0-postings-loose.fixture.b64",
+                "c5870930ee4d38d683b604460a3f935b847f21784ab66b52df4e716ebb396ee9"),
+            HistoricalIndexFixture.Version410PostingsCompound => new(
+                prefix + "4.1.0-postings-compound.fixture.b64",
+                "6b1458296bf0e3c69ea7cc01c4d0428ae4b59a2cbb79e4f1aa75e9d05d90f3c4"),
             HistoricalIndexFixture.PreV3BbqV2 => new(
                 prefix + "pre-v3-bbq-v2.fixture.b64",
                 "189d29dbe1fe84cbd5806ab56c32babcada457efdb1c3ff5da9f6530b11f2b9c"),

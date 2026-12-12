@@ -269,6 +269,8 @@ public sealed class Release311MigrationAcceptanceTests : IDisposable
                     Kind: IndexCodecMigrationActionKind.CoordinatedRewrite, From: (byte?)3, To: (byte?)5),
                 (SegmentId: id, FileName: id + ".dvs", FormatId: "leancorpus.doc-values.sorted",
                     Kind: IndexCodecMigrationActionKind.Rewrite, From: (byte?)2, To: (byte?)3),
+                (SegmentId: id, FileName: id + ".pos", FormatId: "leancorpus.postings.data",
+                    Kind: IndexCodecMigrationActionKind.Rewrite, From: (byte?)4, To: (byte?)CodecConstants.PostingsVersion),
                 (SegmentId: id, FileName: VectorFilePaths.VectorFile(id, "embedding"), FormatId: "leancorpus.vectors.float32",
                     Kind: IndexCodecMigrationActionKind.Rewrite, From: (byte?)1, To: (byte?)2),
             };

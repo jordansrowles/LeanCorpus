@@ -147,7 +147,9 @@ public sealed class IndexerColumnsAndFlushSourceTests
         return new DocumentsWriterPerThread(analyser, new Dictionary<string, IAnalyser>(), new IndexWriterConfig
         {
             DefaultAnalyser = analyser,
-            StoreTermVectors = true
+            StoreTermVectors = true,
+            // Every column kind is exercised, so every field declares sorting and facets.
+            Schema = new IndexSchema { DefaultUsage = FieldUsage.Sort | FieldUsage.Facet }
         });
     }
 
@@ -159,8 +161,7 @@ public sealed class IndexerColumnsAndFlushSourceTests
             "tag",
             "alpha",
             stored: true,
-            boost: 1.5f,
-            docValues: StringDocValues.Sorted | StringDocValues.SortedSet | StringDocValues.Binary));
+            boost: 1.5f));
         document.Add(new NumericField("price", 1.5, stored: true, boost: 1.2f));
         document.Add(new Int64Field("count", 3, stored: true, boost: 1.3f));
         document.Add(new StoredField("note", "stored"));

@@ -20,6 +20,12 @@ internal sealed class CommitData
     /// </summary>
     public Dictionary<string, string>? FieldAnalysisIdentities { get; set; }
 
+    /// <summary>
+    /// The usage declared for every field the index knows (ADR060). Null for commits written before
+    /// usages were recorded.
+    /// </summary>
+    public Dictionary<string, Indexer.FieldUsage>? FieldUsages { get; set; }
+
     internal SegmentCommitState? GetSegmentState(int index)
         => SegmentStates is null ? null : SegmentStates[index];
 
@@ -42,6 +48,14 @@ internal sealed class CommitData
             }
         }
 
+        if (FieldUsages is not null)
+        {
+            foreach (var (field, usage) in FieldUsages)
+            {
+                if (string.IsNullOrEmpty(field) || (usage & ~Indexer.FieldUsages.All) != 0)
+                    throw new InvalidDataException("Commit data has an empty field name or an unknown field usage.");
+            }
+        }
         if (SegmentStates is null)
             return;
 

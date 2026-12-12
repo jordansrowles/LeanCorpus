@@ -16,6 +16,8 @@
 
 - A `server-studio-functional` Playwright suite and a Linux CI job run Studio in Chromium and Firefox under its enforced Content-Security-Policy, failing on any policy violation, console error, request to another origin or unrendered component text, and cover role-limited sessions, revocation, hostile text, phone width, the data-plane tools and live operations. ([c1dfad54e](https://github.com/jordansrowles/LeanCorpus/commit/c1dfad54ec14e22f155a93cf0b50b87b8fd85c07), [98f2a7ca5](https://github.com/jordansrowles/LeanCorpus/commit/98f2a7ca53414dda093d4452f2dbcd00bc834764), [4f99b031b](https://github.com/jordansrowles/LeanCorpus/commit/4f99b031b72255a3dc508247310aaffbdd81e5ba), [e44400962](https://github.com/jordansrowles/LeanCorpus/commit/e444009628856e06a2f75d6692190ef18d7c9659))
 
+- `./devops fixtures` generates a frozen LeanCorpus 4.1.0 postings fixture (loose and compound) from the published package, pinned by package and assembly hash, as the exact-migration oracle for postings version 5. ([7e3904d3e](https://github.com/jordansrowles/LeanCorpus/commit/7e3904d3e54bf0f9e61ac31d421fee7226b65ec7))
+
 ## Changed
 
 - Package validation checks the Fluent UI Blazor packages: the Admin UI consumer is an interactive server host rendering the Admin UI under its own prefix, and both it and the Studio consumer fetch the Fluent UI, Admin UI, Studio and `blazor.web.js` assets from the installed packages; the Studio consumer also checks the Content-Security-Policy. ([84c0980fd](https://github.com/jordansrowles/LeanCorpus/commit/84c0980fd9006ed23b896351e585b673089f43a3))
@@ -28,6 +30,7 @@
 
 ## Fixed
 
+- `./devops report` no longer fails with "An item with the same key has already been added" when two tracked projects share a file name. The project graph is keyed by repository-relative path; each project row also reports its `Path` and `RefPaths`, and dependency cycles are listed by path. ([e0bd98312](https://github.com/jordansrowles/LeanCorpus/commit/e0bd98312f6eadbca6a8e29378f461f173f27999))
 - `./devops pack` no longer rejects a package whose dependency the target framework supplies itself. NuGet prunes such a dependency from that framework's group, as .NET 11 does for `Microsoft.Extensions.DependencyInjection.Abstractions` in `LeanCorpus.DI`; validation now reads the pruned packages from restore output and excuses them for that framework only. ([cb16b669d](https://github.com/jordansrowles/LeanCorpus/commit/cb16b669dd6cf8589f7602ce8b0e35b5148e1a60))
 - The DevOps release archive dependency lock now matches the ILLink version requested by the pinned stable SDK, so locked distribution builds can complete.
 - `./devops docs test` accepts a changelog stream whose only release page is a dated version file, so a release that renames `unreleased.md` no longer fails static validation with "Required staged document is missing". ([fcfce5bfa](https://github.com/jordansrowles/LeanCorpus/commit/fcfce5bfa306e8b8eee90267eda53b23fd6dabf0))

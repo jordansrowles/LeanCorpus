@@ -15,6 +15,7 @@ internal sealed class DwptFlushSnapshot : IDisposable
     internal required long EstimatedBytes { get; init; }
     internal required int DocCount { get; init; }
     internal required HashSet<string> FieldNames { get; init; }
+    internal required Dictionary<string, FieldUsage> FieldUsages { get; init; }
     internal required Dictionary<string, int[]> DocTokenCounts { get; init; }
     internal required Dictionary<string, Dictionary<int, float>> FieldBoosts { get; init; }
     internal required List<int> StoredDocStarts { get; init; }
@@ -55,6 +56,7 @@ internal sealed class DwptFlushSnapshot : IDisposable
             EstimatedBytes = dwpt.EstimatedRamBytes,
             DocCount = dwpt.DocCount,
             FieldNames = dwpt.FieldNames,
+            FieldUsages = dwpt.SegmentFieldUsages(),
             DocTokenCounts = dwpt.DocTokenCounts,
             FieldBoosts = dwpt.FieldBoosts,
             StoredDocStarts = dwpt.StoredDocStarts,

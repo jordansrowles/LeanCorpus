@@ -137,6 +137,7 @@ public sealed class NumericAndGeoReadInvarianceTests : IClassFixture<TestDirecto
         var directory = new MMapDirectory(path);
         using var writer = new IndexWriter(directory, new IndexWriterConfig
         {
+            Schema = FieldUsageSchemas.SortAndFacet,
             MaxBufferedDocs = Math.Max(1, (int)Math.Ceiling(Points.Length / (double)segments)),
             MergePolicy = NoMergePolicy.Instance
         });

@@ -363,6 +363,7 @@ public sealed class SpatialPointFieldKindTests : IDisposable
     private static IndexWriterConfig CreateConfig(int maxBufferedDocs = 10)
         => new()
         {
+            Schema = FieldUsageSchemas.SortAndFacet,
             MaxBufferedDocs = maxBufferedDocs,
             MergeThreshold = 100,
             MergePolicy = NoMergePolicy.Instance

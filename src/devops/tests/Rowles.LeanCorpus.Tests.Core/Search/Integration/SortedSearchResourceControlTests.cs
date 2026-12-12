@@ -25,7 +25,7 @@ public sealed class SortedSearchResourceControlTests : IClassFixture<TestDirecto
     public void SingleSort_PreCancelledOptions_ReturnsEmptyPartialResults()
     {
         using var directory = CreateDirectory(nameof(SingleSort_PreCancelledOptions_ReturnsEmptyPartialResults));
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             AddSortableDocument(writer, rank: 1, tag: "one");
             writer.Commit();
@@ -50,7 +50,7 @@ public sealed class SortedSearchResourceControlTests : IClassFixture<TestDirecto
     public void MultiSort_PreCancelledOptions_ReturnsEmptyPartialResults()
     {
         using var directory = CreateDirectory(nameof(MultiSort_PreCancelledOptions_ReturnsEmptyPartialResults));
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             AddSortableDocument(writer, rank: 1, tag: "one");
             writer.Commit();
@@ -75,7 +75,7 @@ public sealed class SortedSearchResourceControlTests : IClassFixture<TestDirecto
     public void MultiSort_ZeroTimeout_ReturnsEmptyPartialResults()
     {
         using var directory = CreateDirectory(nameof(MultiSort_ZeroTimeout_ReturnsEmptyPartialResults));
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             AddSortableDocument(writer, rank: 1, tag: "one");
             writer.Commit();
@@ -95,7 +95,7 @@ public sealed class SortedSearchResourceControlTests : IClassFixture<TestDirecto
     public void SingleSort_ZeroTimeout_ReturnsEmptyPartialResults()
     {
         using var directory = CreateDirectory(nameof(SingleSort_ZeroTimeout_ReturnsEmptyPartialResults));
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             AddSortableDocument(writer, rank: 1, tag: "one");
             writer.Commit();
@@ -118,7 +118,7 @@ public sealed class SortedSearchResourceControlTests : IClassFixture<TestDirecto
     public void BestFirstGeoAndXY_PreCancelledAndZeroTimeout_ReturnEmptyPartialResults()
     {
         using var directory = CreateDirectory(nameof(BestFirstGeoAndXY_PreCancelledAndZeroTimeout_ReturnEmptyPartialResults));
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance }))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MergePolicy = NoMergePolicy.Instance }))
         {
             AddGeoDocument(writer, "geo", rank: 1, tag: "geo", latitude: 0, longitude: 0.2);
             writer.Commit();
@@ -156,7 +156,7 @@ public sealed class SortedSearchResourceControlTests : IClassFixture<TestDirecto
     public void BestFirstConstantScore_CancelledBeforeTraversal_PreservesCompletedFilterHits()
     {
         using var directory = CreateDirectory(nameof(BestFirstConstantScore_CancelledBeforeTraversal_PreservesCompletedFilterHits));
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             AddGeoDocument(writer, "a", rank: 1, tag: "a", latitude: 0, longitude: 0.1, body: "matching");
             AddGeoDocument(writer, "b", rank: 2, tag: "b", latitude: 0, longitude: 0.2, body: "matching");
@@ -192,7 +192,7 @@ public sealed class SortedSearchResourceControlTests : IClassFixture<TestDirecto
     public void BestFirstConstantScore_PreCancelledAndZeroTimeout_SkipFilterPreparation()
     {
         using var directory = CreateDirectory(nameof(BestFirstConstantScore_PreCancelledAndZeroTimeout_SkipFilterPreparation));
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             AddGeoDocument(writer, "one", 1, "one", 0, 0.1, body: "matching");
             writer.Commit();
@@ -231,7 +231,7 @@ public sealed class SortedSearchResourceControlTests : IClassFixture<TestDirecto
     public void ConstantScoreNearest_WithoutResourceLimit_HasExactHitsAndScores()
     {
         using var directory = CreateDirectory(nameof(ConstantScoreNearest_WithoutResourceLimit_HasExactHitsAndScores));
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             AddGeoDocument(writer, "far", rank: 1, tag: "far", latitude: 0, longitude: 0.3, body: "matching");
             AddGeoDocument(writer, "near", rank: 2, tag: "near", latitude: 0, longitude: 0.1, body: "matching");
@@ -257,7 +257,7 @@ public sealed class SortedSearchResourceControlTests : IClassFixture<TestDirecto
     public void SpatialFallback_PreCancelledOrZeroTimeout_ReturnsEmptyPartialResults(bool useZeroTimeout)
     {
         using var directory = CreateDirectory($"{nameof(SpatialFallback_PreCancelledOrZeroTimeout_ReturnsEmptyPartialResults)}_{useZeroTimeout}");
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance }))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MergePolicy = NoMergePolicy.Instance }))
         {
             AddGeoDocument(writer, "geo", rank: 1, tag: "geo", latitude: 0, longitude: 0.2);
             writer.Commit();
@@ -294,7 +294,7 @@ public sealed class SortedSearchResourceControlTests : IClassFixture<TestDirecto
     public void SingleSortFallback_GeoAndXYOrderMatchesIndependentDistanceOracle()
     {
         using var geoDirectory = CreateDirectory(nameof(SingleSortFallback_GeoAndXYOrderMatchesIndependentDistanceOracle) + "_geo");
-        using (var writer = new IndexWriter(geoDirectory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(geoDirectory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             AddGeoDocument(writer, "g0", 0, "g", 0, 0.6);
             AddGeoDocument(writer, "g1", 0, "g", 0, -0.2);
@@ -321,7 +321,7 @@ public sealed class SortedSearchResourceControlTests : IClassFixture<TestDirecto
         }
 
         using var xyDirectory = CreateDirectory(nameof(SingleSortFallback_GeoAndXYOrderMatchesIndependentDistanceOracle) + "_xy");
-        using (var writer = new IndexWriter(xyDirectory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(xyDirectory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             AddXYDocument(writer, "x0", 0, "x", 10, 0);
             AddXYDocument(writer, "x1", 0, "x", 2, 0);
@@ -351,7 +351,7 @@ public sealed class SortedSearchResourceControlTests : IClassFixture<TestDirecto
     {
         using var directory = CreateDirectory(nameof(MultiSort_MatchesIndependentOracleAndSearchAfterKeepsMissingBoundaryStable));
         var rows = new List<SpatialSortRow>();
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance }))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MergePolicy = NoMergePolicy.Instance }))
         {
             rows.Add(new SpatialSortRow("geo-near", 0.1, 2, "b"));
             rows.Add(new SpatialSortRow("geo-mid", 0.3, 2, "a"));
@@ -449,6 +449,7 @@ public sealed class SortedSearchResourceControlTests : IClassFixture<TestDirecto
         using var directory = CreateDirectory(nameof(IndexSortEarlyTermination_IsBoundedAndStopsAtSegmentCheckpoints));
         using (var writer = new IndexWriter(directory, new IndexWriterConfig
                {
+                   Schema = FieldUsageSchemas.SortAndFacet,
                    IndexSort = new IndexSort(SortField.Numeric("rank")),
                    MergePolicy = NoMergePolicy.Instance
                }))
@@ -513,7 +514,7 @@ public sealed class SortedSearchResourceControlTests : IClassFixture<TestDirecto
     public void MaxResultBytes_RejectsOversizedSortedHeapBeforeAnySearchCheckpoint()
     {
         using var directory = CreateDirectory(nameof(MaxResultBytes_RejectsOversizedSortedHeapBeforeAnySearchCheckpoint));
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             AddGeoDocument(writer, "one", 1, "one", 0, 0.1);
             writer.Commit();
@@ -545,7 +546,7 @@ public sealed class SortedSearchResourceControlTests : IClassFixture<TestDirecto
         using var directory = CreateDirectory(nameof(LargeSortedQueries_RetainOnlyTopN_ForSingleMultiAndSpatialPaths));
         const int documentCount = 100_000;
         const int topN = 10;
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance }))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MergePolicy = NoMergePolicy.Instance }))
         {
             for (int i = 0; i < documentCount; i++)
             {
@@ -631,7 +632,7 @@ public sealed class SortedSearchResourceControlTests : IClassFixture<TestDirecto
     private MMapDirectory CreateThreeSegmentIndex(string name)
     {
         var directory = CreateDirectory(name);
-        using var writer = new IndexWriter(directory, new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance });
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MergePolicy = NoMergePolicy.Instance });
         for (int i = 0; i < 3; i++)
         {
             AddSortableDocument(writer, i, $"tag-{i}", $"doc-{i}");

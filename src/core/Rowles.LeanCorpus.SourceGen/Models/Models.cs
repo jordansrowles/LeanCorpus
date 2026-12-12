@@ -56,7 +56,8 @@ internal sealed record FieldModel(
     bool IsRequired,
     bool IsNullable,
     bool CanAssignFromGeneratedCode,
-    Location? Location);
+    Location? Location,
+    int Usage = 0);
 
 internal sealed record DocumentModel(
     string TypeName,

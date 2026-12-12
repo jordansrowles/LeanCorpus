@@ -213,7 +213,7 @@ public sealed class ReaderManagerAndMultiReaderTests : IDisposable
         using var secondDirectory = new MMapDirectory(secondPath);
         using var oldReader = new MultiReader([firstDirectory, secondDirectory]);
 
-        using (var writer = new IndexWriter(firstDirectory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(firstDirectory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             writer.AddDocument(CreateDocument("after"));
             writer.Commit();
@@ -299,7 +299,7 @@ public sealed class ReaderManagerAndMultiReaderTests : IDisposable
         var path = Path.Combine(_root, name);
         Directory.CreateDirectory(path);
         using var directory = new MMapDirectory(path);
-        using var writer = new IndexWriter(directory, new IndexWriterConfig());
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         for (int i = 0; i < bodies.Length; i++)
         {
             var document = CreateDocument(bodies[i]);

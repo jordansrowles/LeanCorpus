@@ -30,7 +30,7 @@ internal sealed class LeanCorpusDocumentMapper(ILogger<LeanCorpusDocumentMapper>
                 throw new InvalidDataException("Orchard supplied a document without an ID.");
 
             var document = new LeanDocument();
-            document.Add(new StringField(DocumentIdField, documentIndex.Id, stored: true, boost: 1, storeDocValues: true));
+            document.Add(new StringField(DocumentIdField, documentIndex.Id, stored: true));
             string contentItemId;
             if (documentIndex is ContentItemDocumentIndex contentItemDocument)
             {
@@ -38,14 +38,14 @@ internal sealed class LeanCorpusDocumentMapper(ILogger<LeanCorpusDocumentMapper>
                 string? versionId = contentItemDocument.ContentItemVersionId;
                 document.Add(string.IsNullOrWhiteSpace(versionId)
                     ? new StringField(ContentItemVersionIdField + NullSuffix, "true", stored: false, boost: 1,
-                        storeDocValues: false, indexOptions: FieldIndexOptions.DocsOnly)
+                        indexOptions: FieldIndexOptions.DocsOnly)
                     : new StringField(ContentItemVersionIdField, versionId));
             }
             else
             {
                 contentItemId = documentIndex.Id;
                 document.Add(new StringField(ContentItemVersionIdField + NullSuffix, "true", stored: false, boost: 1,
-                    storeDocValues: false, indexOptions: FieldIndexOptions.DocsOnly));
+                    indexOptions: FieldIndexOptions.DocsOnly));
             }
             document.Add(new StringField(ContentItemIdField,
                 string.IsNullOrWhiteSpace(contentItemId) ? documentIndex.Id : contentItemId));
@@ -94,7 +94,7 @@ internal sealed class LeanCorpusDocumentMapper(ILogger<LeanCorpusDocumentMapper>
                 {
                     if (value is null)
                     {
-                        document.Add(new StringField(group.Key + NullSuffix, "true", stored: false, boost: 1, storeDocValues: false,
+                        document.Add(new StringField(group.Key + NullSuffix, "true", stored: false, boost: 1,
                             indexOptions: FieldIndexOptions.DocsOnly));
                         continue;
                     }
