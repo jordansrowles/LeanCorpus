@@ -51,8 +51,9 @@ Versions marked *unreleased* are in development and can change before release.
   later. The 4.1 packs first published under `Rowles.LeanCorpus.*` IDs are
   unlisted; use the `LeanCorpus.*` IDs.
 - **LeanCorpus.Options and LeanCorpus.DI** depend on the index handle and
-  configuration profile types added in 5.0 (ADR059) and cannot be used with
-  4.x.
+  configuration profile types added in 5.0
+  ([ADR059](../articles/ADRs/ADR059-public-index-handles-and-hosting-packages.md))
+  and cannot be used with 4.x.
 - **Community Server** packages are unreleased previews for the 5.0 line and are
   not covered by this matrix.
 
