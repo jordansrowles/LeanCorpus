@@ -132,3 +132,4 @@ while making every build reproducible.
 | --- | --- | --- | --- |
 | 2026-12-01 | Proposed | Original proposal recorded. | `#142` |
 | 2026-12-04 | Accepted | Accepted for the LeanCorpus 4.1.0 and Rowles.Text 2.1.0 release, which ships the four packs at 1.0.0. | `#145` |
+| 2026-12-12 | Amended | Core 5.0 and Text 3.0 remove `ChineseLexicon`; Chinese factory analysis and default identity lookup require `UseLexicon` registration. | `535382d41` |

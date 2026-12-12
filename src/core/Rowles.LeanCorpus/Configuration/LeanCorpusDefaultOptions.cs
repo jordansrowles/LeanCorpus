@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Annotations;
 using Rowles.LeanCorpus.Analysis;
 using Rowles.LeanCorpus.Analysis.Analysers;
 using Rowles.LeanCorpus.Analysis.Filters;
@@ -136,7 +137,6 @@ public sealed class IndexWriterDefaultOptions
         VectorQuantisation = Get(snapshot.VectorQuantisation);
         BuildHnswOnFlush = Get(snapshot.BuildHnswOnFlush);
         HnswSeed = snapshot.HnswSeed.IsSet ? snapshot.HnswSeed.Value : null;
-        TrackSequenceNumbers = Get(snapshot.TrackSequenceNumbers);
         SoftDeletesEnabled = Get(snapshot.SoftDeletesEnabled);
         SoftDeleteRetentionSeconds = Get(snapshot.SoftDeleteRetentionSeconds);
         DeletionPolicyFactory = GetReference(snapshot.DeletionPolicyFactory);
@@ -197,8 +197,6 @@ public sealed class IndexWriterDefaultOptions
     public bool? BuildHnswOnFlush { get; set; }
     /// <summary>Gets or sets the optional HNSW seed. Null clears the override.</summary>
     public long? HnswSeed { get; set; }
-    /// <summary>Gets or sets whether sequence numbers are tracked.</summary>
-    public bool? TrackSequenceNumbers { get; set; }
     /// <summary>Gets or sets whether soft deletes are enabled.</summary>
     public bool? SoftDeletesEnabled { get; set; }
     /// <summary>Gets or sets the soft-delete retention period in seconds.</summary>
@@ -241,7 +239,6 @@ public sealed class IndexWriterDefaultOptions
             VectorQuantisation = ToOverride(VectorQuantisation),
             BuildHnswOnFlush = ToOverride(BuildHnswOnFlush),
             HnswSeed = HnswSeed.HasValue ? DefaultOverride<long?>.Set(HnswSeed) : DefaultOverride<long?>.Unset,
-            TrackSequenceNumbers = ToOverride(TrackSequenceNumbers),
             SoftDeletesEnabled = ToOverride(SoftDeletesEnabled),
             SoftDeleteRetentionSeconds = ToOverride(SoftDeleteRetentionSeconds),
             DeletionPolicyFactory = DeletionPolicyFactory is null ? DefaultOverride<Func<IIndexDeletionPolicy>>.Unset : DefaultOverride<Func<IIndexDeletionPolicy>>.Set(DeletionPolicyFactory),

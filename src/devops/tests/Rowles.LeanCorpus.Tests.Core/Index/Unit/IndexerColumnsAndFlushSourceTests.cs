@@ -104,15 +104,13 @@ public sealed class IndexerColumnsAndFlushSourceTests
         Assert.Contains(Enumerable.Range(0, batch.Postings.TermCount),
             termId => Encoding.UTF8.GetString(batch.Postings.GetTerm(termId)) == "body\0alpha");
 
-        var pending = new FlushPendingState(batch, 4, 0, 10, 10)
+        var pending = new FlushPendingState(batch, 4, 0)
         {
             ExecutionTask = Task.FromResult(new SegmentInfo { SegmentId = "seg_4", DocCount = 1 })
         };
 
         Assert.Equal(1, pending.DocCount);
         Assert.Equal(4, pending.SegmentOrdinal);
-        Assert.Equal(10, pending.SeqStart);
-        Assert.Equal(10, pending.SeqEnd);
         Assert.Equal("seg_4", pending.ExecutionTask!.Result.SegmentId);
         batch.Dispose();
     }

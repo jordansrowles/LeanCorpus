@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Annotations;
 using System.Collections.ObjectModel;
 
 namespace Rowles.LeanCorpus.Index.Segment;
@@ -30,8 +31,6 @@ public sealed class SegmentDescriptor
         VectorFields = snapshot.VectorFields.AsReadOnly();
         SpatialFields = snapshot.SpatialFields.AsReadOnly();
         DelGeneration = snapshot.DelGeneration;
-        MinSequenceNumber = snapshot.MinSequenceNumber;
-        MaxSequenceNumber = snapshot.MaxSequenceNumber;
         EarliestSoftDeleteTimestamp = snapshot.EarliestSoftDeleteTimestamp;
     }
 
@@ -81,12 +80,6 @@ public sealed class SegmentDescriptor
 
     /// <summary>Gets the deletion generation selected by this reader, or null for legacy state.</summary>
     public int? DelGeneration { get; }
-
-    /// <summary>Gets the inclusive lower sequence-number bound, when sequence tracking is enabled.</summary>
-    public long? MinSequenceNumber { get; }
-
-    /// <summary>Gets the inclusive upper sequence-number bound, when sequence tracking is enabled.</summary>
-    public long? MaxSequenceNumber { get; }
 
     /// <summary>Gets the earliest soft-delete timestamp captured for this segment.</summary>
     public long? EarliestSoftDeleteTimestamp { get; }

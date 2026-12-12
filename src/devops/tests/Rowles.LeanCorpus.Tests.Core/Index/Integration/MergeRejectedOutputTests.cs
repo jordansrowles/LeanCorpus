@@ -98,8 +98,13 @@ public sealed class MergeRejectedOutputTests : IClassFixture<TestDirectoryFixtur
         IndexSources(writer);
         var committedIds = SegmentIds(writer);
 
-        // Change a source's deletion state after source capture and before adoption.
-        writer.Config.MergeStarting = () => writer.UpdateDocument("id", "first", Document("updated"));
+        // Change a source's deletion state after source capture and before adoption. Updates queue
+        // their delete (#166), so a near-real-time refresh applies it to the captured source.
+        writer.Config.MergeStarting = () =>
+        {
+            writer.UpdateDocument("id", "first", Document("updated"));
+            _ = writer.GetNrtSegments();
+        };
         policy.Enabled = true;
         MergeScheduler.ScheduleBackgroundMerge(writer);
         Assert.NotNull(writer.MergeTask);

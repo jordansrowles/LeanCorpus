@@ -1,4 +1,5 @@
-﻿using Rowles.LeanCorpus.Analysis;
+﻿using Rowles.LeanCorpus.Annotations;
+using Rowles.LeanCorpus.Analysis;
 using Rowles.LeanCorpus.Analysis.Analysers;
 using Rowles.LeanCorpus.Codecs.StoredFields;
 using Rowles.LeanCorpus.Index;
@@ -58,7 +59,6 @@ public sealed class IndexWriterConfig
         BuildHnswOnFlush = Effective(defaults.BuildHnswOnFlush, BuildHnswOnFlush);
         if (defaults.HnswSeed.IsSet)
             HnswSeed = defaults.HnswSeed.Value;
-        TrackSequenceNumbers = Effective(defaults.TrackSequenceNumbers, TrackSequenceNumbers);
         SoftDeletesEnabled = Effective(defaults.SoftDeletesEnabled, SoftDeletesEnabled);
         SoftDeleteRetentionSeconds = Effective(defaults.SoftDeleteRetentionSeconds, SoftDeleteRetentionSeconds);
 
@@ -216,6 +216,9 @@ public sealed class IndexWriterConfig
 
     /// <summary>Test-only callback invoked after physical-flush admission.</summary>
     internal Action? PhysicalFlushStarted { get; set; }
+
+    /// <summary>Test-only callback invoked after a document block acquires each admission permit.</summary>
+    internal Action? AdmissionPermitAcquired { get; set; }
 
     /// <summary>Test-only barrier after merge source ownership has been acquired.</summary>
     internal Action? MergeStarting { get; set; }
@@ -402,14 +405,6 @@ public sealed class IndexWriterConfig
     /// stay reproducible. Default: <c>null</c>.
     /// </summary>
     public long? HnswSeed { get; set; }
-
-    /// <summary>
-    /// When <c>true</c>, detached flushes reserve monotonically-increasing sequence ranges
-    /// and persist those ranges in segment metadata. These are flush-generation ranges,
-    /// not a guarantee of strict concurrent document-admission order.
-    /// Default: <c>false</c> (off for backward compatibility).
-    /// </summary>
-    public bool TrackSequenceNumbers { get; set; }
 
     /// <summary>
     /// When <c>true</c>, soft-deleted documents are retained on disk until

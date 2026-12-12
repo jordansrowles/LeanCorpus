@@ -15,9 +15,7 @@ internal sealed class SegmentMergePlan(
     HashSet<string> fieldNames,
     string[]? indexSortFields,
     List<SpatialFieldInfo> spatialFields,
-    Dictionary<string, VectorFieldContract> vectorContracts,
-    long? minimumSequenceNumber,
-    long? maximumSequenceNumber)
+    Dictionary<string, VectorFieldContract> vectorContracts)
 {
     internal IReadOnlyList<SegmentInfo> Segments { get; } = segments.AsReadOnly();
     internal IReadOnlyDictionary<string, SegmentReader> Readers { get; } = readers;
@@ -33,8 +31,6 @@ internal sealed class SegmentMergePlan(
     internal IReadOnlyList<SpatialFieldInfo> SpatialFields { get; } = spatialFields.AsReadOnly();
     internal IReadOnlyDictionary<string, VectorFieldContract> VectorContracts { get; } =
         new System.Collections.ObjectModel.ReadOnlyDictionary<string, VectorFieldContract>(vectorContracts);
-    internal long? MinimumSequenceNumber { get; } = minimumSequenceNumber;
-    internal long? MaximumSequenceNumber { get; } = maximumSequenceNumber;
 }
 
 internal readonly record struct VectorFieldContract(int Dimension, bool Normalised);

@@ -941,8 +941,6 @@ public static class IndexCodecMigrator
                     VectorFields = info.VectorFields,
                     SpatialFields = info.SpatialFields,
                     DelGeneration = info.DelGeneration,
-                    MinSequenceNumber = info.MinSequenceNumber,
-                    MaxSequenceNumber = info.MaxSequenceNumber,
                     EarliestSoftDeleteTimestamp = info.EarliestSoftDeleteTimestamp
                 };
                 newInfo.WriteTo(Path.Combine(targetDirectory, newSegmentId + ".seg"));

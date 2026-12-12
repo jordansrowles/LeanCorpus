@@ -28,19 +28,10 @@ internal sealed class FlushCoordinator
         lock (_gate)
         {
             int segmentOrdinal = _writer.ReserveSegmentOrdinal();
-            long seqStart = 0;
-            long seqEnd = 0;
-            if (_writer.Config.TrackSequenceNumbers)
-            {
-                seqEnd = Interlocked.Add(ref _writer.NextSequenceNumberMut, snapshot.DocCount);
-                seqStart = seqEnd - snapshot.DocCount;
-            }
             _pending.Add(new FlushPendingState(
                 snapshot,
                 segmentOrdinal,
-                commitGeneration,
-                seqStart,
-                seqEnd));
+                commitGeneration));
             Volatile.Write(ref _pendingCountSnapshot, _pending.Count);
             _writer.Config.FlushSubmissionReserved?.Invoke();
             StartEligibleExecutions();
@@ -73,6 +64,7 @@ internal sealed class FlushCoordinator
                     if (!state.Published)
                     {
                         _writer.CommittedSegments.Add(segment);
+                        _writer.RetainAdmissionSequences(segment, state.DocSequences);
                         _writer.ContentChangedSinceCommit = true;
                         state.Published = true;
                         Diagnostics.AsyncIndexingDiagnostics.RecordPublishedSegments(1);
@@ -136,6 +128,7 @@ internal sealed class FlushCoordinator
                         if (!state.Published)
                         {
                             _writer.CommittedSegments.Add(segment);
+                            _writer.RetainAdmissionSequences(segment, state.DocSequences);
                             _writer.ContentChangedSinceCommit = true;
                             state.Published = true;
                             Diagnostics.AsyncIndexingDiagnostics.RecordPublishedSegments(1);
@@ -234,9 +227,12 @@ internal sealed class FlushCoordinator
         {
             Interlocked.Increment(ref _writer.ActiveFlushCount);
             _writer.Config.PhysicalFlushStarted?.Invoke();
-            return SegmentFlusher.FlushFromSnapshot(snapshot, _writer.Config,
+            var segment = SegmentFlusher.FlushFromSnapshot(snapshot, _writer.Config,
                 _writer.Directory.DirectoryPath, state.SegmentOrdinal,
-                state.CommitGeneration, state.SeqStart, state.SeqEnd, _writer.CompoundPacks, _writer.Trace);
+                state.CommitGeneration, out int[]? inversePerm,
+                _writer.CompoundPacks, _writer.Trace);
+            state.DocSequences = OrderDocSequences(snapshot.DocSequences, inversePerm);
+            return segment;
         }
         catch (Exception ex)
         {
@@ -264,6 +260,15 @@ internal sealed class FlushCoordinator
                 Interlocked.Decrement(ref _writer.ActiveFlushCount);
             }
         }
+    }
+
+    /// <summary>Maps admission numbers from buffer order to segment order after an index sort.</summary>
+    private static long[] OrderDocSequences(List<long> bufferOrder, int[]? inversePerm)
+    {
+        var segmentOrder = new long[bufferOrder.Count];
+        for (int i = 0; i < bufferOrder.Count; i++)
+            segmentOrder[inversePerm is null ? i : inversePerm[i]] = bufferOrder[i];
+        return segmentOrder;
     }
 
     private void ExecutionFinished()

@@ -8,7 +8,7 @@ using Rowles.LeanCorpus.Tests.Shared.Fixtures;
 
 namespace Rowles.LeanCorpus.Tests.Core.Index;
 
-/// <summary>Regression coverage for ordered batched replacement updates.</summary>
+/// <summary>Regression coverage for ordered repeated and batched replacement updates.</summary>
 [Category(TestCategory.Integration)]
 [Area(TestArea.Index)]
 public sealed class IndexWriterBulkUpdateTests : IClassFixture<TestDirectoryFixture>
@@ -23,8 +23,8 @@ public sealed class IndexWriterBulkUpdateTests : IClassFixture<TestDirectoryFixt
         _output = output;
     }
 
-    [Fact(DisplayName = "Replacement Batch: Applies Deletes Once And Forms One Segment")]
-    public void ReplacementBatch_AppliesDeletesOnceAndFormsOneSegment()
+    [Fact(DisplayName = "Replacement Updates: Repeated And Batched Updates Apply Deletes Once And Form One Segment")]
+    public void ReplacementUpdates_ApplyDeletesOnceAndFormOneSegment()
     {
         string oldPath = NewPath("unbatched");
         string batchPath = NewPath("batched");
@@ -69,10 +69,12 @@ public sealed class IndexWriterBulkUpdateTests : IClassFixture<TestDirectoryFixt
         _output.WriteLine(
             $"Repeated UpdateDocument: {oldMetrics.DeleteApplicationCount} deletion passes, {oldSegmentGrowth} segments added; batch: {batchMetrics.DeleteApplicationCount} deletion pass, {batchSegmentGrowth} segment added.");
 
-        Assert.Equal(ReplacementCount, oldMetrics.DeleteApplicationCount);
+        // Updates no longer flush the buffer or apply deletes per call (#166): both paths
+        // defer the deletes to one commit-time pass and buffer replacements into one segment.
+        Assert.Equal(1, oldMetrics.DeleteApplicationCount);
         Assert.Equal(ReplacementCount, oldMetrics.DeleteTermCount);
-        Assert.Equal(ReplacementCount, oldMetrics.ChangedSegmentCount);
-        Assert.Equal(ReplacementCount, oldSegmentGrowth);
+        Assert.Equal(1, oldMetrics.ChangedSegmentCount);
+        Assert.Equal(1, oldSegmentGrowth);
 
         Assert.Equal(1, batchMetrics.DeleteApplicationCount);
         Assert.Equal(ReplacementCount, batchMetrics.DeleteTermCount);

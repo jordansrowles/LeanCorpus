@@ -519,47 +519,6 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
     }
 
     [Fact(Timeout = 30_000)]
-    public void SequenceNumberRanges_AreUniqueNonOverlappingAndPersistedOnReopen()
-    {
-        string path = SubDir(nameof(SequenceNumberRanges_AreUniqueNonOverlappingAndPersistedOnReopen));
-        var config = new IndexWriterConfig
-        {
-            IndexingConcurrency = 2,
-            MaxBufferedDocs = 1,
-            MaxConcurrentFlushes = 2,
-            MergePolicy = NoMergePolicy.Instance,
-            TrackSequenceNumbers = true
-        };
-
-        using (var writer = new IndexWriter(new MMapDirectory(path), config))
-        {
-            writer.AddDocumentsConcurrent(Enumerable.Range(0, 20)
-                .Select(i => Document(i.ToString(System.Globalization.CultureInfo.InvariantCulture), "sequence"))
-                .ToArray());
-            writer.Commit();
-            AssertSequenceRanges(writer.CommittedSegments, expectedDocumentCount: 20);
-            Assert.Equal(20, writer.NextSequenceNumber);
-        }
-
-        using var reopened = new IndexWriter(new MMapDirectory(path), config);
-        AssertSequenceRanges(reopened.CommittedSegments, expectedDocumentCount: 20);
-        Assert.Equal(20, reopened.NextSequenceNumber);
-    }
-
-    [Fact]
-    public void EmptyCommittedIndex_RestoresSequenceNumberZero()
-    {
-        string path = SubDir(nameof(EmptyCommittedIndex_RestoresSequenceNumberZero));
-        var config = new IndexWriterConfig { TrackSequenceNumbers = true };
-
-        using (var writer = new IndexWriter(new MMapDirectory(path), config))
-            writer.Commit();
-
-        using var reopened = new IndexWriter(new MMapDirectory(path), config);
-        Assert.Equal(0, reopened.NextSequenceNumber);
-    }
-
-    [Fact(Timeout = 30_000)]
     public async Task FatalReconciliation_ReleasesBackpressureForAlreadyAdmittedProducer()
     {
         using var fatalEntered = new ManualResetEventSlim();
@@ -1011,30 +970,6 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
         document.Add(new StringField("id", id));
         document.Add(new TextField("body", body));
         return document;
-    }
-
-    private static void AssertSequenceRanges(IEnumerable<SegmentInfo> segments, int expectedDocumentCount)
-    {
-        var ranges = segments
-            .Select(segment => (segment.MinSequenceNumber, segment.MaxSequenceNumber))
-            .OrderBy(range => range.MinSequenceNumber)
-            .ToArray();
-
-        Assert.NotEmpty(ranges);
-        Assert.All(ranges, range =>
-        {
-            Assert.NotNull(range.MinSequenceNumber);
-            Assert.NotNull(range.MaxSequenceNumber);
-        });
-
-        long expectedStart = 0;
-        foreach (var (start, end) in ranges)
-        {
-            Assert.Equal(expectedStart, start!.Value);
-            Assert.True(end!.Value >= start.Value);
-            expectedStart = end.Value + 1;
-        }
-        Assert.Equal(expectedDocumentCount, expectedStart);
     }
 
     private static void UpdateMaximum(ref int target, int candidate)

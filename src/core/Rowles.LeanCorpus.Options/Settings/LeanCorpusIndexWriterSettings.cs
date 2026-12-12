@@ -86,9 +86,6 @@ public sealed class LeanCorpusIndexWriterSettings
     /// <summary>Gets or sets <see cref="IndexWriterConfig.HnswSeed"/>.</summary>
     public long? HnswSeed { get; set; }
 
-    /// <summary>Gets or sets <see cref="IndexWriterConfig.TrackSequenceNumbers"/>.</summary>
-    public bool? TrackSequenceNumbers { get; set; }
-
     /// <summary>Gets or sets <see cref="IndexWriterConfig.SoftDeletesEnabled"/>.</summary>
     public bool? SoftDeletesEnabled { get; set; }
 
@@ -126,7 +123,6 @@ public sealed class LeanCorpusIndexWriterSettings
         target.VectorQuantisation = VectorQuantisation ?? target.VectorQuantisation;
         target.BuildHnswOnFlush = BuildHnswOnFlush ?? target.BuildHnswOnFlush;
         target.HnswSeed = HnswSeed ?? target.HnswSeed;
-        target.TrackSequenceNumbers = TrackSequenceNumbers ?? target.TrackSequenceNumbers;
         target.SoftDeletesEnabled = SoftDeletesEnabled ?? target.SoftDeletesEnabled;
         target.SoftDeleteRetentionSeconds = SoftDeleteRetentionSeconds ?? target.SoftDeleteRetentionSeconds;
         target.Hnsw.M = Hnsw.M ?? target.Hnsw.M;

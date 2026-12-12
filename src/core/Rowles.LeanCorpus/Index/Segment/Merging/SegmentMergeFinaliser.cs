@@ -38,8 +38,6 @@ internal static class SegmentMergeFinaliser
             IndexSortFields = plan.IndexSortFields?.ToList(),
             VectorFields = mergedVectorFields,
             SpatialFields = plan.SpatialFields.ToList(),
-            MinSequenceNumber = plan.MinimumSequenceNumber,
-            MaxSequenceNumber = plan.MaximumSequenceNumber,
             EarliestSoftDeleteTimestamp = mergedLiveDocs?.EarliestSoftDeleteTimestamp,
         };
         checkpoints?.Reach(Diagnostics.StoreCheckpoint.SegmentFilesComplete);

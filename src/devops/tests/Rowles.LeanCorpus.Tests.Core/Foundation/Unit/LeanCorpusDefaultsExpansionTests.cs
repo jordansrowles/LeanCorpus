@@ -57,7 +57,6 @@ public sealed class LeanCorpusDefaultsExpansionTests
             Assert.Equal(VectorQuantisation.None, writer.VectorQuantisation);
             Assert.False(writer.BuildHnswOnFlush);
             Assert.Null(writer.HnswSeed);
-            Assert.False(writer.TrackSequenceNumbers);
             Assert.False(writer.SoftDeletesEnabled);
             Assert.Equal(86_400, writer.SoftDeleteRetentionSeconds);
 
@@ -126,7 +125,6 @@ public sealed class LeanCorpusDefaultsExpansionTests
                 options.IndexWriter.VectorQuantisation = VectorQuantisation.None;
                 options.IndexWriter.BuildHnswOnFlush = false;
                 options.IndexWriter.HnswSeed = 42;
-                options.IndexWriter.TrackSequenceNumbers = true;
                 options.IndexWriter.SoftDeletesEnabled = true;
                 options.IndexWriter.SoftDeleteRetentionSeconds = 60;
                 options.IndexWriter.Hnsw.M = 24;
@@ -162,7 +160,6 @@ public sealed class LeanCorpusDefaultsExpansionTests
             Assert.Equal(VectorQuantisation.None, config.VectorQuantisation);
             Assert.False(config.BuildHnswOnFlush);
             Assert.Equal(42, config.HnswSeed);
-            Assert.True(config.TrackSequenceNumbers);
             Assert.True(config.SoftDeletesEnabled);
             Assert.Equal(60, config.SoftDeleteRetentionSeconds);
             Assert.Equal(24, config.HnswBuildConfig.M);

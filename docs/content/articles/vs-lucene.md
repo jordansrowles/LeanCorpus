@@ -161,7 +161,7 @@ Lucene (Java) refers to Lucene 10.6.0. Last audited on 18 November 2026.
 | Durable commits (fsync) | ✔   `IndexWriterConfig.DurableCommits` | ◐ | ◐ | Explicit fsync-before-rename guard with graceful fallback. |
 | Atomic document add | ✔   `writer.AddDocument()` | ✔ | ✔ | |
 | Atomic update (delete-then-add) | ✔   `writer.UpdateDocument()` | ✔ | ✔ | |
-| Delete by query | ✔   `writer.DeleteDocuments()` | ✔ | ✔ | |
+| Delete by query | ✔   `writer.DeleteDocuments(Query)` | ✔ | ✔ | Deletes apply only to documents added before them. |
 | Block-join indexing (nested docs) | ✔   `writer.AddDocumentBlock()` | ✔ | ✔ | |
 | Index sort at write time | ✔   `IndexSort` / `IndexWriterConfig.IndexSort` | ❌ | ✔ | Supports numeric and string DocValues field sorts; Lucene.NET 4.8 has no native index sorting. |
 | Schema validation | ✔   `IndexSchema` / `SchemaValidationException` | ❌ | ❌ | Enforces field types and required fields during `AddDocument`. |
@@ -172,8 +172,9 @@ Lucene (Java) refers to Lucene 10.6.0. Last audited on 18 November 2026.
 | `IAsyncEnumerable` bulk ingestion | ✔   `AddDocumentsAsync(IAsyncEnumerable<>, batchSize)` | ❌ | ❌ | LeanCorpus-native streamed, bounded-batch ingestion. |
 | HNSW graph build config | ◐   `IndexWriterConfig.HnswBuildConfig` / `HnswSeed` / `BuildHnswOnFlush` | ❌ | ◐ | Build the opt-in Float32 vector graph (`.vgr`); release qualification is open (ADR052). |
 | Vector normalisation at index time | ✔   `IndexWriterConfig.NormaliseVectors` | ❌ | ❌ | L2-normalises vectors so dot product equals cosine similarity. |
-| Soft deletes | ✔   `IndexWriter.SoftDeleteDocuments(TermQuery)` | ❌ | ✔ | Query form is currently term-query based; Lucene.NET 4.8 predates soft deletes. |
-| Sequence numbers / update-by-query | ✔   `NextSequenceNumber` / `TrackSequenceNumbers` / `UpdateDocuments(Query, LeanDocument)` | ◐ | ✔ | Sequence metadata is persisted and merged; update-by-query replaces matching documents atomically. |
+| Soft deletes | ✔   `IndexWriter.SoftDeleteDocuments(Query)` | ❌ | ✔ | Lucene.NET 4.8 predates soft deletes. |
+| Update by query | ✔   `UpdateDocuments(Query, LeanDocument)` | ◐ | ✔ | Replaces exactly the documents the query matches, atomically. |
+| Sequence numbers | ❌ | ◐ | ✔ | Removed in 5.0. Delete ordering uses an internal admission order that is not exposed. |
 | `AddIndexes` (merge from directory) | ✔   `IndexWriter.AddIndexes(MMapDirectory)` | ✔ | ✔ | |
 | Payloads on postings | ✔   `StorePayloads` / `PostingsEnum.GetPayload()` | ✔ | ✔ | Written, merged, migrated, and read by the postings codec. |
 | Per-field index options | ✔   `FieldIndexOptions` | ✔ | ✔ | Supports documents, frequencies, positions, and offsets. |

@@ -64,7 +64,6 @@ internal sealed class IndexRuntime : IDisposable, IAsyncDisposable
         definition.ConfigureWriter(config =>
         {
             config.Schema = schema.EngineSchema;
-            config.TrackSequenceNumbers = true;
             // The Server's collector is installed beside any collector the engine profile configured, never instead of it.
             if (metrics is not null)
                 config.Metrics = FanOutMetricsCollector.Combine(config.Metrics, metrics);

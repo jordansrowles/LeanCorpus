@@ -1,13 +1,39 @@
 # Update and delete
 
-## Delete by query
+## Delete by term or query
 
 ```csharp
 writer.DeleteDocuments(new TermQuery("id", "abc-123"));
+
+var stale = new BooleanQuery.Builder()
+    .Add(new TermQuery("status", "archived"), Occur.Must)
+    .Add(new TermQuery("pinned", "true"), Occur.MustNot)
+    .Build();
+writer.DeleteDocuments(stale);
+
 writer.Commit();
 ```
 
-Deletes are buffered and applied at commit time.
+Deletes are queued and applied at the next commit, or when a near-real-time reader is opened
+with `GetNrtSegments()`. A `TermQuery` delete looks the term up directly. Any other query is
+evaluated once over the whole index when the delete is applied, exactly as a search over the same
+segments would match it, including fuzzy and other expanding queries whose expansion limit spans
+the index. Do not change a query object after passing it to the writer.
+
+Queries that rank or limit their matches across the index (`VectorQuery`, `MoreLikeThisQuery`
+and `RrfQuery`) cannot select documents to delete. They are rejected with
+`NotSupportedException` when passed to `DeleteDocuments`, `SoftDeleteDocuments` or
+`UpdateDocuments`, including when a custom query rewrites to one or contains one, and nothing is
+queued.
+
+A delete applies only to documents added before it. A document added after the delete survives
+even when it matches, including across automatic flushes and concurrent producers:
+
+```csharp
+writer.DeleteDocuments(new TermQuery("id", "abc-123"));
+writer.AddDocument(doc); // doc has id abc-123 and survives the commit
+writer.Commit();
+```
 
 ## Update (delete-then-add)
 
@@ -20,7 +46,9 @@ writer.UpdateDocument("id", "abc-123", doc);
 writer.Commit();
 ```
 
-The delete and add land in the same commit. Readers never see a window where the document is missing.
+The delete and add land in the same commit. Readers never see a window where the document is
+missing. Updates do not flush buffered documents, so many updates before a commit build normal
+sized segments rather than one segment per update.
 
 ## Update by query
 
@@ -33,24 +61,21 @@ writer.UpdateDocuments(new TermQuery("id", "abc-123"), replacement);
 writer.Commit();
 ```
 
-`UpdateDocuments` accepts any `Query`, not just `TermQuery`.
+`UpdateDocuments` accepts any query that `DeleteDocuments` accepts and replaces exactly the
+documents that query matches: every `Must` clause must match and `MustNot` clauses exclude
+documents. The replacement is not deleted even when it matches the query.
 
-## Sequence numbers
+To replace many documents identified by distinct terms in one call, use
+`UpdateDocuments(field, updates)`.
 
-Track document versions for change-data-capture and replication:
+## Sequence numbers (removed)
 
-```csharp
-var config = new IndexWriterConfig
-{
-    TrackSequenceNumbers = true,
-};
-
-// Each commit gets a monotonically increasing sequence number
-long seq = writer.NextSequenceNumber;
-writer.Commit();
-```
-
-Sequence numbers are persisted through commits and merges. Use them to identify which documents changed between two points in time, or to resume a replication stream from a known position.
+LeanCorpus 5.0 removes `IndexWriterConfig.TrackSequenceNumbers`, `IndexWriter.NextSequenceNumber`
+and the segment `MinSequenceNumber` and `MaxSequenceNumber` properties, which 4.2 deprecated.
+The ranges they recorded followed flush order, not document admission order, so they could not
+identify which documents changed or resume a replication stream. Delete ordering uses an
+internal admission order that is not persisted; see ADR061. Segments written with the ranges
+still open, and the ranges are dropped when the segment metadata is next written.
 
 ## Soft deletes
 
@@ -64,10 +89,14 @@ var config = new IndexWriterConfig
 };
 
 writer.SoftDeleteDocuments(new TermQuery("id", "abc-123"));
+writer.SoftDeleteDocuments(new PrefixQuery("id", "draft-"));
 writer.Commit();
 ```
 
-Soft-deleted documents are excluded from results but retained until the retention period expires and a merge reclaims them.
+Soft deletes follow the same ordering as hard deletes, and a hard delete wins over a soft delete
+of the same document applied with it, in either call order. A hard `TermQuery` delete also removes
+a document soft deleted earlier, so retention no longer keeps it. A hard delete by any other query
+matches only documents a search can see, which excludes soft-deleted ones. Soft-deleted documents are excluded from results but retained until the retention period expires and a merge reclaims them.
 
 ## AddIndexes
 
@@ -136,4 +165,6 @@ writer.Dispose();
 ## See also
 
 - <xref:Rowles.LeanCorpus.Index.Indexer.IndexWriter.DeleteDocuments(Rowles.LeanCorpus.Search.Queries.TermQuery)>
+- <xref:Rowles.LeanCorpus.Index.Indexer.IndexWriter.DeleteDocuments(Rowles.LeanCorpus.Search.Query)>
+- <xref:Rowles.LeanCorpus.Index.Indexer.IndexWriter.UpdateDocuments(Rowles.LeanCorpus.Search.Query,Rowles.LeanCorpus.Document.LeanDocument)>
 - <xref:Rowles.LeanCorpus.Index.Indexer.IndexWriter.UpdateDocument(System.String,System.String,Rowles.LeanCorpus.Document.LeanDocument)>

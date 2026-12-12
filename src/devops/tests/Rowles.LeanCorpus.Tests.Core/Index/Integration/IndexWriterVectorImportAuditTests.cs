@@ -205,8 +205,6 @@ public sealed class IndexWriterVectorImportAuditTests : IDisposable
                 Kind = field.Kind,
             }).ToList(),
             DelGeneration = source.DelGeneration,
-            MinSequenceNumber = source.MinSequenceNumber,
-            MaxSequenceNumber = source.MaxSequenceNumber,
             EarliestSoftDeleteTimestamp = source.EarliestSoftDeleteTimestamp,
         };
         copied.WriteTo(Path.Combine(destinationPath, destinationSegmentId + ".seg"));

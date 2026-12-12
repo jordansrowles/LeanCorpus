@@ -43,8 +43,10 @@ internal static class MergeScheduler
                     var selectedIds = new HashSet<string>(
                         selected.Select(static segment => segment.SegmentId),
                         StringComparer.Ordinal);
-                    sources = writer.CommittedSegments
+                    var selectedSegments = writer.CommittedSegments
                         .Where(segment => selectedIds.Contains(segment.SegmentId))
+                        .ToList();
+                    sources = selectedSegments
                         .Select(static segment => segment.DeepCopy())
                         .ToArray();
                     outputOrdinal = writer.ReserveSegmentOrdinalRange(Math.Max(8, sources.Length));
@@ -153,7 +155,7 @@ internal static class MergeScheduler
             if (merged is null)
                 return false;
 
-            if (TryAdopt(writer, sources, merged))
+            if (TryAdopt(writer, sources, merged, merger.LastDocumentMaps))
                 return true;
             DiscardRejectedOutput(merger, merged);
             return false;
@@ -191,7 +193,8 @@ internal static class MergeScheduler
     }
 
     /// <summary>Publishes completed output into the writer's segment set unless it must be rejected.</summary>
-    private static bool TryAdopt(IndexWriter writer, SegmentInfo[] sources, SegmentInfo merged)
+    private static bool TryAdopt(
+        IndexWriter writer, SegmentInfo[] sources, SegmentInfo merged, IReadOnlyDictionary<string, int[]>? documentMaps)
     {
         lock (writer.WriteLock)
         {
@@ -218,6 +221,9 @@ internal static class MergeScheduler
                 sources.Select(static source => source.SegmentId), StringComparer.Ordinal);
             writer.CommittedSegments.RemoveAll(segment => sourceIds.Contains(segment.SegmentId));
             writer.CommittedSegments.Add(merged);
+            // Queued deletes have not been applied to the sources, so the output keeps each
+            // document's admission number and the next full application filters by it (ADR061).
+            writer.CarryAdmissionSequences(sources, merged, documentMaps);
             writer.UnpublishedMergeOutputs.Add(merged.SegmentId);
             foreach (string sourceId in sourceIds)
                 writer.ObsoleteMergeSegments.Add(sourceId);

@@ -28,8 +28,6 @@ internal static class SegmentFlusher
         string directoryPath,
         string segId,
         int commitGeneration,
-        long flushSeqNoStart,
-        long nextSequenceNumber,
         int minDocsForHnsw,
         out int[]? inversePerm)
     {
@@ -73,8 +71,6 @@ internal static class SegmentFlusher
                 .Select(static pair => new SpatialFieldInfo { FieldName = pair.Key, Kind = pair.Value })
                 .ToList(),
             IndexSortFields = config.IndexSort?.SerialisedFields,
-            MinSequenceNumber = config.TrackSequenceNumbers ? flushSeqNoStart : null,
-            MaxSequenceNumber = config.TrackSequenceNumbers ? nextSequenceNumber - 1 : null
         };
         segInfo.WriteTo(basePath + ".seg");
 
@@ -466,14 +462,29 @@ internal static class SegmentFlusher
         string directoryPath,
         int ordinal,
         int commitGeneration,
-        long seqStart,
-        long seqEnd,
+        Diagnostics.CompoundPackAccumulator? packStatistics = null,
+        Diagnostics.IStoreCheckpointSink? checkpoints = null)
+        => FlushFromSnapshot(snapshot, config, directoryPath, ordinal, commitGeneration,
+            out _, packStatistics, checkpoints);
+
+    /// <summary>
+    /// Writes a segment from a detached snapshot and returns, through <c>inversePerm</c>, the
+    /// map from each buffer document ID to its segment document ID when an index sort reordered
+    /// the documents, or <see langword="null"/> when it did not.
+    /// </summary>
+    internal static SegmentInfo FlushFromSnapshot(
+        DwptFlushSnapshot snapshot,
+        IndexWriterConfig config,
+        string directoryPath,
+        int ordinal,
+        int commitGeneration,
+        out int[]? inversePerm,
         Diagnostics.CompoundPackAccumulator? packStatistics = null,
         Diagnostics.IStoreCheckpointSink? checkpoints = null)
     {
         var segId = $"seg_{ordinal}";
         var segInfo = FlushCore(snapshot, config, directoryPath, segId,
-            commitGeneration, seqStart, seqEnd, minDocsForHnsw: 0, out _);
+            commitGeneration, minDocsForHnsw: 0, out inversePerm);
 
         var basePath = Path.Combine(directoryPath, segId);
 

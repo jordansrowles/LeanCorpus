@@ -62,7 +62,7 @@ internal static class SegmentMergePlanner
         return new SegmentMergePlan(segments, readers, newSegId, basePath, commitGeneration,
             destinationVectorQuantisation, documentMap, retainedSoftDeletes, fieldNames,
             hasSortedOutputOrder && segments[0].IndexSortFields is { } sortMetadata ? [.. sortMetadata] : null,
-            spatialFields, vectorContracts, ComputeMergedMinSeqNo(segments), ComputeMergedMaxSeqNo(segments));
+            spatialFields, vectorContracts);
     }
 
     internal static List<SpatialFieldInfo> ResolveSpatialFieldMetadata(
@@ -628,34 +628,6 @@ internal static class SegmentMergePlanner
 
     private static bool ShouldRetainSoftDeletes(SegmentInfo segInfo)
         => segInfo.EarliestSoftDeleteTimestamp.HasValue;
-
-    private static long? ComputeMergedMinSeqNo(List<SegmentInfo> segments)
-    {
-        long? min = null;
-        foreach (var seg in segments)
-        {
-            if (seg.MinSequenceNumber.HasValue)
-            {
-                if (!min.HasValue || seg.MinSequenceNumber.Value < min.Value)
-                    min = seg.MinSequenceNumber.Value;
-            }
-        }
-        return min;
-    }
-
-    private static long? ComputeMergedMaxSeqNo(List<SegmentInfo> segments)
-    {
-        long? max = null;
-        foreach (var seg in segments)
-        {
-            if (seg.MaxSequenceNumber.HasValue)
-            {
-                if (!max.HasValue || seg.MaxSequenceNumber.Value > max.Value)
-                    max = seg.MaxSequenceNumber.Value;
-            }
-        }
-        return max;
-    }
 
     private static void ValidateSpatialPayloadMetadata(
         IReadOnlyList<SegmentInfo> segments, IReadOnlyDictionary<string, SegmentReader> readers)

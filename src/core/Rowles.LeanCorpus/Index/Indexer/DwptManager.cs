@@ -21,6 +21,7 @@ internal static class DwptManager
         for (int i = 0; i < writer.ResolvedIndexingConcurrency; i++)
         {
             var dwpt = CreateThreadLocalDocumentWriter(writer.DefaultAnalyser, writer.Config, writer.FieldUsages);
+            dwpt.SequenceSource = writer.AdmissionSequence;
             writer.DwptPool[i] = dwpt;
             Interlocked.Add(ref writer.ActiveDwptBytes, dwpt.EstimatedRamBytes);
         }
@@ -86,7 +87,7 @@ internal static class DwptManager
                     writer.Config.Metrics.RecordWriterMemory(
                         Volatile.Read(ref writer.ActiveDwptBytes),
                         Volatile.Read(ref writer.PendingFlushBytes),
-                        writer.PendingDeletes.Count * 96L);
+                        writer.DeleteQueue.Count * 96L);
                     writer.ValidateVectorDimensions(doc);
                     mutationStarted = true;
                     dwpt.AddPrevalidatedDocument(doc, preparedSpatialShapes);
@@ -141,16 +142,26 @@ internal static class DwptManager
                 throw new InvalidOperationException(
                     $"Document block contains {block.Count} documents, which exceeds MaxQueuedDocs ({writer.Config.MaxQueuedDocs}).");
 
-            for (int i = 0; i < block.Count; i++)
+            if (writer.BackpressureSemaphore is not null)
             {
-            BackpressureController.AcquireBackpressureSlot(writer);
-                if (writer.BackpressureSemaphore is not null)
-                    acquired++;
-            }
-            if (acquired > 0)
-            {
-                Interlocked.Add(ref writer.SemaphoreSlotsHeld, acquired);
-                addedToHeldSlots = true;
+                // One block at a time may hold a partial permit set. Otherwise concurrent blocks
+                // can exhaust the permits between them with nothing buffered to flush (#166).
+                BackpressureController.EnterBlockAdmission(writer);
+                try
+                {
+                    for (int i = 0; i < block.Count; i++)
+                    {
+                        BackpressureController.AcquireBackpressureSlot(writer);
+                        acquired++;
+                        writer.Config.AdmissionPermitAcquired?.Invoke();
+                    }
+                    Interlocked.Add(ref writer.SemaphoreSlotsHeld, acquired);
+                    addedToHeldSlots = true;
+                }
+                finally
+                {
+                    BackpressureController.ExitBlockAdmission(writer);
+                }
             }
 
             var pool = writer.DwptPool!;
@@ -170,7 +181,7 @@ internal static class DwptManager
                     writer.Config.Metrics.RecordWriterMemory(
                         Volatile.Read(ref writer.ActiveDwptBytes),
                         Volatile.Read(ref writer.PendingFlushBytes),
-                        writer.PendingDeletes.Count * 96L);
+                        writer.DeleteQueue.Count * 96L);
                     writer.ValidateVectorDimensions(block);
                     mutationStarted = true;
                     dwpt.AddPrevalidatedDocumentBlock(block, preparedSpatialShapes);
@@ -340,7 +351,7 @@ internal static class DwptManager
     {
         long activeBytes = Volatile.Read(ref writer.ActiveDwptBytes);
         long pendingBytes = Volatile.Read(ref writer.PendingFlushBytes);
-        writer.Config.Metrics.RecordWriterMemory(activeBytes, pendingBytes, writer.PendingDeletes.Count * 96L);
+        writer.Config.Metrics.RecordWriterMemory(activeBytes, pendingBytes, writer.DeleteQueue.Count * 96L);
 
         long hardLimit = writer.Config.RamPerThreadHardLimitMB > 0
             ? (long)(writer.Config.RamPerThreadHardLimitMB * 1024 * 1024)

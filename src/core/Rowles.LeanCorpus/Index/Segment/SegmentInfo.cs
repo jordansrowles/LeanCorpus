@@ -1,4 +1,5 @@
-﻿using System.Text.Json;
+﻿using Rowles.LeanCorpus.Annotations;
+using System.Text.Json;
 using Rowles.LeanCorpus.Document.Fields;
 using Rowles.LeanCorpus.Index.Indexer;
 using Rowles.LeanCorpus.Serialisation;
@@ -99,17 +100,6 @@ public sealed class SegmentInfo
     /// </summary>
     public int? DelGeneration { get; set; }
 
-    /// <summary>
-    /// Inclusive lower bound of the sequence numbers assigned to documents in this segment.
-    /// Only set when sequence number tracking is enabled.
-    /// </summary>
-    public long? MinSequenceNumber { get; set; }
-
-    /// <summary>
-    /// Inclusive upper bound of the sequence numbers assigned to documents in this segment.
-    /// Only set when sequence number tracking is enabled.
-    /// </summary>
-    public long? MaxSequenceNumber { get; set; }
 
     /// <summary>Gets the smallest soft-delete timestamp (Unix milliseconds) among live soft-deleted docs, or null if none exist.</summary>
     public long? EarliestSoftDeleteTimestamp { get; set; }
@@ -175,8 +165,6 @@ public sealed class SegmentInfo
             Kind = field.Kind
         }).ToList(),
         DelGeneration = DelGeneration,
-        MinSequenceNumber = MinSequenceNumber,
-        MaxSequenceNumber = MaxSequenceNumber,
         EarliestSoftDeleteTimestamp = EarliestSoftDeleteTimestamp
     };
 
@@ -209,15 +197,6 @@ public sealed class SegmentInfo
             throw new InvalidDataException($"Segment '{SegmentId}' has invalid PositionContract={PositionContract}.");
         if (EarliestSoftDeleteTimestamp is < 0)
             throw new InvalidDataException($"Segment '{SegmentId}' has a negative earliest soft-delete timestamp.");
-        if (MinSequenceNumber.HasValue != MaxSequenceNumber.HasValue)
-            throw new InvalidDataException($"Segment '{SegmentId}' has an incomplete sequence-number range.");
-        if (MinSequenceNumber is long minSequenceNumber && MaxSequenceNumber is long maxSequenceNumber)
-        {
-            if (minSequenceNumber < 0 || maxSequenceNumber < 0)
-                throw new InvalidDataException($"Segment '{SegmentId}' has a negative sequence-number range [{minSequenceNumber},{maxSequenceNumber}].");
-            if (minSequenceNumber > maxSequenceNumber)
-                throw new InvalidDataException($"Segment '{SegmentId}' has MinSequenceNumber={minSequenceNumber} greater than MaxSequenceNumber={maxSequenceNumber}.");
-        }
 
         if (FieldNames is null)
             throw new InvalidDataException($"Segment '{SegmentId}' has a null FieldNames list.");
