@@ -22,8 +22,8 @@ internal sealed class SegmentDeleteFilters
     /// when every document predates every delete numbered above <paramref name="ResolvedThrough"/>.
     /// </param>
     /// <param name="ResolvedThrough">
-    /// Deletes numbered at or below this value are already reflected in the segment and must not
-    /// be applied to it again.
+    /// Deletes numbered at or below this value must not be applied to the segment. Set for a
+    /// segment imported by <c>AddIndexes</c>, whose documents are admitted at import.
     /// </param>
     internal readonly record struct Filter(long[]? DocSequences, long ResolvedThrough)
     {
@@ -49,8 +49,8 @@ internal sealed class SegmentDeleteFilters
     }
 
     /// <summary>
-    /// Records that every delete numbered at or below <paramref name="resolvedThrough"/> is
-    /// reflected in the segment, and releases its per-document numbers.
+    /// Records that deletes numbered at or below <paramref name="resolvedThrough"/> do not apply
+    /// to any document of the segment.
     /// </summary>
     internal void MarkResolved(string segmentId, long resolvedThrough)
     {
@@ -63,6 +63,13 @@ internal sealed class SegmentDeleteFilters
     {
         lock (_gate)
             return _filters.TryGetValue(segmentId, out var filter) ? filter : null;
+    }
+
+    /// <summary>Releases one segment's entry when the segment leaves the segment set.</summary>
+    internal void Remove(string segmentId)
+    {
+        lock (_gate)
+            _filters.Remove(segmentId);
     }
 
     /// <summary>Releases every entry once no queued delete remains.</summary>

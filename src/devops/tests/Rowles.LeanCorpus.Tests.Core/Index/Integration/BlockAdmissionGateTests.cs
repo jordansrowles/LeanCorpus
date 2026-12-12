@@ -111,6 +111,55 @@ public sealed class BlockAdmissionGateTests : IClassFixture<TestDirectoryFixture
         Assert.Equal(maxQueuedDocs, writer.BackpressureSemaphoreForTests!.CurrentCount);
     }
 
+    [Fact(DisplayName = "Block Admission: Shutdown Releases A Block Waiting On The Gate")]
+    public void Shutdown_ReleasesBlockWaitingOnGate()
+    {
+        const int maxQueuedDocs = 4;
+        using var firstPartial = new ManualResetEventSlim();
+        using var releaseFirst = new ManualResetEventSlim();
+        Thread? first = null;
+        int firstPermits = 0;
+
+        string path = Path.Combine(_fixture.Path, $"block-gate-shutdown-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(path);
+        using var directory = new MMapDirectory(path);
+        var writer = new IndexWriter(directory, new IndexWriterConfig
+        {
+            MergePolicy = NoMergePolicy.Instance,
+            MaxQueuedDocs = maxQueuedDocs,
+            IndexingConcurrency = 2,
+            MaxBufferedDocs = 100_000,
+            AdmissionPermitAcquired = () =>
+            {
+                if (Thread.CurrentThread == first && Interlocked.Increment(ref firstPermits) == 2)
+                {
+                    firstPartial.Set();
+                    releaseFirst.Wait(Timeout);
+                }
+            },
+        });
+
+        Exception? firstError = null;
+        Exception? secondError = null;
+        first = new Thread(() => firstError = Capture(() => writer.AddDocumentBlock(Block("a", 3))));
+        var second = new Thread(() => secondError = Capture(() => writer.AddDocumentBlock(Block("b", 3))));
+        first.Start();
+        Assert.True(firstPartial.Wait(Timeout), "The first block did not reach its partial permit set.");
+        second.Start();
+        Assert.False(second.Join(TimeSpan.FromMilliseconds(250)), "The second block did not wait on the gate.");
+
+        // Disposal cancels the gate wait before it drains the paused first block.
+        var disposer = new Thread(writer.Dispose);
+        disposer.Start();
+        Assert.True(second.Join(Timeout), "Shutdown did not release the block waiting on the gate.");
+        Assert.IsType<ObjectDisposedException>(secondError);
+
+        releaseFirst.Set();
+        Assert.True(first.Join(Timeout), "The paused block did not finish after release.");
+        Assert.True(disposer.Join(Timeout), "Disposal did not finish.");
+        Assert.True(firstError is null or ObjectDisposedException, $"Unexpected first block failure: {firstError}");
+    }
+
     private static Exception? Capture(Action action)
     {
         try

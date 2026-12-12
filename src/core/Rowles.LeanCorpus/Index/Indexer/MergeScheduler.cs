@@ -28,7 +28,6 @@ internal static class MergeScheduler
                 FileSnapshotLease sourceFiles;
                 int outputOrdinal;
                 int commitGeneration;
-                long resolvedThrough;
                 {
                     if (writer.PreparedGeneration >= 0)
                         break;
@@ -47,9 +46,6 @@ internal static class MergeScheduler
                     var selectedSegments = writer.CommittedSegments
                         .Where(segment => selectedIds.Contains(segment.SegmentId))
                         .ToList();
-                    // Merge output cannot carry per-document admission numbers, so apply queued
-                    // deletes to the sources first and mark the output as resolved (ADR061).
-                    resolvedThrough = writer.ResolvePendingDeletes(selectedSegments);
                     sources = selectedSegments
                         .Select(static segment => segment.DeepCopy())
                         .ToArray();
@@ -72,7 +68,7 @@ internal static class MergeScheduler
                     // MaxConcurrentMerges) rather than waiting for a thread-pool thread behind the
                     // application's work; the cascade continuation runs on the same thread.
                     var task = Task.Factory.StartNew(
-                            () => RunMerge(writer, sources, sourceFiles, outputOrdinal, commitGeneration, resolvedThrough),
+                            () => RunMerge(writer, sources, sourceFiles, outputOrdinal, commitGeneration),
                             CancellationToken.None,
                             TaskCreationOptions.LongRunning,
                             TaskScheduler.Default)
@@ -130,8 +126,7 @@ internal static class MergeScheduler
         SegmentInfo[] sources,
         FileSnapshotLease sourceFiles,
         int outputOrdinal,
-        int commitGeneration,
-        long resolvedThrough)
+        int commitGeneration)
     {
         try
         {
@@ -158,7 +153,7 @@ internal static class MergeScheduler
             if (merged is null)
                 return false;
 
-            if (TryAdopt(writer, sources, merged, resolvedThrough))
+            if (TryAdopt(writer, sources, merged, merger.LastDocumentMaps))
                 return true;
             DiscardRejectedOutput(merger, merged);
             return false;
@@ -196,7 +191,8 @@ internal static class MergeScheduler
     }
 
     /// <summary>Publishes completed output into the writer's segment set unless it must be rejected.</summary>
-    private static bool TryAdopt(IndexWriter writer, SegmentInfo[] sources, SegmentInfo merged, long resolvedThrough)
+    private static bool TryAdopt(
+        IndexWriter writer, SegmentInfo[] sources, SegmentInfo merged, IReadOnlyDictionary<string, int[]>? documentMaps)
     {
         lock (writer.WriteLock)
         {
@@ -223,8 +219,9 @@ internal static class MergeScheduler
                 sources.Select(static source => source.SegmentId), StringComparer.Ordinal);
             writer.CommittedSegments.RemoveAll(segment => sourceIds.Contains(segment.SegmentId));
             writer.CommittedSegments.Add(merged);
-            if (resolvedThrough > 0)
-                writer.SegmentDeleteFilters.MarkResolved(merged.SegmentId, resolvedThrough);
+            // Queued deletes have not been applied to the sources, so the output keeps each
+            // document's admission number and the next full application filters by it (ADR061).
+            writer.CarryAdmissionSequences(sources, merged, documentMaps);
             writer.UnpublishedMergeOutputs.Add(merged.SegmentId);
             foreach (string sourceId in sourceIds)
                 writer.ObsoleteMergeSegments.Add(sourceId);

@@ -145,10 +145,13 @@ public sealed class DeleteOrderingTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(1, CommittedCount(path, new TermQuery("id", "y")));
     }
 
-    [Fact(DisplayName = "Delete Ordering: Background Merge Keeps Documents Added After A Pending Delete")]
-    public void BackgroundMerge_KeepsDocumentsAddedAfterPendingDelete()
+    [Theory(DisplayName = "Delete Ordering: Background Merge Keeps Documents Added After A Pending Delete")]
+    [InlineData("term")]
+    [InlineData("prefix")]
+    [InlineData("fuzzy")]
+    public void BackgroundMerge_KeepsDocumentsAddedAfterPendingDelete(string kind)
     {
-        string path = NewPath("merge");
+        string path = NewPath("merge-" + kind);
         var metrics = new DeleteApplicationCounter();
         using (var directory = new MMapDirectory(path))
         using (var writer = new IndexWriter(directory, Config(config =>
@@ -163,12 +166,20 @@ public sealed class DeleteOrderingTests : IClassFixture<TestDirectoryFixture>
         {
             for (int i = 0; i < 4; i++)
                 writer.AddDocument(Doc("x", $"before{i}"));
-            writer.DeleteDocuments(new TermQuery("id", "x"));
+            writer.DeleteDocuments(kind switch
+            {
+                "term" => new TermQuery("id", "x"),
+                "prefix" => new PrefixQuery("id", "x"),
+                _ => new FuzzyQuery("id", "x", maxEdits: 1, maxExpansions: 1),
+            });
             for (int i = 0; i < 6; i++)
                 writer.AddDocument(Doc("x", $"after{i}"));
             writer.WaitForMerges();
 
-            Assert.True(metrics.Applications > 0, "No merge resolved the queued delete before commit.");
+            // Merges ran with the delete queued and carried each document's admission number,
+            // so nothing was applied to only some segments.
+            Assert.True(metrics.Merges > 0, "No background merge ran while the delete was queued.");
+            Assert.Equal(0, metrics.Applications);
             writer.Commit();
             writer.WaitForMerges();
             writer.Commit();
@@ -470,6 +481,172 @@ public sealed class DeleteOrderingTests : IClassFixture<TestDirectoryFixture>
 
     #endregion
 
+    #region Whole-index query matching
+
+    [Theory(DisplayName = "Query Deletes: Bounded Fuzzy Expansion Selects What Search Selects Across Segments")]
+    [InlineData("hard")]
+    [InlineData("soft")]
+    [InlineData("update")]
+    [InlineData("nested")]
+    public void BoundedFuzzy_SelectsWhatSearchSelects(string mode)
+    {
+        string path = NewPath("fuzzy-" + mode);
+        var fuzzy = new FuzzyQuery("word", "cat", maxEdits: 1, maxExpansions: 1);
+        Query query = mode == "nested"
+            ? new BooleanQuery.Builder()
+                .Add(fuzzy, Occur.Must)
+                .Add(new TermQuery("body", "x"), Occur.Must)
+                .Build()
+            : fuzzy;
+
+        using (var directory = new MMapDirectory(path))
+        using (var writer = new IndexWriter(directory, Config(static config => config.SoftDeletesEnabled = true)))
+        {
+            // Two segments: the exact term in one, a one-edit neighbour in the other.
+            writer.AddDocument(Word("a", "cat"));
+            writer.Commit();
+            writer.AddDocument(Word("b", "bat"));
+            writer.Commit();
+        }
+
+        string[] searched = MatchingIds(path, query);
+        Assert.Equal(["a"], searched);
+
+        using (var directory = new MMapDirectory(path))
+        using (var writer = new IndexWriter(directory, Config(static config => config.SoftDeletesEnabled = true)))
+        {
+            switch (mode)
+            {
+                case "soft":
+                    writer.SoftDeleteDocuments(query);
+                    break;
+                case "update":
+                    writer.UpdateDocuments(query, Word("c", "dog"));
+                    break;
+                default:
+                    writer.DeleteDocuments(query);
+                    break;
+            }
+            writer.Commit();
+        }
+
+        Assert.Equal(0, CommittedCount(path, new TermQuery("id", "a")));
+        Assert.Equal(1, CommittedCount(path, new TermQuery("id", "b")));
+        Assert.Equal(mode == "update" ? 1 : 0, CommittedCount(path, new TermQuery("id", "c")));
+    }
+
+    #endregion
+
+    #region Hard and soft precedence
+
+    [Theory(DisplayName = "Deletes: A Hard Delete Wins Over A Soft Delete Of The Same Document")]
+    [InlineData("soft-then-hard")]
+    [InlineData("hard-then-soft")]
+    [InlineData("soft-committed-then-hard")]
+    public void HardDelete_WinsOverSoftDelete(string order)
+    {
+        string path = NewPath("precedence-" + order);
+        var config = Config(static config =>
+        {
+            config.SoftDeletesEnabled = true;
+            config.SoftDeleteRetentionSeconds = 3600;
+        });
+
+        using (var directory = new MMapDirectory(path))
+        using (var writer = new IndexWriter(directory, config))
+        {
+            writer.AddDocument(Doc("a1", "x"));
+            writer.AddDocument(Doc("c1", "x"));
+            writer.AddDocument(Doc("b1", "x"));
+            writer.Commit();
+
+            // c1 is soft deleted only, so retention keeps it: the control for the target a1.
+            writer.SoftDeleteDocuments(new TermQuery("id", "c1"));
+            switch (order)
+            {
+                case "soft-then-hard":
+                    writer.SoftDeleteDocuments(new TermQuery("id", "a1"));
+                    writer.DeleteDocuments(new PrefixQuery("id", "a"));
+                    break;
+                case "hard-then-soft":
+                    writer.DeleteDocuments(new PrefixQuery("id", "a"));
+                    writer.SoftDeleteDocuments(new TermQuery("id", "a1"));
+                    break;
+                default:
+                    // Search no longer sees a1 once its soft delete is applied, so only a term
+                    // delete, which reads postings, can still promote it.
+                    writer.SoftDeleteDocuments(new TermQuery("id", "a1"));
+                    writer.Commit();
+                    writer.DeleteDocuments(new TermQuery("id", "a1"));
+                    break;
+            }
+            writer.Commit();
+
+            var segment = Assert.Single(writer.CommittedSegments);
+            using (var reader = new SegmentReader(directory, segment))
+            {
+                Assert.False(reader.IsLive(0));
+                Assert.False(reader.IsSoftDeleted(0, out _));
+                Assert.True(reader.IsSoftDeleted(1, out _));
+                Assert.True(reader.IsLive(2));
+            }
+
+            // Retention keeps the soft-deleted control through a merge and reclaims the target.
+            writer.AddDocument(Doc("d1", "x"));
+            writer.Commit();
+            writer.ForceMerge(1);
+            writer.Commit();
+            Assert.Equal(3, Assert.Single(writer.CommittedSegments).DocCount);
+        }
+
+        Assert.Equal(0, CommittedCount(path, new TermQuery("id", "a1")));
+        Assert.Equal(0, CommittedCount(path, new TermQuery("id", "c1")));
+        Assert.Equal(1, CommittedCount(path, new TermQuery("id", "b1")));
+    }
+
+    #endregion
+
+    #region Rewritten ranked queries
+
+    public static TheoryData<string> RankedTargets => new() { "vector", "more-like-this", "rrf" };
+
+    [Theory(DisplayName = "Query Deletes: Ranked Queries Reached Through Rewrite Are Rejected")]
+    [MemberData(nameof(RankedTargets))]
+    public void RankedQueriesThroughRewrite_AreRejected(string target)
+    {
+        string path = NewPath("rewrite-" + target);
+        using var directory = new MMapDirectory(path);
+        using var writer = new IndexWriter(directory, Config(static config => config.SoftDeletesEnabled = true));
+        Query ranked = target switch
+        {
+            "vector" => new VectorQuery("embedding", [1f, 0f], topK: 1),
+            "more-like-this" => new MoreLikeThisQuery(0, ["body"]),
+            _ => new RrfQuery().Add(new TermQuery("id", "a")),
+        };
+        var wrapped = new RewritesTo(ranked);
+        var doublyWrapped = new RewritesTo(wrapped);
+        var nested = new BooleanQuery.Builder()
+            .Add(new TermQuery("body", "x"), Occur.Must)
+            .Add(new RewritesTo(ranked), Occur.Must)
+            .Build();
+
+        foreach (var query in new Query[] { wrapped, doublyWrapped, nested })
+        {
+            Assert.Throws<NotSupportedException>(() => writer.DeleteDocuments(query));
+            Assert.Throws<NotSupportedException>(() => writer.SoftDeleteDocuments(query));
+            Assert.Throws<NotSupportedException>(() => writer.UpdateDocuments(query, Doc("z", "x")));
+        }
+
+        // Nothing was queued or added, and later commits still work.
+        Assert.Equal(0, writer.DeleteQueue.Count);
+        writer.AddDocument(Doc("a", "x"));
+        writer.Commit();
+        Assert.Equal(1, CommittedCount(path, new TermQuery("id", "a")));
+        Assert.Equal(0, CommittedCount(path, new TermQuery("id", "z")));
+    }
+
+    #endregion
+
     #region Helpers
 
     private string NewPath(string suffix)
@@ -503,6 +680,26 @@ public sealed class DeleteOrderingTests : IClassFixture<TestDirectoryFixture>
         return document;
     }
 
+    private static string[] MatchingIds(string path, Query query)
+    {
+        using var directory = new MMapDirectory(path);
+        using var searcher = new IndexSearcher(directory);
+        int count = searcher.Count(query);
+        if (count == 0)
+            return [];
+        return searcher.Search(query, count).ScoreDocs
+            .Select(hit => searcher.GetStoredFields(hit.DocId)["id"][0])
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+    }
+
+    private static LeanDocument Word(string id, string word)
+    {
+        var document = Doc(id, "x");
+        document.Add(new StringField("word", word));
+        return document;
+    }
+
     private static LeanDocument Tagged(string id, string tags)
     {
         var document = new LeanDocument();
@@ -511,9 +708,19 @@ public sealed class DeleteOrderingTests : IClassFixture<TestDirectoryFixture>
         return document;
     }
 
+    /// <summary>A custom query that search executes as whatever it rewrites to.</summary>
+    private sealed class RewritesTo(Query target) : Query
+    {
+        public override string Field => target.Field;
+        public override Query Rewrite() => target;
+        public override bool Equals(object? obj) => ReferenceEquals(this, obj);
+        public override int GetHashCode() => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this);
+    }
+
     private sealed class DeleteApplicationCounter : IMetricsCollector
     {
         private int _applications;
+        private int _merges;
 
         public int Applications => Volatile.Read(ref _applications);
 
@@ -521,7 +728,9 @@ public sealed class DeleteOrderingTests : IClassFixture<TestDirectoryFixture>
         public void RecordCacheHit() { }
         public void RecordCacheMiss() { }
         public void RecordFlush(TimeSpan elapsed) { }
-        public void RecordMerge(TimeSpan elapsed, int segmentsMerged) { }
+        public int Merges => Volatile.Read(ref _merges);
+
+        public void RecordMerge(TimeSpan elapsed, int segmentsMerged) => Interlocked.Increment(ref _merges);
         public void RecordCommit(TimeSpan elapsed) { }
 
         public void RecordDeleteApplication(TimeSpan elapsed, int terms, int changedSegments)

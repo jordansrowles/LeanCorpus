@@ -47,39 +47,69 @@ internal static class DeletionApplier
 
         var dirPath = directory.DirectoryPath;
 
-        foreach (var seg in segments)
+        // Query matches are selected once over the whole index, before anything changes, exactly
+        // as one search over the same segments would select them (ADR061).
+        var queryMatches = SelectQueryMatches(directory, segments, queryDeletes, codecCatalog, compatibilityMode);
+
+        for (int segmentIndex = 0; segmentIndex < segments.Count; segmentIndex++)
         {
+            var seg = segments[segmentIndex];
             var filter = filters.Get(seg.SegmentId) ?? default;
-            if (!AnyAdmitted(filter, pendingDeletes, queryDeletes))
+            List<QueryMatch>? segmentMatches = null;
+            queryMatches?.TryGetValue(segmentIndex, out segmentMatches);
+            if (!AnyAdmitted(filter, pendingDeletes, segmentMatches))
                 continue;
 
             var basePath = Path.Combine(dirPath, seg.SegmentId);
             using var segmentReader = new SegmentReader(directory, seg, codecCatalog);
-            bool hasPostings = segmentReader.FileExists(".dic") && segmentReader.FileExists(".pos");
-            if (!hasPostings && queryDeletes.Count == 0)
+            bool hasPostings = pendingDeletes.Count > 0
+                && segmentReader.FileExists(".dic") && segmentReader.FileExists(".pos");
+            if (!hasPostings && segmentMatches is null)
                 continue;
 
             var liveDocs = DeletionStateValidator.RequireValid(basePath, seg)
                 ?? new LiveDocs(seg.DocCount);
 
             bool changed = false;
-            if (hasPostings && pendingDeletes.Count > 0)
+            TermDictionaryReader? dicReader = null;
+            IndexInput? posInput = null;
+            try
             {
-                using var dicReader = TermDictionaryReader.Open(segmentReader.OpenInput(".dic"));
-                using var posInput = segmentReader.OpenInput(".pos");
-                PostingsEnum.ValidateFileHeader(posInput);
+                if (hasPostings)
+                {
+                    dicReader = TermDictionaryReader.Open(segmentReader.OpenInput(".dic"));
+                    posInput = segmentReader.OpenInput(".pos");
+                    PostingsEnum.ValidateFileHeader(posInput);
+                }
 
-                // Hard deletes first: a document that is hard deleted is never soft deleted.
-                ApplyTermDeletes(dicReader, posInput, liveDocs, pendingDeletes, filter,
-                    softDelete: false, 0, ref changed);
-                ApplyTermDeletes(dicReader, posInput, liveDocs, pendingDeletes, filter,
-                    softDelete: true, softDeleteTimestamp, ref changed);
+                // Every hard delete, by term or by query, runs before any soft delete, so a
+                // document both commands match ends hard deleted whatever order they were issued in.
+                foreach (bool soft in (ReadOnlySpan<bool>)[false, true])
+                {
+                    if (dicReader is not null)
+                    {
+                        ApplyTermDeletes(dicReader, posInput!, liveDocs, pendingDeletes, filter,
+                            soft, softDeleteTimestamp, ref changed);
+                    }
+
+                    if (segmentMatches is not null)
+                    {
+                        foreach (var match in segmentMatches)
+                        {
+                            if (match.IsSoftDelete == soft
+                                && filter.Admits(match.Sequence)
+                                && filter.Applies(match.Sequence, match.DocId))
+                            {
+                                MarkDeleted(liveDocs, match.DocId, soft, softDeleteTimestamp, ref changed);
+                            }
+                        }
+                    }
+                }
             }
-
-            if (queryDeletes.Count > 0)
+            finally
             {
-                ApplyQueryDeletes(directory, seg, liveDocs, queryDeletes, filter,
-                    softDeleteTimestamp, codecCatalog, compatibilityMode, ref changed);
+                posInput?.Dispose();
+                dicReader?.Dispose();
             }
 
             if (changed)
@@ -106,19 +136,22 @@ internal static class DeletionApplier
     private static bool AnyAdmitted(
         SegmentDeleteFilters.Filter filter,
         List<DeleteTerm> pendingDeletes,
-        List<QueryDelete> queryDeletes)
+        List<QueryMatch>? queryMatches)
     {
         if (filter.ResolvedThrough == 0)
-            return true;
+            return pendingDeletes.Count > 0 || queryMatches is not null;
         foreach (var dt in pendingDeletes)
         {
             if (filter.Admits(dt.HardSequence) || filter.Admits(dt.SoftSequence))
                 return true;
         }
-        foreach (var qd in queryDeletes)
+        if (queryMatches is not null)
         {
-            if (filter.Admits(qd.Sequence))
-                return true;
+            foreach (var match in queryMatches)
+            {
+                if (filter.Admits(match.Sequence))
+                    return true;
+            }
         }
         return false;
     }
@@ -148,58 +181,75 @@ internal static class DeletionApplier
         }
     }
 
-    private static void ApplyQueryDeletes(
-        MMapDirectory directory, SegmentInfo segment, LiveDocs liveDocs,
-        List<QueryDelete> queryDeletes, SegmentDeleteFilters.Filter filter,
-        long softDeleteTimestamp, CodecCatalog codecCatalog,
-        IndexOpenCompatibilityMode compatibilityMode, ref bool changed)
+    /// <summary>A document a queued query delete matched, by segment document ID.</summary>
+    private readonly record struct QueryMatch(int DocId, long Sequence, bool IsSoftDelete);
+
+    /// <summary>
+    /// Runs every queued query over one searcher spanning all <paramref name="segments"/> and
+    /// groups the matches by segment index. Queries whose matching depends on the whole index,
+    /// such as a fuzzy query with bounded expansions, therefore select what search selects.
+    /// </summary>
+    private static Dictionary<int, List<QueryMatch>>? SelectQueryMatches(
+        MMapDirectory directory, IReadOnlyList<SegmentInfo> segments, List<QueryDelete> queryDeletes,
+        CodecCatalog codecCatalog, IndexOpenCompatibilityMode compatibilityMode)
     {
-        if (segment.LiveDocCount == 0)
-            return;
+        if (queryDeletes.Count == 0 || segments.Count == 0)
+            return null;
 
-        IndexSearcher? searcher = null;
-        try
+        Dictionary<int, List<QueryMatch>>? matches = null;
+        using var searcher = new IndexSearcher(directory, segments, new IndexSearcherConfig
         {
-            // Hard deletes first, then soft, matching term delete precedence.
-            foreach (bool soft in (ReadOnlySpan<bool>)[false, true])
+            CodecCatalog = codecCatalog,
+            CompatibilityMode = compatibilityMode,
+        });
+        var readers = searcher.GetSegmentReaders();
+        foreach (var qd in queryDeletes)
+        {
+            int count = searcher.Count(qd.Query);
+            if (count == 0)
+                continue;
+
+            foreach (var hit in searcher.Search(qd.Query, count).ScoreDocs)
             {
-                foreach (var qd in queryDeletes)
-                {
-                    if (qd.IsSoftDelete != soft || !filter.Admits(qd.Sequence))
-                        continue;
-
-                    // One searcher over this segment alone makes its document IDs segment-local.
-                    searcher ??= new IndexSearcher(directory, [segment], new IndexSearcherConfig
-                    {
-                        CodecCatalog = codecCatalog,
-                        CompatibilityMode = compatibilityMode,
-                    });
-                    int matches = searcher.Count(qd.Query);
-                    if (matches == 0)
-                        continue;
-
-                    foreach (var hit in searcher.Search(qd.Query, matches).ScoreDocs)
-                    {
-                        if (filter.Applies(qd.Sequence, hit.DocId))
-                            MarkDeleted(liveDocs, hit.DocId, soft, softDeleteTimestamp, ref changed);
-                    }
-                }
+                int segmentIndex = FindSegment(readers, hit.DocId);
+                matches ??= [];
+                if (!matches.TryGetValue(segmentIndex, out var list))
+                    matches[segmentIndex] = list = [];
+                list.Add(new QueryMatch(hit.DocId - readers[segmentIndex].DocBase, qd.Sequence, qd.IsSoftDelete));
             }
         }
-        finally
+        return matches;
+    }
+
+    private static int FindSegment(IReadOnlyList<SegmentReader> readers, int globalDocId)
+    {
+        int low = 0, high = readers.Count - 1;
+        while (low < high)
         {
-            searcher?.Dispose();
+            int mid = (low + high + 1) >>> 1;
+            if (readers[mid].DocBase <= globalDocId)
+                low = mid;
+            else
+                high = mid - 1;
         }
+        return low;
     }
 
     private static void MarkDeleted(LiveDocs liveDocs, int docId, bool softDelete, long softDeleteTimestamp, ref bool changed)
     {
-        if (!liveDocs.IsLive(docId))
-            return;
         if (softDelete)
+        {
+            if (!liveDocs.IsLive(docId))
+                return;
             liveDocs.SoftDelete(docId, softDeleteTimestamp);
+        }
         else
+        {
+            // A hard delete also promotes a soft-deleted document, so retention cannot keep it.
+            if (!liveDocs.IsLive(docId) && !liveDocs.IsSoftDeleted(docId))
+                return;
             liveDocs.Delete(docId);
+        }
         changed = true;
     }
 
