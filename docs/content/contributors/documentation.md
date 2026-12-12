@@ -16,9 +16,8 @@ staged site and checked again after DocFX generates the routes.
 
 API reference pages are generated from XML documentation. If a public member is unclear, improve its XML comment as well as any conceptual guide.
 
-The feature comparison lives in the Markdown pages under
-`docs/content/articles/features`. User-visible feature additions or removals
-should update the relevant comparison page where applicable. Keep Lucene.NET
+The feature comparison lives in `docs/content/articles/vs-lucene.md`.
+User-visible feature additions or removals should update it where applicable. Keep Lucene.NET
 4.8 and current Java Lucene as separate comparisons, and use `◐` only for
 comparable rather than API-equivalent behaviour.
 

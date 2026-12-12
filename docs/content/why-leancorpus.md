@@ -49,7 +49,7 @@ The repository includes benchmark cases against Lucene.Net 4.8 as an external ba
 | **Observability** | OpenTelemetry, metrics, slow-query log | Not available |
 | **Language analysis** | Stemmers for 10 languages (nine from Snowball 3.2.0), Hunspell, Chinese lexicon segmentation and Japanese Viterbi tokenisation | 15+ Snowball + SmartCN + Kuromoji |
 
-The [feature comparison](articles/features/index.md) summarises the capabilities that matter when evaluating or migrating to LeanCorpus.
+The [feature comparison](articles/vs-lucene.md) summarises the capabilities that matter when evaluating or migrating to LeanCorpus.
 
 LeanCorpus is not a Lucene.Net replacement for every use case. It is a fresh implementation that prioritises modern .NET performance, allocation control, and AOT compatibility over ecosystem breadth.
 
