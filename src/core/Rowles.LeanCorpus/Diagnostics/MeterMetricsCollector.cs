@@ -114,7 +114,7 @@ public sealed class MeterMetricsCollector : IMetricsCollector, IDisposable
     {
         if (meterFactory is not null)
         {
-            _meter = meterFactory.Create("Rowles.LeanCorpus");
+            _meter = meterFactory.Create(LeanCorpusTelemetry.MeterName);
             _ownsMeter = false;
         }
         else
