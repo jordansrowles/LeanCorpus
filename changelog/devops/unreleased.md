@@ -45,6 +45,8 @@
 
 ## Fixed
 
+- Exclusive DevOps lease acquisition retries a marker collision even when its holder releases the file before the exception is handled, preventing spurious infrastructure failures in concurrent benchmark and lab commands and their tests.
+
 - Package archive validation excludes private project references from shipping dependency expectations, so the internal removal analyser does not prevent Core and Rowles.Text packaging.
 
 - Homepage feature cards render inline code identifiers correctly after their HTML headings.
