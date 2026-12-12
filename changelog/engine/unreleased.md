@@ -31,6 +31,7 @@
 
 ## Removed
 
+- **Breaking:** `IndexWriterConfig.TrackSequenceNumbers`, `IndexWriterDefaultOptions.TrackSequenceNumbers`, `IndexWriter.NextSequenceNumber`, and the `MinSequenceNumber` and `MaxSequenceNumber` properties of `SegmentInfo` and `SegmentDescriptor`, deprecated in 4.2.0. New segments no longer record sequence ranges; segments that carry them still open, and the ranges are dropped when their metadata is rewritten (ADR061). (#166) ([f69c14cae](https://github.com/jordansrowles/LeanCorpus/commit/f69c14cae96fb8b177cb44473dd9c7211fd663dd))
 - **Breaking:** Removed the six declarations scheduled for 5.0: `IndexWriter.InitialiseDwptPool`, `IndexWriter.AddDocumentLockFree`, the mutable `BooleanQuery()` constructor and `BooleanQuery.Add`, `ChineseLexicon.Default` and `Uax29UrlEmailTokeniser`. Configure `IndexWriterConfig.IndexingConcurrency`, use `AddDocument`, construct queries with `BooleanQuery.Builder`, supply a Chinese lexicon and use `UrlEmailTokeniser` respectively. The remaining `ChineseLexicon.IsFallback` utility and implicit dictionary discovery are also removed with the fallback.
 
 - **Breaking:** `StringDocValues`, `StringField.DocValues` and the `docValues` and `storeDocValues` constructor parameters of `StringField`, `Int64Field`, `NumericField` and `TextField`; declare `FieldMapping.Usage` instead. ([23a498971](https://github.com/jordansrowles/LeanCorpus/commit/23a498971cabde85e87eccd55b04cc0a0c475a2f))
