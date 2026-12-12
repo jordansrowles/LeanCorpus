@@ -130,6 +130,23 @@ public sealed class ExecutionLeaseTests
         Assert.False(File.Exists(markerPath));
     }
 
+    [Fact]
+    public void MarkerWriterLockDoesNotConflictWithAConcurrentReader()
+    {
+        // On Unix, CreateNew creates the marker before it takes its advisory lock. A reader that
+        // opens the new file in that gap holds a shared lock; an exclusive writer lock then fails
+        // and .NET leaves the empty marker behind, blocking every later lease until timeout.
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows creates and locks the marker atomically.");
+        using var root = TemporaryRoot.Create();
+        var markerPath = Path.Combine(root.Path, "promotion.lock");
+        File.WriteAllBytes(markerPath, []);
+
+        using var reader = ExecutionLease.OpenMarkerForRead(markerPath);
+        using var writer = ExecutionLease.OpenMarkerForWrite(markerPath, FileMode.Open);
+
+        Assert.True(writer.CanWrite);
+    }
+
     [Theory]
     [InlineData(17, true)]
     [InlineData(unchecked((int)0x80070050), true)]

@@ -67,6 +67,7 @@
 - `./devops pack` no longer rejects a package whose dependency the target framework supplies itself. NuGet prunes such a dependency from that framework's group, as .NET 11 does for `Microsoft.Extensions.DependencyInjection.Abstractions` in `LeanCorpus.DI`; validation now reads the pruned packages from restore output and excuses them for that framework only. ([cb16b669d](https://github.com/jordansrowles/LeanCorpus/commit/cb16b669dd6cf8589f7602ce8b0e35b5148e1a60))
 
 - Exclusive DevOps lease acquisition retries a marker collision even when its holder releases the file before the exception is handled, preventing spurious infrastructure failures in concurrent benchmark and lab commands and their tests.
+- DevOps lease markers no longer take an exclusive Unix file lock while being written. A reader opening a new marker before it was locked could leave an empty, ownerless marker that blocked every later lease until its wait timed out.
 
 - Package archive validation excludes private project references from shipping dependency expectations, so the internal removal analyser does not prevent Core and Rowles.Text packaging.
 

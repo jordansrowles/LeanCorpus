@@ -12,6 +12,12 @@ internal enum ExecutionLeaseKind
 internal sealed class ExecutionLease : IAsyncDisposable, IDisposable
 {
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(30);
+
+    // Writers and readers share the same Unix advisory lock mode. CreateNew creates the file
+    // before it locks it, so an exclusive writer lock can fail against a reader that opened the
+    // new file in that gap; .NET then throws without removing the empty file, which every later
+    // caller treats as a live marker. Partial markers are already treated as live by readers.
+    private const FileShare MarkerShare = FileShare.Read | FileShare.Delete;
     private readonly string _markerPath;
     private int _disposed;
 
@@ -183,7 +189,7 @@ internal sealed class ExecutionLease : IAsyncDisposable, IDisposable
         marker = null!;
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            using var stream = OpenMarkerForRead(path);
             var read = JsonSerializer.Deserialize<LeaseMarker>(stream);
             if (read is null)
                 return false;
@@ -216,7 +222,7 @@ internal sealed class ExecutionLease : IAsyncDisposable, IDisposable
     {
         var (processId, processStartedUtc) = GetCurrentProcessIdentity();
         var marker = JsonSerializer.SerializeToUtf8Bytes(new LeaseMarker(processId, processStartedUtc));
-        var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1024, FileOptions.Asynchronous | FileOptions.WriteThrough);
+        var stream = OpenMarkerForWrite(path, FileMode.CreateNew);
         try
         {
             await using (stream.ConfigureAwait(false))
@@ -232,6 +238,12 @@ internal sealed class ExecutionLease : IAsyncDisposable, IDisposable
             throw;
         }
     }
+
+    internal static FileStream OpenMarkerForWrite(string path, FileMode mode)
+        => new(path, mode, FileAccess.Write, MarkerShare, 1024, FileOptions.Asynchronous | FileOptions.WriteThrough);
+
+    internal static FileStream OpenMarkerForRead(string path)
+        => new(path, FileMode.Open, FileAccess.Read, MarkerShare);
 
     private static bool HasLiveReaders(string leaseDirectory)
     {
@@ -267,11 +279,7 @@ internal sealed class ExecutionLease : IAsyncDisposable, IDisposable
     {
         try
         {
-            using var stream = new FileStream(
-                path,
-                FileMode.Open,
-                FileAccess.Read,
-                FileShare.Read | FileShare.Delete);
+            using var stream = OpenMarkerForRead(path);
             var marker = JsonSerializer.Deserialize<LeaseMarker>(stream);
             if (marker is null)
             {
