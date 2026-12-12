@@ -1,4 +1,5 @@
-﻿using System.Text.Json;
+﻿using Rowles.LeanCorpus.Annotations;
+using System.Text.Json;
 using Rowles.LeanCorpus.Document.Fields;
 using Rowles.LeanCorpus.Index.Indexer;
 using Rowles.LeanCorpus.Serialisation;
@@ -103,12 +104,16 @@ public sealed class SegmentInfo
     /// Inclusive lower bound of the sequence numbers assigned to documents in this segment.
     /// Only set when sequence number tracking is enabled.
     /// </summary>
+    [RemoveIn("5.0.0")]
+    [Obsolete("Sequence ranges record flush order, not admission order, and nothing reads them. They will be removed in 5.0; see ADR061.")]
     public long? MinSequenceNumber { get; set; }
 
     /// <summary>
     /// Inclusive upper bound of the sequence numbers assigned to documents in this segment.
     /// Only set when sequence number tracking is enabled.
     /// </summary>
+    [RemoveIn("5.0.0")]
+    [Obsolete("Sequence ranges record flush order, not admission order, and nothing reads them. They will be removed in 5.0; see ADR061.")]
     public long? MaxSequenceNumber { get; set; }
 
     /// <summary>Gets the smallest soft-delete timestamp (Unix milliseconds) among live soft-deleted docs, or null if none exist.</summary>
@@ -175,8 +180,10 @@ public sealed class SegmentInfo
             Kind = field.Kind
         }).ToList(),
         DelGeneration = DelGeneration,
+#pragma warning disable CS0618 // Deprecated sequence ranges stay supported until 5.0 (ADR061).
         MinSequenceNumber = MinSequenceNumber,
         MaxSequenceNumber = MaxSequenceNumber,
+#pragma warning restore CS0618
         EarliestSoftDeleteTimestamp = EarliestSoftDeleteTimestamp
     };
 
@@ -209,6 +216,7 @@ public sealed class SegmentInfo
             throw new InvalidDataException($"Segment '{SegmentId}' has invalid PositionContract={PositionContract}.");
         if (EarliestSoftDeleteTimestamp is < 0)
             throw new InvalidDataException($"Segment '{SegmentId}' has a negative earliest soft-delete timestamp.");
+#pragma warning disable CS0618 // Deprecated sequence ranges stay supported until 5.0 (ADR061).
         if (MinSequenceNumber.HasValue != MaxSequenceNumber.HasValue)
             throw new InvalidDataException($"Segment '{SegmentId}' has an incomplete sequence-number range.");
         if (MinSequenceNumber is long minSequenceNumber && MaxSequenceNumber is long maxSequenceNumber)
@@ -218,6 +226,7 @@ public sealed class SegmentInfo
             if (minSequenceNumber > maxSequenceNumber)
                 throw new InvalidDataException($"Segment '{SegmentId}' has MinSequenceNumber={minSequenceNumber} greater than MaxSequenceNumber={maxSequenceNumber}.");
         }
+#pragma warning restore CS0618
 
         if (FieldNames is null)
             throw new InvalidDataException($"Segment '{SegmentId}' has a null FieldNames list.");

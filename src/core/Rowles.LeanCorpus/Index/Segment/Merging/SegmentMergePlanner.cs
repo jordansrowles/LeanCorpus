@@ -629,6 +629,7 @@ internal static class SegmentMergePlanner
     private static bool ShouldRetainSoftDeletes(SegmentInfo segInfo)
         => segInfo.EarliestSoftDeleteTimestamp.HasValue;
 
+#pragma warning disable CS0618 // Deprecated sequence ranges stay supported until 5.0 (ADR061).
     private static long? ComputeMergedMinSeqNo(List<SegmentInfo> segments)
     {
         long? min = null;
@@ -656,6 +657,7 @@ internal static class SegmentMergePlanner
         }
         return max;
     }
+#pragma warning restore CS0618
 
     private static void ValidateSpatialPayloadMetadata(
         IReadOnlyList<SegmentInfo> segments, IReadOnlyDictionary<string, SegmentReader> readers)

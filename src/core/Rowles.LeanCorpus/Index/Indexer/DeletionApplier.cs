@@ -4,6 +4,7 @@ using Rowles.LeanCorpus.Codecs.TermDictionary;
 using Rowles.LeanCorpus.Search;
 using Rowles.LeanCorpus.Search.Queries;
 using Rowles.LeanCorpus.Search.Scoring;
+using Rowles.LeanCorpus.Search.Searcher;
 using Rowles.LeanCorpus.Store;
 
 namespace Rowles.LeanCorpus.Index.Indexer;
@@ -14,65 +15,72 @@ namespace Rowles.LeanCorpus.Index.Indexer;
 /// </summary>
 internal static class DeletionApplier
 {
+    /// <summary>
+    /// Applies every queued delete to <paramref name="segments"/>, honouring each segment's
+    /// admission filter (ADR061). The queue is not cleared: the caller decides whether this was a
+    /// complete application.
+    /// </summary>
     public static void ApplyPendingDeletions(
         PendingDeleteQueue deleteQueue,
-        List<SegmentInfo> segments,
+        IReadOnlyList<SegmentInfo> segments,
+        SegmentDeleteFilters filters,
         MMapDirectory directory,
         int commitGeneration,
-        bool durableCommits,
         Diagnostics.IMetricsCollector metrics,
-        CodecCatalog codecCatalog)
+        CodecCatalog codecCatalog,
+        IndexOpenCompatibilityMode compatibilityMode)
     {
-        var stopwatch = Stopwatch.StartNew();
         var pendingDeletes = deleteQueue.GetOrderedList();
-        int deleteTermCount = pendingDeletes.Count;
+        var queryDeletes = deleteQueue.GetQueryDeletes();
+        if (pendingDeletes.Count == 0 && queryDeletes.Count == 0)
+            return;
+
+        var stopwatch = Stopwatch.StartNew();
         int changedSegments = 0;
-        _ = durableCommits;
         using var activity = Diagnostics.LeanCorpusActivitySource.Source
             .StartActivity(Diagnostics.LeanCorpusActivitySource.DeleteApply);
-        if (pendingDeletes.Count == 0) return;
 
-        // Group by ordinal: hard and soft deletes separated
-        var hardTermsByOrdinal = new Dictionary<int, List<DeleteTerm>>();
-        var softTermsByOrdinal = new Dictionary<int, List<DeleteTerm>>();
-        long softDeleteTimestamp = 0;
-
-        foreach (var dt in pendingDeletes)
-        {
-            var dict = dt.IsSoftDelete ? softTermsByOrdinal : hardTermsByOrdinal;
-            if (!dict.TryGetValue(dt.FieldOrdinal, out var list))
-            {
-                list = [];
-                dict[dt.FieldOrdinal] = list;
-            }
-            list.Add(dt);
-        }
-
-        if (softTermsByOrdinal.Count > 0)
-            softDeleteTimestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        long softDeleteTimestamp = pendingDeletes.Any(static dt => dt.SoftSequence > 0)
+            || queryDeletes.Any(static qd => qd.IsSoftDelete)
+            ? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+            : 0;
 
         var dirPath = directory.DirectoryPath;
 
         foreach (var seg in segments)
         {
-            var basePath = Path.Combine(dirPath, seg.SegmentId);
-            using var segmentReader = new SegmentReader(directory, seg, codecCatalog);
-            if (!segmentReader.FileExists(".dic") || !segmentReader.FileExists(".pos"))
+            var filter = filters.Get(seg.SegmentId) ?? default;
+            if (!AnyAdmitted(filter, pendingDeletes, queryDeletes))
                 continue;
 
-            using var dicReader = TermDictionaryReader.Open(segmentReader.OpenInput(".dic"));
+            var basePath = Path.Combine(dirPath, seg.SegmentId);
+            using var segmentReader = new SegmentReader(directory, seg, codecCatalog);
+            bool hasPostings = segmentReader.FileExists(".dic") && segmentReader.FileExists(".pos");
+            if (!hasPostings && queryDeletes.Count == 0)
+                continue;
 
             var liveDocs = DeletionStateValidator.RequireValid(basePath, seg)
                 ?? new LiveDocs(seg.DocCount);
 
             bool changed = false;
-            using var posInput = segmentReader.OpenInput(".pos");
-            byte postingsVersion = PostingsEnum.ValidateFileHeader(posInput);
+            if (hasPostings && pendingDeletes.Count > 0)
+            {
+                using var dicReader = TermDictionaryReader.Open(segmentReader.OpenInput(".dic"));
+                using var posInput = segmentReader.OpenInput(".pos");
+                PostingsEnum.ValidateFileHeader(posInput);
 
-            ApplyDeletesByOrdinal(dicReader, posInput, postingsVersion, liveDocs,
-                hardTermsByOrdinal, softDelete: false, 0, ref changed);
-            ApplyDeletesByOrdinal(dicReader, posInput, postingsVersion, liveDocs,
-                softTermsByOrdinal, softDelete: true, softDeleteTimestamp, ref changed);
+                // Hard deletes first: a document that is hard deleted is never soft deleted.
+                ApplyTermDeletes(dicReader, posInput, liveDocs, pendingDeletes, filter,
+                    softDelete: false, 0, ref changed);
+                ApplyTermDeletes(dicReader, posInput, liveDocs, pendingDeletes, filter,
+                    softDelete: true, softDeleteTimestamp, ref changed);
+            }
+
+            if (queryDeletes.Count > 0)
+            {
+                ApplyQueryDeletes(directory, seg, liveDocs, queryDeletes, filter,
+                    softDeleteTimestamp, codecCatalog, compatibilityMode, ref changed);
+            }
 
             if (changed)
             {
@@ -91,48 +99,108 @@ internal static class DeletionApplier
             }
         }
 
-        deleteQueue.Clear();
         stopwatch.Stop();
-        metrics.RecordDeleteApplication(stopwatch.Elapsed, deleteTermCount, changedSegments);
+        metrics.RecordDeleteApplication(stopwatch.Elapsed, pendingDeletes.Count + queryDeletes.Count, changedSegments);
     }
 
-    private static void ReadPostingsAtOffsetInto(
-        IndexInput input, long offset, byte postingsVersion, LiveDocs liveDocs,
-        ref bool changed, bool softDelete = false,
-        long softDeleteTimestamp = 0)
+    private static bool AnyAdmitted(
+        SegmentDeleteFilters.Filter filter,
+        List<DeleteTerm> pendingDeletes,
+        List<QueryDelete> queryDeletes)
     {
-        using var pe = PostingsEnum.Create(input, offset);
-        while (pe.MoveNext())
+        if (filter.ResolvedThrough == 0)
+            return true;
+        foreach (var dt in pendingDeletes)
         {
-            int docId = pe.DocId;
-            if (liveDocs.IsLive(docId))
-            {
-                if (softDelete)
-                    liveDocs.SoftDelete(docId, softDeleteTimestamp);
-                else
-                    liveDocs.Delete(docId);
-                changed = true;
-            }
+            if (filter.Admits(dt.HardSequence) || filter.Admits(dt.SoftSequence))
+                return true;
         }
+        foreach (var qd in queryDeletes)
+        {
+            if (filter.Admits(qd.Sequence))
+                return true;
+        }
+        return false;
     }
 
-    private static void ApplyDeletesByOrdinal(
-        TermDictionaryReader dicReader, IndexInput posInput, byte postingsVersion,
-        LiveDocs liveDocs, Dictionary<int, List<DeleteTerm>> termsByOrdinal,
+    private static void ApplyTermDeletes(
+        TermDictionaryReader dicReader, IndexInput posInput, LiveDocs liveDocs,
+        List<DeleteTerm> deleteTerms, SegmentDeleteFilters.Filter filter,
         bool softDelete, long softDeleteTimestamp, ref bool changed)
     {
-        foreach (var (_, deleteTerms) in termsByOrdinal)
+        foreach (var dt in deleteTerms)
         {
-            foreach (var dt in deleteTerms)
-            {
-                var qualifiedBytes = dt.BuildQualifiedTermBytes();
-                if (!dicReader.TryGetPostingsOffset(qualifiedBytes, out long offset))
-                    continue;
+            long sequence = softDelete ? dt.SoftSequence : dt.HardSequence;
+            if (sequence == 0 || !filter.Admits(sequence))
+                continue;
 
-                ReadPostingsAtOffsetInto(posInput, offset, postingsVersion,
-                    liveDocs, ref changed, softDelete, softDeleteTimestamp);
+            var qualifiedBytes = dt.BuildQualifiedTermBytes();
+            if (!dicReader.TryGetPostingsOffset(qualifiedBytes, out long offset))
+                continue;
+
+            using var pe = PostingsEnum.Create(posInput, offset);
+            while (pe.MoveNext())
+            {
+                int docId = pe.DocId;
+                if (filter.Applies(sequence, docId))
+                    MarkDeleted(liveDocs, docId, softDelete, softDeleteTimestamp, ref changed);
             }
         }
+    }
+
+    private static void ApplyQueryDeletes(
+        MMapDirectory directory, SegmentInfo segment, LiveDocs liveDocs,
+        List<QueryDelete> queryDeletes, SegmentDeleteFilters.Filter filter,
+        long softDeleteTimestamp, CodecCatalog codecCatalog,
+        IndexOpenCompatibilityMode compatibilityMode, ref bool changed)
+    {
+        if (segment.LiveDocCount == 0)
+            return;
+
+        IndexSearcher? searcher = null;
+        try
+        {
+            // Hard deletes first, then soft, matching term delete precedence.
+            foreach (bool soft in (ReadOnlySpan<bool>)[false, true])
+            {
+                foreach (var qd in queryDeletes)
+                {
+                    if (qd.IsSoftDelete != soft || !filter.Admits(qd.Sequence))
+                        continue;
+
+                    // One searcher over this segment alone makes its document IDs segment-local.
+                    searcher ??= new IndexSearcher(directory, [segment], new IndexSearcherConfig
+                    {
+                        CodecCatalog = codecCatalog,
+                        CompatibilityMode = compatibilityMode,
+                    });
+                    int matches = searcher.Count(qd.Query);
+                    if (matches == 0)
+                        continue;
+
+                    foreach (var hit in searcher.Search(qd.Query, matches).ScoreDocs)
+                    {
+                        if (filter.Applies(qd.Sequence, hit.DocId))
+                            MarkDeleted(liveDocs, hit.DocId, soft, softDeleteTimestamp, ref changed);
+                    }
+                }
+            }
+        }
+        finally
+        {
+            searcher?.Dispose();
+        }
+    }
+
+    private static void MarkDeleted(LiveDocs liveDocs, int docId, bool softDelete, long softDeleteTimestamp, ref bool changed)
+    {
+        if (!liveDocs.IsLive(docId))
+            return;
+        if (softDelete)
+            liveDocs.SoftDelete(docId, softDeleteTimestamp);
+        else
+            liveDocs.Delete(docId);
+        changed = true;
     }
 
     private static void UpdateSegmentStatistics(

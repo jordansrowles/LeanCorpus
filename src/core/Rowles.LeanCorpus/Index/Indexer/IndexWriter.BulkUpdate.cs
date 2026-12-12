@@ -5,9 +5,9 @@ namespace Rowles.LeanCorpus.Index.Indexer;
 public sealed partial class IndexWriter
 {
     /// <summary>
-    /// Replaces documents identified by distinct terms as one ordered batch, applying deletions
-    /// once before adding replacements. Existing pending work is applied first, so commit-time
-    /// deletes cannot remove documents from this batch.
+    /// Replaces documents identified by distinct terms as one ordered batch. Each delete applies
+    /// only to documents added before this call (ADR061), so no replacement in the batch can be
+    /// removed by the batch's own deletes or by deletes queued earlier.
     /// </summary>
     /// <param name="field">The indexed field used to identify existing documents.</param>
     /// <param name="updates">The distinct delete terms and their replacement documents, in input order.</param>
@@ -39,22 +39,11 @@ public sealed partial class IndexWriter
             {
                 lock (_writeLock)
                 {
-                    // Complete earlier writes before applying this batch's deletions.
-                    DwptManager.WaitForPendingFlushes(this);
-                    DwptManager.FlushDwptPool(this);
-                    DwptManager.WaitForPendingFlushes(this);
                     DwptManager.ValidateDocumentBatch(this, replacements);
                     ValidateVectorDimensions(replacements);
 
                     foreach ((string term, _) in updates)
                         QueueDelete(field, term, isSoftDelete: false);
-
-                    // Apply all earlier and batched deletes against the pre-replacement state.
-                    // Replacements are added only after the pending queue has been cleared.
-                    DeletionApplier.ApplyPendingDeletions(
-                        _deleteQueue, _committedSegments,
-                        _directory, _commitGeneration, _config.DurableCommits, _config.Metrics,
-                        _config.CodecCatalog);
 
                     enteredCore = true;
                     AddDocuments(replacements);

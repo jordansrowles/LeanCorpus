@@ -1,4 +1,5 @@
-﻿using System.Threading.Channels;
+﻿using Rowles.LeanCorpus.Annotations;
+using System.Threading.Channels;
 using System.Runtime.ExceptionServices;
 using Rowles.LeanCorpus.Analysis.Analysers;
 using Rowles.LeanCorpus.Codecs.StoredFields;
@@ -45,10 +46,13 @@ public sealed partial class IndexWriter : IDisposable
     private long _preparedRollbackContentToken;
     private readonly List<SegmentInfo> _committedSegments = [];
     private readonly PendingDeleteQueue _deleteQueue = new();
+    private readonly AdmissionSequence _admissionSequence = new();
+    private readonly SegmentDeleteFilters _segmentDeleteFilters = new();
     private readonly Dictionary<string, int> _fieldOrdinals = new(StringComparer.Ordinal);
 
     // --- Backpressure state ---
     private SemaphoreSlim? _backpressureSemaphore;
+    private SemaphoreSlim? _blockAdmissionGate;
     private int _flushElection;
     private int _semaphoreSlotsHeld;
     private long _activeDwptBytes;
@@ -159,7 +163,10 @@ public sealed partial class IndexWriter : IDisposable
 
             // Initialize backpressure semaphore if MaxQueuedDocs > 0
             if (config.MaxQueuedDocs > 0)
+            {
                 _backpressureSemaphore = new SemaphoreSlim(config.MaxQueuedDocs, config.MaxQueuedDocs);
+                _blockAdmissionGate = new SemaphoreSlim(1, 1);
+            }
             // Load existing commit state if present
             CommitManager.LoadLatestCommit(this);
             foreach (var segment in _committedSegments)
@@ -172,6 +179,7 @@ public sealed partial class IndexWriter : IDisposable
         catch
         {
             _backpressureSemaphore?.Dispose();
+            _blockAdmissionGate?.Dispose();
             writeLockFile.Dispose();
             try { FileOpenRetry.Delete(lockPath); }
             catch (Exception ex) { Diagnostics.LeanCorpusActivitySource.TraceSwallowed(ex, "constructor write-lock file delete"); }
@@ -182,6 +190,9 @@ public sealed partial class IndexWriter : IDisposable
         // the synchronous API and must not depend on a thread-pool worker at disposal.
     }
 
+    /// <summary>The next flush sequence number when <see cref="IndexWriterConfig.TrackSequenceNumbers"/> is enabled.</summary>
+    [RemoveIn("5.0.0")]
+    [Obsolete("Sequence ranges record flush order, not admission order, and nothing reads them. They will be removed in 5.0; see ADR061.")]
     public long NextSequenceNumber => Volatile.Read(ref _nextSequenceNumber);
 
     public bool HasPreparedCommit => _preparedGeneration >= 0;
@@ -216,6 +227,15 @@ public sealed partial class IndexWriter : IDisposable
     public void AddDocumentBlock(IReadOnlyList<LeanDocument> block)
         => DwptManager.AddDocumentBlock(this, block);
 
+    /// <summary>
+    /// Atomically deletes every document containing <paramref name="term"/> in
+    /// <paramref name="field"/> and adds <paramref name="replacement"/>.
+    /// </summary>
+    /// <remarks>
+    /// The delete applies only to documents added before this call (ADR061), so the replacement
+    /// survives even when it contains the term. Neither change is visible to committed readers
+    /// until the next commit.
+    /// </remarks>
     public void UpdateDocument(string field, string term, LeanDocument replacement)
     {
         EnterIndexingOperation();
@@ -225,20 +245,11 @@ public sealed partial class IndexWriter : IDisposable
             bool enteredCore = false;
             try
             {
+                // The write lock orders concurrent updates of the same term: the later
+                // update's delete always follows the earlier update's replacement.
                 lock (_writeLock)
                 {
-                    DwptManager.WaitForPendingFlushes(this);
-                    DwptManager.FlushDwptPool(this);
-                    DwptManager.WaitForPendingFlushes(this);
                     QueueDelete(field, term, isSoftDelete: false);
-                    // Flushes can materialise documents targeted by earlier deletes.
-                    // Apply the complete queue to every committed segment so those
-                    // deletes are not cleared before the newly materialised segment
-                    // is examined.
-                    DeletionApplier.ApplyPendingDeletions(
-                        _deleteQueue, _committedSegments,
-                        _directory, _commitGeneration, _config.DurableCommits, _config.Metrics,
-                        _config.CodecCatalog);
                     enteredCore = true;
                     DwptManager.AddDocument(this, replacement);
                 }
@@ -256,47 +267,34 @@ public sealed partial class IndexWriter : IDisposable
         }
     }
 
-    public void SoftDeleteDocuments(TermQuery query)
-    {
-        ThrowIfClosingOrDisposed();
-        ThrowIfIndexingFailed();
-        if (!_config.SoftDeletesEnabled)
-            throw new InvalidOperationException(
-                "SoftDeletesEnabled must be true in IndexWriterConfig to use SoftDeleteDocuments.");
-
-        lock (_writeLock)
-        {
-            QueueDelete(query.Field, query.Term, isSoftDelete: true);
-        }
-    }
-
+    /// <summary>
+    /// Atomically deletes every document matching <paramref name="query"/> and adds
+    /// <paramref name="replacement"/>.
+    /// </summary>
+    /// <remarks>
+    /// The query keeps its search semantics: every <see cref="Occur.Must"/> clause must match and
+    /// <see cref="Occur.MustNot"/> clauses exclude documents. The delete applies only to documents
+    /// added before this call (ADR061), so the replacement survives even when it matches.
+    /// The query is evaluated when deletes are applied, so it must not be changed after this call.
+    /// </remarks>
+    /// <exception cref="NotSupportedException">
+    /// The query ranks or limits its matches across the whole index (vector, more-like-this or
+    /// reciprocal rank fusion queries), or cannot be executed.
+    /// </exception>
     public void UpdateDocuments(Query query, LeanDocument replacement)
     {
+        ArgumentNullException.ThrowIfNull(query);
         EnterIndexingOperation();
         try
         {
             ValidateDocument(replacement);
+            ValidateDeleteQuery(query);
             bool enteredCore = false;
             try
             {
                 lock (_writeLock)
                 {
-                    int preFlushSegmentCount = _committedSegments.Count;
-
-                    DwptManager.WaitForPendingFlushes(this);
-                    DwptManager.FlushDwptPool(this);
-                    DwptManager.WaitForPendingFlushes(this);
-                    var terms = ResolveQueryToTerms(query, _committedSegments.GetRange(0, preFlushSegmentCount));
-                    foreach (var (f, t) in terms)
-                        QueueDelete(f, t, isSoftDelete: false);
-
-                    // Flushing can materialise documents targeted by earlier deletes.
-                    // Apply the complete queue to every committed segment before it is
-                    // cleared, including segments materialised by this update.
-                    DeletionApplier.ApplyPendingDeletions(
-                        _deleteQueue, _committedSegments,
-                        _directory, _commitGeneration, _config.DurableCommits, _config.Metrics,
-                        _config.CodecCatalog);
+                    QueueQueryDelete(query, isSoftDelete: false);
                     enteredCore = true;
                     DwptManager.AddDocument(this, replacement);
                 }
@@ -311,58 +309,6 @@ public sealed partial class IndexWriter : IDisposable
         finally
         {
             ExitIndexingOperation();
-        }
-    }
-
-    private List<(string field, string term)> ResolveQueryToTerms(Query query, List<SegmentInfo> segments)
-    {
-        var terms = new List<(string, string)>();
-        ResolveQueryToTermsInternal(query, segments, terms);
-        return terms;
-    }
-
-    private void ResolveQueryToTermsInternal(Query query, List<SegmentInfo> segments, List<(string, string)> terms)
-    {
-        switch (query)
-        {
-            case TermQuery tq:
-                terms.Add((tq.Field, tq.Term));
-                break;
-
-            case BooleanQuery bq:
-                foreach (var clause in bq.Clauses)
-                {
-                    if (clause.Occur == Occur.MustNot)
-                        continue;
-                    ResolveQueryToTermsInternal(clause.Query, segments, terms);
-                }
-                break;
-
-            case MatchAllDocsQuery:
-                foreach (var seg in segments)
-                {
-                    var basePath = Path.Combine(_directory.DirectoryPath, seg.SegmentId);
-                    var dicPath = basePath + ".dic";
-                    if (!FileOpenRetry.FileExists(dicPath)) continue;
-
-                    using var dicReader = Codecs.TermDictionary.TermDictionaryReader.Open(dicPath);
-                    foreach (var (qualifiedTerm, _) in dicReader.EnumerateAllTerms())
-                    {
-                        int sep = qualifiedTerm.IndexOf('\x00');
-                        if (sep > 0)
-                        {
-                            var field = qualifiedTerm[..sep];
-                            var term = qualifiedTerm[(sep + 1)..];
-                            if (!terms.Contains((field, term)))
-                                terms.Add((field, term));
-                        }
-                    }
-                }
-                break;
-
-            default:
-                throw new NotSupportedException(
-                    $"Query type '{query.GetType().Name}' is not supported for update-by-query. Use a TermQuery, BooleanQuery of TermQuery clauses, or MatchAllDocsQuery.");
         }
     }
 
@@ -447,6 +393,9 @@ public sealed partial class IndexWriter : IDisposable
                         var importedUsages = recovery.FieldUsages ?? merged.FieldUsages;
                         if (importedUsages is not null)
                             FieldUsages.Adopt(importedUsages);
+                        // Imported documents are admitted now: earlier queued deletes do not apply.
+                        if (_deleteQueue.Count > 0)
+                            _segmentDeleteFilters.MarkResolved(merged.SegmentId, _admissionSequence.Current);
                         foreach (var (fieldName, dimension) in incomingDimensions)
                             _vectorDimensions.TryAdd(fieldName, dimension);
                         _contentChangedSinceCommit = true;
@@ -714,6 +663,7 @@ public sealed partial class IndexWriter : IDisposable
         CaptureDisposeFailure(ref failure, () => DwptManager.DisposeDwptPool(this), "dispose-dwpt-pool");
 
         CaptureDisposeFailure(ref failure, () => _backpressureSemaphore?.Dispose(), "dispose-backpressure");
+        CaptureDisposeFailure(ref failure, () => _blockAdmissionGate?.Dispose(), "dispose-block-admission-gate");
         CaptureDisposeFailure(ref failure, _shutdownCts.Dispose, "dispose-shutdown-cancellation");
         CaptureDisposeFailure(ref failure, () =>
         {
@@ -1289,6 +1239,8 @@ public sealed partial class IndexWriter : IDisposable
 
     internal List<DeleteTerm> PendingDeletes => _deleteQueue.GetOrderedList();
     internal PendingDeleteQueue DeleteQueue => _deleteQueue;
+    internal AdmissionSequence AdmissionSequence => _admissionSequence;
+    internal SegmentDeleteFilters SegmentDeleteFilters => _segmentDeleteFilters;
     /// <summary>Returns or creates a compact field ordinal for the given field name.</summary>
     internal int GetFieldOrdinal(string fieldName)
     {
@@ -1303,6 +1255,12 @@ public sealed partial class IndexWriter : IDisposable
     internal List<IndexSnapshot> HeldSnapshots => _heldSnapshots;
     internal DocumentsWriterPerThread[]? DwptPool { get => _dwptPool; set => _dwptPool = value; }
     internal SemaphoreSlim? BackpressureSemaphore => _backpressureSemaphore;
+
+    /// <summary>
+    /// Serialises multi-permit acquisition for document blocks. Without it, concurrent blocks
+    /// can each hold part of the admission permits while none can complete (#166).
+    /// </summary>
+    internal SemaphoreSlim? BlockAdmissionGate => _blockAdmissionGate;
     internal SemaphoreSlim? BackpressureSemaphoreForTests => _backpressureSemaphore;
 
     /// <summary>Test hook invoked with each admitted async command's document count.</summary>

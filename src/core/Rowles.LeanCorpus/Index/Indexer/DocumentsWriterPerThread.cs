@@ -64,6 +64,18 @@ internal sealed class DocumentsWriterPerThread : IDisposable
     internal Dictionary<string, int[]> DocTokenCounts = new(StringComparer.Ordinal);
     internal Dictionary<string, Dictionary<int, float>> FieldBoosts = new(StringComparer.Ordinal);
     internal int DocCount;
+
+    /// <summary>
+    /// Admission number of each buffered document, by local document ID (ADR061). A queued
+    /// delete applies only to documents whose number is lower than the delete's own.
+    /// </summary>
+    internal List<long> DocSequences = [];
+
+    /// <summary>The writer's admission counter; <see langword="null"/> for a standalone buffer.</summary>
+    internal AdmissionSequence? SequenceSource { get; set; }
+
+    // Next number of a reserved block range; zero when the next document takes its own number.
+    private long _nextBlockSequence;
     private readonly SpanPostingTokenSink _spanPostingSink;
     private readonly CountingTokenSink _countingTokenSink = new();
     private long _estimatedRamBytes;
@@ -170,6 +182,7 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         FieldBoosts = new(StringComparer.Ordinal);
         ParentDocIds = null;
         DocCount = 0;
+        DocSequences = [];
         _estimatedRamBytes = 0;
         Volatile.Write(ref _packedBkdAllocatedBytes, 0);
         Volatile.Write(ref _preparedSpatialAllocatedBytes, 0);
@@ -619,6 +632,7 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         }
 
         DocCount++;
+        DocSequences.Add(_nextBlockSequence > 0 ? _nextBlockSequence++ : SequenceSource?.Next() ?? 0);
         _estimatedRamBytes += 32; // per-doc overhead
     }
 
@@ -659,6 +673,8 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         {
             if (preparedSpatialShapes.Count != block.Count)
                 throw new ArgumentException("Prepared spatial document count does not match the document block.", nameof(preparedSpatialShapes));
+            // A block takes contiguous numbers, so a delete precedes or follows all of it.
+            _nextBlockSequence = SequenceSource?.Reserve(block.Count) ?? 0;
             for (int i = 0; i < block.Count; i++)
             {
                 AddDocumentCore(block[i], preparedSpatialShapes[i]);
@@ -671,6 +687,7 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         }
         finally
         {
+            _nextBlockSequence = 0;
             foreach (PreparedSpatialDocument? prepared in preparedSpatialShapes)
                 prepared?.Dispose();
         }
