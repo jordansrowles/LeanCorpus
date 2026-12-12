@@ -46,18 +46,8 @@
     - name: Migrating from Lucene.NET
       href: migration.md
       items:
-        - name: Lucene feature parity
-          href: articles/vs-lucene.md
         - name: Feature comparison
-          href: articles/features/index.md
-        - name: Core search and indexing
-          href: articles/features/core.md
-        - name: Analysis and language support
-          href: articles/features/analysis.md
-        - name: Advanced and operational features
-          href: articles/features/advanced.md
-        - name: LeanCorpus-only capabilities
-          href: articles/features/leancorpus-only.md
+          href: articles/vs-lucene.md
 - name: Engine
   href: searching/index.md
   items:

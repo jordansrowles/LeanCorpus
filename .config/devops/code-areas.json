@@ -241,7 +241,6 @@
       "Globs": [
         "docs/content/analysis/02-tokenisers.md",
         "docs/content/analysis/index.md",
-        "docs/content/articles/features/analysis.md",
         "docs/content/articles/vs-lucene.md",
         "lexicons/README.md"
       ],
