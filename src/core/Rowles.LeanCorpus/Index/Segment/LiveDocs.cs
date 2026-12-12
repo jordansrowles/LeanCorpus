@@ -36,10 +36,15 @@ internal sealed class LiveDocs
     public int MaxDoc => _maxDoc;
     public int DeletedCount => _deletedDocs.Cardinality;
 
+    /// <summary>
+    /// Hard-deletes a document. A soft-deleted document loses its timestamp, so retention no
+    /// longer keeps it through merges.
+    /// </summary>
     public void Delete(int docId)
     {
         ValidateDocId(docId);
         _deletedDocs.Add(docId);
+        _softDeleteTimestamps?.Remove(docId);
     }
 
     /// <summary>
@@ -62,6 +67,9 @@ internal sealed class LiveDocs
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     public bool IsLive(int docId) => !_deletedDocs.Contains(docId);
+
+    /// <summary>Whether the document is deleted with a soft-delete timestamp.</summary>
+    public bool IsSoftDeleted(int docId) => _softDeleteTimestamps?.ContainsKey(docId) == true;
 
     /// <summary>Returns the underlying deleted-docs bitmap for set operations.</summary>
     internal RoaringBitmap DeletedBitmap => _deletedDocs;

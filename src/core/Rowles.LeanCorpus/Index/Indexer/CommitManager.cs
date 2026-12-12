@@ -209,15 +209,14 @@ internal static class CommitManager
 
     private static void ApplyPendingDeletes(IndexWriter writer, CommitDiagnosticsContext? context)
     {
-        if (writer.PendingDeletes.Count == 0)
+        if (writer.DeleteQueue.Count == 0)
+        {
+            writer.SegmentDeleteFilters.Clear();
             return;
+        }
 
         context?.BeginPhase(CommitPhase.ApplyDeletes);
-        DeletionApplier.ApplyPendingDeletions(
-            writer.DeleteQueue, writer.CommittedSegments,
-            writer.Directory, writer.CommitGeneration,
-            writer.Config.DurableCommits, writer.Config.Metrics,
-            writer.Config.CodecCatalog);
+        writer.ApplyAllPendingDeletes();
         context?.EndPhase(CommitPhase.ApplyDeletes);
     }
 
@@ -524,6 +523,7 @@ internal static class CommitManager
             writer.DurabilityBaselinePending = baseline.Required;
         }
 
+#pragma warning disable CS0618 // Deprecated sequence ranges stay supported until 5.0 (ADR061).
         if (config.TrackSequenceNumbers)
         {
             long nextSequenceNumber = 0;
@@ -534,6 +534,7 @@ internal static class CommitManager
             }
             writer.NextSequenceNumberMut = nextSequenceNumber;
         }
+#pragma warning restore CS0618
     }
 
     public static void DeleteSegmentFiles(

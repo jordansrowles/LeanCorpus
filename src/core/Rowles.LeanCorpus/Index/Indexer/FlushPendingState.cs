@@ -69,4 +69,10 @@ internal sealed class FlushPendingState
     /// <summary>Whether the result has been published into writer state.</summary>
     internal bool Published { get; set; }
 
+    /// <summary>
+    /// Admission number of each document by segment document ID, set by physical execution
+    /// before <see cref="ExecutionTask"/> completes.
+    /// </summary>
+    internal long[]? DocSequences { get; set; }
+
 }

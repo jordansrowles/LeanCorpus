@@ -18,10 +18,12 @@ public sealed class SegmentInfoTests : IDisposable
         { "negative commit generation", new SegmentInfo { SegmentId = "seg_negative_commit_generation", CommitGeneration = -1 } },
         { "negative deletion generation", new SegmentInfo { SegmentId = "seg_negative_delete_generation", DelGeneration = -1 } },
         { "negative soft-delete timestamp", new SegmentInfo { SegmentId = "seg_negative_soft_delete", EarliestSoftDeleteTimestamp = -1 } },
+#pragma warning disable CS0618 // Covers the deprecated sequence ranges until their 5.0 removal (ADR061).
         { "negative minimum sequence number", new SegmentInfo { SegmentId = "seg_negative_min_sequence", MinSequenceNumber = -1, MaxSequenceNumber = 0 } },
         { "negative maximum sequence number", new SegmentInfo { SegmentId = "seg_negative_max_sequence", MinSequenceNumber = 0, MaxSequenceNumber = -1 } },
         { "inverted sequence range", new SegmentInfo { SegmentId = "seg_inverted_sequence_range", MinSequenceNumber = 2, MaxSequenceNumber = 1 } },
         { "missing sequence range endpoint", new SegmentInfo { SegmentId = "seg_partial_sequence_range", MinSequenceNumber = 0 } },
+#pragma warning restore CS0618
         { "empty field name", new SegmentInfo { SegmentId = "seg_empty_field_name", FieldNames = [""] } },
         { "duplicate field name", new SegmentInfo { SegmentId = "seg_duplicate_field_name", FieldNames = ["title", "title"] } },
         { "duplicate vector field name", new SegmentInfo { SegmentId = "seg_duplicate_vector", VectorFields = [new() { FieldName = "embedding", Dimension = 3 }, new() { FieldName = "embedding", Dimension = 3 }] } },

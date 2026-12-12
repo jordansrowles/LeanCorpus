@@ -209,6 +209,12 @@ public sealed class SegmentMerger
     }
 
     /// <summary>
+    /// The last merge's map from each source segment's document ID to its output document ID,
+    /// or -1 for a dropped document, keyed by source segment ID.
+    /// </summary>
+    internal IReadOnlyDictionary<string, int[]>? LastDocumentMaps { get; private set; }
+
+    /// <summary>
     /// Forces a full merge of all given segments into a single new segment,
     /// bypassing tier-based merge policy. Used by <see cref="IndexWriter.Compact"/>.
     /// </summary>
@@ -274,6 +280,8 @@ public sealed class SegmentMerger
             }
 
             var merged = WriteMergedSegment(plan);
+            LastDocumentMaps = plan.DocumentMap.Sources.ToDictionary(
+                static source => source.Seg.SegmentId, static source => source.DocIdMap, StringComparer.Ordinal);
             succeeded = true;
             activity?.SetTag("index.doc_count", merged.DocCount);
             Metrics.RecordMerge(System.Diagnostics.Stopwatch.GetElapsedTime(startedAt), segments.Count);

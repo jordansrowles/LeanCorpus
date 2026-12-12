@@ -26,7 +26,6 @@ internal sealed class IndexRuntime : IDisposable, IAsyncDisposable
         var writerConfig = mode == LocalIndexOpenMode.ReadWrite ? new IndexWriterConfig
         {
             Schema = schema.EngineSchema,
-            TrackSequenceNumbers = true,
             FieldAnalysers = schema.Fields
                 .Where(pair => pair.Value.Analyser is not null)
                 .ToDictionary(pair => pair.Key, pair => pair.Value.Analyser!, StringComparer.Ordinal)

@@ -518,6 +518,7 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
         writer.Commit();
     }
 
+#pragma warning disable CS0618 // Covers the deprecated sequence ranges until their 5.0 removal (ADR061).
     [Fact(Timeout = 30_000)]
     public void SequenceNumberRanges_AreUniqueNonOverlappingAndPersistedOnReopen()
     {
@@ -558,6 +559,7 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
         using var reopened = new IndexWriter(new MMapDirectory(path), config);
         Assert.Equal(0, reopened.NextSequenceNumber);
     }
+#pragma warning restore CS0618
 
     [Fact(Timeout = 30_000)]
     public async Task FatalReconciliation_ReleasesBackpressureForAlreadyAdmittedProducer()
@@ -1013,6 +1015,7 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
         return document;
     }
 
+#pragma warning disable CS0618 // Covers the deprecated sequence ranges until their 5.0 removal (ADR061).
     private static void AssertSequenceRanges(IEnumerable<SegmentInfo> segments, int expectedDocumentCount)
     {
         var ranges = segments
@@ -1036,6 +1039,7 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
         }
         Assert.Equal(expectedDocumentCount, expectedStart);
     }
+#pragma warning restore CS0618
 
     private static void UpdateMaximum(ref int target, int candidate)
     {
