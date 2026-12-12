@@ -15,7 +15,7 @@ public sealed partial class TelemetryContractTests
 {
     private const string MeterName = "Rowles.LeanCorpus";
     private static readonly string InventoryPath =
-        RepositoryPaths.FromRoot("docs", "content", "observability", "08-instrument-inventory.md");
+        RepositoryPaths.FromRoot(".config", "devops", "telemetry-contract.json");
 
     [Fact]
     public void Instruments_have_well_formed_names_units_and_descriptions()
@@ -51,12 +51,34 @@ public sealed partial class TelemetryContractTests
         var published = PublishedInstruments()
             .Select(static instrument => instrument.Name)
             .ToHashSet(StringComparer.Ordinal);
-        var documented = InventoryRow().Matches(File.ReadAllText(InventoryPath))
-            .Select(static match => match.Groups["name"].Value)
+        using var inventory = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(InventoryPath));
+        var documented = inventory.RootElement.GetProperty("instruments").EnumerateArray()
+            .Where(item => item.GetProperty("scope").GetString() == MeterName)
+            .Select(item => item.GetProperty("name").GetString()!)
             .ToHashSet(StringComparer.Ordinal);
 
         RuleAssert.Empty("Instruments missing from the observability instrument inventory:", published.Except(documented).Order());
         RuleAssert.Empty("Inventory entries naming no published instrument:", documented.Except(published).Order());
+    }
+
+    [Fact]
+    public void Registered_metadata_matches_runtime_instances()
+    {
+        using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(InventoryPath));
+        var declarations = document.RootElement.GetProperty("instruments").EnumerateArray()
+            .Where(item => item.GetProperty("scope").GetString() == MeterName)
+            .ToDictionary(item => item.GetProperty("name").GetString()!, StringComparer.Ordinal);
+        foreach (var instrument in PublishedInstruments())
+        {
+            var item = declarations[instrument.Name];
+            Assert.Equal(item.GetProperty("kind").GetString(), instrument.GetType().Name.Split('`')[0]);
+            Assert.Equal(item.GetProperty("unit").GetString(), instrument.Unit);
+            Assert.Equal(item.GetProperty("description").GetString(), instrument.Description);
+            Type numeric = instrument.GetType().GenericTypeArguments.Single();
+            Assert.Equal(item.GetProperty("numericType").GetString(), numeric == typeof(int) ? "int" :
+                numeric == typeof(long) ? "long" : numeric == typeof(double) ? "double" : numeric.Name);
+            Assert.Equal("5.0.0", instrument.Meter.Version);
+        }
     }
 
     private static List<Instrument> PublishedInstruments()
@@ -88,7 +110,4 @@ public sealed partial class TelemetryContractTests
 
     [GeneratedRegex(@"^leancorpus(\.[a-z0-9_]+)+$", RegexOptions.CultureInvariant)]
     private static partial Regex InstrumentName();
-
-    [GeneratedRegex(@"^\| `(?<name>leancorpus\.[a-z0-9_.]+)` \|", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
-    private static partial Regex InventoryRow();
 }

@@ -31,4 +31,8 @@
   <ItemGroup>
     <None Include="..\README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
+  <PropertyGroup>
+    <TelemetryNamespace>Rowles.LeanCorpus.Server.Security.Diagnostics</TelemetryNamespace>
+  </PropertyGroup>
+  <Import Project="../../shared/Telemetry/TelemetryBuildVersion.targets" />
 </Project>

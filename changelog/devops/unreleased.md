@@ -2,6 +2,8 @@
 
 ## Added
 
+- Generate observability tables from `.config/devops/telemetry-contract.json`. Package validation follows the Server.Client, Server.AdminUI and Server.AdminUI.DI names.
+
 - Internal `RemoveIn` annotations fail Core and Rowles.Text builds when their independently versioned removal deadlines are reached, without adding runtime or consumer package dependencies.
 
 - Documentation builds publish selected repository report metrics and JSON on a Project statistics page, with source provenance, shallow-history limits and a skip option.

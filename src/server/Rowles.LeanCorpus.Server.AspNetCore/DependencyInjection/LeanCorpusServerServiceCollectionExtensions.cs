@@ -14,6 +14,17 @@ namespace Rowles.LeanCorpus.Server.AspNetCore.DependencyInjection;
 /// <summary>Registers the reusable LeanCorpus Community server components.</summary>
 public static class LeanCorpusServerServiceCollectionExtensions
 {
+    /// <summary>Registers a process-wide meter without enabling collection.</summary>
+    public static IServiceCollection AddLeanCorpusServerTelemetryMeter(this IServiceCollection services, string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        return services.Configure<ServerCoreOptions>(options =>
+        {
+            if (!options.AdditionalTelemetryMeterNames.Contains(name, StringComparer.Ordinal))
+                options.AdditionalTelemetryMeterNames.Add(name);
+        });
+    }
+
     /// <summary>
     /// Registers the local Core services and Community policy defaults. <see cref="ServerCoreOptions"/> is configured
     /// through <c>IOptions</c> and validated when the host starts; the core opens asynchronously when the host starts

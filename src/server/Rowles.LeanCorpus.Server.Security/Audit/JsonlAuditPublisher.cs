@@ -38,9 +38,9 @@ public sealed class JsonlAuditPublisher : IAuditPublisher, IHostedService, IAsyn
         FullMode = BoundedChannelFullMode.Wait,
         SingleReader = true,
     });
-    private static readonly System.Diagnostics.Metrics.Meter Meter = new("Rowles.LeanCorpus.Server.Security");
-    private static readonly System.Diagnostics.Metrics.Counter<long> LostCounter = Meter.CreateCounter<long>("leancorpus.server.audit.lost");
-    private static readonly System.Diagnostics.Metrics.Counter<long> WriteFailureCounter = Meter.CreateCounter<long>("leancorpus.server.audit.write_failures");
+    private static readonly System.Diagnostics.Metrics.Meter Meter = new(Diagnostics.SecurityTelemetryIdentity.MeterName, Diagnostics.SecurityTelemetryIdentity.Version);
+    private static readonly System.Diagnostics.Metrics.Counter<long> LostCounter = Meter.CreateCounter<long>("leancorpus.server.audit.lost", "{record}", "Audit records lost.");
+    private static readonly System.Diagnostics.Metrics.Counter<long> WriteFailureCounter = Meter.CreateCounter<long>("leancorpus.server.audit.write_failures", "{failure}", "Failed audit writes.");
     private static readonly TimeSpan MaximumRetryDelay = TimeSpan.FromSeconds(5);
     private readonly string _directory;
     private readonly Lock _statusGate = new();

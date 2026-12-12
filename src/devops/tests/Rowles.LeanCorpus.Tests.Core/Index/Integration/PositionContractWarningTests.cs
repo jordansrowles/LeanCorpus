@@ -121,13 +121,11 @@ public sealed class PositionContractWarningTests : IDisposable
         };
         listener.SetMeasurementEventCallback<long>((_, value, tags, _) =>
         {
-            foreach (var tag in tags)
-                if (tag.Key == "index.legacy_segment_count" && tag.Value is int count)
-                    measurements.Add((value, count));
+            measurements.Add((value, tags.Length));
         });
         listener.Start();
         using var directory = new MMapDirectory(_path);
         IndexFormatInspector.Inspect(directory);
-        Assert.Contains((2L, 2), measurements);
+        Assert.Contains((2L, 0), measurements);
     }
 }

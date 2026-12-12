@@ -24,13 +24,16 @@ internal sealed class TelemetryInstrument
 {
     private volatile TelemetrySeriesState[] _series = [];
 
-    internal TelemetryInstrument(string meter, string name, string? unit, TelemetryAggregation aggregation)
+    internal TelemetryInstrument(string meter, string name, string? unit, TelemetryAggregation aggregation, string? version = null)
     {
+        Version = version;
         Meter = meter;
         Name = name;
         Unit = unit;
         Aggregation = aggregation;
     }
+
+    internal string? Version { get; }
 
     internal string Meter { get; }
 
@@ -66,7 +69,7 @@ internal sealed class TelemetryInstrument
             // Observable instruments report their current value, and observable counters their cumulative total.
             _ => TelemetryAggregation.Last,
         };
-        return new TelemetryInstrument(meter ?? instrument.Meter.Name, instrument.Name, instrument.Unit, aggregation);
+        return new TelemetryInstrument(meter ?? instrument.Meter.Name, instrument.Name, instrument.Unit, aggregation, instrument.Meter.Version);
     }
 
     /// <summary>Finds the series for the kept tag values in <paramref name="tags"/> without allocating.</summary>

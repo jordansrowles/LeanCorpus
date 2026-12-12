@@ -40,6 +40,12 @@ public class IndexSmokeFixture : IDisposable
 
 public class IndexSmokeTests : IClassFixture<IndexSmokeFixture>
 {
+    [Fact]
+    public void TelemetryIdentity()
+    {
+        Assert.Equal("5.0.0", LeanCorpusTelemetry.Version);
+    }
+
     private readonly IndexSmokeFixture _fixture;
 
     public IndexSmokeTests(IndexSmokeFixture fixture)

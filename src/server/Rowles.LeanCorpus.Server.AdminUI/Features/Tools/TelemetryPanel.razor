@@ -80,7 +80,7 @@ else
                     @foreach (TelemetrySeries series in _series.Take(MaximumRows))
                     {
                         <tr>
-                            <td><code>@series.Instrument</code></td>
+                            <td><code>@series.Instrument</code> <small>@series.Meter @series.MeterVersion</small></td>
                             <td>@Tags(series)</td>
                             <td>@Latest(series)</td>
                             <td><Sparkline Values="@Trend(series)" /></td>
@@ -112,7 +112,7 @@ else
                         @foreach ((TelemetrySpan span, int depth) in SpanTree(_spans.Take(MaximumSpans).ToList()).Take(MaximumRows))
                         {
                             <tr data-span="@span.Name" data-depth="@Math.Min(depth, MaximumIndent)" data-trace="@span.TraceId">
-                                <td>@span.Name</td>
+                                <td>@span.Name <small>@span.Source @span.SourceVersion</small></td>
                                 <td>@span.IndexName</td>
                                 <td>@Milliseconds(span.DurationMilliseconds)</td>
                                 <td><span class="lc-state" data-state="@span.Status">@span.Status</span>@(span.ErrorType is { } error ? $" ({error})" : string.Empty)</td>
@@ -132,7 +132,7 @@ else
     private const int MaximumSpans = 1_000;
     private const int MaximumIndent = 4;
     private const string RequestDuration = "leancorpus.server.request.duration";
-    private const string SearchDuration = "leancorpus.server.search.duration";
+    private const string SearchDuration = "leancorpus.server.search.duration_by_index";
     private const string Requests = "leancorpus.server.requests";
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(10);
 
@@ -204,7 +204,7 @@ else
             _requestId = series.Metadata.RequestId;
             return;
         }
-        _series = readings.Series.OrderBy(static item => item.Instrument, StringComparer.Ordinal).ThenBy(Tags, StringComparer.Ordinal).ToList();
+        _series = readings.Series.OrderBy(static item => item.Instrument, StringComparer.Ordinal).ThenBy(static item => item.MeterVersion, StringComparer.Ordinal).ThenBy(Tags, StringComparer.Ordinal).ToList();
         _byOperation = LatencyRows(_series, RequestDuration, "operation");
         _byIndex = LatencyRows(_series, SearchDuration, "index");
         DateTimeOffset? newest = _series.Where(static item => item.Points.Count > 0).Select(static item => (DateTimeOffset?)item.Points[^1].StartUtc).Max();

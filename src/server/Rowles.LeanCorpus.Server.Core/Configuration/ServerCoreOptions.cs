@@ -214,6 +214,9 @@ public sealed class ServerCoreOptions
     /// </summary>
     public bool TelemetryStorageSpans { get; set; }
 
+    /// <summary>Exact process-wide meter names to collect when telemetry is enabled.</summary>
+    public List<string> AdditionalTelemetryMeterNames { get; } = [];
+
     /// <summary>
     /// Gets or sets the engine settings for every index this server opens. When <see langword="null"/>, the process-wide
     /// <see cref="LeanCorpusDefaults"/> apply. The server still sets each index's schema, analysers, sequence tracking and
@@ -296,6 +299,11 @@ public sealed class ServerCoreOptions
             throw new ArgumentOutOfRangeException(nameof(MaximumConsistencyWait));
         if (ShutdownTimeout <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(ShutdownTimeout));
+        if (AdditionalTelemetryMeterNames.Count > 16 || AdditionalTelemetryMeterNames.Any(static name =>
+            string.IsNullOrWhiteSpace(name) || name.Length > 255 || name.Contains('*') || name.Contains('?')
+            || name == Diagnostics.Telemetry.ServerTelemetry.SessionMeterName))
+            throw new ArgumentException("Supply up to 16 exact public meter names.", nameof(AdditionalTelemetryMeterNames));
+
         if (TelemetryInterval < TimeSpan.FromSeconds(1))
             throw new ArgumentOutOfRangeException(nameof(TelemetryInterval), "The telemetry interval must be at least one second.");
         if (TelemetryRetention < TelemetryInterval || TelemetryRetention / TelemetryInterval > MaximumTelemetryIntervals)

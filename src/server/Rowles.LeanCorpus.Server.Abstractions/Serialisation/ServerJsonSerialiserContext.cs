@@ -26,6 +26,8 @@ namespace Rowles.LeanCorpus.Server.Abstractions.Serialisation;
 [JsonSerializable(typeof(Rowles.LeanCorpus.Server.Abstractions.Contracts.Diagnostics.TelemetryStatusResponse))]
 [JsonSerializable(typeof(Rowles.LeanCorpus.Server.Abstractions.Contracts.Diagnostics.SetTelemetryRequest))]
 [JsonSerializable(typeof(Rowles.LeanCorpus.Server.Abstractions.Contracts.Diagnostics.TelemetrySeriesRequest))]
+[JsonSerializable(typeof(Rowles.LeanCorpus.Server.Abstractions.Contracts.Diagnostics.TelemetrySeries))]
+[JsonSerializable(typeof(Rowles.LeanCorpus.Server.Abstractions.Contracts.Diagnostics.TelemetrySpan))]
 [JsonSerializable(typeof(Rowles.LeanCorpus.Server.Abstractions.Contracts.Diagnostics.TelemetrySeriesResponse))]
 [JsonSerializable(typeof(Rowles.LeanCorpus.Server.Abstractions.Contracts.Diagnostics.TelemetryTracesResponse))]
 [JsonSerializable(typeof(SuggestResponse))]

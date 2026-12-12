@@ -321,8 +321,8 @@ internal sealed class OperationRegistry : IDisposable
         if (!entry.TryUpdate(status => status with { State = state, CompletedUtc = _time.GetUtcNow(), Result = result, Failure = failure }))
             return;
         ServerMetrics.CompletedOperations.Add(1,
-            new KeyValuePair<string, object?>("type", entry.Status.Type.ToString()),
-            new KeyValuePair<string, object?>("state", state.ToString()));
+            new KeyValuePair<string, object?>("type", Enum.IsDefined(entry.Status.Type) ? entry.Status.Type.ToString() : "other"),
+            new KeyValuePair<string, object?>("state", Enum.IsDefined(state) ? state.ToString() : "other"));
         await PersistQuietlyAsync().ConfigureAwait(false);
     }
 

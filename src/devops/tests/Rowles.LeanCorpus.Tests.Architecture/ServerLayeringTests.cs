@@ -6,6 +6,15 @@ namespace Rowles.LeanCorpus.Tests.Architecture;
 public sealed class ServerLayeringTests
 {
     [Fact]
+    public void Client_requires_neither_the_engine_nor_an_AspNetCore_host()
+    {
+        const string client = "Rowles.LeanCorpus.Server.Client";
+        AssertDoesNotReference(client, "Rowles.LeanCorpus.Server.Core", "Rowles.LeanCorpus.Server.AspNetCore", "core/Rowles.LeanCorpus/");
+        Assert.DoesNotContain(LoadProject(client).Descendants("FrameworkReference"),
+            reference => (string?)reference.Attribute("Include") == "Microsoft.AspNetCore.App");
+    }
+
+    [Fact]
     public void Server_Abstractions_must_not_reference_concrete_layers() =>
         AssertDoesNotReference("Rowles.LeanCorpus.Server.Abstractions", "Rowles.LeanCorpus.Server.Core", "Rowles.LeanCorpus.Server.AspNetCore", "Rowles.LeanCorpus.Server.Grpc", "Rowles.LeanCorpus.Server.Studio", "Rowles.LeanCorpus.Server.Local");
 

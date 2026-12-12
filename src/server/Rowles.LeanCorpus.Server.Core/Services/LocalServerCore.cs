@@ -15,13 +15,13 @@ namespace Rowles.LeanCorpus.Server.Core.Services;
 /// <summary>Implements the transport-neutral Community Server operations.</summary>
 public sealed partial class LocalServerCore : IIndexService, IHealthService, IDocumentService, ISearchService, IScanService, IInspectionService, IIndexMaintenanceService, IOperationService, IDiagnosticsService, IDisposable
 {
-    private static readonly ActivitySource ActivitySource = new("Rowles.LeanCorpus.Server");
+    private static readonly ActivitySource ActivitySource = new(ServerTelemetryIdentity.ActivitySourceName, ServerTelemetryIdentity.Version);
     private static readonly Meter ServerMeter = ServerMetrics.Meter;
-    private static readonly Counter<long> RequestCounter = ServerMeter.CreateCounter<long>("leancorpus.server.requests");
-    private static readonly Histogram<double> RequestDuration = ServerMeter.CreateHistogram<double>("leancorpus.server.request.duration", "ms");
-    private static readonly Counter<long> BulkOperationCounter = ServerMeter.CreateCounter<long>("leancorpus.server.bulk.operations");
-    private static readonly Counter<long> BulkFailureCounter = ServerMeter.CreateCounter<long>("leancorpus.server.bulk.failures");
-    private static readonly Histogram<double> SearchDuration = ServerMeter.CreateHistogram<double>("leancorpus.server.search.duration", "ms");
+    private static readonly Counter<long> RequestCounter = ServerMeter.CreateCounter<long>("leancorpus.server.requests", "{request}", "Requests admitted by operation.");
+    private static readonly Histogram<double> RequestDuration = ServerMeter.CreateHistogram<double>("leancorpus.server.request.duration", "ms", "Elapsed time by operation.");
+    private static readonly Counter<long> BulkOperationCounter = ServerMeter.CreateCounter<long>("leancorpus.server.bulk.operations", "{operation}", "Bulk document operations submitted.");
+    private static readonly Counter<long> BulkFailureCounter = ServerMeter.CreateCounter<long>("leancorpus.server.bulk.failures", "{operation}", "Failed bulk document operations.");
+    private static readonly Histogram<double> SearchDuration = ServerMeter.CreateHistogram<double>("leancorpus.server.search.duration", "ms", "Elapsed time per search across all indexes.");
     private readonly LocalIndexRegistry _registry;
     private readonly ServerCoreOptions _options;
     private readonly ServerPortSet _ports;

@@ -196,7 +196,11 @@ public sealed class ActivitySourceTests : IDisposable
 
         var snapshot = Scoped(scope).ToList();
         Assert.NotEmpty(snapshot);
-        Assert.All(snapshot, a => Assert.Equal(SourceName, a.Source.Name));
+        Assert.All(snapshot, a =>
+        {
+            Assert.Equal(SourceName, a.Source.Name);
+            Assert.Equal("5.0.0", a.Source.Version);
+        });
     }
 
     private IndexWriter CreateAndPopulateIndex()

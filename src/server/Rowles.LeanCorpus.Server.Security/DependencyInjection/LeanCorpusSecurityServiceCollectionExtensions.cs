@@ -45,6 +45,8 @@ public static class LeanCorpusSecurityServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentException.ThrowIfNullOrWhiteSpace(dataRoot);
+        Rowles.LeanCorpus.Server.AspNetCore.DependencyInjection.LeanCorpusServerServiceCollectionExtensions
+            .AddLeanCorpusServerTelemetryMeter(services, Diagnostics.SecurityTelemetryIdentity.MeterName);
         LeanCorpusSecurityOptions options = new() { SystemRoot = Path.Combine(Path.GetFullPath(dataRoot), "system") };
         configure?.Invoke(options);
         options.Validate();

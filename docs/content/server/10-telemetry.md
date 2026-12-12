@@ -39,13 +39,19 @@ The file is a preference, not index data. If it cannot be read, holds invalid JS
 
 ## What is collected
 
-While on, the server listens to these meters and activity sources:
+Server Core listens to engine and Server meters while collection is on. Security registers its own meter through `AddLeanCorpusServerSecurity`. Direct hosts add exact optional names to `ServerCoreOptions.AdditionalTelemetryMeterNames` before opening the server. Registration never enables collection. The limit is 16 names of up to 255 characters each.
+
+Request spans use `leancorpus.server.request.<operation>`, for example `leancorpus.server.request.list_indexes`. REST and gRPC series carry the producer's meter version and span summaries carry the source version. In JSON the optional fields are `meterVersion` and `sourceVersion`. Studio displays these alongside the scope name.
+
+The active session records `leancorpus.server.search.duration_by_index` for Studio under the usual retention and series limits. This projection stays local to that Server instance. Public meters are process-wide and omit index names.
+
+The following scopes provide the readings.
 
 | Source | Examples |
 | --- | --- |
 | `Rowles.LeanCorpus` | commit, flush and merge durations, cache hits, vector search |
 | `Rowles.LeanCorpus.FileSystem` | file syncs, mappings, persistence |
-| `Rowles.LeanCorpus.Server` | `leancorpus.server.request.duration` by operation, `leancorpus.server.search.duration` by index, request, bulk and failure counts |
+| `Rowles.LeanCorpus.Server` | `leancorpus.server.request.duration` by operation, `leancorpus.server.search.duration` across indexes, request, bulk and failure counts |
 | `Rowles.LeanCorpus.Server.Security` | audit records lost or not written |
 
 Spans come from `Rowles.LeanCorpus.Server` and `Rowles.LeanCorpus`. The server starts one span per request, except health and readiness probes and telemetry reads, and the engine spans a request causes, such as a commit or a search, are its children in the same trace. A span is kept only as a summary: source, name, start, duration, status, error type, index name and trace identifiers. An engine span takes its index name from the request span above it. Other span tags, which may contain query text or document values, are never read.
@@ -60,7 +66,7 @@ Studio lists the newest request first with the spans it caused indented under it
 | --- | --- |
 | `leancorpus.server.requests` | Every request the server receives, tagged by `operation`, including refused and failed ones |
 | `leancorpus.server.request.duration` | The time from receiving a request to its response, tagged by `operation` |
-| `leancorpus.server.search.duration` | Each search through the server, tagged by `index`: every search, sorted, faceted, highlighted or paged |
+| `leancorpus.server.search.duration` | Successful searches across indexes, including sorted, faceted, highlighted and paged searches |
 | `leancorpus.search.count`, `leancorpus.search.duration` | Engine searches through the plain top-N entry point only. Searches with sorting, cursors, search options or ranking use other engine entry points and are not counted here, so these usually read lower than the server instruments |
 
 Use `leancorpus.server.search.duration` for search latency through the server, and `leancorpus.server.requests` with `operation=Search` for how many searches arrived.
