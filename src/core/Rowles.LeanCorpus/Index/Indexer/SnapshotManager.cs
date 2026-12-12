@@ -26,6 +26,9 @@ internal static class SnapshotManager
         {
             DwptManager.FlushDwptPool(writer);
             DwptManager.WaitForPendingFlushes(writer);
+            // Every buffered document is now published, so the whole queue can be applied and a
+            // near-real-time reader never sees a replaced document beside its replacement.
+            writer.ApplyAllPendingDeletes();
             return writer.CommittedSegments.Select(static segment => segment.DeepCopy()).ToList().AsReadOnly();
         }
     }

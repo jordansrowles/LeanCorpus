@@ -63,8 +63,10 @@ public sealed class IndexSnapshotTests : IDisposable
         SegmentInfo source = Assert.Single(writer.CommittedSegments);
         source.TotalBytes = 4096;
         source.CodecBytes["test"] = 512;
+#pragma warning disable CS0618 // Covers the deprecated sequence ranges until their 5.0 removal (ADR061).
         source.MinSequenceNumber = 41;
         source.MaxSequenceNumber = 43;
+#pragma warning restore CS0618
         source.EarliestSoftDeleteTimestamp = 19;
 
         var snapshot = writer.CreateSnapshot();
@@ -72,22 +74,28 @@ public sealed class IndexSnapshotTests : IDisposable
         var descriptor = Assert.IsType<SegmentDescriptor>(Assert.Single(snapshot.Segments));
         Assert.Equal(4096, descriptor.TotalBytes);
         Assert.Equal(512, descriptor.CodecBytes["test"]);
+#pragma warning disable CS0618 // Covers the deprecated sequence ranges until their 5.0 removal (ADR061).
         Assert.Equal(41, descriptor.MinSequenceNumber);
         Assert.Equal(43, descriptor.MaxSequenceNumber);
+#pragma warning restore CS0618
         Assert.Equal(19, descriptor.EarliestSoftDeleteTimestamp);
         Assert.Equal(2, Assert.Single(descriptor.VectorFields).Dimension);
 
         source.TotalBytes = 0;
         source.CodecBytes["test"] = 0;
+#pragma warning disable CS0618 // Covers the deprecated sequence ranges until their 5.0 removal (ADR061).
         source.MinSequenceNumber = null;
         source.MaxSequenceNumber = null;
+#pragma warning restore CS0618
         source.EarliestSoftDeleteTimestamp = null;
         source.VectorFields[0] = new VectorFieldInfo { FieldName = "embedding", Dimension = 3 };
 
         Assert.Equal(4096, descriptor.TotalBytes);
         Assert.Equal(512, descriptor.CodecBytes["test"]);
+#pragma warning disable CS0618 // Covers the deprecated sequence ranges until their 5.0 removal (ADR061).
         Assert.Equal(41, descriptor.MinSequenceNumber);
         Assert.Equal(43, descriptor.MaxSequenceNumber);
+#pragma warning restore CS0618
         Assert.Equal(19, descriptor.EarliestSoftDeleteTimestamp);
         Assert.Equal(2, Assert.Single(descriptor.VectorFields).Dimension);
 

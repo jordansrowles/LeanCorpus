@@ -77,7 +77,7 @@ same permutation.
 | `MaxPendingMergeBytes` | `4 GiB` | Backpressure bound for scheduled merge work. |
 | `BKDMaxLeafSize` | `512` | Maximum numeric points in a BKD leaf. |
 | `IndexSort` | `null` | Optional physical segment sort. |
-| `TrackSequenceNumbers` | `false` | Persists document sequence numbers for workflows that require them. |
+| `TrackSequenceNumbers` | `false` | Deprecated; removed in 5.0. Persists per-segment flush sequence ranges, which do not follow document admission order. |
 | `SoftDeletesEnabled` | `false` | Enables soft-deletion metadata. |
 | `SoftDeleteRetentionSeconds` | `86,400` | Retains soft-deleted documents for one day before merge reclamation. |
 

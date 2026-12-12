@@ -6,46 +6,66 @@ namespace Rowles.LeanCorpus.Index.Indexer;
 /// </summary>
 internal sealed class PendingDeleteQueue
 {
+    /// <summary>Sequence used when a caller does not order the delete: it applies to every document.</summary>
+    internal const long Unordered = long.MaxValue;
+
     private readonly List<DeleteTerm> _ordered = [];
+    private readonly List<QueryDelete> _queries = [];
     private readonly Dictionary<DeleteKey, int> _index = new(DeleteKeyComparer.Instance);
     private readonly Dictionary<int, byte[]> _prefixCache = new();
 
-    /// <summary>Number of queued deletes.</summary>
-    public int Count => _ordered.Count;
+    /// <summary>Number of queued term and query deletes.</summary>
+    public int Count => _ordered.Count + _queries.Count;
 
     /// <summary>
-    /// Queues a delete. If an identical (field, term) delete already exists:
-    /// a hard delete upgrades a soft one; otherwise the call is a no-op.
+    /// Queues a term delete numbered <paramref name="sequence"/>. A repeated delete of the
+    /// same (field, term) keeps one entry and records the latest number of each kind, because a
+    /// later delete covers every document an earlier one of the same kind does.
     /// </summary>
-    internal bool Queue(int fieldOrdinal, byte[] termUtf8, byte[] prefixUtf8, bool isSoftDelete)
+    /// <returns><see langword="true"/> when the queue changed.</returns>
+    internal bool Queue(int fieldOrdinal, byte[] termUtf8, byte[] prefixUtf8, bool isSoftDelete, long sequence = Unordered)
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sequence);
         var key = new DeleteKey(fieldOrdinal, termUtf8);
 
         if (_index.TryGetValue(key, out int existingIdx))
         {
             var existing = _ordered[existingIdx];
-            if (!isSoftDelete && existing.IsSoftDelete)
-            {
-                // Upgrade soft to hard
-                _ordered[existingIdx] = new DeleteTerm(fieldOrdinal, termUtf8, prefixUtf8, false);
-                _prefixCache[fieldOrdinal] = prefixUtf8;
-                return true;
-            }
-            return false;
+            var updated = isSoftDelete
+                ? existing with { SoftSequence = Math.Max(existing.SoftSequence, sequence) }
+                : existing with { HardSequence = Math.Max(existing.HardSequence, sequence) };
+            if (updated == existing)
+                return false;
+            _ordered[existingIdx] = updated;
+            return true;
         }
 
         int idx = _ordered.Count;
-        _ordered.Add(new DeleteTerm(fieldOrdinal, termUtf8, prefixUtf8, isSoftDelete));
+        _ordered.Add(new DeleteTerm(
+            fieldOrdinal, termUtf8, prefixUtf8,
+            HardSequence: isSoftDelete ? 0 : sequence,
+            SoftSequence: isSoftDelete ? sequence : 0));
         _index[key] = idx;
         _prefixCache[fieldOrdinal] = prefixUtf8;
         return true;
     }
 
+    /// <summary>Queues a delete of every document matching <paramref name="query"/> admitted before <paramref name="sequence"/>.</summary>
+    internal void QueueQuery(Search.Query query, bool isSoftDelete, long sequence)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sequence);
+        _queries.Add(new QueryDelete(query, sequence, isSoftDelete));
+    }
+
     /// <summary>
-    /// Returns the ordered list for <see cref="DeletionApplier"/>.
+    /// Returns the ordered term list for <see cref="DeletionApplier"/>.
     /// Callers must not mutate the list or its elements.
     /// </summary>
     internal List<DeleteTerm> GetOrderedList() => _ordered;
+
+    /// <summary>Returns the queued query deletes in queue order. Callers must not mutate the list.</summary>
+    internal List<QueryDelete> GetQueryDeletes() => _queries;
 
     /// <summary>Returns a cached prefix for the given field ordinal.</summary>
     internal byte[]? GetPrefix(int fieldOrdinal) =>
@@ -55,6 +75,7 @@ internal sealed class PendingDeleteQueue
     internal void Clear()
     {
         _ordered.Clear();
+        _queries.Clear();
         _index.Clear();
         _prefixCache.Clear();
     }

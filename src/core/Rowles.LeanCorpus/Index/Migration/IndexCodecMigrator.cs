@@ -912,8 +912,10 @@ public static class IndexCodecMigrator
                     VectorFields = info.VectorFields,
                     SpatialFields = info.SpatialFields,
                     DelGeneration = info.DelGeneration,
+#pragma warning disable CS0618 // Deprecated sequence ranges stay supported until 5.0 (ADR061).
                     MinSequenceNumber = info.MinSequenceNumber,
                     MaxSequenceNumber = info.MaxSequenceNumber,
+#pragma warning restore CS0618
                     EarliestSoftDeleteTimestamp = info.EarliestSoftDeleteTimestamp
                 };
                 newInfo.WriteTo(Path.Combine(targetDirectory, newSegmentId + ".seg"));

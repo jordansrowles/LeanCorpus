@@ -205,8 +205,10 @@ public sealed class IndexWriterVectorImportAuditTests : IDisposable
                 Kind = field.Kind,
             }).ToList(),
             DelGeneration = source.DelGeneration,
+#pragma warning disable CS0618 // Covers the deprecated sequence ranges until their 5.0 removal (ADR061).
             MinSequenceNumber = source.MinSequenceNumber,
             MaxSequenceNumber = source.MaxSequenceNumber,
+#pragma warning restore CS0618
             EarliestSoftDeleteTimestamp = source.EarliestSoftDeleteTimestamp,
         };
         copied.WriteTo(Path.Combine(destinationPath, destinationSegmentId + ".seg"));

@@ -44,7 +44,38 @@ internal static class BackpressureController
         }
     }
 
+    /// <summary>
+    /// Enters the block admission gate. Only the holder may acquire more than one permit for a
+    /// single operation, so the free permits are never split between incomplete blocks.
+    /// </summary>
+    public static void EnterBlockAdmission(IndexWriter writer)
+    {
+        var gate = writer.BlockAdmissionGate;
+        if (gate is null) return;
+        try
+        {
+            gate.Wait(writer.ShutdownToken);
+        }
+        catch (OperationCanceledException) when (writer.IsClosing)
+        {
+            throw new ObjectDisposedException(
+                nameof(IndexWriter),
+                "The writer is shutting down.");
+        }
+    }
 
+    /// <summary>Leaves the block admission gate entered by <see cref="EnterBlockAdmission"/>.</summary>
+    public static void ExitBlockAdmission(IndexWriter writer)
+    {
+        try
+        {
+            writer.BlockAdmissionGate?.Release();
+        }
+        catch (ObjectDisposedException)
+        {
+            // The gate is disposed only after every indexing operation has left the writer.
+        }
+    }
 
     public static void ReleaseSemaphoreSlots(IndexWriter writer, int count)
     {

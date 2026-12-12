@@ -57,7 +57,9 @@ public sealed class LeanCorpusDefaultsExpansionTests
             Assert.Equal(VectorQuantisation.None, writer.VectorQuantisation);
             Assert.False(writer.BuildHnswOnFlush);
             Assert.Null(writer.HnswSeed);
+#pragma warning disable CS0618 // Covers the deprecated sequence ranges until their 5.0 removal (ADR061).
             Assert.False(writer.TrackSequenceNumbers);
+#pragma warning restore CS0618
             Assert.False(writer.SoftDeletesEnabled);
             Assert.Equal(86_400, writer.SoftDeleteRetentionSeconds);
 
@@ -126,7 +128,9 @@ public sealed class LeanCorpusDefaultsExpansionTests
                 options.IndexWriter.VectorQuantisation = VectorQuantisation.None;
                 options.IndexWriter.BuildHnswOnFlush = false;
                 options.IndexWriter.HnswSeed = 42;
+#pragma warning disable CS0618 // Covers the deprecated sequence ranges until their 5.0 removal (ADR061).
                 options.IndexWriter.TrackSequenceNumbers = true;
+#pragma warning restore CS0618
                 options.IndexWriter.SoftDeletesEnabled = true;
                 options.IndexWriter.SoftDeleteRetentionSeconds = 60;
                 options.IndexWriter.Hnsw.M = 24;
@@ -162,7 +166,9 @@ public sealed class LeanCorpusDefaultsExpansionTests
             Assert.Equal(VectorQuantisation.None, config.VectorQuantisation);
             Assert.False(config.BuildHnswOnFlush);
             Assert.Equal(42, config.HnswSeed);
+#pragma warning disable CS0618 // Covers the deprecated sequence ranges until their 5.0 removal (ADR061).
             Assert.True(config.TrackSequenceNumbers);
+#pragma warning restore CS0618
             Assert.True(config.SoftDeletesEnabled);
             Assert.Equal(60, config.SoftDeleteRetentionSeconds);
             Assert.Equal(24, config.HnswBuildConfig.M);

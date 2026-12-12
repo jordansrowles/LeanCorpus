@@ -101,7 +101,7 @@ objects.
 
 Writer defaults such as `CompressionPolicy`, `StoredFieldBlockSize`,
 `PostingsSkipInterval`, `VectorQuantisation`, HNSW build parameters,
-`TrackSequenceNumbers`, and `SoftDeletesEnabled` affect newly written segment
+`TrackSequenceNumbers` (deprecated, removed in 5.0), and `SoftDeletesEnabled` affect newly written segment
 representation or persisted metadata. New vectors use Float32, while new Int8,
 BBQ and `.hnsw` graph writes are retired; selecting Int8 or BBQ is rejected.
 `BuildHnswOnFlush` builds an opt-in Float32 vector graph (`.vgr`) with the HNSW

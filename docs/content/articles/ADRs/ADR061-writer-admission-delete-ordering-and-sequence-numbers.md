@@ -1,0 +1,169 @@
+---
+adr: ADR061
+title: "Deletes apply in admission order, block admission is all-or-nothing, and flush sequence ranges are retired"
+date: 2026-12-12
+status: Accepted
+version-added: v4.2.0
+summary: "Documents and deletes share one in-memory admission sequence so a delete removes only documents admitted before it, document blocks are never partially admitted, update-by-query deletes exactly what the query matches, and the public flush-range TrackSequenceNumbers feature is deprecated in 4.2.0 and removed in 5.0.0."
+areas: [indexing, concurrency, deletion]
+extends: [ADR005, ADR036]
+relates-to: [ADR037, ADR057]
+---
+
+# ADR061: Deletes apply in admission order, block admission is all-or-nothing, and flush sequence ranges are retired
+
+- **Date:** 2026-12-12
+- **Status:** Accepted
+
+## Context
+
+Issue #166 found four writer faults, all reproduced on `main` af2bc233b (the first three also on `vnext` 535382d41):
+
+- **Delete ordering.** `DeleteDocuments` and `SoftDeleteDocuments` only queue a term. `CommitCore`
+  flushes every DWPT and then applies the whole queue to every segment (ADR005 flush, then
+  `DeletionApplier`). A delete therefore also removes documents admitted after it:
+  delete `id:x`, add `x`, commit leaves no `x`.
+- **Update barrier.** `UpdateDocument` and both `UpdateDocuments` overloads avoid that by flushing the
+  whole pool before queuing their delete. 50 sequential updates produce 51 segments, and each update
+  blocks every producer for a physical flush.
+- **Update-by-query.** `ResolveQueryToTermsInternal` turns each non-`MustNot` clause into an
+  independent term delete and drops `MustNot`. `UpdateDocuments(alpha AND beta)` deleted three
+  documents that did not match. Other query types throw `NotSupportedException`, contrary to the docs.
+- **Block admission.** `AddDocumentBlock` takes `MaxQueuedDocs` permits one at a time. Concurrent
+  blocks can each hold part of their need while every DWPT is empty, and retry forever. A chaos test
+  with eight producers and blocks of `MaxQueuedDocs` documents deadlocked in its first round in four
+  of four runs.
+
+`TrackSequenceNumbers` already exists, but solves a different problem. When enabled,
+`FlushCoordinator.Submit` reserves a contiguous range per detached snapshot, and the segment records
+`MinSequenceNumber` and `MaxSequenceNumber`. Merges keep the union. `IndexWriter.NextSequenceNumber`
+is rebuilt on open from the highest persisted bound. The numbers are assigned at detach, not
+admission, so they cannot order a document against a delete. Its XML docs say so ("flush-generation
+ranges, not a guarantee of strict concurrent document-admission order"). However,
+`01-update-and-delete.md` advertises it for change-data-capture and replication, which it cannot do:
+there are no per-document numbers, deletes are not recorded, and merged ranges contain gaps. Nothing
+in the repository reads the values. Server.Core sets `TrackSequenceNumbers = true` in
+`IndexRuntime`, but its read-your-writes `WriteToken` uses its own counter (`IndexRuntime.MarkWrite`).
+
+## Decision
+
+### 1. One admission sequence orders documents and deletes
+
+The writer keeps one in-memory 64-bit counter.
+
+- A document takes the next number when it is admitted to a DWPT, under that DWPT's monitor. A
+  document block reserves all its numbers with one atomic add, so no delete number falls inside a
+  block (ADR037 block boundaries stay intact).
+- A delete, hard or soft, takes the next number when it is queued under the write lock.
+- **A delete with number `S` removes only matching documents with a number below `S`.**
+
+Resolution:
+
+- A DWPT keeps the admission number of each buffered document. The flush carries them into segment
+  document order, including after an index sort permutes the documents.
+- When a segment is published while deletes are queued, the writer retains its per-document numbers
+  in memory and filters each delete per document. A segment published with no queued delete retains
+  nothing: every later delete is later than all its documents.
+- A complete application (commit, prepare, compact, force merge and `GetNrtSegments`) first flushes
+  and publishes every buffered document, so no document older than a queued delete remains outside
+  the segment set. It applies the whole queue, clears it and releases every retained number.
+- A background merge cannot carry per-document numbers into its output. Before a merge reads its
+  sources, the writer applies the queued deletes to those sources only and records that the sources,
+  and later the merge output, are resolved through the current number. A queued delete at or below
+  that number is not applied to them again; a later delete applies to all their documents.
+- `AddIndexes` admits imported documents at the time of the call: the imported segment is resolved
+  through the current number, so earlier queued deletes do not apply to it.
+- Applying deletes still writes a new generation-specific `.del` sidecar and publishes it only
+  through the next commit (ADR036). Nothing about deletion files or commit records changes.
+- The counter is not persisted and starts at 0 for each writer instance. Documents in segments that
+  exist at open precede every delete of that session, so no persisted order is needed.
+
+`UpdateDocument` and both `UpdateDocuments` overloads stop flushing the pool. An update is a delete
+at `S` followed by an add above `S`, both under the write lock, so concurrent updates of the same term
+keep the last replacement. Their documented guarantee is kept: the delete and add publish in the same
+commit.
+
+`GetNrtSegments` already flushed and published every buffered document. It now also applies the
+queued deletes, so a near-real-time reader never shows a replaced document beside its replacement.
+
+### 2. Deletes by query match like search
+
+`UpdateDocuments(Query, LeanDocument)`, and the new `DeleteDocuments(Query)` and
+`SoftDeleteDocuments(Query)`, resolve the query with the searcher's matching (ADR049 composition
+rules). The query is evaluated per segment when the delete is applied, then restricted by admission
+number as in section 1, so a caller must not change a query object after passing it to the writer.
+A `TermQuery` passed to any of these methods, and the existing `TermQuery` overloads, use the term
+path.
+
+### 3. Block admission is all-or-nothing
+
+Producers of multi-document blocks take a writer-owned single-slot gate around permit acquisition,
+so at most one block is partially admitted at a time. With `block.Count <= MaxQueuedDocs`, every
+other held permit is in a DWPT, which can be flushed, or belongs to a single-document producer that
+will enter one, so the block always progresses. Single-document admission is unchanged. The gate is
+released on every exit path, including shutdown and fatal reconciliation.
+
+### 4. `TrackSequenceNumbers` is deprecated in 4.2.0 and removed in 5.0.0
+
+The following public members get `[RemoveIn("5.0.0")]` and `[Obsolete]` in 4.2.0. They keep working
+unchanged until removal:
+
+- `IndexWriterConfig.TrackSequenceNumbers`, and the matching `LeanCorpusDefaultOptions` property;
+- `IndexWriter.NextSequenceNumber`;
+- `SegmentInfo.MinSequenceNumber` and `MaxSequenceNumber`;
+- `SegmentDescriptor.MinSequenceNumber` and `MaxSequenceNumber`.
+
+5.0.0 removes them and stops writing the two `.seg` fields. 5.0 readers ignore those fields in
+existing `.seg` files, because `LeanCorpusJsonContext` keeps the System.Text.Json default for unmapped
+members. Codec migration drops them when it rewrites segment metadata. The admission sequence from
+section 1 is internal and is not exposed as their replacement.
+
+Real change tracking would need persisted per-document numbers and a delete log. That is a separate
+feature, to be proposed in its own issue if it is wanted.
+
+## Rationale
+
+- **Sequence numbers rather than a barrier on every delete.** Flushing on each delete would fix
+  ordering by multiplying the update barrier's cost by every delete. Ordering by admission number is
+  the established DWPT approach and removes the existing barrier as well.
+- **In memory only.** Ordering matters only between buffered documents and deletes of one writer
+  session. Persisting it would change segment or commit formats for no gain, which ADR036 and the
+  4.x compatibility rule avoid.
+- **A gate rather than weighted admission.** The gate is enough to rule out the deadlock and keeps
+  the semaphore, held-slot accounting and flush election unchanged. A full admission redesign is
+  outside this corrective work.
+- **Retire the flush ranges rather than redefine them.** Basing the public ranges on admission
+  numbers would make segment ranges overlap. That breaks the only property they have today, unique
+  non-overlapping ranges, and still would not support change data capture. No caller reads them. Two
+  similarly named sequence concepts, one public and one internal, would mislead users. Deprecating in
+  4.2.0 and removing in 5.0.0 follows the repository's `[RemoveIn]` deprecation route.
+
+## Consequences
+
+- A delete never removes a document admitted after it, for hard and soft deletes, term and query
+  deletes, and document blocks.
+- Updates no longer flush every DWPT. Sequential updates no longer create a segment each, and
+  updates no longer block other producers for a physical flush.
+- Update-by-query removes exactly the documents the query matches, for any query type.
+- Concurrent document blocks cannot deadlock on admission.
+- Memory: 8 bytes per buffered document, retained after flush only while deletes are queued and
+  released by the next complete application.
+- Background merges selected while deletes are queued apply those deletes to their sources first.
+- `GetNrtSegments` now shows queued deletes, which it previously did only after a commit.
+- `AddIndexes` no longer applies earlier queued deletes to imported documents.
+- New public API in 4.2.0: `DeleteDocuments(Query)` and `SoftDeleteDocuments(Query)`.
+- Deprecated in 4.2.0 and removed in 5.0.0: the `TrackSequenceNumbers` members in section 4. On
+  `vnext`, the `[RemoveIn("5.0.0")]` analyser fails the build once these annotations arrive, so the
+  merge from `main` must remove them, update Server.Core `IndexRuntime`, and update the tests and docs
+  that use them.
+- No on-disk format or codec change in 4.2.0. In 5.0.0, `.seg` files stop carrying two optional
+  fields, and older files still open.
+- Docs: `01-update-and-delete.md` states the delete ordering contract and correct update-by-query
+  semantics. The sequence-number section is replaced by the deprecation note. `vs-lucene.md` and the
+  configuration reference are corrected.
+
+## Changes
+
+| Date | Type | Change | Reference |
+| --- | --- | --- | --- |
+| 2026-12-12 | Accepted | Original decision accepted. | #166 |

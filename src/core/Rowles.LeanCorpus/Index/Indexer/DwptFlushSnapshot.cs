@@ -36,6 +36,9 @@ internal sealed class DwptFlushSnapshot : IDisposable
     internal required Dictionary<string, Dictionary<int, List<byte[]>>> BinaryDocValues { get; init; }
     internal required PostingsStore Postings { get; init; }
     internal HashSet<int>? ParentDocIds { get; init; }
+
+    /// <summary>Admission number of each document, by pre-sort local document ID.</summary>
+    internal required List<long> DocSequences { get; init; }
     internal bool PendingBytesAccounted { get; set; }
     private int _disposed;
     internal int CleanupCountForTests { get; private set; }
@@ -76,6 +79,7 @@ internal sealed class DwptFlushSnapshot : IDisposable
             BinaryDocValues = dwpt.BinaryDocValues,
             Postings = dwpt.Postings,
             ParentDocIds = dwpt.ParentDocIds,
+            DocSequences = dwpt.DocSequences,
         };
 
         dwpt.ResetAfterSnapshot();
