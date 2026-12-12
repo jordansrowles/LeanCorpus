@@ -1,3 +1,4 @@
+﻿using System.Runtime.ExceptionServices;
 using Rowles.LeanCorpus.DevOps.Artifacts;
 
 namespace Rowles.LeanCorpus.DevOps.Tests.Artifacts;
@@ -91,6 +92,58 @@ public sealed class ExecutionLeaseTests
 
         await ExecutionLease.CreateMarkerAsync(path, TestContext.Current.CancellationToken);
         Assert.True(File.Exists(path));
+    }
+
+    [Fact]
+    public async Task AcquiresExclusiveLeaseWhenHolderReleasesBetweenCollisionAndCatchFilter()
+    {
+        using var root = TemporaryRoot.Create();
+        await using var holder = await ExecutionLease.AcquireExclusiveAsync(
+            root.Path, TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
+        var markerPath = Path.Combine(root.Path, "artifacts", "devops", "leases", "promotion.lock");
+        int releaseCount = 0;
+        void ReleaseHolder(object? sender, FirstChanceExceptionEventArgs args)
+        {
+            if (args.Exception is IOException && args.Exception.Message.Contains(markerPath, StringComparison.Ordinal)
+                && Interlocked.CompareExchange(ref releaseCount, 1, 0) == 0)
+            {
+                // Release only this test's lease, after CreateNew fails and before its filter runs.
+                holder.Dispose();
+            }
+        }
+
+        AppDomain.CurrentDomain.FirstChanceException += ReleaseHolder;
+        try
+        {
+            await using var acquired = await ExecutionLease.AcquireExclusiveAsync(
+                root.Path, TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
+
+            Assert.Equal(1, releaseCount);
+            Assert.Equal(ExecutionLeaseKind.Exclusive, acquired.Kind);
+            Assert.True(File.Exists(markerPath));
+        }
+        finally
+        {
+            AppDomain.CurrentDomain.FirstChanceException -= ReleaseHolder;
+        }
+
+        Assert.False(File.Exists(markerPath));
+    }
+
+    [Theory]
+    [InlineData(17, true)]
+    [InlineData(unchecked((int)0x80070050), true)]
+    [InlineData(unchecked((int)0x800700B7), true)]
+    [InlineData(unchecked((int)0x80131620), false)]
+    [InlineData(unchecked((int)0x80070070), false)]
+    [InlineData(unchecked((int)0x80070011), false)]
+    public void DistinguishesMarkerCollisionsFromOtherErrorsAfterMarkerDisappears(int hresult, bool expected)
+    {
+        using var root = TemporaryRoot.Create();
+        var markerPath = Path.Combine(root.Path, "promotion.lock");
+
+        Assert.False(File.Exists(markerPath));
+        Assert.Equal(expected, ExecutionLease.IsMarkerContention(new IOException("Marker creation failed.", hresult), markerPath));
     }
 
     private sealed class TemporaryRoot : IDisposable

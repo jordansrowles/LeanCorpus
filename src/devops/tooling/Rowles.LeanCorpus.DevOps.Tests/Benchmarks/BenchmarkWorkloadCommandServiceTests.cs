@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using Rowles.LeanCorpus.DevOps.Artifacts;
 using Rowles.LeanCorpus.DevOps.Benchmarks;
 using Rowles.LeanCorpus.DevOps.Build;
@@ -35,7 +35,8 @@ public sealed class BenchmarkWorkloadCommandServiceTests
             var result = await service.RunAsync(
                 new BenchmarkCommandRequest(checkout, BenchmarkCommandOptions.ForWorkload(options, null)),
                 TestContext.Current.CancellationToken);
-            Assert.Equal(Enum.Parse<OutcomeKind>(stoppedOutcome), result.CommandResult.Outcome);
+            Assert.True(Enum.Parse<OutcomeKind>(stoppedOutcome) == result.CommandResult.Outcome,
+                $"Expected {stoppedOutcome}, got {result.CommandResult.Outcome}: {result.CommandResult.Message}");
             Assert.NotNull(result.RunId);
             Assert.NotNull(result.RunDirectory);
             var manifest = await store.ReadAsync(result.RunId!.Value, TestContext.Current.CancellationToken);

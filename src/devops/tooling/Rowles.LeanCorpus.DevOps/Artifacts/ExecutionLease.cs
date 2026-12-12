@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Text.Json;
 
 namespace Rowles.LeanCorpus.DevOps.Artifacts;
@@ -117,7 +117,7 @@ internal sealed class ExecutionLease : IAsyncDisposable, IDisposable
                         await CreateMarkerAsync(promotionPath, cancellationToken).ConfigureAwait(false);
                         ownsPromotionGate = true;
                     }
-                    catch (IOException) when (File.Exists(promotionPath))
+                    catch (IOException exception) when (IsMarkerContention(exception, promotionPath))
                     {
                         ReportWait();
                         await DelayOrTimeoutAsync(deadline, waitTimeout, cancellationToken).ConfigureAwait(false);
@@ -150,6 +150,14 @@ internal sealed class ExecutionLease : IAsyncDisposable, IDisposable
 
             throw;
         }
+    }
+
+    internal static bool IsMarkerContention(IOException exception, string markerPath)
+    {
+        // The holder may delete its marker after CreateNew fails but before this check.
+        // Unix reports EEXIST directly; Windows wraps ERROR_FILE_EXISTS or ERROR_ALREADY_EXISTS.
+        return exception.HResult is 17 or unchecked((int)0x80070050) or unchecked((int)0x800700B7)
+            || File.Exists(markerPath);
     }
 
     /// <summary>Describes who holds the lease a caller is about to wait for.</summary>
