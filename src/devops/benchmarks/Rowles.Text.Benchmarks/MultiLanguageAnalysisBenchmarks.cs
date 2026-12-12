@@ -93,7 +93,7 @@ public class MultiLanguageAnalysisBenchmarks
 }
 
 /// <summary>
-/// Measures the <c>ja</c> and <c>zh</c> <see cref="AnalyserFactory"/> pipelines with no Lucene.NET
+/// Measures the Japanese factory pipeline and explicit historical Chinese dictionary pipeline with no Lucene.NET
 /// pair (<c>internal-only</c>): the Lucene.NET Kuromoji and SmartCn analysers are not referenced.
 /// Setup fails when the language's lexicon is absent and records its path and SHA-256.
 /// </summary>
@@ -115,13 +115,7 @@ public class MultiLanguageInternalAnalysisBenchmarks
     [GlobalSetup]
     public void Setup()
     {
-        TextLexicons.RequireAndRecord(Language, Language switch
-        {
-            "zh" => "chinese-dict.txt",
-            "ja" => "japanese.jlc",
-            _ => throw new InvalidOperationException($"No lexicon is declared for internal-only language '{Language}'."),
-        });
-        _analyser = AnalyserFactory.Create(Language);
+        _analyser = TextLexicons.CreateAnalyser(Language);
         _sample = MultilingualInput.Build(Language);
         var lean = TextOutputPreflight.CaptureLean(sink => _analyser.Analyse(_sample.AsSpan(), sink));
         MultilingualInput.Record(Language, "internal-only", lean, luceneTerms: null);

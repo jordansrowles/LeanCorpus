@@ -829,7 +829,10 @@ public class AnalysisSmokeTests
         {
             try
             {
-                var analyser = AnalyserFactory.Create(lang);
+                var analyser = lang == "zh"
+                    ? AnalyserFactory.CreateWithLexicon(lang, LanguageLexicon.FromStream("zh",
+                        static () => new System.IO.MemoryStream("猫 1\n"u8.ToArray()), "aot-zh-fixture"))
+                    : AnalyserFactory.Create(lang);
                 Assert.True(analyser is not null, $"AnalyserFactory.Create('{lang}') returned null");
             }
             catch (NotSupportedException)

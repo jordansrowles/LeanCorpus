@@ -47,9 +47,9 @@ Set the number of concurrent DWPT producers when the writer is constructed:
 var config = new IndexWriterConfig { IndexingConcurrency = 4 };
 ```
 
-`InitialiseDwptPool` is deprecated in favour of `IndexingConcurrency`, and
-`AddDocumentLockFree` is deprecated because it has no distinct lock-free
-execution path.
+`InitialiseDwptPool` was removed in 5.0; configure `IndexingConcurrency` before
+constructing the writer. `AddDocumentLockFree` was also removed because it had no distinct lock-free
+execution path. Use `AddDocument` instead.
 
 ## Tune bulk ingest
 

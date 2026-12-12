@@ -14,6 +14,10 @@
 
 ## Changed
 
+- The vnext package line is LeanCorpus 5.0.0 and Rowles.Text 3.0.0. Optional LZ4, Snappy and Zstandard compression packages are 3.0.0 and require Core `[5.0.0,6.0.0)`; use compression 2.0.0 with Core 4.x.
+- **Breaking:** Chinese factory analysis and default identity lookup now require a registered lexicon. Use `AnalyserFactory.UseLexicon`, or `CreateWithLexicon` without registration. Existing lexicon pipelines keep their identities; moving from the retired implicit Chinese pipeline requires reindexing or explicit acceptance of the new identity.
+- **Breaking:** `MediaWikiTokeniser` accepts `UrlEmailTokeniser` directly for its optional body-text tokeniser.
+
 - The writer produces postings version 5, which makes `.pos` files about 39% smaller: a term with one document is stored inline in its term record, term records and skip entries are variable-length, documents-only terms store no frequencies, and positions carry no per-document count when it equals the frequency. Versions 1 to 4 stay readable for search, but `IndexWriter` refuses a 4.x index until `IndexCodecMigrator` has rewritten its postings to version 5, which preserves every posting and score exactly. 4.x cannot open an index written or migrated by 5.0. ([3dbe9d312](https://github.com/jordansrowles/LeanCorpus/commit/3dbe9d312000a1357512a700e6bdbbbc9b8edd77))
 - **Breaking:** `StringField`, `Int64Field` and `NumericField` write doc values only for the usages the schema declares, and stored strings are no longer copied into binary doc values; undeclared fields cannot be sorted, collapsed, faceted or aggregated on (ADR060). Index sort fields are sortable without a declaration. `IndexCodecMigrator` infers each 4.x segment's usages from its doc values, so migrated indexes sort and facet as before. ([23a498971](https://github.com/jordansrowles/LeanCorpus/commit/23a498971cabde85e87eccd55b04cc0a0c475a2f))
 
@@ -26,5 +30,7 @@
 - When two callers create the same index directory at once and the loser's open fails, `LeanCorpusIndexHandle` no longer deletes the directory the winner created and committed; it removes the directory only when it holds no commit. ([9fe24c7cd](https://github.com/jordansrowles/LeanCorpus/commit/9fe24c7cd662bfc32b3122297771b03caa9065ef))
 
 ## Removed
+
+- **Breaking:** Removed the six declarations scheduled for 5.0: `IndexWriter.InitialiseDwptPool`, `IndexWriter.AddDocumentLockFree`, the mutable `BooleanQuery()` constructor and `BooleanQuery.Add`, `ChineseLexicon.Default` and `Uax29UrlEmailTokeniser`. Configure `IndexWriterConfig.IndexingConcurrency`, use `AddDocument`, construct queries with `BooleanQuery.Builder`, supply a Chinese lexicon and use `UrlEmailTokeniser` respectively. The remaining `ChineseLexicon.IsFallback` utility and implicit dictionary discovery are also removed with the fallback.
 
 - **Breaking:** `StringDocValues`, `StringField.DocValues` and the `docValues` and `storeDocValues` constructor parameters of `StringField`, `Int64Field`, `NumericField` and `TextField`; declare `FieldMapping.Usage` instead. ([23a498971](https://github.com/jordansrowles/LeanCorpus/commit/23a498971cabde85e87eccd55b04cc0a0c475a2f))

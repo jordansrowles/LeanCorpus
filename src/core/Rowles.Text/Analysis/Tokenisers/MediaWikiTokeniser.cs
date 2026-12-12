@@ -32,20 +32,16 @@ public sealed class MediaWikiTokeniser : IShareableSpanTokeniser
     /// When null, a default parameterless <see cref="IcuTokeniser"/> is used.
     /// </param>
     /// <param name="plainTokeniser">
-    /// Optional legacy compatibility wrapper used for body text between markup blocks.
-    /// It does not implement UAX #29. When null, <see cref="UrlEmailTokeniser"/> is used.
+    /// Optional URL/email tokeniser used for body text between markup blocks.
+    /// When null, a default <see cref="UrlEmailTokeniser"/> is used.
     /// </param>
-#pragma warning disable CS0618 // Retain the published constructor signature for compatibility.
     public MediaWikiTokeniser(
         IcuTokeniser? icuTokeniser = null,
-        Uax29UrlEmailTokeniser? plainTokeniser = null)
+        UrlEmailTokeniser? plainTokeniser = null)
     {
-        _plainTokeniser = plainTokeniser is null
-            ? (ISpanTokeniser)new UrlEmailTokeniser()
-            : plainTokeniser;
+        _plainTokeniser = plainTokeniser ?? new UrlEmailTokeniser();
         _icuTokeniser = icuTokeniser ?? new IcuTokeniser();
     }
-#pragma warning restore CS0618
 
     /// <inheritdoc/>
     public void Tokenise(ReadOnlySpan<char> input, ISpanTokenSink sink)

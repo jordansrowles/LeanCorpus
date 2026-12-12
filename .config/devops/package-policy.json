@@ -38,8 +38,8 @@
       "LeanCorpus.Compression.Snappy",
       "LeanCorpus.Compression.Zstandard"
     ],
-    "coreDependencyVersionRange": "[4.0.0,5.0.0)",
-    "incompatibleCoreVersion": "3.1.1"
+    "coreDependencyVersionRange": "[5.0.0,6.0.0)",
+    "incompatibleCoreVersion": "4.1.0"
   },
   "packages": [
     {
@@ -47,7 +47,7 @@
       "projectPath": "src/core/Rowles.LeanCorpus/Rowles.LeanCorpus.csproj",
       "kind": "library",
       "expectedFrameworks": ["net10.0", "net11.0"],
-      "baselineVersion": "4.0.2",
+      "baselineVersion": null,
       "enableApiCompatibility": true,
       "strictBaseline": false,
       "requireXmlDocs": true,
@@ -60,7 +60,7 @@
       "projectPath": "src/core/Rowles.Text/Rowles.Text.csproj",
       "kind": "library",
       "expectedFrameworks": ["net10.0", "net11.0"],
-      "baselineVersion": "2.0.0",
+      "baselineVersion": null,
       "enableApiCompatibility": true,
       "strictBaseline": false,
       "requireXmlDocs": true,
@@ -138,7 +138,7 @@
       "projectPath": "src/core/Rowles.LeanCorpus.Compression.LZ4/Rowles.LeanCorpus.Compression.LZ4.csproj",
       "kind": "library",
       "expectedFrameworks": ["net10.0", "net11.0"],
-      "baselineVersion": "1.0.1",
+      "baselineVersion": null,
       "enableApiCompatibility": true,
       "strictBaseline": false,
       "requireXmlDocs": true,
@@ -151,7 +151,7 @@
       "projectPath": "src/core/Rowles.LeanCorpus.Compression.Snappy/Rowles.LeanCorpus.Compression.Snappy.csproj",
       "kind": "library",
       "expectedFrameworks": ["net10.0", "net11.0"],
-      "baselineVersion": "1.0.1",
+      "baselineVersion": null,
       "enableApiCompatibility": true,
       "strictBaseline": false,
       "requireXmlDocs": true,
@@ -164,7 +164,7 @@
       "projectPath": "src/core/Rowles.LeanCorpus.Compression.Zstandard/Rowles.LeanCorpus.Compression.Zstandard.csproj",
       "kind": "library",
       "expectedFrameworks": ["net10.0", "net11.0"],
-      "baselineVersion": "1.0.1",
+      "baselineVersion": null,
       "enableApiCompatibility": true,
       "strictBaseline": false,
       "requireXmlDocs": true,

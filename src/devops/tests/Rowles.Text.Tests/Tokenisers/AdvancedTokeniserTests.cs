@@ -7,19 +7,11 @@ namespace Rowles.Text.Tests;
 [Area(TestArea.Tokenisers)]
 public sealed class AdvancedTokeniserTests
 {
-    [Fact(DisplayName = "URL/email tokeniser: legacy UAX #29 name advertises its compatibility status")]
-    public void Uax29UrlEmailTokeniser_IsObsoleteCompatibilityWrapper()
+    [Fact(DisplayName = "URL/email tokeniser: legacy UAX #29 wrapper has been removed")]
+    public void Uax29UrlEmailTokeniser_IsRemoved()
     {
-#pragma warning disable CS0618
-        Type legacyType = typeof(Uax29UrlEmailTokeniser);
-#pragma warning restore CS0618
-        var obsolete = (ObsoleteAttribute?)Attribute.GetCustomAttribute(legacyType, typeof(ObsoleteAttribute));
-
-        Assert.NotNull(obsolete);
-        Assert.False(obsolete!.IsError);
-        Assert.Contains("UrlEmailTokeniser", obsolete.Message, StringComparison.Ordinal);
-        Assert.Contains("does not implement UAX #29", obsolete.Message, StringComparison.Ordinal);
-        Assert.NotNull(legacyType.Assembly.GetType("Rowles.LeanCorpus.Analysis.Tokenisers.UrlEmailTokeniser"));
+        Assert.Null(typeof(UrlEmailTokeniser).Assembly.GetType(
+            "Rowles.LeanCorpus.Analysis.Tokenisers.Uax29UrlEmailTokeniser"));
     }
 
     [Fact(DisplayName = "ICU Tokeniser: Unicode Terms Preserve Offsets")]
@@ -112,38 +104,19 @@ public sealed class AdvancedTokeniserTests
         Assert.Equal(UrlEmailTokeniser.EmailType, tokens[1].Type);
     }
 
-    [Fact(DisplayName = "URL/email tokeniser: Legacy wrapper forwards equivalent tokens and thread-local instances")]
-    public void Uax29UrlEmailTokeniser_ForwardsToUrlEmailTokeniser()
+    [Fact(DisplayName = "URL/email tokeniser: MediaWiki accepts URL/email and Thai tokenisation")]
+    public void MediaWikiTokeniser_AcceptsUrlEmailTokeniser()
     {
-#pragma warning disable CS0618
-        var legacy = new Uax29UrlEmailTokeniser();
-        ISpanTokeniser threadLocalLegacy = legacy.CreateThreadLocalTokeniser();
-#pragma warning restore CS0618
-        const string input = "Mail dev@example.com https://example.com/docs #LeanCorpus @jordansrowles";
+        var tokeniser = new MediaWikiTokeniser(
+            plainTokeniser: new UrlEmailTokeniser(new ThaiTokeniser(["ภาษา", "ไทย"])));
+        var sink = new MaterialisingTokenSink();
 
-        static (string Text, int StartOffset, int EndOffset, string Type, int PositionIncrement, int PositionLength)[]
-            Capture(ISpanTokeniser tokeniser, string value)
-        {
-            var sink = new MaterialisingTokenSink();
-            tokeniser.Tokenise(value, sink);
-            return sink.Tokens.Select(static token =>
-                (token.Text, token.StartOffset, token.EndOffset, token.Type, token.PositionIncrement, token.PositionLength)).ToArray();
-        }
+        tokeniser.Tokenise("ภาษาไทย dev@example.com", sink);
 
-        var expected = Capture(new UrlEmailTokeniser(), input);
-        Assert.Equal(expected, Capture(legacy, input));
-        Assert.Equal(expected, Capture(threadLocalLegacy, input));
-
-        const string thaiInput = "ภาษาไทย dev@example.com";
-        var expectedThai = Capture(new UrlEmailTokeniser(new ThaiTokeniser(["ภาษา", "ไทย"])), thaiInput);
-#pragma warning disable CS0618
-        var legacyThai = new Uax29UrlEmailTokeniser(new ThaiTokeniser(["ภาษา", "ไทย"]));
-        ISpanTokeniser threadLocalLegacyThai = legacyThai.CreateThreadLocalTokeniser();
-#pragma warning restore CS0618
-
-        Assert.Equal(["ภาษา", "ไทย", "dev@example.com"], expectedThai.Select(static token => token.Text));
-        Assert.Equal(expectedThai, Capture(legacyThai, thaiInput));
-        Assert.Equal(expectedThai, Capture(threadLocalLegacyThai, thaiInput));
+        Assert.Equal(["ภาษา", "ไทย", "dev@example.com"], sink.Tokens.Select(static token => token.Text));
+        Assert.Equal([0, 4, 8], sink.Tokens.Select(static token => token.StartOffset));
+        Assert.Equal([4, 7, 23], sink.Tokens.Select(static token => token.EndOffset));
+        Assert.Equal(UrlEmailTokeniser.EmailType, sink.Tokens[^1].Type);
     }
 
     [Fact(DisplayName = "Thai Tokeniser: Supplementary Non-Thai Letters Use Scalar Boundaries")]

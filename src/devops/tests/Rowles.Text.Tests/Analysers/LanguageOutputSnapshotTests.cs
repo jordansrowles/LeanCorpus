@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using Rowles.LeanCorpus.Analysis;
 using Rowles.LeanCorpus.Analysis.Analysers;
+using Rowles.LeanCorpus.Tests.Analysis;
 using Xunit;
 
 namespace Rowles.Text.Tests;
@@ -88,7 +89,9 @@ public sealed class LanguageOutputSnapshotTests
         {
             builder.Append("# ").Append(Rowles.LeanCorpus.Analysis.Stemmers.Snowball.AnalysisIdentities.Find(language)).Append('\n');
             var sink = new MaterialisingTokenSink();
-            AnalyserFactory.Create(language).Analyse(sentence, sink);
+            // The retired zh default is retained as historical evidence, not a factory fallback.
+            var analyser = language == "zh" ? LexiconFixtures.HistoricalChineseAnalyser() : AnalyserFactory.Create(language);
+            analyser.Analyse(sentence, sink);
             foreach (var token in sink.Tokens)
             {
                 builder.Append(language).Append('\t').Append(token.Text).Append('\t')

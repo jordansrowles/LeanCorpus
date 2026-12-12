@@ -2,6 +2,7 @@ using Rowles.LeanCorpus.Analysis;
 using Rowles.LeanCorpus.Analysis.Analysers;
 using Rowles.LeanCorpus.Analysis.Filters;
 using Rowles.LeanCorpus.Analysis.Tokenisers;
+using Rowles.LeanCorpus.Tests.Analysis;
 using Rowles.LeanCorpus.Tests.Shared.Infrastructure;
 using Xunit;
 
@@ -21,8 +22,9 @@ public sealed class AnalysisIdentityTests
     [MemberData(nameof(Languages))]
     public void FactoryPipelines_DeclareTheirDefaultIdentity_IncludingThreadLocalCopies(string language)
     {
-        var analyser = AnalyserFactory.Create(language);
-        string expected = AnalyserFactory.GetDefaultAnalysisId(language);
+        var lexicon = language == "zh" ? LexiconFixtures.Fixture(language) : null;
+        var analyser = lexicon is null ? AnalyserFactory.Create(language) : AnalyserFactory.CreateWithLexicon(language, lexicon);
+        string expected = lexicon is null ? AnalyserFactory.GetDefaultAnalysisId(language) : AnalyserFactory.GetAnalysisId(language, lexicon);
 
         Assert.Equal(expected, AnalysisIdentity.Of(analyser));
         Assert.Equal(expected, AnalysisIdentity.Of(((IThreadLocalAnalyser)analyser).CreateThreadLocalAnalyser()));

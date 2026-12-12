@@ -5,6 +5,7 @@ using Rowles.LeanCorpus.Analysis.Analysers;
 using Rowles.LeanCorpus.Analysis.Filters;
 using Rowles.LeanCorpus.Analysis.Tokenisers;
 using Rowles.LeanCorpus.Analysis.Tokenisers.Japanese;
+using Rowles.LeanCorpus.Tests.Analysis;
 using Rowles.LeanCorpus.Tests.Shared.Infrastructure;
 
 using Xunit;
@@ -647,7 +648,7 @@ public sealed class CJKTokeniserTests
     [Fact(DisplayName = "AnalyserFactory: Chinese uses lexicon-based tokeniser with stop words")]
     public void AnalyserFactory_Chinese_UsesChineseLexiconTokeniser()
     {
-        var analyser = AnalyserFactory.Create("zh");
+        var analyser = AnalyserFactory.CreateWithLexicon("zh", LexiconFixtures.Fixture("zh"));
         var sink = new MaterialisingTokenSink();
         analyser.Analyse("\u6211\u7684\u732B", sink); // 我的猫
         Assert.Single(sink.Tokens);
@@ -657,7 +658,7 @@ public sealed class CJKTokeniserTests
     [Fact(DisplayName = "AnalyserFactory: Chinese has stop words configured")]
     public void AnalyserFactory_Chinese_HasStopWords()
     {
-        var analyser = AnalyserFactory.Create("zh");
+        var analyser = AnalyserFactory.CreateWithLexicon("zh", LexiconFixtures.Fixture("zh"));
         var sink = new MaterialisingTokenSink();
         analyser.Analyse("\u7684", sink); // 的 alone (Chinese stop word)
         Assert.Empty(sink.Tokens);

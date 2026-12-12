@@ -10,10 +10,10 @@ Install the core and codec packages:
 
 ```bash
 dotnet add package LeanCorpus --version 4.0.0
-dotnet add package LeanCorpus.Compression.Snappy --version 2.0.0
+dotnet add package LeanCorpus.Compression.Snappy --version 3.0.0
 ```
 
-Version 2.0.0 supports LeanCorpus `>= 4.0.0` and `< 5.0.0`.
+Version 3.0.0 supports LeanCorpus `>= 5.0.0` and `< 6.0.0`. For LeanCorpus 4.x, use version 2.0.0.
 
 Register the codec before opening an index and select its policy:
 

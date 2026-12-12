@@ -19,6 +19,31 @@ public sealed class LanguageLexiconTests : IDisposable
 
     public void Dispose() => AnalyserFactory.ResetLexicons();
 
+    [Theory]
+    [InlineData("zh")]
+    [InlineData("zh-Hans")]
+    [InlineData("ZH-cn")]
+    public void ChineseWithoutRegisteredLexicon_RejectsImplicitCreationAndIdentity(string language)
+    {
+        Action[] calls =
+        [
+            () => AnalyserFactory.Create(language),
+            () => AnalyserFactory.Create(language, stemmer: null),
+            () => AnalyserFactory.GetDefaultAnalysisId(language),
+        ];
+        foreach (var call in calls)
+        {
+            var error = Assert.Throws<InvalidOperationException>(call);
+            Assert.Contains("UseLexicon", error.Message, StringComparison.Ordinal);
+            Assert.Contains("CreateWithLexicon", error.Message, StringComparison.Ordinal);
+        }
+
+        var lexicon = LexiconFixtures.Fixture("zh");
+        var analyser = AnalyserFactory.CreateWithLexicon(language, lexicon);
+        Assert.Equal(AnalyserFactory.GetAnalysisId(language, lexicon), AnalysisIdentity.Of(analyser));
+        Assert.Null(AnalyserFactory.GetLexicon(language));
+    }
+
     [Fact]
     public async Task Review_RegistrationLoadingDoesNotBlockOtherLanguages()
     {
@@ -97,15 +122,14 @@ public sealed class LanguageLexiconTests : IDisposable
     }
 
     [Fact]
-    public void Registration_SwitchesTheDefaultPipelineAndIdentity()
+    public void Registration_EnablesChineseDefaultPipelineAndIdentity()
     {
-        string before = AnalyserFactory.GetDefaultAnalysisId("zh");
+        Assert.Throws<InvalidOperationException>(() => AnalyserFactory.GetDefaultAnalysisId("zh"));
         var lexicon = LexiconFixtures.Fixture("zh");
 
         AnalyserFactory.UseLexicon(lexicon);
 
         string expected = AnalyserFactory.GetAnalysisId("zh", lexicon);
-        Assert.Equal("rowles-analysis/zh/0.3.0", before);
         Assert.StartsWith("rowles-analysis/zh-lexicon/", expected, StringComparison.Ordinal);
         Assert.EndsWith("+fixture-zh", expected, StringComparison.Ordinal);
         Assert.Equal(expected, AnalyserFactory.GetDefaultAnalysisId("zh-Hans"));

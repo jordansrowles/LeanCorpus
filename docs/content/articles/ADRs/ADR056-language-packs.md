@@ -4,7 +4,7 @@ title: "Language packs are optional data-only packages registered through the sh
 date: 2026-12-01
 status: Accepted
 version-added: v4.1.0
-last-updated: 2026-12-04
+last-updated: 2026-12-12
 summary: "Lexicon data for Chinese, Japanese, Korean, Thai, Lao, Burmese and Khmer ships in optional packages that reference nothing; applications register a pack explicitly, its identity becomes part of the analysis identity, and MeCab-format dictionaries compile deterministically into a version 2 lattice codec."
 areas: [analysis, packaging, compatibility]
 extends: [ADR021, ADR050]
@@ -58,12 +58,18 @@ per entry, which UniDic and mecab-ko-dic cannot use.
    pack's identity is `<source>/<version>+sha256:<first 16 hex digits>`; a compiled codec records
    its own, derived from every source file, the options and the compiler revision; a file without
    one is identified by its content hash.
-4. **Additive only.** Without a registered lexicon every existing pipeline keeps its tokens and
+4. **Additive in 4.x and Text 2.x.** Without a registered lexicon every existing pipeline keeps its tokens and
    identity. The silent `zh` fallback stays, but `ChineseLexicon.Default` is `[Obsolete]`, the
    fallback is reported by `ChineseLexicon.IsFallback` and a `Trace` warning, and its removal waits
    for the next major version. `th`, `lo`, `my` and `km` join the factory with lexicon-free
    pipelines (`rowles-analysis/<code>/0.1.0`) that keep each script run whole, as `IcuTokeniser`
    always did.
+   In Core 5.0 and Text 3.0, the scheduled removal takes effect: `ChineseLexicon`
+   (including `Default` and `IsFallback`) is removed. Chinese factory creation and default
+   identity lookup require `UseLexicon` registration; `CreateWithLexicon` remains available
+   without registration. No runtime dependency on a language pack is added. The retired
+   `zh/0.3.0` identity and its dictionary remain only as historical regression fixtures;
+   existing lexicon pipeline identities and fingerprints are unchanged.
 5. **MeCab dictionaries compile to codec version 2.** `MeCabDictionaryCompiler` (shared source,
    and the `leancorpus-lexicon compile` tool) reads `*.csv`, `matrix.def`, `char.def` and
    `unk.def` and writes a deterministic codec: separate left and right context IDs, UTF-16 surface

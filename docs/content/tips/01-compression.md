@@ -39,15 +39,16 @@ level.
 
 ## Optional codecs
 
-Use LeanCorpus 4.1.0 with optional compression packages 2.0.0. Each optional
-package requires Core `>= 4.0.0` and `< 5.0.0`.
+For the vnext release, use LeanCorpus 5.0.0 with optional compression packages 3.0.0.
+Each optional package requires Core `>= 5.0.0` and `< 6.0.0`. LeanCorpus 4.x uses
+compression packages 2.0.0 instead.
 
 ```bash
-dotnet add package LeanCorpus --version 4.1.0
+dotnet add package LeanCorpus --version 5.0.0
 # Install the codec you need:
-dotnet add package LeanCorpus.Compression.LZ4 --version 2.0.0
-dotnet add package LeanCorpus.Compression.Snappy --version 2.0.0
-dotnet add package LeanCorpus.Compression.Zstandard --version 2.0.0
+dotnet add package LeanCorpus.Compression.LZ4 --version 3.0.0
+dotnet add package LeanCorpus.Compression.Snappy --version 3.0.0
+dotnet add package LeanCorpus.Compression.Zstandard --version 3.0.0
 ```
 
 Register before opening an index:

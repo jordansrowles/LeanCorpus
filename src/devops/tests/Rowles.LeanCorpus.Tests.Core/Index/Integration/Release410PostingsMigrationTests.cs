@@ -332,10 +332,10 @@ public sealed class Release410PostingsMigrationTests : IDisposable
 
     private static BooleanQuery Boolean(params (string Field, string Term, Occur Occur)[] clauses)
     {
-        var query = new BooleanQuery();
+        var query = new BooleanQuery.Builder();
         foreach (var (field, term, occur) in clauses)
             query.Add(new TermQuery(field, term), occur);
-        return query;
+        return query.Build();
     }
 
     private static void AssertPinnedQueries(string path, JsonElement manifest, bool compareScores = true)

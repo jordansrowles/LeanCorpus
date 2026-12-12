@@ -63,7 +63,7 @@ Every pipeline tokenises, lowercases and removes the language's stop words, then
 | `ru` | `Tokeniser` | `RussianStemmer` (Snowball 3.2.0) | `rowles-analysis/ru/3.2.0` |
 | `ar` | `Tokeniser` | `ArabicStemmer` (Snowball 3.2.0) | `rowles-analysis/ar/3.2.0` |
 | `sk` | `Tokeniser` | `SlovakStemmer` | `rowles-analysis/sk/0.2.0` |
-| `zh` | `ChineseLexiconTokeniser` | None | `rowles-analysis/zh/0.3.0` |
+| `zh` | `ChineseWordGraphTokeniser` | None | Requires a registered lexicon |
 | `ja` | `JapaneseTokeniser` | None | `rowles-analysis/ja/0.3.0` |
 | `ko` | `CJKBigramTokeniser` | None | `rowles-analysis/ko/0.3.0` |
 | `th` | `IcuTokeniser` | None | `rowles-analysis/th/0.1.0` |
@@ -72,7 +72,7 @@ Every pipeline tokenises, lowercases and removes the language's stop words, then
 | `km` | `IcuTokeniser` | None | `rowles-analysis/km/0.1.0` |
 <!-- analysis-languages:end -->
 
-Chinese uses lexicon-based longest-match segmentation, Japanese uses
+Chinese requires an explicit lexicon and uses dictionary word-graph segmentation, Japanese uses
 dictionary-backed Viterbi segmentation, and Korean keeps Hangul word runs
 intact. Thai, Lao, Burmese and Khmer keep each run of their script as one token
 and remove no stop words. For Arabic, upstream hamza normalisation is recommended.
@@ -132,10 +132,13 @@ lexicon's, for example `rowles-analysis/zh-lexicon/0.1.0+jieba/67fa2e3+sha256:71
 registered). An index written under another identity refuses the change until it is reindexed or
 the change is accepted (see [Index enforcement](#index-enforcement)).
 
-Without a registered lexicon, `zh` still falls back to a 41-word list when no
-`lexicons/chinese-dict.txt` file is found, under the same identity. `ChineseLexicon.IsFallback`
-and a `Trace` warning now report it, `ChineseLexicon.Default` is obsolete, and the fallback will be
-removed in the next major version.
+From LeanCorpus 5.0 and Rowles.Text 3.0, Chinese requires an explicit lexicon.
+`Create("zh")`, its stemmer overload and `GetDefaultAnalysisId("zh")` throw
+`InvalidOperationException` until a lexicon is registered. `CreateWithLexicon` works without
+process-wide registration. The deprecated `ChineseLexicon` class, its 41-word fallback and
+implicit `lexicons/chinese-dict.txt` discovery have been removed. Registering a dictionary
+changes the old `rowles-analysis/zh/0.3.0` identity to the lexicon pipeline identity above;
+reindex existing Chinese fields or explicitly accept that change.
 
 ### Changing or disabling the stemmer
 
@@ -216,7 +219,8 @@ and `kosti`, `štát` and `štátu`, or `nový` and `najnovší`, now share a te
 
 ### Tokenisation changes when selecting a pack
 
-The existing Chinese, Japanese and Korean regression texts illustrate the opt-in changes:
+The existing Chinese, Japanese and Korean regression texts illustrate the changes when selecting a pack.
+The Chinese legacy column describes the retired 4.x/Text 2.x pipeline:
 
 | Language | Legacy pipeline | Pack pipeline |
 | --- | --- | --- |

@@ -51,15 +51,17 @@ public sealed class RemoveInBoundaryTests
     }
 
     [Fact]
-    public void Existing_Core_removal_deadlines_target_the_next_major_release()
+    public void Core_5_removes_the_scheduled_legacy_APIs()
     {
-        var scheduled = ArchitectureContext.CoreAssembly.GetTypes()
-            .SelectMany(type => type.GetMembers(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic |
-                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.DeclaredOnly).Cast<System.Reflection.MemberInfo>().Append(type))
-            .SelectMany(member => member.GetCustomAttributesData().Where(attribute =>
-                attribute.AttributeType.FullName == "Rowles.LeanCorpus.Annotations.RemoveInAttribute"));
-        var attributes = scheduled.ToArray();
-        Assert.Equal(6, attributes.Length);
-        Assert.All(attributes, attribute => Assert.Equal("5.0.0", attribute.ConstructorArguments[0].Value));
+        var assembly = ArchitectureContext.CoreAssembly;
+        var writer = assembly.GetType("Rowles.LeanCorpus.Index.Indexer.IndexWriter", throwOnError: true)!;
+        Assert.Null(writer.GetMethod("InitialiseDwptPool"));
+        Assert.Null(writer.GetMethod("AddDocumentLockFree"));
+        Assert.NotNull(writer.GetMethod("AddDocumentsConcurrent"));
+        var boolean = assembly.GetType("Rowles.LeanCorpus.Search.Queries.BooleanQuery", throwOnError: true)!;
+        Assert.Null(boolean.GetConstructor(Type.EmptyTypes));
+        Assert.Null(boolean.GetMethod("Add"));
+        Assert.Null(assembly.GetType("Rowles.LeanCorpus.Analysis.Tokenisers.ChineseLexicon"));
+        Assert.Null(assembly.GetType("Rowles.LeanCorpus.Analysis.Tokenisers.Uax29UrlEmailTokeniser"));
     }
 }

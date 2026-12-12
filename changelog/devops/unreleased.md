@@ -37,6 +37,10 @@
 
 ## Changed
 
+- Chinese benchmark setup supplies the existing historical dictionary explicitly after removal of the factory fallback; the recorded input file and hash are unchanged.
+
+- The vnext package validation contract targets Core 5.0.0, Rowles.Text 3.0.0 and optional compression 3.0.0. Compression consumers reject Core 4.1.0. Released API baselines restart at these intentional major breaks; same-release archive and cross-framework API validation remain enabled.
+
 - Package validation checks the Fluent UI Blazor packages: the Admin UI consumer is an interactive server host rendering the Admin UI under its own prefix, and both it and the Studio consumer fetch the Fluent UI, Admin UI, Studio and `blazor.web.js` assets from the installed packages; the Studio consumer also checks the Content-Security-Policy. ([84c0980fd](https://github.com/jordansrowles/LeanCorpus/commit/84c0980fd9006ed23b896351e585b673089f43a3))
 
 - `./devops server start -External` sets the first browser and gRPC listeners to `0.0.0.0:5080` and `0.0.0.0:5081` instead of passing `--urls`, which replaced the reference host's gRPC listener. ([83a299e19](https://github.com/jordansrowles/LeanCorpus/commit/83a299e1924165935144e389aff1687879249b6b))

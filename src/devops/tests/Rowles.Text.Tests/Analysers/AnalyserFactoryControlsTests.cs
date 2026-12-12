@@ -27,7 +27,7 @@ public sealed class AnalyserFactoryControlsTests
 
     private static readonly string[] SnowballLanguages = ["en", "fr", "de", "es", "it", "pt", "nl", "ru", "ar"];
 
-    public static TheoryData<string> Languages() => new(AnalyserFactory.SupportedLanguages);
+    public static TheoryData<string> Languages() => new(AnalyserFactory.SupportedLanguages.Where(static code => code != "zh"));
 
     [Fact]
     public void NullStemmer_KeepsTheGermanPipelineWithoutStemming()
@@ -135,7 +135,7 @@ public sealed class AnalyserFactoryControlsTests
             Assert.Equal($"rowles-analysis/{code}/3.2.0", AnalyserFactory.GetDefaultAnalysisId(code));
         // The Rowles line continues the pre-4.0 output eras (ADR050): zh, ja and ko had four, sk one.
         Assert.Equal("rowles-analysis/sk/0.2.0", AnalyserFactory.GetDefaultAnalysisId("sk"));
-        foreach (var code in new[] { "zh", "ja", "ko" })
+        foreach (var code in new[] { "ja", "ko" })
             Assert.Equal($"rowles-analysis/{code}/0.3.0", AnalyserFactory.GetDefaultAnalysisId(code));
         // Thai, Lao, Burmese and Khmer joined the factory with lexicon-free pipelines (ADR056).
         foreach (var code in new[] { "th", "lo", "my", "km" })
@@ -143,8 +143,8 @@ public sealed class AnalyserFactoryControlsTests
 
         Assert.Equal(AnalyserFactory.GetDefaultAnalysisId("de"), AnalyserFactory.GetDefaultAnalysisId("de-DE"));
         Assert.Equal(AnalyserFactory.GetDefaultAnalysisId("pt"), AnalyserFactory.GetDefaultAnalysisId("PT-br"));
-        Assert.Equal(AnalyserFactory.GetDefaultAnalysisId("zh"), AnalyserFactory.GetDefaultAnalysisId("zh-Hans"));
-        Assert.Equal(AnalyserFactory.SupportedLanguages.Count, AnalyserFactory.SupportedLanguages.Select(AnalyserFactory.GetDefaultAnalysisId).Distinct().Count());
+        var defaults = AnalyserFactory.SupportedLanguages.Where(static code => code != "zh").ToArray();
+        Assert.Equal(defaults.Length, defaults.Select(AnalyserFactory.GetDefaultAnalysisId).Distinct().Count());
     }
 
     [Fact]
@@ -153,7 +153,8 @@ public sealed class AnalyserFactoryControlsTests
         var manifest = ReadVersions();
         var languages = manifest.Where(static pair => pair.Value.Kind is null).ToDictionary(static pair => pair.Key, static pair => pair.Value);
         Assert.Equal(AnalyserFactory.SupportedLanguages.Order(StringComparer.Ordinal), languages.Keys.Order(StringComparer.Ordinal));
-        foreach (var (code, entry) in languages)
+        // The retired zh default remains in the manifest for historical regression evidence.
+        foreach (var (code, entry) in languages.Where(static pair => pair.Key != "zh"))
             Assert.Equal($"rowles-analysis/{code}/{entry.Version}", AnalyserFactory.GetDefaultAnalysisId(code));
 
         // Built-in analysers outside the factory (ADR051) carry identities from the same manifest.
@@ -182,7 +183,7 @@ public sealed class AnalyserFactoryControlsTests
     public void DefaultPipelineOutput_MatchesItsRecordedFingerprint()
     {
         var actual = AnalyserFactory.SupportedLanguages
-            .Select(static code => (Code: code, Fingerprint: Fingerprint(AnalyserFactory.Create(code), code)))
+            .Select(static code => (Code: code, Fingerprint: Fingerprint(code == "zh" ? LexiconFixtures.HistoricalChineseAnalyser() : AnalyserFactory.Create(code), code)))
             .Concat(BuiltInAnalysers.Select(static pair => (Code: pair.Key, Fingerprint: Fingerprint(pair.Value(), "en"))))
             .Concat(LanguageLexicon.SupportedLanguages.Select(static code =>
                 (Code: code + "-lexicon", Fingerprint: Fingerprint(AnalyserFactory.CreateWithLexicon(code, LexiconFixtures.Fixture(code)), code))))
@@ -280,6 +281,13 @@ public sealed class AnalyserFactoryControlsTests
         Assert.Equal(AnalyserFactory.SupportedLanguages.Order(StringComparer.Ordinal), rows.Keys.Order(StringComparer.Ordinal));
         foreach (var (code, cells) in rows)
         {
+            if (code == "zh")
+            {
+                Assert.Equal("Requires a registered lexicon", cells[4]);
+                Assert.Equal("`ChineseWordGraphTokeniser`", cells[2]);
+                Assert.Equal("None", cells[3]);
+                continue;
+            }
             Assert.Equal($"`{AnalyserFactory.GetDefaultAnalysisId(code)}`", cells[4]);
             string expectedStemmer = DefaultStemmer(code)?.GetType().Name ?? "None";
             Assert.True(cells[3].StartsWith(expectedStemmer == "None" ? "None" : $"`{expectedStemmer}`", StringComparison.Ordinal),
@@ -431,9 +439,7 @@ public sealed class AnalyserFactoryControlsTests
 
     private static ISpanTokeniser Tokeniser(string code) => code switch
     {
-#pragma warning disable CS0618 // The default zh pipeline still uses the obsolete fallback list.
-        "zh" => new ChineseLexiconTokeniser(ChineseLexicon.Default),
-#pragma warning restore CS0618
+        "zh" => LexiconFixtures.HistoricalChineseTokeniser(),
         "ja" => new JapaneseTokeniser(),
         "ko" => new CJKBigramTokeniser(),
         "th" or "lo" or "my" or "km" => new IcuTokeniser(),

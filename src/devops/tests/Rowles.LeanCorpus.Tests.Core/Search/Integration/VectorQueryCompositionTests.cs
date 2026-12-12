@@ -283,28 +283,30 @@ public sealed class VectorQueryCompositionTests(TestDirectoryFixture fixture) : 
     public void SelfContainingBoolean_IsRejected()
     {
         using var index = OpenVectors("self-boolean", multiSegment: false);
-#pragma warning disable CS0618 // The obsolete mutable API is the only way to build a cycle.
-        var outer = new BooleanQuery();
-        outer.Add(new TermQuery("type", "vector"), Occur.Must);
-        var inner = new BooleanQuery();
-        inner.Add(new VectorQuery("vec", Target, topK: 1), Occur.Should);
-        inner.Add(outer, Occur.Should);
-        outer.Add(inner, Occur.Must);
-#pragma warning restore CS0618
+        var outer = Bool((new TermQuery("type", "vector"), Occur.Must));
+        var inner = Bool((new VectorQuery("vec", Target, topK: 1), Occur.Should), (outer, Occur.Should));
+        AppendMalformedClause(outer, inner, Occur.Must);
 
         Assert.Throws<InvalidOperationException>(() => index.Searcher.Search(outer, 10));
     }
 
-    /// <summary>A vector whose filter contains the vector, built through the mutable Boolean API.</summary>
+    /// <summary>A malformed vector whose filter contains the vector.</summary>
     private static (VectorQuery Vector, BooleanQuery Filter) CyclicVectorFilter()
     {
-#pragma warning disable CS0618 // The obsolete mutable API is the only way to build a cycle.
-        var filter = new BooleanQuery();
-        filter.Add(new TermQuery("type", "vector"), Occur.Must);
+        var filter = Bool((new TermQuery("type", "vector"), Occur.Must));
         var vector = new VectorQuery("vec", Target, topK: 1, filter: filter);
-        filter.Add(vector, Occur.Must);
-#pragma warning restore CS0618
+        AppendMalformedClause(filter, vector, Occur.Must);
         return (vector, filter);
+    }
+
+    private static void AppendMalformedClause(BooleanQuery query, Query clause, Occur occur)
+    {
+        // Public queries are built without cycles. Deliberately corrupt one to retain the
+        // defensive traversal regression after removal of the obsolete mutation API.
+        var field = typeof(BooleanQuery).GetField("_clauses",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var clauses = (List<BooleanClause>)field.GetValue(query)!;
+        clauses.Add(new BooleanClause(clause, occur));
     }
 
     [Fact]

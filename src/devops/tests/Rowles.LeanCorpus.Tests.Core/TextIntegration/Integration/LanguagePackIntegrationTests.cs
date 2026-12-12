@@ -35,6 +35,23 @@ public sealed class LanguagePackIntegrationTests : IClassFixture<TestDirectoryFi
 
     public void Dispose() => AnalyserFactory.ResetLexicons();
 
+    [Fact]
+    public void ChineseDefault_RequiresRegistrationAndRecordsTheLexiconIdentity()
+    {
+        Assert.Throws<InvalidOperationException>(() => AnalyserFactory.Create("zh"));
+        Assert.Throws<InvalidOperationException>(() => AnalyserFactory.Create("zh-Hans", stemmer: null));
+        Assert.Throws<InvalidOperationException>(() => AnalyserFactory.GetDefaultAnalysisId("zh"));
+
+        var lexicon = LexiconFixtures.Fixture("zh");
+        var explicitAnalyser = AnalyserFactory.CreateWithLexicon("zh", lexicon);
+        Assert.Equal(AnalyserFactory.GetAnalysisId("zh", lexicon), AnalysisIdentity.Of(explicitAnalyser));
+        Assert.Null(AnalyserFactory.GetLexicon("zh"));
+
+        AnalyserFactory.UseLexicon(lexicon);
+        Assert.Equal(AnalysisIdentity.Of(explicitAnalyser), AnalysisIdentity.Of(AnalyserFactory.Create("zh-Hans")));
+        Assert.Equal(AnalysisIdentity.Of(explicitAnalyser), AnalyserFactory.GetDefaultAnalysisId("zh"));
+    }
+
     public static TheoryData<string> Languages() => new(LexiconFixtures.Languages);
 
     [Theory(DisplayName = "Language packs: Core produces the tokens Rowles.Text records")]
