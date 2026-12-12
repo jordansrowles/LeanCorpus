@@ -18,12 +18,6 @@ public sealed class SegmentInfoTests : IDisposable
         { "negative commit generation", new SegmentInfo { SegmentId = "seg_negative_commit_generation", CommitGeneration = -1 } },
         { "negative deletion generation", new SegmentInfo { SegmentId = "seg_negative_delete_generation", DelGeneration = -1 } },
         { "negative soft-delete timestamp", new SegmentInfo { SegmentId = "seg_negative_soft_delete", EarliestSoftDeleteTimestamp = -1 } },
-#pragma warning disable CS0618 // Covers the deprecated sequence ranges until their 5.0 removal (ADR061).
-        { "negative minimum sequence number", new SegmentInfo { SegmentId = "seg_negative_min_sequence", MinSequenceNumber = -1, MaxSequenceNumber = 0 } },
-        { "negative maximum sequence number", new SegmentInfo { SegmentId = "seg_negative_max_sequence", MinSequenceNumber = 0, MaxSequenceNumber = -1 } },
-        { "inverted sequence range", new SegmentInfo { SegmentId = "seg_inverted_sequence_range", MinSequenceNumber = 2, MaxSequenceNumber = 1 } },
-        { "missing sequence range endpoint", new SegmentInfo { SegmentId = "seg_partial_sequence_range", MinSequenceNumber = 0 } },
-#pragma warning restore CS0618
         { "empty field name", new SegmentInfo { SegmentId = "seg_empty_field_name", FieldNames = [""] } },
         { "duplicate field name", new SegmentInfo { SegmentId = "seg_duplicate_field_name", FieldNames = ["title", "title"] } },
         { "duplicate vector field name", new SegmentInfo { SegmentId = "seg_duplicate_vector", VectorFields = [new() { FieldName = "embedding", Dimension = 3 }, new() { FieldName = "embedding", Dimension = 3 }] } },
@@ -161,6 +155,24 @@ public sealed class SegmentInfoTests : IDisposable
             legacyPath,
             "{\"SegmentId\":\"seg_legacy\",\"FieldNames\":[],\"VectorFields\":[],\"CodecBytes\":{}}");
         Assert.Empty(SegmentInfo.ReadFrom(legacyPath).SpatialFields);
+    }
+
+    [Fact(DisplayName = "SegmentInfo reads metadata that still carries the removed sequence ranges")]
+    public void ReadFrom_LegacySequenceRanges_AreIgnored()
+    {
+        // Segments written by 4.x with TrackSequenceNumbers enabled carry these keys (ADR061).
+        string path = Path.Combine(_dir, "legacy_sequence.seg");
+        File.WriteAllText(
+            path,
+            "{\"SegmentId\":\"seg_legacy_sequence\",\"DocCount\":3,\"LiveDocCount\":3,\"FieldNames\":[],\"VectorFields\":[],\"CodecBytes\":{},\"MinSequenceNumber\":10,\"MaxSequenceNumber\":12}");
+
+        SegmentInfo loaded = SegmentInfo.ReadFrom(path);
+
+        Assert.Equal("seg_legacy_sequence", loaded.SegmentId);
+        Assert.Equal(3, loaded.DocCount);
+        string rewritten = Path.Combine(_dir, "rewritten_sequence.seg");
+        loaded.WriteTo(rewritten);
+        Assert.DoesNotContain("SequenceNumber", File.ReadAllText(rewritten), StringComparison.Ordinal);
     }
 
     [Theory(DisplayName = "SegmentInfo rejects duplicate, invalid-name and undefined spatial metadata")]

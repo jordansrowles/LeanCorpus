@@ -15,12 +15,6 @@ internal sealed class FlushPendingState
     /// <summary>Commit generation captured at detachment.</summary>
     internal int CommitGeneration { get; }
 
-    /// <summary>First sequence number in this flush (0 if tracking disabled).</summary>
-    internal long SeqStart { get; }
-
-    /// <summary>Last sequence number in this flush (0 if tracking disabled).</summary>
-    internal long SeqEnd { get; }
-
     /// <summary>Estimated bytes captured when the snapshot was detached.</summary>
     internal long EstimatedBytes { get; }
 
@@ -33,16 +27,12 @@ internal sealed class FlushPendingState
     internal FlushPendingState(
         DwptFlushSnapshot snapshot,
         int segmentOrdinal,
-        int commitGeneration,
-        long seqStart,
-        long seqEnd)
+        int commitGeneration)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         _snapshot = snapshot;
         SegmentOrdinal = segmentOrdinal;
         CommitGeneration = commitGeneration;
-        SeqStart = seqStart;
-        SeqEnd = seqEnd;
         EstimatedBytes = snapshot.EstimatedBytes;
         PendingBytesAccounted = snapshot.PendingBytesAccounted;
         DocCount = snapshot.DocCount;

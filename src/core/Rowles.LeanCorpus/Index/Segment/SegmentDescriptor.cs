@@ -31,10 +31,6 @@ public sealed class SegmentDescriptor
         VectorFields = snapshot.VectorFields.AsReadOnly();
         SpatialFields = snapshot.SpatialFields.AsReadOnly();
         DelGeneration = snapshot.DelGeneration;
-#pragma warning disable CS0618 // Deprecated sequence ranges stay supported until 5.0 (ADR061).
-        MinSequenceNumber = snapshot.MinSequenceNumber;
-        MaxSequenceNumber = snapshot.MaxSequenceNumber;
-#pragma warning restore CS0618
         EarliestSoftDeleteTimestamp = snapshot.EarliestSoftDeleteTimestamp;
     }
 
@@ -84,16 +80,6 @@ public sealed class SegmentDescriptor
 
     /// <summary>Gets the deletion generation selected by this reader, or null for legacy state.</summary>
     public int? DelGeneration { get; }
-
-    /// <summary>Gets the inclusive lower sequence-number bound, when sequence tracking is enabled.</summary>
-    [RemoveIn("5.0.0")]
-    [Obsolete("Sequence ranges record flush order, not admission order, and nothing reads them. They will be removed in 5.0; see ADR061.")]
-    public long? MinSequenceNumber { get; }
-
-    /// <summary>Gets the inclusive upper sequence-number bound, when sequence tracking is enabled.</summary>
-    [RemoveIn("5.0.0")]
-    [Obsolete("Sequence ranges record flush order, not admission order, and nothing reads them. They will be removed in 5.0; see ADR061.")]
-    public long? MaxSequenceNumber { get; }
 
     /// <summary>Gets the earliest soft-delete timestamp captured for this segment.</summary>
     public long? EarliestSoftDeleteTimestamp { get; }

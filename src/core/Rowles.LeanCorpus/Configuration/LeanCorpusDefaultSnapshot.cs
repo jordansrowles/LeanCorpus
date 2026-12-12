@@ -66,7 +66,6 @@ internal sealed record IndexWriterDefaultsSnapshot
     internal DefaultOverride<VectorQuantisation> VectorQuantisation { get; init; } = DefaultOverride<VectorQuantisation>.Unset;
     internal DefaultOverride<bool> BuildHnswOnFlush { get; init; } = DefaultOverride<bool>.Unset;
     internal DefaultOverride<long?> HnswSeed { get; init; } = DefaultOverride<long?>.Unset;
-    internal DefaultOverride<bool> TrackSequenceNumbers { get; init; } = DefaultOverride<bool>.Unset;
     internal DefaultOverride<bool> SoftDeletesEnabled { get; init; } = DefaultOverride<bool>.Unset;
     internal DefaultOverride<double> SoftDeleteRetentionSeconds { get; init; } = DefaultOverride<double>.Unset;
     internal DefaultOverride<Func<IIndexDeletionPolicy>> DeletionPolicyFactory { get; init; } = DefaultOverride<Func<IIndexDeletionPolicy>>.Unset;

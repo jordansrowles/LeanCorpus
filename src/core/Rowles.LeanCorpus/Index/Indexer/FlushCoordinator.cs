@@ -28,21 +28,10 @@ internal sealed class FlushCoordinator
         lock (_gate)
         {
             int segmentOrdinal = _writer.ReserveSegmentOrdinal();
-            long seqStart = 0;
-            long seqEnd = 0;
-#pragma warning disable CS0618 // Deprecated sequence ranges stay supported until 5.0 (ADR061).
-            if (_writer.Config.TrackSequenceNumbers)
-            {
-                seqEnd = Interlocked.Add(ref _writer.NextSequenceNumberMut, snapshot.DocCount);
-                seqStart = seqEnd - snapshot.DocCount;
-            }
-#pragma warning restore CS0618
             _pending.Add(new FlushPendingState(
                 snapshot,
                 segmentOrdinal,
-                commitGeneration,
-                seqStart,
-                seqEnd));
+                commitGeneration));
             Volatile.Write(ref _pendingCountSnapshot, _pending.Count);
             _writer.Config.FlushSubmissionReserved?.Invoke();
             StartEligibleExecutions();
@@ -240,7 +229,7 @@ internal sealed class FlushCoordinator
             _writer.Config.PhysicalFlushStarted?.Invoke();
             var segment = SegmentFlusher.FlushFromSnapshot(snapshot, _writer.Config,
                 _writer.Directory.DirectoryPath, state.SegmentOrdinal,
-                state.CommitGeneration, state.SeqStart, state.SeqEnd, out int[]? inversePerm,
+                state.CommitGeneration, out int[]? inversePerm,
                 _writer.CompoundPacks, _writer.Trace);
             state.DocSequences = OrderDocSequences(snapshot.DocSequences, inversePerm);
             return segment;

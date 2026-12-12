@@ -61,13 +61,14 @@ deleted even when it matches the query.
 To replace many documents identified by distinct terms in one call, use
 `UpdateDocuments(field, updates)`.
 
-## Sequence numbers (deprecated)
+## Sequence numbers (removed)
 
-`IndexWriterConfig.TrackSequenceNumbers`, `IndexWriter.NextSequenceNumber` and the segment
-`MinSequenceNumber` and `MaxSequenceNumber` properties are deprecated and will be removed in
-5.0. The ranges they record follow flush order, not document admission order, so they cannot
+LeanCorpus 5.0 removes `IndexWriterConfig.TrackSequenceNumbers`, `IndexWriter.NextSequenceNumber`
+and the segment `MinSequenceNumber` and `MaxSequenceNumber` properties, which 4.2 deprecated.
+The ranges they recorded followed flush order, not document admission order, so they could not
 identify which documents changed or resume a replication stream. Delete ordering uses an
-internal admission order that is not persisted; see ADR061.
+internal admission order that is not persisted; see ADR061. Segments written with the ranges
+still open, and the ranges are dropped when the segment metadata is next written.
 
 ## Soft deletes
 

@@ -84,9 +84,7 @@ public sealed class PackedBkdLifecycleTests
                 config,
                 directoryPath,
                 ordinal: 0,
-                commitGeneration: 0,
-                seqStart: 0,
-                seqEnd: documentCount);
+                commitGeneration: 0);
 
             Assert.True(info.IsCompoundFile);
             Assert.False(File.Exists(Path.Combine(directoryPath, "seg_0.pbkd")));
@@ -286,9 +284,7 @@ public sealed class PackedBkdLifecycleTests
                     config,
                     directoryPath,
                     ordinal,
-                    commitGeneration: 0,
-                    seqStart: ordinal * 2L,
-                    seqEnd: ordinal * 2L + 2L);
+                    commitGeneration: 0);
             }
             finally
             {

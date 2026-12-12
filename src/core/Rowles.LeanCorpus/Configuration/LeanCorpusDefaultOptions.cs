@@ -137,9 +137,6 @@ public sealed class IndexWriterDefaultOptions
         VectorQuantisation = Get(snapshot.VectorQuantisation);
         BuildHnswOnFlush = Get(snapshot.BuildHnswOnFlush);
         HnswSeed = snapshot.HnswSeed.IsSet ? snapshot.HnswSeed.Value : null;
-#pragma warning disable CS0618 // Deprecated sequence ranges stay supported until 5.0 (ADR061).
-        TrackSequenceNumbers = Get(snapshot.TrackSequenceNumbers);
-#pragma warning restore CS0618
         SoftDeletesEnabled = Get(snapshot.SoftDeletesEnabled);
         SoftDeleteRetentionSeconds = Get(snapshot.SoftDeleteRetentionSeconds);
         DeletionPolicyFactory = GetReference(snapshot.DeletionPolicyFactory);
@@ -200,10 +197,6 @@ public sealed class IndexWriterDefaultOptions
     public bool? BuildHnswOnFlush { get; set; }
     /// <summary>Gets or sets the optional HNSW seed. Null clears the override.</summary>
     public long? HnswSeed { get; set; }
-    /// <summary>Gets or sets whether sequence numbers are tracked.</summary>
-    [RemoveIn("5.0.0")]
-    [Obsolete("Sequence ranges record flush order, not admission order, and nothing reads them. They will be removed in 5.0; see ADR061.")]
-    public bool? TrackSequenceNumbers { get; set; }
     /// <summary>Gets or sets whether soft deletes are enabled.</summary>
     public bool? SoftDeletesEnabled { get; set; }
     /// <summary>Gets or sets the soft-delete retention period in seconds.</summary>
@@ -246,9 +239,6 @@ public sealed class IndexWriterDefaultOptions
             VectorQuantisation = ToOverride(VectorQuantisation),
             BuildHnswOnFlush = ToOverride(BuildHnswOnFlush),
             HnswSeed = HnswSeed.HasValue ? DefaultOverride<long?>.Set(HnswSeed) : DefaultOverride<long?>.Unset,
-#pragma warning disable CS0618 // Deprecated sequence ranges stay supported until 5.0 (ADR061).
-            TrackSequenceNumbers = ToOverride(TrackSequenceNumbers),
-#pragma warning restore CS0618
             SoftDeletesEnabled = ToOverride(SoftDeletesEnabled),
             SoftDeleteRetentionSeconds = ToOverride(SoftDeleteRetentionSeconds),
             DeletionPolicyFactory = DeletionPolicyFactory is null ? DefaultOverride<Func<IIndexDeletionPolicy>>.Unset : DefaultOverride<Func<IIndexDeletionPolicy>>.Set(DeletionPolicyFactory),

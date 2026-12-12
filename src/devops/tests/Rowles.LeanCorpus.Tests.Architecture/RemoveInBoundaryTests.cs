@@ -63,5 +63,16 @@ public sealed class RemoveInBoundaryTests
         Assert.Null(boolean.GetMethod("Add"));
         Assert.Null(assembly.GetType("Rowles.LeanCorpus.Analysis.Tokenisers.ChineseLexicon"));
         Assert.Null(assembly.GetType("Rowles.LeanCorpus.Analysis.Tokenisers.Uax29UrlEmailTokeniser"));
+
+        // Sequence ranges deprecated in 4.2 (ADR061).
+        Assert.Null(writer.GetProperty("NextSequenceNumber"));
+        Assert.Null(assembly.GetType("Rowles.LeanCorpus.Index.Indexer.IndexWriterConfig", throwOnError: true)!.GetProperty("TrackSequenceNumbers"));
+        Assert.Null(assembly.GetType("Rowles.LeanCorpus.IndexWriterDefaultOptions", throwOnError: true)!.GetProperty("TrackSequenceNumbers"));
+        foreach (string typeName in new[] { "Rowles.LeanCorpus.Index.Segment.SegmentInfo", "Rowles.LeanCorpus.Index.Segment.SegmentDescriptor" })
+        {
+            var segment = assembly.GetType(typeName, throwOnError: true)!;
+            Assert.Null(segment.GetProperty("MinSequenceNumber"));
+            Assert.Null(segment.GetProperty("MaxSequenceNumber"));
+        }
     }
 }

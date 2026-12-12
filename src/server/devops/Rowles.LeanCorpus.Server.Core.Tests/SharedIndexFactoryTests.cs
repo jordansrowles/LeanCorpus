@@ -27,8 +27,6 @@ public sealed class SharedIndexFactoryTests
                 EngineProfile = LeanCorpusConfigurationProfile.BuiltIn.With(static engine =>
                 {
                     engine.IndexWriter.RamBufferSizeMB = 48;
-                    // Server-owned settings are applied after the profile, so this is overridden.
-                    engine.IndexWriter.TrackSequenceNumbers = false;
                 }),
             };
             string path;
@@ -42,7 +40,6 @@ public sealed class SharedIndexFactoryTests
                 LocalIndexHandle handle = scope.Server.GetHandleForTesting("books")!;
                 path = handle.Runtime.Path;
                 Assert.Equal(48, handle.Runtime.Writer.Config.RamBufferSizeMB);
-                Assert.True(handle.Runtime.Writer.Config.TrackSequenceNumbers);
 
                 // The directory belongs to the server's open index, so nothing else can open it through the factory.
                 await Assert.ThrowsAsync<InvalidOperationException>(async () => await indexes.OpenAsync(

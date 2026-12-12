@@ -59,9 +59,6 @@ public sealed class IndexWriterConfig
         BuildHnswOnFlush = Effective(defaults.BuildHnswOnFlush, BuildHnswOnFlush);
         if (defaults.HnswSeed.IsSet)
             HnswSeed = defaults.HnswSeed.Value;
-#pragma warning disable CS0618 // Deprecated sequence ranges stay supported until 5.0 (ADR061).
-        TrackSequenceNumbers = Effective(defaults.TrackSequenceNumbers, TrackSequenceNumbers);
-#pragma warning restore CS0618
         SoftDeletesEnabled = Effective(defaults.SoftDeletesEnabled, SoftDeletesEnabled);
         SoftDeleteRetentionSeconds = Effective(defaults.SoftDeleteRetentionSeconds, SoftDeleteRetentionSeconds);
 
@@ -408,16 +405,6 @@ public sealed class IndexWriterConfig
     /// stay reproducible. Default: <c>null</c>.
     /// </summary>
     public long? HnswSeed { get; set; }
-
-    /// <summary>
-    /// When <c>true</c>, detached flushes reserve monotonically-increasing sequence ranges
-    /// and persist those ranges in segment metadata. These are flush-generation ranges,
-    /// not a guarantee of strict concurrent document-admission order.
-    /// Default: <c>false</c> (off for backward compatibility).
-    /// </summary>
-    [RemoveIn("5.0.0")]
-    [Obsolete("Sequence ranges record flush order, not admission order, and nothing reads them. They will be removed in 5.0; see ADR061.")]
-    public bool TrackSequenceNumbers { get; set; }
 
     /// <summary>
     /// When <c>true</c>, soft-deleted documents are retained on disk until

@@ -38,10 +38,6 @@ internal static class SegmentMergeFinaliser
             IndexSortFields = plan.IndexSortFields?.ToList(),
             VectorFields = mergedVectorFields,
             SpatialFields = plan.SpatialFields.ToList(),
-#pragma warning disable CS0618 // Deprecated sequence ranges stay supported until 5.0 (ADR061).
-            MinSequenceNumber = plan.MinimumSequenceNumber,
-            MaxSequenceNumber = plan.MaximumSequenceNumber,
-#pragma warning restore CS0618
             EarliestSoftDeleteTimestamp = mergedLiveDocs?.EarliestSoftDeleteTimestamp,
         };
         checkpoints?.Reach(Diagnostics.StoreCheckpoint.SegmentFilesComplete);

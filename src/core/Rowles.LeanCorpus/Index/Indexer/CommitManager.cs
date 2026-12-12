@@ -526,18 +526,6 @@ internal static class CommitManager
             writer.DurabilityBaselinePending = baseline.Required;
         }
 
-#pragma warning disable CS0618 // Deprecated sequence ranges stay supported until 5.0 (ADR061).
-        if (config.TrackSequenceNumbers)
-        {
-            long nextSequenceNumber = 0;
-            foreach (var seg in writer.CommittedSegments)
-            {
-                if (seg.MaxSequenceNumber is long maxSequenceNumber)
-                    nextSequenceNumber = Math.Max(nextSequenceNumber, maxSequenceNumber + 1);
-            }
-            writer.NextSequenceNumberMut = nextSequenceNumber;
-        }
-#pragma warning restore CS0618
     }
 
     public static void DeleteSegmentFiles(

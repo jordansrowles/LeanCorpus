@@ -2,6 +2,7 @@
 adr: ADR061
 title: "Deletes apply in admission order, block admission is all-or-nothing, and flush sequence ranges are retired"
 date: 2026-12-12
+last-updated: 2026-12-12
 status: Accepted
 version-added: v4.2.0
 summary: "Documents and deletes share one in-memory admission sequence so a delete removes only documents admitted before it, document blocks are never partially admitted, update-by-query deletes exactly what the query matches, and the public flush-range TrackSequenceNumbers feature is deprecated in 4.2.0 and removed in 5.0.0."
@@ -154,8 +155,8 @@ feature, to be proposed in its own issue if it is wanted.
 - New public API in 4.2.0: `DeleteDocuments(Query)` and `SoftDeleteDocuments(Query)`.
 - Deprecated in 4.2.0 and removed in 5.0.0: the `TrackSequenceNumbers` members in section 4. On
   `vnext`, the `[RemoveIn("5.0.0")]` analyser fails the build once these annotations arrive, so the
-  merge from `main` must remove them, update Server.Core `IndexRuntime`, and update the tests and docs
-  that use them.
+  merge from `main` removes them, the `LeanCorpus.Options` `TrackSequenceNumbers` setting and the
+  Server.Core `IndexRuntime` use, and updates the tests and docs that used them.
 - No on-disk format or codec change in 4.2.0. In 5.0.0, `.seg` files stop carrying two optional
   fields, and older files still open.
 - Docs: `01-update-and-delete.md` states the delete ordering contract and correct update-by-query
@@ -167,3 +168,4 @@ feature, to be proposed in its own issue if it is wanted.
 | Date | Type | Change | Reference |
 | --- | --- | --- | --- |
 | 2026-12-12 | Accepted | Original decision accepted. | #166 |
+| 2026-12-12 | Amended | 5.0.0 removed the section 4 members and the `LeanCorpus.Options` setting; older `.seg` files with the ranges still load. | #166 |

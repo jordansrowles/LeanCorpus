@@ -174,7 +174,7 @@ Lucene (Java) refers to Lucene 10.6.0. Last audited on 18 November 2026.
 | Vector normalisation at index time | ✔   `IndexWriterConfig.NormaliseVectors` | ❌ | ❌ | L2-normalises vectors so dot product equals cosine similarity. |
 | Soft deletes | ✔   `IndexWriter.SoftDeleteDocuments(Query)` | ❌ | ✔ | Lucene.NET 4.8 predates soft deletes. |
 | Update by query | ✔   `UpdateDocuments(Query, LeanDocument)` | ◐ | ✔ | Replaces exactly the documents the query matches, atomically. |
-| Sequence numbers | ◐   `TrackSequenceNumbers` (deprecated) | ◐ | ✔ | Flush-order ranges only, removed in 5.0. Delete ordering uses an internal admission order. |
+| Sequence numbers | ❌ | ◐ | ✔ | Removed in 5.0. Delete ordering uses an internal admission order that is not exposed. |
 | `AddIndexes` (merge from directory) | ✔   `IndexWriter.AddIndexes(MMapDirectory)` | ✔ | ✔ | |
 | Payloads on postings | ✔   `StorePayloads` / `PostingsEnum.GetPayload()` | ✔ | ✔ | Written, merged, migrated, and read by the postings codec. |
 | Per-field index options | ✔   `FieldIndexOptions` | ✔ | ✔ | Supports documents, frequencies, positions, and offsets. |
