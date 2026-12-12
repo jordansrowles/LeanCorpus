@@ -37,6 +37,35 @@ public sealed class PackageProjectInspectorTests
         Assert.Equal(["Example.Another", "Example.Dependency", "Thing.Package"], dependencies);
     }
 
+    [Theory]
+    [InlineData("PrivateAssets=\"all\"", "")]
+    [InlineData("", "<PrivateAssets> ALL </PrivateAssets>")]
+    public void PrivateAnalyserProjectReferencesAreNotShippingDependencies(string metadata, string children)
+    {
+        using var repository = new TemporaryRepository();
+        var project = repository.WriteProject("src/Library/Library.csproj", $$"""
+            <Project Sdk="Microsoft.NET.Sdk">
+              <ItemGroup>
+                <ProjectReference Include="../Analysers/Analysers.csproj" OutputItemType="Analyzer"
+                                  ReferenceOutputAssembly="false" {{metadata}}>{{children}}</ProjectReference>
+                <ProjectReference Include="../Runtime/Runtime.csproj" PrivateAssets="compile" />
+              </ItemGroup>
+            </Project>
+            """);
+        repository.WriteProject("src/Analysers/Analysers.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><IsPackable>false</IsPackable></PropertyGroup>
+            </Project>
+            """);
+        repository.WriteProject("src/Runtime/Runtime.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><PackageId>Runtime.Package</PackageId></PropertyGroup>
+            </Project>
+            """);
+
+        Assert.Equal(["Runtime.Package"], PackageProjectInspector.ReadDependencyIds(project, repository.Root));
+    }
+
     private sealed class TemporaryRepository : IDisposable
     {
         public TemporaryRepository()
