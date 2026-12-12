@@ -24,7 +24,7 @@
     <PackageReference Include="Microsoft.FluentUI.AspNetCore.Components" />
     <ProjectReference Include="../Rowles.LeanCorpus.Server.Abstractions/Rowles.LeanCorpus.Server.Abstractions.csproj" />
     <ProjectReference Include="../Rowles.LeanCorpus.Server.Security/Rowles.LeanCorpus.Server.Security.csproj" />
-    <ProjectReference Include="../Rowles.LeanCorpus.AdminUI/Rowles.LeanCorpus.AdminUI.csproj" />
+    <ProjectReference Include="../Rowles.LeanCorpus.Server.AdminUI/Rowles.LeanCorpus.Server.AdminUI.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Rowles.LeanCorpus.Server.Integration.Tests" />

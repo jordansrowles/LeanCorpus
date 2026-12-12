@@ -56,7 +56,7 @@ Pages send a Content-Security-Policy that allows scripts only from the host, for
 
 ## Admin UI in your own application
 
-The index pages come from the `LeanCorpus.AdminUI` package, a set of Blazor components that an application with interactive server rendering can host over an embedded Server Core:
+The index pages come from the `LeanCorpus.Server.AdminUI` package, a set of Blazor components that an application with interactive server rendering can host over an embedded Server Core:
 
 ~~~csharp
 builder.Services.AddRazorComponents().AddInteractiveServerComponents();
@@ -89,14 +89,14 @@ Render the `LeanCorpusAdmin` component from one page under the prefix, passing t
 
 ~~~html
 <link rel="stylesheet" href="_content/Microsoft.FluentUI.AspNetCore.Components/Microsoft.FluentUI.AspNetCore.Components.bundle.scp.css" />
-<link rel="stylesheet" href="_content/Rowles.LeanCorpus.AdminUI/leancorpus-admin.css" />
+<link rel="stylesheet" href="_content/Rowles.LeanCorpus.Server.AdminUI/leancorpus-admin.css" />
 ~~~
 
 An application mounted below a path base calls `app.UsePathBase("/apps")` and then `app.UseRouting()` before authentication, so that endpoints, including the interactive connection, are matched without the path base, and sets the document's `<base href>` from `Request.PathBase`. The Admin UI builds its links from the base address and its prefix, so it needs nothing more. NDJSON import accepts files up to `MaximumImportBytes` (256 MiB by default), streamed in batches.
 
 `OperationsPanel`, `Workbench` with `IndexTools` or `ServerTools`, and `NdjsonImport` can also be placed on the host's own pages. If the host project has no `.razor` files of its own, set `<RequiresAspNetWebAssets>true</RequiresAspNetWebAssets>` in its project file so that `_framework/blazor.web.js` is published.
 
-Applications that register their indexes in code with `LeanCorpus.DI`, rather than embedding Server Core, can run the same components over those indexes with the `LeanCorpus.AdminUI.DI` package:
+Applications that register their indexes in code with `LeanCorpus.DI`, rather than embedding Server Core, can run the same components over those indexes with the `LeanCorpus.Server.AdminUI.DI` package:
 
 ~~~csharp
 builder.Services

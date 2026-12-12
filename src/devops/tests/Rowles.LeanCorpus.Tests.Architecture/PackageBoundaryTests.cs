@@ -102,8 +102,8 @@ public sealed class PackageBoundaryTests
             "src/server/Rowles.LeanCorpus.Server.AspNetCore/Rowles.LeanCorpus.Server.AspNetCore.csproj",
             "src/server/Rowles.LeanCorpus.Server.Grpc/Rowles.LeanCorpus.Server.Grpc.csproj",
             "src/server/Rowles.LeanCorpus.Server.Studio/Rowles.LeanCorpus.Server.Studio.csproj",
-            "src/server/Rowles.LeanCorpus.AdminUI/Rowles.LeanCorpus.AdminUI.csproj",
-            "src/server/Rowles.LeanCorpus.AdminUI.DI/Rowles.LeanCorpus.AdminUI.DI.csproj",
+            "src/server/Rowles.LeanCorpus.Server.AdminUI/Rowles.LeanCorpus.Server.AdminUI.csproj",
+            "src/server/Rowles.LeanCorpus.Server.AdminUI.DI/Rowles.LeanCorpus.Server.AdminUI.DI.csproj",
             "src/server/Rowles.LeanCorpus.Server.Local/Rowles.LeanCorpus.Server.Local.csproj",
         ];
 

@@ -41,7 +41,7 @@ try
     foreach ((string asset, string marker) in new[]
     {
         ("/_content/Rowles.LeanCorpus.Server.Studio/leancorpus-studio.css", ".st-"),
-        ("/_content/Rowles.LeanCorpus.AdminUI/leancorpus-admin.css", ".lc-"),
+        ("/_content/Rowles.LeanCorpus.Server.AdminUI/leancorpus-admin.css", ".lc-"),
         ("/_content/Microsoft.FluentUI.AspNetCore.Components/Microsoft.FluentUI.AspNetCore.Components.bundle.scp.css", "{"),
         ("/_framework/blazor.web.js", "Blazor"),
     })

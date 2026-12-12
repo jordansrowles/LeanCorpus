@@ -4,7 +4,7 @@ using System.Net.Sockets;
 using System.Text.Json;
 using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
-using Rowles.LeanCorpus.Client;
+using Rowles.LeanCorpus.Server.Client;
 
 namespace Rowles.LeanCorpus.Server.Integration.Tests;
 

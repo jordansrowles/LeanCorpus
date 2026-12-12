@@ -1,4 +1,4 @@
-using Rowles.LeanCorpus.AdminUI.Hosting;
+using Rowles.LeanCorpus.Server.AdminUI.Hosting;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
 using Rowles.LeanCorpus.Server.Security.Audit;
 using Rowles.LeanCorpus.Server.Security.Models;

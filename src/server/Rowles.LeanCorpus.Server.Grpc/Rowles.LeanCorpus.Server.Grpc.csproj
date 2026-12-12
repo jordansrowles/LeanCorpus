@@ -7,7 +7,7 @@
     <AssemblyVersion>0.1.0.0</AssemblyVersion>
     <FileVersion>0.1.0.0</FileVersion>
     <Authors>Jordan Rowles</Authors>
-    <Description>gRPC transport for LeanCorpus Server: typed services, streaming scan and ingest, and gRPC status failures. Applications use Rowles.LeanCorpus.Client.</Description>
+    <Description>gRPC transport for LeanCorpus Server: typed services, streaming scan and ingest, and gRPC status failures. Applications use Rowles.LeanCorpus.Server.Client.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <RepositoryUrl>https://github.com/jordansrowles/LeanCorpus</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
@@ -22,7 +22,7 @@
     <PackageReference Include="Grpc.AspNetCore" />
     <ProjectReference Include="../Rowles.LeanCorpus.Server.Abstractions/Rowles.LeanCorpus.Server.Abstractions.csproj" />
     <!-- The generated contract (messages and service base classes) lives once, in the client package. -->
-    <ProjectReference Include="../Rowles.LeanCorpus.Client/Rowles.LeanCorpus.Client.csproj" />
+    <ProjectReference Include="../Rowles.LeanCorpus.Server.Client/Rowles.LeanCorpus.Server.Client.csproj" />
   </ItemGroup>
   <ItemGroup>
     <None Include="..\README.md" Pack="true" PackagePath="\" />

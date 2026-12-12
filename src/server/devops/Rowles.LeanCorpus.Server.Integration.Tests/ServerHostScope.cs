@@ -1,5 +1,5 @@
 using Grpc.Net.Client;
-using Rowles.LeanCorpus.Client;
+using Rowles.LeanCorpus.Server.Client;
 using System.Net;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;

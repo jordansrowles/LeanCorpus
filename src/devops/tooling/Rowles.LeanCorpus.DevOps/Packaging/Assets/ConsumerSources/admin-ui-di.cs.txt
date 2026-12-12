@@ -1,5 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
-using Rowles.LeanCorpus.AdminUI.DependencyInjection;
+using Rowles.LeanCorpus.Server.AdminUI.DependencyInjection;
 using Rowles.LeanCorpus.DependencyInjection;
 using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Document.Fields;

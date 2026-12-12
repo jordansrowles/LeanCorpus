@@ -2,7 +2,7 @@ using System.Text.Json;
 using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
-using Rowles.LeanCorpus.Client;
+using Rowles.LeanCorpus.Server.Client;
 using Rowles.LeanCorpus.Grpc.V1;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
 using Rowles.LeanCorpus.Server.Security;
