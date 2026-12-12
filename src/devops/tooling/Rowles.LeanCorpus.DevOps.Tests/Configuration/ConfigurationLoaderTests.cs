@@ -1,4 +1,4 @@
-using System.Text.Json.Nodes;
+﻿using System.Text.Json.Nodes;
 using System.Text.Json;
 using Rowles.LeanCorpus.DevOps.Configuration;
 using Rowles.LeanCorpus.DevOps.Repository;
@@ -643,7 +643,7 @@ public sealed class ConfigurationLoaderTests
         var resolver = new Rowles.LeanCorpus.DevOps.Testing.TestTargetResolver(configuration.TestSuites);
 
         var ordered = resolver.GetOrderedSuiteKeys(includeExplicitOnly: false);
-        Assert.Equal(new[] { "text", "architecture", "sourcegen", "core" }, ordered.Take(4));
+        Assert.Equal(new[] { "text", "architecture", "sourcegen", "analysers", "core" }, ordered.Take(5));
         Assert.Equal(new[] { "aot", "dataforge", "server-orchard" }, ordered.TakeLast(3));
         Assert.DoesNotContain("docs-site", ordered);
     }

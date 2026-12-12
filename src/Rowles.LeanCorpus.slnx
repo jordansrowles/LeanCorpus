@@ -54,4 +54,6 @@
   <Project Path="server/devops/Rowles.LeanCorpus.Server.Core.Tests/Rowles.LeanCorpus.Server.Core.Tests.csproj" />
   <Project Path="server/devops/Rowles.LeanCorpus.Server.Integration.Tests/Rowles.LeanCorpus.Server.Integration.Tests.csproj" />
   <Project Path="server/devops/Rowles.LeanCorpus.Server.Studio.FunctionalTests/Rowles.LeanCorpus.Server.Studio.FunctionalTests.csproj" />
+  <Project Path="devops/tooling/Rowles.LeanCorpus.Analysers/Rowles.LeanCorpus.Analysers.csproj" />
+  <Project Path="devops/tests/Rowles.LeanCorpus.Tests.Analysers/Rowles.LeanCorpus.Tests.Analysers.csproj" />
 </Solution>

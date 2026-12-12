@@ -356,7 +356,7 @@ internal sealed class ConfigurationLoader
         const string file = "test-suites.json";
         var path = Path.Combine(_configurationRoot, file);
         RequireObjectProperties(value, path, propertyPath,
-            ["Name", "Project", "Runner", "Frameworks", "DefaultFramework", "Coverage", "Capabilities", "IncludeInAll", "ExpandFrameworksByDefault", "DefaultFilter", "Order", "DataForgeQualification", "RequiresBrowser"],
+            ["Name", "Project", "Runner", "Frameworks", "DefaultFramework", "Coverage", "Capabilities", "IncludeInAll", "ExpandFrameworksByDefault", "DefaultFilter", "Order", "DataForgeQualification", "RequiresBrowser", "CoverageTechniques"],
             ["Name", "Project", "Runner", "Frameworks", "Coverage", "Capabilities"]);
 
         var name = ReadString(value.GetProperty("Name"), path, propertyPath + ".Name");
@@ -393,6 +393,17 @@ internal sealed class ConfigurationLoader
             throw Error(path, propertyPath + ".Capabilities", "contains an unknown or duplicate capability");
         }
 
+        var techniques = value.TryGetProperty("CoverageTechniques", out var techniqueValues)
+            ? ReadStringArray(techniqueValues, path, propertyPath + ".CoverageTechniques")
+            : ImmutableArray<string>.Empty;
+        if (techniques.Distinct(StringComparer.OrdinalIgnoreCase).Count() != techniques.Length ||
+            techniques.Any(technique => !System.Text.RegularExpressions.Regex.IsMatch(technique,
+                "^[A-Za-z][A-Za-z0-9]*$", System.Text.RegularExpressions.RegexOptions.CultureInvariant, RegexMatchTimeoutPolicy.MatchTimeout)) ||
+            (techniques.Length > 0 && !ReadBoolean(value.GetProperty("Coverage"), path, propertyPath + ".Coverage")))
+        {
+            throw Error(path, propertyPath + ".CoverageTechniques", "must contain unique technique names on a coverage-eligible suite");
+        }
+
         return new TestSuiteConfiguration(
             name,
             project,
@@ -409,7 +420,8 @@ internal sealed class ConfigurationLoader
                 ? ReadBoolean(qualificationElement, path, propertyPath + ".DataForgeQualification")
                 : false)
         {
-            RequiresBrowser = OptionalBoolean(value, "RequiresBrowser", path, propertyPath) ?? false
+            RequiresBrowser = OptionalBoolean(value, "RequiresBrowser", path, propertyPath) ?? false,
+            CoverageTechniques = techniques
         };
     }
 

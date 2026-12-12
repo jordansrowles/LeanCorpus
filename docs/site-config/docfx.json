@@ -66,6 +66,11 @@
     "template": [ "default", "modern", "template" ],
     "resource": [
       {
+        "files": [ "repository-statistics.json" ],
+        "src": "../../artifacts/docs/content/about",
+        "dest": "about"
+      },
+      {
         "files": [ "assets/**" ],
         "src": "../../artifacts/docs/content"
       },
@@ -78,6 +83,10 @@
         "files": [ "**" ],
         "src": "../../artifacts/docs/coverage",
         "dest": "coverage"
+      },
+      {
+        "files": [ "robots.txt", "llms.txt", "_headers", "404.html" ],
+        "src": "discovery"
       },
       {
         "files": [ "_redirects" ],

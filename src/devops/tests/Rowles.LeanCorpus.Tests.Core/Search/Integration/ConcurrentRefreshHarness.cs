@@ -8,6 +8,9 @@ namespace Rowles.LeanCorpus.Tests.Core.Search;
 /// first commit. A pinned reader holds a lease across each refresh: it queries, waits while the
 /// writer commits and refreshes, checks that the manager now serves a different searcher, and
 /// queries its retired snapshot again, which must return the same result.
+/// Every participant runs on its own thread: the handshakes block and the readers spin until the
+/// writer finishes, so on the thread pool two concurrent harnesses could starve each other and the
+/// rest of the test process.
 /// </summary>
 internal static class ConcurrentRefreshHarness
 {
@@ -28,7 +31,7 @@ internal static class ConcurrentRefreshHarness
         int overlaps = 0;
         var queries = new int[readers];
 
-        var writer = Task.Run(() =>
+        var writer = RunDedicated(() =>
         {
             if (!readersReady.Wait(HandshakeTimeout, cancellationToken))
                 throw new TimeoutException("Readers did not start before the writer.");
@@ -42,7 +45,7 @@ internal static class ConcurrentRefreshHarness
             }
         }, cancellationToken);
 
-        var pinned = Task.Run(() =>
+        var pinned = RunDedicated(() =>
         {
             readersReady.Signal();
             for (int round = 0; round < rounds; round++)
@@ -67,7 +70,7 @@ internal static class ConcurrentRefreshHarness
             }
         }, cancellationToken);
 
-        var workers = Enumerable.Range(0, readers).Select(index => Task.Run(() =>
+        var workers = Enumerable.Range(0, readers).Select(index => RunDedicated(() =>
         {
             void Query()
             {
@@ -89,6 +92,9 @@ internal static class ConcurrentRefreshHarness
         await Task.WhenAll([writer, pinned, .. workers]);
         return new RefreshOverlap(overlaps, queries);
     }
+
+    private static Task RunDedicated(Action action, CancellationToken cancellationToken) =>
+        Task.Factory.StartNew(action, cancellationToken, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 }
 
 /// <summary>How many refreshes a held lease spanned, and how many queries each reader ran.</summary>

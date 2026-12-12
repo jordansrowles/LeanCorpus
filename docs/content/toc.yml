@@ -270,10 +270,10 @@
     - name: Architecture decisions
       href: articles/ADRs/index.md
       items:
-        - name: 'ADR041: Physical index runtime lifecycle'
-          href: articles/ADRs/ADR041-physical-index-runtime-lifecycle.md
-        - name: 'ADR021: Rowles.Text package boundary'
-          href: articles/ADRs/ADR021-rowles-text-analysis-package.md
+        - name: Engine ADRs
+          href: articles/ADRs/index.md#core-decisions
+        - name: Server ADRs
+          href: articles/ADRs/index.md#community-server-decisions
     - name: Performance
       href: performance.md
       items:
@@ -290,15 +290,28 @@
 - name: Project
   href: about/index.md
   items:
+    - name: Repository statistics
+      href: about/repository-statistics.md
+    - name: Coverage reports
+      href: reference/coverage.md
+      items:
+        - name: Complete report
+          href: coverage/complete/index.html
+        - name: PropertyBased
+          href: coverage/techniques/PropertyBased/index.html
+        - name: StateMachine
+          href: coverage/techniques/StateMachine/index.html
+        - name: Metamorphic
+          href: coverage/techniques/Metamorphic/index.html
     - name: Releases
       href: changelog/index.md
       items:
-        - name: LeanCorpus 4.0.0
-          href: changelog/engine/4.0.0 - 2026-11-26.md
+        - name: LeanCorpus 4.1.0
+          href: changelog/engine/4.1.0 - 2026-12-04.md
         - name: LeanCorpus 3.1.1
           href: changelog/engine/3.1.1 - 2026-09-13.md
-        - name: Rowles.Text 2.0.0
-          href: changelog/text/2.0.0 - 2026-11-26.md
+        - name: Rowles.Text 2.1.0
+          href: changelog/text/2.1.0 - 2026-12-04.md
         - name: Language packs
           items:
             - name: LeanCorpus.Chinese
@@ -336,14 +349,14 @@
           href: contributors/codeckit/02-adding-formats.md
         - name: Codec migrations
           href: contributors/codeckit/03-migrations.md
-    - name: DevOps entry point
+    - name: Managed DevOps
       href: contributors/devops-entry-point.md
       items:
-        - name: DevOps projects and tooling
+        - name: Projects and tooling
           href: contributors/devops-projects.md
-        - name: DevOps and tests
+        - name: Testing
           href: contributors/devops-and-tests.md
-        - name: Managed DevOps workbench
+        - name: Workbench
           href: contributors/devops-ui.md
     - name: About LeanCorpus
       href: about/index.md

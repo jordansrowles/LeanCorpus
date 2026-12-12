@@ -686,6 +686,19 @@
         "text:Tokenisers",
         "core:TextIntegration"
       ]
+    },
+    "internal-analysers": {
+      "Globs": [
+        "src/devops/tooling/Rowles.LeanCorpus.Analysers/**",
+        "src/devops/tests/Rowles.LeanCorpus.Tests.Analysers/**",
+        "src/shared/Rowles.LeanCorpus.Annotations/**"
+      ],
+      "Targets": [
+        "analysers:Architecture",
+        "architecture:Architecture",
+        "text:Analysers",
+        "core:TextIntegration"
+      ]
     }
   }
 }

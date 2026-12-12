@@ -34,6 +34,14 @@ internal sealed record TestSelectionPlan(
 
 internal sealed class TestRunPlanner(DevOpsConfiguration configuration, AffectedSelectionService affectedSelection)
 {
+    public IReadOnlyDictionary<string, string[]> GetCoverageTechniques(IReadOnlyList<TestTarget> targets)
+        => targets.SelectMany(target => configuration.TestSuites[target.Suite].CoverageTechniques
+                .Select(technique => (Technique: technique, target.Suite)))
+            .GroupBy(item => item.Technique, StringComparer.Ordinal)
+            .OrderBy(group => group.Key, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.Select(item => item.Suite)
+                .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(), StringComparer.Ordinal);
+
     public async Task<TestExecutorRequest> PlanAsync(
         CheckoutIdentity checkout,
         TestRunOptions options,

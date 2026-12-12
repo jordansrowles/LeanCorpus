@@ -6,6 +6,7 @@ using Rowles.LeanCorpus.DevOps.Build;
 using Rowles.LeanCorpus.DevOps.Configuration;
 using Rowles.LeanCorpus.DevOps.Infrastructure;
 using Rowles.LeanCorpus.DevOps.Repository;
+using Rowles.LeanCorpus.DevOps.Reporting;
 using Rowles.LeanCorpus.DevOps.Terminal;
 using Rowles.LeanCorpus.DevOps.Testing;
 
@@ -17,6 +18,8 @@ internal sealed record DocumentationCommandRequest
     public required string Action { get; init; }
     public bool SkipBenchmarks { get; init; }
     public bool SkipCoverage { get; init; }
+    public bool SkipStatistics { get; init; }
+    public Guid? CoverageRun { get; init; }
     public string Framework { get; init; } = "net10.0";
     public bool NoRestore { get; init; }
     public string CommandLine { get; init; } = "./devops docs build";
@@ -53,7 +56,7 @@ internal sealed class DocumentationCommandService(
             throw new InvalidOperationException($"Unknown docs action '{request.Action}'. Expected: {DocumentationActionCatalog.ExpectedNames}.");
         }
         var actionName = DocumentationActionCatalog.GetName(action);
-        if (action == DocumentationAction.Test && (request.SkipBenchmarks || request.SkipCoverage))
+        if (action == DocumentationAction.Test && (request.SkipBenchmarks || request.SkipCoverage || request.SkipStatistics))
         {
             throw new InvalidOperationException("Docs test does not accept preparation skip options.");
         }
@@ -62,11 +65,16 @@ internal sealed class DocumentationCommandService(
             throw new InvalidOperationException("Docs framework and no-restore options are valid only with docs test.");
         }
 
+        if (request.CoverageRun is not null && (request.SkipCoverage || action == DocumentationAction.Test))
+            throw new InvalidOperationException("A retained coverage run cannot be combined with skip-coverage or docs test.");
+
         var inputs = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["action"] = actionName,
             ["skipBenchmarks"] = request.SkipBenchmarks ? "true" : "false",
             ["skipCoverage"] = request.SkipCoverage ? "true" : "false",
+            ["skipStatistics"] = request.SkipStatistics ? "true" : "false",
+            ["coverageRun"] = request.CoverageRun?.ToString("D") ?? string.Empty,
             ["framework"] = request.Framework,
             ["noRestore"] = request.NoRestore ? "true" : "false",
             ["commandLine"] = request.CommandLine
@@ -107,7 +115,7 @@ internal sealed class DocumentationCommandService(
                 case DocumentationAction.Build:
                     versions = await PrepareInputsAsync(request, provenance, runDirectory, childExitCodes, cancellationToken).ConfigureAwait(false);
                     var metadataWarnings = await RegenerateMetadataAsync(runDirectory, childExitCodes, cancellationToken).ConfigureAwait(false);
-                    var buildWarnings = await BuildSiteAsync(runDirectory, childExitCodes, cancellationToken).ConfigureAwait(false);
+                    var buildWarnings = await BuildSiteAsync(runDirectory, childExitCodes, provenance.Commit, provenance.Dirty, cancellationToken).ConfigureAwait(false);
                     manifest = await runStore.UpdateRunningAsync(manifest, provenance.Commit, provenance.Branch, provenance.Dirty,
                         toolVersions: versions.ToolVersions,
                         cancellationToken: cancellationToken,
@@ -155,7 +163,7 @@ internal sealed class DocumentationCommandService(
                 case DocumentationAction.Serve:
                     versions = await PrepareInputsAsync(request, provenance, runDirectory, childExitCodes, cancellationToken).ConfigureAwait(false);
                     var serveMetadataWarnings = await RegenerateMetadataAsync(runDirectory, childExitCodes, cancellationToken).ConfigureAwait(false);
-                    var serveBuildWarnings = await BuildSiteAsync(runDirectory, childExitCodes, cancellationToken).ConfigureAwait(false);
+                    var serveBuildWarnings = await BuildSiteAsync(runDirectory, childExitCodes, provenance.Commit, provenance.Dirty, cancellationToken).ConfigureAwait(false);
                     manifest = await runStore.UpdateRunningAsync(manifest, provenance.Commit, provenance.Branch, provenance.Dirty,
                         toolVersions: versions.ToolVersions,
                         cancellationToken: cancellationToken,
@@ -252,17 +260,34 @@ internal sealed class DocumentationCommandService(
         var benchmarkResult = _benchmarkGenerator.Generate(Path.Combine(repository, "artifacts", "benchmark", "runs"),
             benchmarkDirectory, chartBundle, benchmarkScript, configuration, request.SkipBenchmarks, qualificationAudit);
         foreach (var warning in benchmarkResult.Warnings) WriteProgress($"Benchmark docs: {warning}");
+        System.Text.Json.Nodes.JsonObject? statistics = null;
+        if (!request.SkipStatistics)
+        {
+            WriteProgress("Generating repository statistics through the managed report service.");
+            var report = await new ReportService(processRunner, WriteProgress).GenerateAsync(new ReportRequest
+            {
+                Checkout = request.Checkout,
+                Group = "all",
+                Top = 5
+            }, cancellationToken).ConfigureAwait(false);
+            if (report.CommandResult.Outcome != OutcomeKind.Success || report.Document is null)
+                throw new DocumentationOperationException(report.CommandResult.Outcome,
+                    report.CommandResult.Message, report.CommandResult.RawChildExitCode, report.RunDirectory);
+            statistics = report.Document;
+        }
+        new DocumentationRepositoryStatisticsWriter().Write(content, statistics, provenance.Commit!, provenance.Dirty);
         _stager.SetContributionMetadata(repository, content, manifestPath, provenance.Commit!);
         _catalogWriter.GenerateSectionTocs(content);
 
-        if (!request.SkipCoverage)
-        {
-            var coverageResult = await _coveragePreparer.PrepareAsync(repository, provenance.Commit, provenance.Dirty,
-                DocsPath("coverage"), runDirectory, cancellationToken).ConfigureAwait(false);
-            WriteProgress(coverageResult.SourceRunId is null
-                ? "Current-commit coverage evidence is unavailable; documentation will be built without a coverage report."
-                : $"Prepared documentation coverage from run {coverageResult.SourceRunId} ({coverageResult.CoverageFileCount} file(s)).");
-        }
+        var coverageSuites = configuration.TestSuites.Where(pair => pair.Value.Coverage &&
+                pair.Value.Frameworks.Contains(request.Framework, StringComparer.Ordinal))
+            .Select(pair => pair.Key).Order(StringComparer.Ordinal).ToArray();
+        var coverageResult = await _coveragePreparer.PrepareAsync(repository,
+            request.SkipCoverage ? null : provenance.Commit, provenance.Dirty,
+            DocsPath("coverage"), runDirectory, cancellationToken, coverageSuites, request.Framework, request.CoverageRun).ConfigureAwait(false);
+        WriteProgress(coverageResult.SourceRunId is null
+            ? "Coverage reports are unavailable for this documentation build."
+            : $"Prepared complete and technique coverage from run {coverageResult.SourceRunId} ({coverageResult.CoverageFileCount} file(s)).");
 
         var versions = await metadataWriter.WriteAsync(request.Checkout, DocsPath("generated"), runDirectory, provenance, cancellationToken).ConfigureAwait(false);
         return versions;
@@ -312,7 +337,7 @@ internal sealed class DocumentationCommandService(
         return CountDocFxWarnings(log);
     }
 
-    private async Task<int> BuildSiteAsync(string runDirectory, List<int> childExitCodes, CancellationToken cancellationToken)
+    private async Task<int> BuildSiteAsync(string runDirectory, List<int> childExitCodes, string sourceCommit, bool sourceDirty, CancellationToken cancellationToken)
     {
         ResetOwnedDirectory(DocsPath("site"));
         var log = Path.Combine(DocsPath("diagnostics"), "docfx-build.jsonl");
@@ -323,6 +348,8 @@ internal sealed class DocumentationCommandService(
             throw new DocumentationOperationException(OutcomeKind.InfrastructureFailure,
                 "DocFX completed but did not create the documentation site homepage.");
         }
+        var publicPages = new DocumentationDiscoveryGenerator().Generate(DocsPath("site"), sourceCommit, sourceDirty);
+        WriteProgress($"Generated discovery resources and Markdown alternates for {publicPages} public pages.");
         DocumentationPublicationPolicy.ValidateOutput(DocsPath("content"), DocsPath("site"));
         return CountDocFxWarnings(log);
     }

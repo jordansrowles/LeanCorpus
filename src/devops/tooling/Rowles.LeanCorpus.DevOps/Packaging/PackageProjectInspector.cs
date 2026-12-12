@@ -65,7 +65,8 @@ internal static class PackageProjectInspector
         foreach (var reference in project.Descendants().Where(static element => element.Name.LocalName == "ProjectReference"))
         {
             var include = Attribute(reference, "Include");
-            if (string.IsNullOrWhiteSpace(include))
+            var privateAssets = Attribute(reference, "PrivateAssets") ?? ChildValue(reference, "PrivateAssets");
+            if (string.IsNullOrWhiteSpace(include) || ContainsAll(privateAssets))
             {
                 continue;
             }

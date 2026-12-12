@@ -12,7 +12,9 @@ internal sealed record DocsCommandOptions(
     bool SkipCoverage,
     string Framework = "net10.0",
     bool NoRestore = false,
-    string? RepositoryPath = null);
+    string? RepositoryPath = null,
+    Guid? CoverageRun = null,
+    bool SkipStatistics = false);
 
 internal sealed record ServerStartCommandOptions(
     string Framework,
@@ -32,7 +34,8 @@ internal sealed record CoverageCommandOptions(
     bool Clean,
     bool IncludePerformance,
     bool GenerateReport,
-    string? RepositoryPath = null);
+    string? RepositoryPath = null,
+    bool ByTechnique = false);
 
 internal sealed record PackCommandOptions(
     string Configuration,

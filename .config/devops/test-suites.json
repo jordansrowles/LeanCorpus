@@ -153,7 +153,12 @@
         "net11.0"
       ],
       "Name": "Core",
-      "Order": 10
+      "Order": 10,
+      "CoverageTechniques": [
+        "PropertyBased",
+        "StateMachine",
+        "Metamorphic"
+      ]
     },
     "docs-site": {
       "Coverage": false,
@@ -252,6 +257,21 @@
       "Name": "Server Integration",
       "Order": 70,
       "DataForgeQualification": true
+    },
+    "analysers": {
+      "Coverage": false,
+      "Project": "src/devops/tests/Rowles.LeanCorpus.Tests.Analysers/Rowles.LeanCorpus.Tests.Analysers.csproj",
+      "Runner": "Mtp",
+      "Capabilities": [
+        "Trx"
+      ],
+      "Frameworks": [
+        "net10.0",
+        "net11.0"
+      ],
+      "Name": "Internal analysers",
+      "Order": 35,
+      "IncludeInAll": true
     }
   }
 }
