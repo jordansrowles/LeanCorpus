@@ -46,6 +46,7 @@
 ## Fixed
 
 - Exclusive DevOps lease acquisition retries a marker collision even when its holder releases the file before the exception is handled, preventing spurious infrastructure failures in concurrent benchmark and lab commands and their tests.
+- DevOps lease markers no longer take an exclusive Unix file lock while being written. A reader opening a new marker before it was locked could leave an empty, ownerless marker that blocked every later lease until its wait timed out.
 
 - Package archive validation excludes private project references from shipping dependency expectations, so the internal removal analyser does not prevent Core and Rowles.Text packaging.
 
