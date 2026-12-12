@@ -68,12 +68,17 @@ Resolution:
 - A complete application (commit, prepare, compact, force merge and `GetNrtSegments`) first flushes
   and publishes every buffered document, so no document older than a queued delete remains outside
   the segment set. It applies the whole queue, clears it and releases every retained number.
-- A background merge cannot carry per-document numbers into its output. Before a merge reads its
-  sources, the writer applies the queued deletes to those sources only and records that the sources,
-  and later the merge output, are resolved through the current number. A queued delete at or below
-  that number is not applied to them again; a later delete applies to all their documents.
+- A background merge does not apply queued deletes. When its output is adopted under the write
+  lock, the writer gives each kept document the admission number its source recorded, through the
+  merge's document map, and drops the sources' entries. A source without an entry contributes 0:
+  all its documents precede every queued delete. Adoption already rejects a merge whose sources
+  gained deletions while it ran, so the numbers are read at adoption.
+- Queued deletes are therefore only ever applied completely, never to a subset of segments. A query
+  is always evaluated over the whole index, which matters for queries whose matches depend on the
+  index, such as a fuzzy query with bounded expansions.
 - `AddIndexes` admits imported documents at the time of the call: the imported segment is resolved
-  through the current number, so earlier queued deletes do not apply to it.
+  through the current number, so earlier queued deletes do not apply to it. A merge that includes it
+  carries that number for its documents.
 - Applying deletes still writes a new generation-specific `.del` sidecar and publishes it only
   through the next commit (ADR036). Nothing about deletion files or commit records changes.
 - The counter is not persisted and starts at 0 for each writer instance. Documents in segments that
@@ -91,10 +96,21 @@ queued deletes, so a near-real-time reader never shows a replaced document besid
 
 `UpdateDocuments(Query, LeanDocument)`, and the new `DeleteDocuments(Query)` and
 `SoftDeleteDocuments(Query)`, resolve the query with the searcher's matching (ADR049 composition
-rules). The query is evaluated per segment when the delete is applied, then restricted by admission
-number as in section 1, so a caller must not change a query object after passing it to the writer.
-A `TermQuery` passed to any of these methods, and the existing `TermQuery` overloads, use the term
-path.
+rules). The query is evaluated once, over one searcher spanning every segment, when the delete is
+applied, then restricted by admission number per document as in section 1, so a caller must not
+change a query object after passing it to the writer. A `TermQuery` passed to any of these methods,
+and the existing `TermQuery` overloads, use the term path.
+
+A query is validated when it is queued, with the composition visitor search uses, so rewritten
+forms, nested clauses and custom-weight approximations are checked as search executes them.
+`VectorQuery`, `MoreLikeThisQuery` and `RrfQuery` are rejected anywhere in that executable tree:
+they rank or limit matches across the index, which an admission filter applied afterwards would
+silently change. A rejected call queues nothing.
+
+At application, every hard delete (term, then query) runs before any soft delete, so a document
+both match ends hard deleted whatever order they were issued in. A hard delete also clears an
+existing soft-delete timestamp. Term deletes read postings and so reach soft-deleted documents;
+query deletes match what search sees, which excludes them.
 
 ### 3. Block admission is all-or-nothing
 
@@ -149,7 +165,8 @@ feature, to be proposed in its own issue if it is wanted.
 - Concurrent document blocks cannot deadlock on admission.
 - Memory: 8 bytes per buffered document, retained after flush only while deletes are queued and
   released by the next complete application.
-- Background merges selected while deletes are queued apply those deletes to their sources first.
+- Background merges run while deletes are queued and carry each document's admission number into
+  their output; queued deletes are applied only by complete applications.
 - `GetNrtSegments` now shows queued deletes, which it previously did only after a commit.
 - `AddIndexes` no longer applies earlier queued deletes to imported documents.
 - New public API in 4.2.0: `DeleteDocuments(Query)` and `SoftDeleteDocuments(Query)`.
@@ -168,4 +185,5 @@ feature, to be proposed in its own issue if it is wanted.
 | Date | Type | Change | Reference |
 | --- | --- | --- | --- |
 | 2026-12-12 | Accepted | Original decision accepted. | #166 |
+| 2026-12-12 | Amended | PR review: queries are evaluated over the whole index, merges carry admission numbers instead of applying deletes to their sources, ranked queries are rejected after rewriting, and hard deletes precede soft deletes across term and query deletes. | #167 |
 | 2026-12-12 | Amended | 5.0.0 removed the section 4 members and the `LeanCorpus.Options` setting; older `.seg` files with the ranges still load. | #166 |

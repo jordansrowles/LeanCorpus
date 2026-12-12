@@ -124,51 +124,22 @@ public sealed partial class IndexWriter
     }
 
     /// <summary>
-    /// Rejects a query that cannot be evaluated segment by segment when deletes are applied, so it
-    /// fails at the call rather than at every later commit.
+    /// Rejects a query that search cannot execute or that ranks across the whole index, so it
+    /// fails at the call, with nothing queued, rather than at every later commit.
     /// </summary>
     internal void ValidateDeleteQuery(Query query)
     {
         if (query is TermQuery)
             return;
 
-        // An empty searcher applies the same composition rules as a search (ADR049) without
-        // opening any segment.
-        using (var searcher = new IndexSearcher(_directory, Array.Empty<SegmentInfo>(), new IndexSearcherConfig
-               {
-                   CodecCatalog = _config.CodecCatalog,
-                   CompatibilityMode = _config.CompatibilityMode,
-               }))
+        // An empty searcher applies the same composition and rewrite rules as a search (ADR049)
+        // without opening any segment.
+        using var searcher = new IndexSearcher(_directory, Array.Empty<SegmentInfo>(), new IndexSearcherConfig
         {
-            searcher.ValidateQueryComposition(query);
-        }
-
-        var detector = new RankedQueryDetector();
-        query.Visit(detector);
-        if (detector.Found is { } ranked)
-            throw new NotSupportedException(
-                $"{ranked.GetType().Name} ranks or limits its matches across the whole index and cannot select documents to delete. " +
-                "Delete the matching documents by term or by a filtering query instead.");
-    }
-
-    /// <summary>Finds a query whose matches depend on whole-index ranking rather than on each document.</summary>
-    private sealed class RankedQueryDetector : QueryVisitor
-    {
-        public Query? Found { get; private set; }
-
-        public override QueryVisitor GetSubVisitor(Occur occur, Query parent)
-        {
-            Check(parent);
-            return this;
-        }
-
-        public override void VisitLeaf(Query query) => Check(query);
-
-        private void Check(Query query)
-        {
-            if (Found is null && query is VectorQuery or MoreLikeThisQuery or RrfQuery)
-                Found = query;
-        }
+            CodecCatalog = _config.CodecCatalog,
+            CompatibilityMode = _config.CompatibilityMode,
+        });
+        searcher.ValidateDeletionQuery(query);
     }
 
     private void ThrowIfSoftDeletesDisabled()
@@ -204,26 +175,41 @@ public sealed partial class IndexWriter
     }
 
     /// <summary>
-    /// Applies the queue to <paramref name="segments"/> only, leaving it queued for the rest, and
-    /// records that those segments reflect every delete issued so far. Used before a merge
-    /// combines segments whose per-document admission numbers it cannot carry.
+    /// Gives an adopted merge output the admission numbers of the source documents it kept, so
+    /// queued deletes still apply only to documents admitted before them. Queued deletes are
+    /// never applied to only some segments: a query is always evaluated over the whole index.
     /// Caller holds <see cref="WriteLock"/>.
     /// </summary>
-    /// <returns>The admission number the segments are resolved through, or zero when nothing was queued.</returns>
-    internal long ResolvePendingDeletes(IReadOnlyList<SegmentInfo> segments)
+    internal void CarryAdmissionSequences(
+        IReadOnlyList<SegmentInfo> sources, SegmentInfo merged, IReadOnlyDictionary<string, int[]>? documentMaps)
     {
-        Debug.Assert(_writeLock.IsHeldByCurrentThread, "ResolvePendingDeletes requires the caller to hold the write lock.");
-        if (_deleteQueue.Count == 0)
-            return 0;
+        Debug.Assert(_writeLock.IsHeldByCurrentThread, "CarryAdmissionSequences requires the caller to hold the write lock.");
+        long[]? carried = null;
+        foreach (var source in sources)
+        {
+            // A source without a filter holds only documents admitted before every queued delete.
+            if (_segmentDeleteFilters.Get(source.SegmentId) is not { } filter)
+                continue;
+            if (documentMaps is null || !documentMaps.TryGetValue(source.SegmentId, out var map))
+                throw new InvalidOperationException($"Merge output '{merged.SegmentId}' has no document map for source '{source.SegmentId}'.");
 
-        long resolvedThrough = _admissionSequence.Current;
-        DeletionApplier.ApplyPendingDeletions(
-            _deleteQueue, segments, _segmentDeleteFilters,
-            _directory, _commitGeneration, _config.Metrics,
-            _config.CodecCatalog, _config.CompatibilityMode);
-        foreach (var segment in segments)
-            _segmentDeleteFilters.MarkResolved(segment.SegmentId, resolvedThrough);
-        return resolvedThrough;
+            carried ??= new long[merged.DocCount];
+            for (int oldDocId = 0; oldDocId < map.Length; oldDocId++)
+            {
+                int newDocId = map[oldDocId];
+                if (newDocId < 0)
+                    continue;
+                long admitted = filter.DocSequences is { } sequences && oldDocId < sequences.Length
+                    ? sequences[oldDocId]
+                    : 0;
+                carried[newDocId] = Math.Max(admitted, filter.ResolvedThrough);
+            }
+        }
+
+        foreach (var source in sources)
+            _segmentDeleteFilters.Remove(source.SegmentId);
+        if (carried is not null && _deleteQueue.Count > 0)
+            _segmentDeleteFilters.Retain(merged.SegmentId, carried);
     }
 
     /// <summary>

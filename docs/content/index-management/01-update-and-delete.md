@@ -16,8 +16,15 @@ writer.Commit();
 
 Deletes are queued and applied at the next commit, or when a near-real-time reader is opened
 with `GetNrtSegments()`. A `TermQuery` delete looks the term up directly. Any other query is
-evaluated with search semantics when the delete is applied, so do not change a query object
-after passing it to the writer.
+evaluated once over the whole index when the delete is applied, exactly as a search over the same
+segments would match it, including fuzzy and other expanding queries whose expansion limit spans
+the index. Do not change a query object after passing it to the writer.
+
+Queries that rank or limit their matches across the index (`VectorQuery`, `MoreLikeThisQuery`
+and `RrfQuery`) cannot select documents to delete. They are rejected with
+`NotSupportedException` when passed to `DeleteDocuments`, `SoftDeleteDocuments` or
+`UpdateDocuments`, including when a custom query rewrites to one or contains one, and nothing is
+queued.
 
 A delete applies only to documents added before it. A document added after the delete survives
 even when it matches, including across automatic flushes and concurrent producers:
@@ -54,9 +61,9 @@ writer.UpdateDocuments(new TermQuery("id", "abc-123"), replacement);
 writer.Commit();
 ```
 
-`UpdateDocuments` accepts any `Query` and replaces exactly the documents that query matches:
-every `Must` clause must match and `MustNot` clauses exclude documents. The replacement is not
-deleted even when it matches the query.
+`UpdateDocuments` accepts any query that `DeleteDocuments` accepts and replaces exactly the
+documents that query matches: every `Must` clause must match and `MustNot` clauses exclude
+documents. The replacement is not deleted even when it matches the query.
 
 To replace many documents identified by distinct terms in one call, use
 `UpdateDocuments(field, updates)`.
@@ -86,8 +93,10 @@ writer.SoftDeleteDocuments(new PrefixQuery("id", "draft-"));
 writer.Commit();
 ```
 
-Soft deletes follow the same ordering as hard deletes, and a hard delete always wins over a soft
-delete of the same document. Soft-deleted documents are excluded from results but retained until the retention period expires and a merge reclaims them.
+Soft deletes follow the same ordering as hard deletes, and a hard delete wins over a soft delete
+of the same document applied with it, in either call order. A hard `TermQuery` delete also removes
+a document soft deleted earlier, so retention no longer keeps it. A hard delete by any other query
+matches only documents a search can see, which excludes soft-deleted ones. Soft-deleted documents are excluded from results but retained until the retention period expires and a merge reclaims them.
 
 ## AddIndexes
 
