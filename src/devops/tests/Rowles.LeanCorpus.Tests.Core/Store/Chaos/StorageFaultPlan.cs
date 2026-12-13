@@ -38,6 +38,12 @@ internal sealed class StorageFaultPlan : IFileOperationObserver, IDisposable
         _registration = FileOperationInterception.Register(root, this);
     }
 
+    internal int HitCount(int index)
+    {
+        lock (_gate)
+            return _counts[index];
+    }
+
     internal void Reach(StoreCheckpoint checkpoint)
     {
         lock (_gate)

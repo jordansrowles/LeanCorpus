@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Tests.Shared.Concurrency;
 using Rowles.LeanCorpus.Diagnostics;
 using Rowles.LeanCorpus.Tests.Core.Infrastructure;
 
@@ -5,6 +6,7 @@ namespace Rowles.LeanCorpus.Tests.Core.Store;
 
 [Category(TestCategory.Chaos)]
 [Area(TestArea.Store)]
+[Collection(FileSystemCounterCollection.Name)]
 public sealed class StorageFaultTests(ChaosDirectoryFixture fixture) : IClassFixture<ChaosDirectoryFixture>
 {
     private string Root()
@@ -29,6 +31,7 @@ public sealed class StorageFaultTests(ChaosDirectoryFixture fixture) : IClassFix
             FileOpenRetry.FlushToDisk(output);
         }
         Assert.Equal(new byte[] { 1, 2, 3 }, File.ReadAllBytes(path));
+        DirtyFileTracker.Forget(path);
     }
 
     [Fact]
@@ -40,6 +43,7 @@ public sealed class StorageFaultTests(ChaosDirectoryFixture fixture) : IClassFix
         using (var output = FileOpenRetry.CreateTrackedIndexFile(path))
             Assert.Throws<IOException>(() => output.Write([1, 2, 3, 4]));
         Assert.Equal(new byte[] { 1, 2 }, File.ReadAllBytes(path));
+        DirtyFileTracker.Forget(path);
     }
 
     [Fact]
@@ -57,6 +61,7 @@ public sealed class StorageFaultTests(ChaosDirectoryFixture fixture) : IClassFix
             Assert.Null(FileOperationInterception.Resolve(Path.Combine(root, "..", "outside.tmp")));
         }
         Assert.Throws<UnauthorizedAccessException>(() => FileOpenRetry.CreateTrackedIndexFile(path));
+        DirtyFileTracker.Forget(path);
         parent.Dispose();
         Assert.Null(FileOperationInterception.Resolve(path));
     }
@@ -129,6 +134,80 @@ public sealed class StorageFaultTests(ChaosDirectoryFixture fixture) : IClassFix
         PlatformFileSystem.SyncFile(platform, path, _ => delays++);
         Assert.Equal(2, delays);
         Assert.Equal(1, platform.Successes);
+    }
+
+    [Fact]
+    public void DisabledLookupDoesNotAllocate()
+    {
+        string path = Path.Combine(Root(), "probe");
+        // Run in a collection isolated from other registration tests.
+        for (int i = 0; i < 1000; i++)
+            FileOperationInterception.Resolve(path);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 10000; i++)
+            FileOperationInterception.Resolve(path);
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal(0L, bytes);
+    }
+
+    [Theory]
+    [InlineData("Sharing")]
+    [InlineData("Locked")]
+    [InlineData("DeletePending")]
+    public void WindowsRetriesTransientOpenFailures(string effect)
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        string root = Root();
+        string path = Path.Combine(root, "reader");
+        File.WriteAllBytes(path, [42]);
+        using var plan = new StorageFaultPlan(root, new StorageRule(FileOperation.Open,
+            Enum.Parse<StorageEffect>(effect), "reader"));
+        using var stream = FileOpenRetry.OpenRead(path);
+        Assert.Equal(42, stream.ReadByte());
+        Assert.Equal(2, plan.HitCount(0));
+    }
+
+    [Fact]
+    public async Task RealWindowsSharingViolationClearsDuringRetry()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        string root = Root();
+        string path = Path.Combine(root, "contended");
+        File.WriteAllBytes(path, [42]);
+        using var exclusive = File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        using var plan = new StorageFaultPlan(root, new StorageRule(FileOperation.Open, StorageEffect.Block,
+            "contended", Occurrence: 2));
+        await using var schedule = new DeterministicSchedule<FileOperation>(plan, TimeSpan.FromSeconds(15));
+        plan.Schedule = schedule;
+        schedule.Pause(new(FileOperation.Open));
+        Task<int> opening = Task.Run(() =>
+        {
+            using var stream = FileOpenRetry.OpenRead(path);
+            return stream.ReadByte();
+        }, TestContext.Current.CancellationToken);
+        schedule.Track(opening);
+        await schedule.WaitAsync(new(FileOperation.Open), TestContext.Current.CancellationToken);
+        exclusive.Dispose();
+        schedule.Resume(new(FileOperation.Open));
+        Assert.Equal(42, await opening);
+    }
+
+    [Fact]
+    public void ReadRulesCanReturnAShortPrefixWithoutLosingTheTail()
+    {
+        string root = Root();
+        string path = Path.Combine(root, "input");
+        File.WriteAllBytes(path, [1, 2, 3]);
+        using var plan = new StorageFaultPlan(root, new StorageRule(FileOperation.Read, StorageEffect.ShortRead, "input", Bytes: 1));
+        using var stream = FileOpenRetry.OpenRead(path);
+        var bytes = new byte[3];
+        Assert.Equal(1, stream.Read(bytes));
+        stream.ReadExactly(bytes.AsSpan(1));
+        Assert.Equal(new byte[] { 1, 2, 3 }, bytes);
     }
 
     private sealed class CountingPlatform : IPlatformFileSystem
