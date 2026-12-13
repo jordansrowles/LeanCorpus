@@ -7,6 +7,7 @@ namespace Rowles.LeanCorpus.Tests.Core.Codecs;
 /// </summary>
 [Category(TestCategory.Unit)]
 [Area(TestArea.CodecKit)]
+[Scope(TestScope.Mutation)]
 public sealed class PackedIntCodecTests
 {
     /// <summary>

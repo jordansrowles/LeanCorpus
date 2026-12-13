@@ -9,6 +9,7 @@ namespace Rowles.LeanCorpus.Tests.Core.Index;
 /// </summary>
 [Category(TestCategory.Unit)]
 [Area(TestArea.Index)]
+[Scope(TestScope.Mutation)]
 public sealed class IndexRecoveryTests : IClassFixture<TestDirectoryFixture>
 {
     private readonly TestDirectoryFixture _fixture;

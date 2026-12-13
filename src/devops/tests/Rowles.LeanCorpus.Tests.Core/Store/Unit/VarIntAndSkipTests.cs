@@ -21,6 +21,7 @@ namespace Rowles.LeanCorpus.Tests.Core.Store;
 /// <summary>Tests for VarInt encoding, skip pointers, and prefetch on IndexInput/IndexOutput.</summary>
 [Category(TestCategory.Unit)]
 [Area(TestArea.Store)]
+[Scope(TestScope.Mutation)]
 public sealed class VarIntAndSkipTests : IClassFixture<TestDirectoryFixture>
 {
     private readonly TestDirectoryFixture _fixture;
