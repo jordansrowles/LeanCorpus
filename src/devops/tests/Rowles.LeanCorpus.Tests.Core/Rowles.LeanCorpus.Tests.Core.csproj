@@ -83,4 +83,7 @@
                       LogicalName="Rowles.LeanCorpus.Tests.Core.Fixtures.Hnsw.%(Filename)%(Extension)" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="../Rowles.LeanCorpus.Tests.Shared/Concurrency/DeterministicSchedule.cs" Link="Foundation/Concurrency/DeterministicSchedule.cs" />
+  </ItemGroup>
 </Project>
