@@ -255,7 +255,7 @@ public sealed class OperationSafetyTests
         await RunAsync(scope.Server, await scope.Server.StartBackupAsync(new StartBackupRequest(IndexScope.IndexName, "nightly")));
         var owner = scope.Server.RegistryForTesting;
         await using var schedule = new DeterministicSchedule<ServerSyncPoint>(owner, Deadline);
-        schedule.PauseUntil(new(ServerSyncPoint.Reserved), new(ServerSyncPoint.BeforeSave));
+        schedule.Pause(new(ServerSyncPoint.Reserved));
         using var observer = owner.RegisterSyncSink(context =>
             context.Name == "copy" ? schedule.HitAsync(context.Owner, context.Point) : ValueTask.CompletedTask);
 
@@ -268,7 +268,7 @@ public sealed class OperationSafetyTests
         Assert.Equal("index_exists", (await scope.Server.CreateAsync(Request("copy"))).Failure?.Code);
         Assert.Equal("alias_conflict", (await scope.Server.UpdateAliasesAsync(new UpdateAliasesRequest([new AliasAction(AliasActionKind.Add, "copy", IndexScope.IndexName)]))).Failure?.Code);
 
-        schedule.Release(new(ServerSyncPoint.BeforeSave));
+        schedule.Resume(new(ServerSyncPoint.Reserved));
         await RunAsync(scope.Server, started);
         Assert.Equal(3, (await scope.Server.CountAsync("copy", new CountRequest(new MatchAllQueryDefinition()))).Value!.Count);
     }
@@ -301,7 +301,7 @@ public sealed class OperationSafetyTests
         Assert.True((await scope.Server.UpdateAliasesAsync(new UpdateAliasesRequest([new AliasAction(AliasActionKind.Add, "live", IndexScope.IndexName)]))).IsSuccess);
         var owner = scope.Server.RegistryForTesting.StoreForTesting;
         await using var schedule = new DeterministicSchedule<ServerSyncPoint>(owner, Deadline);
-        schedule.PauseUntil(new(ServerSyncPoint.BeforeSave), new(ServerSyncPoint.Reserved));
+        schedule.Pause(new(ServerSyncPoint.BeforeSave));
         using var observer = owner.RegisterSyncSink(async context =>
         {
             if (context.Registry!.Aliases?.GetValueOrDefault("live") == "next")
@@ -319,7 +319,7 @@ public sealed class OperationSafetyTests
         await schedule.WaitAsync(new(ServerSyncPoint.BeforeSave), TestContext.Current.CancellationToken);
         Assert.Equal(3, (await scope.Server.CountAsync("live", new CountRequest(new MatchAllQueryDefinition()))).Value!.Count);
 
-        schedule.Release(new(ServerSyncPoint.Reserved));
+        schedule.Resume(new(ServerSyncPoint.BeforeSave));
         try
         {
             Assert.False((await swap).IsSuccess);
