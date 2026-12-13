@@ -32,15 +32,18 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
                 IndexingConcurrency = 2,
                 MaxBufferedDocs = 1,
                 MaxConcurrentFlushes = 1,
-                PhysicalFlushStarted = () =>
-                {
-                    if (Interlocked.Increment(ref entered) == 1)
-                    {
-                        firstFlushEntered.Set();
-                        releaseFirstFlush.Wait(TestContext.Current.CancellationToken);
-                    }
-                }
             });
+        using var hooks = new WriterTestHooks(writer)
+        {
+            PhysicalFlushStarted = () =>
+            {
+                if (Interlocked.Increment(ref entered) == 1)
+                {
+                    firstFlushEntered.Set();
+                    releaseFirstFlush.Wait(TestContext.Current.CancellationToken);
+                }
+            }
+        };
 
         Task first = Task.Run(() => writer.AddDocument(Document("first", "alpha")), TestContext.Current.CancellationToken);
         Assert.True(firstFlushEntered.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
@@ -71,8 +74,11 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
                 IndexingConcurrency = 1,
                 MaxBufferedDocs = 1,
                 RamBufferSizeMB = 1024,
-                PhysicalFlushCompleted = physicalCompleted.Set
             });
+        using var hooks = new WriterTestHooks(writer)
+        {
+            PhysicalFlushCompleted = physicalCompleted.Set
+        };
 
         writer.AddDocument(Document("completed", "retained"));
         Assert.True(physicalCompleted.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
@@ -104,9 +110,12 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
                 IndexingConcurrency = 1,
                 MaxBufferedDocs = 1,
                 RamBufferSizeMB = 1024,
-                PhysicalFlushStarted = () => throw new IOException("injected snapshot ownership failure"),
-                PhysicalFlushCompleted = physicalCompleted.Set
             });
+        using var hooks = new WriterTestHooks(writer)
+        {
+            PhysicalFlushStarted = () => throw new IOException("injected snapshot ownership failure"),
+            PhysicalFlushCompleted = physicalCompleted.Set
+        };
 
         try
         {
@@ -361,12 +370,15 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
             {
                 IndexingConcurrency = 2,
                 MaxBufferedDocs = 1,
-                FlushSubmissionReserved = () =>
-                {
-                    observedOperations = writer!.InFlightIndexingOperationsForTests;
-                    submissionReserved.TrySetResult(true);
-                }
             });
+        using var hooks = new WriterTestHooks(writer)
+        {
+            FlushSubmissionReserved = () =>
+            {
+                observedOperations = writer!.InFlightIndexingOperationsForTests;
+                submissionReserved.TrySetResult(true);
+            }
+        };
 
         using var ownedWriter = writer;
         ValueTask indexing = writer!.AddDocumentsConcurrentAsync(
@@ -390,6 +402,9 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
             IndexingConcurrency = 4,
             MaxBufferedDocs = 1,
             MaxConcurrentFlushes = limit,
+        });
+        using var hooks = new WriterTestHooks(writer)
+        {
             PhysicalFlushStarted = () =>
             {
                 int current = Interlocked.Increment(ref active);
@@ -399,7 +414,7 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
                 release.Wait(TestContext.Current.CancellationToken);
             },
             PhysicalFlushCompleted = () => Interlocked.Decrement(ref active)
-        });
+        };
 
         writer.AddDocumentsConcurrent(Enumerable.Range(0, 12)
             .Select(i => Document(i.ToString(System.Globalization.CultureInfo.InvariantCulture), "flush"))
@@ -423,12 +438,15 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
             new IndexWriterConfig
             {
                 MaxBufferedDocs = 1,
-                PhysicalFlushStarted = () =>
-                {
-                    flushEntered.Set();
-                    releaseFlush.Wait(TestContext.Current.CancellationToken);
-                }
             });
+        using var hooks = new WriterTestHooks(writer)
+        {
+            PhysicalFlushStarted = () =>
+            {
+                flushEntered.Set();
+                releaseFlush.Wait(TestContext.Current.CancellationToken);
+            }
+        };
 
         writer.AddDocument(Document("one", "detached"));
 
@@ -448,15 +466,18 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
             new IndexWriterConfig
             {
                 MaxConcurrentFlushes = 1,
-                FlushSubmissionReserved = () =>
-                {
-                    if (Interlocked.Increment(ref submissions) == 1)
-                    {
-                        firstSubmissionEntered.Set();
-                        releaseFirstSubmission.Wait(TestContext.Current.CancellationToken);
-                    }
-                }
             });
+        using var hooks = new WriterTestHooks(writer)
+        {
+            FlushSubmissionReserved = () =>
+            {
+                if (Interlocked.Increment(ref submissions) == 1)
+                {
+                    firstSubmissionEntered.Set();
+                    releaseFirstSubmission.Wait(TestContext.Current.CancellationToken);
+                }
+            }
+        };
 
         DwptFlushSnapshot CreateBatch(string id)
         {
@@ -643,6 +664,10 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
             MaxBufferedDocs = 1,
             MaxConcurrentFlushes = 1,
             MaxQueuedBytes = long.MaxValue,
+        };
+        using var writer = new IndexWriter(new MMapDirectory(SubDir(nameof(RetainedMemoryPressure_WaitsForPhysicalFlushProgress))), config);
+        using var hooks = new WriterTestHooks(writer)
+        {
             PhysicalFlushStarted = () =>
             {
                 if (Interlocked.Increment(ref started) == 1)
@@ -651,7 +676,6 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
             },
             PhysicalFlushCompleted = () => Interlocked.Increment(ref completed)
         };
-        using var writer = new IndexWriter(new MMapDirectory(SubDir(nameof(RetainedMemoryPressure_WaitsForPhysicalFlushProgress))), config);
 
         writer.AddDocument(Document("one", "retained"));
         Assert.True(firstFlushEntered.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
@@ -708,21 +732,23 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
             {
                 MaxBufferedDocs = 1,
                 MaxConcurrentFlushes = 2,
-                PhysicalFlushStarted = () =>
-                {
-                    if (Interlocked.Increment(ref executions) == 1)
-                    {
-                        firstFlushEntered.Set();
-                        releaseFirstFlush.Wait(TestContext.Current.CancellationToken);
-                        return;
-                    }
-
-                    secondFlushEntered.Set();
-                    releaseSecondFlush.Wait(TestContext.Current.CancellationToken);
-                    throw new IOException("second detached flush failed");
-                },
-                PhysicalFlushCompleted = () => Interlocked.Increment(ref completed)
             });
+        using var hooks = new WriterTestHooks(writer)
+        {
+            PhysicalFlushStarted = () =>
+            {
+                if (Interlocked.Increment(ref executions) == 1)
+                {
+                    firstFlushEntered.Set();
+                    releaseFirstFlush.Wait(TestContext.Current.CancellationToken);
+                    return;
+                }
+                secondFlushEntered.Set();
+                releaseSecondFlush.Wait(TestContext.Current.CancellationToken);
+                throw new IOException("second detached flush failed");
+            },
+            PhysicalFlushCompleted = () => Interlocked.Increment(ref completed)
+        };
 
         writer.AddDocument(Document("first", "success"));
         Assert.True(firstFlushEntered.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
@@ -759,18 +785,21 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
             {
                 MaxBufferedDocs = 1,
                 MaxConcurrentFlushes = 2,
-                PhysicalFlushStarted = () =>
-                {
-                    if (Interlocked.Increment(ref executions) == 1)
-                    {
-                        firstFlushEntered.Set();
-                        releaseFirstFlush.Wait(TestContext.Current.CancellationToken);
-                        throw new IOException("first detached flush failed");
-                    }
-                    secondFlushEntered.Set();
-                    releaseSecondFlush.Wait(TestContext.Current.CancellationToken);
-                }
             });
+        using var hooks = new WriterTestHooks(writer)
+        {
+            PhysicalFlushStarted = () =>
+            {
+                if (Interlocked.Increment(ref executions) == 1)
+                {
+                    firstFlushEntered.Set();
+                    releaseFirstFlush.Wait(TestContext.Current.CancellationToken);
+                    throw new IOException("first detached flush failed");
+                }
+                secondFlushEntered.Set();
+                releaseSecondFlush.Wait(TestContext.Current.CancellationToken);
+            }
+        };
 
         writer.AddDocument(Document("first", "failure"));
         Assert.True(firstFlushEntered.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
@@ -825,8 +854,11 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
             new MMapDirectory(SubDir(nameof(DetachedFlushFailure_ReturnsInjectedPostingPools))),
             new IndexWriterConfig
             {
-                PhysicalFlushStarted = () => throw new IOException("injected posting flush failure")
             });
+        using var hooks = new WriterTestHooks(writer)
+        {
+            PhysicalFlushStarted = () => throw new IOException("injected posting flush failure")
+        };
         var dwpt = new DocumentsWriterPerThread(
             writer.DefaultAnalyser,
             new Dictionary<string, IAnalyser>(),
@@ -865,8 +897,11 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
             new IndexWriterConfig
             {
                 MaxBufferedDocs = 1,
-                PhysicalFlushStarted = () => throw new IOException("injected flush failure")
             });
+        using var hooks = new WriterTestHooks(writer)
+        {
+            PhysicalFlushStarted = () => throw new IOException("injected flush failure")
+        };
 
         writer.AddDocument(Document("one", "failure"));
         Assert.Throws<IOException>(writer.Commit);
@@ -881,8 +916,11 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
             new IndexWriterConfig
             {
                 MaxBufferedDocs = 100,
-                PhysicalFlushStarted = () => throw new IOException("injected commit flush failure")
             });
+        using var hooks = new WriterTestHooks(writer)
+        {
+            PhysicalFlushStarted = () => throw new IOException("injected commit flush failure")
+        };
 
         writer.AddDocument(Document("one", "buffered"));
         Assert.Throws<IOException>(writer.Commit);
@@ -899,13 +937,16 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
             {
                 MaxQueuedDocs = 2,
                 MaxBufferedDocs = 100,
-                PhysicalFlushStarted = () =>
-                {
-                    flushStarted.Set();
-                    releaseFlush.Wait(TestContext.Current.CancellationToken);
-                    throw new IOException("injected flush failure");
-                }
             });
+        using var hooks = new WriterTestHooks(writer)
+        {
+            PhysicalFlushStarted = () =>
+            {
+                flushStarted.Set();
+                releaseFlush.Wait(TestContext.Current.CancellationToken);
+                throw new IOException("injected flush failure");
+            }
+        };
         var semaphore = writer.BackpressureSemaphoreForTests;
         Assert.NotNull(semaphore);
 

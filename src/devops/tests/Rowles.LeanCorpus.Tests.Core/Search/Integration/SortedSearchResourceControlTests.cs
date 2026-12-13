@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Tests.Shared.Concurrency;
 ﻿using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Document.Fields;
 using Rowles.LeanCorpus.Index;
@@ -153,7 +154,7 @@ public sealed class SortedSearchResourceControlTests : IClassFixture<TestDirecto
     }
 
     [Fact]
-    public void BestFirstConstantScore_CancelledBeforeTraversal_PreservesCompletedFilterHits()
+    public async Task BestFirstConstantScore_CancelledBeforeTraversal_PreservesCompletedFilterHits()
     {
         using var directory = CreateDirectory(nameof(BestFirstConstantScore_CancelledBeforeTraversal_PreservesCompletedFilterHits));
         using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
@@ -166,13 +167,12 @@ public sealed class SortedSearchResourceControlTests : IClassFixture<TestDirecto
 
         using var searcher = new IndexSearcher(directory);
         using var cancellation = new CancellationTokenSource();
-        int traversals = 0;
+        await using var schedule = new DeterministicSchedule<IndexSearcher.SearchExecutionCheckpoint>(searcher, TimeSpan.FromSeconds(10));
         searcher.SearchExecutionCheckpointForTesting = checkpoint =>
         {
             if (checkpoint == IndexSearcher.SearchExecutionCheckpoint.AfterFilterBitmap)
                 cancellation.Cancel();
-            if (checkpoint == IndexSearcher.SearchExecutionCheckpoint.BeforeSpatialTraversal)
-                traversals++;
+            schedule.Hit(searcher, checkpoint);
         };
 
         var filter = new ConstantScoreQuery(new WildcardQuery("body", "match*"));
@@ -185,7 +185,7 @@ public sealed class SortedSearchResourceControlTests : IClassFixture<TestDirecto
         Assert.True(result.IsPartial);
         Assert.Equal(3, result.TotalHits);
         Assert.Empty(result.ScoreDocs);
-        Assert.Equal(0, traversals);
+        Assert.Equal(0, schedule.Count(IndexSearcher.SearchExecutionCheckpoint.BeforeSpatialTraversal));
     }
 
     [Fact]

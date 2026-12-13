@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Tests.Core.Index;
 using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
 using Rowles.LeanCorpus.Diagnostics;
@@ -271,9 +272,12 @@ public sealed class CommitDiagnosticsTests : IDisposable
         var config = new IndexWriterConfig
         {
             DurableCommits = true,
-            CommitBeforePublication = static _ => throw new InvalidOperationException("injected before publication"),
         };
         var writer = new IndexWriter(new MMapDirectory(_dir), config);
+        using var hooks = new WriterTestHooks(writer)
+        {
+            CommitBeforePublication = static _ => throw new InvalidOperationException("injected before publication")
+        };
         try
         {
             AddDocuments(writer, 2);

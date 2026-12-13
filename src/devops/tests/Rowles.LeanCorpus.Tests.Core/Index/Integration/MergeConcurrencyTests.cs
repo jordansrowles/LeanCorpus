@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Tests.Shared.Concurrency;
 using System.Diagnostics;
 using System.Globalization;
 using Rowles.LeanCorpus.Document;
@@ -142,28 +143,26 @@ public sealed class MergeConcurrencyTests : IClassFixture<TestDirectoryFixture>
     }
 
     [Fact(DisplayName = "Merge Cascade: Commit Returns While A Background Merge Runs")]
-    public void Commit_ReturnsWhileBackgroundMergeRuns()
+    public async Task Commit_ReturnsWhileBackgroundMergeRuns()
     {
         string path = SubDir("commit-during-merge");
-        using var release = new ManualResetEventSlim();
-        using var blocked = new ManualResetEventSlim();
         var config = new IndexWriterConfig { MergePolicy = new TieredMergePolicy(2) };
         using var directory = new MMapDirectory(path);
         using var writer = new IndexWriter(directory, config);
-        config.MergeCheckpoint = stage =>
+        await using var schedule = new DeterministicSchedule<WriterSyncPoint>(writer, TimeSpan.FromSeconds(30));
+        schedule.Pause(new(WriterSyncPoint.MergeCheckpoint));
+        using var registration = writer.RegisterSyncSink((in WriterSyncContext context) =>
         {
-            if (stage != "stored" || blocked.IsSet)
-                return;
-            blocked.Set();
-            release.Wait(TimeSpan.FromSeconds(30));
-        };
+            if (context.Point == WriterSyncPoint.MergeCheckpoint && context.Detail == "stored")
+                schedule.Hit(context.Owner, context.Point);
+        });
         for (int batch = 0; batch < 2; batch++)
         {
             for (int i = 0; i < 10; i++)
                 writer.AddDocument(Doc(batch * 10 + i));
             writer.Commit();
         }
-        Assert.True(blocked.Wait(TimeSpan.FromSeconds(30)));
+        await schedule.WaitAsync(new(WriterSyncPoint.MergeCheckpoint), TestContext.Current.CancellationToken);
 
         writer.AddDocument(Doc(20));
         var stopwatch = Stopwatch.StartNew();
@@ -172,7 +171,7 @@ public sealed class MergeConcurrencyTests : IClassFixture<TestDirectoryFixture>
 
         Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(5), $"Commit took {stopwatch.Elapsed.TotalMilliseconds:F0} ms.");
         Assert.Equal(1, writer.ActiveMergeCount);
-        release.Set();
+        schedule.Resume(new(WriterSyncPoint.MergeCheckpoint));
         writer.WaitForMerges(TestContext.Current.CancellationToken);
         writer.Commit();
         Assert.Equal(Enumerable.Range(0, 21), IdsInDocOrder(path).Order());
