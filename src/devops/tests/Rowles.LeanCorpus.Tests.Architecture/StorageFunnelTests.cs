@@ -38,6 +38,17 @@ public sealed class StorageFunnelTests
                 // in the lifetime registry are read-only. IndexInput owns mapping creation.
                 if (tree.FilePath == "Store/MMapDirectory.cs" && method.Name == "CreateDirectory")
                     continue;
+                // The 5.0 probe creates the root before an owner exists and reacquires
+                // the exclusive lock to undo a failed open. Preserve its fail-fast semantics.
+                if (tree.FilePath == "Store/IndexDirectoryProbe.cs")
+                {
+                    var member = node.Ancestors().OfType<MethodDeclarationSyntax>().FirstOrDefault()?.Identifier.ValueText;
+                    if ((member, type, method.Name) is ("Create", "System.IO.Directory", "CreateDirectory")
+                        or ("DeleteOwned", "System.IO.FileStream", ".ctor")
+                        or ("DeleteOwned", "System.IO.File", "Delete")
+                        or ("DeleteIfEmpty", "System.IO.Directory", "Delete"))
+                        continue;
+                }
                 if (method.Name is "Move" or "MoveTo" or "Delete" or "Copy" or "CopyTo" or "Replace" or "Create" or
                     "CreateDirectory" or "CreateText" or "OpenWrite" or "SetAttributes" or "CreateSymbolicLink" ||
                     method.Name.StartsWith("WriteAll", StringComparison.Ordinal) ||
@@ -46,6 +57,6 @@ public sealed class StorageFunnelTests
                     failures.Add($"{tree.FilePath} line {node.GetLocation().GetLineSpan().StartLinePosition.Line + 1} uses {method}");
             }
         }
-        Assert.Empty(failures);
+        Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
     }
 }
