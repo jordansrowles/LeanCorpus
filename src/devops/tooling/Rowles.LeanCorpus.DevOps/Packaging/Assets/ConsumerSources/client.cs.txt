@@ -1,6 +1,6 @@
 using System.Text.Json;
 using Google.Protobuf;
-using Rowles.LeanCorpus.Client;
+using Rowles.LeanCorpus.Server.Client;
 using Rowles.LeanCorpus.Grpc.V1;
 
 const long beyondDouble = 9_007_199_254_740_993;

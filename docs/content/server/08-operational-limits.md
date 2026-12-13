@@ -112,7 +112,7 @@ request.
 
 ## Admin UI over code-registered indexes
 
-`LeanCorpus.AdminUI.DI` parses query strings with the same depth, clause,
+`LeanCorpus.Server.AdminUI.DI` parses query strings with the same depth, clause,
 graph-path and phrase limits as structured queries, and charges the parsed
 clauses to the request's `MaximumQueryClauses` budget. A query string over a
 limit is refused with `query_too_complex`.
@@ -130,6 +130,6 @@ These are known gaps for the alpha, not planned behaviour:
   OpenTelemetry and an OTLP exporter itself.
 - **Closing and opening indexes.** There is no close or open API. An index is
   open while it is registered; delete it to release it.
-- **Qualification evidence.** `LeanCorpus.Client` is marked AOT-compatible and
+- **Qualification evidence.** `LeanCorpus.Server.Client` is marked AOT-compatible and
   built with the trimming and AOT analysers, but no publish-and-run Native AOT
   gate covers it yet. Studio's browser suite runs on Linux only.

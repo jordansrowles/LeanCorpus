@@ -16,7 +16,7 @@ public sealed partial class ActivityContractTests
     private const string InvestigationPrefix = "leancorpus.store.";
 
     private static readonly string InventoryPath =
-        RepositoryPaths.FromRoot("docs", "content", "observability", "09-activity-inventory.md");
+        RepositoryPaths.FromRoot(".config", "devops", "telemetry-contract.json");
 
     private static readonly string CoreSourceRoot = RepositoryPaths.FromRoot("src", "core", "Rowles.LeanCorpus");
 
@@ -72,8 +72,10 @@ public sealed partial class ActivityContractTests
     {
         var spans = SpanNames(OperationalSourceType).Concat(SpanNames(InvestigationSourceType))
             .ToHashSet(StringComparer.Ordinal);
-        var documented = InventoryRow().Matches(File.ReadAllText(InventoryPath))
-            .Select(static match => match.Groups["name"].Value)
+        using var inventory = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(InventoryPath));
+        var documented = inventory.RootElement.GetProperty("activities").EnumerateArray()
+            .Where(item => item.TryGetProperty("section", out _))
+            .Select(item => item.GetProperty("name").GetString()!)
             .ToHashSet(StringComparer.Ordinal);
 
         RuleAssert.Empty("Spans missing from the observability activity inventory:", spans.Except(documented).Order(StringComparer.Ordinal));
@@ -122,7 +124,4 @@ public sealed partial class ActivityContractTests
 
     [GeneratedRegex(@"ActivityEvent\(\s*""(?<name>[^""]+)""", RegexOptions.CultureInvariant)]
     private static partial Regex EventName();
-
-    [GeneratedRegex(@"^\| `(?<name>leancorpus\.[a-z0-9_.]+)` \|", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
-    private static partial Regex InventoryRow();
 }

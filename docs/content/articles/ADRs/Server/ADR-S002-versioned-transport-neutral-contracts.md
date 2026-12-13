@@ -18,6 +18,8 @@ The server must offer REST, gRPC and Studio-facing operations without leaking Le
 
 ## Decision
 
+Telemetry series and spans carry optional meterVersion and sourceVersion in v1. These describe producer scopes independently of transport versions.
+
 Public DTOs model index administration, documents, all planned query shapes, search pagination, facets, distributed result metadata, bounded inspection and Enterprise administration. REST remains versioned under `/v1`; a source-controlled OpenAPI 3.1 document and protobuf source declare transport bindings. The endpoint catalogue classifies each route by edition, access and required ports.
 
 `System.Text.Json` source generation is the only JSON metadata mechanism. The public query hierarchy is transport-owned and does not expose core query classes.

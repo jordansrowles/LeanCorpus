@@ -1,6 +1,10 @@
 {
   "schemaVersion": 1,
   "data": {
+    "telemetry-contract": {
+      "Globs": [".config/devops/telemetry-contract*.json", "src/shared/Telemetry/**"],
+      "Targets": ["architecture:Architecture", "core:Diagnostics"]
+    },
     "aot-search-smoke-test": {
       "Globs": [
         "src/devops/tests/Rowles.LeanCorpus.Tests.AOTSmoke/IndexSmokeTests.cs"
@@ -97,7 +101,8 @@
         "src/core/Rowles.LeanCorpus/Diagnostics/**"
       ],
       "Targets": [
-        "core:Diagnostics"
+        "core:Diagnostics",
+        "architecture:Architecture"
       ]
     },
     "server-transport": {
@@ -106,9 +111,9 @@
         "src/server/Rowles.LeanCorpus.Server.Grpc/**",
         "src/server/Rowles.LeanCorpus.Server.Local/**",
         "src/server/Rowles.LeanCorpus.Server.Security/**",
-        "src/server/Rowles.LeanCorpus.Client/**",
-        "src/server/Rowles.LeanCorpus.AdminUI/**",
-        "src/server/Rowles.LeanCorpus.AdminUI.DI/**",
+        "src/server/Rowles.LeanCorpus.Server.Client/**",
+        "src/server/Rowles.LeanCorpus.Server.AdminUI/**",
+        "src/server/Rowles.LeanCorpus.Server.AdminUI.DI/**",
         "src/server/Rowles.LeanCorpus.Server.Studio/**"
       ],
       "Targets": [

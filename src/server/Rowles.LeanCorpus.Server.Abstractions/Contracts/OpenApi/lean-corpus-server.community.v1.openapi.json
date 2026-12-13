@@ -33,8 +33,8 @@
     "/v1/diagnostics/telemetry": { "get": { "operationId": "getTelemetryStatus" } },
     "/v1/diagnostics/telemetry:enable": { "post": { "operationId": "enableTelemetry" } },
     "/v1/diagnostics/telemetry:disable": { "post": { "operationId": "disableTelemetry" } },
-    "/v1/diagnostics/telemetry/series": { "get": { "operationId": "getTelemetrySeries" } },
-    "/v1/diagnostics/telemetry/traces": { "get": { "operationId": "getTelemetryTraces" } },
+    "/v1/diagnostics/telemetry/series": { "get": { "operationId": "getTelemetrySeries", "responses": {"200": {"description": "Telemetry Series", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TelemetrySeriesResponseEnvelope"}}}}} } },
+    "/v1/diagnostics/telemetry/traces": { "get": { "operationId": "getTelemetryTraces", "responses": {"200": {"description": "Telemetry Traces", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TelemetryTracesResponseEnvelope"}}}}} } },
     "/v1/backups": { "get": { "operationId": "listBackups" } },
     "/v1/operations:reindex": { "post": { "operationId": "startReindex" } },
     "/v1/operations": { "get": { "operationId": "listOperations" } },
@@ -54,6 +54,12 @@
   },
   "components": {
     "schemas": {
+      "TelemetryTracesResponseEnvelope": {"type": "object", "properties": {"value": {"$ref": "#/components/schemas/TelemetryTracesResponse"}}},
+      "TelemetrySeriesResponseEnvelope": {"type": "object", "properties": {"value": {"$ref": "#/components/schemas/TelemetrySeriesResponse"}}},
+      "TelemetrySpan": {"type": "object", "properties": {"source": {"type": "string"}, "sourceVersion": {"type": ["string", "null"]}, "name": {"type": "string"}}},
+      "TelemetryTracesResponse": {"type": "object", "properties": {"enabled": {"type": "boolean"}, "spans": {"type": "array", "items": {"$ref": "#/components/schemas/TelemetrySpan"}}}},
+      "TelemetrySeries": {"type": "object", "properties": {"meter": {"type": "string"}, "meterVersion": {"type": ["string", "null"]}, "instrument": {"type": "string"}}},
+      "TelemetrySeriesResponse": {"type": "object", "properties": {"enabled": {"type": "boolean"}, "series": {"type": "array", "items": {"$ref": "#/components/schemas/TelemetrySeries"}}}},
       "WriteToken": {
         "type": "object",
         "required": ["version", "indexId", "sequenceNumber"],

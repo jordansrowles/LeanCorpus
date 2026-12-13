@@ -9,7 +9,7 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Rowles.LeanCorpus.AdminUI;
+using Rowles.LeanCorpus.Server.AdminUI;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Documents;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
@@ -56,7 +56,7 @@ try
         throw new InvalidDataException("The packaged Admin UI did not render its index list under the host prefix.");
     foreach ((string asset, string marker) in new[]
     {
-        ("/_content/Rowles.LeanCorpus.AdminUI/leancorpus-admin.css", ".lc-workbench"),
+        ("/_content/Rowles.LeanCorpus.Server.AdminUI/leancorpus-admin.css", ".lc-workbench"),
         ("/_content/Microsoft.FluentUI.AspNetCore.Components/Microsoft.FluentUI.AspNetCore.Components.bundle.scp.css", "{"),
         ("/_framework/blazor.web.js", "Blazor"),
     })

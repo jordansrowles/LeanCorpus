@@ -97,7 +97,7 @@ internal sealed class TelemetryHistory
                         points.Add(point);
                 }
                 if (points.Count > 0)
-                    result.Add(new TelemetrySeries(series.Instrument.Meter, series.Instrument.Name, series.Instrument.Unit, series.Instrument.ContractKind, series.Tags, points));
+                    result.Add(new TelemetrySeries(series.Instrument.Meter, series.Instrument.Name, series.Instrument.Unit, series.Instrument.ContractKind, series.Tags, points, series.Instrument.Version));
             }
             return result;
         }

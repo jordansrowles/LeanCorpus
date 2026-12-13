@@ -20,7 +20,7 @@ public sealed partial class LocalServerCore
     {
         string requestId = Guid.NewGuid().ToString("N");
         long startedTimestamp = Stopwatch.GetTimestamp();
-        RequestCounter.Add(1, new KeyValuePair<string, object?>("operation", operation.ToString()));
+        RequestCounter.Add(1, new KeyValuePair<string, object?>("operation", Enum.IsDefined(operation) ? operation.ToString() : "other"));
         Activity? activity = StartRequestActivity(requestId, operation, indexName);
         return AuthenticateRequestAsync(requestId, startedTimestamp, activity, operation, indexName, correlationId, idempotencyKey, cancellationToken);
     }
@@ -62,7 +62,7 @@ public sealed partial class LocalServerCore
     {
         if (operation is OperationKind.ReadHealth or OperationKind.ReadReadiness or OperationKind.ReadTelemetry)
             return null;
-        Activity? activity = ActivitySource.StartActivity(operation.ToString(), ActivityKind.Server);
+        Activity? activity = ActivitySource.StartActivity(Diagnostics.ServerActivityNames.For(operation), ActivityKind.Server);
         if (activity is null)
             return null;
         activity.SetTag("operation", operation.ToString());
@@ -175,7 +175,7 @@ public sealed partial class LocalServerCore
         {
             if (Interlocked.Exchange(ref _disposed, 1) != 0)
                 return;
-            RequestDuration.Record(Stopwatch.GetElapsedTime(startedTimestamp).TotalMilliseconds, new KeyValuePair<string, object?>("operation", Context.Operation.ToString()));
+            RequestDuration.Record(Stopwatch.GetElapsedTime(startedTimestamp).TotalMilliseconds, new KeyValuePair<string, object?>("operation", Enum.IsDefined(Context.Operation) ? Context.Operation.ToString() : "other"));
             owner.EndRequestActivity(Context.RequestId, activity, Failure?.Code);
             if (entered)
                 owner.ExitOperation();

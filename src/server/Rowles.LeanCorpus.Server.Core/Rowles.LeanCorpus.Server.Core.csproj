@@ -36,4 +36,8 @@
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
     <Compile Include="../Shared/CompilerServicesPolyfills.cs" Link="Compatibility/CompilerServicesPolyfills.cs" />
   </ItemGroup>
+  <PropertyGroup>
+    <TelemetryNamespace>Rowles.LeanCorpus.Server.Core.Diagnostics</TelemetryNamespace>
+  </PropertyGroup>
+  <Import Project="../../shared/Telemetry/TelemetryBuildVersion.targets" />
 </Project>

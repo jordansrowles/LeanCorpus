@@ -105,6 +105,8 @@ public sealed class LeanCorpusDiagnosticsGrpcService(IDiagnosticsService diagnos
                     _ => V1.TelemetryInstrumentKind.Counter,
                 },
             };
+            if (series.MeterVersion is not null)
+                mapped.MeterVersion = series.MeterVersion;
             foreach ((string key, string tagValue) in series.Tags)
                 mapped.Tags[key] = tagValue;
             foreach (TelemetryPoint point in series.Points)
@@ -133,19 +135,25 @@ public sealed class LeanCorpusDiagnosticsGrpcService(IDiagnosticsService diagnos
         ServiceResult<TelemetryTracesResponse> result = await diagnostics.GetTelemetryTracesAsync(context.CancellationToken).ConfigureAwait(false);
         TelemetryTracesResponse value = GrpcContractMapper.Unwrap(result);
         V1.TelemetryTracesResponse response = new() { Metadata = GrpcContractMapper.ToGrpc(result.Metadata), Enabled = value.Enabled };
-        response.Spans.AddRange(value.Spans.Select(span => new V1.TelemetrySpan
+        foreach (TelemetrySpan span in value.Spans)
         {
-            Source = span.Source,
-            Name = span.Name,
-            StartUtc = Format(span.StartUtc),
-            DurationMilliseconds = span.DurationMilliseconds,
-            Status = span.Status,
-            IndexName = span.IndexName ?? string.Empty,
-            ErrorType = span.ErrorType ?? string.Empty,
-            TraceId = span.TraceId,
-            SpanId = span.SpanId,
-            ParentSpanId = span.ParentSpanId ?? string.Empty,
-        }));
+            var mapped = new V1.TelemetrySpan
+            {
+                Source = span.Source,
+                Name = span.Name,
+                StartUtc = Format(span.StartUtc),
+                DurationMilliseconds = span.DurationMilliseconds,
+                Status = span.Status,
+                IndexName = span.IndexName ?? string.Empty,
+                ErrorType = span.ErrorType ?? string.Empty,
+                TraceId = span.TraceId,
+                SpanId = span.SpanId,
+                ParentSpanId = span.ParentSpanId ?? string.Empty,
+            };
+            if (span.SourceVersion is not null)
+                mapped.SourceVersion = span.SourceVersion;
+            response.Spans.Add(mapped);
+        }
         return response;
     }
 

@@ -240,6 +240,7 @@ internal sealed class DocumentationCommandService(
 
         var content = DocsPath("content");
         _stager.CopyCanonicalContent(sourceContent, content);
+        TelemetryInventoryGenerator.Generate(repository, content);
         await PrepareDiagramAssetsAsync(siteConfig, content, runDirectory, childExitCodes, cancellationToken).ConfigureAwait(false);
         _importer.Import(repository, content, sourceContent, manifestPath, provenance.Commit!);
 

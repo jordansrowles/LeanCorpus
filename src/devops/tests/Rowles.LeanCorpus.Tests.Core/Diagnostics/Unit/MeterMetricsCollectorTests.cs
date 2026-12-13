@@ -241,7 +241,12 @@ public sealed class MeterMetricsCollectorTests : IDisposable
     {
         public Meter Meter { get; } = new("Rowles.LeanCorpus");
 
-        public Meter Create(MeterOptions options) => Meter;
+        public Meter Create(MeterOptions options)
+        {
+            Assert.Equal("Rowles.LeanCorpus", options.Name);
+            Assert.Equal("5.0.0", options.Version);
+            return Meter;
+        }
 
         public void Dispose() => Meter.Dispose();
     }

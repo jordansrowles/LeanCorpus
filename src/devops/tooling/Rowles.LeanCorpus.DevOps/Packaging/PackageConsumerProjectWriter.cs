@@ -61,7 +61,7 @@ internal static class PackageConsumerProjectWriter
             <meta charset="utf-8" />
             <base href="/" />
             <link rel="stylesheet" href="_content/Microsoft.FluentUI.AspNetCore.Components/Microsoft.FluentUI.AspNetCore.Components.bundle.scp.css" />
-            <link rel="stylesheet" href="_content/Rowles.LeanCorpus.AdminUI/leancorpus-admin.css" />
+            <link rel="stylesheet" href="_content/Rowles.LeanCorpus.Server.AdminUI/leancorpus-admin.css" />
         </head>
         <body>
             <Microsoft.AspNetCore.Components.Routing.Router AppAssembly="typeof(App).Assembly">
@@ -76,7 +76,7 @@ internal static class PackageConsumerProjectWriter
     private const string AdminUiPage = """
         @page "/admin/search/{*Path}"
 
-        <Rowles.LeanCorpus.AdminUI.LeanCorpusAdmin Path="@Path" />
+        <Rowles.LeanCorpus.Server.AdminUI.LeanCorpusAdmin Path="@Path" />
 
         @code {
             [Microsoft.AspNetCore.Components.Parameter] public string? Path { get; set; }

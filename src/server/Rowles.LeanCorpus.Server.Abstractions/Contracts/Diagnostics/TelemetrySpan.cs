@@ -14,6 +14,7 @@ namespace Rowles.LeanCorpus.Server.Abstractions.Contracts.Diagnostics;
 /// <param name="TraceId">The trace identifier.</param>
 /// <param name="SpanId">The span identifier.</param>
 /// <param name="ParentSpanId">The parent span identifier, when the span has a parent.</param>
+/// <param name="SourceVersion">Producer scope version when supplied.</param>
 public sealed record TelemetrySpan(
     string Source,
     string Name,
@@ -24,4 +25,5 @@ public sealed record TelemetrySpan(
     string? ErrorType,
     string TraceId,
     string SpanId,
-    string? ParentSpanId);
+    string? ParentSpanId,
+    string? SourceVersion = null);

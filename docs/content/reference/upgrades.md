@@ -10,6 +10,12 @@ Read the release changelog before upgrading a deployed index.
 
 Use [CodecKit migrations](../contributors/codeckit/03-migrations.md) for binary-format work and [Changelog](../changelog/index.md) for release notes: [LeanCorpus 4.0.0](<../changelog/engine/4.0.0 - 2026-11-26.md>) and, for standalone analysis, [Rowles.Text 2.0.0](<../changelog/text/2.0.0 - 2026-11-26.md>).
 
+## Telemetry subscriptions in 5.0
+
+Core keeps the `LeanCorpusTelemetry` scope names. Meters and activity sources now carry their producer's informational version without build metadata. Update dashboards that selected an empty version.
+Remove filters and grouping on `index.legacy_segment_count` from `leancorpus.index.position_contract.legacy_segments`. The counter still adds the number of segments and the inspection span retains the tag.
+Subscribe separately to `Rowles.LeanCorpus.OrchardCore.Search` for the Orchard shared-close and ownership spans.
+
 ## Upgrading 4.x indexes to 5.0
 
 LeanCorpus 5.0 writes postings version 5, a smaller layout for the `.pos`
@@ -142,8 +148,7 @@ migration, or prevent strict writers from appending to mixed indexes. Other
 codec compatibility requirements still apply.
 
 Inspection records observed legacy segments in
-`leancorpus.index.position_contract.legacy_segments`, tagged with
-`index.legacy_segment_count`; repeated inspections count repeated observations.
+`leancorpus.index.position_contract.legacy_segments`. Repeated inspections count repeated observations.
 Term score explanations also include the warning for an unmarked segment,
 without changing the score. See [ADR043](../articles/ADRs/ADR043-position-increments-survive-token-removal.md).
 

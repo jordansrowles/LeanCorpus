@@ -16,6 +16,50 @@ public sealed class TelemetryTests
     /// <summary>An engine instrument the Server's commit path reports through the index's collector.</summary>
     private const string CommitDuration = "leancorpus.index.commit.duration";
 
+    [Fact]
+    public void RequestNamesAreUniqueAndExhaustive()
+    {
+        var names = Enum.GetValues<Abstractions.Contracts.Common.OperationKind>()
+            .Select(Diagnostics.ServerActivityNames.For).ToArray();
+        Assert.DoesNotContain("leancorpus.server.request.other", names);
+        Assert.Distinct(names);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("Rowles.*")]
+    [InlineData("LeanCorpus.Server.TelemetrySession")]
+    public void OptionalMetersRequireExactPublicNames(string name)
+    {
+        var options = new Configuration.ServerCoreOptions { DataRoot = "data" };
+        options.AdditionalTelemetryMeterNames.Add(name);
+        Assert.Throws<ArgumentException>(options.Validate);
+    }
+
+    [Fact]
+    public async Task OptionalScopesPreserveVersionsAndPrivateReadingsStayLocal()
+    {
+        const string name = "Tests.OptionalMeter";
+        await using IndexScope first = await IndexScope.OpenAsync(Fields, options => options.AdditionalTelemetryMeterNames.Add(name));
+        await using IndexScope second = await IndexScope.OpenAsync(Fields);
+        using var old = new Meter(name, "1.0");
+        var before = old.CreateCounter<long>("sample");
+        await first.Server.SetTelemetryAsync(new SetTelemetryRequest(true));
+        await second.Server.SetTelemetryAsync(new SetTelemetryRequest(true));
+        using var current = new Meter(name, "2.0");
+        before.Add(1);
+        current.CreateCounter<long>("sample").Add(2);
+        first.Server.TelemetryForTesting.RecordSearchDuration(3, "first");
+        first.Server.TelemetryForTesting.CloseIntervalForTesting();
+        second.Server.TelemetryForTesting.CloseIntervalForTesting();
+        var one = (await first.Server.GetTelemetrySeriesAsync(new TelemetrySeriesRequest())).Value!.Series;
+        var two = (await second.Server.GetTelemetrySeriesAsync(new TelemetrySeriesRequest())).Value!.Series;
+        Assert.Contains(one, item => item.Meter == name && item.MeterVersion == "1.0");
+        Assert.Contains(one, item => item.Meter == name && item.MeterVersion == "2.0");
+        Assert.Contains(one, item => item.Tags.GetValueOrDefault("index") == "first");
+        Assert.DoesNotContain(two, item => item.Meter == name || item.Tags.GetValueOrDefault("index") == "first");
+    }
+
     #region Switching
 
     [Fact]
@@ -59,8 +103,11 @@ public sealed class TelemetryTests
         // The engine reading comes through the collector the index received when it opened, before the switch.
         TelemetrySeries engine = Assert.Single(series.Series, item => item.Instrument == CommitDuration);
         Assert.Equal(TelemetryInstrumentKind.Histogram, engine.Kind);
+        Assert.Equal("5.0.0", engine.MeterVersion);
+        Assert.Contains(series.Series, item => item.Instrument == "leancorpus.server.search.duration"
+            && item.MeterVersion == "0.1.0-alpha.1" && !item.Tags.ContainsKey("index"));
         Assert.True(engine.Points.Sum(point => point.Count) >= 1);
-        TelemetrySeries searches = Assert.Single(series.Series, item => item.Instrument == "leancorpus.server.search.duration" && item.Tags.GetValueOrDefault("index") == IndexScope.IndexName);
+        TelemetrySeries searches = Assert.Single(series.Series, item => item.Instrument == "leancorpus.server.search.duration_by_index" && item.Tags.GetValueOrDefault("index") == IndexScope.IndexName);
         TelemetryPoint point = Assert.Single(searches.Points);
         Assert.True(point.Count >= 1);
         Assert.True(point.Minimum <= point.P50 && point.P50 <= point.P99 && point.P99 <= point.Maximum);
@@ -294,7 +341,7 @@ public sealed class TelemetryTests
         // Spans are collected process-wide, so other servers in this test run may add their own; look for ours.
         TelemetryTracesResponse traces = (await scope.Server.GetTelemetryTracesAsync()).Value!;
         Assert.True(traces.Enabled);
-        TelemetrySpan[] searches = traces.Spans.Where(span => span.Source == "Rowles.LeanCorpus.Server" && span.Name == "Search" && span.IndexName == IndexScope.IndexName).ToArray();
+        TelemetrySpan[] searches = traces.Spans.Where(span => span.Source == "Rowles.LeanCorpus.Server" && span.Name == "leancorpus.server.request.search" && span.SourceVersion == "0.1.0-alpha.1" && span.IndexName == IndexScope.IndexName).ToArray();
         Assert.Contains(searches, span => span.Status == "ok" && span.ErrorType is null);
         Assert.Contains(searches, span => span.Status == "error" && span.ErrorType is { Length: > 0 });
         Assert.DoesNotContain(traces.Spans, span => string.Join('|', span.Name, span.IndexName, span.ErrorType, span.Status).Contains("secret-term", StringComparison.Ordinal));
@@ -411,7 +458,7 @@ public sealed class TelemetryTests
         Assert.Equal(["span-2", "span-1"], spans.Select(span => span.Name));
         Assert.All(spans, span => Assert.Equal(("products", (string?)null, "unset"), (span.IndexName, span.ErrorType, span.Status)));
         Assert.Equal(
-            ["DurationMilliseconds", "ErrorType", "IndexName", "Name", "ParentSpanId", "Source", "SpanId", "StartUtc", "Status", "TraceId"],
+            ["DurationMilliseconds", "ErrorType", "IndexName", "Name", "ParentSpanId", "Source", "SourceVersion", "SpanId", "StartUtc", "Status", "TraceId"],
             typeof(TelemetrySpan).GetProperties().Select(property => property.Name).Order(StringComparer.Ordinal));
     }
 

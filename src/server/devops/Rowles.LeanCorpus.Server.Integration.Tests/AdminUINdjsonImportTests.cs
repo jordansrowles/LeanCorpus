@@ -1,5 +1,5 @@
 using System.Text;
-using Rowles.LeanCorpus.AdminUI.Features.Documents;
+using Rowles.LeanCorpus.Server.AdminUI.Features.Documents;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Documents;
 

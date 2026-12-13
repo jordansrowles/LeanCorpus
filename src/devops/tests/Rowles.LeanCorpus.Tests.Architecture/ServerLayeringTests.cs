@@ -6,6 +6,15 @@ namespace Rowles.LeanCorpus.Tests.Architecture;
 public sealed class ServerLayeringTests
 {
     [Fact]
+    public void Client_requires_neither_the_engine_nor_an_AspNetCore_host()
+    {
+        const string client = "Rowles.LeanCorpus.Server.Client";
+        AssertDoesNotReference(client, "Rowles.LeanCorpus.Server.Core", "Rowles.LeanCorpus.Server.AspNetCore", "core/Rowles.LeanCorpus/");
+        Assert.DoesNotContain(LoadProject(client).Descendants("FrameworkReference"),
+            reference => (string?)reference.Attribute("Include") == "Microsoft.AspNetCore.App");
+    }
+
+    [Fact]
     public void Server_Abstractions_must_not_reference_concrete_layers() =>
         AssertDoesNotReference("Rowles.LeanCorpus.Server.Abstractions", "Rowles.LeanCorpus.Server.Core", "Rowles.LeanCorpus.Server.AspNetCore", "Rowles.LeanCorpus.Server.Grpc", "Rowles.LeanCorpus.Server.Studio", "Rowles.LeanCorpus.Server.Local");
 
@@ -23,23 +32,23 @@ public sealed class ServerLayeringTests
     }
     [Fact]
     public void Admin_UI_must_reference_only_the_service_contracts() =>
-        AssertDoesNotReference("Rowles.LeanCorpus.AdminUI", "Rowles.LeanCorpus.Server.Core", "Rowles.LeanCorpus.Server.AspNetCore", "Rowles.LeanCorpus.Server.Grpc", "Rowles.LeanCorpus.Server.Studio", "Rowles.LeanCorpus.Server.Local", "Rowles.LeanCorpus.DI", "core/Rowles.LeanCorpus/");
+        AssertDoesNotReference("Rowles.LeanCorpus.Server.AdminUI", "Rowles.LeanCorpus.Server.Core", "Rowles.LeanCorpus.Server.AspNetCore", "Rowles.LeanCorpus.Server.Grpc", "Rowles.LeanCorpus.Server.Studio", "Rowles.LeanCorpus.Server.Local", "Rowles.LeanCorpus.DI", "core/Rowles.LeanCorpus/");
 
     [Fact]
     public void Admin_UI_DI_adapter_must_not_reference_the_server_runtime_or_transports() =>
-        AssertDoesNotReference("Rowles.LeanCorpus.AdminUI.DI", "Rowles.LeanCorpus.Server.Core", "Rowles.LeanCorpus.Server.AspNetCore", "Rowles.LeanCorpus.Server.Grpc", "Rowles.LeanCorpus.Server.Studio", "Rowles.LeanCorpus.Server.Local");
+        AssertDoesNotReference("Rowles.LeanCorpus.Server.AdminUI.DI", "Rowles.LeanCorpus.Server.Core", "Rowles.LeanCorpus.Server.AspNetCore", "Rowles.LeanCorpus.Server.Grpc", "Rowles.LeanCorpus.Server.Studio", "Rowles.LeanCorpus.Server.Local");
 
     [Theory]
     [InlineData("core", "Rowles.LeanCorpus")]
     [InlineData("core", "Rowles.LeanCorpus.DI")]
     [InlineData("core", "Rowles.LeanCorpus.Options")]
-    [InlineData("server", "Rowles.LeanCorpus.Client")]
+    [InlineData("server", "Rowles.LeanCorpus.Server.Client")]
     [InlineData("server", "Rowles.LeanCorpus.Server.Abstractions")]
     [InlineData("server", "Rowles.LeanCorpus.Server.Core")]
     [InlineData("server", "Rowles.LeanCorpus.Server.AspNetCore")]
     [InlineData("server", "Rowles.LeanCorpus.Server.Grpc")]
     [InlineData("server", "Rowles.LeanCorpus.Server.Security")]
-    [InlineData("server", "Rowles.LeanCorpus.AdminUI.DI")]
+    [InlineData("server", "Rowles.LeanCorpus.Server.AdminUI.DI")]
     public void Fluent_UI_stays_in_the_UI_packages(string area, string project)
     {
         // Only the Admin UI and Studio render UI; the engine, client, hosting and adapter packages stay free of it.
@@ -50,7 +59,7 @@ public sealed class ServerLayeringTests
             .ToArray();
         Assert.DoesNotContain(packages, static package => package.StartsWith("Microsoft.FluentUI.", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(GetProjectReferencesFrom(area, project), static reference =>
-            reference.Contains("Rowles.LeanCorpus.AdminUI.csproj", StringComparison.OrdinalIgnoreCase) ||
+            reference.Contains("Rowles.LeanCorpus.Server.AdminUI.csproj", StringComparison.OrdinalIgnoreCase) ||
             reference.Contains("Rowles.LeanCorpus.Server.Studio.csproj", StringComparison.OrdinalIgnoreCase));
     }
 

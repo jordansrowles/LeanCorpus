@@ -21,9 +21,9 @@
       "LeanCorpus.Server.Grpc",
       "LeanCorpus.Server.Security",
       "LeanCorpus.Server.Local",
-      "LeanCorpus.Client",
-      "LeanCorpus.AdminUI",
-      "LeanCorpus.AdminUI.DI",
+      "LeanCorpus.Server.Client",
+      "LeanCorpus.Server.AdminUI",
+      "LeanCorpus.Server.AdminUI.DI",
       "LeanCorpus.Server.Studio",
       "LeanCorpus.OrchardCore.Search"
     ]
@@ -258,8 +258,8 @@
       "consumerScenario": "options"
     },
     {
-      "packageId": "LeanCorpus.Client",
-      "projectPath": "src/server/Rowles.LeanCorpus.Client/Rowles.LeanCorpus.Client.csproj",
+      "packageId": "LeanCorpus.Server.Client",
+      "projectPath": "src/server/Rowles.LeanCorpus.Server.Client/Rowles.LeanCorpus.Server.Client.csproj",
       "kind": "library",
       "expectedFrameworks": ["net10.0", "net11.0"],
       "baselineVersion": null,
@@ -270,8 +270,8 @@
       "consumerScenario": "client"
     },
     {
-      "packageId": "LeanCorpus.AdminUI",
-      "projectPath": "src/server/Rowles.LeanCorpus.AdminUI/Rowles.LeanCorpus.AdminUI.csproj",
+      "packageId": "LeanCorpus.Server.AdminUI",
+      "projectPath": "src/server/Rowles.LeanCorpus.Server.AdminUI/Rowles.LeanCorpus.Server.AdminUI.csproj",
       "kind": "razor-library",
       "expectedFrameworks": ["net10.0", "net11.0"],
       "baselineVersion": null,
@@ -283,8 +283,8 @@
       "consumerScenario": "admin-ui"
     },
     {
-      "packageId": "LeanCorpus.AdminUI.DI",
-      "projectPath": "src/server/Rowles.LeanCorpus.AdminUI.DI/Rowles.LeanCorpus.AdminUI.DI.csproj",
+      "packageId": "LeanCorpus.Server.AdminUI.DI",
+      "projectPath": "src/server/Rowles.LeanCorpus.Server.AdminUI.DI/Rowles.LeanCorpus.Server.AdminUI.DI.csproj",
       "kind": "library",
       "expectedFrameworks": ["net10.0", "net11.0"],
       "baselineVersion": null,

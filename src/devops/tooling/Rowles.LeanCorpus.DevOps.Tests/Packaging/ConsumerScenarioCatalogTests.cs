@@ -15,7 +15,7 @@ public sealed class ConsumerScenarioCatalogTests
         Assert.Equal(2, scenarios.Count(static scenario => scenario.Kind == "client" && scenario.Sdk == "Microsoft.NET.Sdk"));
         Assert.Equal(2, scenarios.Count(static scenario => scenario.Kind == "admin-ui"));
         Assert.All(scenarios.Where(static scenario => scenario.Kind == "admin-ui-di"),
-            static scenario => Assert.Equal(["LeanCorpus", "LeanCorpus.AdminUI.DI"], scenario.PackageIds));
+            static scenario => Assert.Equal(["LeanCorpus", "LeanCorpus.Server.AdminUI.DI"], scenario.PackageIds));
         Assert.Equal(2, scenarios.Count(static scenario => scenario.Kind == "security"));
         Assert.All(scenarios.Where(static scenario => scenario.Kind is "dependency-injection" or "options"),
             static scenario => Assert.Equal(["LeanCorpus", scenario.PackageId], scenario.PackageIds));

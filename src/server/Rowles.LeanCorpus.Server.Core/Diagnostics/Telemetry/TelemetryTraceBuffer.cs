@@ -65,7 +65,7 @@ internal sealed class TelemetryTraceBuffer
             activity.GetTagItem(ErrorTypeTag) as string,
             activity.TraceId.ToHexString(),
             activity.SpanId.ToHexString(),
-            activity.ParentSpanId == default ? null : activity.ParentSpanId.ToHexString()));
+            activity.ParentSpanId == default ? null : activity.ParentSpanId.ToHexString(), activity.Source.Version));
     }
 
     /// <summary>The kept summaries, newest first.</summary>

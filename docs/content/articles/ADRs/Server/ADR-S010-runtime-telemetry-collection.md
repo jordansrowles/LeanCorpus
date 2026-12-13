@@ -19,6 +19,8 @@ The engine publishes metrics through the `Rowles.LeanCorpus` meter and spans thr
 
 ## Decision
 
+Sessions snapshot exact optional meter names at open. Security registers its process-wide meter through composition. The public search histogram has no index label. Only active sessions record duration_by_index under existing history limits. Request spans use leancorpus.server.request followed by a stable lower-case operation token. History retains the physical scope version even where it remaps the private meter name.
+
 **Off by default.** A new server collects nothing. An administrator switches collection on and off at run time over REST (`POST /v1/diagnostics/telemetry:enable` and `:disable`), gRPC (`DiagnosticsService.SetTelemetry`) or Studio.
 
 **No reopen.** Every index the Server opens receives one shared switchable collector, installed beside any collector the engine profile configured, never instead of it. While off, it forwards to the no-op collector, so each engine call is one volatile read. Switching on points it at a meter collector; switching off points it back. That collector records on a private meter, created by the Server's own `IMeterFactory` under a name outside the `Rowles.LeanCorpus` prefix, and the session reports its series under `Rowles.LeanCorpus`. The listener ignores the engine collector's instruments on the shared `Rowles.LeanCorpus` meter, so a host that configured its own `MeterMetricsCollector` and exports that meter sees each engine reading once, and so does Studio. Writer and searcher configurations keep the same collector across commits and refreshes, so indexes never reopen.
@@ -35,7 +37,7 @@ The engine publishes metrics through the `Rowles.LeanCorpus` meter and spans thr
 
 ## Consequences
 
-Operators get latency, request, commit, merge and audit views in Studio without external tools, at no cost while off. Meters and activity sources are process-wide, so a process hosting more than one server collects the readings of all of them. The engine reports search latency only from some search overloads; the Server's own search duration, tagged by index, covers search latency. Exporting data out of the process (OTLP) remains a separate, later decision; it can attach its own providers to the same sources independently of this switch.
+Operators get latency, request, commit, merge and audit views in Studio without external tools, at no cost while off. Meters and activity sources are process-wide, so a process hosting more than one server collects the readings of all of them. The engine reports search latency only from some search overloads; the Server's search histogram covers successful searches across indexes. Only the session projection retains index names. Exporting data out of the process (OTLP) remains a separate, later decision; it can attach its own providers to the same sources independently of this switch.
 
 ## Changes
 

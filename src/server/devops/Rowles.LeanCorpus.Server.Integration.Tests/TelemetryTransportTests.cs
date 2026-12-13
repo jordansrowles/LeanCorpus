@@ -3,7 +3,7 @@ using System.Text.Json;
 using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
-using Rowles.LeanCorpus.Client;
+using Rowles.LeanCorpus.Server.Client;
 using Rowles.LeanCorpus.Server.Security;
 using Rowles.LeanCorpus.Server.Security.Audit;
 using V1 = Rowles.LeanCorpus.Grpc.V1;
@@ -44,7 +44,8 @@ public sealed class TelemetryTransportTests
             Assert.True(series.RootElement.GetProperty("value").GetProperty("enabled").GetBoolean());
         await SendAsync(@operator, HttpMethod.Get, "/v1/diagnostics/telemetry/traces", HttpStatusCode.Forbidden);
         using (JsonDocument traces = await SendAsync(administrator, HttpMethod.Get, "/v1/diagnostics/telemetry/traces", HttpStatusCode.OK))
-            Assert.Contains(traces.RootElement.GetProperty("value").GetProperty("spans").EnumerateArray(), span => span.GetProperty("name").GetString() == "ListIndexes");
+            Assert.Contains(traces.RootElement.GetProperty("value").GetProperty("spans").EnumerateArray(), span => span.GetProperty("name").GetString() == "leancorpus.server.request.list_indexes"
+                && span.GetProperty("sourceVersion").GetString() == "0.1.0-alpha.1");
 
         using (JsonDocument off = await SendAsync(administrator, HttpMethod.Post, "/v1/diagnostics/telemetry:disable", HttpStatusCode.OK))
             Assert.False(off.RootElement.GetProperty("value").GetProperty("enabled").GetBoolean());
@@ -76,7 +77,11 @@ public sealed class TelemetryTransportTests
         Assert.True(series.Enabled);
         RpcException badSince = await Assert.ThrowsAsync<RpcException>(async () => await @operator.Diagnostics.GetTelemetrySeriesAsync(new V1.TelemetrySeriesRequest { SinceUtc = "yesterday" }, cancellationToken: Ct));
         Assert.Equal(StatusCode.InvalidArgument, badSince.StatusCode);
-        Assert.True((await administrator.Diagnostics.GetTelemetryTracesAsync(new Empty(), cancellationToken: Ct)).Enabled);
+        await @operator.Indices.ListIndexesAsync(new Empty(), cancellationToken: Ct);
+        var traces = await administrator.Diagnostics.GetTelemetryTracesAsync(new Empty(), cancellationToken: Ct);
+        Assert.True(traces.Enabled);
+        Assert.Contains(traces.Spans, span => span.Name == "leancorpus.server.request.list_indexes"
+            && span.HasSourceVersion && span.SourceVersion == "0.1.0-alpha.1");
 
         Assert.False((await administrator.Diagnostics.SetTelemetryAsync(new V1.SetTelemetryRequest { Enabled = false }, cancellationToken: Ct)).Enabled);
     }

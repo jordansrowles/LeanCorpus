@@ -681,6 +681,7 @@ message TelemetrySeries {
   TelemetryInstrumentKind kind = 4;
   map<string, string> tags = 5;
   repeated TelemetryPoint points = 6;
+  optional string meter_version = 7;
 }
 message TelemetrySeriesResponse {
   ResponseMetadata metadata = 1;
@@ -700,6 +701,7 @@ message TelemetrySpan {
   string trace_id = 8;
   string span_id = 9;
   string parent_span_id = 10;
+  optional string source_version = 11;
 }
 message TelemetryTracesResponse { ResponseMetadata metadata = 1; bool enabled = 2; repeated TelemetrySpan spans = 3; }
 service DiagnosticsService {

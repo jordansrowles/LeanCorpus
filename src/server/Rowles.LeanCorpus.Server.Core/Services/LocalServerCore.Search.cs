@@ -76,7 +76,9 @@ public sealed partial class LocalServerCore
                 ? await _executor.SearchAsync(start.Context, entry!.Handle, request, cancellationToken).ConfigureAwait(false)
                 : await ((LocalIndexExecutor)_executor).SearchAsync(start.Context, entry!.Handle, request, session, () => _sessions.Now, cancellationToken).ConfigureAwait(false);
             stopwatch.Stop();
-            SearchDuration.Record(stopwatch.Elapsed.TotalMilliseconds, new KeyValuePair<string, object?>("index", entry!.Registration.Name));
+            double milliseconds = stopwatch.Elapsed.TotalMilliseconds;
+            SearchDuration.Record(milliseconds);
+            _telemetry.RecordSearchDuration(milliseconds, entry!.Registration.Name);
             _diagnostics.RecordSearch(entry!.Registration.Name, start.Context.Caller.SubjectId, request.Query, stopwatch.Elapsed, response.TotalHits, null);
             await PublishAuditAsync(start.Context, true, null, cancellationToken).ConfigureAwait(false);
             return Success(start.Context, response);

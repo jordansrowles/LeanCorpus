@@ -216,7 +216,7 @@ public sealed class StudioBrowserTests
         Assert.Equal(0, await @operator.Page.Locator("[data-table='spans']").CountAsync());
 
         await administrator.GotoAsync("studio/telemetry");
-        ILocator createSpan = administrator.Page.Locator("[data-table='spans'] tr[data-span='CreateIndex'][data-depth='0']").First;
+        ILocator createSpan = administrator.Page.Locator("[data-table='spans'] tr[data-span='leancorpus.server.request.create_index'][data-depth='0']").First;
         await Assertions.Expect(createSpan).ToBeVisibleAsync();
         // The engine spans the request caused sit under it, in the same trace.
         string trace = (await createSpan.GetAttributeAsync("data-trace"))!;

@@ -1,7 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
-using Rowles.LeanCorpus.AdminUI.Hosting;
+using Rowles.LeanCorpus.Server.AdminUI.Hosting;
 using Rowles.LeanCorpus.Server.Security;
 
 namespace Rowles.LeanCorpus.Server.Studio.Authentication;

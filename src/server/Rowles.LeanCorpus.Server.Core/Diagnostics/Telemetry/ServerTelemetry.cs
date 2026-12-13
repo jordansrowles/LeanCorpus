@@ -15,10 +15,10 @@ namespace Rowles.LeanCorpus.Server.Core.Diagnostics.Telemetry;
 internal sealed class ServerTelemetry : IDisposable
 {
     /// <summary>The meters whose instruments are collected.</summary>
-    internal static readonly string[] MeterNames = ["Rowles.LeanCorpus", "Rowles.LeanCorpus.FileSystem", "Rowles.LeanCorpus.Server", "Rowles.LeanCorpus.Server.Security"];
+    private readonly HashSet<string> _meterNames;
 
     /// <summary>The meter the engine readings of every index are recorded on.</summary>
-    internal const string EngineMeterName = "Rowles.LeanCorpus";
+    internal const string EngineMeterName = LeanCorpusTelemetry.MeterName;
 
     /// <summary>
     /// The name of the private meter a session's engine collector records on. It sits outside the
@@ -28,13 +28,13 @@ internal sealed class ServerTelemetry : IDisposable
     internal const string SessionMeterName = "LeanCorpus.Server.TelemetrySession";
 
     /// <summary>The source of the Server's request spans.</summary>
-    internal const string ServerSourceName = "Rowles.LeanCorpus.Server";
+    internal const string ServerSourceName = ServerTelemetryIdentity.ActivitySourceName;
 
     /// <summary>The source of the engine's storage spans, kept only when the host asks for them.</summary>
-    internal const string StorageSourceName = "Rowles.LeanCorpus.FileSystem";
+    internal const string StorageSourceName = LeanCorpusTelemetry.InvestigationActivitySourceName;
 
     /// <summary>The activity sources whose spans are summarised by default.</summary>
-    internal static readonly string[] SourceNames = [ServerSourceName, "Rowles.LeanCorpus"];
+    internal static readonly string[] SourceNames = [ServerSourceName, LeanCorpusTelemetry.ActivitySourceName];
 
     private readonly TelemetryStateStore _store;
     private readonly TimeProvider _time;
@@ -58,6 +58,10 @@ internal sealed class ServerTelemetry : IDisposable
         _intervals = IntervalsFor(options.TelemetryRetention, options.TelemetryInterval);
         _maximumSeries = options.MaximumTelemetrySeries;
         _maximumTraces = options.MaximumTelemetryTraces;
+        _meterNames = new HashSet<string>(options.AdditionalTelemetryMeterNames, StringComparer.Ordinal)
+        {
+            EngineMeterName, ServerTelemetryIdentity.MeterName
+        };
         _sources = options.TelemetryStorageSpans ? [.. SourceNames, StorageSourceName] : SourceNames;
         AllowedByHost = options.AllowTelemetry;
     }
@@ -152,6 +156,12 @@ internal sealed class ServerTelemetry : IDisposable
     }
 
     /// <summary>Closes the current interval now instead of waiting for the timer.</summary>
+    internal void RecordSearchDuration(double milliseconds, string index)
+    {
+        if (_session is { } session)
+            session.History.Record(session.SearchByIndex, milliseconds, [new("index", index)]);
+    }
+
     internal void CloseIntervalForTesting() => _session?.CloseInterval();
 
     /// <summary>Stops collecting without recording a change, so a restart restores the recorded state.</summary>
@@ -220,6 +230,9 @@ internal sealed class ServerTelemetry : IDisposable
         private DateTimeOffset _intervalStart;
         private bool _disposed;
 
+        internal TelemetryInstrument SearchByIndex { get; } = new(ServerTelemetryIdentity.MeterName,
+            "leancorpus.server.search.duration_by_index", "ms", TelemetryAggregation.Distribution, ServerTelemetryIdentity.Version);
+
         internal Session(ServerTelemetry owner)
         {
             _time = owner._time;
@@ -242,7 +255,7 @@ internal sealed class ServerTelemetry : IDisposable
                 {
                     if (ReferenceEquals(instrument.Meter, sessionMeter))
                         listener.EnableMeasurementEvents(instrument, TelemetryInstrument.From(instrument, EngineMeterName));
-                    else if (Array.IndexOf(MeterNames, instrument.Meter.Name) >= 0
+                    else if (owner._meterNames.Contains(instrument.Meter.Name)
                         && !(instrument.Meter.Name == EngineMeterName && engineInstruments.Contains(instrument.Name)))
                         listener.EnableMeasurementEvents(instrument, TelemetryInstrument.From(instrument));
                 },

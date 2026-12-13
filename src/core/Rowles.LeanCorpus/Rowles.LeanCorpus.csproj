@@ -53,4 +53,8 @@
                       OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
   </ItemGroup>
 
+  <PropertyGroup>
+    <TelemetryNamespace>Rowles.LeanCorpus.Diagnostics</TelemetryNamespace>
+  </PropertyGroup>
+  <Import Project="../../shared/Telemetry/TelemetryBuildVersion.targets" />
 </Project>
