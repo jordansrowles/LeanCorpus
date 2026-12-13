@@ -22,7 +22,7 @@ public sealed class PackagePolicyReaderTests
         Assert.Equal(4, policy.CompressionContract.RequiredPackageIds.Count);
         Assert.Equal("[4.0.0,5.0.0)", policy.CompressionContract.CoreDependencyVersionRange);
         Assert.Equal("3.1.1", policy.CompressionContract.IncompatibleCoreVersion);
-        Assert.Equal("4.0.2", policy.Packages[0].BaselineVersion);
+        Assert.Equal("4.1.0", policy.Packages[0].BaselineVersion);
         Assert.Equal("2.0.0", policy.Packages.Single(package => package.PackageId == "Rowles.Text").BaselineVersion);
         Assert.All(policy.Packages.Where(package => package.ConsumerScenario.StartsWith("lexicon-", StringComparison.Ordinal)),
             package => Assert.Equal(["licences"], package.AllowedAssetCategories));

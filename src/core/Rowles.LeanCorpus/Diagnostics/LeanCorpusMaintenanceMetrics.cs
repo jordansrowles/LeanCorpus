@@ -5,7 +5,7 @@ namespace Rowles.LeanCorpus.Diagnostics;
 
 internal static class LeanCorpusMaintenanceMetrics
 {
-    internal static readonly Meter Meter = new("Rowles.LeanCorpus");
+    internal static readonly Meter Meter = new(LeanCorpusTelemetry.MeterName);
 
     private static readonly Counter<long> LegacyPositionSegments = Meter.CreateCounter<long>(
         "leancorpus.index.position_contract.legacy_segments",

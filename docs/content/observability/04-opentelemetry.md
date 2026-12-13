@@ -73,10 +73,10 @@ builder.Services
     .AddOpenTelemetry()
     .ConfigureResource(r => r.AddService("MySearchApp"))
     .WithTracing(t => t
-        .AddSource("Rowles.LeanCorpus")
+        .AddSource(Rowles.LeanCorpus.Diagnostics.LeanCorpusTelemetry.ActivitySourceName)
         .AddOtlpExporter())
     .WithMetrics(m => m
-        .AddMeter("Rowles.LeanCorpus")
+        .AddMeter(Rowles.LeanCorpus.Diagnostics.LeanCorpusTelemetry.MeterName)
         .AddOtlpExporter());
 ```
 

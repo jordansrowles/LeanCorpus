@@ -10,7 +10,7 @@ namespace Rowles.LeanCorpus.Diagnostics;
 /// </summary>
 internal static class LeanCorpusActivitySource
 {
-    internal static readonly ActivitySource Source = new("Rowles.LeanCorpus");
+    internal static readonly ActivitySource Source = new(LeanCorpusTelemetry.ActivitySourceName);
 
     internal const string Search = "leancorpus.search";
     internal const string Commit = "leancorpus.index.commit";

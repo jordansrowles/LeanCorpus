@@ -1,0 +1,238 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "producers",
+    "delegatedActivities",
+    "instruments",
+    "activities",
+    "tagValues",
+    "events"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "producers": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "required": [
+          "assembly",
+          "audience",
+          "kind",
+          "member",
+          "name",
+          "owner",
+          "package",
+          "path",
+          "profile",
+          "project",
+          "version"
+        ],
+        "properties": {
+          "assembly": {
+            "type": "string"
+          },
+          "audience": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "member": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string"
+          },
+          "package": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "profile": {
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "delegatedActivities": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "required": [
+          "kind",
+          "name",
+          "owner",
+          "path",
+          "sampling",
+          "source",
+          "tags"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "sampling": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array"
+          }
+        }
+      }
+    },
+    "instruments": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "required": [
+          "compatibility",
+          "description",
+          "kind",
+          "level",
+          "name",
+          "numericType",
+          "path",
+          "scope",
+          "tags",
+          "unit"
+        ],
+        "properties": {
+          "compatibility": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "numericType": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "string"
+          },
+          "unit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "activities": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "required": [
+          "events",
+          "kind",
+          "name",
+          "recording",
+          "sampling",
+          "section",
+          "source",
+          "tags"
+        ],
+        "properties": {
+          "events": {
+            "type": "array"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "recording": {
+            "type": "string"
+          },
+          "sampling": {
+            "type": "string"
+          },
+          "section": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "tagValues": {
+      "type": "object",
+      "additionalProperties": {
+        "type": [
+          "array",
+          "string"
+        ]
+      }
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "source"
+        ]
+      }
+    }
+  }
+}

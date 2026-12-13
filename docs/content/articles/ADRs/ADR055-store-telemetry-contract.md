@@ -31,6 +31,8 @@ own.
 
 ## Decision
 
+Use `LeanCorpusTelemetry` for meter, operational and investigation subscriptions. 4.2 retains unversioned scopes and the legacy segment count dimension for compatibility. The versioned inventory in `.config/devops/telemetry-contract.json` owns the published tables.
+
 ### Writer-owned commit diagnostics
 
 Every commit-publishing operation (`Commit`, `PrepareCommit`, publishing a prepared commit,
