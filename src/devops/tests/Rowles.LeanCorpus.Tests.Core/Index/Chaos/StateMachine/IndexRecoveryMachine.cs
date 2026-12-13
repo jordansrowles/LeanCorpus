@@ -30,6 +30,7 @@ internal sealed class IndexRecoveryMachine : Machine<IndexRecoveryHarness, Index
             (10, Constant(new RecoveryAddBatchOperation(CreateBatch(model.NextId)))),
             (16, Constant(new RecoveryCommitOperation())),
             (10, Constant(new RecoveryRestartOperation())),
+            (2, Constant(new RecoveryFailedWriteOperation())),
             (6, Constant(new RecoveryInspectOperation())),
             (10, Gen.Elements(SearchOperations.ToArray())),
             (5, Constant(new RecoveryPendingCommitOperation())),

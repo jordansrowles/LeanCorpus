@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Tests.Core.Store;
 using Rowles.LeanCorpus.Tests.Core.Infrastructure;
 
 namespace Rowles.LeanCorpus.Tests.Core.Index.Chaos.StateMachine;
@@ -28,6 +29,19 @@ internal sealed class IndexRecoveryHarness : IDisposable
         Writer.UpdateDocument("id", replacement.Id, replacement.ToLeanDocument());
 
     public void Commit() => Writer.Commit();
+
+    public void FailMarkerWriteAndRestart()
+    {
+        int generation = Writer.CurrentCommitGeneration;
+        using (var plan = new StorageFaultPlan(_indexPath,
+            new StorageRule(FileOperation.Write, StorageEffect.PartialWrite, ".tmp", Bytes: 1)))
+        {
+            Assert.ThrowsAny<IOException>(() => Writer.PrepareCommit());
+        }
+        CloseWriter();
+        OpenWriter();
+        Assert.Equal(generation, Writer.CurrentCommitGeneration);
+    }
 
     public void ReopenWriter()
     {

@@ -24,6 +24,7 @@ internal sealed class IndexReaderLifecycleMachine : Machine<IndexReaderLifecycle
         {
             (18, Constant(new ReaderAddOperation(ModelDocument.Create(model.NextId)))),
             (10, Constant(new ReaderAddBatchOperation(CreateBatch(model.NextId)))),
+            (2, Constant(new ObserveReaderCommitOperation())),
             (18, Constant(new ReaderCommitOperation())),
             (14, Constant(new ReaderRefreshOperation()))
         };
