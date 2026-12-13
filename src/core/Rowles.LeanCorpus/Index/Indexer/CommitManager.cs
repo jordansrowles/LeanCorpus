@@ -87,6 +87,7 @@ internal static class CommitManager
             writer.Config.UseCompoundFile,
             writer.CompoundPacks,
             writer.PackTotalsAtLastOperation);
+        context.TestObserver = writer.CheckpointObserver;
         writer.ActiveCommit = context;
         return context;
     }

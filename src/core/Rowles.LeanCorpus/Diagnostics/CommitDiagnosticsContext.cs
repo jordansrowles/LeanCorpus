@@ -91,8 +91,11 @@ internal sealed class CommitDiagnosticsContext : IStoreCheckpointSink, IAtomicWr
             CloseOpenPhase();
     }
 
+    internal Action<StoreCheckpoint>? TestObserver { get; set; }
+
     public void Reach(StoreCheckpoint checkpoint)
     {
+        TestObserver?.Invoke(checkpoint);
         if (_checkpointCount < MaxCheckpoints)
             _checkpoints[_checkpointCount++] = new StoreCheckpointRecord(checkpoint, Stopwatch.GetTimestamp() - _startedAt);
         else
