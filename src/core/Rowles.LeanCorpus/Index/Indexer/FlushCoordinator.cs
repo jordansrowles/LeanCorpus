@@ -44,7 +44,7 @@ internal sealed class FlushCoordinator
                 seqStart,
                 seqEnd));
             Volatile.Write(ref _pendingCountSnapshot, _pending.Count);
-            _writer.Config.FlushSubmissionReserved?.Invoke();
+            _writer.NotifySyncPoint(WriterSyncPoint.FlushSubmissionReserved, segmentOrdinal: segmentOrdinal);
             StartEligibleExecutions();
             return segmentOrdinal;
         }
@@ -237,7 +237,7 @@ internal sealed class FlushCoordinator
         try
         {
             Interlocked.Increment(ref _writer.ActiveFlushCount);
-            _writer.Config.PhysicalFlushStarted?.Invoke();
+            _writer.NotifySyncPoint(WriterSyncPoint.PhysicalFlushStarted, segmentOrdinal: state.SegmentOrdinal);
             var segment = SegmentFlusher.FlushFromSnapshot(snapshot, _writer.Config,
                 _writer.Directory.DirectoryPath, state.SegmentOrdinal,
                 state.CommitGeneration, state.SeqStart, state.SeqEnd, out int[]? inversePerm,
@@ -261,7 +261,7 @@ internal sealed class FlushCoordinator
         {
             try
             {
-                _writer.Config.PhysicalFlushCompleted?.Invoke();
+                _writer.NotifySyncPoint(WriterSyncPoint.PhysicalFlushCompleted, segmentOrdinal: state.SegmentOrdinal);
             }
             finally
             {

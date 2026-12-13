@@ -260,12 +260,15 @@ public sealed class DwptTests
                 MergePolicy = NoMergePolicy.Instance,
                 // Physical flushes slower than ingestion keep flush bytes pending: the
                 // condition under which 4.0.0 flushed a near-empty DWPT after every wait.
-                PhysicalFlushStarted = () => Thread.Sleep(5),
             };
 
             IReadOnlyList<SegmentInfo> segments;
             using (var writer = new IndexWriter(mmap, config))
             {
+                using var hooks = new WriterTestHooks(writer)
+                {
+                    PhysicalFlushStarted = () => Thread.Sleep(5)
+                };
                 Parallel.For(0, producers, new ParallelOptions { MaxDegreeOfParallelism = producers }, producer =>
                 {
                     for (int i = 0; i < documentsPerProducer; i++)

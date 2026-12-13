@@ -133,7 +133,7 @@ internal static class MergeScheduler
             if (writer.MergeCts.IsCancellationRequested)
                 return false;
 
-            writer.Config.MergeStarting?.Invoke();
+            writer.NotifySyncPoint(WriterSyncPoint.MergeStarting);
             int nextOrdinal = outputOrdinal;
             var merger = new SegmentMerger(writer.Directory, writer.Config.MergePolicy,
                 writer.Config.PostingsSkipInterval, writer.Config.SoftDeleteRetentionSeconds,
@@ -147,7 +147,7 @@ internal static class MergeScheduler
                 PackStatistics = writer.CompoundPacks,
                 Checkpoints = writer.Trace,
                 MergeCancellation = writer.MergeCts.Token,
-                CheckpointReached = writer.Config.MergeCheckpoint
+                CheckpointReached = writer.MergeCheckpointObserver
             };
             var merged = merger.MergeAll(sources.ToList(), ref nextOrdinal, commitGeneration);
             if (merged is null)
