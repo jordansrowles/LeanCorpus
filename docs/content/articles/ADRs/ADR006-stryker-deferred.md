@@ -97,6 +97,9 @@ concurrency issue remains open upstream. A route and CI use need their own issue
 - A file added to the profile needs guard tests marked in the same change. A test that
   reads process-wide counters must assert exact deltas in a non-parallel collection, or
   its verdict changes with scheduling.
+- Windows-only store behaviour (file sharing flags, transient sharing and lock retries,
+  directory flush handling) is only exercised on Windows. A change to it needs a
+  Windows run of the profile narrowed to the affected `Store` files.
 - The `CHAOS_ITERATIONS` environment variable and the fuzz tests from the original
   evaluation remain. CI runs property tests with `CHAOS_ITERATIONS: 25`; stress and
   diagnostic workflows take it as an input.
@@ -111,4 +114,4 @@ concurrency issue remains open upstream. A route and CI use need their own issue
 | --- | --- | --- | --- |
 | 2026-06-17 | Accepted | Original decision accepted. | `657e7e100` |
 | 2026-12-12 | Amended | Corrected the failure cause from the reproduced 4.14.2 run, confirmed the fix in 4.16.0 and 5.2.0, and allowed scoped local use of Stryker.NET 5.2 or later with the MTP runner. CI and tooling integration remain deferred. | #124 |
-| 2026-12-13 | Amended | Added the committed critical profile and the `Mutation` test scope. | #124 |
+| 2026-12-13 | Amended | Added the committed critical profile, the `Mutation` test scope and the Windows narrowed-run rule. | #124 |
