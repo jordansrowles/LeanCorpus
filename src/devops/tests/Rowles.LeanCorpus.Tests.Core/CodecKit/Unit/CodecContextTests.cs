@@ -73,6 +73,8 @@ public sealed class CodecContextTests
         Assert.Equal(2, second);
 
         ctx.Rewind(ref reader, checkpoint);
+        Assert.Equal(1L, reader.Consumed);
+        Assert.Equal(seq.Length, reader.Sequence.Length);
         byte secondAgain = Codec.UInt8.Decode(ref reader, ctx);
         Assert.Equal(2, secondAgain);
     }
