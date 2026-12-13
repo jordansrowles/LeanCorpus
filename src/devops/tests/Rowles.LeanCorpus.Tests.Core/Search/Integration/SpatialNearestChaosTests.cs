@@ -1,4 +1,5 @@
-﻿using System.Buffers.Binary;
+﻿using Rowles.LeanCorpus.Tests.Core.Index;
+using System.Buffers.Binary;
 using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Document.Fields;
 using Rowles.LeanCorpus.Index.Indexer;
@@ -92,7 +93,8 @@ public sealed class SpatialNearestChaosTests : IDisposable
             }
             writer.Commit();
 
-            config.PhysicalFlushStarted = () => throw new IOException("injected packed point flush interruption");
+            using var hooks = new WriterTestHooks(writer);
+            hooks.PhysicalFlushStarted = () => throw new IOException("injected packed point flush interruption");
             var interrupted = new LeanDocument();
             interrupted.Add(new StringField("id", "uncommitted-nearest"));
             interrupted.Add(new XYPointField("position", 0, 0));

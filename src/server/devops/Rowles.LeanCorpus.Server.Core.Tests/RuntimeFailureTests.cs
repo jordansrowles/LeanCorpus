@@ -210,7 +210,7 @@ public sealed class RuntimeFailureTests
             runtime.Writer.AddDocument(Document());
             long sequence = runtime.MarkWrite();
             Task<LocalCommitReceipt> waiting = runtime.Commits.WaitUntilCommittedAsync(sequence, TestContext.Current.CancellationToken).AsTask();
-            runtime.BeforeRefreshForTesting = () => throw refreshFailure;
+            using var observer = runtime.RegisterSyncSink(_ => throw refreshFailure);
 
             CommitResult result = runtime.Commits.Commit(refresh: true);
 
@@ -227,7 +227,7 @@ public sealed class RuntimeFailureTests
             Assert.Same(refreshFailure, runtime.LastRefreshFailure);
             Assert.True(handle.Health.IsDegraded);
 
-            runtime.BeforeRefreshForTesting = null;
+            observer.Dispose();
             runtime.Refresh();
             Assert.Null(runtime.LastRefreshFailure);
             Assert.False(handle.Health.IsDegraded);
@@ -236,7 +236,6 @@ public sealed class RuntimeFailureTests
         }
         finally
         {
-            runtime.BeforeRefreshForTesting = null;
             await handle.DisposeAsync();
             Directory.Delete(path, recursive: true);
         }

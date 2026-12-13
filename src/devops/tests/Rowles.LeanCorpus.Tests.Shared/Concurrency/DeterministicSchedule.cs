@@ -20,12 +20,23 @@ internal sealed class DeterministicSchedule<T>(object owner, TimeSpan timeout) :
 
     private TaskCompletionSource Signal(HitId id)
     {
-        if (id.Occurrence < 1)
+        if (id.Occurrence < 0)
             throw new ArgumentOutOfRangeException(nameof(id));
         if (!_signals.TryGetValue(id, out var signal))
             _signals.Add(id, signal = NewSignal());
         return signal;
     }
+
+    internal int Count(T point, long operation = 0)
+    {
+        lock (_gate)
+            return _counts.GetValueOrDefault((point, operation));
+    }
+
+    // Occurrence zero is reserved for an explicit release, never a production hit.
+    internal void Pause(HitId id) => PauseUntil(id, id with { Occurrence = 0 });
+
+    internal void Resume(HitId id) => Release(id with { Occurrence = 0 });
 
     internal void PauseUntil(HitId pause, HitId release, string? heldLock = null, string? requiredLock = null)
     {

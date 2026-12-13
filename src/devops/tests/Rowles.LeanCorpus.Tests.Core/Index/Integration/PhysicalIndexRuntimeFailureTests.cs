@@ -32,8 +32,12 @@ public sealed class PhysicalIndexRuntimeFailureTests
     {
         string path = NewPath();
         var failure = new IOException("controlled pre-publication failure");
-        var config = new IndexWriterConfig { DurableCommits = false, CommitBeforePublication = _ => throw failure };
+        var config = new IndexWriterConfig { DurableCommits = false };
         var runtime = Open(path, config);
+        using var hooks = new WriterTestHooks(runtime.Writer)
+        {
+            CommitBeforePublication = _ => throw failure
+        };
         try
         {
             runtime.Writer.AddDocument(Document("retry"));
@@ -43,7 +47,7 @@ public sealed class PhysicalIndexRuntimeFailureTests
             Assert.True(diagnostic.WritesAllowed);
             Assert.False(diagnostic.ReopenRequired);
             Assert.Equal("commit", diagnostic.LastFailure?.Component);
-            config.CommitBeforePublication = null;
+            hooks.CommitBeforePublication = null;
             runtime.Commit(refresh: true);
             Assert.Equal(PhysicalIndexRuntimeHealth.Healthy, runtime.GetDiagnostics().Health);
             using var lease = runtime.AcquireSearcher();
@@ -137,9 +141,12 @@ public sealed class PhysicalIndexRuntimeFailureTests
         {
             DurableCommits = false,
             MaxBufferedDocs = 1,
-            PhysicalFlushStarted = () => throw failure,
-            PhysicalFlushCompleted = completed.Set,
         });
+        using var hooks = new WriterTestHooks(runtime.Writer)
+        {
+            PhysicalFlushStarted = () => throw failure,
+            PhysicalFlushCompleted = completed.Set
+        };
         try
         {
             runtime.Writer.AddDocument(Document("failed"));

@@ -21,7 +21,17 @@ public sealed class LocalCommitCoordinator : ILocalCommitCoordinator, IDisposabl
     private long _lastSuccessfulCommitUtcTicks;
 
     // A deterministic interleaving seam for the commit publication regression.
-    internal Action<LocalCommitReceipt>? BeforeReceiptPublicationForTesting { get; set; }
+    private ServerSyncRegistration<Action<ServerSyncContext>>? _observer;
+
+    internal IDisposable RegisterSyncSink(Action<ServerSyncContext> callback)
+    {
+        ArgumentNullException.ThrowIfNull(callback);
+        var registration = new ServerSyncRegistration<Action<ServerSyncContext>>(callback,
+            current => Interlocked.CompareExchange(ref _observer, null, current));
+        if (Interlocked.CompareExchange(ref _observer, registration, null) is not null)
+            throw new InvalidOperationException("A sync point observer is already attached.");
+        return registration;
+    }
 
     internal LocalCommitCoordinator(IndexRuntime runtime, TimeSpan interval, Func<LocalCommitReceipt, ValueTask>? onCommitted = null)
     {
@@ -84,7 +94,7 @@ public sealed class LocalCommitCoordinator : ILocalCommitCoordinator, IDisposabl
                 if (receipt is null)
                     return new NothingToCommit();
 
-                BeforeReceiptPublicationForTesting?.Invoke(receipt);
+                Volatile.Read(ref _observer)?.Callback(new ServerSyncContext(this, ServerSyncPoint.BeforeReceiptPublication, Receipt: receipt));
                 notifyReceipt = PublishReceipt(receipt);
                 result = new CommitPublished(notifyReceipt);
             }

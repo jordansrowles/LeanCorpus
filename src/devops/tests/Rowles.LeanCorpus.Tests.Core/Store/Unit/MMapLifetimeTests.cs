@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Tests.Shared.Concurrency;
 using System.Reflection;
 using Rowles.LeanCorpus.Store;
 using Rowles.LeanCorpus.Tests.Core.Foundation;
@@ -138,7 +139,7 @@ public sealed class MMapLifetimeTests : IDisposable
     }
 
     [Fact(DisplayName = "MMap Directory: Failed Input Cleanup Retains Ownership And Can Retry")]
-    public void Dispose_FailedInputCleanup_RetainsOwnershipAndRetriesUnreleasedStages()
+    public async Task Dispose_FailedInputCleanup_RetainsOwnershipAndRetriesUnreleasedStages()
     {
         Directory.CreateDirectory(_path);
         var directory = new MMapDirectory(_path);
@@ -146,21 +147,15 @@ public sealed class MMapLifetimeTests : IDisposable
             output.WriteByte(42);
         IndexInput input = directory.OpenInput("input.bin");
         var injectedFailure = new IOException("injected file-lease cleanup failure");
-        using var cleanupEntered = new ManualResetEventSlim();
-        using var continueCleanup = new ManualResetEventSlim();
         using var firstCompleted = new ManualResetEventSlim();
         using var secondCompleted = new ManualResetEventSlim();
-        int injectFailure = 1;
+        await using var schedule = new DeterministicSchedule<IndexInputCleanupStage>(input, TimeSpan.FromSeconds(10));
+        schedule.Pause(new(IndexInputCleanupStage.ReleaseFileLease));
         input.CleanupStageTestHook = stage =>
         {
-            if (stage == IndexInputCleanupStage.ReleaseFileLease
-                && Interlocked.Exchange(ref injectFailure, 0) == 1)
-            {
-                cleanupEntered.Set();
-                if (!continueCleanup.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken))
-                    throw new TimeoutException("Timed out waiting to publish the injected cleanup failure.");
+            schedule.Hit(input, stage);
+            if (stage == IndexInputCleanupStage.ReleaseFileLease && schedule.Count(stage) == 1)
                 throw injectedFailure;
-            }
         };
 
         Exception? firstFailure = null;
@@ -176,8 +171,7 @@ public sealed class MMapLifetimeTests : IDisposable
                 finally { firstCompleted.Set(); }
             }) { IsBackground = true, Name = "mmap-directory-dispose-failing" };
             firstThread.Start();
-            Assert.True(cleanupEntered.Wait(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken),
-                "The first disposer did not reach injected cleanup.");
+            await schedule.WaitAsync(new(IndexInputCleanupStage.ReleaseFileLease), TestContext.Current.CancellationToken);
 
             secondThread = new Thread(() =>
             {
@@ -191,7 +185,7 @@ public sealed class MMapLifetimeTests : IDisposable
                 TimeSpan.FromSeconds(5));
             Assert.True(secondWaitedForFirst, "The second disposer did not join the active cleanup attempt.");
 
-            continueCleanup.Set();
+            schedule.Resume(new(IndexInputCleanupStage.ReleaseFileLease));
             Assert.True(firstCompleted.Wait(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken),
                 "The first disposer did not publish its failure.");
             Assert.True(secondCompleted.Wait(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken),
@@ -214,7 +208,7 @@ public sealed class MMapLifetimeTests : IDisposable
         }
         finally
         {
-            continueCleanup.Set();
+            schedule.Resume(new(IndexInputCleanupStage.ReleaseFileLease));
             if (firstThread is { IsAlive: true }) firstThread.Join(TimeSpan.FromSeconds(10));
             if (secondThread is { IsAlive: true }) secondThread.Join(TimeSpan.FromSeconds(10));
             input.CleanupStageTestHook = null;

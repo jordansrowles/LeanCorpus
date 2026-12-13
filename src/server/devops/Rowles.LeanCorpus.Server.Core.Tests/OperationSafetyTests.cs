@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Tests.Shared.Concurrency;
 using System.Text.Json;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
@@ -252,24 +253,22 @@ public sealed class OperationSafetyTests
     {
         await using IndexScope scope = await OpenAsync();
         await RunAsync(scope.Server, await scope.Server.StartBackupAsync(new StartBackupRequest(IndexScope.IndexName, "nightly")));
-        TaskCompletionSource reserved = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        scope.Server.RegistryForTesting.ReservedForTesting = async _ =>
-        {
-            reserved.TrySetResult();
-            await release.Task;
-        };
+        var owner = scope.Server.RegistryForTesting;
+        await using var schedule = new DeterministicSchedule<ServerSyncPoint>(owner, Deadline);
+        schedule.Pause(new(ServerSyncPoint.Reserved));
+        using var observer = owner.RegisterSyncSink(context =>
+            context.Name == "copy" ? schedule.HitAsync(context.Owner, context.Point) : ValueTask.CompletedTask);
 
         ServiceResult<OperationStatus> started = await scope.Server.StartRestoreAsync(new StartRestoreRequest("nightly", "copy"));
         Assert.True(started.IsSuccess, started.Failure?.Message);
-        await reserved.Task.WaitAsync(Deadline);
+        await schedule.WaitAsync(new(ServerSyncPoint.Reserved), TestContext.Current.CancellationToken);
 
         // The storage exists but is not published: the name is held, yet nothing can read, write or alias it.
         Assert.Equal("index_not_found", (await scope.Server.CountAsync("copy", new CountRequest(new MatchAllQueryDefinition()))).Failure?.Code);
         Assert.Equal("index_exists", (await scope.Server.CreateAsync(Request("copy"))).Failure?.Code);
         Assert.Equal("alias_conflict", (await scope.Server.UpdateAliasesAsync(new UpdateAliasesRequest([new AliasAction(AliasActionKind.Add, "copy", IndexScope.IndexName)]))).Failure?.Code);
 
-        release.SetResult();
+        schedule.Resume(new(ServerSyncPoint.Reserved));
         await RunAsync(scope.Server, started);
         Assert.Equal(3, (await scope.Server.CountAsync("copy", new CountRequest(new MatchAllQueryDefinition()))).Value!.Count);
     }
@@ -281,8 +280,8 @@ public sealed class OperationSafetyTests
         await RunAsync(scope.Server, await scope.Server.StartBackupAsync(new StartBackupRequest(IndexScope.IndexName, "nightly")));
         string indices = Path.Combine(scope.Root, "indices");
         int directories = Directory.GetDirectories(indices).Length;
-        scope.Server.RegistryForTesting.StoreForTesting.BeforeSaveForTesting = registry =>
-            registry.Indices.Any(index => index.Name == "copy") ? throw new IOException("disk full") : ValueTask.CompletedTask;
+        using var observer = scope.Server.RegistryForTesting.StoreForTesting.RegisterSyncSink(context =>
+            context.Registry!.Indices.Any(index => index.Name == "copy") ? throw new IOException("disk full") : ValueTask.CompletedTask);
 
         ServiceResult<OperationStatus> started = await scope.Server.StartRestoreAsync(new StartRestoreRequest("nightly", "copy"));
         OperationStatus final = (await WatchAsync(scope.Server, started.Value!.OperationId))[^1];
@@ -290,7 +289,7 @@ public sealed class OperationSafetyTests
         Assert.Equal(directories, Directory.GetDirectories(indices).Length);
         Assert.Equal(3, (await scope.Server.CountAsync(IndexScope.IndexName, new CountRequest(new MatchAllQueryDefinition()))).Value!.Count);
 
-        scope.Server.RegistryForTesting.StoreForTesting.BeforeSaveForTesting = null;
+        observer.Dispose();
         await RunAsync(scope.Server, await scope.Server.StartRestoreAsync(new StartRestoreRequest("nightly", "copy")));
     }
 
@@ -300,27 +299,27 @@ public sealed class OperationSafetyTests
         await using IndexScope scope = await OpenAsync();
         await CreateAsync(scope.Server, "next");
         Assert.True((await scope.Server.UpdateAliasesAsync(new UpdateAliasesRequest([new AliasAction(AliasActionKind.Add, "live", IndexScope.IndexName)]))).IsSuccess);
-        TaskCompletionSource saving = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource fail = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        scope.Server.RegistryForTesting.StoreForTesting.BeforeSaveForTesting = async registry =>
+        var owner = scope.Server.RegistryForTesting.StoreForTesting;
+        await using var schedule = new DeterministicSchedule<ServerSyncPoint>(owner, Deadline);
+        schedule.Pause(new(ServerSyncPoint.BeforeSave));
+        using var observer = owner.RegisterSyncSink(async context =>
         {
-            if (registry.Aliases?.GetValueOrDefault("live") == "next")
+            if (context.Registry!.Aliases?.GetValueOrDefault("live") == "next")
             {
-                saving.TrySetResult();
-                await fail.Task;
+                await schedule.HitAsync(context.Owner, context.Point);
                 throw new IOException("disk full");
             }
-        };
+        });
 
         Task<ServiceResult<AliasesResponse>> swap = scope.Server.UpdateAliasesAsync(new UpdateAliasesRequest(
         [
             new AliasAction(AliasActionKind.Remove, "live", IndexScope.IndexName),
             new AliasAction(AliasActionKind.Add, "live", "next"),
         ])).AsTask();
-        await saving.Task.WaitAsync(Deadline);
+        await schedule.WaitAsync(new(ServerSyncPoint.BeforeSave), TestContext.Current.CancellationToken);
         Assert.Equal(3, (await scope.Server.CountAsync("live", new CountRequest(new MatchAllQueryDefinition()))).Value!.Count);
 
-        fail.SetResult();
+        schedule.Resume(new(ServerSyncPoint.BeforeSave));
         try
         {
             Assert.False((await swap).IsSuccess);
