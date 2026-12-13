@@ -21,6 +21,7 @@ namespace Rowles.LeanCorpus.Tests.Core.Store;
 /// </summary>
 [Category(TestCategory.Unit)]
 [Area(TestArea.Store)]
+[Scope(TestScope.Mutation)]
 public sealed class IndexInputRefMethodTests : IDisposable
 {
     private readonly string _dir;

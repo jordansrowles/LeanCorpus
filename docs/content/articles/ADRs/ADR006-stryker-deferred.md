@@ -2,10 +2,10 @@
 adr: ADR006
 title: "Defer Stryker.NET mutation testing until upstream bug is fixed"
 date: 2026-06-17
-last-updated: 2026-12-12
+last-updated: 2026-12-13
 status: Accepted
 version-added: 2.0.0
-summary: "Keep Stryker.NET out of CI and repository tooling; allow scoped local runs with 5.2 or later."
+summary: "Keep Stryker.NET out of CI and DevOps routes; allow scoped local runs with 5.2 or later through a committed critical profile."
 areas: [testing, tooling]
 ---
 
@@ -59,6 +59,23 @@ scoped diagnostic, under these conditions:
 - Results are read per assembly. Analysis source mutated through `Rowles.LeanCorpus` and
   through `Rowles.Text` is two separate mutation targets (ADR021).
 
+The repository keeps one critical profile, `src/devops/tests/Rowles.LeanCorpus.Tests.Core/stryker-config.json`.
+It mutates the files that own on-disk and durability contracts: CodecKit framing,
+`IndexInput` and `IndexOutput` encoding, block postings, store durability, the commit point
+and segment metadata, and delete application. Its tests are the classes marked
+`[Scope(TestScope.Mutation)]`, selected with `test-case-filter: "Scope=Mutation"`. A guard
+class is a fast, deterministic test of one of those files. Property, fuzz and long
+integration tests are not marked, because per-test coverage capture runs each test in its
+own session and stops at 30 seconds. String literals and exception constructor arguments
+are not mutated.
+
+On a four-core host at concurrency 2, the whole profile tests about 2,400 mutants in about
+95 minutes. About 11 minutes of that is fixed: Stryker builds the assembly, mutates and
+compiles all of it, and captures coverage for every guard test whatever the scope. Day-to-day
+runs narrow the profile on the command line, for example
+`dotnet stryker -m "**/Index/CommitFileFormat.cs"`, which keeps the filter and costs the
+fixed 11 minutes plus about 2 to 8 seconds per mutant.
+
 ## Rationale
 
 The re-evaluation found every validity condition met for scoped runs on `main`: baselines
@@ -74,8 +91,12 @@ concurrency issue remains open upstream. A route and CI use need their own issue
 
 ## Consequences
 
-- Mutation runs are a local investigation tool. Configurations and evidence live with the
-  issue that uses them, not in the repository.
+- Mutation runs are a local investigation tool. The critical profile and the `Mutation`
+  test scope are committed; other configurations and all reports stay out of the
+  repository. Stryker.NET is installed outside the tool manifest.
+- A file added to the profile needs guard tests marked in the same change. A test that
+  reads process-wide counters must assert exact deltas in a non-parallel collection, or
+  its verdict changes with scheduling.
 - The `CHAOS_ITERATIONS` environment variable and the fuzz tests from the original
   evaluation remain. CI runs property tests with `CHAOS_ITERATIONS: 25`; stress and
   diagnostic workflows take it as an input.
@@ -90,3 +111,4 @@ concurrency issue remains open upstream. A route and CI use need their own issue
 | --- | --- | --- | --- |
 | 2026-06-17 | Accepted | Original decision accepted. | `657e7e100` |
 | 2026-12-12 | Amended | Corrected the failure cause from the reproduced 4.14.2 run, confirmed the fix in 4.16.0 and 5.2.0, and allowed scoped local use of Stryker.NET 5.2 or later with the MTP runner. CI and tooling integration remain deferred. | #124 |
+| 2026-12-13 | Amended | Added the committed critical profile and the `Mutation` test scope. | #124 |

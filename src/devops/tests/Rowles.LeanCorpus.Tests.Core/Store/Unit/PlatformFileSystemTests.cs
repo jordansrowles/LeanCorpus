@@ -5,6 +5,7 @@ namespace Rowles.LeanCorpus.Tests.Core.Store;
 /// <summary>Validates platform error classification and versioned dirty-file tracking.</summary>
 [Category(TestCategory.Unit)]
 [Area(TestArea.Store)]
+[Scope(TestScope.Mutation)]
 public sealed class PlatformFileSystemTests
 {
     [Theory(DisplayName = "Windows filesystem: retries only transient sharing errors")]
@@ -24,6 +25,18 @@ public sealed class PlatformFileSystemTests
     public void PosixFileSystem_IsTransient_IsAlwaysFalse()
     {
         Assert.False(PosixFileSystem.Instance.IsTransient(new IOException("Injected filesystem error.")));
+    }
+
+    [Fact(DisplayName = "POSIX filesystem: open failure reports the operation and errno")]
+    public void PosixFileSystem_SyncFile_MissingPath_ReportsOpenErrno()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "POSIX descriptor sync only.");
+        string missing = Path.Combine(RepositoryTemporaryStorage.NewPath("tests", "lc_posix_"), "missing.dat");
+
+        var exception = Assert.Throws<IOException>(() => PosixFileSystem.Instance.SyncFile(missing));
+
+        Assert.StartsWith("open(", exception.Message, StringComparison.Ordinal);
+        Assert.Equal(2, exception.HResult);
     }
 
     [Fact(DisplayName = "Dirty files: an older sync cannot clear a concurrent rewrite")]
@@ -54,6 +67,86 @@ public sealed class PlatformFileSystemTests
         var dirty = Assert.Single(DirtyFileTracker.Snapshot(directory, static _ => true));
         Assert.Equal(Path.GetFullPath(published), dirty.Path);
         DirtyFileTracker.Delete(published);
+    }
+
+    [Fact(DisplayName = "Dirty files: cross-directory move leaves nothing dirty at the source")]
+    public void DirtyFileTracker_Move_AcrossDirectories_ForgetsSource()
+    {
+        string root = RepositoryTemporaryStorage.NewPath("tests", "lc_dirty_");
+        string source = Path.Combine(root, "staging", "seg_0.pos");
+        string destination = Path.Combine(root, "index", "seg_0.pos");
+        DirtyFileTracker.MarkWritten(source);
+
+        var moved = DirtyFileTracker.Move(source, destination);
+
+        Assert.Empty(DirtyFileTracker.Snapshot(Path.Combine(root, "staging"), static _ => true));
+        var dirty = Assert.Single(DirtyFileTracker.Snapshot(Path.Combine(root, "index"), static _ => true));
+        Assert.Equal(moved, dirty);
+        Assert.Equal(Path.GetFullPath(destination), dirty.Path);
+        DirtyFileTracker.ForgetDirectory(root);
+    }
+
+    [Fact(DisplayName = "Dirty files: durability baseline registers only untracked referenced files")]
+    public void DirtyFileTracker_RequireDurabilityBaseline_ReportsExaminedAndRegistered()
+    {
+        string directory = RepositoryTemporaryStorage.NewPath("tests", "lc_dirty_");
+        DirtyFileTracker.MarkWritten(Path.Combine(directory, "seg_0.pos"));
+
+        var first = DirtyFileTracker.RequireDurabilityBaseline(directory, 3, ["seg_0.pos", "seg_0.dic", "segments_3"]);
+        DirtyFileTracker.MarkDurableGeneration(directory, 3);
+        var repeated = DirtyFileTracker.RequireDurabilityBaseline(directory, 3, ["seg_0.pos", "seg_0.dic", "segments_3"]);
+
+        Assert.Equal(new DirtyFileTracker.DurabilityBaselineResult(Required: true, FilesExamined: 3, FilesRegistered: 2), first);
+        Assert.Equal(new DirtyFileTracker.DurabilityBaselineResult(Required: false, FilesExamined: 0, FilesRegistered: 0), repeated);
+        Assert.Equal(3, DirtyFileTracker.Snapshot(directory, static _ => true).Count);
+        DirtyFileTracker.ForgetDirectory(directory);
+    }
+
+    [Fact(DisplayName = "Directory delete: removes the tree and forgets its dirty files")]
+    public void FileOpenRetry_DeleteDirectory_RemovesTreeAndForgetsDirtyFiles()
+    {
+        string root = RepositoryTemporaryStorage.NewPath("tests", "lc_delete_dir_");
+        string nested = Path.Combine(root, "nested");
+        Directory.CreateDirectory(nested);
+        string file = Path.Combine(nested, "seg_0.pos");
+        File.WriteAllBytes(file, [1]);
+        DirtyFileTracker.MarkWritten(file);
+
+        FileOpenRetry.DeleteDirectory(root, recursive: true);
+
+        Assert.False(Directory.Exists(root));
+        Assert.Empty(DirtyFileTracker.Snapshot(nested, static _ => true));
+    }
+
+    [Fact(DisplayName = "Directory delete: a missing directory is ignored")]
+    public void FileOpenRetry_DeleteDirectory_MissingDirectory_DoesNotThrow()
+    {
+        string missing = RepositoryTemporaryStorage.NewPath("tests", "lc_delete_missing_");
+
+        FileOpenRetry.DeleteDirectory(missing, recursive: true);
+
+        Assert.False(Directory.Exists(missing));
+    }
+
+    [Fact(DisplayName = "Append text: each write is visible before the writer is disposed")]
+    public void FileOpenRetry_OpenAppendText_FlushesEachWrite()
+    {
+        string directory = RepositoryTemporaryStorage.NewPath("tests", "lc_append_");
+        string path = Path.Combine(directory, "slow-query.log");
+        Directory.CreateDirectory(directory);
+        try
+        {
+            using var writer = FileOpenRetry.OpenAppendText(path);
+            writer.Write("first");
+
+            using var reader = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var text = new StreamReader(reader);
+            Assert.Equal("first", text.ReadToEnd());
+        }
+        finally
+        {
+            FileOpenRetry.DeleteDirectory(directory, recursive: true);
+        }
     }
 
     /// <summary>Verifies recursive directory cleanup cannot retain stale process-wide dirty entries.</summary>

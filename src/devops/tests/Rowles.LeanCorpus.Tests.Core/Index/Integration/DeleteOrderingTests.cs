@@ -18,6 +18,7 @@ namespace Rowles.LeanCorpus.Tests.Core.Index;
 /// </summary>
 [Category(TestCategory.Integration)]
 [Area(TestArea.Index)]
+[Scope(TestScope.Mutation)]
 public sealed class DeleteOrderingTests : IClassFixture<TestDirectoryFixture>
 {
     private readonly TestDirectoryFixture _fixture;
