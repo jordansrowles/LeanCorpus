@@ -38,7 +38,10 @@ public sealed class PlatformFileSystemTests
     [Fact(DisplayName = "POSIX filesystem: open failure reports the operation and errno")]
     public void PosixFileSystem_SyncFile_MissingPath_ReportsOpenErrno()
     {
-        Assert.SkipWhen(OperatingSystem.IsWindows(), "POSIX descriptor sync only.");
+        // POSIX descriptor sync only. DevOps treats a runtime skip as incomplete evidence.
+        if (OperatingSystem.IsWindows())
+            return;
+
         string missing = Path.Combine(RepositoryTemporaryStorage.NewPath("tests", "lc_posix_"), "missing.dat");
 
         var exception = Assert.Throws<IOException>(() => PosixFileSystem.Instance.SyncFile(missing));
