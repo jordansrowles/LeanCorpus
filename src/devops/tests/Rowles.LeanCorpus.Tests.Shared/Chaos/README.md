@@ -34,3 +34,14 @@ Record a stable case identifier, concrete mutation or I/O plan, occurrence,
 segment layout and command sequence. Shrink both the commands and their embedded
 plans. Attach the minimal replay and bounded trace to the failing test through
 the existing evidence route. Keep a direct regression alongside the property.
+
+## Check format coverage on 5.0
+
+Enumerate the file descriptors in `CodecCatalog.Default.Files` on this branch.
+For each new postings or size-reduction format, generate valid input with the
+production writer and verify the clean round trip before applying mutations.
+Include existing compatibility fixtures for older readable versions. Apply frame
+mutations only to regions present in that version.
+
+Require a registered case or an asserted exemption with a reason for every
+descriptor. A new descriptor without either must fail the completeness check.
