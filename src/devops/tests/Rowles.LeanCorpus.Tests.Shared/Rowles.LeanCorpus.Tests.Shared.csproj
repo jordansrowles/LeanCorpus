@@ -16,4 +16,7 @@
     <Compile Remove="Analysis/*.cs" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Remove="Concurrency/DeterministicSchedule.cs" />
+  </ItemGroup>
 </Project>

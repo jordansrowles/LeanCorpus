@@ -61,11 +61,40 @@ public sealed class AsyncIndexingChunkedBatchTests : IClassFixture<TestDirectory
         DefaultAnalyser = analyser ?? new StandardAnalyser(),
     };
 
-    private static ConcurrentQueue<int> RecordAdmissions(IndexWriter writer)
+    private static IDisposable RecordAdmissions(IndexWriter writer, ConcurrentQueue<int> admissions)
+        => writer.RegisterSyncSink((in WriterSyncContext context) =>
+        {
+            if (context.Point == WriterSyncPoint.AsyncCommandAdmitted)
+                admissions.Enqueue(context.DocumentCount);
+        });
+
+    [Fact]
+    public void WriterRegistrationsAreIsolatedAndDisabledDispatchDoesNotAllocate()
     {
+        var config = Config(10);
+        using var firstDirectory = new MMapDirectory(SubDir("observer-first"));
+        using var secondDirectory = new MMapDirectory(SubDir("observer-second"));
+        using var first = new IndexWriter(firstDirectory, config);
+        using var second = new IndexWriter(secondDirectory, config);
         var admissions = new ConcurrentQueue<int>();
-        writer.AsyncCommandAdmittedForTests = admissions.Enqueue;
-        return admissions;
+        var previous = RecordAdmissions(first, admissions);
+        previous.Dispose();
+        using (RecordAdmissions(first, admissions))
+        {
+            previous.Dispose();
+            Assert.Throws<InvalidOperationException>(() => RecordAdmissions(first, admissions));
+            second.NotifySyncPoint(WriterSyncPoint.AsyncCommandAdmitted, 3);
+            first.NotifySyncPoint(WriterSyncPoint.AsyncCommandAdmitted, 5);
+            Assert.Equal(5, Assert.Single(admissions));
+        }
+
+        for (int i = 0; i < 1000; i++)
+            first.NotifySyncPoint(WriterSyncPoint.AsyncCommandAdmitted, i);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 10000; i++)
+            first.NotifySyncPoint(WriterSyncPoint.AsyncCommandAdmitted, i);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal(0L, allocated);
     }
 
     [Theory(DisplayName = "Async Chunked Batch: Commands Are Bounded By MaxQueuedDocs", Timeout = 60_000)]
@@ -78,7 +107,8 @@ public sealed class AsyncIndexingChunkedBatchTests : IClassFixture<TestDirectory
     {
         using var dir = new MMapDirectory(SubDir($"bounded-{maxQueuedDocs}-{documents}"));
         using var writer = new IndexWriter(dir, Config(maxQueuedDocs));
-        var admissions = RecordAdmissions(writer);
+        var admissions = new ConcurrentQueue<int>();
+        using var registration = RecordAdmissions(writer, admissions);
 
         await writer.AddDocumentsAsync(MakeDocs(documents), TestContext.Current.CancellationToken)
             .AsTask().WaitAsync(OperationTimeout, TestContext.Current.CancellationToken);
@@ -95,7 +125,8 @@ public sealed class AsyncIndexingChunkedBatchTests : IClassFixture<TestDirectory
     {
         using var dir = new MMapDirectory(SubDir(nameof(UnlimitedQueue_AdmitsOneCommand)));
         using var writer = new IndexWriter(dir, Config(maxQueuedDocs: 0));
-        var admissions = RecordAdmissions(writer);
+        var admissions = new ConcurrentQueue<int>();
+        using var registration = RecordAdmissions(writer, admissions);
 
         await writer.AddDocumentsAsync(MakeDocs(75), TestContext.Current.CancellationToken);
 
@@ -107,7 +138,8 @@ public sealed class AsyncIndexingChunkedBatchTests : IClassFixture<TestDirectory
     {
         using var dir = new MMapDirectory(SubDir(nameof(CancellationBeforeAdmission_IndexesNothing)));
         using var writer = new IndexWriter(dir, Config(maxQueuedDocs: 10));
-        var admissions = RecordAdmissions(writer);
+        var admissions = new ConcurrentQueue<int>();
+        using var registration = RecordAdmissions(writer, admissions);
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
 
@@ -128,7 +160,8 @@ public sealed class AsyncIndexingChunkedBatchTests : IClassFixture<TestDirectory
         using var entered = new ManualResetEventSlim();
         using var release = new ManualResetEventSlim();
         using var writer = new IndexWriter(dir, Config(maxQueuedDocs: 10, new BlockingAnalyser(entered, release)));
-        var admissions = RecordAdmissions(writer);
+        var admissions = new ConcurrentQueue<int>();
+        using var registration = RecordAdmissions(writer, admissions);
         using var cancellation = new CancellationTokenSource();
 
         Task batch = writer.AddDocumentsAsync(MakeDocs(35), cancellation.Token).AsTask();
@@ -259,7 +292,8 @@ public sealed class AsyncIndexingChunkedBatchTests : IClassFixture<TestDirectory
         config.MaxTokensPerDocument = 3;
         config.TokenBudgetPolicy = TokenBudgetPolicy.Reject;
         using var writer = new IndexWriter(dir, config);
-        var admissions = RecordAdmissions(writer);
+        var admissions = new ConcurrentQueue<int>();
+        using var registration = RecordAdmissions(writer, admissions);
         var docs = MakeDocs(35);
         docs[23] = MakeDoc(23, "one two three four five");
 
