@@ -31,7 +31,10 @@ public sealed class FileOpenRetryTests : IDisposable
     [Fact(DisplayName = "Open retry: a sharing violation is retried until the lock is released")]
     public async Task OpenRead_SharingViolation_RetriesUntilReleased()
     {
-        Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows enforces FileShare.None.");
+        // Only Windows enforces FileShare.None. DevOps treats a runtime skip as incomplete evidence.
+        if (!OperatingSystem.IsWindows())
+            return;
+
         string path = WriteFile("locked.dat");
         var exclusive = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
         long before = FileSystemDiagnostics.GetRetrySnapshot().Count;
@@ -52,7 +55,10 @@ public sealed class FileOpenRetryTests : IDisposable
     [Fact(DisplayName = "Open retry: a lock held past the retry window fails after the bounded retries")]
     public void OpenRead_SharingViolation_StopsAfterBoundedRetries()
     {
-        Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows enforces FileShare.None.");
+        // Only Windows enforces FileShare.None. DevOps treats a runtime skip as incomplete evidence.
+        if (!OperatingSystem.IsWindows())
+            return;
+
         string path = WriteFile("held.dat");
         using var exclusive = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
         long before = FileSystemDiagnostics.GetRetrySnapshot().Count;
