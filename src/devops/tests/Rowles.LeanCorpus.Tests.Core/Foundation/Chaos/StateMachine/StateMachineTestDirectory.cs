@@ -10,7 +10,7 @@ internal sealed class StateMachineTestDirectory : IDisposable
     public StateMachineTestDirectory(string? tempRoot = null)
     {
         Path = System.IO.Path.Combine(
-            tempRoot ?? RepositoryTemporaryStorage.GetAreaRoot("tests"),
+            tempRoot ?? RepositoryTemporaryStorage.GetAreaRoot("chaos"),
             "LeanCorpus_StateMachine",
             Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Path);

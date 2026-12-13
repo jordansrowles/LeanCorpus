@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Tests.Core.Store;
 using System.Collections.Immutable;
 using FsCheck;
 using FsCheck.Experimental;
@@ -57,6 +58,13 @@ internal sealed class TwoPhaseCommitHarness : IDisposable
     public void Delete(string id) => Writer.DeleteDocuments(new TermQuery("id", id));
 
     public void Prepare() => Writer.PrepareCommit();
+
+    public void FailPublication()
+    {
+        using var plan = new StorageFaultPlan(_indexPath, new StorageRule(FileOperation.Move, StorageEffect.Fail, ""));
+        Assert.ThrowsAny<IOException>(() => Writer.Commit());
+        Writer.Rollback();
+    }
 
     public void Commit() => Writer.Commit();
 
@@ -185,6 +193,7 @@ internal sealed class TwoPhaseCommitMachine : Machine<TwoPhaseCommitHarness, Two
         }
         else
             choices.Add((20, Constant(new TwoPhaseRollbackOperation())));
+            choices.Add((5, Constant(new FailedPublicationOperation())));
         return Gen.Frequency(choices.ToArray());
     }
 
@@ -193,4 +202,20 @@ internal sealed class TwoPhaseCommitMachine : Machine<TwoPhaseCommitHarness, Two
     private static Gen<Operation<TwoPhaseCommitHarness, TwoPhaseCommitModel>> Constant(TwoPhaseCommitOperation operation) => Gen.Constant<Operation<TwoPhaseCommitHarness, TwoPhaseCommitModel>>(operation);
     private sealed class TwoPhaseSetup : Setup<TwoPhaseCommitHarness, TwoPhaseCommitModel> { public override TwoPhaseCommitModel Model() => TwoPhaseCommitModel.Empty; public override TwoPhaseCommitHarness Actual() => new(); }
     private sealed class TwoPhaseTearDown : TearDown<TwoPhaseCommitHarness> { public override void Actual(TwoPhaseCommitHarness actual) => actual.Dispose(); }
+}
+
+internal sealed class FailedPublicationOperation : TwoPhaseCommitOperation
+{
+    public override bool Pre(TwoPhaseCommitModel model) => model.HasPreparedCommit;
+    public override TwoPhaseCommitModel Run(TwoPhaseCommitModel model) => model.Rollback();
+
+    public override Property Check(TwoPhaseCommitHarness actual, TwoPhaseCommitModel model)
+    {
+        actual.FailPublication();
+        actual.AssertPrepared(false);
+        actual.AssertCommitted(model.Committed);
+        return Succeeds();
+    }
+
+    public override string ToString() => "ArmIOFault(Move), Commit(), ClearIOFaults(), Rollback()";
 }

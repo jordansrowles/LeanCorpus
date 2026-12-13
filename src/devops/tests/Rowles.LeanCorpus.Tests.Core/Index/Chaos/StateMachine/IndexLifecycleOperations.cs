@@ -138,3 +138,17 @@ internal sealed class ReopenOperation : IndexLifecycleOperation
 
     public override string ToString() => "Reopen()";
 }
+
+internal sealed class ObserveCommitOperation : IndexLifecycleOperation
+{
+    public override IndexModel Run(IndexModel model) => model.Commit();
+
+    public override Property Check(IndexHarness actual, IndexModel model)
+    {
+        actual.ObservePublication();
+        actual.AssertCommitted(model);
+        return Succeeds();
+    }
+
+    public override string ToString() => "ObservePublication()";
+}

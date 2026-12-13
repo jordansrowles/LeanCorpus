@@ -1,4 +1,5 @@
-﻿using Rowles.LeanCorpus.Tests.Core.Infrastructure;
+﻿using Rowles.LeanCorpus.Diagnostics;
+using Rowles.LeanCorpus.Tests.Core.Infrastructure;
 
 namespace Rowles.LeanCorpus.Tests.Core.Index.Chaos.StateMachine;
 
@@ -37,6 +38,16 @@ internal sealed class IndexReaderLifecycleHarness : IDisposable
 
     public void Update(ModelDocument replacement) =>
         _writer.UpdateDocument("id", replacement.Id, replacement.ToLeanDocument());
+
+    internal void ObservePublication()
+    {
+        var reached = new List<StoreCheckpoint>();
+        using var observer = _writer.RegisterCheckpointObserver(reached.Add);
+        _writer.Commit();
+        Assert.Null(observer.Failure);
+        Assert.Contains(StoreCheckpoint.AfterCommitPublication, reached);
+        Assert.Equal(StoreCheckpoint.CommitReturned, reached.Last());
+    }
 
     public void Commit() => _writer.Commit();
 

@@ -1,4 +1,5 @@
-﻿using System.Globalization;
+﻿using Rowles.LeanCorpus.Tests.Core.Store;
+using System.Globalization;
 using Rowles.LeanCorpus.Tests.Core.Infrastructure;
 
 namespace Rowles.LeanCorpus.Tests.Core.Index.Chaos.StateMachine;
@@ -84,6 +85,22 @@ internal sealed class BackupRestoreHarness : IDisposable
         if (artifact.RequiresParent)
             Assert.Contains(manifest.Files, static file => !file.PresentInBackup);
         Assert.Throws<InvalidDataException>(() => IndexBackup.ValidateBackup(backupPath));
+    }
+
+    internal void FailRestoreWrite(BackupArtifactModel artifact, int restoreId)
+    {
+        string target = GetRestorePath(restoreId);
+        Directory.CreateDirectory(target);
+        string sentinel = Path.Combine(target, "existing-target.txt");
+        File.WriteAllText(sentinel, "preserved");
+        var chain = artifact.ChainIds.Select(GetBackupPath).ToArray();
+        using var plan = new StorageFaultPlan(_restoreRoot,
+            new StorageRule(FileOperation.Write, StorageEffect.PartialWrite, ".tmp", Bytes: 1));
+        var options = new IndexRestoreOptions { OverwriteTargetDirectory = true };
+        Assert.ThrowsAny<IOException>(() => IndexBackup.Restore(chain, target, options));
+        Assert.Equal("preserved", File.ReadAllText(sentinel));
+        Assert.Empty(Directory.GetFiles(target, "segments_*"));
+        Assert.Empty(Directory.GetDirectories(_restoreRoot, Path.GetFileName(target) + ".restore.*.tmp"));
     }
 
     public IndexRestoreResult Restore(BackupArtifactModel artifact, int restoreId)

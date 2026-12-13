@@ -81,6 +81,9 @@ internal sealed class BackupRestoreMachine : Machine<BackupRestoreHarness, Backu
             choices.Add((8, Gen.Elements(validates)));
             choices.Add((8, Gen.Elements(restores)));
 
+            if (BackupRestoreMeasurement.Current?.TempRoot is null)
+                choices.Add((2, Constant(new FailedRestoreWriteOperation(healthyBackups[0].Id, model.NextRestoreId))));
+
             var standaloneIncrementals = healthyBackups
                 .Where(static backup => backup.IsIncremental && backup.RequiresParent)
                 .Select(backup => (Operation<BackupRestoreHarness, BackupRestoreModel>)new ValidateStandaloneIncrementalOperation(backup.Id))

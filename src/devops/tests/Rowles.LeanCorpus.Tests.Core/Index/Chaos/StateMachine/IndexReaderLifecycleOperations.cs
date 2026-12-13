@@ -141,3 +141,17 @@ internal sealed class ReaderReleaseOperation(int leaseId) : IndexReaderLifecycle
 
     public override string ToString() => $"Release({leaseId})";
 }
+
+internal sealed class ObserveReaderCommitOperation : IndexReaderLifecycleOperation
+{
+    public override IndexReaderLifecycleModel Run(IndexReaderLifecycleModel model) => model.Commit();
+
+    public override Property Check(IndexReaderLifecycleHarness actual, IndexReaderLifecycleModel model)
+    {
+        actual.ObservePublication();
+        actual.AssertCurrentGeneration(model.ManagerGeneration);
+        return Succeeds();
+    }
+
+    public override string ToString() => "ObservePublication()";
+}

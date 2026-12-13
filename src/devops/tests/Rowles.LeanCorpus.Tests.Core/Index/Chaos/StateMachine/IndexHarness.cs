@@ -1,4 +1,5 @@
-﻿using System.Globalization;
+﻿using Rowles.LeanCorpus.Diagnostics;
+using System.Globalization;
 using Rowles.LeanCorpus.Tests.Core.Infrastructure;
 
 namespace Rowles.LeanCorpus.Tests.Core.Index.Chaos.StateMachine;
@@ -56,6 +57,16 @@ internal sealed class IndexHarness : IDisposable
         Writer.UpdateDocuments(
             new TermQuery("id", replacement.Id),
             replacement.ToLeanDocument());
+    }
+
+    internal void ObservePublication()
+    {
+        var reached = new List<StoreCheckpoint>();
+        using var observer = Writer.RegisterCheckpointObserver(reached.Add);
+        Writer.Commit();
+        Assert.Null(observer.Failure);
+        Assert.Contains(StoreCheckpoint.AfterCommitPublication, reached);
+        Assert.Equal(StoreCheckpoint.CommitReturned, reached.Last());
     }
 
     public void Commit()
