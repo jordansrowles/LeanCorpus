@@ -37,6 +37,8 @@ public sealed partial class IndexWriter : IDisposable
     // --- Commit state ---
     private long _nextSequenceNumber;
     private int _nextSegmentOrdinal;
+    private int _publishedGeneration;
+    private long _publishedContentToken;
     private int _commitGeneration;
     private long _contentToken;
     private bool _contentChangedSinceCommit;
@@ -1099,10 +1101,16 @@ public sealed partial class IndexWriter : IDisposable
         }
     }
     /// <summary>Gets the latest locally published commit generation.</summary>
-    public int CurrentCommitGeneration => Volatile.Read(ref _commitGeneration);
+    public int CurrentCommitGeneration => Volatile.Read(ref _publishedGeneration);
 
     /// <summary>Gets the content token for the latest locally published commit.</summary>
-    public long CurrentContentToken => Volatile.Read(ref _contentToken);
+    public long CurrentContentToken => Volatile.Read(ref _publishedContentToken);
+
+    internal void RecordPublication(int generation)
+    {
+        Volatile.Write(ref _publishedContentToken, _contentToken);
+        Volatile.Write(ref _publishedGeneration, generation);
+    }
 
     /// <summary>
     /// Gets a bounded breakdown of this writer's most recent commit-publishing operation: phase
