@@ -21,6 +21,14 @@ public sealed class PlatformFileSystemTests
         Assert.Equal(expected, WindowsFileSystem.Instance.IsTransient(exception));
     }
 
+    [Fact(DisplayName = "Windows filesystem: a non-IO exception is never transient")]
+    public void WindowsFileSystem_IsTransient_NonIoException_IsFalse()
+    {
+        var exception = new InvalidOperationException("Injected error.") { HResult = unchecked((int)0x80070020) };
+
+        Assert.False(WindowsFileSystem.Instance.IsTransient(exception));
+    }
+
     [Fact(DisplayName = "POSIX filesystem: does not retry BCL filesystem errors")]
     public void PosixFileSystem_IsTransient_IsAlwaysFalse()
     {
