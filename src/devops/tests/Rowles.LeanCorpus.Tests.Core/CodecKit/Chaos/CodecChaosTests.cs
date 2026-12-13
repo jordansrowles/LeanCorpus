@@ -1,0 +1,160 @@
+using System.Buffers;
+using Rowles.LeanCorpus.Codecs.CodecKit;
+using Rowles.LeanCorpus.Codecs.CodecKit.Checksum;
+using Rowles.LeanCorpus.Codecs.CodecKit.Codecs;
+using Rowles.LeanCorpus.Codecs.CodecKit.Enums;
+using Rowles.LeanCorpus.Codecs.CodecKit.Exceptions;
+using Rowles.LeanCorpus.Tests.Core.Infrastructure;
+using Rowles.LeanCorpus.Tests.Shared.Chaos;
+
+namespace Rowles.LeanCorpus.Tests.Core.CodecKit;
+
+[Category(TestCategory.Chaos)]
+[Area(TestArea.CodecKit)]
+public sealed class CodecChaosTests(ChaosDirectoryFixture fixture) : IClassFixture<ChaosDirectoryFixture>
+{
+    [Fact]
+    public void EveryMutationReplaysExactly()
+    {
+        byte[] source = [1, 2, 3];
+        byte[][] expected = [[1], [1, 3, 3], [1, 9, 3], [1, 3], [1, 9, 2, 3], [1, 2, 2, 3], [1, 2, 3, 9]];
+        var ids = new HashSet<ChaosCaseId>();
+        foreach (var kind in Enum.GetValues<MutationKind>())
+        {
+            var id = new ChaosCaseId("bytes", "body", kind.ToString());
+            Assert.True(ids.Add(id));
+            var step = new ByteMutation(kind, kind == MutationKind.Append ? 3 : 1, 1,
+                kind == MutationKind.FlipBit ? [0] : [9]);
+            var replay = new ChaosReplayEnvelope(1, id, [step], [1]);
+            string json = replay.Serialise();
+            var restored = ChaosReplayEnvelope.Parse(json);
+            Assert.Equal(json, restored.Serialise());
+            Assert.Equal(expected[(int)kind], restored.Replay(source, new()));
+        }
+        Assert.Throws<InvalidDataException>(() => new ByteMutation(MutationKind.Insert, 0, 0, [1]).Apply(source, 3));
+        Assert.Equal(new byte[] { 1, 2, 3 }, source);
+    }
+
+    [Fact]
+    public void TruncationLeavesReaderAtItsOriginalPosition()
+    {
+        Check(Codec.Int32LE, 42);
+        Check(Codec.Int64LE, long.MaxValue);
+        Check(Codec.VarInt32, int.MaxValue);
+        Check(Codec.VarUInt32, uint.MaxValue);
+        Check(Codec.VarInt64, long.MaxValue);
+        Check(Codec.Float32LE, 0.25f);
+        Check(Codec.Float64LE, 0.125);
+        Check(Codec.Utf8String(4), "test");
+        Check(Codec.BytesOwned(3), new byte[] { 1, 2, 3 });
+        Check(Codec.Optional(Codec.Utf8String(4), Codec.Bool), "test");
+        Check(Codec.Int32LE.Repeat(2), (IReadOnlyList<int>)[1, 2]);
+        Check(Codec.Record<byte>().Field("value", v => v, Codec.UInt8).Build<byte>(v => v), (byte)42);
+        Check(Codec.Choice<byte, byte>(Codec.UInt8, Codec.Case<byte, byte>((byte)42, "answer", Codec.UInt8)), (byte)42);
+        Check(Codec.LengthPrefixed(Codec.VarUInt32, Codec.Utf8StringRemaining(), TrailingDataPolicy.Allow), "text");
+        Check(Codec.FixedFrame(4, Codec.Int32LE, FramePadding.Exact, TrailingDataPolicy.Allow), 42);
+        Check(Codec.WithChecksum(Codec.Int32LE, ChecksumAlgorithms.Crc32, ChecksumPlacement.Header), 42);
+        Check(Codec.WithCompression(Codec.BytesOwned(3)), new byte[] { 1, 2, 3 });
+    }
+
+    private static void Check<T>(ICodec<T> codec, T value)
+    {
+        byte[] encoded = Codec.EncodeToArray(codec, value);
+        for (int length = 0; length < encoded.Length; length++)
+        {
+            byte[] input = [0x42, .. encoded.AsSpan(0, length)];
+            var reader = new SequenceReader<byte>(new ReadOnlySequence<byte>(input));
+            reader.Advance(1);
+            try
+            {
+                codec.Decode(ref reader, new CodecContext(CodecOptions.Default, CodecRegistry.Default));
+                Assert.Fail($"Accepted a truncated {codec.GetType().Name} at {length}/{encoded.Length}.");
+            }
+            catch (CodecException)
+            {
+                Assert.Equal(1L, reader.Consumed);
+            }
+        }
+    }
+
+    [Fact]
+    public void EveryCataloguedFrameRejectsCorruption()
+    {
+        var remaining = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "leancorpus.term-dictionary.data",
+            "leancorpus.postings.data",
+            "leancorpus.norms.data",
+            "leancorpus.field-lengths.data",
+            "leancorpus.stored-fields.data",
+            "leancorpus.stored-fields.index",
+            "leancorpus.term-vectors.data",
+            "leancorpus.term-vectors.index",
+            "leancorpus.doc-values.numeric",
+            "leancorpus.doc-values.sorted",
+            "leancorpus.doc-values.sorted-set",
+            "leancorpus.doc-values.sorted-numeric",
+            "leancorpus.doc-values.binary",
+            "leancorpus.doc-values.int64",
+            "leancorpus.doc-values.int64-sorted-numeric",
+            "leancorpus.doc-values.shape",
+            "leancorpus.numeric-structures.bkd",
+            "leancorpus.numeric-structures.int64-bkd",
+            "leancorpus.numeric-structures.packed-bkd",
+            "leancorpus.numeric-structures.numeric-index",
+            "leancorpus.numeric-structures.int64-numeric-index",
+            "leancorpus.vectors.float32",
+            "leancorpus.vectors.quantised",
+            "leancorpus.vectors.hnsw",
+            "leancorpus.vectors.graph",
+            "leancorpus.deletes.live-docs",
+            "leancorpus.deletes.parent-bitset",
+            "leancorpus.segment-store.metadata",
+            "leancorpus.segment-store.statistics",
+            "leancorpus.segment-store.compound",
+            "leancorpus.segment-store.commit",
+            "leancorpus.segment-store.commit-statistics",
+            "leancorpus.segment-store.migration-state",
+        };
+        Directory.CreateDirectory(fixture.Path);
+        foreach (var file in CodecCatalog.Default.Files)
+        {
+            Assert.True(remaining.Remove(file.FormatId), file.FormatId);
+            if (file.CurrentFormatVersion is not int version)
+            {
+                // Commit and segment metadata are externally framed, and compound files are containers.
+                Assert.StartsWith("leancorpus.segment-store.", file.FormatId);
+                Assert.Equal(CodecAccessKind.External, file.AccessKind);
+                continue;
+            }
+
+            string path = Path.Combine(fixture.Path, file.FormatId);
+            foreach (byte[] body in new byte[][] { [], [42], [1, 2, 3, 4] })
+            {
+                CodecFileWriter.WriteAtomically(path, file.FormatId, version, false, output => output.WriteBytes(body));
+                var bytes = File.ReadAllBytes(path);
+                using (var input = new IndexInput(path))
+                using (var session = CodecFileReader.Open(input, file))
+                {
+                    session.ValidateChecksum();
+                    Assert.Equal(body, session.ReadBody());
+                }
+
+                int[] offsets = [0, 4, 5, 9, 10, 14, 15, 16, bytes.Length - 16, bytes.Length - 1];
+                foreach (int offset in offsets.Append(16 + file.FormatId.Length).Distinct())
+                {
+                    var mutation = new ByteMutation(MutationKind.FlipBit, offset, 1, [0]);
+                    File.WriteAllBytes(path, mutation.Apply(bytes, 1024));
+                    Assert.Throws<CodecFileException>(() =>
+                    {
+                        using var input = new IndexInput(path);
+                        using var session = CodecFileReader.Open(input, file);
+                        session.ValidateChecksum();
+                    });
+                }
+                File.Delete(path);
+            }
+        }
+        Assert.Empty(remaining);
+    }
+}

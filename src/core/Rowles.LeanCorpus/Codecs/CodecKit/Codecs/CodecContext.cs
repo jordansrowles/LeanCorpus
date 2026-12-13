@@ -119,7 +119,8 @@ public sealed class CodecContext
     /// </summary>
     public void Rewind(ref SequenceReader<byte> reader, CodecCheckpoint checkpoint)
     {
-        reader = new SequenceReader<byte>(checkpoint.Sequence.Slice(checkpoint.Position));
+        reader = new SequenceReader<byte>(checkpoint.Sequence);
+        reader.Advance(checkpoint.Sequence.GetOffset(checkpoint.Position));
     }
 
     #endregion
