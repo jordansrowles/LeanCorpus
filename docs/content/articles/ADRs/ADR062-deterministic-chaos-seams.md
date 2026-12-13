@@ -40,3 +40,9 @@ unregistered and unmatched paths against ordinary operations. Treat a killed
 process as evidence about process failure. Model lost writes separately, using
 observations of flush, file sync and directory sync independent of the writer's
 dirty file tracker. Retain failing replay plans through the ADR030 test route.
+
+## Changes
+
+| Date | Type | Change | Reference |
+| --- | --- | --- | --- |
+| 2026-12-13 | Proposed | Define scoped storage faults and publication observations. | #126 |
