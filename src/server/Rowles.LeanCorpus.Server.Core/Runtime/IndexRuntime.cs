@@ -21,7 +21,17 @@ internal sealed class IndexRuntime : IDisposable, IAsyncDisposable
     private int _disposed;
     private Exception? _lastRefreshFailure;
 
-    internal Action? BeforeRefreshForTesting { get; set; }
+    private ServerSyncRegistration<Action<ServerSyncContext>>? _observer;
+
+    internal IDisposable RegisterSyncSink(Action<ServerSyncContext> callback)
+    {
+        ArgumentNullException.ThrowIfNull(callback);
+        var registration = new ServerSyncRegistration<Action<ServerSyncContext>>(callback,
+            current => Interlocked.CompareExchange(ref _observer, null, current));
+        if (Interlocked.CompareExchange(ref _observer, registration, null) is not null)
+            throw new InvalidOperationException("A sync point observer is already attached.");
+        return registration;
+    }
 
     private readonly Func<ValueTask> _closePhysical;
 
@@ -173,7 +183,7 @@ internal sealed class IndexRuntime : IDisposable, IAsyncDisposable
             {
                 try
                 {
-                    BeforeRefreshForTesting?.Invoke();
+                    Volatile.Read(ref _observer)?.Callback(new ServerSyncContext(this, ServerSyncPoint.BeforeRefresh));
                     _physical.RefreshUnderOperation(operation);
                     using var lease = _physical.AcquireSearcherUnderOperation(operation);
                     visible = _physical.ConsecutiveRefreshFailures == 0 && lease.ContentToken == contentToken;

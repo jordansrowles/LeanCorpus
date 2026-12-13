@@ -207,13 +207,23 @@ internal sealed class LocalIndexRegistry : IDisposable
     internal async ValueTask<LocalIndexHandle?> CreateReservedAsync(IndexRegistration registration, CancellationToken cancellationToken)
     {
         LocalIndexHandle? handle = await ReserveAndCreateAsync(registration, cancellationToken).ConfigureAwait(false);
-        if (handle is not null && ReservedForTesting is { } reserved)
-            await reserved(registration.Name).ConfigureAwait(false);
+        if (handle is not null && Volatile.Read(ref _observer) is { } observer)
+            await observer.Callback(new ServerSyncContext(this, ServerSyncPoint.Reserved, Name: registration.Name)).ConfigureAwait(false);
         return handle;
     }
 
     /// <summary>Gets or sets a callback awaited after a reservation's storage is created; tests use it to pause there.</summary>
-    internal Func<string, ValueTask>? ReservedForTesting { get; set; }
+    private ServerSyncRegistration<Func<ServerSyncContext, ValueTask>>? _observer;
+
+    internal IDisposable RegisterSyncSink(Func<ServerSyncContext, ValueTask> callback)
+    {
+        ArgumentNullException.ThrowIfNull(callback);
+        var registration = new ServerSyncRegistration<Func<ServerSyncContext, ValueTask>>(callback,
+            current => Interlocked.CompareExchange(ref _observer, null, current));
+        if (Interlocked.CompareExchange(ref _observer, registration, null) is not null)
+            throw new InvalidOperationException("A sync point observer is already attached.");
+        return registration;
+    }
 
     private async ValueTask<LocalIndexHandle?> ReserveAndCreateAsync(IndexRegistration registration, CancellationToken cancellationToken)
     {
