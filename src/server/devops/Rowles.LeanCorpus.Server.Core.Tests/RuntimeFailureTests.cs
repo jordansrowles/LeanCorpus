@@ -1,4 +1,5 @@
-﻿using Rowles.LeanCorpus.Document;
+﻿using Rowles.LeanCorpus.Index.Indexer;
+using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Document.Fields;
 using Rowles.LeanCorpus.Search.Queries;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
@@ -49,19 +50,22 @@ public sealed class RuntimeFailureTests
         {
             runtime.Writer.AddDocument(Document());
             long sequence = runtime.MarkWrite();
-            runtime.Writer.Config.CommitBeforePublication = _ => throw new IOException("controlled pre-publication failure");
+            using var registration = runtime.Writer.RegisterSyncSink((in WriterSyncContext context) =>
+            {
+                if (context.Point == WriterSyncPoint.CommitBeforePublication)
+                    throw new IOException("controlled pre-publication failure");
+            });
             Task<LocalCommitReceipt> waiting = runtime.Commits.WaitUntilCommittedAsync(sequence, TestContext.Current.CancellationToken).AsTask();
             Assert.True(runtime.Commits.Commit() is CommitFailed);
             Assert.True(handle.Health.IsDegraded);
             Assert.False(waiting.IsCompleted);
-            runtime.Writer.Config.CommitBeforePublication = null;
+            registration.Dispose();
             Assert.True(runtime.Commits.Commit(refresh: true) is CommitPublished);
             Assert.True((await waiting.WaitAsync(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken)).IsDurable);
             Assert.False(handle.Health.IsDegraded);
         }
         finally
         {
-            runtime.Writer.Config.CommitBeforePublication = null;
             await handle.DisposeAsync();
             Directory.Delete(path, recursive: true);
         }
@@ -82,15 +86,15 @@ public sealed class RuntimeFailureTests
             runtime.Writer.AddDocument(Document());
             long sequence = runtime.MarkWrite();
             Task<LocalCommitReceipt> waiter = runtime.Commits.WaitUntilCommittedAsync(sequence, TestContext.Current.CancellationToken).AsTask();
-            runtime.Writer.Config.CommitBeforePublication = _ =>
+            using var registration = runtime.Writer.RegisterSyncSink((in WriterSyncContext context) =>
             {
-                if (Interlocked.Increment(ref attempts) == 1)
+                if (context.Point == WriterSyncPoint.CommitBeforePublication && Interlocked.Increment(ref attempts) == 1)
                 {
                     firstCommitEntered.TrySetResult();
                     releaseFirstCommit.Task.GetAwaiter().GetResult();
                     throw new IOException("controlled recoverable first-attempt failure");
                 }
-            };
+            });
 
             Task<CommitResult> first = Task.Run(() => runtime.Commits.Commit());
             await firstCommitEntered.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
@@ -115,7 +119,6 @@ public sealed class RuntimeFailureTests
         finally
         {
             releaseFirstCommit.TrySetResult();
-            runtime.Writer.Config.CommitBeforePublication = null;
             await handle.DisposeAsync();
             Directory.Delete(path, recursive: true);
         }
