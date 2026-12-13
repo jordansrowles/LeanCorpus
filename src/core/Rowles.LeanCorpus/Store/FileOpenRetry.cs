@@ -37,7 +37,9 @@ internal static class FileOpenRetry
         {
             try
             {
-                return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+                var observer = FileOperationInterception.Resolve(path);
+                observer?.Before(FileOperation.Open, path);
+                return FileOperationInterception.Wrap(observer, path, new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read));
             }
             catch (Exception ex) when (ShouldRetry(ex, ref retries))
             {
@@ -100,9 +102,11 @@ internal static class FileOpenRetry
     /// </summary>
     internal static Stream Open(string path, FileMode mode, FileAccess access, FileShare share)
     {
+        var observer = FileOperationInterception.Resolve(path);
+        observer?.Before(FileOperation.Open, path);
         var stream = new FileStream(path, mode, access, share);
         RecordCreation(mode);
-        return stream;
+        return FileOperationInterception.Wrap(observer, path, stream);
     }
 
     /// <summary>
@@ -112,9 +116,11 @@ internal static class FileOpenRetry
     internal static Stream Open(string path, FileMode mode, FileAccess access, FileShare share,
         int bufferSize, FileOptions options)
     {
+        var observer = FileOperationInterception.Resolve(path);
+        observer?.Before(FileOperation.Open, path);
         var stream = new FileStream(path, mode, access, share, bufferSize, options);
         RecordCreation(mode);
-        return stream;
+        return FileOperationInterception.Wrap(observer, path, stream);
     }
 
     /// <summary>
@@ -127,9 +133,11 @@ internal static class FileOpenRetry
         FileOptions options = FileOptions.None,
         long preallocationSize = 0)
     {
+        var observer = FileOperationInterception.Resolve(path);
+        observer?.Before(FileOperation.Open, path);
         var stream = new TrackedIndexFileStream(path, bufferSize, options, preallocationSize);
         Diagnostics.FileSystemDiagnostics.RecordFileCreated();
-        return stream;
+        return FileOperationInterception.Wrap(observer, path, stream);
     }
 
     /// <summary>Flushes a facade-created file stream through to durable storage.</summary>
@@ -141,7 +149,10 @@ internal static class FileOpenRetry
         bool succeeded = false;
         try
         {
-            ((FileStream)stream).Flush(flushToDisk: true);
+            if (stream is IInterceptedFile intercepted)
+                intercepted.FlushToDisk();
+            else
+                ((FileStream)stream).Flush(flushToDisk: true);
             succeeded = true;
         }
         finally
@@ -166,6 +177,7 @@ internal static class FileOpenRetry
         {
             try
             {
+                FileOperationInterception.Resolve(path)?.Before(FileOperation.Delete, path);
                 File.Delete(path);
                 DirtyFileTracker.Delete(path);
                 Diagnostics.StoreTelemetry.RecordDelete("deleted", startedAt);
@@ -196,6 +208,7 @@ internal static class FileOpenRetry
         {
             try
             {
+                FileOperationInterception.Resolve(destPath)?.Before(FileOperation.Move, destPath);
                 File.Move(sourcePath, destPath, overwrite);
                 return DirtyFileTracker.Move(sourcePath, destPath);
             }
@@ -238,6 +251,7 @@ internal static class FileOpenRetry
         {
             try
             {
+                FileOperationInterception.Resolve(destPath)?.Before(FileOperation.Copy, destPath);
                 File.Copy(sourcePath, destPath, overwrite);
                 DirtyFileTracker.MarkWritten(destPath);
                 return;

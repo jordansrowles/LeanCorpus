@@ -87,6 +87,8 @@ internal static class CommitManager
             writer.Config.UseCompoundFile,
             writer.CompoundPacks,
             writer.PackTotalsAtLastOperation);
+        context.OnPublished = writer.RecordPublication;
+        context.TestObserver = writer.CheckpointObserver;
         writer.ActiveCommit = context;
         return context;
     }
@@ -500,6 +502,7 @@ internal static class CommitManager
 
         writer.CommitGeneration = recovery.Generation;
         writer.ContentToken = recovery.ContentToken;
+        writer.RecordPublication(recovery.Generation);
 
         var dirPath = directory.DirectoryPath;
         writer.CommittedSegments.AddRange(recovery.SegmentInfos);

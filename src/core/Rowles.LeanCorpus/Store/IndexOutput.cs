@@ -12,7 +12,7 @@ public sealed class IndexOutput : IDisposable, ISequentialIndexOutput
 {
     private const int BufferSize = 65536;
 
-    private readonly FileStream _stream;
+    private readonly Stream _stream;
     private byte[]? _buffer;
     private readonly bool _durable;
     private readonly bool _dropPageCache;
@@ -57,7 +57,7 @@ public sealed class IndexOutput : IDisposable, ISequentialIndexOutput
         long preallocationSize = 0)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(preallocationSize);
-        _stream = (FileStream)FileOpenRetry.CreateTrackedIndexFile(
+        _stream = FileOpenRetry.CreateTrackedIndexFile(
             filePath,
             bufferSize: 1,
             options: FileOptions.SequentialScan,
@@ -296,7 +296,7 @@ public sealed class IndexOutput : IDisposable, ISequentialIndexOutput
             {
                 try
                 {
-                    NativeMethods.posix_fadvise(_stream.SafeFileHandle, 0, _stream.Length, NativeMethods.POSIX_FADV_DONTNEED);
+                    NativeMethods.posix_fadvise(FileOperationInterception.Underlying(_stream).SafeFileHandle, 0, _stream.Length, NativeMethods.POSIX_FADV_DONTNEED);
                 }
                 catch (Exception ex) { Diagnostics.LeanCorpusActivitySource.TraceSwallowed(ex, "posix_fadvise during dispose"); }
             }
@@ -309,7 +309,7 @@ public sealed class IndexOutput : IDisposable, ISequentialIndexOutput
         }
     }
 
-    private static long SafeLength(FileStream stream)
+    private static long SafeLength(Stream stream)
     {
         try { return stream.Length; }
         catch (Exception exception) when (exception is IOException or ObjectDisposedException) { return 0; }

@@ -1,3 +1,5 @@
+using Rowles.LeanCorpus.Diagnostics;
+
 namespace Rowles.LeanCorpus.Index.Indexer;
 
 internal enum WriterSyncPoint
@@ -25,6 +27,45 @@ internal delegate void WriterSyncSink(in WriterSyncContext context);
 public sealed partial class IndexWriter
 {
     private SyncRegistration? _syncRegistration;
+    private CheckpointRegistration? _checkpointRegistration;
+
+    internal Action<StoreCheckpoint>? CheckpointObserver => Volatile.Read(ref _checkpointRegistration)?.Callback;
+
+    internal CheckpointRegistration RegisterCheckpointObserver(Action<StoreCheckpoint> callback)
+    {
+        ArgumentNullException.ThrowIfNull(callback);
+        var registration = new CheckpointRegistration(this, callback);
+        if (Interlocked.CompareExchange(ref _checkpointRegistration, registration, null) is not null)
+            throw new InvalidOperationException("A checkpoint observer is already registered.");
+        return registration;
+    }
+
+    internal sealed class CheckpointRegistration : IDisposable
+    {
+        private readonly IndexWriter _owner;
+        private readonly Action<StoreCheckpoint> _observe;
+        private Exception? _failure;
+        internal Action<StoreCheckpoint> Callback { get; }
+        internal Exception? Failure => Volatile.Read(ref _failure);
+
+        internal CheckpointRegistration(IndexWriter owner, Action<StoreCheckpoint> observe)
+        {
+            _owner = owner;
+            _observe = observe;
+            Callback = Observe;
+        }
+
+        private void Observe(StoreCheckpoint point)
+        {
+            if (Volatile.Read(ref _owner._checkpointRegistration) != this)
+                return;
+            try { _observe(point); }
+            catch (Exception error) { Interlocked.CompareExchange(ref _failure, error, null); }
+        }
+
+        public void Dispose() => Interlocked.CompareExchange(ref _owner._checkpointRegistration, null, this);
+    }
+
 
     internal IDisposable RegisterSyncSink(WriterSyncSink sink)
     {

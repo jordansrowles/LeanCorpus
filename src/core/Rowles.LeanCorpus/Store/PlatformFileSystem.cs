@@ -35,7 +35,11 @@ internal static class PlatformFileSystem
     internal static void SyncFile(string path) =>
         SyncFile(Current, path, static delay => Thread.Sleep(delay));
 
-    internal static DirectorySyncResult SyncDirectory(string path) => Current.SyncDirectory(path);
+    internal static DirectorySyncResult SyncDirectory(string path)
+    {
+        FileOperationInterception.Resolve(path)?.Before(FileOperation.SyncDirectory, path);
+        return Current.SyncDirectory(path);
+    }
 
     internal static void SyncFile(
         IPlatformFileSystem fileSystem,
@@ -47,6 +51,7 @@ internal static class PlatformFileSystem
         {
             try
             {
+                FileOperationInterception.Resolve(path)?.Before(FileOperation.SyncFile, path);
                 fileSystem.SyncFile(path);
                 return;
             }
