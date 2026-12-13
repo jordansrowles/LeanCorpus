@@ -376,7 +376,8 @@ public sealed class ConcurrentIndexingTests : IDisposable
         try
         {
             Assert.True(ready.Wait(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken), "Producers did not reach the commit boundary.");
-            config.CommitBeforePublication = _ =>
+            using var hooks = new WriterTestHooks(writer);
+            hooks.CommitBeforePublication = _ =>
             {
                 // Resume producers from inside Commit so they cannot finish before it starts.
                 Assert.All(producers, producer => Assert.False(producer.IsCompleted));
@@ -388,7 +389,6 @@ public sealed class ConcurrentIndexingTests : IDisposable
         }
         finally
         {
-            config.CommitBeforePublication = null;
             resume.Set();
             await Task.WhenAll(producers).WaitAsync(TestContext.Current.CancellationToken);
         }

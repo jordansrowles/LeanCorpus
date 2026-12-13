@@ -91,8 +91,11 @@ public sealed class PhysicalIndexRuntimeResourceTests
         var runtime = Open(path, new IndexWriterConfig
         {
             DurableCommits = false, MaxBufferedDocs = 1, MergeThreshold = 2,
-            MergeStarting = () => { entered.TrySetResult(); Assert.True(release.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken)); }
         });
+        using var hooks = new WriterTestHooks(runtime.Writer)
+        {
+            MergeStarting = () => { entered.TrySetResult(); Assert.True(release.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken)); }
+        };
         try
         {
             runtime.Writer.AddDocument(Document("first"));
@@ -162,6 +165,9 @@ public sealed class PhysicalIndexRuntimeResourceTests
         var runtime = Open(path, new IndexWriterConfig
         {
             DurableCommits = false, MaxBufferedDocs = 1,
+        });
+        using var hooks = new WriterTestHooks(runtime.Writer)
+        {
             FlushSubmissionReserved = () =>
             {
                 entered.TrySetResult();
@@ -173,7 +179,7 @@ public sealed class PhysicalIndexRuntimeResourceTests
                     $"threadPoolThreads={ThreadPool.ThreadCount}, pendingWorkItems={ThreadPool.PendingWorkItemCount}, " +
                     $"availableWorkers={availableWorkers}/{maxWorkers}, availableIo={availableIo}/{maxIo}.");
             }
-        });
+        };
         Task? writing = null;
         Task? coordinating = null;
         Task? closing = null;
@@ -227,14 +233,17 @@ public sealed class PhysicalIndexRuntimeResourceTests
         var runtime = Open(path, new IndexWriterConfig
         {
             DurableCommits = false, MaxBufferedDocs = 1, MergeThreshold = 2,
-            MergeStarting = () => throw failure
         });
+        using var hooks = new WriterTestHooks(runtime.Writer)
+        {
+            MergeStarting = () => throw failure
+        };
         try
         {
-            runtime.Writer.Config.CommitBeforePublication = _ => throw new IOException("earlier recoverable commit failure");
+            hooks.CommitBeforePublication = _ => throw new IOException("earlier recoverable commit failure");
             runtime.Writer.AddDocument(Document("first"));
             Assert.Throws<IOException>(() => runtime.Commit(refresh: true));
-            runtime.Writer.Config.CommitBeforePublication = null;
+            hooks.CommitBeforePublication = null;
             runtime.Commit(refresh: true);
             runtime.Writer.AddDocument(Document("second"));
             runtime.Commit(refresh: true);

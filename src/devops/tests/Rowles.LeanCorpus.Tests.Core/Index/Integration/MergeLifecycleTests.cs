@@ -41,7 +41,8 @@ public sealed class MergeLifecycleTests : IClassFixture<TestDirectoryFixture>
         var writer = new IndexWriter(directory, config);
         try
         {
-            config.MergeCheckpoint = reached =>
+            using var hooks = new WriterTestHooks(writer);
+            hooks.MergeCheckpoint = reached =>
             {
                 if (reached != stage)
                     return;
@@ -133,7 +134,8 @@ public sealed class MergeLifecycleTests : IClassFixture<TestDirectoryFixture>
         var config = Config(new TieredMergePolicy(2));
         using var directory = new MMapDirectory(path);
         using var writer = new IndexWriter(directory, config);
-        config.MergeCheckpoint = stage =>
+        using var hooks = new WriterTestHooks(writer);
+        hooks.MergeCheckpoint = stage =>
         {
             if (stage != "stored")
                 return;
@@ -167,7 +169,8 @@ public sealed class MergeLifecycleTests : IClassFixture<TestDirectoryFixture>
         var writer = new IndexWriter(directory, config);
         try
         {
-            config.MergeCheckpoint = stage =>
+            using var hooks = new WriterTestHooks(writer);
+            hooks.MergeCheckpoint = stage =>
             {
                 if (stage != "stored")
                     return;

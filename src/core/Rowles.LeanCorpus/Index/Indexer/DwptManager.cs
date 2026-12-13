@@ -153,7 +153,7 @@ internal static class DwptManager
                     {
                         BackpressureController.AcquireBackpressureSlot(writer);
                         acquired++;
-                        writer.Config.AdmissionPermitAcquired?.Invoke();
+                        writer.NotifySyncPoint(WriterSyncPoint.AdmissionPermitAcquired);
                     }
                     Interlocked.Add(ref writer.SemaphoreSlotsHeld, acquired);
                     addedToHeldSlots = true;

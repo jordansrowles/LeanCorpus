@@ -32,7 +32,8 @@ public sealed class MergeRejectedOutputTests : IClassFixture<TestDirectoryFixtur
         using var directory = new MMapDirectory(NewPath(nameof(CancellationBeforeMergeWork_LeavesNoDestination), useCompoundFile));
         int mergesStarted = 0;
         var writer = new IndexWriter(directory, Config(policy, metrics, useCompoundFile));
-        writer.Config.MergeStarting = () => Interlocked.Increment(ref mergesStarted);
+        using var hooks = new WriterTestHooks(writer);
+        hooks.MergeStarting = () => Interlocked.Increment(ref mergesStarted);
         try
         {
             IndexSources(writer);
@@ -100,7 +101,8 @@ public sealed class MergeRejectedOutputTests : IClassFixture<TestDirectoryFixtur
 
         // Change a source's deletion state after source capture and before adoption. Updates queue
         // their delete (#166), so a near-real-time refresh applies it to the captured source.
-        writer.Config.MergeStarting = () =>
+        using var hooks = new WriterTestHooks(writer);
+        hooks.MergeStarting = () =>
         {
             writer.UpdateDocument("id", "first", Document("updated"));
             _ = writer.GetNrtSegments();

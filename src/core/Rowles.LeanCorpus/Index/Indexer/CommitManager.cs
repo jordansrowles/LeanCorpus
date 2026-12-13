@@ -251,7 +251,7 @@ internal static class CommitManager
         var fileContent = CommitFileFormat.Wrap(commitJson);
         context?.EndPhase(CommitPhase.MetadataPreparation);
 
-        writer.Config.CommitBeforePublication?.Invoke(commitFile);
+        writer.NotifySyncPoint(WriterSyncPoint.CommitBeforePublication, detail: commitFile);
 
         if (writer.Config.DurableCommits)
         {
@@ -902,7 +902,7 @@ internal static class CommitManager
             PackStatistics = writer.CompoundPacks,
             Checkpoints = writer.Trace,
             MergeCancellation = writer.MergeCts.Token,
-            CheckpointReached = writer.Config.MergeCheckpoint
+            CheckpointReached = writer.MergeCheckpointObserver
         };
 
     /// <summary>
