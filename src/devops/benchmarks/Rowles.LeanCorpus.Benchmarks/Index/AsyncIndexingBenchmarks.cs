@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Index.Indexer;
 using BenchmarkDotNet.Attributes;
 using System.Diagnostics;
 using Rowles.LeanCorpus.Diagnostics;
@@ -443,7 +444,11 @@ internal static class MergeCompletionBarrier
         try
         {
             stages.Ingested = Stopwatch.GetTimestamp();
-            writer.Config.MergeStarting = () => Interlocked.Increment(ref stages.MergesStarted);
+            using var observer = writer.RegisterSyncSink((in WriterSyncContext context) =>
+            {
+                if (context.Point == WriterSyncPoint.MergeStarting)
+                    Interlocked.Increment(ref stages.MergesStarted);
+            });
             writer.Commit();
             stages.Committed = Stopwatch.GetTimestamp();
 
