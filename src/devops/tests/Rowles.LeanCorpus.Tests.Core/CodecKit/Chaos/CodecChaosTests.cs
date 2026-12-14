@@ -166,21 +166,51 @@ public sealed class CodecChaosTests(ChaosDirectoryFixture fixture) : IClassFixtu
                     Assert.Equal(body, session.ReadBody());
                 }
 
-                int[] offsets = [0, 4, 5, 9, 10, 14, 15, 16, bytes.Length - 16, bytes.Length - 1];
-                foreach (int offset in offsets.Append(16 + file.FormatId.Length).Distinct())
+                foreach (var (region, mutation) in FrameMutations(bytes.Length, body.Length))
                 {
-                    var mutation = new ByteMutation(MutationKind.FlipBit, offset, 1, [0]);
-                    File.WriteAllBytes(path, mutation.Apply(bytes, 1024));
-                    Assert.Throws<CodecFileException>(() =>
+                    var plan = new ChaosReplayEnvelope(1, new(file.FormatId, region, mutation.Kind.ToString()), [mutation], []);
+                    try
                     {
-                        using var input = new IndexInput(path);
-                        using var session = CodecFileReader.Open(input, file);
-                        session.ValidateChecksum();
-                    });
+                        File.WriteAllBytes(path, plan.Replay(bytes, new(MaximumBytes: 1024)));
+                        Assert.Throws<CodecFileException>(() =>
+                        {
+                            using var input = new IndexInput(path);
+                            using var session = CodecFileReader.Open(input, file);
+                            session.ValidateChecksum();
+                        });
+                    }
+                    catch
+                    {
+                        TestContext.Current.AddAttachment("Frame replay", plan.Serialise());
+                        throw;
+                    }
                 }
                 File.Delete(path);
             }
         }
         Assert.Empty(remaining);
+    }
+
+    private static IEnumerable<(string Region, ByteMutation Mutation)> FrameMutations(int size, int bodyLength)
+    {
+        (string Name, int Offset)[] regions =
+        [
+            ("magic", 0), ("frame-version", 4), ("identifier-length", 5), ("format-version", 9),
+            ("flags", 10), ("checksum-algorithm", 14), ("reserved", 15), ("identifier", 16),
+            ("body-length", size - 16), ("checksum", size - 1)
+        ];
+        foreach (var region in regions)
+            yield return (region.Name, new(MutationKind.FlipBit, region.Offset, 1, [0]));
+
+        yield return ("trailer", new(MutationKind.Truncate, size - 1, 1, []));
+        yield return ("trailer", new(MutationKind.Append, size, 0, [255]));
+        yield return ("magic", new(MutationKind.Overwrite, 0, 4, [0, 0, 0, 0]));
+        if (bodyLength == 0)
+            yield break;
+        int start = size - 16 - bodyLength;
+        yield return ("body", new(MutationKind.FlipBit, start, 1, [0]));
+        yield return ("body", new(MutationKind.Insert, start, 0, [42]));
+        yield return ("body", new(MutationKind.Delete, start, 1, []));
+        yield return ("body", new(MutationKind.Duplicate, start, 1, []));
     }
 }
