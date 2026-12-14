@@ -1,8 +1,9 @@
 using Rowles.LeanCorpus.Codecs.Postings;
 using Rowles.LeanCorpus.Tests.Core.Infrastructure;
-using Rowles.LeanCorpus.Tests.Shared.Chaos;
+using Rowles.LeanCorpus.Tests.Shared.Chaos.Mutations;
+using Rowles.LeanCorpus.Tests.Shared.Chaos.Replay;
 
-namespace Rowles.LeanCorpus.Tests.Core.CodecKit;
+namespace Rowles.LeanCorpus.Tests.Core.CodecKit.Chaos;
 
 [Category(TestCategory.Chaos)]
 [Area(TestArea.CodecKit)]
