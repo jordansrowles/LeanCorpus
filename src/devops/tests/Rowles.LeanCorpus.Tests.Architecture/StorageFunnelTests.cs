@@ -89,25 +89,42 @@ public sealed class StorageFunnelTests
     public void ChaosCommonStaysIndependentOfTheEngineAndTestFrameworks()
     {
         string root = RepositoryPaths.FromRoot("src", "devops", "tests", "Rowles.LeanCorpus.Tests.Shared", "Chaos");
-        string[] forbidden = ["Rowles.LeanCorpus", "Xunit", "FsCheck", "Microsoft.Testing"];
         var failures = new List<string>();
         foreach (string path in Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
         {
-            var tree = CSharpSyntaxTree.ParseText(File.ReadAllText(path));
-            var names = tree.GetRoot().DescendantNodes().OfType<UsingDirectiveSyntax>().Select(item => item.NamespaceOrType.ToString())
-                .Concat(tree.GetRoot().DescendantNodes().OfType<QualifiedNameSyntax>()
-                    // The file's own namespace declaration is not a reference.
-                    .Where(item => !item.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().Any(ns => ns.Name.Span.Contains(item.Span)))
-                    .Select(item => item.ToString()));
-            foreach (string name in names.Distinct(StringComparer.Ordinal))
-            {
-                if (name.StartsWith("Rowles.LeanCorpus.Tests.Shared.Chaos", StringComparison.Ordinal))
-                    continue;
-                if (forbidden.Any(prefix => name == prefix || name.StartsWith(prefix + ".", StringComparison.Ordinal)))
-                    failures.Add($"{Path.GetFileName(path)} references {name}");
-            }
+            foreach (string name in ForbiddenReferences(File.ReadAllText(path)))
+                failures.Add($"{Path.GetFileName(path)} references {name}");
         }
         Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
+    }
+
+    [Theory]
+    [InlineData("using Rowles.LeanCorpus.Tests.Shared.Chaos.Replay;", false)]
+    [InlineData("using Rowles.LeanCorpus.Tests.Shared.ChaosOther;", true)]
+    [InlineData("using Store = global::Rowles.LeanCorpus.Store;", true)]
+    [InlineData("class Sample { Xunit.FactAttribute Field; }", true)]
+    public void ChaosBoundaryChecksCompleteNames(string source, bool forbidden) =>
+        Assert.Equal(forbidden, ForbiddenReferences(source).Any());
+
+    private static IEnumerable<string> ForbiddenReferences(string source)
+    {
+        const string allowed = "Rowles.LeanCorpus.Tests.Shared.Chaos";
+        string[] forbidden = ["Rowles.LeanCorpus", "Xunit", "FsCheck", "Microsoft.Testing"];
+        var root = CSharpSyntaxTree.ParseText(source).GetRoot();
+        var names = root.DescendantNodes().OfType<UsingDirectiveSyntax>().Select(item => item.NamespaceOrType.ToString())
+            .Concat(root.DescendantNodes().OfType<QualifiedNameSyntax>()
+                // Roslyn exposes each prefix as another node. Only the outer name identifies the dependency.
+                .Where(item => item.Parent is not QualifiedNameSyntax &&
+                    !item.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().Any(ns => ns.Name.Span.Contains(item.Span)))
+                .Select(item => item.ToString()));
+        foreach (string raw in names.Distinct(StringComparer.Ordinal))
+        {
+            string name = raw.StartsWith("global::", StringComparison.Ordinal) ? raw[8..] : raw;
+            if (name == allowed || name.StartsWith(allowed + ".", StringComparison.Ordinal))
+                continue;
+            if (forbidden.Any(prefix => name == prefix || name.StartsWith(prefix + ".", StringComparison.Ordinal)))
+                yield return name;
+        }
     }
 
     [Theory]
