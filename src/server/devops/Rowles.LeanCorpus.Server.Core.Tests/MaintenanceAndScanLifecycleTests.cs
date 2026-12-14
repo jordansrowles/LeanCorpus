@@ -1,4 +1,5 @@
-using Rowles.LeanCorpus.Index.Indexer;
+using WriterSyncContext = Rowles.LeanCorpus.Index.Indexer.WriterSyncContext;
+using WriterSyncPoint = Rowles.LeanCorpus.Index.Indexer.WriterSyncPoint;
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
