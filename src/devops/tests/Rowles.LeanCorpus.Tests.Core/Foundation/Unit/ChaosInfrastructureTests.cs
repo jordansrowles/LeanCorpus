@@ -33,9 +33,10 @@ public sealed class ChaosInfrastructureTests
             Io = new(256, [new("Open", "Fail", ".unused"), new("Write", "PartialWrite", ".tmp", 4, 8)])
         };
         var minimal = ChaosShrinker.Minimise(replay, candidate =>
-            candidate.Commands!.Contains("Commit()") &&
-            candidate.Commands.Any(command => command.StartsWith("Arm(", StringComparison.Ordinal)) &&
+            candidate.Commands is { } commands && commands.Contains("Commit()") &&
+            commands.Any(command => command.StartsWith("Arm(", StringComparison.Ordinal)) &&
             candidate.Io!.Rules.Any(rule => rule.Operation == "Write" && rule.Bytes >= 2));
+        Assert.NotNull(minimal.Commands);
         Assert.Equal(["Arm(PartialMarker, 0)", "Commit()"], minimal.Commands);
         Assert.Equal(0L, minimal.Io!.Budget);
         Assert.Equal(new ChaosIoRule("Write", "PartialWrite", ".tmp", 1, 2), Assert.Single(minimal.Io.Rules));
