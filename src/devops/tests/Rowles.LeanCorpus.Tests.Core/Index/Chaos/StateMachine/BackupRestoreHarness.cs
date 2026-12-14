@@ -87,20 +87,31 @@ internal sealed class BackupRestoreHarness : IDisposable
         Assert.Throws<InvalidDataException>(() => IndexBackup.ValidateBackup(backupPath));
     }
 
+    /// <summary>
+    /// Fails an overwriting restore over a valid previous index, either while staging (a partial
+    /// write) or while publishing (the swap into place). Both must keep the previous index intact.
+    /// </summary>
     internal void FailRestoreWrite(BackupArtifactModel artifact, int restoreId)
     {
         string target = GetRestorePath(restoreId);
         Directory.CreateDirectory(target);
-        string sentinel = Path.Combine(target, "existing-target.txt");
-        File.WriteAllText(sentinel, "preserved");
+        ChaosIndexes.Create(target, ChaosIndexes.Config(), "previous");
         var chain = artifact.ChainIds.Select(GetBackupPath).ToArray();
-        using var plan = new StorageFaultPlan(_restoreRoot,
-            new StorageRule(FileOperation.Write, StorageEffect.PartialWrite, ".tmp", Bytes: 1));
-        var options = new IndexRestoreOptions { OverwriteTargetDirectory = true };
-        Assert.ThrowsAny<IOException>(() => IndexBackup.Restore(chain, target, options, TestContext.Current.CancellationToken));
-        Assert.Equal("preserved", File.ReadAllText(sentinel));
-        Assert.Empty(Directory.GetFiles(target, "segments_*"));
+        bool publication = restoreId % 2 == 1;
+        var rule = publication
+            ? new StorageRule(FileOperation.MoveDirectory, StorageEffect.Fail, Path.GetFileName(target))
+            : new StorageRule(FileOperation.Write, StorageEffect.PartialWrite, ".tmp", Bytes: 1);
+        using (var plan = new StorageFaultPlan(_restoreRoot, rule))
+        {
+            var options = new IndexRestoreOptions { OverwriteTargetDirectory = true };
+            Assert.ThrowsAny<IOException>(() => IndexBackup.Restore(chain, target, options, TestContext.Current.CancellationToken));
+            // A failed publication matches twice: the swap into place, then the rollback of the previous index.
+            Assert.Equal(publication ? 2 : 1, plan.HitCount(0));
+            Assert.Null(plan.ObservationFailure);
+        }
+        Assert.Equal(1, ChaosIndexes.Hits(target, "previous"));
         Assert.Empty(Directory.GetDirectories(_restoreRoot, Path.GetFileName(target) + ".restore.*.tmp"));
+        Assert.Empty(Directory.GetDirectories(_restoreRoot, Path.GetFileName(target) + ".retired.*.tmp"));
     }
 
     public IndexRestoreResult Restore(BackupArtifactModel artifact, int restoreId)

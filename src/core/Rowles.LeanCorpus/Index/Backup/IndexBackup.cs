@@ -1004,17 +1004,68 @@ public static class IndexBackup
         return stagingDirectory;
     }
 
+    /// <summary>
+    /// Swaps the staged restore into place. A previous target is moved aside rather than cleared,
+    /// so a failure at any step, including the directory barrier, puts it back and leaves the
+    /// staging directory for the caller to discard. The retired copy is deleted only after the
+    /// barrier succeeds.
+    /// </summary>
     private static void PublishRestoreDirectory(
         string stagingDirectory,
         string targetDirectory,
         bool overwrite)
     {
-        PrepareDirectory(targetDirectory, overwrite, "Restore target");
+        string parent = Path.GetDirectoryName(targetDirectory) ?? string.Empty;
+        string? retired = null;
         if (FileOpenRetry.DirectoryExists(targetDirectory))
-            FileOpenRetry.DeleteDirectory(targetDirectory, recursive: false);
+        {
+            if (FileOpenRetry.EnumerateFileSystemEntries(targetDirectory).Any())
+            {
+                if (!overwrite)
+                    throw new InvalidOperationException($"Restore target directory '{targetDirectory}' is not empty.");
+                retired = string.Concat(targetDirectory, ".retired.", Guid.NewGuid().ToString("N"), ".tmp");
+                FileOpenRetry.MoveDirectory(targetDirectory, retired);
+            }
+            else
+            {
+                FileOpenRetry.DeleteDirectory(targetDirectory, recursive: false);
+            }
+        }
 
-        FileOpenRetry.MoveDirectory(stagingDirectory, targetDirectory);
-        DirectoryFsync.Sync(Path.GetDirectoryName(targetDirectory) ?? string.Empty, strict: true);
+        bool published = false;
+        try
+        {
+            FileOpenRetry.MoveDirectory(stagingDirectory, targetDirectory);
+            published = true;
+            DirectoryFsync.Sync(parent, strict: true);
+        }
+        catch
+        {
+            RollBackRestorePublication(stagingDirectory, targetDirectory, retired, published);
+            throw;
+        }
+
+        if (retired is not null)
+        {
+            try { FileOpenRetry.DeleteDirectory(retired, recursive: true); }
+            catch (Exception ex) { LeanCorpusActivitySource.TraceSwallowed(ex, "retired restore target cleanup"); }
+        }
+    }
+
+    private static void RollBackRestorePublication(string stagingDirectory, string targetDirectory, string? retired, bool published)
+    {
+        try
+        {
+            if (published)
+                FileOpenRetry.MoveDirectory(targetDirectory, stagingDirectory);
+            if (retired is not null)
+                FileOpenRetry.MoveDirectory(retired, targetDirectory);
+        }
+        catch (Exception ex)
+        {
+            // The original failure is reported. The retired copy keeps its name for manual recovery.
+            LeanCorpusActivitySource.TraceSwallowed(ex, "restore publication rollback");
+        }
     }
 
     private static void DeleteRestoreStagingDirectory(string? stagingDirectory)
