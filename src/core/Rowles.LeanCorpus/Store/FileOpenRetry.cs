@@ -182,7 +182,7 @@ internal static class FileOpenRetry
                 observer?.Before(FileOperation.Delete, path);
                 File.Delete(path);
                 DirtyFileTracker.Delete(path);
-                observer?.Completed(FileOperation.Delete, path);
+                FileOperationInterception.Complete(observer, FileOperation.Delete, path);
                 Diagnostics.StoreTelemetry.RecordDelete("deleted", startedAt);
                 return;
             }
@@ -215,7 +215,7 @@ internal static class FileOpenRetry
                 observer?.Before(FileOperation.Move, destPath);
                 File.Move(sourcePath, destPath, overwrite);
                 var moved = DirtyFileTracker.Move(sourcePath, destPath);
-                observer?.Completed(FileOperation.Move, destPath, sourcePath);
+                FileOperationInterception.Complete(observer, FileOperation.Move, destPath, sourcePath);
                 return moved;
             }
             catch (Exception ex) when (ShouldRetry(ex, ref retries)) { DelayBeforeRetry("move"); }
@@ -239,7 +239,10 @@ internal static class FileOpenRetry
         {
             try
             {
+                var observer = FileOperationInterception.Resolve(destPath);
+                observer?.Before(FileOperation.MoveDirectory, destPath);
                 Directory.Move(sourcePath, destPath);
+                FileOperationInterception.Complete(observer, FileOperation.MoveDirectory, destPath, sourcePath);
                 return;
             }
             catch (Exception ex) when (ShouldRetry(ex, ref retries)) { DelayBeforeRetry("move_directory"); }
@@ -260,7 +263,7 @@ internal static class FileOpenRetry
                 var observer = FileOperationInterception.Resolve(destPath);
                 observer?.Before(FileOperation.Copy, destPath);
                 File.Copy(sourcePath, destPath, overwrite);
-                observer?.Completed(FileOperation.Copy, destPath, sourcePath);
+                FileOperationInterception.Complete(observer, FileOperation.Copy, destPath, sourcePath);
                 DirtyFileTracker.MarkWritten(destPath);
                 return;
             }
@@ -329,8 +332,11 @@ internal static class FileOpenRetry
         {
             try
             {
+                var observer = FileOperationInterception.Resolve(path);
+                observer?.Before(FileOperation.DeleteDirectory, path);
                 Directory.Delete(path, recursive);
                 DirtyFileTracker.ForgetDirectory(path);
+                FileOperationInterception.Complete(observer, FileOperation.DeleteDirectory, path);
                 return;
             }
             catch (Exception ex) when (ShouldRetry(ex, ref retries)) { DelayBeforeRetry("delete_directory"); }

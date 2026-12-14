@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Tests.Shared.Chaos;
 using Rowles.LeanCorpus.Tests.Shared.Concurrency;
 using Rowles.LeanCorpus.Diagnostics;
 using Rowles.LeanCorpus.Tests.Core.Infrastructure;
@@ -7,7 +8,7 @@ namespace Rowles.LeanCorpus.Tests.Core.Store;
 [Category(TestCategory.Chaos)]
 [Area(TestArea.Store)]
 [Collection(FileSystemCounterCollection.Name)]
-public sealed class StorageFaultTests(ChaosDirectoryFixture fixture) : IClassFixture<ChaosDirectoryFixture>
+public sealed partial class StorageFaultTests(ChaosDirectoryFixture fixture) : IClassFixture<ChaosDirectoryFixture>
 {
     private string Root()
     {
@@ -42,13 +43,20 @@ public sealed class StorageFaultTests(ChaosDirectoryFixture fixture) : IClassFix
         Assert.Empty(File.ReadAllBytes(second));
     }
 
+    public static TheoryData<bool, bool, bool, PowerLossMode> PowerLossCases()
+    {
+        var data = new TheoryData<bool, bool, bool, PowerLossMode>();
+        foreach (bool durableFlush in new[] { false, true })
+        foreach (bool syncFile in new[] { false, true })
+        foreach (bool publishRename in new[] { false, true })
+        foreach (var mode in new[] { PowerLossMode.Normal, PowerLossMode.Aggressive })
+            data.Add(durableFlush, syncFile, publishRename, mode);
+        return data;
+    }
+
     [Theory]
-    [InlineData(false, false, false)]
-    [InlineData(true, false, false)]
-    [InlineData(false, true, false)]
-    [InlineData(true, false, true)]
-    [InlineData(false, true, true)]
-    public void PowerLossSeparatesDataAndRenameBarriers(bool durableFlush, bool syncFile, bool publishRename)
+    [MemberData(nameof(PowerLossCases))]
+    public void PowerLossSeparatesDataAndRenameBarriers(bool durableFlush, bool syncFile, bool publishRename, PowerLossMode mode)
     {
         string root = Root();
         string source = Path.Combine(root, "pending");
@@ -73,13 +81,13 @@ public sealed class StorageFaultTests(ChaosDirectoryFixture fixture) : IClassFix
             Assert.Equal(DirectorySyncResult.Succeeded, PlatformFileSystem.SyncDirectory(root));
         Assert.Null(plan.ObservationFailure);
         Assert.Equal(0, plan.OpenStreams);
-        oracle.PowerLoss();
-        Assert.False(File.Exists(publishRename ? source : destination));
-        string recovered = publishRename ? destination : source;
-        if (durableFlush || syncFile)
-            Assert.Equal(new byte[] { 1, 2 }, File.ReadAllBytes(recovered));
-        else
-            Assert.False(File.Exists(recovered));
+        oracle.PowerLoss(mode);
+        // The first barrier published the source name; only the second publishes the rename.
+        bool renamed = mode == PowerLossMode.Normal || publishRename;
+        string recovered = renamed ? destination : source;
+        Assert.False(File.Exists(renamed ? source : destination));
+        // A published name without synced data survives empty: the data barrier is separate.
+        Assert.Equal(durableFlush || syncFile ? new byte[] { 1, 2 } : [], File.ReadAllBytes(recovered));
     }
 
     [Theory]
@@ -408,6 +416,15 @@ public sealed class StorageFaultTests(ChaosDirectoryFixture fixture) : IClassFix
         var replay = StorageScenario.Create(profile, 37, ".data");
         Assert.Equal(scenario.Budget, replay.Budget);
         Assert.Equal(scenario.Rules, replay.Rules);
+        // The frozen plan survives the replay envelope exactly.
+        var envelope = ChaosReplayEnvelope.Parse(new ChaosReplayEnvelope(1, new("storage", name, "37"), [], [])
+        {
+            Kind = ChaosReplayKind.Storage,
+            Io = scenario.ToPlan()
+        }.Serialise());
+        var restored = StorageScenario.FromPlan(envelope.Io!);
+        Assert.Equal(scenario.Budget, restored.Budget);
+        Assert.Equal(scenario.Rules, restored.Rules);
         string root = Root();
         string path = Path.Combine(root, "fixture.data");
         using var plan = new StorageFaultPlan(root, scenario.Budget, null, scenario.Rules);

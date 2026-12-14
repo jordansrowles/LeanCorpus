@@ -20,6 +20,6 @@
     <Compile Remove="Concurrency/DeterministicSchedule.cs" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Remove="Chaos/ChaosReplay.cs" />
+    <Compile Remove="Chaos/*.cs" />
   </ItemGroup>
 </Project>

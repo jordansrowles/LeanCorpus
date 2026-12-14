@@ -41,7 +41,7 @@ internal static class PlatformFileSystem
         observer?.Before(FileOperation.SyncDirectory, path);
         var result = Current.SyncDirectory(path);
         if (result == DirectorySyncResult.Succeeded)
-            observer?.Completed(FileOperation.SyncDirectory, path);
+            FileOperationInterception.Complete(observer, FileOperation.SyncDirectory, path);
         return result;
     }
 
@@ -58,7 +58,7 @@ internal static class PlatformFileSystem
                 var observer = FileOperationInterception.Resolve(path);
                 observer?.Before(FileOperation.SyncFile, path);
                 fileSystem.SyncFile(path);
-                observer?.Completed(FileOperation.SyncFile, path);
+                FileOperationInterception.Complete(observer, FileOperation.SyncFile, path);
                 return;
             }
             catch (Exception ex) when (retries > 0 && fileSystem.IsTransient(ex))
