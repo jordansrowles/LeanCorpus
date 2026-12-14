@@ -1006,7 +1006,7 @@ public static class IndexBackup
 
     /// <summary>
     /// Swaps the staged restore into place. A previous target is moved aside rather than cleared,
-    /// so a failure at any step, including the directory barrier, puts it back and leaves the
+    /// so rollback can restore it after a failed move or directory barrier and leave the
     /// staging directory for the caller to discard. The retired copy is deleted only after the
     /// barrier succeeds.
     /// </summary>
@@ -1039,9 +1039,23 @@ public static class IndexBackup
             published = true;
             DirectoryFsync.Sync(parent, strict: true);
         }
-        catch
+        catch (Exception publicationFailure)
         {
-            RollBackRestorePublication(stagingDirectory, targetDirectory, retired, published);
+            try
+            {
+                if (published)
+                    FileOpenRetry.MoveDirectory(targetDirectory, stagingDirectory);
+                if (retired is not null)
+                    FileOpenRetry.MoveDirectory(retired, targetDirectory);
+                if (published || retired is not null)
+                    DirectoryFsync.Sync(parent, strict: true);
+            }
+            catch (Exception rollbackFailure)
+            {
+                string recovery = retired is null ? string.Empty : $" Check the previous index at '{retired}' before retrying.";
+                throw new IOException($"Restore publication and rollback failed for '{targetDirectory}'.{recovery}",
+                    new AggregateException(publicationFailure, rollbackFailure));
+            }
             throw;
         }
 
@@ -1049,22 +1063,6 @@ public static class IndexBackup
         {
             try { FileOpenRetry.DeleteDirectory(retired, recursive: true); }
             catch (Exception ex) { LeanCorpusActivitySource.TraceSwallowed(ex, "retired restore target cleanup"); }
-        }
-    }
-
-    private static void RollBackRestorePublication(string stagingDirectory, string targetDirectory, string? retired, bool published)
-    {
-        try
-        {
-            if (published)
-                FileOpenRetry.MoveDirectory(targetDirectory, stagingDirectory);
-            if (retired is not null)
-                FileOpenRetry.MoveDirectory(retired, targetDirectory);
-        }
-        catch (Exception ex)
-        {
-            // The original failure is reported. The retired copy keeps its name for manual recovery.
-            LeanCorpusActivitySource.TraceSwallowed(ex, "restore publication rollback");
         }
     }
 
