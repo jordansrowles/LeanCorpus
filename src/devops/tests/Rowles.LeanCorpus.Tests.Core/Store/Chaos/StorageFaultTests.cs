@@ -319,6 +319,68 @@ public sealed class StorageFaultTests(ChaosDirectoryFixture fixture) : IClassFix
         Assert.Equal(new byte[] { 1, 2, 3 }, bytes);
     }
 
+    [Fact]
+    public async Task LastLeaseDrainsAfterPublicationWhileOldReaderRemainsUsable()
+    {
+        string root = Root();
+        using var directory = new MMapDirectory(root);
+        using var writer = new IndexWriter(directory, new IndexWriterConfig
+        {
+            UseCompoundFile = true,
+            MergePolicy = NoMergePolicy.Instance
+        });
+        void Publish(string id)
+        {
+            var document = new LeanDocument();
+            document.Add(new StringField("id", id, true));
+            writer.AddDocument(document);
+            writer.Commit();
+        }
+        Publish("first");
+        using var readers = new MMapDirectory(root);
+        using var old = new IndexSearcher(readers);
+        var token = TestContext.Current.CancellationToken;
+        Assert.Equal(1, old.Search(new TermQuery("id", "first"), 2, token).TotalHits);
+        using var plan = new StorageFaultPlan(root, new StorageRule(FileOperation.Open, StorageEffect.Deny, "blocked.bin"));
+        Assert.Throws<UnauthorizedAccessException>(() => FileOpenRetry.Open(
+            Path.Combine(root, "blocked.bin"), FileMode.Create, FileAccess.Write, FileShare.None));
+        var options = new StoreSnapshotOptions { IncludeFiles = true, IncludePaths = true };
+        var compound = Assert.Single(readers.CaptureDiagnostics(options).Files, file => file.IsCompound);
+        Assert.Equal(1, compound.MappingOwners);
+        Assert.True(compound.SharedSlices > 0);
+        Publish("second");
+        Assert.Equal(0, old.Search(new TermQuery("id", "second"), 2, token).TotalHits);
+        using var current = new IndexSearcher(new MMapDirectory(root));
+        Assert.Equal(1, current.Search(new TermQuery("id", "second"), 2, token).TotalHits);
+
+        const string name = "pending.bin";
+        string path = Path.Combine(root, name);
+        File.WriteAllBytes(path, [42]);
+        using var input = readers.OpenInput(name);
+        readers.DeleteFile(name);
+        await using var schedule = new DeterministicSchedule<IndexInputCleanupStage>(input, TimeSpan.FromSeconds(10));
+        schedule.Pause(new(IndexInputCleanupStage.ReleaseFileLease));
+        input.CleanupStageTestHook = stage => schedule.Hit(input, stage);
+        Task worker = Task.Run(input.Dispose, token);
+        schedule.Track(worker);
+        try
+        {
+            await schedule.WaitAsync(new(IndexInputCleanupStage.ReleaseFileLease), token);
+            var pending = Assert.Single(readers.CaptureDiagnostics(options).Files, file => file.FileName == name);
+            Assert.True(pending.DeletePending);
+            Assert.Equal(1, pending.Leases);
+            Assert.True(File.Exists(path));
+            Assert.Equal(1, old.Search(new TermQuery("id", "first"), 2, token).TotalHits);
+        }
+        finally
+        {
+            schedule.Resume(new(IndexInputCleanupStage.ReleaseFileLease));
+        }
+        await worker;
+        Assert.DoesNotContain(readers.CaptureDiagnostics(options).Files, file => file.FileName == name);
+        Assert.False(File.Exists(path));
+    }
+
     private sealed class CountingPlatform : IPlatformFileSystem
     {
         internal int Successes;
