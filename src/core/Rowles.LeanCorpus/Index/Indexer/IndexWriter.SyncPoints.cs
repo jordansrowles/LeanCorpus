@@ -1,27 +1,5 @@
 namespace Rowles.LeanCorpus.Index.Indexer;
 
-internal enum WriterSyncPoint
-{
-    // The channel owns the command. Observe only, before signalling the consumer.
-    AsyncCommandAdmitted,
-    // Under the submission gate after ownership transfer. Do not wait for another submission.
-    FlushSubmissionReserved,
-    // Detached execution owns the snapshot. Start may fail, completion must allow clean-up.
-    PhysicalFlushStarted,
-    PhysicalFlushCompleted,
-    // Block admission holds the gate. Exceptions unwind acquired permits.
-    AdmissionPermitAcquired,
-    // Merge owns its sources. Stored-field processing runs outside the publication lock.
-    MergeStarting,
-    MergeCheckpoint,
-    // The prepared marker has not been published. Failure is recoverable.
-    CommitBeforePublication
-}
-
-internal readonly record struct WriterSyncContext(IndexWriter Owner, WriterSyncPoint Point, int DocumentCount, int SegmentOrdinal, string? Detail);
-
-internal delegate void WriterSyncSink(in WriterSyncContext context);
-
 public sealed partial class IndexWriter
 {
     private SyncRegistration? _syncRegistration;
@@ -38,8 +16,19 @@ public sealed partial class IndexWriter
     internal void NotifySyncPoint(WriterSyncPoint point, int documentCount = 0, int segmentOrdinal = -1, string? detail = null)
     {
         var registration = Volatile.Read(ref _syncRegistration);
-        if (registration is not null)
+        if (registration is null)
+            return;
+
+        try
+        {
             registration.Sink(new WriterSyncContext(this, point, documentCount, segmentOrdinal, detail));
+        }
+        catch (Exception error) when (point is WriterSyncPoint.AsyncCommandAdmitted
+            or WriterSyncPoint.FlushSubmissionReserved or WriterSyncPoint.PhysicalFlushCompleted)
+        {
+            // Ownership has transferred. Report the failure to the test after the writer has drained.
+            registration.RecordFailure(error);
+        }
     }
 
     internal Action<string>? MergeCheckpointObserver =>
@@ -52,6 +41,15 @@ public sealed partial class IndexWriter
     {
         internal WriterSyncSink Sink { get; } = sink;
 
-        public void Dispose() => Interlocked.CompareExchange(ref owner._syncRegistration, null, this);
+        private System.Runtime.ExceptionServices.ExceptionDispatchInfo? _failure;
+
+        internal void RecordFailure(Exception error) =>
+            Interlocked.CompareExchange(ref _failure, System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error), null);
+
+        public void Dispose()
+        {
+            if (Interlocked.CompareExchange(ref owner._syncRegistration, null, this) == this)
+                Volatile.Read(ref _failure)?.Throw();
+        }
     }
 }

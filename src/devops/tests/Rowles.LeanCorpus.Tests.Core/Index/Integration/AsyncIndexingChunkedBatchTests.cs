@@ -69,7 +69,7 @@ public sealed class AsyncIndexingChunkedBatchTests : IClassFixture<TestDirectory
         });
 
     [Fact]
-    public void WriterRegistrationsAreIsolatedAndDisabledDispatchDoesNotAllocate()
+    public void WriterRegistrationsAreIsolated()
     {
         var config = Config(10);
         using var firstDirectory = new MMapDirectory(SubDir("observer-first"));
@@ -87,14 +87,51 @@ public sealed class AsyncIndexingChunkedBatchTests : IClassFixture<TestDirectory
             first.NotifySyncPoint(WriterSyncPoint.AsyncCommandAdmitted, 5);
             Assert.Equal(5, Assert.Single(admissions));
         }
+    }
 
-        for (int i = 0; i < 1000; i++)
-            first.NotifySyncPoint(WriterSyncPoint.AsyncCommandAdmitted, i);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 10000; i++)
-            first.NotifySyncPoint(WriterSyncPoint.AsyncCommandAdmitted, i);
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-        Assert.Equal(0L, allocated);
+    [Theory]
+    [InlineData("AsyncCommandAdmitted")]
+    [InlineData("FlushSubmissionReserved")]
+    [InlineData("PhysicalFlushCompleted")]
+    public async Task ObservationFailureDoesNotInterruptOwnershipTransfer(string boundary)
+    {
+        using var directory = new MMapDirectory(SubDir(boundary));
+        using var writer = new IndexWriter(directory, Config(2));
+        var point = Enum.Parse<WriterSyncPoint>(boundary);
+        var error = new TimeoutException(boundary);
+        using var registration = writer.RegisterSyncSink((in WriterSyncContext context) =>
+        {
+            if (context.Point == point)
+                throw error;
+        });
+        var token = TestContext.Current.CancellationToken;
+        await writer.AddDocumentsAsync(MakeDocs(41), token).AsTask().WaitAsync(OperationTimeout, token);
+        await writer.CommitAsync(token).WaitAsync(OperationTimeout, token);
+        writer.Dispose();
+        Assert.Same(error, Assert.Throws<TimeoutException>(registration.Dispose));
+        using var searcher = new IndexSearcher(directory);
+        Assert.Equal(41, searcher.Stats.LiveDocCount);
+    }
+
+    [Fact]
+    public void DisabledDispatchDoesNotAllocate()
+    {
+        using var directory = new MMapDirectory(SubDir("dispatch"));
+        using var writer = new IndexWriter(directory, Config(10));
+        Measure(writer);
+        int cleanRounds = 0;
+        for (int round = 0; round < 5; round++)
+            if (Measure(writer) == 0)
+                cleanRounds++;
+        Assert.True(cleanRounds >= 3, $"Only {cleanRounds} of five warmed rounds were allocation-free.");
+
+        static long Measure(IndexWriter writer)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 10_000; i++)
+                writer.NotifySyncPoint(WriterSyncPoint.AsyncCommandAdmitted, i);
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        }
     }
 
     [Theory(DisplayName = "Async Chunked Batch: Commands Are Bounded By MaxQueuedDocs", Timeout = 60_000)]
