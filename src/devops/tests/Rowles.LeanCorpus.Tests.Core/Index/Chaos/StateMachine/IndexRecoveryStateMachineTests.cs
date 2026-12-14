@@ -20,6 +20,57 @@ public sealed class IndexRecoveryStateMachineTests
     public Property Recovery_operations_match_the_model() =>
         FsCheckStateMachine.ToProperty(new IndexRecoveryMachine());
 
+    // Shrinking the outer array removes commands. Shrinking the inner arrays
+    // reduces their write prefixes without introducing invalid dependencies.
+    [Property(MaxTest = 12, EndSize = 8, Parallelism = 1)]
+    public void RecoveryPlanReplaysAfterShrinking(byte[][] commands)
+    {
+        string replay = string.Join(",", commands.Take(6).Select(command => Convert.ToHexString(command.AsSpan(0, Math.Min(2, command.Length)))));
+        try
+        {
+            Replay(replay);
+        }
+        catch
+        {
+            TestContext.Current.AddAttachment("Recovery commands", replay, replaceExistingValue: true);
+            throw;
+        }
+    }
+
+    [Fact]
+    public void PartialMarkerCannotDisplaceTheLastSuccessfulSnapshot() => Replay("00,01,00,0203,03");
+
+    private static void Replay(string replay)
+    {
+        using var harness = new IndexRecoveryHarness();
+        var model = IndexRecoveryModel.Empty;
+        foreach (string encoded in replay.Split(',', StringSplitOptions.RemoveEmptyEntries))
+        {
+            byte[] command = Convert.FromHexString(encoded);
+            switch (command[0] % 4)
+            {
+                case 0:
+                    var document = ModelDocument.Create(model.NextId);
+                    harness.Add(document);
+                    model = model.Add(document);
+                    break;
+                case 1:
+                    harness.Commit();
+                    model = model.Commit();
+                    break;
+                case 2:
+                    harness.FailMarkerWriteAndRestart(command.Length == 2 ? command[1] % 16 : 0);
+                    model = model.Reopen();
+                    break;
+                case 3:
+                    harness.ReopenWriter();
+                    model = model.Reopen();
+                    break;
+            }
+            harness.AssertCommitted(model.History.Latest.Documents);
+        }
+    }
+
     [Fact(DisplayName = "Index recovery falls back after the newest commit is corrupted")]
     public void Recovery_falls_back_to_previous_valid_commit()
     {
