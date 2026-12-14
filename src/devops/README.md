@@ -7,6 +7,7 @@ Use this directory when you need to run or extend LeanCorpus tests, benchmarks, 
 | I want to... | Command |
 | --- | --- |
 | Build the normal Release target | `./devops build` |
+| Inspect and run the local mutation profile | `./devops stryker list` then `./devops stryker run --file Index/CommitFileFormat.cs` |
 | Run the managed test executor | `./devops test all` |
 | Run managed tests affected by current changes | `./devops test affected` |
 | Run one managed production area | `./devops test core --area Index` |
