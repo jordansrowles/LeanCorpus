@@ -340,40 +340,89 @@ public sealed partial class StorageFaultTests(ChaosDirectoryFixture fixture) : I
         Assert.Equal(new byte[] { 1, 2, 3 }, bytes);
     }
 
+    /// <summary>
+    /// A merge retires the compound segments two old searchers still map. Clean-up must defer the
+    /// delete while either holds a lease, keep both searchers usable, and drain on the last release,
+    /// while an unrelated denied open in the same root changes nothing.
+    /// </summary>
     [Fact]
-    public async Task LastLeaseDrainsAfterPublicationWhileOldReaderRemainsUsable()
+    public void ObsoleteSegmentDrainsAfterTheLastOldReader()
     {
         string root = Root();
+        var token = TestContext.Current.CancellationToken;
+        var options = new StoreSnapshotOptions { IncludeFiles = true, IncludePaths = true };
         using var directory = new MMapDirectory(root);
         using var writer = new IndexWriter(directory, new IndexWriterConfig
         {
             UseCompoundFile = true,
             MergePolicy = NoMergePolicy.Instance
         });
-        void Publish(string id)
-        {
-            var document = new LeanDocument();
-            document.Add(new StringField("id", id, true));
-            writer.AddDocument(document);
-            writer.Commit();
-        }
-        Publish("first");
-        using var readers = new MMapDirectory(root);
-        using var old = new IndexSearcher(readers);
-        var token = TestContext.Current.CancellationToken;
-        Assert.Equal(1, old.Search(new TermQuery("id", "first"), 2, token).TotalHits);
-        using var plan = new StorageFaultPlan(root, new StorageRule(FileOperation.Open, StorageEffect.Deny, "blocked.bin"));
-        Assert.Throws<UnauthorizedAccessException>(() => FileOpenRetry.Open(
-            Path.Combine(root, "blocked.bin"), FileMode.Create, FileAccess.Write, FileShare.None));
-        var options = new StoreSnapshotOptions { IncludeFiles = true, IncludePaths = true };
-        var compound = Assert.Single(readers.CaptureDiagnostics(options).Files, file => file.IsCompound);
-        Assert.Equal(1, compound.MappingOwners);
-        Assert.True(compound.SharedSlices > 0);
-        Publish("second");
-        Assert.Equal(0, old.Search(new TermQuery("id", "second"), 2, token).TotalHits);
-        using var current = new IndexSearcher(new MMapDirectory(root));
-        Assert.Equal(1, current.Search(new TermQuery("id", "second"), 2, token).TotalHits);
+        ChaosIndexes.Add(writer, "first");
+        writer.Commit();
+        ChaosIndexes.Add(writer, "second");
+        writer.Commit();
+        string[] retired = Directory.GetFiles(root, "*.cfs").Select(Path.GetFileName).Order(StringComparer.Ordinal).ToArray()!;
+        Assert.Equal(2, retired.Length);
 
+        using var readers = new MMapDirectory(root);
+        IndexSearcher? first = new IndexSearcher(readers);
+        IndexSearcher? second = null;
+        try
+        {
+            Assert.Equal(1, first.Search(new TermQuery("id", "first"), 2, token).TotalHits);
+            // One searcher maps each compound file once and reads its entries as shared slices.
+            var mapped = readers.CaptureDiagnostics(options).Files.Where(file => file.IsCompound).ToArray();
+            Assert.All(mapped, file => Assert.Equal(1, file.MappingOwners));
+            Assert.Contains(mapped, file => file.SharedSlices > 0);
+            second = new IndexSearcher(readers);
+            Assert.Equal(1, second.Search(new TermQuery("id", "second"), 2, token).TotalHits);
+
+            using var plan = new StorageFaultPlan(root, new StorageRule(FileOperation.Open, StorageEffect.Deny, "blocked.bin"));
+            Assert.Throws<UnauthorizedAccessException>(() => FileOpenRetry.Open(
+                Path.Combine(root, "blocked.bin"), FileMode.Create, FileAccess.Write, FileShare.None));
+            writer.ForceMerge(1);
+            writer.Commit();
+            Assert.Equal(1, plan.HitCount(0));
+            Assert.Null(plan.ObservationFailure);
+
+            using (var current = new IndexSearcher(new MMapDirectory(root)))
+                Assert.Equal(2, current.Search(new MatchAllDocsQuery(), 4, token).TotalHits);
+            StoreFileDiagnostics[] Pending() => readers.CaptureDiagnostics(options).Files
+                .Where(file => retired.Contains(file.FileName)).ToArray();
+            var pending = Pending();
+            Assert.Equal(retired, pending.Select(file => file.FileName).Order(StringComparer.Ordinal));
+            Assert.All(pending, file => Assert.True(file.DeletePending, file.ToString()));
+            Assert.All(retired, name => Assert.True(File.Exists(Path.Combine(root, name)), name));
+
+            // Both old searchers still answer from the retired generation.
+            Assert.Equal(1, first!.Search(new TermQuery("id", "second"), 2, token).TotalHits);
+            first.Dispose();
+            first = null;
+            Assert.All(Pending(), file => Assert.True(file.DeletePending && file.Leases > 0, file.ToString()));
+            Assert.All(retired, name => Assert.True(File.Exists(Path.Combine(root, name)), name));
+            Assert.Equal(1, second.Search(new TermQuery("id", "first"), 2, token).TotalHits);
+
+            second.Dispose();
+            second = null;
+            Assert.Empty(Pending());
+            Assert.All(retired, name => Assert.False(File.Exists(Path.Combine(root, name)), name));
+        }
+        finally
+        {
+            // Searchers hold operation leases; the directory's disposal would otherwise wait for them.
+            first?.Dispose();
+            second?.Dispose();
+        }
+    }
+
+    /// <summary>The delete of a file with an open input stays pending until the input's last lease is released.</summary>
+    [Fact]
+    public async Task DeleteStaysPendingUntilTheInputReleasesItsLease()
+    {
+        string root = Root();
+        var token = TestContext.Current.CancellationToken;
+        var options = new StoreSnapshotOptions { IncludeFiles = true, IncludePaths = true };
+        using var readers = new MMapDirectory(root);
         const string name = "pending.bin";
         string path = Path.Combine(root, name);
         File.WriteAllBytes(path, [42]);
@@ -391,7 +440,6 @@ public sealed partial class StorageFaultTests(ChaosDirectoryFixture fixture) : I
             Assert.True(pending.DeletePending);
             Assert.Equal(1, pending.Leases);
             Assert.True(File.Exists(path));
-            Assert.Equal(1, old.Search(new TermQuery("id", "first"), 2, token).TotalHits);
         }
         finally
         {
