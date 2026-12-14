@@ -205,6 +205,8 @@ public sealed class StorageFaultTests(ChaosDirectoryFixture fixture) : IClassFix
         string root = Root();
         using var directory = new MMapDirectory(root);
         var config = new IndexWriterConfig { DurableCommits = durable, UseCompoundFile = compound };
+        if (ChaosTrace.Verbose)
+            config.StoreTraceLevel = StoreTraceLevel.Checkpoints;
         int generation;
         using (var writer = new IndexWriter(directory, config))
         {
@@ -220,10 +222,21 @@ public sealed class StorageFaultTests(ChaosDirectoryFixture fixture) : IClassFix
             using var plan = new StorageFaultPlan(root, new StorageRule(FileOperation.Move, StorageEffect.Fail,
                 $"segments_{generation + 1}", After: StoreCheckpoint.BeforeCommitPublication));
             using var observer = writer.RegisterCheckpointObserver(plan.Reach);
-            Assert.ThrowsAny<IOException>(() => writer.Commit());
-            Assert.Null(observer.Failure);
-            Assert.Equal(generation, writer.CurrentCommitGeneration);
-            Assert.Equal(token, writer.CurrentContentToken);
+            try
+            {
+                Assert.ThrowsAny<IOException>(() => writer.Commit());
+                Assert.Null(observer.Failure);
+                Assert.Equal(generation, writer.CurrentCommitGeneration);
+                Assert.Equal(token, writer.CurrentContentToken);
+            }
+            catch
+            {
+                TestContext.Current.AddAttachment("Chaos trace", plan.Trace);
+                if (ChaosTrace.Verbose)
+                    TestContext.Current.AddAttachment("Store checkpoints", string.Join(Environment.NewLine,
+                        writer.CaptureStoreDiagnostics().Trace.Select(entry => entry.Checkpoint)));
+                throw;
+            }
             writer.Rollback();
         }
         using var reopened = new IndexWriter(new MMapDirectory(root), config);
@@ -379,6 +392,62 @@ public sealed class StorageFaultTests(ChaosDirectoryFixture fixture) : IClassFix
         await worker;
         Assert.DoesNotContain(readers.CaptureDiagnostics(options).Files, file => file.FileName == name);
         Assert.False(File.Exists(path));
+    }
+
+    [Theory]
+    [InlineData("WindowsContention")]
+    [InlineData("Antivirus")]
+    [InlineData("LowDisk")]
+    [InlineData("SlowStorage")]
+    [InlineData("Durability")]
+    [InlineData("Hostile")]
+    public void SeededProfilesFreezeBeforeOpeningFiles(string name)
+    {
+        var profile = Enum.Parse<StorageProfile>(name);
+        var scenario = StorageScenario.Create(profile, 37, ".data");
+        var replay = StorageScenario.Create(profile, 37, ".data");
+        Assert.Equal(scenario.Budget, replay.Budget);
+        Assert.Equal(scenario.Rules, replay.Rules);
+        string root = Root();
+        string path = Path.Combine(root, "fixture.data");
+        using var plan = new StorageFaultPlan(root, scenario.Budget, null, scenario.Rules);
+        Stream Create() => FileOpenRetry.Open(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        if (profile is StorageProfile.WindowsContention or StorageProfile.Antivirus)
+        {
+            var error = Assert.Throws<IOException>(Create);
+            Assert.Equal(profile == StorageProfile.WindowsContention ? 32 : 33, error.HResult & 0xffff);
+            Assert.False(File.Exists(path));
+            return;
+        }
+        using (var output = Create())
+        {
+            if (profile == StorageProfile.LowDisk)
+                Assert.Throws<IOException>(() => output.Write(new byte[8]));
+            else
+                output.Write(new byte[8]);
+            output.Flush();
+        }
+        if (profile == StorageProfile.LowDisk)
+            Assert.Equal(scenario.Budget, new FileInfo(path).Length);
+        else if (profile == StorageProfile.Durability)
+            Assert.Throws<IOException>(() => PlatformFileSystem.SyncFile(path));
+        else if (profile == StorageProfile.Hostile)
+            Assert.Equal(1, File.ReadAllBytes(path).Sum(value => value));
+        else
+            Assert.Equal(1, plan.HitCount(0));
+    }
+
+    [Fact]
+    public void FaultsSurviveTheBoundedCheckpointHistory()
+    {
+        var trace = new ChaosTrace();
+        trace.Record("failure", fault: true);
+        for (int i = 0; i < 100; i++)
+            trace.Record($"checkpoint {i}");
+        var entries = trace.Snapshot().Split(Environment.NewLine);
+        Assert.Equal(65, entries.Length);
+        Assert.Equal("1 failure", entries[0]);
+        Assert.Equal("101 checkpoint 99", entries[^1]);
     }
 
     private sealed class CountingPlatform : IPlatformFileSystem

@@ -9,9 +9,59 @@ internal sealed record StorageRule(FileOperation Operation, StorageEffect Effect
     int Occurrence = 1, int Bytes = 0, StoreCheckpoint? After = null, string? RelativePath = null,
     long? Start = null, long? End = null);
 
+internal enum StorageProfile { WindowsContention, Antivirus, LowDisk, SlowStorage, Durability, Hostile }
+
+internal sealed record StorageScenario(long? Budget, StorageRule[] Rules)
+{
+    internal static StorageScenario Create(StorageProfile profile, int seed, string suffix)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(seed);
+        return profile switch
+        {
+            StorageProfile.WindowsContention => new(null, [new(FileOperation.Open, StorageEffect.Sharing, suffix)]),
+            StorageProfile.Antivirus => new(null, [new(FileOperation.Open, StorageEffect.Locked, suffix),
+                new(FileOperation.Delete, StorageEffect.DeletePending, suffix)]),
+            StorageProfile.LowDisk => new(1 + seed % 7, []),
+            StorageProfile.SlowStorage => new(null, [new(FileOperation.Flush, StorageEffect.Delay, suffix, Bytes: 1 + seed % 4)]),
+            StorageProfile.Durability => new(null, [new(FileOperation.SyncFile, StorageEffect.Fail, suffix)]),
+            StorageProfile.Hostile => new(null, [new(FileOperation.Write, StorageEffect.Corrupt, suffix, Bytes: seed % 8),
+                new(FileOperation.Enumerate, StorageEffect.Shuffle, "", Bytes: seed)]),
+            _ => throw new ArgumentOutOfRangeException(nameof(profile))
+        };
+    }
+}
+
+internal sealed class ChaosTrace
+{
+    private readonly Queue<(long Sequence, string Entry)> _recent = new();
+    private readonly List<(long Sequence, string Entry)> _faults = [];
+    private long _sequence;
+    internal static bool Verbose => string.Equals(Environment.GetEnvironmentVariable("LEANCORPUS_DIAGNOSTICS"),
+        "true", StringComparison.OrdinalIgnoreCase);
+
+    // Called under the plan lock. Each frozen rule can fire only once.
+    internal void Record(string entry, bool fault = false)
+    {
+        var item = (++_sequence, entry);
+        if (fault)
+            _faults.Add(item);
+        else
+        {
+            if (_recent.Count == 64)
+                _recent.Dequeue();
+            _recent.Enqueue(item);
+        }
+    }
+
+    internal string Snapshot() => string.Join(Environment.NewLine, _recent.Concat(_faults)
+        .OrderBy(item => item.Sequence).Select(item => $"{item.Sequence} {item.Entry}"));
+}
+
 internal sealed class StorageFaultPlan : IFileOperationObserver, IDisposable
 {
+    private readonly ChaosTrace _trace = new();
     private readonly StorageRule[] _rules;
+    internal string Trace { get { lock (_gate) return _trace.Snapshot(); } }
     private readonly int[] _counts;
     private readonly IDisposable _registration;
     private readonly HashSet<StoreCheckpoint> _reached = [];
@@ -45,7 +95,7 @@ internal sealed class StorageFaultPlan : IFileOperationObserver, IDisposable
             if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
                 throw new IOException("A chaos root cannot traverse a link.");
         }
-        if (rules.Any(r => r.Occurrence < 1 || r.Bytes < 0))
+        if (rules.Length > 256 || rules.Any(r => r.Occurrence < 1 || r.Bytes < 0))
             throw new ArgumentOutOfRangeException(nameof(rules));
         _rules = rules.ToArray();
         _counts = new int[rules.Length];
@@ -61,7 +111,10 @@ internal sealed class StorageFaultPlan : IFileOperationObserver, IDisposable
     internal void Reach(StoreCheckpoint checkpoint)
     {
         lock (_gate)
+        {
             _reached.Add(checkpoint);
+            _trace.Record(checkpoint.ToString());
+        }
     }
 
     public Stream Wrap(string path, FileStream stream)
@@ -83,7 +136,14 @@ internal sealed class StorageFaultPlan : IFileOperationObserver, IDisposable
         if (Apply(FileOperation.Enumerate, path) is not { Effect: StorageEffect.Shuffle } rule)
             return entries;
         string[] files = entries.Order(StringComparer.Ordinal).ToArray();
-        new Random(rule.Bytes).Shuffle(files.AsSpan());
+        // Decode a permutation number so replay is independent of the runtime's PRNG.
+        int permutation = rule.Bytes;
+        for (int count = files.Length; count > 1; count--)
+        {
+            int selected = permutation % count;
+            permutation /= count;
+            (files[count - 1], files[selected]) = (files[selected], files[count - 1]);
+        }
         return files;
     }
 
@@ -132,6 +192,8 @@ internal sealed class StorageFaultPlan : IFileOperationObserver, IDisposable
                 if (++_counts[i] == rule.Occurrence)
                     match ??= rule;
             }
+            if (match is not null || ChaosTrace.Verbose)
+                _trace.Record($"{operation} {Path.GetRelativePath(_root, path)} {position}+{length} {match?.Effect}", match is not null);
         }
 
         switch (match?.Effect)
