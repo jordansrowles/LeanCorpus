@@ -61,8 +61,13 @@ internal sealed class TwoPhaseCommitHarness : IDisposable
 
     public void FailPublication()
     {
-        using var plan = new StorageFaultPlan(_indexPath, new StorageRule(FileOperation.Move, StorageEffect.Fail, ""));
+        // Only the rename that publishes the prepared marker fails.
+        string published = $"segments_{Writer.PreparedGeneration}";
+        using var plan = new StorageFaultPlan(_indexPath, new StorageRule(FileOperation.Move, StorageEffect.Fail, published));
         Assert.ThrowsAny<IOException>(() => Writer.Commit());
+        Assert.Equal(1, plan.HitCount(0));
+        Assert.Null(plan.ObservationFailure);
+        Assert.False(File.Exists(Path.Combine(_indexPath, published)));
         Writer.Rollback();
     }
 
@@ -192,8 +197,10 @@ internal sealed class TwoPhaseCommitMachine : Machine<TwoPhaseCommitHarness, Two
                 choices.Add((15, Gen.Elements(model.Working.Keys.Select(id => (Operation<TwoPhaseCommitHarness, TwoPhaseCommitModel>)new TwoPhaseDeleteOperation(id)).ToArray())));
         }
         else
+        {
             choices.Add((20, Constant(new TwoPhaseRollbackOperation())));
             choices.Add((5, Constant(new FailedPublicationOperation())));
+        }
         return Gen.Frequency(choices.ToArray());
     }
 

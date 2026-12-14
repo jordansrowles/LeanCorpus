@@ -11,15 +11,18 @@ internal sealed class BoolCodec : ICodec<bool>
     {
         long offset = context.GetByteOffset(ref reader);
 
-        if (!reader.TryRead(out byte b))
+        if (!reader.TryPeek(out byte b))
             throw new InsufficientDataException(offset, context.CurrentPath, 1, 0);
 
-        return b switch
+        // Validate before advancing so a rejected byte leaves the reader where it was.
+        bool value = b switch
         {
             0x00 => false,
             0x01 => true,
             _ => throw new InvalidBooleanException(offset, context.CurrentPath, b),
         };
+        reader.Advance(1);
+        return value;
     }
 
     public void Encode(bool value, IBufferWriter<byte> writer, CodecContext context)

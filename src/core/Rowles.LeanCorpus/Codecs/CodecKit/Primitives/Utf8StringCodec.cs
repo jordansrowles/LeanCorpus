@@ -32,13 +32,15 @@ internal sealed class Utf8StringCodec : ICodec<string>
 
         byte[] bytes = new byte[_byteLength];
         reader.TryCopyTo(bytes.AsSpan());
-        reader.Advance(_byteLength);
 
+        // Validate the copy before advancing so a rejected value leaves the reader in place.
         if (context.Options.Utf8Validation == Utf8ValidationMode.Strict)
         {
             if (!Utf8Helpers.IsValidUtf8(bytes))
                 throw new InvalidUtf8Exception(offset, context.CurrentPath);
         }
+
+        reader.Advance(_byteLength);
 
         return Encoding.UTF8.GetString(bytes);
     }

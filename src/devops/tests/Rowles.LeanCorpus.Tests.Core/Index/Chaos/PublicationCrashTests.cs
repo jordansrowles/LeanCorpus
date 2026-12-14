@@ -13,46 +13,20 @@ public sealed class PublicationCrashTests(ChaosDirectoryFixture fixture) : IClas
     private const string ChildRoot = "LEANCORPUS_CHAOS_PUBLICATION_ROOT";
     private const string ChildPoint = "LEANCORPUS_CHAOS_PUBLICATION_POINT";
 
+    private enum Copy { Crash, Normal, Aggressive }
+
+    /// <summary>
+    /// A child commits generation N + 1 under a journalled durability oracle and is killed at a
+    /// publication point. The parent recovers three copies of what the child left: as killed
+    /// (process crash), and reconciled for a power loss in Normal and Aggressive mode.
+    /// </summary>
     [Fact]
     public async Task PublicationRecoversAfterProcessTermination()
     {
         if (Environment.GetEnvironmentVariable(ChildRoot) is { } root)
         {
-            var scenario = Environment.GetEnvironmentVariable(ChildPoint)!;
-            using var directory = new MMapDirectory(Path.Combine(root, "index"));
-            using var writer = new IndexWriter(directory, new IndexWriterConfig { DurableCommits = true });
-            Add(writer, "second");
-            void SignalAndWait()
-            {
-                File.WriteAllText(Path.Combine(root, "reached"), scenario);
-                using var hold = new ManualResetEventSlim();
-                hold.Wait(TimeSpan.FromSeconds(60));
-            }
-
-            if (scenario is "FailedRename" or "PartialMarker")
-            {
-                var rule = scenario == "FailedRename"
-                    ? new StorageRule(FileOperation.Move, StorageEffect.Fail, $"segments_{writer.CurrentCommitGeneration + 1}",
-                        After: StoreCheckpoint.CommitMarkerTemporaryPersisted)
-                    : new StorageRule(FileOperation.Write, StorageEffect.PartialWrite, ".tmp", Bytes: 1,
-                        After: StoreCheckpoint.DataFilesPersisted);
-                using var faults = new StorageFaultPlan(Path.Combine(root, "index"), rule);
-                using var checkpoints = writer.RegisterCheckpointObserver(faults.Reach);
-                Assert.ThrowsAny<IOException>(() => writer.Commit());
-                Assert.Null(checkpoints.Failure);
-                Assert.True(faults.HitCount(0) > 0);
-                SignalAndWait();
-                Assert.Fail($"Child was not stopped after {scenario}.");
-            }
-
-            var target = Enum.Parse<StoreCheckpoint>(scenario);
-            using var observer = writer.RegisterCheckpointObserver(reached =>
-            {
-                if (target == reached)
-                    SignalAndWait();
-            });
-            writer.Commit();
-            Assert.Fail($"Child was not stopped at {target}. Observer error {observer.Failure}");
+            RunChild(root, Environment.GetEnvironmentVariable(ChildPoint)!);
+            return;
         }
 
         string[] scenarios = [nameof(StoreCheckpoint.BeforeCommitPublication), nameof(StoreCheckpoint.AfterCommitPublication),
@@ -70,16 +44,95 @@ public sealed class PublicationCrashTests(ChaosDirectoryFixture fixture) : IClas
                 generation = writer.CurrentCommitGeneration;
             }
             await CrashAsync(work, point, token);
-            using var reopened = new IndexWriter(new MMapDirectory(index), new IndexWriterConfig { DurableCommits = true });
-            if (point == nameof(StoreCheckpoint.AfterCommitPublication))
-                Assert.InRange(reopened.CurrentCommitGeneration, generation, generation + 1);
-            else
-                Assert.Equal(point is nameof(StoreCheckpoint.BeforeCommitPublication) or "FailedRename" or "PartialMarker" ? generation : generation + 1, reopened.CurrentCommitGeneration);
-            using var searcher = new IndexSearcher(new MMapDirectory(index));
-            Assert.Equal(1, searcher.Search(new TermQuery("id", "first"), 2, token).TotalHits);
-            Assert.Equal(reopened.CurrentCommitGeneration - generation,
-                searcher.Search(new TermQuery("id", "second"), 2, token).TotalHits);
+
+            string journal = Path.Combine(work, "journal");
+            Assert.True(File.Exists(journal), $"The child at {point} wrote no durability journal.");
+            var oracle = DurabilityOracle.Load(index, journal);
+            foreach (var copy in Enum.GetValues<Copy>())
+            {
+                string target = ChaosRoots.CopyFlat(index, Path.Combine(work, copy.ToString()));
+                if (copy != Copy.Crash)
+                    oracle.Reconcile(copy == Copy.Normal ? PowerLossMode.Normal : PowerLossMode.Aggressive, target);
+                new ChaosEvidence().Text("Durability journal", () => File.ReadAllText(journal))
+                    .Text("Recovered copy", () => string.Join(Environment.NewLine, Directory.EnumerateFiles(target)
+                        .Order(StringComparer.Ordinal).Select(file => $"{Path.GetFileName(file)} {new FileInfo(file).Length}")))
+                    .Run(() => Verify(target, point, copy, generation, token));
+            }
         });
+    }
+
+    private static void Verify(string index, string point, Copy copy, int generation, CancellationToken token)
+    {
+        using var reopened = new IndexWriter(new MMapDirectory(index), new IndexWriterConfig { DurableCommits = true });
+        int recovered = reopened.CurrentCommitGeneration;
+        string label = $"{point} {copy}: recovered generation {recovered}, committed {generation}";
+        switch (point)
+        {
+            case nameof(StoreCheckpoint.BeforeCommitPublication) or "FailedRename" or "PartialMarker":
+                Assert.True(recovered == generation, label);
+                break;
+            case nameof(StoreCheckpoint.AfterCommitPublication):
+                // The rename happened but no barrier persisted it: a crash may see either, a
+                // namespace-preserving power loss sees it, and a reverting one does not.
+                if (copy == Copy.Crash)
+                    Assert.True(recovered == generation || recovered == generation + 1, label);
+                else
+                    Assert.True(recovered == (copy == Copy.Normal ? generation + 1 : generation), label);
+                break;
+            default:
+                Assert.True(recovered == generation + 1, label);
+                break;
+        }
+        using var searcher = new IndexSearcher(new MMapDirectory(index));
+        Assert.Equal(1, searcher.Search(new TermQuery("id", "first"), 2, token).TotalHits);
+        Assert.Equal(recovered - generation, searcher.Search(new TermQuery("id", "second"), 2, token).TotalHits);
+    }
+
+    private static void RunChild(string root, string scenario)
+    {
+        string index = Path.Combine(root, "index");
+        int next = ChaosIndexes.Generation(index) + 1;
+        var rules = scenario switch
+        {
+            "FailedRename" => [new StorageRule(FileOperation.Move, StorageEffect.Fail, $"segments_{next}",
+                After: StoreCheckpoint.CommitMarkerTemporaryPersisted)],
+            "PartialMarker" => [new StorageRule(FileOperation.Write, StorageEffect.PartialWrite, ".tmp", Bytes: 1,
+                After: StoreCheckpoint.DataFilesPersisted)],
+            _ => Array.Empty<StorageRule>()
+        };
+        // The oracle journals every data and namespace barrier so the parent can reconcile after the kill.
+        var oracle = new DurabilityOracle(index, Path.Combine(root, "journal"));
+        oracle.CaptureBaseline();
+        using var faults = new StorageFaultPlan(index, byteBudget: null, durability: oracle, rules);
+        using var directory = new MMapDirectory(index);
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { DurableCommits = true });
+        Add(writer, "second");
+        void SignalAndWait()
+        {
+            File.WriteAllText(Path.Combine(root, "reached"), scenario);
+            using var hold = new ManualResetEventSlim();
+            hold.Wait(TimeSpan.FromSeconds(60));
+        }
+
+        if (rules.Length > 0)
+        {
+            using var checkpoints = writer.RegisterCheckpointObserver(faults.Reach);
+            Assert.ThrowsAny<IOException>(() => writer.Commit());
+            Assert.Null(checkpoints.Failure);
+            Assert.True(faults.HitCount(0) > 0);
+            Assert.Null(faults.ObservationFailure);
+            SignalAndWait();
+            Assert.Fail($"Child was not stopped after {scenario}.");
+        }
+
+        var target = Enum.Parse<StoreCheckpoint>(scenario);
+        using var observer = writer.RegisterCheckpointObserver(reached =>
+        {
+            if (target == reached)
+                SignalAndWait();
+        });
+        writer.Commit();
+        Assert.Fail($"Child was not stopped at {target}. Observer error {observer.Failure}");
     }
 
     private static void Add(IndexWriter writer, string id)

@@ -24,13 +24,15 @@ internal sealed class PaddingCodec : ICodec<Unit>
         if (reader.Remaining < _length)
             throw new InsufficientDataException(offset, context.CurrentPath, _length, (int)reader.Remaining);
 
-        for (int i = 0; i < _length; i++)
-        {
-            reader.TryRead(out byte b);
-            if (b != _value)
-                throw new InvalidPaddingException(offset + i, context.CurrentPath, _value);
-        }
+        Span<byte> actual = _length <= 256 ? stackalloc byte[_length] : new byte[_length];
+        reader.TryCopyTo(actual);
 
+        // Check every byte before advancing so a rejected pad leaves the reader in place.
+        int invalid = actual.IndexOfAnyExcept(_value);
+        if (invalid >= 0)
+            throw new InvalidPaddingException(offset + invalid, context.CurrentPath, _value);
+
+        reader.Advance(_length);
         return Unit.Value;
     }
 

@@ -31,14 +31,16 @@ internal sealed class Utf8StringRemainingCodec : ICodec<string>
         int length = (int)remaining;
         byte[] bytes = new byte[length];
         reader.TryCopyTo(bytes.AsSpan());
-        reader.Advance(length);
-        context.ConsumeScope(length);
 
+        // Validate the copy before advancing the reader or consuming the scope.
         if (context.Options.Utf8Validation == Utf8ValidationMode.Strict)
         {
             if (!Utf8Helpers.IsValidUtf8(bytes))
                 throw new InvalidUtf8Exception(offset, context.CurrentPath);
         }
+
+        reader.Advance(length);
+        context.ConsumeScope(length);
 
         return Encoding.UTF8.GetString(bytes);
     }

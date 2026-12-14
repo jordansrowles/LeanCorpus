@@ -1,4 +1,5 @@
 using Rowles.LeanCorpus.Diagnostics;
+using Rowles.LeanCorpus.Tests.Shared.Chaos;
 using Rowles.LeanCorpus.Tests.Shared.Concurrency;
 
 namespace Rowles.LeanCorpus.Tests.Core.Store;
@@ -13,6 +14,28 @@ internal enum StorageProfile { WindowsContention, Antivirus, LowDisk, SlowStorag
 
 internal sealed record StorageScenario(long? Budget, StorageRule[] Rules)
 {
+    internal ChaosIoPlan ToPlan() => new(Budget, Rules.Select(rule => new ChaosIoRule(
+        rule.Operation.ToString(), rule.Effect.ToString(), rule.Suffix, rule.Occurrence, rule.Bytes,
+        rule.After?.ToString(), rule.RelativePath?.Replace('\\', '/'), rule.Start, rule.End)).ToArray());
+
+    /// <summary>Maps a validated replay plan back onto this adapter's vocabulary.</summary>
+    internal static StorageScenario FromPlan(ChaosIoPlan plan) => new(plan.Budget, plan.Rules.Select(rule =>
+        new StorageRule(
+            Parse<FileOperation>(rule.Operation),
+            Parse<StorageEffect>(rule.Effect),
+            rule.Suffix,
+            rule.Occurrence,
+            rule.Bytes,
+            rule.After is null ? null : Parse<StoreCheckpoint>(rule.After),
+            rule.RelativePath,
+            rule.Start,
+            rule.End)).ToArray());
+
+    private static T Parse<T>(string value) where T : struct, Enum =>
+        Enum.TryParse(value, ignoreCase: false, out T parsed) && Enum.IsDefined(parsed) && !int.TryParse(value, out _)
+            ? parsed
+            : throw new InvalidDataException($"Unknown {typeof(T).Name} '{value}' in the replay.");
+
     internal static StorageScenario Create(StorageProfile profile, int seed, string suffix)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(seed);
@@ -31,32 +54,6 @@ internal sealed record StorageScenario(long? Budget, StorageRule[] Rules)
     }
 }
 
-internal sealed class ChaosTrace
-{
-    private readonly Queue<(long Sequence, string Entry)> _recent = new();
-    private readonly List<(long Sequence, string Entry)> _faults = [];
-    private long _sequence;
-    internal static bool Verbose => string.Equals(Environment.GetEnvironmentVariable("LEANCORPUS_DIAGNOSTICS"),
-        "true", StringComparison.OrdinalIgnoreCase);
-
-    // Called under the plan lock. Each frozen rule can fire only once.
-    internal void Record(string entry, bool fault = false)
-    {
-        var item = (++_sequence, entry);
-        if (fault)
-            _faults.Add(item);
-        else
-        {
-            if (_recent.Count == 64)
-                _recent.Dequeue();
-            _recent.Enqueue(item);
-        }
-    }
-
-    internal string Snapshot() => string.Join(Environment.NewLine, _recent.Concat(_faults)
-        .OrderBy(item => item.Sequence).Select(item => $"{item.Sequence} {item.Entry}"));
-}
-
 internal sealed class StorageFaultPlan : IFileOperationObserver, IDisposable
 {
     private readonly ChaosTrace _trace = new();
@@ -68,6 +65,7 @@ internal sealed class StorageFaultPlan : IFileOperationObserver, IDisposable
     private readonly object _gate = new();
     private readonly string _root;
     private long? _remaining;
+    private readonly long? _initialBudget;
     private bool _disposed;
     internal Exception? ObservationFailure { get; private set; }
     internal DurabilityOracle? Durability { get; }
@@ -80,26 +78,17 @@ internal sealed class StorageFaultPlan : IFileOperationObserver, IDisposable
 
     internal StorageFaultPlan(string root, long? byteBudget, DurabilityOracle? durability, params StorageRule[] rules)
     {
-        _root = Path.GetFullPath(root);
+        _root = ChaosRoots.RequireOwned(root);
         ArgumentOutOfRangeException.ThrowIfNegative(byteBudget ?? 0);
         _remaining = byteBudget;
+        _initialBudget = byteBudget;
         Durability = durability;
-        var area = Path.GetFullPath(RepositoryTemporaryStorage.GetAreaRoot("chaos"));
-        string relative = Path.GetRelativePath(area, Path.GetFullPath(root));
-        if (relative is "." or ".." || Path.IsPathRooted(relative) || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
-            throw new ArgumentException("Use an owned chaos subdirectory.", nameof(root));
-        string current = area;
-        foreach (string part in relative.Split(Path.DirectorySeparatorChar))
-        {
-            current = Path.Combine(current, part);
-            if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
-                throw new IOException("A chaos root cannot traverse a link.");
-        }
-        if (rules.Length > 256 || rules.Any(r => r.Occurrence < 1 || r.Bytes < 0))
+        if (rules.Length > 256 || rules.Any(r => r.Occurrence < 1 || r.Bytes < 0 ||
+            !ChaosReplayEnvelope.IsContainedRelativePath(r.RelativePath)))
             throw new ArgumentOutOfRangeException(nameof(rules));
         _rules = rules.ToArray();
         _counts = new int[rules.Length];
-        _registration = FileOperationInterception.Register(root, this);
+        _registration = FileOperationInterception.Register(_root, this);
     }
 
     internal int HitCount(int index)
@@ -159,6 +148,25 @@ internal sealed class StorageFaultPlan : IFileOperationObserver, IDisposable
         }
     }
 
+    public void ReportFailure(Exception exception)
+    {
+        lock (_gate)
+        {
+            ObservationFailure ??= exception;
+            _trace.Record($"observer failure {exception.GetType().Name}", fault: true);
+        }
+    }
+
+    /// <summary>Returns the frozen plan for a replay envelope.</summary>
+    internal ChaosIoPlan ToPlan() => new StorageScenario(_initialBudget, _rules).ToPlan();
+
+    internal string ResourceState()
+    {
+        lock (_gate)
+            return $"open streams {OpenStreams}, remaining bytes {(_remaining is long value ? value : "unbounded")}, " +
+                $"hits [{string.Join(", ", _counts)}], reached [{string.Join(", ", _reached.Order())}]";
+    }
+
     private int Reserve(int requested)
     {
         lock (_gate)
@@ -184,7 +192,7 @@ internal sealed class StorageFaultPlan : IFileOperationObserver, IDisposable
             {
                 var rule = _rules[i];
                 if (operation != rule.Operation || !path.EndsWith(rule.Suffix, StringComparison.Ordinal) ||
-                    rule.RelativePath is { } relative && Path.GetRelativePath(_root, path) != relative ||
+                    rule.RelativePath is { } relative && Path.GetRelativePath(_root, path).Replace('\\', '/') != relative.Replace('\\', '/') ||
                     rule.Start is long start && position + length <= start ||
                     rule.End is long end && position >= end ||
                     rule.After is { } checkpoint && !_reached.Contains(checkpoint))

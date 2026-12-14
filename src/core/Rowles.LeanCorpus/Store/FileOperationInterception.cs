@@ -1,11 +1,12 @@
 namespace Rowles.LeanCorpus.Store;
 
-internal enum FileOperation { Open, Delete, Move, Copy, SyncFile, SyncDirectory, Write, Flush, Read, Enumerate }
+internal enum FileOperation { Open, Delete, Move, Copy, SyncFile, SyncDirectory, Write, Flush, Read, Enumerate, MoveDirectory, DeleteDirectory }
 
 internal interface IFileOperationObserver
 {
     void Before(FileOperation operation, string path);
     void Completed(FileOperation operation, string path, string? source = null);
+    void ReportFailure(Exception exception);
     IEnumerable<string> Enumerate(string path, IEnumerable<string> entries);
     Stream Wrap(string path, FileStream stream);
 }
@@ -61,6 +62,22 @@ internal static class FileOperationInterception
             }
         }
         return null;
+    }
+
+    /// <summary>
+    /// Notifies an observer that an operation completed. The operation has already happened, so an
+    /// observer failure is reported to the observer and never reaches a retry loop or the writer.
+    /// </summary>
+    internal static void Complete(IFileOperationObserver? observer, FileOperation operation, string path, string? source = null)
+    {
+        if (observer is null)
+            return;
+        try { observer.Completed(operation, path, source); }
+        catch (Exception exception)
+        {
+            try { observer.ReportFailure(exception); }
+            catch (Exception secondary) { Diagnostics.LeanCorpusActivitySource.TraceSwallowed(secondary, "file operation observer"); }
+        }
     }
 
     internal static Stream Wrap(IFileOperationObserver? observer, string path, FileStream stream)

@@ -76,9 +76,9 @@ internal static class FileOpenRetry
     /// Reads the entire contents of a file as a UTF-8 string, opening with
     /// full sharing so that
     /// concurrent deletion (e.g. commit-policy pruning of old <c>segments_N</c>
-    /// files) can proceed on Windows. Retries on transient locks and
-    /// converts to <see cref="IOException"/> on exhaustion so callers that
-    /// previously used <c>File.ReadAllText</c> see the same exception type.
+    /// files) can proceed on Windows. Retries on transient locks and reports
+    /// access denial as an <see cref="IOException"/> whose inner exception is
+    /// the original <see cref="UnauthorizedAccessException"/>.
     /// </summary>
     internal static string ReadAllText(string path)
     {
@@ -88,10 +88,10 @@ internal static class FileOpenRetry
             using var sr = new StreamReader(fs, Encoding.UTF8);
             return sr.ReadToEnd();
         }
-        catch (UnauthorizedAccessException)
+        catch (UnauthorizedAccessException exception)
         {
-            throw new IOException(
-                $"The process cannot access the file '{path}' because it is being used by another process.");
+            // Callers handle IOException; keep the cause so a denial is not mistaken for a sharing violation.
+            throw new IOException($"Access to the file '{path}' was denied.", exception);
         }
     }
 
@@ -182,7 +182,7 @@ internal static class FileOpenRetry
                 observer?.Before(FileOperation.Delete, path);
                 File.Delete(path);
                 DirtyFileTracker.Delete(path);
-                observer?.Completed(FileOperation.Delete, path);
+                FileOperationInterception.Complete(observer, FileOperation.Delete, path);
                 Diagnostics.StoreTelemetry.RecordDelete("deleted", startedAt);
                 return;
             }
@@ -215,7 +215,7 @@ internal static class FileOpenRetry
                 observer?.Before(FileOperation.Move, destPath);
                 File.Move(sourcePath, destPath, overwrite);
                 var moved = DirtyFileTracker.Move(sourcePath, destPath);
-                observer?.Completed(FileOperation.Move, destPath, sourcePath);
+                FileOperationInterception.Complete(observer, FileOperation.Move, destPath, sourcePath);
                 return moved;
             }
             catch (Exception ex) when (ShouldRetry(ex, ref retries)) { DelayBeforeRetry("move"); }
@@ -239,7 +239,10 @@ internal static class FileOpenRetry
         {
             try
             {
+                var observer = FileOperationInterception.Resolve(destPath);
+                observer?.Before(FileOperation.MoveDirectory, destPath);
                 Directory.Move(sourcePath, destPath);
+                FileOperationInterception.Complete(observer, FileOperation.MoveDirectory, destPath, sourcePath);
                 return;
             }
             catch (Exception ex) when (ShouldRetry(ex, ref retries)) { DelayBeforeRetry("move_directory"); }
@@ -260,7 +263,7 @@ internal static class FileOpenRetry
                 var observer = FileOperationInterception.Resolve(destPath);
                 observer?.Before(FileOperation.Copy, destPath);
                 File.Copy(sourcePath, destPath, overwrite);
-                observer?.Completed(FileOperation.Copy, destPath, sourcePath);
+                FileOperationInterception.Complete(observer, FileOperation.Copy, destPath, sourcePath);
                 DirtyFileTracker.MarkWritten(destPath);
                 return;
             }
@@ -329,8 +332,11 @@ internal static class FileOpenRetry
         {
             try
             {
+                var observer = FileOperationInterception.Resolve(path);
+                observer?.Before(FileOperation.DeleteDirectory, path);
                 Directory.Delete(path, recursive);
                 DirtyFileTracker.ForgetDirectory(path);
+                FileOperationInterception.Complete(observer, FileOperation.DeleteDirectory, path);
                 return;
             }
             catch (Exception ex) when (ShouldRetry(ex, ref retries)) { DelayBeforeRetry("delete_directory"); }

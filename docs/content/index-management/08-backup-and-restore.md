@@ -135,6 +135,8 @@ Console.WriteLine($"Restored {restore.RestoredFiles.Count} files.");
 
 Avoid restoring over a directory in use by a writer or searcher. Restoring to a fresh sibling directory gives you a clear rollback path and avoids mixed generations.
 
+With `OverwriteTargetDirectory = true`, restore stages the backup in a sibling `<target>.restore.<id>.tmp` directory, moves the existing target aside to `<target>.retired.<id>.tmp`, then moves the staged copy into place and persists the parent directory. If that move or the directory barrier fails, the previous target is moved back and the error is reported. The retired copy is deleted after a successful swap; if that clean-up fails, the retired directory stays beside the target and can be removed by hand.
+
 ## Backup policy
 
 Choose cadence from recovery-point requirements and indexing cost. Retain more than one independently validated generation, and keep at least one copy outside the index host. Test restore regularly.

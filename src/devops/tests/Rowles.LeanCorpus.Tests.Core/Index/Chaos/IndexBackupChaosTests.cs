@@ -5,6 +5,7 @@ using Rowles.LeanCorpus.Search.Searcher;
 using Rowles.LeanCorpus.Serialisation;
 using Rowles.LeanCorpus.Store;
 using Rowles.LeanCorpus.Tests.Core.Infrastructure;
+using Rowles.LeanCorpus.Tests.Core.Store;
 
 namespace Rowles.LeanCorpus.Tests.Core.Index;
 [Category(TestCategory.Chaos)]
@@ -135,6 +136,60 @@ public sealed class IndexBackupChaosTests : IClassFixture<ChaosDirectoryFixture>
 
         Assert.True(File.Exists(sentinelPath));
         Assert.Equal("keep", File.ReadAllText(sentinelPath));
+    }
+
+    public static TheoryData<string, int> PublicationFaults => new()
+    {
+        { nameof(FileOperation.MoveDirectory), 1 },
+        { nameof(FileOperation.MoveDirectory), 2 },
+        { nameof(FileOperation.DeleteDirectory), 1 },
+        { nameof(FileOperation.Delete), 1 },
+        { nameof(FileOperation.Delete), 2 },
+        { nameof(FileOperation.SyncDirectory), 2 },
+    };
+
+    /// <summary>
+    /// An overwriting restore over a valid index fails at each directory operation of its
+    /// publication. The target must hold either the previous index or the restored one, never neither.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(PublicationFaults))]
+    public void Restore_PublicationFaultKeepsThePreviousOrRestoredIndex(string operation, int occurrence)
+    {
+        string parent = CreatePath("restore_publication_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(parent);
+        string target = Path.Combine(parent, "restored");
+        string source = CreatePath("restore_publication_source_" + Guid.NewGuid().ToString("N"));
+        string backupPath = CreatePath("restore_publication_backup_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(target);
+        Directory.CreateDirectory(source);
+        ChaosIndexes.Create(target, ChaosIndexes.Config(), "previous");
+        ChaosIndexes.Create(source, ChaosIndexes.Config(), "restored");
+        IndexBackup.Backup(source, backupPath, cancellationToken: TestContext.Current.CancellationToken);
+
+        var rule = new StorageRule(Enum.Parse<FileOperation>(operation), StorageEffect.Fail, "", occurrence);
+        Exception? failure = null;
+        using (var plan = new StorageFaultPlan(parent, rule))
+        {
+            new ChaosEvidence().Plan(plan).Run(() =>
+            {
+                try
+                {
+                    IndexBackup.Restore(backupPath, target, new IndexRestoreOptions { OverwriteTargetDirectory = true },
+                        TestContext.Current.CancellationToken);
+                }
+                catch (IOException error) { failure = error; }
+                Assert.True(plan.HitCount(0) >= occurrence || failure is null, "A fault was reported without firing.");
+            });
+        }
+
+        string outcome = $"{operation} #{occurrence}: {failure?.Message ?? "restored"}; entries [" +
+            string.Join(", ", Directory.EnumerateFileSystemEntries(parent).Select(Path.GetFileName)) + "]";
+        Assert.True(Directory.Exists(target), outcome);
+        Assert.Equal(failure is null ? 0 : 1, ChaosIndexes.Hits(target, "previous"));
+        Assert.Equal(failure is null ? 1 : 0, ChaosIndexes.Hits(target, "restored"));
+        // The staging copy never survives; a retired copy may only remain when its own clean-up failed.
+        Assert.DoesNotContain(Directory.EnumerateDirectories(parent), path => path.Contains(".restore.", StringComparison.Ordinal));
     }
 
     [Fact]
