@@ -1,11 +1,23 @@
 using Rowles.LeanCorpus.Diagnostics;
 using Rowles.LeanCorpus.Tests.Shared.Chaos;
+using Rowles.LeanCorpus.Tests.Shared.Concurrency;
+using Rowles.LeanCorpus.Tests.Core.Infrastructure;
 
 namespace Rowles.LeanCorpus.Tests.Core.Store;
 
 /// <summary>Contracts of the funnel registration and the durability oracle themselves.</summary>
-public sealed partial class StorageFaultTests
+[Category(TestCategory.Chaos)]
+[Area(TestArea.Store)]
+[Collection(FileSystemCounterCollection.Name)]
+public sealed class StorageFaultContractTests(ChaosDirectoryFixture fixture) : IClassFixture<ChaosDirectoryFixture>
 {
+    private string Root()
+    {
+        string path = Path.Combine(fixture.Path, Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(path);
+        return path;
+    }
+
     #region Durability oracle
 
     public static TheoryData<string, bool, bool, PowerLossMode> OracleCases()
@@ -38,7 +50,7 @@ public sealed partial class StorageFaultTests
         var oracle = new DurabilityOracle(root);
         oracle.CaptureBaseline();
         using var plan = new StorageFaultPlan(root, byteBudget: null, durability: oracle);
-        using var platform = PlatformFileSystem.OverrideForTesting(new CountingPlatform());
+        using var platform = PlatformFileSystem.OverrideForTesting(new StorageFaultTests.CountingPlatform());
 
         string? written = change switch { "fresh" => fresh, "overwritten" => old, _ => null };
         if (written is not null)
@@ -95,7 +107,7 @@ public sealed partial class StorageFaultTests
         var oracle = new DurabilityOracle(root, journal);
         oracle.CaptureBaseline();
         using (var plan = new StorageFaultPlan(root, byteBudget: null, durability: oracle))
-        using (PlatformFileSystem.OverrideForTesting(new CountingPlatform()))
+        using (PlatformFileSystem.OverrideForTesting(new StorageFaultTests.CountingPlatform()))
         {
             using (var output = FileOpenRetry.Open(Path.Combine(root, "new"), FileMode.Create, FileAccess.Write, FileShare.None))
                 output.Write([1, 2]);

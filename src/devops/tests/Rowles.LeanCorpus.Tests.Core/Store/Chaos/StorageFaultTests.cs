@@ -8,7 +8,7 @@ namespace Rowles.LeanCorpus.Tests.Core.Store;
 [Category(TestCategory.Chaos)]
 [Area(TestArea.Store)]
 [Collection(FileSystemCounterCollection.Name)]
-public sealed partial class StorageFaultTests(ChaosDirectoryFixture fixture) : IClassFixture<ChaosDirectoryFixture>
+public sealed class StorageFaultTests(ChaosDirectoryFixture fixture) : IClassFixture<ChaosDirectoryFixture>
 {
     private string Root()
     {
@@ -515,7 +515,7 @@ public sealed partial class StorageFaultTests(ChaosDirectoryFixture fixture) : I
         Assert.Equal("101 checkpoint 99", entries[^1]);
     }
 
-    private sealed class CountingPlatform : IPlatformFileSystem
+    internal sealed class CountingPlatform : IPlatformFileSystem
     {
         internal int Successes;
         public void SyncFile(string path) => Successes++;
