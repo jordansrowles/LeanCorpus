@@ -104,7 +104,8 @@ public sealed class StorageFunnelTests
     {
         const string allowed = "Rowles.LeanCorpus.Tests.Shared.Chaos";
         string[] forbidden = ["Rowles.LeanCorpus", "Xunit", "FsCheck", "Microsoft.Testing"];
-        var root = CSharpSyntaxTree.ParseText(source).GetRoot();
+        var token = TestContext.Current.CancellationToken;
+        var root = CSharpSyntaxTree.ParseText(source, cancellationToken: token).GetRoot(token);
         var names = root.DescendantNodes().OfType<UsingDirectiveSyntax>().Select(item => item.NamespaceOrType.ToString())
             .Concat(root.DescendantNodes().OfType<QualifiedNameSyntax>()
                 // Roslyn exposes each prefix as another node. Only the outer name identifies the dependency.
@@ -137,7 +138,8 @@ public sealed class StorageFunnelTests
         Assert.NotEmpty(paths);
         foreach (string path in paths)
         {
-            var unit = CSharpSyntaxTree.ParseText(File.ReadAllText(path)).GetCompilationUnitRoot();
+            var token = TestContext.Current.CancellationToken;
+            var unit = CSharpSyntaxTree.ParseText(File.ReadAllText(path), cancellationToken: token).GetCompilationUnitRoot(token);
             var ns = Assert.Single(unit.Members.OfType<BaseNamespaceDeclarationSyntax>());
             string suffix = Path.GetDirectoryName(Path.GetRelativePath(root, path))!.Replace(Path.DirectorySeparatorChar, '.');
             string expected = "Rowles.LeanCorpus.Tests." + prefix + (suffix.Length == 0 ? "" : "." + suffix);
