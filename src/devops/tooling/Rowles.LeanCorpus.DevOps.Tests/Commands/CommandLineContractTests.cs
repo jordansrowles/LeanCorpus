@@ -36,6 +36,7 @@ public sealed class CommandLineContractTests
         Assert.Contains("ui", output.ToString(), StringComparison.OrdinalIgnoreCase);
         Assert.Contains("test", output.ToString(), StringComparison.OrdinalIgnoreCase);
         Assert.Contains("aot", output.ToString(), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("stryker", output.ToString(), StringComparison.OrdinalIgnoreCase);
         Assert.Contains("lexicon", output.ToString(), StringComparison.OrdinalIgnoreCase);
         var helpLines = output.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
         Assert.Contains(helpLines, line => line.TrimStart().StartsWith("test ", StringComparison.OrdinalIgnoreCase));
@@ -144,6 +145,18 @@ public sealed class CommandLineContractTests
 
         Assert.Equal(0, exitCode);
         Assert.Equal(new ReportCommandOptions("files", 3, "docs/**", true, true), Assert.IsType<ReportCommandOptions>(Assert.Single(handler.Calls)));
+    }
+
+    [Fact]
+    public void StrykerRoutesTheSelectedProfileWithoutStartingIt()
+    {
+        var handler = new RecordingCommandHandler();
+        Assert.Equal(0, Invoke(["stryker", "list"], handler));
+        Assert.Equal(0, Invoke(["stryker", "run", "--file", "Index/CommitFileFormat.cs", "--serial", "--dry-run"], handler));
+        Assert.Equal(0, Invoke(["stryker", "run", "--all"], handler));
+        Assert.Equal(new StrykerCommandOptions(null, List: true), handler.Calls[0]);
+        Assert.Equal(new StrykerCommandOptions(null, File: "Index/CommitFileFormat.cs", Serial: true, DryRun: true), handler.Calls[1]);
+        Assert.Equal(new StrykerCommandOptions(null, All: true), handler.Calls[2]);
     }
 
     [Fact]
@@ -1438,6 +1451,12 @@ public sealed class CommandLineContractTests
         }
 
         public int Snowball(SnowballCommandOptions options)
+        {
+            Calls.Add(options);
+            return 0;
+        }
+
+        public int Stryker(StrykerCommandOptions options)
         {
             Calls.Add(options);
             return 0;
