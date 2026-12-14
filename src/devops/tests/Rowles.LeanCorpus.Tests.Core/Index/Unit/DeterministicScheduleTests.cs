@@ -80,6 +80,17 @@ public sealed class DeterministicScheduleTests
     }
 
     [Fact]
+    public async Task SynchronousHitsRespectCancellationAndDeadline()
+    {
+        await using var schedule = new DeterministicSchedule<Point>(this, TimeSpan.Zero);
+        schedule.Pause(new(Point.Pause));
+        schedule.Pause(new(Point.Pause, 2));
+        Assert.ThrowsAny<OperationCanceledException>(() => schedule.Hit(this, Point.Pause, token: new CancellationToken(true)));
+        var error = Assert.Throws<TimeoutException>(() => schedule.Hit(this, Point.Pause));
+        Assert.Contains("Pause", error.Message);
+    }
+
+    [Fact]
     public async Task CancellationAndDeadlineAreDistinct()
     {
         await using var schedule = new DeterministicSchedule<Point>(this, TimeSpan.Zero);

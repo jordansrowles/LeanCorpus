@@ -53,6 +53,7 @@ Callers should not need to reproduce long `dotnet` command lines or know which g
 | `corpus` | Prepare managed benchmark datasets | `./devops corpus gutenberg --book-count 200` |
 | `fixtures` | List or generate pinned historical fixtures | `./devops fixtures list`; `./devops fixtures generate --version 3.1.1 --scenario migration` |
 | `snowball` | Managed: regenerate the Snowball stemmer ports and analysis identities from the pinned sources, verify the committed output, or download the pinned French and Italian word lists | `./devops snowball verify`; `./devops snowball fetch-data`; `./devops snowball generate --accept-fingerprints`; `./devops snowball generate --code-only` |
+| `stryker` | Run scoped Core mutation diagnostics locally | `./devops stryker list` |
 | `lexicon` | Managed: download the pinned upstream lexicon sources (verifying each SHA-256), compile the MeCab dictionaries, and write the language pack data under `artifacts/lexicons/packs` (ADR056) | `./devops lexicon build`; `./devops lexicon build --pack Rowles.LeanCorpus.Korean` |
 | `data` | Deprecated compatibility routes for corpus and historical fixture workflows | `./devops data gutenberg --book-count 200`; `./devops data fixtures --list` |
 | `dataforge` | Managed apphost: run DataForge generation, reference and qualification commands; `--help` resolves locally without launching the tool | `./devops dataforge --help`; `./devops dataforge qualify` |
@@ -195,6 +196,28 @@ When adding a test project:
 5. update contributor documentation when its role is not obvious.
 
 Do not bypass the central map with a second list in another script.
+
+## Local mutation testing
+
+Run these from the repository root. Use a path printed by the first command.
+
+```bash
+./devops stryker list
+./devops stryker run --file Index/CommitFileFormat.cs --dry-run
+./devops stryker run --file Index/CommitFileFormat.cs --serial
+./devops stryker run --all
+```
+
+The SDK fetches Stryker.NET 5.2.0 on demand. Listing and previewing do not
+download or execute it. The committed Core profile uses net10.0, MTP,
+`Scope=Mutation`, per-test coverage and two workers. Use `--serial` for a
+single-worker verdict. `--all` covers the critical profile and can take over
+an hour. Even a single file requires assembly instrumentation.
+
+Find logs and HTML and JSON reports under `artifacts/stryker/runs/<id>/`.
+Inspect surviving mutants even when the tool exits successfully. Mutation
+scores have no release threshold and CI never invokes Stryker. See
+[ADR006](../articles/ADRs/ADR006-stryker-deferred.md).
 
 ## Benchmarks
 
