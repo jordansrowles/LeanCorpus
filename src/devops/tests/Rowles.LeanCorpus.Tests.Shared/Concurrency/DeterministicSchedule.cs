@@ -3,7 +3,10 @@ namespace Rowles.LeanCorpus.Tests.Shared.Concurrency;
 /// <summary>One schedule per owner. Operation names identify work across thread changes.</summary>
 internal sealed class DeterministicSchedule<T>(object owner, TimeSpan timeout) : IAsyncDisposable where T : struct, Enum
 {
-    internal readonly record struct HitId(T Point, int Occurrence = 1, long Operation = 0);
+    internal readonly record struct HitId(T Point, int Occurrence = 1, long Operation = 0)
+    {
+        internal bool ManualRelease { get; init; }
+    }
     private readonly object _gate = new();
     private readonly Dictionary<(T, long), int> _counts = [];
     private readonly Dictionary<HitId, TaskCompletionSource> _signals = [];
@@ -20,7 +23,7 @@ internal sealed class DeterministicSchedule<T>(object owner, TimeSpan timeout) :
 
     private TaskCompletionSource Signal(HitId id)
     {
-        if (id.Occurrence < 0)
+        if (id.Occurrence < 1)
             throw new ArgumentOutOfRangeException(nameof(id));
         if (!_signals.TryGetValue(id, out var signal))
             _signals.Add(id, signal = NewSignal());
@@ -33,10 +36,10 @@ internal sealed class DeterministicSchedule<T>(object owner, TimeSpan timeout) :
             return _counts.GetValueOrDefault((point, operation));
     }
 
-    // Occurrence zero is reserved for an explicit release, never a production hit.
-    internal void Pause(HitId id) => PauseUntil(id, id with { Occurrence = 0 });
+    // Keep each explicit release distinct from both the hit and other occurrences.
+    internal void Pause(HitId id) => PauseUntil(id, id with { ManualRelease = true });
 
-    internal void Resume(HitId id) => Release(id with { Occurrence = 0 });
+    internal void Resume(HitId id) => Release(id with { ManualRelease = true });
 
     internal void PauseUntil(HitId pause, HitId release, string? heldLock = null, string? requiredLock = null)
     {
@@ -50,7 +53,9 @@ internal sealed class DeterministicSchedule<T>(object owner, TimeSpan timeout) :
             if (next == pause)
                 throw new InvalidOperationException("Cyclic schedule.");
             Signal(pause);
-            Signal(release);
+            var signal = Signal(release);
+            if (!release.ManualRelease && _counts.GetValueOrDefault((release.Point, release.Operation)) >= release.Occurrence)
+                signal.TrySetResult();
             _waits.Add(pause, release);
         }
     }
@@ -83,7 +88,7 @@ internal sealed class DeterministicSchedule<T>(object owner, TimeSpan timeout) :
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_closed, this);
-            if (_counts.GetValueOrDefault((id.Point, id.Operation)) >= id.Occurrence && id.Occurrence > 0)
+            if (!id.ManualRelease && id.Occurrence > 0 && _counts.GetValueOrDefault((id.Point, id.Operation)) >= id.Occurrence)
                 return Task.CompletedTask;
             return AwaitSignalAsync(Signal(id).Task, id.ToString(), cancellationToken);
         }

@@ -1,7 +1,7 @@
 # Writing deterministic concurrency tests
 
 Issue #171 introduces a shared scheduling controller. This guide describes the
-planned contract for tests migrating from individual callbacks.
+contract for tests migrating from individual callbacks.
 
 ## Choose a safe rendezvous
 
