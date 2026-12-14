@@ -1,7 +1,9 @@
+using Rowles.LeanCorpus.Tests.Core.Infrastructure.Chaos.Indexing;
+using Rowles.LeanCorpus.Tests.Core.Infrastructure.Chaos.Recovery;
+using Rowles.LeanCorpus.Tests.Core.Infrastructure.Chaos.Storage;
 using Rowles.LeanCorpus.Tests.Core.Infrastructure;
-using Rowles.LeanCorpus.Tests.Core.Store;
 
-namespace Rowles.LeanCorpus.Tests.Core.Index;
+namespace Rowles.LeanCorpus.Tests.Core.Index.Chaos;
 
 /// <summary>
 /// ADR054 rejection reasons produced by real faults at the storage funnel, rather than by editing
@@ -30,10 +32,10 @@ public sealed class RecoveryRejectionChaosTests(ChaosDirectoryFixture fixture) :
         Assert.Equal(2, ChaosIndexes.Create(root, config, "first", "second"));
         string[] before = Listing(root);
 
-        ChaosIndexes.RecoveryRecord record;
+        RecoveryProbe.RecoveryRecord record;
         using (var plan = new StorageFaultPlan(root, new StorageRule(FileOperation.Open, Enum.Parse<StorageEffect>(effect), suffix)))
         {
-            record = ChaosIndexes.Recover(root, path => IndexRecovery.RecoverLatestCommit(path, cleanupOrphans: false));
+            record = RecoveryProbe.Recover(root, path => IndexRecovery.RecoverLatestCommit(path, cleanupOrphans: false));
             Assert.True(plan.HitCount(0) > 0);
         }
 

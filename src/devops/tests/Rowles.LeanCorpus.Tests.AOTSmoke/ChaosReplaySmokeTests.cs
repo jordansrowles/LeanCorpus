@@ -1,6 +1,7 @@
-using Rowles.LeanCorpus.Codecs.CodecKit;
 using Rowles.LeanCorpus.Codecs.CodecKit.Codecs;
-using Rowles.LeanCorpus.Tests.Shared.Chaos;
+using Rowles.LeanCorpus.Codecs.CodecKit;
+using Rowles.LeanCorpus.Tests.Shared.Chaos.Mutations;
+using Rowles.LeanCorpus.Tests.Shared.Chaos.Replay;
 using Xunit;
 
 namespace Rowles.LeanCorpus.Tests.AOTSmoke;

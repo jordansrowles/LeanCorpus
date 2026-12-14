@@ -1,8 +1,12 @@
 using Rowles.LeanCorpus.Diagnostics;
+using Rowles.LeanCorpus.Tests.Core.Infrastructure.Chaos.Evidence;
+using Rowles.LeanCorpus.Tests.Core.Infrastructure.Chaos.Fixtures;
+using Rowles.LeanCorpus.Tests.Core.Infrastructure.Chaos.Indexing;
+using Rowles.LeanCorpus.Tests.Core.Infrastructure.Chaos.Storage;
 using Rowles.LeanCorpus.Tests.Core.Infrastructure;
-using Rowles.LeanCorpus.Tests.Shared.Chaos;
+using Rowles.LeanCorpus.Tests.Shared.Chaos.Replay;
 
-namespace Rowles.LeanCorpus.Tests.Core.Store;
+namespace Rowles.LeanCorpus.Tests.Core.Store.Chaos;
 
 /// <summary>
 /// The deterministic I/O matrix: every fault point of a commit, at two occurrences, for loose and

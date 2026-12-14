@@ -1,22 +1,5 @@
 namespace Rowles.LeanCorpus.Store;
 
-internal enum FileOperation { Open, Delete, Move, Copy, SyncFile, SyncDirectory, Write, Flush, Read, Enumerate, MoveDirectory, DeleteDirectory }
-
-internal interface IFileOperationObserver
-{
-    void Before(FileOperation operation, string path);
-    void Completed(FileOperation operation, string path, string? source = null);
-    void ReportFailure(Exception exception);
-    IEnumerable<string> Enumerate(string path, IEnumerable<string> entries);
-    Stream Wrap(string path, FileStream stream);
-}
-
-internal interface IInterceptedFile
-{
-    FileStream File { get; }
-    void FlushToDisk();
-}
-
 /// <summary>Test registrations follow the directory across existing worker threads.</summary>
 internal static class FileOperationInterception
 {

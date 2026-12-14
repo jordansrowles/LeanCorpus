@@ -1,13 +1,13 @@
-using Rowles.LeanCorpus.Codecs.CodecKit;
-using Rowles.LeanCorpus.Codecs.CodecKit.Exceptions;
 using Rowles.LeanCorpus.Codecs.CodecKit.Enums;
+using Rowles.LeanCorpus.Codecs.CodecKit.Exceptions;
+using Rowles.LeanCorpus.Codecs.CodecKit;
 using Rowles.LeanCorpus.Search.Geo;
+using Rowles.LeanCorpus.Tests.Core.Infrastructure.Chaos.Fixtures;
 using Rowles.LeanCorpus.Tests.Core.Infrastructure;
-using Rowles.LeanCorpus.Tests.Core.Store;
-using Rowles.LeanCorpus.Tests.Shared.Chaos;
+using Rowles.LeanCorpus.Tests.Shared.Chaos.Mutations;
 using Rowles.LeanCorpus.Tests.Shared.Fixtures;
 
-namespace Rowles.LeanCorpus.Tests.Core.CodecKit;
+namespace Rowles.LeanCorpus.Tests.Core.CodecKit.Chaos;
 
 /// <summary>
 /// Catalogue coverage through the production consumers rather than the shared frame reader:

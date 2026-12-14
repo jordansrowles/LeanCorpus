@@ -1,5 +1,5 @@
 using Rowles.LeanCorpus.Diagnostics;
-using Rowles.LeanCorpus.Tests.Core.Store;
+using Rowles.LeanCorpus.Tests.Core.Infrastructure.Chaos.Storage;
 using Rowles.LeanCorpus.Tests.Core.Infrastructure;
 
 namespace Rowles.LeanCorpus.Tests.Core.Index.Chaos.StateMachine;
