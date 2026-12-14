@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Diagnostics;
 using Rowles.LeanCorpus.Tests.Core.Store;
 using Rowles.LeanCorpus.Tests.Core.Infrastructure;
 
@@ -30,13 +31,18 @@ internal sealed class IndexRecoveryHarness : IDisposable
 
     public void Commit() => Writer.Commit();
 
-    public void FailMarkerWriteAndRestart()
+    public void FailMarkerWriteAndRestart(int prefix = 1)
     {
         int generation = Writer.CurrentCommitGeneration;
         using (var plan = new StorageFaultPlan(_indexPath,
-            new StorageRule(FileOperation.Write, StorageEffect.PartialWrite, ".tmp", Bytes: 1)))
+            new StorageRule(FileOperation.Write, StorageEffect.PartialWrite, ".tmp", Bytes: prefix,
+                After: StoreCheckpoint.DataFilesPersisted)))
+        using (var observer = Writer.RegisterCheckpointObserver(plan.Reach))
         {
             Assert.ThrowsAny<IOException>(() => Writer.PrepareCommit());
+            Assert.Null(observer.Failure);
+            Assert.True(plan.HitCount(0) > 0);
+            Assert.Equal(generation, Writer.CurrentCommitGeneration);
         }
         CloseWriter();
         OpenWriter();

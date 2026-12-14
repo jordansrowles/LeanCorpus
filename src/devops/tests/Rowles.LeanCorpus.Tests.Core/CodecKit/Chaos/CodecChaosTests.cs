@@ -13,6 +13,25 @@ namespace Rowles.LeanCorpus.Tests.Core.CodecKit;
 [Area(TestArea.CodecKit)]
 public sealed class CodecChaosTests(ChaosDirectoryFixture fixture) : IClassFixture<ChaosDirectoryFixture>
 {
+    [FsCheck.Xunit.Property(MaxTest = 100)]
+    public void SegmentedInt64ReplaysShrunkBitFlips(byte[] choices)
+    {
+        // FsCheck shrinks the array and its elements. Each byte selects one bit
+        // of the eight-byte value, so every smaller plan remains executable.
+        var steps = choices.Take(64).Select(value =>
+            new ByteMutation(MutationKind.FlipBit, 1 + value % 8, 1, [(byte)((value / 8) % 8)])).ToArray();
+        var plan = new ChaosReplayEnvelope(1, new("Int64LE", "body", "bit-flips"), steps, [1, 3, 6]);
+        long expected = 0;
+        foreach (var step in steps)
+            expected ^= 1L << (8 * (step.Offset - 1) + step.Payload[0]);
+        string json = plan.Serialise();
+        var sequence = ChaosReplayEnvelope.Parse(json).ReplaySequence(new byte[9], new());
+        var reader = new SequenceReader<byte>(sequence);
+        reader.Advance(1);
+        long actual = Codec.Int64LE.Decode(ref reader, new CodecContext(CodecOptions.Default, CodecRegistry.Default));
+        Assert.True(actual == expected && reader.End, json);
+    }
+
     [Fact]
     public void EveryMutationReplaysExactly()
     {
@@ -60,10 +79,14 @@ public sealed class CodecChaosTests(ChaosDirectoryFixture fixture) : IClassFixtu
     private static void Check<T>(ICodec<T> codec, T value)
     {
         byte[] encoded = Codec.EncodeToArray(codec, value);
+        foreach (bool segmented in new[] { false, true })
         for (int length = 0; length < encoded.Length; length++)
         {
             byte[] input = [0x42, .. encoded.AsSpan(0, length)];
-            var reader = new SequenceReader<byte>(new ReadOnlySequence<byte>(input));
+            var replay = new ChaosReplayEnvelope(1, new(typeof(T).Name, "body", "truncation"), [],
+                segmented ? Enumerable.Range(1, length).ToArray() : []);
+            var reader = new SequenceReader<byte>(replay.ReplaySequence(input, new()));
+            var original = reader.Sequence;
             reader.Advance(1);
             try
             {
@@ -73,6 +96,9 @@ public sealed class CodecChaosTests(ChaosDirectoryFixture fixture) : IClassFixtu
             catch (CodecException)
             {
                 Assert.Equal(1L, reader.Consumed);
+                Assert.Equal(original.Start, reader.Sequence.Start);
+                Assert.Equal(original.End, reader.Sequence.End);
+                Assert.Equal(input[1..], reader.UnreadSequence.ToArray());
             }
         }
     }
@@ -140,21 +166,51 @@ public sealed class CodecChaosTests(ChaosDirectoryFixture fixture) : IClassFixtu
                     Assert.Equal(body, session.ReadBody());
                 }
 
-                int[] offsets = [0, 4, 5, 9, 10, 14, 15, 16, bytes.Length - 16, bytes.Length - 1];
-                foreach (int offset in offsets.Append(16 + file.FormatId.Length).Distinct())
+                foreach (var (region, mutation) in FrameMutations(bytes.Length, body.Length))
                 {
-                    var mutation = new ByteMutation(MutationKind.FlipBit, offset, 1, [0]);
-                    File.WriteAllBytes(path, mutation.Apply(bytes, 1024));
-                    Assert.Throws<CodecFileException>(() =>
+                    var plan = new ChaosReplayEnvelope(1, new(file.FormatId, region, mutation.Kind.ToString()), [mutation], []);
+                    try
                     {
-                        using var input = new IndexInput(path);
-                        using var session = CodecFileReader.Open(input, file);
-                        session.ValidateChecksum();
-                    });
+                        File.WriteAllBytes(path, plan.Replay(bytes, new(MaximumBytes: 1024)));
+                        Assert.Throws<CodecFileException>(() =>
+                        {
+                            using var input = new IndexInput(path);
+                            using var session = CodecFileReader.Open(input, file);
+                            session.ValidateChecksum();
+                        });
+                    }
+                    catch
+                    {
+                        TestContext.Current.AddAttachment("Frame replay", plan.Serialise());
+                        throw;
+                    }
                 }
                 File.Delete(path);
             }
         }
         Assert.Empty(remaining);
+    }
+
+    private static IEnumerable<(string Region, ByteMutation Mutation)> FrameMutations(int size, int bodyLength)
+    {
+        (string Name, int Offset)[] regions =
+        [
+            ("magic", 0), ("frame-version", 4), ("identifier-length", 5), ("format-version", 9),
+            ("flags", 10), ("checksum-algorithm", 14), ("reserved", 15), ("identifier", 16),
+            ("body-length", size - 16), ("checksum", size - 1)
+        ];
+        foreach (var region in regions)
+            yield return (region.Name, new(MutationKind.FlipBit, region.Offset, 1, [0]));
+
+        yield return ("trailer", new(MutationKind.Truncate, size - 1, 1, []));
+        yield return ("trailer", new(MutationKind.Append, size, 0, [255]));
+        yield return ("magic", new(MutationKind.Overwrite, 0, 4, [0, 0, 0, 0]));
+        if (bodyLength == 0)
+            yield break;
+        int start = size - 16 - bodyLength;
+        yield return ("body", new(MutationKind.FlipBit, start, 1, [0]));
+        yield return ("body", new(MutationKind.Insert, start, 0, [42]));
+        yield return ("body", new(MutationKind.Delete, start, 1, []));
+        yield return ("body", new(MutationKind.Duplicate, start, 1, []));
     }
 }

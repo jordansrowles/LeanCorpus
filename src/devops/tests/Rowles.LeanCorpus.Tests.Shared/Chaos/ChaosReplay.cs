@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -54,9 +55,39 @@ internal sealed record ChaosReplayEnvelope(int Version, ChaosCaseId Id, ByteMuta
         JsonSerializer.Deserialize(json, ChaosJson.Default.ChaosReplayEnvelope) is { Version: 1, Steps: not null, SegmentEnds: not null } replay
             ? replay : throw new InvalidDataException("Invalid or unsupported replay.");
 
+    internal ReadOnlySequence<byte> ReplaySequence(byte[] input, ChaosExecutionLimits limits)
+    {
+        byte[] bytes = Replay(input, limits);
+        if (SegmentEnds.Length == 0)
+            return new ReadOnlySequence<byte>(bytes);
+        var first = new Segment(bytes.AsMemory(0, SegmentEnds[0]));
+        var last = first;
+        int offset = SegmentEnds[0];
+        foreach (int end in SegmentEnds.AsSpan(1))
+        {
+            last = last.Append(bytes.AsMemory(offset, end - offset));
+            offset = end;
+        }
+        if (offset < bytes.Length)
+            last = last.Append(bytes.AsMemory(offset));
+        return new ReadOnlySequence<byte>(first, 0, last, last.Memory.Length);
+    }
+
+    private sealed class Segment : ReadOnlySequenceSegment<byte>
+    {
+        internal Segment(ReadOnlyMemory<byte> bytes) => Memory = bytes;
+
+        internal Segment Append(ReadOnlyMemory<byte> bytes)
+        {
+            var next = new Segment(bytes) { RunningIndex = RunningIndex + Memory.Length };
+            Next = next;
+            return next;
+        }
+    }
+
     internal byte[] Replay(byte[] input, ChaosExecutionLimits limits)
     {
-        if (Version != 1 || Steps.Length > limits.MaximumSteps || input.Length > limits.MaximumBytes)
+        if (Version != 1 || Steps.Length > limits.MaximumSteps || SegmentEnds.Length > limits.MaximumSteps || input.Length > limits.MaximumBytes)
             throw new InvalidDataException("Invalid replay or execution budget.");
         foreach (var step in Steps)
             input = step.Apply(input, limits.MaximumBytes);

@@ -205,6 +205,8 @@ public sealed class StorageFaultTests(ChaosDirectoryFixture fixture) : IClassFix
         string root = Root();
         using var directory = new MMapDirectory(root);
         var config = new IndexWriterConfig { DurableCommits = durable, UseCompoundFile = compound };
+        if (ChaosTrace.Verbose)
+            config.StoreTraceLevel = StoreTraceLevel.Checkpoints;
         int generation;
         using (var writer = new IndexWriter(directory, config))
         {
@@ -220,10 +222,21 @@ public sealed class StorageFaultTests(ChaosDirectoryFixture fixture) : IClassFix
             using var plan = new StorageFaultPlan(root, new StorageRule(FileOperation.Move, StorageEffect.Fail,
                 $"segments_{generation + 1}", After: StoreCheckpoint.BeforeCommitPublication));
             using var observer = writer.RegisterCheckpointObserver(plan.Reach);
-            Assert.ThrowsAny<IOException>(() => writer.Commit());
-            Assert.Null(observer.Failure);
-            Assert.Equal(generation, writer.CurrentCommitGeneration);
-            Assert.Equal(token, writer.CurrentContentToken);
+            try
+            {
+                Assert.ThrowsAny<IOException>(() => writer.Commit());
+                Assert.Null(observer.Failure);
+                Assert.Equal(generation, writer.CurrentCommitGeneration);
+                Assert.Equal(token, writer.CurrentContentToken);
+            }
+            catch
+            {
+                TestContext.Current.AddAttachment("Chaos trace", plan.Trace);
+                if (ChaosTrace.Verbose)
+                    TestContext.Current.AddAttachment("Store checkpoints", string.Join(Environment.NewLine,
+                        writer.CaptureStoreDiagnostics().Trace.Select(entry => entry.Checkpoint)));
+                throw;
+            }
             writer.Rollback();
         }
         using var reopened = new IndexWriter(new MMapDirectory(root), config);
@@ -317,6 +330,124 @@ public sealed class StorageFaultTests(ChaosDirectoryFixture fixture) : IClassFix
         Assert.Equal(1, stream.Read(bytes));
         stream.ReadExactly(bytes.AsSpan(1));
         Assert.Equal(new byte[] { 1, 2, 3 }, bytes);
+    }
+
+    [Fact]
+    public async Task LastLeaseDrainsAfterPublicationWhileOldReaderRemainsUsable()
+    {
+        string root = Root();
+        using var directory = new MMapDirectory(root);
+        using var writer = new IndexWriter(directory, new IndexWriterConfig
+        {
+            UseCompoundFile = true,
+            MergePolicy = NoMergePolicy.Instance
+        });
+        void Publish(string id)
+        {
+            var document = new LeanDocument();
+            document.Add(new StringField("id", id, true));
+            writer.AddDocument(document);
+            writer.Commit();
+        }
+        Publish("first");
+        using var readers = new MMapDirectory(root);
+        using var old = new IndexSearcher(readers);
+        var token = TestContext.Current.CancellationToken;
+        Assert.Equal(1, old.Search(new TermQuery("id", "first"), 2, token).TotalHits);
+        using var plan = new StorageFaultPlan(root, new StorageRule(FileOperation.Open, StorageEffect.Deny, "blocked.bin"));
+        Assert.Throws<UnauthorizedAccessException>(() => FileOpenRetry.Open(
+            Path.Combine(root, "blocked.bin"), FileMode.Create, FileAccess.Write, FileShare.None));
+        var options = new StoreSnapshotOptions { IncludeFiles = true, IncludePaths = true };
+        var compound = Assert.Single(readers.CaptureDiagnostics(options).Files, file => file.IsCompound);
+        Assert.Equal(1, compound.MappingOwners);
+        Assert.True(compound.SharedSlices > 0);
+        Publish("second");
+        Assert.Equal(0, old.Search(new TermQuery("id", "second"), 2, token).TotalHits);
+        using var current = new IndexSearcher(new MMapDirectory(root));
+        Assert.Equal(1, current.Search(new TermQuery("id", "second"), 2, token).TotalHits);
+
+        const string name = "pending.bin";
+        string path = Path.Combine(root, name);
+        File.WriteAllBytes(path, [42]);
+        using var input = readers.OpenInput(name);
+        readers.DeleteFile(name);
+        await using var schedule = new DeterministicSchedule<IndexInputCleanupStage>(input, TimeSpan.FromSeconds(10));
+        schedule.Pause(new(IndexInputCleanupStage.ReleaseFileLease));
+        input.CleanupStageTestHook = stage => schedule.Hit(input, stage);
+        Task worker = Task.Run(input.Dispose, token);
+        schedule.Track(worker);
+        try
+        {
+            await schedule.WaitAsync(new(IndexInputCleanupStage.ReleaseFileLease), token);
+            var pending = Assert.Single(readers.CaptureDiagnostics(options).Files, file => file.FileName == name);
+            Assert.True(pending.DeletePending);
+            Assert.Equal(1, pending.Leases);
+            Assert.True(File.Exists(path));
+            Assert.Equal(1, old.Search(new TermQuery("id", "first"), 2, token).TotalHits);
+        }
+        finally
+        {
+            schedule.Resume(new(IndexInputCleanupStage.ReleaseFileLease));
+        }
+        await worker;
+        Assert.DoesNotContain(readers.CaptureDiagnostics(options).Files, file => file.FileName == name);
+        Assert.False(File.Exists(path));
+    }
+
+    [Theory]
+    [InlineData("WindowsContention")]
+    [InlineData("Antivirus")]
+    [InlineData("LowDisk")]
+    [InlineData("SlowStorage")]
+    [InlineData("Durability")]
+    [InlineData("Hostile")]
+    public void SeededProfilesFreezeBeforeOpeningFiles(string name)
+    {
+        var profile = Enum.Parse<StorageProfile>(name);
+        var scenario = StorageScenario.Create(profile, 37, ".data");
+        var replay = StorageScenario.Create(profile, 37, ".data");
+        Assert.Equal(scenario.Budget, replay.Budget);
+        Assert.Equal(scenario.Rules, replay.Rules);
+        string root = Root();
+        string path = Path.Combine(root, "fixture.data");
+        using var plan = new StorageFaultPlan(root, scenario.Budget, null, scenario.Rules);
+        Stream Create() => FileOpenRetry.Open(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        if (profile is StorageProfile.WindowsContention or StorageProfile.Antivirus)
+        {
+            var error = Assert.Throws<IOException>(Create);
+            Assert.Equal(profile == StorageProfile.WindowsContention ? 32 : 33, error.HResult & 0xffff);
+            Assert.False(File.Exists(path));
+            return;
+        }
+        using (var output = Create())
+        {
+            if (profile == StorageProfile.LowDisk)
+                Assert.Throws<IOException>(() => output.Write(new byte[8]));
+            else
+                output.Write(new byte[8]);
+            output.Flush();
+        }
+        if (profile == StorageProfile.LowDisk)
+            Assert.Equal(scenario.Budget, new FileInfo(path).Length);
+        else if (profile == StorageProfile.Durability)
+            Assert.Throws<IOException>(() => PlatformFileSystem.SyncFile(path));
+        else if (profile == StorageProfile.Hostile)
+            Assert.Equal(1, File.ReadAllBytes(path).Sum(value => value));
+        else
+            Assert.Equal(1, plan.HitCount(0));
+    }
+
+    [Fact]
+    public void FaultsSurviveTheBoundedCheckpointHistory()
+    {
+        var trace = new ChaosTrace();
+        trace.Record("failure", fault: true);
+        for (int i = 0; i < 100; i++)
+            trace.Record($"checkpoint {i}");
+        var entries = trace.Snapshot().Split(Environment.NewLine);
+        Assert.Equal(65, entries.Length);
+        Assert.Equal("1 failure", entries[0]);
+        Assert.Equal("101 checkpoint 99", entries[^1]);
     }
 
     private sealed class CountingPlatform : IPlatformFileSystem
