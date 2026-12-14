@@ -51,7 +51,7 @@ public sealed class StorageFaultContractTests(ChaosDirectoryFixture fixture) : I
         var oracle = new DurabilityOracle(root);
         oracle.CaptureBaseline();
         using var plan = new StorageFaultPlan(root, byteBudget: null, durability: oracle);
-        using var platform = PlatformFileSystem.OverrideForTesting(new StorageFaultTests.CountingPlatform());
+        using var platform = PlatformFileSystem.OverrideForTesting(new CountingPlatform());
 
         string? written = change switch { "fresh" => fresh, "overwritten" => old, _ => null };
         if (written is not null)
@@ -108,7 +108,7 @@ public sealed class StorageFaultContractTests(ChaosDirectoryFixture fixture) : I
         var oracle = new DurabilityOracle(root, journal);
         oracle.CaptureBaseline();
         using (var plan = new StorageFaultPlan(root, byteBudget: null, durability: oracle))
-        using (PlatformFileSystem.OverrideForTesting(new StorageFaultTests.CountingPlatform()))
+        using (PlatformFileSystem.OverrideForTesting(new CountingPlatform()))
         {
             using (var output = FileOpenRetry.Open(Path.Combine(root, "new"), FileMode.Create, FileAccess.Write, FileShare.None))
                 output.Write([1, 2]);

@@ -32,7 +32,7 @@ public sealed class RecoveryRejectionChaosTests(ChaosDirectoryFixture fixture) :
         Assert.Equal(2, ChaosIndexes.Create(root, config, "first", "second"));
         string[] before = Listing(root);
 
-        RecoveryProbe.RecoveryRecord record;
+        RecoveryRecord record;
         using (var plan = new StorageFaultPlan(root, new StorageRule(FileOperation.Open, Enum.Parse<StorageEffect>(effect), suffix)))
         {
             record = RecoveryProbe.Recover(root, path => IndexRecovery.RecoverLatestCommit(path, cleanupOrphans: false));
