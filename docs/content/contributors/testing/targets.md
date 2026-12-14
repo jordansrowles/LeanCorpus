@@ -36,6 +36,8 @@ Text analysis has its own suite. Run `./devops test text --area Filters` for a f
 
 Choose `server-abstractions` for shared contracts, `server-core` for runtime behaviour and `server-integration` for the hosted boundary. For an HTTP error, check the status, structured body and resulting state. A failed create should leave the name available for retry.
 
+Run `./devops test hosting --framework net11.0` for dependency injection and options binding. For Studio interactions, install Chromium for the Studio functional project and run `./devops test server-studio-functional --framework net11.0`.
+
 Use `server-orchard` for the integration library and the [browser suite](#browser-tests) for the user journey. See [the DevOps project map](../devops-projects.md) for the wider inventory.
 
 [Choose another test](index.md)
