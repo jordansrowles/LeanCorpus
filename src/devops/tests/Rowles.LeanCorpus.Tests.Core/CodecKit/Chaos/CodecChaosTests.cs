@@ -11,6 +11,7 @@ namespace Rowles.LeanCorpus.Tests.Core.CodecKit;
 
 [Category(TestCategory.Chaos)]
 [Area(TestArea.CodecKit)]
+[Technique(TestTechnique.PropertyBased)]
 public sealed class CodecChaosTests(ChaosDirectoryFixture fixture) : IClassFixture<ChaosDirectoryFixture>
 {
     [FsCheck.Xunit.Property(MaxTest = 100)]
