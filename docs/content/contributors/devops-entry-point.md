@@ -485,3 +485,9 @@ messages and warnings remain independent.
 
 Run the regression suite with `./devops test analysers --framework net10.0`
 (and `net11.0`). Generated declarations are excluded; schedules are not inherited.
+
+### Replay a Core chaos failure
+
+Save the JSON attachment and run `./devops test core --replay ./case.json --framework net10.0`.
+The replay kind selects one codec, frame, storage or recovery test. Leave other selectors
+and test-runner arguments out. An unsupported kind or a changed fixture fails the run.
