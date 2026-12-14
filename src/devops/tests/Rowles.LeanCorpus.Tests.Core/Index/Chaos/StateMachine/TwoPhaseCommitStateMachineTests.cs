@@ -1,5 +1,5 @@
+using Rowles.LeanCorpus.Tests.Core.Index.Chaos.StateMachine.TwoPhase;
 using FsCheck;
-using FsCheck.Experimental;
 using FsCheck.Xunit;
 using FsCheckStateMachine = FsCheck.Experimental.StateMachine;
 

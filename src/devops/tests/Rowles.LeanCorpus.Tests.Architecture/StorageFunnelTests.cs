@@ -104,6 +104,37 @@ public sealed class StorageFunnelTests
         Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
     }
 
+    [Theory]
+    [InlineData("Shared", "Chaos", "Shared.Chaos")]
+    [InlineData("Shared", "CodecKit", "Shared.CodecKit")]
+    [InlineData("Core", "Foundation/Chaos/Storage", "Core.Infrastructure.Chaos.Storage")]
+    [InlineData("Core", "Foundation/Chaos/Indexing", "Core.Infrastructure.Chaos.Indexing")]
+    [InlineData("Core", "Foundation/Chaos/Recovery", "Core.Infrastructure.Chaos.Recovery")]
+    [InlineData("Core", "Foundation/Chaos/Evidence", "Core.Infrastructure.Chaos.Evidence")]
+    [InlineData("Core", "Foundation/Chaos/Fixtures", "Core.Infrastructure.Chaos.Fixtures")]
+    [InlineData("Core", "Index/Chaos/StateMachine", "Core.Index.Chaos.StateMachine")]
+    public void InfrastructureContractsHaveTheirOwnFileAndNamespace(string project, string folder, string prefix)
+    {
+        string root = RepositoryPaths.FromRoot("src", "devops", "tests", "Rowles.LeanCorpus.Tests." + project, folder);
+        var paths = Directory.GetFiles(root, "*.cs", SearchOption.AllDirectories);
+        Assert.NotEmpty(paths);
+        foreach (string path in paths)
+        {
+            var unit = CSharpSyntaxTree.ParseText(File.ReadAllText(path)).GetCompilationUnitRoot();
+            var ns = Assert.Single(unit.Members.OfType<BaseNamespaceDeclarationSyntax>());
+            string suffix = Path.GetDirectoryName(Path.GetRelativePath(root, path))!.Replace(Path.DirectorySeparatorChar, '.');
+            string expected = "Rowles.LeanCorpus.Tests." + prefix + (suffix.Length == 0 ? "" : "." + suffix);
+            Assert.Equal(expected, ns.Name.ToString());
+            var declaration = Assert.IsAssignableFrom<BaseTypeDeclarationSyntax>(Assert.Single(ns.Members));
+            Assert.Equal(Path.GetFileNameWithoutExtension(path), declaration.Identifier.Text);
+            if (project == "Shared")
+            {
+                Assert.DoesNotContain(unit.Usings, directive =>
+                    directive.NamespaceOrType.ToString().StartsWith("Rowles.LeanCorpus.Tests.Core", StringComparison.Ordinal));
+            }
+        }
+    }
+
     private static List<string> Scan(IEnumerable<(string Path, string Text)> sources, Exemption[] exemptions, HashSet<Exemption> used)
     {
         var options = new CSharpParseOptions(LanguageVersion.Preview);

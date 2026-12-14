@@ -11,8 +11,7 @@ namespace Rowles.LeanCorpus.Tests.Core.Store.Chaos;
 /// <summary>
 /// The deterministic I/O matrix: every fault point of a commit, at two occurrences, for loose and
 /// compound segments, durable and non-durable commits, and one-step and prepared (two-phase)
-/// commits. Known coverage comes from this fixed
-/// matrix rather than from random percentages.
+/// commits. Each cell asserts its expected hit or exclusion.
 /// </summary>
 [Category(TestCategory.Chaos)]
 [Area(TestArea.Store)]
@@ -169,18 +168,19 @@ public sealed class StorageMatrixTests(ChaosDirectoryFixture fixture) : IClassFi
         bool prepared, ChaosReplayEnvelope replay)
     {
         string outcome = "";
-        bool fired = false;
-        bool? afterPublication = null;
+
         var evidence = new ChaosEvidence().Replay(() => replay).Directory(root).Text("Outcome", () => outcome);
         evidence.Run(() =>
         {
+            bool fired;
+            bool? afterPublication;
             int reported;
             Exception? failure = null;
             using (var plan = new StorageFaultPlan(root, rule))
             {
-
                 evidence.Plan(plan);
                 var writer = new IndexWriter(new MMapDirectory(root), ChaosIndexes.Config(durable, compound));
+                evidence.Writer(writer);
                 try
                 {
                     ChaosIndexes.Add(writer, "third");
@@ -235,9 +235,11 @@ public sealed class StorageMatrixTests(ChaosDirectoryFixture fixture) : IClassFi
             // The writer reports exactly what a fresh process recovers.
             Assert.Equal(reported, recovered);
             Assert.Equal(failure is null || observed == Edge.AfterPublication ? generation + 1 : generation, recovered);
-            Assert.Equal(1, ChaosIndexes.Hits(root, "first"));
-            Assert.Equal(1, ChaosIndexes.Hits(root, "second"));
-            Assert.Equal(recovered - generation, ChaosIndexes.Hits(root, "third"));
+            using var directory = new MMapDirectory(root);
+            using var searcher = new IndexSearcher(directory);
+            Assert.Equal(1, ChaosIndexes.Hits(searcher, "first"));
+            Assert.Equal(1, ChaosIndexes.Hits(searcher, "second"));
+            Assert.Equal(recovered - generation, ChaosIndexes.Hits(searcher, "third"));
         });
     }
 }

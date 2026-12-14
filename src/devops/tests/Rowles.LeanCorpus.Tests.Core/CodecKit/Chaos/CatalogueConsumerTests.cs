@@ -62,6 +62,8 @@ public sealed class CatalogueConsumerTests(ChaosDirectoryFixture fixture) : ICla
         using (var healthy = new MMapDirectory(template))
             Assert.True(IndexValidator.Check(healthy, new IndexCheckOptions { Deep = true }).IsHealthy, source);
 
+        // The validator is read-only. Reuse one private copy and restore the damaged file between probes.
+        string copy = ChaosRoots.CopyFlat(template, Path.Combine(fixture.Path, Guid.NewGuid().ToString("N")));
         foreach (string path in Directory.EnumerateFiles(template).Order(StringComparer.Ordinal))
         {
             string name = Path.GetFileName(path);
@@ -71,18 +73,19 @@ public sealed class CatalogueConsumerTests(ChaosDirectoryFixture fixture) : ICla
             if (length == 0)
                 continue;
             covered.Add(descriptor.FormatId);
-            // A middle byte lies in the body of every non-empty frame; the last byte is its checksum or tail.
+            byte[] original = File.ReadAllBytes(path);
+            string target = Path.Combine(copy, name);
             foreach (long offset in new[] { length / 2, length - 1 }.Distinct())
             {
-                string copy = ChaosRoots.CopyFlat(template, Path.Combine(fixture.Path, Guid.NewGuid().ToString("N")));
                 var mutation = new ByteMutation(MutationKind.FlipBit, (int)offset, 1, [0]);
-                File.WriteAllBytes(Path.Combine(copy, name), mutation.Apply(File.ReadAllBytes(Path.Combine(copy, name)), 1 << 26));
-                string? verdict = Detect(copy);
-                if (verdict is null && !Tolerates(descriptor, File.ReadAllBytes(Path.Combine(copy, name)), offset))
+                byte[] damaged = mutation.Apply(original, 1 << 26);
+                File.WriteAllBytes(target, damaged);
+                if (Detect(copy) is null && !Tolerates(descriptor, damaged, offset))
                     undetected.Add($"{source} {descriptor.FormatId} {name} @{offset}");
-                Directory.Delete(copy, recursive: true);
+                File.WriteAllBytes(target, original);
             }
         }
+        Assert.Null(Detect(copy));
     }
 
     private static bool Tolerates(CodecFileDescriptor descriptor, byte[] damaged, long offset)
