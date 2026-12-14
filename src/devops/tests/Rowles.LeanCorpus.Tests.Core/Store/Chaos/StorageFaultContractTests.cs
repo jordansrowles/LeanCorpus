@@ -191,7 +191,7 @@ public sealed class StorageFaultContractTests(ChaosDirectoryFixture fixture) : I
         string root = Root();
         string path = Path.Combine(root, "open.bin");
         var plan = new StorageFaultPlan(root, new StorageRule(FileOperation.Write, StorageEffect.Fail, ".bin", Occurrence: 2));
-        Stream output = null!;
+        Stream? output = null;
         var worker = new Thread(() =>
         {
             output = FileOpenRetry.Open(path, FileMode.Create, FileAccess.Write, FileShare.None);
@@ -199,6 +199,7 @@ public sealed class StorageFaultContractTests(ChaosDirectoryFixture fixture) : I
         });
         worker.Start();
         worker.Join();
+        Assert.NotNull(output);
         Assert.Equal(1, plan.OpenStreams);
         Assert.Equal(1, plan.HitCount(0));
 
