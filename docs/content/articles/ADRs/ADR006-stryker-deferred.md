@@ -1,15 +1,15 @@
 ---
 adr: ADR006
-title: "Defer Stryker.NET mutation testing until upstream bug is fixed"
+title: "Run scoped Stryker.NET mutation tests locally through DevOps"
 date: 2026-06-17
-last-updated: 2026-12-13
+last-updated: 2026-12-14
 status: Accepted
 version-added: 2.0.0
-summary: "Keep Stryker.NET out of CI and DevOps routes; allow scoped local runs with 5.2 or later through a committed critical profile."
+summary: "Run the critical profile on demand through DevOps and keep mutation testing out of CI."
 areas: [testing, tooling]
 ---
 
-# ADR006: Defer Stryker.NET mutation testing until upstream bug is fixed
+# ADR006: Run scoped Stryker.NET mutation tests locally through DevOps
 
 - **Date:** 2026-06-17
 - **Status:** Accepted
@@ -43,7 +43,7 @@ The upstream issue linked at the time was
 
 ## Decision
 
-Stryker.NET stays out of CI, the tool manifest and the DevOps routes. Mutation testing is
+The managed DevOps host runs Stryker.NET on explicit request only. Stryker.NET stays out of CI and the tool manifest. Mutation testing is
 not a release gate and LeanCorpus does not publish a mutation score.
 
 Since the December 2026 re-evaluation, Stryker.NET 5.2.0 or later may be used locally as a
@@ -73,7 +73,7 @@ On a four-core host at concurrency 2, the whole profile tests about 2,400 mutant
 95 minutes. About 11 minutes of that is fixed: Stryker builds the assembly, mutates and
 compiles all of it, and captures coverage for every guard test whatever the scope. Day-to-day
 runs narrow the profile on the command line, for example
-`dotnet stryker -m "**/Index/CommitFileFormat.cs"`, which keeps the filter and costs the
+`./devops stryker run --file Index/CommitFileFormat.cs`, which keeps the filter and costs the
 fixed 11 minutes plus about 2 to 8 seconds per mutant.
 
 ## Rationale
@@ -85,15 +85,15 @@ concurrency 2 and 4 gave identical per-mutant verdicts on the CodecKit scope, an
 `perTest` coverage lost no kills against `off`. `LibraryImport`, System.Text.Json source
 generation and the LeanCorpus source generator all mutate and compile.
 
-Integration was not adopted because each Core run still pays several minutes of fixed cost
+CI integration remains deferred because each Core run still pays several minutes of fixed cost
 (Stryker instruments the whole assembly), test filters must be chosen by hand, and one
-concurrency issue remains open upstream. A route and CI use need their own issue and ADR.
+concurrency issue remains open upstream. The local DevOps route pins 5.2.0 through SDK tool execution and requires an explicit file or the whole critical profile.
 
 ## Consequences
 
 - Mutation runs are a local investigation tool. The critical profile and the `Mutation`
   test scope are committed; other configurations and all reports stay out of the
-  repository. Stryker.NET is installed outside the tool manifest.
+  repository. Only an explicit run resolves the tool through the SDK.
 - A file added to the profile needs guard tests marked in the same change. A test that
   reads process-wide counters must assert exact deltas in a non-parallel collection, or
   its verdict changes with scheduling.
@@ -105,7 +105,7 @@ concurrency issue remains open upstream. A route and CI use need their own issue
   diagnostic workflows take it as an input.
 - Surviving mutants from the re-evaluation feed the chaos-testing work (#126), in particular
   directory `fsync` and `fsync` failure handling, which ordinary assertions cannot observe.
-- Re-adoption into CI is not a configuration-only change. It needs a DevOps route, a filter
+- Re-adoption into CI is not a configuration-only change. It needs a filter
   strategy per test area, cost limits and a superseding ADR.
 
 ## Changes
@@ -115,3 +115,4 @@ concurrency issue remains open upstream. A route and CI use need their own issue
 | 2026-06-17 | Accepted | Original decision accepted. | `657e7e100` |
 | 2026-12-12 | Amended | Corrected the failure cause from the reproduced 4.14.2 run, confirmed the fix in 4.16.0 and 5.2.0, and allowed scoped local use of Stryker.NET 5.2 or later with the MTP runner. CI and tooling integration remain deferred. | #124 |
 | 2026-12-13 | Amended | Added the committed critical profile, the `Mutation` test scope and the Windows narrowed-run rule. | #124 |
+| 2026-12-14 | Amended | Added manual DevOps discovery and execution while keeping Stryker out of CI. | #124 |
