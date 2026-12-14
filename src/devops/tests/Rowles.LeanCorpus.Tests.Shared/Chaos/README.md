@@ -1,7 +1,7 @@
 # Designing reproducible chaos cases
 
 Issue #126 introduces deterministic codec and storage faults. These are the
-planned acceptance criteria for contributors adding cases.
+acceptance criteria for contributors adding cases.
 
 ## Capture the baseline
 
@@ -27,6 +27,26 @@ N remains readable. Classify any rejection of the attempted generation separatel
 For a partial write, verify the actual prefix on disk before recovery. For a
 failed codec decode, compare the reader position before and after the call,
 independently of the exception classification.
+
+## Replay a failed frame
+
+Save the `Frame replay` attachment from `EveryCataloguedFrameRejectsCorruption`
+as JSON. Give the test an absolute path so that changing the process working
+directory does not change the input.
+
+```sh
+CHAOS_FRAME_REPLAY_FILE="$PWD/frame.json" ./devops test core --framework net10.0 --filter 'FullyQualifiedName~CodecChaosTests.ReplayCataloguedFrame'
+```
+
+The test rebuilds the fixture in its own directory. It checks the format ID,
+version, body size, region and exact mutation against the current catalogue
+before trying the damaged frame. An obsolete case fails explicitly. Without
+the variable, the test checks a valid replay and a stale region.
+
+The storage profiles use a non-negative seed to choose a concrete budget,
+delay, offset or enumeration permutation before execution. Use `--diagnostics`
+to include ordinary operations in the fault trace. Failed marker moves attach
+the trace and, in diagnostic runs, the writer's Store checkpoints.
 
 ## Preserve a failure
 
