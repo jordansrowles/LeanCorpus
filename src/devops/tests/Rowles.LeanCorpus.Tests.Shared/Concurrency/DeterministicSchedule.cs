@@ -94,13 +94,21 @@ internal sealed class DeterministicSchedule<T>(object owner, TimeSpan timeout) :
         }
     }
 
-    private async Task AwaitSignalAsync(Task task, string expected, CancellationToken token)
+    private async Task AwaitSignalAsync(Task task, string expected, CancellationToken token, bool synchronous = false)
     {
         token.ThrowIfCancellationRequested();
         var remaining = timeout - System.Diagnostics.Stopwatch.GetElapsedTime(_start);
         try
         {
-            await task.WaitAsync(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero, token).ConfigureAwait(false);
+            var limit = remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
+            if (synchronous)
+            {
+                // A dedicated worker must be able to resume even when every pool thread is waiting for a worker.
+                if (!task.Wait(limit, token))
+                    throw new TimeoutException();
+            }
+            else
+                await task.WaitAsync(limit, token).ConfigureAwait(false);
         }
         catch (TimeoutException ex) when (!task.IsCompleted)
         {
@@ -110,9 +118,12 @@ internal sealed class DeterministicSchedule<T>(object owner, TimeSpan timeout) :
     }
 
     internal void Hit(object source, T point, long operation = 0, CancellationToken token = default)
-        => HitAsync(source, point, operation, token).GetAwaiter().GetResult();
+        => HitCoreAsync(source, point, operation, token, synchronous: true).GetAwaiter().GetResult();
 
-    internal async ValueTask HitAsync(object source, T point, long operation = 0, CancellationToken token = default)
+    internal ValueTask HitAsync(object source, T point, long operation = 0, CancellationToken token = default)
+        => HitCoreAsync(source, point, operation, token, synchronous: false);
+
+    private async ValueTask HitCoreAsync(object source, T point, long operation, CancellationToken token, bool synchronous)
     {
         HitId release;
         Task wait;
@@ -138,7 +149,7 @@ internal sealed class DeterministicSchedule<T>(object owner, TimeSpan timeout) :
 
         try
         {
-            await AwaitSignalAsync(wait, release.ToString(), token).ConfigureAwait(false);
+            await AwaitSignalAsync(wait, release.ToString(), token, synchronous).ConfigureAwait(false);
         }
         finally
         {
