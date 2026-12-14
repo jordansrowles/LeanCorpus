@@ -76,9 +76,9 @@ internal static class FileOpenRetry
     /// Reads the entire contents of a file as a UTF-8 string, opening with
     /// full sharing so that
     /// concurrent deletion (e.g. commit-policy pruning of old <c>segments_N</c>
-    /// files) can proceed on Windows. Retries on transient locks and
-    /// converts to <see cref="IOException"/> on exhaustion so callers that
-    /// previously used <c>File.ReadAllText</c> see the same exception type.
+    /// files) can proceed on Windows. Retries on transient locks and reports
+    /// access denial as an <see cref="IOException"/> whose inner exception is
+    /// the original <see cref="UnauthorizedAccessException"/>.
     /// </summary>
     internal static string ReadAllText(string path)
     {
@@ -88,10 +88,10 @@ internal static class FileOpenRetry
             using var sr = new StreamReader(fs, Encoding.UTF8);
             return sr.ReadToEnd();
         }
-        catch (UnauthorizedAccessException)
+        catch (UnauthorizedAccessException exception)
         {
-            throw new IOException(
-                $"The process cannot access the file '{path}' because it is being used by another process.");
+            // Callers handle IOException; keep the cause so a denial is not mistaken for a sharing violation.
+            throw new IOException($"Access to the file '{path}' was denied.", exception);
         }
     }
 

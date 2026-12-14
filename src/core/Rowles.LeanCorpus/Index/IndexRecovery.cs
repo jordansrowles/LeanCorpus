@@ -341,6 +341,7 @@ public static class IndexRecovery
         // Every codec frame error code describes the file's contents (magic, lengths, checksum, version).
         CodecFileException or EndOfStreamException or InvalidDataException or JsonException => RecoveryRejectionReason.InvalidData,
         UnauthorizedAccessException => RecoveryRejectionReason.AccessDenied,
+        IOException { InnerException: UnauthorizedAccessException } => RecoveryRejectionReason.AccessDenied,
         _ => RecoveryRejectionReason.IoError
     };
 
