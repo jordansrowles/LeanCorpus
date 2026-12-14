@@ -9,6 +9,35 @@ public sealed class DeterministicScheduleTests
     private enum Point { Pause, Release }
 
     [Fact]
+    public async Task ResumingOneOccurrenceDoesNotReleaseTheNext()
+    {
+        await using var schedule = new DeterministicSchedule<Point>(this, TimeSpan.FromSeconds(10));
+        schedule.Pause(new(Point.Pause));
+        schedule.Pause(new(Point.Pause, 2));
+        var first = schedule.HitAsync(this, Point.Pause).AsTask();
+        schedule.Track(first);
+        schedule.Resume(new(Point.Pause));
+        await first;
+        var second = schedule.HitAsync(this, Point.Pause).AsTask();
+        schedule.Track(second);
+        Assert.False(second.IsCompleted);
+        schedule.Resume(new(Point.Pause, 2));
+        await second;
+    }
+
+    [Fact]
+    public async Task PreviouslyObservedReleaseSatisfiesALaterDependency()
+    {
+        await using var schedule = new DeterministicSchedule<Point>(this, TimeSpan.FromSeconds(10));
+        schedule.Hit(this, Point.Release);
+        schedule.PauseUntil(new(Point.Pause), new(Point.Release));
+        var worker = schedule.HitAsync(this, Point.Pause).AsTask();
+        schedule.Track(worker);
+        Assert.True(worker.IsCompletedSuccessfully);
+        await worker;
+    }
+
+    [Fact]
     public async Task OnlySelectedOwnerOperationAndOccurrencePause()
     {
         var token = TestContext.Current.CancellationToken;
