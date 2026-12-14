@@ -39,9 +39,9 @@ public sealed partial class RecoveryCommandTests
             Assert.Equal(2, fired);
     }
 
-    // The outer array shrinks by removing commands, the inner arrays by simplifying each command.
+    // The list shrinks by removing commands, the inner arrays by simplifying each command.
     [Property(MaxTest = 12, EndSize = 10, Parallelism = 1)]
-    public void GeneratedCommandsPreserveEveryDurableCommit(byte[][] encoded)
+    public void GeneratedCommandsPreserveEveryDurableCommit(List<byte[]> encoded)
     {
         string[] commands = encoded.Take(12).Select(Decode).ToArray();
         Run(new ChaosReplayEnvelope(1, new("recovery", "commands", "generated"), [], [])
@@ -261,7 +261,7 @@ public sealed partial class RecoveryCommandTests
         {
             using var directory = new MMapDirectory(_root);
             using var searcher = new IndexSearcher(directory);
-            var results = searcher.Search(new MatchAllDocsQuery(), Math.Max(1, expected.Count + 1));
+            var results = searcher.Search(new MatchAllDocsQuery(), Math.Max(1, expected.Count + 1), CancellationToken.None);
             Assert.Equal(expected.Count, results.TotalHits);
             var actual = results.ScoreDocs.Select(hit => searcher.GetStoredFields(hit.DocId)["id"][0])
                 .Order(StringComparer.Ordinal).ToArray();

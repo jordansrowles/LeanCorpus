@@ -40,7 +40,7 @@ public sealed class PublicationCrashTests(ChaosDirectoryFixture fixture) : IClas
             using (var writer = new IndexWriter(new MMapDirectory(index), new IndexWriterConfig { DurableCommits = true }))
             {
                 Add(writer, "first");
-                writer.Commit();
+                await writer.CommitAsync(token);
                 generation = writer.CurrentCommitGeneration;
             }
             await CrashAsync(work, point, token);

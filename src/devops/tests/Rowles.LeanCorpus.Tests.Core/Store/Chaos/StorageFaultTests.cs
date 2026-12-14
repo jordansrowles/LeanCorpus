@@ -307,8 +307,8 @@ public sealed class StorageFaultTests(ChaosDirectoryFixture fixture) : IClassFix
 
         string root = Root();
         string path = Path.Combine(root, "contended");
-        File.WriteAllBytes(path, [42]);
-        using var exclusive = File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        await File.WriteAllBytesAsync(path, [42], TestContext.Current.CancellationToken);
+        await using var exclusive = File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
         using var plan = new StorageFaultPlan(root, new StorageRule(FileOperation.Open, StorageEffect.Block,
             "contended", Occurrence: 2));
         await using var schedule = new DeterministicSchedule<FileOperation>(plan, TimeSpan.FromSeconds(15));
@@ -321,7 +321,7 @@ public sealed class StorageFaultTests(ChaosDirectoryFixture fixture) : IClassFix
         }, TestContext.Current.CancellationToken);
         schedule.Track(opening);
         await schedule.WaitAsync(new(FileOperation.Open), TestContext.Current.CancellationToken);
-        exclusive.Dispose();
+        await exclusive.DisposeAsync();
         schedule.Resume(new(FileOperation.Open));
         Assert.Equal(42, await opening);
     }
@@ -425,7 +425,7 @@ public sealed class StorageFaultTests(ChaosDirectoryFixture fixture) : IClassFix
         using var readers = new MMapDirectory(root);
         const string name = "pending.bin";
         string path = Path.Combine(root, name);
-        File.WriteAllBytes(path, [42]);
+        await File.WriteAllBytesAsync(path, [42], token);
         using var input = readers.OpenInput(name);
         readers.DeleteFile(name);
         await using var schedule = new DeterministicSchedule<IndexInputCleanupStage>(input, TimeSpan.FromSeconds(10));
