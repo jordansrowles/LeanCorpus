@@ -29,19 +29,11 @@ internal static class RecoveryProbe
             throw new InvalidOperationException("Recovery did not report an activity.");
         var rejections = recovery.Events.Where(item => item.Name == "index.recovery.commit_rejected")
             .Select(item => item.Tags.ToDictionary(tag => tag.Key, tag => tag.Value))
-            .Select(tags => new Rejection(Convert.ToInt32(tags["index.commit_generation"], System.Globalization.CultureInfo.InvariantCulture),
+            .Select(tags => new RecoveryRejection(Convert.ToInt32(tags["index.commit_generation"], System.Globalization.CultureInfo.InvariantCulture),
                 (string)tags["index.recovery.reason"]!, tags["index.file_name"] as string))
             .ToArray();
         return new(recovery.GetTagItem("index.recovery.outcome") as string,
             recovery.GetTagItem("index.commit_generation") is { } generation ? Convert.ToInt32(generation, System.Globalization.CultureInfo.InvariantCulture) : 0,
             rejections);
-    }
-
-    internal sealed record Rejection(int Generation, string Reason, string? FileName);
-
-    internal sealed record RecoveryRecord(string? Outcome, int Generation, Rejection[] Rejections)
-    {
-        public override string ToString() =>
-            $"{Outcome} generation {Generation}; rejected [{string.Join(", ", Rejections.Select(item => $"{item.Generation}:{item.Reason}:{item.FileName}"))}]";
     }
 }

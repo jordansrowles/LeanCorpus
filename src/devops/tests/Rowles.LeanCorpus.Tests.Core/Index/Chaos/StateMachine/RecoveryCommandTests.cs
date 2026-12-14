@@ -75,7 +75,7 @@ public sealed partial class RecoveryCommandTests
         {
             0 => "Add()",
             1 => "Commit()",
-            2 => $"Arm({(FaultKind)Argument(3)}, {(command.Length > 2 ? command[2] % 16 : 0)})",
+            2 => $"Arm({(RecoveryFaultKind)Argument(3)}, {(command.Length > 2 ? command[2] % 16 : 0)})",
             3 => "Restart()",
             4 => $"PowerLoss({(Argument(2) == 0 ? "Normal" : "Aggressive")})",
             5 => "Corrupt()",
@@ -117,15 +117,11 @@ public sealed partial class RecoveryCommandTests
 
     #region Commands
 
-    internal enum FaultKind { PartialMarker, FailedRename, PartialData }
-
-    internal sealed record Command(string Name, string Text, FaultKind Fault = default, int Prefix = 0, PowerLossMode Mode = default);
-
     [GeneratedRegex(@"^(?<name>Add|Commit|Clear|Restart|Corrupt|Delete)\(\)$|^Arm\((?<fault>[A-Za-z]+), (?<prefix>\d{1,2})\)$|^PowerLoss\((?<mode>[A-Za-z]+)\)$",
         RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
     private static partial Regex CommandPattern();
 
-    private static Command Parse(string text)
+    private static RecoveryCommand Parse(string text)
     {
         var match = CommandPattern().Match(text);
         if (!match.Success)
@@ -139,7 +135,7 @@ public sealed partial class RecoveryCommandTests
                 : throw new InvalidDataException($"Unknown power-loss mode in '{text}'.");
         }
         int prefix = int.Parse(match.Groups["prefix"].Value, System.Globalization.CultureInfo.InvariantCulture);
-        return Enum.TryParse(match.Groups["fault"].Value, out FaultKind fault) && Enum.IsDefined(fault) && prefix < 16
+        return Enum.TryParse(match.Groups["fault"].Value, out RecoveryFaultKind fault) && Enum.IsDefined(fault) && prefix < 16
             ? new("Arm", text, fault, prefix)
             : throw new InvalidDataException($"Unknown fault in '{text}'.");
     }
@@ -156,9 +152,9 @@ public sealed partial class RecoveryCommandTests
         private StorageFaultPlan? _plan;
         private MMapDirectory? _writerDirectory;
         private IndexWriter? _writer;
-        private Command? _armed;
+        private RecoveryCommand? _armed;
 
-        internal FaultKind? LastFault { get; private set; }
+        internal RecoveryFaultKind? LastFault { get; private set; }
         internal int FiredFaults { get; private set; }
 
         internal Harness()
@@ -170,7 +166,7 @@ public sealed partial class RecoveryCommandTests
 
         private IndexWriter Writer => _writer ?? throw new ObjectDisposedException(nameof(Harness));
 
-        internal IndexRecoveryModel Apply(Command command, IndexRecoveryModel model)
+        internal IndexRecoveryModel Apply(RecoveryCommand command, IndexRecoveryModel model)
         {
             switch (command.Name)
             {
@@ -215,9 +211,9 @@ public sealed partial class RecoveryCommandTests
             int next = Writer.CurrentCommitGeneration + 1;
             var rule = armed.Fault switch
             {
-                FaultKind.PartialMarker => new StorageRule(FileOperation.Write, StorageEffect.PartialWrite, ".tmp",
+                RecoveryFaultKind.PartialMarker => new StorageRule(FileOperation.Write, StorageEffect.PartialWrite, ".tmp",
                     Bytes: armed.Prefix, After: StoreCheckpoint.DataFilesPersisted),
-                FaultKind.FailedRename => new StorageRule(FileOperation.Move, StorageEffect.Fail, $"segments_{next}"),
+                RecoveryFaultKind.FailedRename => new StorageRule(FileOperation.Move, StorageEffect.Fail, $"segments_{next}"),
                 _ => new StorageRule(FileOperation.Write, StorageEffect.PartialWrite, ".pos", Bytes: armed.Prefix)
             };
             _armed = null;
