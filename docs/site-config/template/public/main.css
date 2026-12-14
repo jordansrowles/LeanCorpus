@@ -1036,3 +1036,23 @@ html[data-bs-theme="dark"] {
   background: currentColor;
   mask: url("assets/markdown.svg") center / contain no-repeat;
 }
+
+.lc-test-grid {
+  align-items: stretch;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.lc-test-grid .lc-feature-card {
+  display: flex;
+  flex-direction: column;
+  padding: 1.25rem;
+}
+
+.lc-test-grid .lc-button:focus-visible {
+  outline: 3px solid white;
+  outline-offset: 3px;
+}
+
+@media (max-width: 767px) {
+  .lc-test-grid { grid-template-columns: minmax(0, 1fr); }
+}

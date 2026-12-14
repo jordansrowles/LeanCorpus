@@ -324,7 +324,26 @@
       items:
         - name: Projects and tooling
           href: contributors/devops-projects.md
-        - name: Testing
+        - name: Test infrastructure
+          href: contributors/testing/index.md
+          items:
+            - name: Unit, integration and architecture tests
+              href: contributors/testing/contracts.md
+            - name: CodecKit tests
+              href: contributors/testing/codeckit.md
+            - name: Generated tests
+              href: contributors/testing/generated.md
+            - name: Mutation testing with Stryker
+              href: contributors/testing/mutation.md
+            - name: Concurrency and sync points
+              href: contributors/testing/concurrency.md
+            - name: Storage faults and crash recovery
+              href: contributors/testing/storage.md
+            - name: Chaos and replay
+              href: contributors/testing/chaos.md
+            - name: Target-specific tests
+              href: contributors/testing/targets.md
+        - name: Contributing to DevOps and tests
           href: contributors/devops-and-tests.md
         - name: Workbench
           href: contributors/devops-ui.md

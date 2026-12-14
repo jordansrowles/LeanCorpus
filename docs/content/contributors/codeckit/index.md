@@ -7,6 +7,8 @@ CodecKit has two related jobs:
 
 The catalogue is the authority for persistent format IDs, body-format versions, file matching, access patterns, checksums and migration policy. Fixed internal version envelopes remain only for reading supported 2.x files.
 
+Learn how to [test a codec](../testing/codeckit.md) with prefixed input and structured errors.
+
 ## Key types
 
 | Type | Role |
