@@ -28,29 +28,52 @@ For a partial write, verify the actual prefix on disk before recovery. For a
 failed codec decode, compare the reader position before and after the call,
 independently of the exception classification.
 
-## Replay a failed frame
+## Replay a saved case
 
-Save the `Frame replay` attachment from `EveryCataloguedFrameRejectsCorruption`
-as JSON. Give the test an absolute path so that changing the process working
-directory does not change the input.
+Every replay is one versioned JSON envelope (`ChaosReplay.cs`). It records the
+case identifier, the kind, the original input identity (length and SHA-256),
+byte mutations, segment ends, the target format version, the frozen I/O plan
+and the command sequence, as each kind needs. Parsing enforces execution
+limits on bytes, steps, commands, command length and I/O rules, rejects
+rooted, parent or drive-qualified relative paths, and fails on a stale input,
+format, version or region instead of replaying something else.
+
+Save the `Chaos replay` (or `Frame replay`) attachment from the failing test as
+JSON and pass its absolute path. The file is read only by the test for its kind.
+
+| Kind | Test |
+| --- | --- |
+| `Codec` | `CodecChaosTests.ReplayCodecCase` |
+| `Frame` | `CodecChaosTests.ReplayCataloguedFrame` |
+| `Storage` | `StorageMatrixTests.ReplayStorageCase` |
+| `Recovery` | `RecoveryCommandTests.ReplayRecoveryCase` |
 
 ```sh
-CHAOS_FRAME_REPLAY_FILE="$PWD/frame.json" ./devops test core --framework net10.0 --filter 'FullyQualifiedName~CodecChaosTests.ReplayCataloguedFrame'
+CHAOS_REPLAY_FILE="$PWD/case.json" ./devops test core --framework net10.0 --filter 'FullyQualifiedName~StorageMatrixTests.ReplayStorageCase'
 ```
 
-The test rebuilds the fixture in its own directory. It checks the format ID,
-version, body size, region and exact mutation against the current catalogue
-before trying the damaged frame. An obsolete case fails explicitly. Without
-the variable, the test checks a valid replay and a stale region.
+Each test rebuilds its fixture in an owned directory under the chaos area.
+Without the variable it replays a saved minimal case, so the route is always
+exercised. Recovery commands are plain text: `Add()`, `Commit()`,
+`Arm(PartialMarker|FailedRename|PartialData, prefix)`, `Clear()`, `Restart()`,
+`PowerLoss(Normal|Aggressive)`, `Corrupt()` and `Delete()`.
 
 The storage profiles use a non-negative seed to choose a concrete budget,
 delay, offset or enumeration permutation before execution. Use `--diagnostics`
-to include ordinary operations in the fault trace. Failed marker moves attach
-the trace and, in diagnostic runs, the writer's Store checkpoints.
+to include ordinary operations in the fault trace and the writer's Store
+checkpoints in failure evidence. Evidence is attached only when a test fails.
+
+## Model power loss
+
+`DurabilityOracle` observes data and namespace barriers independently of the
+writer. `Normal` keeps the namespace and loses unsynced data. `Aggressive` also
+reverts names to the last directory barrier. A child process journals outside
+the observed root, and the parent reconciles owned copies after killing it.
 
 ## Preserve a failure
 
 Record a stable case identifier, concrete mutation or I/O plan, occurrence,
 segment layout and command sequence. Shrink both the commands and their embedded
-plans. Attach the minimal replay and bounded trace to the failing test through
+plans (`ChaosShrinker` moves offsets towards field boundaries and halves
+lengths, payloads, budgets and command arguments). Attach the minimal replay and bounded trace to the failing test through
 the existing evidence route. Keep a direct regression alongside the property.

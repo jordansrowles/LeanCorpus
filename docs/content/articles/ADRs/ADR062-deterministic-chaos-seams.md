@@ -33,6 +33,18 @@ record a hit, arm a file rule or wait with a deadline. It must never propagate
 an exception to the writer. Report observer faults separately to the test.
 Only a disposable child process may be terminated at a checkpoint.
 
+A file observer sees an operation before it runs and again once it completes,
+including directory moves and deletes. A completed operation is never retried:
+if the completion callback throws, the funnel reports the failure to the
+observer and returns the operation's result.
+
+Durability is modelled in two modes. Normal loses unsynced data and keeps the
+namespace; Aggressive also reverts names to the last directory barrier. A child
+journals its observations outside the observed root so the parent can reconcile
+owned copies after terminating it. Replays share one versioned envelope for
+codec, frame, storage, recovery and related command cases, validated against
+execution limits and selected through `CHAOS_REPLAY_FILE`.
+
 ## Consequences
 
 Retain the existing public API, file formats and durability ordering. Check the
@@ -46,3 +58,4 @@ dirty file tracker. Retain failing replay plans through the ADR030 test route.
 | Date | Type | Change | Reference |
 | --- | --- | --- | --- |
 | 2026-12-13 | Proposed | Define scoped storage faults and publication observations. | #126 |
+| 2026-12-14 | Proposed | Report observer completion failures without retry, intercept directory operations, and define power-loss modes and the replay envelope. | #126 |
