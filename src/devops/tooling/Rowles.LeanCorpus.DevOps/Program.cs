@@ -97,6 +97,7 @@ internal static partial class Program
         var category = new Option<string>("--category", ["-Category"]) { DefaultValueFactory = _ => string.Empty };
         var technique = new Option<string>("--technique", ["-Technique"]) { DefaultValueFactory = _ => string.Empty };
         var filter = new Option<string>("--filter", ["-Filter"]) { DefaultValueFactory = _ => string.Empty };
+        var replay = new Option<string>("--replay") { Description = "Execute a saved Core chaos replay JSON file." };
         var count = new Option<int?>("--count", ["-Count"])
         {
             Description = "Number of sequential executions; flaky runs default to 30."
@@ -141,6 +142,7 @@ internal static partial class Program
         command.Add(category);
         command.Add(technique);
         command.Add(filter);
+        command.Add(replay);
         command.Add(count);
         command.Add(flaky);
         command.Add(failFast);
@@ -167,6 +169,31 @@ internal static partial class Program
             var additionalArguments = result.GetValue(testArguments) ?? [];
             if (!HasValidTestRunnerArguments(result, "test", additionalArguments))
                 return 2;
+            string selectedFilter = result.GetValue(filter) ?? string.Empty;
+            var environment = new Dictionary<string, string?>(StringComparer.Ordinal);
+            if (result.GetValue(replay) is { } path)
+            {
+                if (!suite.Equals("core", StringComparison.OrdinalIgnoreCase) || additionalArguments.Length != 0 ||
+                    selectedFilter.Length != 0 || result.GetValue(list) || result.GetValue(explicitOnly) ||
+                    !string.IsNullOrEmpty(result.GetValue(area)) || !string.IsNullOrEmpty(result.GetValue(category)) ||
+                    !string.IsNullOrEmpty(result.GetValue(technique)))
+                {
+                    result.InvocationConfiguration.Error.WriteLine("--replay requires test core without other test selectors.");
+                    return 2;
+                }
+                try
+                {
+                    string absolute = Path.GetFullPath(path);
+                    selectedFilter = ChaosReplaySelection.Filter(absolute);
+                    environment["CHAOS_REPLAY_FILE"] = absolute;
+                }
+                catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException
+                    or ArgumentException or System.Text.Json.JsonException)
+                {
+                    result.InvocationConfiguration.Error.WriteLine($"Invalid chaos replay: {error.Message}");
+                    return 2;
+                }
+            }
             var selectedFramework = result.GetValue(framework);
             var options = new TestRunOptions
             {
@@ -182,9 +209,10 @@ internal static partial class Program
                     Area = result.GetValue(area) ?? string.Empty,
                     Category = result.GetValue(category) ?? string.Empty,
                     Technique = result.GetValue(technique) ?? string.Empty,
-                    Filter = result.GetValue(filter) ?? string.Empty,
+                    Filter = selectedFilter,
                     AdditionalArguments = additionalArguments
                 },
+                EnvironmentOverrides = environment,
                 Count = result.GetValue(count),
                 Flaky = result.GetValue(flaky),
                 FailFast = result.GetValue(failFast),

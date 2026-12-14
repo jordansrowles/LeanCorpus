@@ -358,3 +358,9 @@ containing report provenance. It admits only successful, clean, same-revision
 `net10.0` evidence for the full registered coverage scope. Partial runs, another
 framework or modified source cannot replace that report. Missing evidence and
 `--skip-coverage` produce an unavailable page and remove previous generated data.
+
+### Replay a Core chaos failure
+
+Save the JSON attachment and run `./devops test core --replay ./case.json --framework net10.0`.
+The replay kind selects one codec, frame, storage or recovery test. Leave other selectors
+and test-runner arguments out. An unsupported kind or a changed fixture fails the run.

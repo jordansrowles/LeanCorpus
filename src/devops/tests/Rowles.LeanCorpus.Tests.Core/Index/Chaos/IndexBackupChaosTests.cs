@@ -138,6 +138,33 @@ public sealed class IndexBackupChaosTests : IClassFixture<ChaosDirectoryFixture>
         Assert.Equal("keep", File.ReadAllText(sentinelPath));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FailedRollbackIdentifiesBothPathsAndPreservesPreviousIndex(bool failMove)
+    {
+        string parent = Directory.CreateDirectory(CreatePath(Guid.NewGuid().ToString("N"))).FullName;
+        string target = Directory.CreateDirectory(Path.Combine(parent, "target")).FullName;
+        ChaosIndexes.Create(target, ChaosIndexes.Config(), "previous");
+        using var source = ChaosIndexFactory.CreateSimpleIndex(_fixture.Path, "rollback");
+        string backup = CreatePath(Guid.NewGuid().ToString("N"));
+        var token = TestContext.Current.CancellationToken;
+        IndexBackup.Backup(source.DirectoryPath, backup, cancellationToken: token);
+
+        using var plan = new StorageFaultPlan(parent,
+            new StorageRule(FileOperation.MoveDirectory, StorageEffect.Fail, "", 2),
+            failMove ? new StorageRule(FileOperation.MoveDirectory, StorageEffect.Fail, "", 3)
+                : new StorageRule(FileOperation.SyncDirectory, StorageEffect.Fail, Path.GetFileName(parent)));
+        var error = Assert.Throws<IOException>(() => IndexBackup.Restore(backup, target,
+            new IndexRestoreOptions { OverwriteTargetDirectory = true }, token));
+        var failures = Assert.IsType<AggregateException>(error.InnerException);
+        Assert.Equal(2, failures.InnerExceptions.Count);
+        Assert.Contains(target, error.Message, StringComparison.Ordinal);
+        Assert.Contains("target.retired.", error.Message, StringComparison.Ordinal);
+        string previous = failMove ? Assert.Single(Directory.EnumerateDirectories(parent, "target.retired.*")) : target;
+        Assert.Equal(1, ChaosIndexes.Hits(previous, "previous"));
+    }
+
     public static TheoryData<string, int> PublicationFaults => new()
     {
         { nameof(FileOperation.MoveDirectory), 1 },

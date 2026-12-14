@@ -10,6 +10,29 @@ namespace Rowles.LeanCorpus.DevOps.Tests.Commands;
 
 public sealed class CommandLineContractTests
 {
+    [Theory]
+    [InlineData("Codec", "CodecChaosTests.ReplayCodecCase")]
+    [InlineData("Frame", "CodecChaosTests.ReplayCataloguedFrame")]
+    [InlineData("Storage", "StorageMatrixTests.ReplayStorageCase")]
+    [InlineData("Recovery", "RecoveryCommandTests.ReplayRecoveryCase")]
+    public void ReplaySelectsOneCoreConsumer(string kind, string target)
+    {
+        using var checkout = TemporaryConfigCheckout.Create();
+        string path = checkout.ConfigPath("case.json");
+        File.WriteAllText(path, JsonSerializer.Serialize(new { Kind = kind }));
+        var handler = new RecordingCommandHandler();
+        var output = new StringWriter();
+        var error = new StringWriter();
+        Assert.Equal(0, CommandLineApplication.Run(["test", "core", "--replay", path], output, error, handler));
+        var options = Assert.IsType<TestCommandOptions>(Assert.Single(handler.Calls)).RunOptions;
+        Assert.Equal($"FullyQualifiedName~{target}", options.Selection.Filter);
+        Assert.Equal(Path.GetFullPath(path), options.EnvironmentOverrides["CHAOS_REPLAY_FILE"]);
+        Assert.Equal(2, CommandLineApplication.Run(["test", "core", "--replay", path, "--area", "Store"], output, error, handler));
+        File.WriteAllText(path, "{}");
+        Assert.Equal(2, CommandLineApplication.Run(["test", "core", "--replay", path], output, error, handler));
+        Assert.Single(handler.Calls);
+    }
+
     [Fact]
     public void HelpListsOnlyTheManagedCommandSlices()
     {
