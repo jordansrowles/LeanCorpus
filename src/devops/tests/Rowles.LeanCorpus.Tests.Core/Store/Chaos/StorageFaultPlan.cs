@@ -3,10 +3,11 @@ using Rowles.LeanCorpus.Tests.Shared.Concurrency;
 
 namespace Rowles.LeanCorpus.Tests.Core.Store;
 
-internal enum StorageEffect { Fail, Deny, Sharing, Locked, DeletePending, PartialWrite, ShortRead, Delay, Block }
+internal enum StorageEffect { Fail, Deny, Sharing, Locked, DeletePending, PartialWrite, ShortRead, Delay, Block, Shuffle, Corrupt, Truncate, Delete }
 
 internal sealed record StorageRule(FileOperation Operation, StorageEffect Effect, string Suffix,
-    int Occurrence = 1, int Bytes = 0, StoreCheckpoint? After = null);
+    int Occurrence = 1, int Bytes = 0, StoreCheckpoint? After = null, string? RelativePath = null,
+    long? Start = null, long? End = null);
 
 internal sealed class StorageFaultPlan : IFileOperationObserver, IDisposable
 {
@@ -15,11 +16,24 @@ internal sealed class StorageFaultPlan : IFileOperationObserver, IDisposable
     private readonly IDisposable _registration;
     private readonly HashSet<StoreCheckpoint> _reached = [];
     private readonly object _gate = new();
+    private readonly string _root;
+    private long? _remaining;
     private bool _disposed;
+    internal Exception? ObservationFailure { get; private set; }
+    internal DurabilityOracle? Durability { get; }
+    internal long? RemainingBytes => _remaining;
+    internal int OpenStreams { get; private set; }
     internal DeterministicSchedule<FileOperation>? Schedule { get; set; }
 
     internal StorageFaultPlan(string root, params StorageRule[] rules)
+        : this(root, null, null, rules) { }
+
+    internal StorageFaultPlan(string root, long? byteBudget, DurabilityOracle? durability, params StorageRule[] rules)
     {
+        _root = Path.GetFullPath(root);
+        ArgumentOutOfRangeException.ThrowIfNegative(byteBudget ?? 0);
+        _remaining = byteBudget;
+        Durability = durability;
         var area = Path.GetFullPath(RepositoryTemporaryStorage.GetAreaRoot("chaos"));
         string relative = Path.GetRelativePath(area, Path.GetFullPath(root));
         if (relative is "." or ".." || Path.IsPathRooted(relative) || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
@@ -50,13 +64,56 @@ internal sealed class StorageFaultPlan : IFileOperationObserver, IDisposable
             _reached.Add(checkpoint);
     }
 
-    public Stream Wrap(string path, FileStream stream) =>
-        _rules.Any(r => r.Operation is FileOperation.Write or FileOperation.Read or FileOperation.Flush &&
-            path.EndsWith(r.Suffix, StringComparison.Ordinal)) ? new FaultStream(this, path, stream) : stream;
+    public Stream Wrap(string path, FileStream stream)
+    {
+        lock (_gate)
+        {
+            if (_disposed || (_remaining is null && Durability is null &&
+                !_rules.Any(r => r.Operation is FileOperation.Write or FileOperation.Read or FileOperation.Flush &&
+                    path.EndsWith(r.Suffix, StringComparison.Ordinal))))
+                return stream;
+            var wrapped = new FaultStream(this, path, stream);
+            OpenStreams++;
+            return wrapped;
+        }
+    }
+
+    public IEnumerable<string> Enumerate(string path, IEnumerable<string> entries)
+    {
+        if (Apply(FileOperation.Enumerate, path) is not { Effect: StorageEffect.Shuffle } rule)
+            return entries;
+        string[] files = entries.Order(StringComparer.Ordinal).ToArray();
+        new Random(rule.Bytes).Shuffle(files.AsSpan());
+        return files;
+    }
+
+    public void Completed(FileOperation operation, string path, string? source = null)
+    {
+        lock (_gate)
+        {
+            if (_disposed || Durability is null)
+                return;
+            // A completed rename must never be retried because an observer failed.
+            try { Durability.Observe(operation, path, source); }
+            catch (Exception error) { ObservationFailure ??= error; }
+        }
+    }
+
+    private int Reserve(int requested)
+    {
+        lock (_gate)
+        {
+            if (_disposed || _remaining is not long remaining)
+                return requested;
+            int count = (int)Math.Min(remaining, requested);
+            _remaining -= count;
+            return count;
+        }
+    }
 
     public void Before(FileOperation operation, string path) => Apply(operation, path);
 
-    private StorageRule? Apply(FileOperation operation, string path)
+    private StorageRule? Apply(FileOperation operation, string path, long position = 0, int length = 0)
     {
         StorageRule? match = null;
         lock (_gate)
@@ -67,6 +124,9 @@ internal sealed class StorageFaultPlan : IFileOperationObserver, IDisposable
             {
                 var rule = _rules[i];
                 if (operation != rule.Operation || !path.EndsWith(rule.Suffix, StringComparison.Ordinal) ||
+                    rule.RelativePath is { } relative && Path.GetRelativePath(_root, path) != relative ||
+                    rule.Start is long start && position + length <= start ||
+                    rule.End is long end && position >= end ||
                     rule.After is { } checkpoint && !_reached.Contains(checkpoint))
                     continue;
                 if (++_counts[i] == rule.Occurrence)
@@ -98,6 +158,10 @@ internal sealed class StorageFaultPlan : IFileOperationObserver, IDisposable
 
     private sealed class FaultStream(StorageFaultPlan plan, string path, FileStream stream) : Stream, IInterceptedFile
     {
+        private bool _closed;
+        private StorageRule? _afterWrite;
+        private readonly MemoryStream? _shadow = plan.Durability is not null && stream.CanWrite && stream.Length == 0
+            ? new MemoryStream() : null;
         public FileStream File => stream;
         public override bool CanRead => stream.CanRead;
         public override bool CanWrite => stream.CanWrite;
@@ -105,31 +169,79 @@ internal sealed class StorageFaultPlan : IFileOperationObserver, IDisposable
         public override long Length => stream.Length;
         public override long Position { get => stream.Position; set => stream.Position = value; }
         public override long Seek(long offset, SeekOrigin origin) => stream.Seek(offset, origin);
-        public override void SetLength(long value) => stream.SetLength(value);
+        public override void SetLength(long value)
+        {
+            if (_shadow is not null && value > 1024 * 1024)
+                throw new InvalidDataException("Oracle fixture exceeds the file budget.");
+            stream.SetLength(value);
+            _shadow?.SetLength(value);
+        }
         public override void Flush() { plan.Before(FileOperation.Flush, path); stream.Flush(); }
-        public void FlushToDisk() { plan.Before(FileOperation.Flush, path); stream.Flush(true); }
+        public void FlushToDisk()
+        {
+            plan.Before(FileOperation.Flush, path);
+            stream.Flush(true);
+            if (_shadow is not null)
+                plan.Durability!.RecordFlush(path, _shadow.ToArray());
+        }
         public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
         public override int Read(Span<byte> buffer)
         {
-            if (plan.Apply(FileOperation.Read, path) is { Effect: StorageEffect.ShortRead } rule)
+            if (plan.Apply(FileOperation.Read, path, Position, buffer.Length) is { Effect: StorageEffect.ShortRead } rule)
                 buffer = buffer[..Math.Min(buffer.Length, Math.Max(1, rule.Bytes))];
             return stream.Read(buffer);
         }
         public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
         public override void Write(ReadOnlySpan<byte> buffer)
         {
-            if (plan.Apply(FileOperation.Write, path) is { Effect: StorageEffect.PartialWrite } rule)
+            var rule = plan.Apply(FileOperation.Write, path, Position, buffer.Length);
+            int requested = rule?.Effect == StorageEffect.PartialWrite ? Math.Min(rule.Bytes, buffer.Length) : buffer.Length;
+            int count = plan.Reserve(requested);
+            if (_shadow is not null)
             {
-                stream.Write(buffer[..Math.Min(rule.Bytes, buffer.Length)]);
+                if (Position + count > 1024 * 1024)
+                    throw new InvalidDataException("Oracle fixture exceeds the file budget.");
+                _shadow.Position = Position;
+                _shadow.Write(buffer[..count]);
+            }
+            stream.Write(buffer[..count]);
+            plan.Completed(FileOperation.Write, path);
+            if (rule?.Effect is StorageEffect.Truncate or StorageEffect.Corrupt or StorageEffect.Delete)
+                _afterWrite = rule;
+            if (count < buffer.Length || rule?.Effect == StorageEffect.PartialWrite)
+            {
                 stream.Flush();
                 throw new IOException("Injected partial write.");
             }
-            stream.Write(buffer);
         }
+
         protected override void Dispose(bool disposing)
         {
-            if (disposing)
-                stream.Dispose();
+            if (disposing && !_closed)
+            {
+                _closed = true;
+                try { stream.Dispose(); }
+                finally { _shadow?.Dispose(); lock (plan._gate) plan.OpenStreams--; }
+                lock (plan._gate)
+                if (_afterWrite is { } rule && !plan._disposed && FileOperationInterception.Resolve(path) == plan)
+                {
+                    if (rule.Effect == StorageEffect.Delete)
+                        System.IO.File.Delete(path);
+                    else
+                    {
+                        using var file = System.IO.File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+                        if (rule.Effect == StorageEffect.Truncate)
+                            file.SetLength(Math.Min(file.Length, rule.Bytes));
+                        else if (rule.Bytes < file.Length)
+                        {
+                            file.Position = rule.Bytes;
+                            int value = file.ReadByte();
+                            file.Position = rule.Bytes;
+                            file.WriteByte((byte)(value ^ 1));
+                        }
+                    }
+                }
+            }
             base.Dispose(disposing);
         }
     }

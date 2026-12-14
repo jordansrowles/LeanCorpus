@@ -17,6 +17,115 @@ public sealed class StorageFaultTests(ChaosDirectoryFixture fixture) : IClassFix
     }
 
     [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void ByteBudgetIsSharedAcrossHandles(int budget)
+    {
+        string root = Root();
+        using var plan = new StorageFaultPlan(root, byteBudget: budget, durability: null);
+        string first = Path.Combine(root, "first");
+        string second = Path.Combine(root, "second");
+        using (var output = FileOpenRetry.Open(first, FileMode.Create, FileAccess.Write, FileShare.None))
+        using (var other = FileOpenRetry.Open(second, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            Assert.Equal(2, plan.OpenStreams);
+            if (budget == 3)
+                output.Write([1, 2, 3]);
+            else
+                Assert.Throws<IOException>(() => output.Write([1, 2, 3]));
+            Assert.Throws<IOException>(() => other.WriteByte(4));
+        }
+        Assert.Equal(0, plan.OpenStreams);
+        Assert.Equal(0L, plan.RemainingBytes);
+        Assert.Equal(new byte[] { 1, 2, 3 }[..budget], File.ReadAllBytes(first));
+        Assert.Empty(File.ReadAllBytes(second));
+    }
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    public void PowerLossSeparatesDataAndRenameBarriers(bool durableFlush, bool syncFile, bool publishRename)
+    {
+        string root = Root();
+        string source = Path.Combine(root, "pending");
+        string destination = Path.Combine(root, "published");
+        var oracle = new DurabilityOracle(root);
+        using var plan = new StorageFaultPlan(root, byteBudget: null, durability: oracle);
+        using var platform = PlatformFileSystem.OverrideForTesting(new CountingPlatform());
+        using (var output = FileOpenRetry.Open(source, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            output.Write([1, 2, 3]);
+            output.SetLength(2);
+            if (durableFlush)
+                FileOpenRetry.FlushToDisk(output);
+            else
+                output.Flush();
+        }
+        if (syncFile)
+            PlatformFileSystem.SyncFile(source);
+        Assert.Equal(DirectorySyncResult.Succeeded, PlatformFileSystem.SyncDirectory(root));
+        FileOpenRetry.Move(source, destination);
+        if (publishRename)
+            Assert.Equal(DirectorySyncResult.Succeeded, PlatformFileSystem.SyncDirectory(root));
+        Assert.Null(plan.ObservationFailure);
+        Assert.Equal(0, plan.OpenStreams);
+        oracle.PowerLoss();
+        Assert.False(File.Exists(publishRename ? source : destination));
+        string recovered = publishRename ? destination : source;
+        if (durableFlush || syncFile)
+            Assert.Equal(new byte[] { 1, 2 }, File.ReadAllBytes(recovered));
+        else
+            Assert.False(File.Exists(recovered));
+    }
+
+    [Theory]
+    [InlineData("Truncate")]
+    [InlineData("Corrupt")]
+    [InlineData("Delete")]
+    public void PostWriteFaultSelectsTheRelativePathAndByteRange(string effect)
+    {
+        string root = Root();
+        using var plan = new StorageFaultPlan(root, new StorageRule(FileOperation.Write,
+            Enum.Parse<StorageEffect>(effect), ".bin", Bytes: 1, RelativePath: "hit.bin", Start: 1, End: 2));
+        foreach (string name in new[] { "miss.bin", "hit.bin" })
+        {
+            using var output = FileOpenRetry.Open(Path.Combine(root, name), FileMode.Create, FileAccess.Write, FileShare.None);
+            output.WriteByte(2);
+            output.WriteByte(4);
+            output.WriteByte(6);
+        }
+        Assert.Equal(1, plan.HitCount(0));
+        Assert.Equal(new byte[] { 2, 4, 6 }, File.ReadAllBytes(Path.Combine(root, "miss.bin")));
+        string path = Path.Combine(root, "hit.bin");
+        if (effect == "Delete")
+            Assert.False(File.Exists(path));
+        else
+            Assert.Equal(effect == "Truncate" ? new byte[] { 2 } : new byte[] { 2, 5, 6 }, File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public void ShuffledEnumerationReplaysFromTheSameSeed()
+    {
+        string root = Root();
+        for (int i = 0; i < 12; i++)
+            File.WriteAllBytes(Path.Combine(root, $"{i}.bin"), []);
+        string[] Replay()
+        {
+            using var plan = new StorageFaultPlan(root, new StorageRule(FileOperation.Enumerate, StorageEffect.Shuffle, "", Bytes: 42));
+            return FileOpenRetry.EnumerateFiles(root, "*.bin").ToArray();
+        }
+        var files = Replay();
+        Assert.Equal(files, Replay());
+        var expected = Directory.GetFiles(root).Order(StringComparer.Ordinal).ToArray();
+        Assert.NotEqual(expected, files);
+        Assert.Equal(expected, files.Order(StringComparer.Ordinal));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void OrdinaryAndUnmatchedWritesPreserveTheTrackedStream(bool register)

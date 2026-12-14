@@ -61,6 +61,7 @@ internal static class FileOpenRetry
         {
             try
             {
+                FileOperationInterception.Resolve(path)?.Before(FileOperation.Open, path);
                 return new FileStream(path, FileMode.Open, FileAccess.Read,
                     FileShare.Read | FileShare.Write | FileShare.Delete);
             }
@@ -177,9 +178,11 @@ internal static class FileOpenRetry
         {
             try
             {
-                FileOperationInterception.Resolve(path)?.Before(FileOperation.Delete, path);
+                var observer = FileOperationInterception.Resolve(path);
+                observer?.Before(FileOperation.Delete, path);
                 File.Delete(path);
                 DirtyFileTracker.Delete(path);
+                observer?.Completed(FileOperation.Delete, path);
                 Diagnostics.StoreTelemetry.RecordDelete("deleted", startedAt);
                 return;
             }
@@ -208,9 +211,12 @@ internal static class FileOpenRetry
         {
             try
             {
-                FileOperationInterception.Resolve(destPath)?.Before(FileOperation.Move, destPath);
+                var observer = FileOperationInterception.Resolve(destPath);
+                observer?.Before(FileOperation.Move, destPath);
                 File.Move(sourcePath, destPath, overwrite);
-                return DirtyFileTracker.Move(sourcePath, destPath);
+                var moved = DirtyFileTracker.Move(sourcePath, destPath);
+                observer?.Completed(FileOperation.Move, destPath, sourcePath);
+                return moved;
             }
             catch (Exception ex) when (ShouldRetry(ex, ref retries)) { DelayBeforeRetry("move"); }
             catch (Exception ex)
@@ -251,8 +257,10 @@ internal static class FileOpenRetry
         {
             try
             {
-                FileOperationInterception.Resolve(destPath)?.Before(FileOperation.Copy, destPath);
+                var observer = FileOperationInterception.Resolve(destPath);
+                observer?.Before(FileOperation.Copy, destPath);
                 File.Copy(sourcePath, destPath, overwrite);
+                observer?.Completed(FileOperation.Copy, destPath, sourcePath);
                 DirtyFileTracker.MarkWritten(destPath);
                 return;
             }
@@ -332,10 +340,13 @@ internal static class FileOpenRetry
 
     /// <summary>Thin wrapper around Directory.EnumerateFiles for centralised I/O.</summary>
     internal static IEnumerable<string> EnumerateFiles(string path, string pattern) =>
-        Directory.EnumerateFiles(path, pattern);
+        ObserveEnumeration(path, Directory.EnumerateFiles(path, pattern));
 
     /// <summary>Enumerates every file in a directory.</summary>
-    internal static IEnumerable<string> EnumerateFiles(string path) => Directory.EnumerateFiles(path);
+    internal static IEnumerable<string> EnumerateFiles(string path) => ObserveEnumeration(path, Directory.EnumerateFiles(path));
+
+    private static IEnumerable<string> ObserveEnumeration(string path, IEnumerable<string> entries) =>
+        FileOperationInterception.Resolve(path)?.Enumerate(path, entries) ?? entries;
 
     /// <summary>Enumerates every child directory in a directory.</summary>
     internal static IEnumerable<string> EnumerateDirectories(string path) => Directory.EnumerateDirectories(path);
