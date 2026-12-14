@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Tests.Core.Infrastructure.Chaos.Evidence;
 using Rowles.LeanCorpus.Diagnostics;
 using Rowles.LeanCorpus.Tests.Core.Infrastructure.Chaos.Indexing;
 using Rowles.LeanCorpus.Tests.Core.Infrastructure.Chaos.Storage;
@@ -467,42 +468,16 @@ public sealed class StorageFaultTests(ChaosDirectoryFixture fixture) : IClassFix
         var replay = StorageScenario.Create(profile, 37, ".data");
         Assert.Equal(scenario.Budget, replay.Budget);
         Assert.Equal(scenario.Rules, replay.Rules);
-        // The frozen plan survives the replay envelope exactly.
-        var envelope = ChaosReplayEnvelope.Parse(new ChaosReplayEnvelope(1, new("storage", name, "37"), [], [])
+        var envelope = new ChaosReplayEnvelope(1, new("storage", name, "37"), [], [])
         {
             Kind = ChaosReplayKind.Storage,
-            Io = scenario.ToPlan()
-        }.Serialise());
-        var restored = StorageScenario.FromPlan(envelope.Io!);
-        Assert.Equal(scenario.Budget, restored.Budget);
-        Assert.Equal(scenario.Rules, restored.Rules);
-        string root = Root();
-        string path = Path.Combine(root, "fixture.data");
-        using var plan = new StorageFaultPlan(root, scenario.Budget, null, scenario.Rules);
-        Stream Create() => FileOpenRetry.Open(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-        if (profile is StorageProfile.WindowsContention or StorageProfile.Antivirus)
-        {
-            var error = Assert.Throws<IOException>(Create);
-            Assert.Equal(profile == StorageProfile.WindowsContention ? 32 : 33, error.HResult & 0xffff);
-            Assert.False(File.Exists(path));
-            return;
-        }
-        using (var output = Create())
-        {
-            if (profile == StorageProfile.LowDisk)
-                Assert.Throws<IOException>(() => output.Write(new byte[8]));
-            else
-                output.Write(new byte[8]);
-            output.Flush();
-        }
-        if (profile == StorageProfile.LowDisk)
-            Assert.Equal(scenario.Budget, new FileInfo(path).Length);
-        else if (profile == StorageProfile.Durability)
-            Assert.Throws<IOException>(() => PlatformFileSystem.SyncFile(path));
-        else if (profile == StorageProfile.Hostile)
-            Assert.Equal(1, File.ReadAllBytes(path).Sum(value => value));
-        else
-            Assert.Equal(1, plan.HitCount(0));
+            Io = scenario.ToPlan(),
+            Commands = [$"Exercise({name})"]
+        };
+        var restored = ChaosReplayEnvelope.Parse(envelope.Serialise());
+        Assert.Equal(envelope.Serialise(), restored.Serialise());
+        ReplayEvidence.Check(restored, candidate => StorageProfileExecutor.Run(Root(), candidate));
+        Assert.Equal(StorageProfileExecutor.Run(Root(), envelope), StorageProfileExecutor.Run(Root(), restored));
     }
 
     [Fact]

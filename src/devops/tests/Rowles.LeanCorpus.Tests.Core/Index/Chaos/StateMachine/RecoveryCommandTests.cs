@@ -46,11 +46,11 @@ public sealed partial class RecoveryCommandTests
     public void GeneratedCommandsPreserveEveryDurableCommit(List<byte[]> encoded)
     {
         string[] commands = encoded.Take(12).Select(Decode).ToArray();
-        Run(new ChaosReplayEnvelope(1, new("recovery", "commands", "generated"), [], [])
+        ReplayEvidence.Check(new ChaosReplayEnvelope(1, new("recovery", "commands", "generated"), [], [])
         {
             Kind = ChaosReplayKind.Recovery,
             Commands = commands
-        });
+        }, candidate => Run(candidate));
     }
 
     [Fact]
@@ -86,6 +86,9 @@ public sealed partial class RecoveryCommandTests
     private static int Run(ChaosReplayEnvelope replay)
     {
         replay.Validate(new());
+        if (replay.Id.Format != "recovery" || replay.Id.Region != "commands" || replay.Io is not null ||
+            replay.Steps.Length != 0 || replay.SegmentEnds.Length != 0)
+            throw new InvalidDataException("Expected a recovery command sequence.");
         var commands = (replay.Commands ?? throw new InvalidDataException("A recovery replay needs its command sequence."))
             .Select(Parse).ToArray();
         using var harness = new Harness();
@@ -96,8 +99,16 @@ public sealed partial class RecoveryCommandTests
             foreach (var command in commands)
             {
                 trace.Add(command.Text);
-                model = harness.Apply(command, model);
-                harness.AssertCommitted(model.History.Latest.Documents);
+                try
+                {
+                    model = harness.Apply(command, model);
+                    harness.AssertCommitted(model.History.Latest.Documents);
+                }
+                catch (Exception error)
+                {
+                    error.Data["ChaosOperation"] = $"{command.Name}/{command.Mode}/{harness.LastFault}";
+                    throw;
+                }
             }
         });
         return harness.FiredFaults;
@@ -146,6 +157,7 @@ public sealed partial class RecoveryCommandTests
         private IndexWriter? _writer;
         private Command? _armed;
 
+        internal FaultKind? LastFault { get; private set; }
         internal int FiredFaults { get; private set; }
 
         internal Harness()
@@ -198,6 +210,7 @@ public sealed partial class RecoveryCommandTests
                 return model.Commit();
             }
 
+            LastFault = armed.Fault;
             int next = Writer.CurrentCommitGeneration + 1;
             var rule = armed.Fault switch
             {
