@@ -103,6 +103,68 @@ public sealed class CodecChaosTests(ChaosDirectoryFixture fixture) : IClassFixtu
         }
     }
 
+    private static readonly byte[][] FrameBodies = [[], [42], [1, 2, 3, 4]];
+
+    [Fact]
+    public void ReplayCataloguedFrame()
+    {
+        string? source = Environment.GetEnvironmentVariable("CHAOS_FRAME_REPLAY_FILE");
+        if (string.IsNullOrWhiteSpace(source))
+        {
+            var file = CodecCatalog.Default.Files.First(item => item.CurrentFormatVersion.HasValue);
+            var example = FramePlan(file, 1, "magic", new(MutationKind.FlipBit, 0, 1, [0]));
+            ReplayFrame(example.Serialise());
+            var stale = example with { Id = example.Id with { Region = "unknown" } };
+            Assert.Throws<InvalidDataException>(() => ReplayFrame(stale.Serialise()));
+            return;
+        }
+
+        using var stream = File.OpenRead(source);
+        if (stream.Length is 0 or > 65536)
+            throw new InvalidDataException("Expected a frame replay of at most 64 KiB.");
+        using var reader = new StreamReader(stream);
+        ReplayFrame(reader.ReadToEnd());
+    }
+
+    private static ChaosReplayEnvelope FramePlan(CodecFileDescriptor file, int bodyLength, string region, ByteMutation mutation)
+        => new(1, new(file.FormatId, region, $"v{file.CurrentFormatVersion}-{bodyLength}-{mutation.Kind}"), [mutation], []);
+
+    private void ReplayFrame(string json)
+    {
+        var replay = ChaosReplayEnvelope.Parse(json);
+        var file = CodecCatalog.Default.Files.SingleOrDefault(item => item.FormatId == replay.Id.Format);
+        if (file?.CurrentFormatVersion is not int version)
+            throw new InvalidDataException("Unknown or externally framed replay target.");
+
+        // Reconstruct the fixture from the catalogue. The replay never supplies a write path.
+        string path = Path.Combine(fixture.Path, "frame-replay.bin");
+        foreach (var body in FrameBodies)
+        {
+            CodecFileWriter.WriteAtomically(path, file.FormatId, version, false, output => output.WriteBytes(body));
+            byte[] bytes = File.ReadAllBytes(path);
+            foreach (var (region, mutation) in FrameMutations(bytes.Length, body.Length))
+            {
+                var candidate = FramePlan(file, body.Length, region, mutation);
+                if (candidate.Id != replay.Id || candidate.Serialise() != replay.Serialise())
+                    continue;
+                AssertFrameRejected(path, file, bytes, replay);
+                return;
+            }
+        }
+        throw new InvalidDataException("The frame version, fixture or mutation no longer matches the replay.");
+    }
+
+    private static void AssertFrameRejected(string path, CodecFileDescriptor file, byte[] bytes, ChaosReplayEnvelope plan)
+    {
+        File.WriteAllBytes(path, plan.Replay(bytes, new(MaximumBytes: 1024)));
+        Assert.Throws<CodecFileException>(() =>
+        {
+            using var input = new IndexInput(path);
+            using var session = CodecFileReader.Open(input, file);
+            session.ValidateChecksum();
+        });
+    }
+
     [Fact]
     public void EveryCataloguedFrameRejectsCorruption()
     {
@@ -155,7 +217,7 @@ public sealed class CodecChaosTests(ChaosDirectoryFixture fixture) : IClassFixtu
             }
 
             string path = Path.Combine(fixture.Path, file.FormatId);
-            foreach (byte[] body in new byte[][] { [], [42], [1, 2, 3, 4] })
+            foreach (byte[] body in FrameBodies)
             {
                 CodecFileWriter.WriteAtomically(path, file.FormatId, version, false, output => output.WriteBytes(body));
                 var bytes = File.ReadAllBytes(path);
@@ -168,16 +230,10 @@ public sealed class CodecChaosTests(ChaosDirectoryFixture fixture) : IClassFixtu
 
                 foreach (var (region, mutation) in FrameMutations(bytes.Length, body.Length))
                 {
-                    var plan = new ChaosReplayEnvelope(1, new(file.FormatId, region, mutation.Kind.ToString()), [mutation], []);
+                    var plan = FramePlan(file, body.Length, region, mutation);
                     try
                     {
-                        File.WriteAllBytes(path, plan.Replay(bytes, new(MaximumBytes: 1024)));
-                        Assert.Throws<CodecFileException>(() =>
-                        {
-                            using var input = new IndexInput(path);
-                            using var session = CodecFileReader.Open(input, file);
-                            session.ValidateChecksum();
-                        });
+                        AssertFrameRejected(path, file, bytes, plan);
                     }
                     catch
                     {
