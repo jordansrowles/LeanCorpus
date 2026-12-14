@@ -13,6 +13,25 @@ namespace Rowles.LeanCorpus.Tests.Core.CodecKit;
 [Area(TestArea.CodecKit)]
 public sealed class CodecChaosTests(ChaosDirectoryFixture fixture) : IClassFixture<ChaosDirectoryFixture>
 {
+    [FsCheck.Xunit.Property(MaxTest = 100)]
+    public void SegmentedInt64ReplaysShrunkBitFlips(byte[] choices)
+    {
+        // FsCheck shrinks the array and its elements. Each byte selects one bit
+        // of the eight-byte value, so every smaller plan remains executable.
+        var steps = choices.Take(64).Select(value =>
+            new ByteMutation(MutationKind.FlipBit, 1 + value % 8, 1, [(byte)((value / 8) % 8)])).ToArray();
+        var plan = new ChaosReplayEnvelope(1, new("Int64LE", "body", "bit-flips"), steps, [1, 3, 6]);
+        long expected = 0;
+        foreach (var step in steps)
+            expected ^= 1L << (8 * (step.Offset - 1) + step.Payload[0]);
+        string json = plan.Serialise();
+        var sequence = ChaosReplayEnvelope.Parse(json).ReplaySequence(new byte[9], new());
+        var reader = new SequenceReader<byte>(sequence);
+        reader.Advance(1);
+        long actual = Codec.Int64LE.Decode(ref reader, new CodecContext(CodecOptions.Default, CodecRegistry.Default));
+        Assert.True(actual == expected && reader.End, json);
+    }
+
     [Fact]
     public void EveryMutationReplaysExactly()
     {
@@ -60,10 +79,14 @@ public sealed class CodecChaosTests(ChaosDirectoryFixture fixture) : IClassFixtu
     private static void Check<T>(ICodec<T> codec, T value)
     {
         byte[] encoded = Codec.EncodeToArray(codec, value);
+        foreach (bool segmented in new[] { false, true })
         for (int length = 0; length < encoded.Length; length++)
         {
             byte[] input = [0x42, .. encoded.AsSpan(0, length)];
-            var reader = new SequenceReader<byte>(new ReadOnlySequence<byte>(input));
+            var replay = new ChaosReplayEnvelope(1, new(typeof(T).Name, "body", "truncation"), [],
+                segmented ? Enumerable.Range(1, length).ToArray() : []);
+            var reader = new SequenceReader<byte>(replay.ReplaySequence(input, new()));
+            var original = reader.Sequence;
             reader.Advance(1);
             try
             {
@@ -73,6 +96,9 @@ public sealed class CodecChaosTests(ChaosDirectoryFixture fixture) : IClassFixtu
             catch (CodecException)
             {
                 Assert.Equal(1L, reader.Consumed);
+                Assert.Equal(original.Start, reader.Sequence.Start);
+                Assert.Equal(original.End, reader.Sequence.End);
+                Assert.Equal(input[1..], reader.UnreadSequence.ToArray());
             }
         }
     }
