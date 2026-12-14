@@ -1,4 +1,4 @@
-using Rowles.LeanCorpus.Tests.Core.Infrastructure.Chaos.Evidence;
+using Rowles.LeanCorpus.Tests.Shared.Chaos.Tracing;
 
 namespace Rowles.LeanCorpus.Tests.Core.Infrastructure.Chaos.Indexing;
 
@@ -14,12 +14,13 @@ internal static class ChaosIndexes
     }
 
     internal static IndexWriterConfig Config(bool durable = true, bool compound = false) =>
-        ChaosEvidence.Configure(new IndexWriterConfig
+        new IndexWriterConfig
         {
             DurableCommits = durable,
             UseCompoundFile = compound,
-            MergePolicy = NoMergePolicy.Instance
-        });
+            MergePolicy = NoMergePolicy.Instance,
+            StoreTraceLevel = ChaosTrace.Verbose ? StoreTraceLevel.Checkpoints : StoreTraceLevel.Summary
+        };
 
     /// <summary>Creates an index whose committed generation contains each identifier in its own segment.</summary>
     internal static int Create(string root, IndexWriterConfig config, params string[] ids)
@@ -42,6 +43,9 @@ internal static class ChaosIndexes
         if (Generation(root) == 0)
             return 0;
         using var searcher = new IndexSearcher(new MMapDirectory(root));
-        return searcher.Search(new TermQuery("id", id), 10, TestContext.Current.CancellationToken).TotalHits;
+        return Hits(searcher, id);
     }
+
+    internal static int Hits(IndexSearcher searcher, string id) =>
+        searcher.Search(new TermQuery("id", id), 10, TestContext.Current.CancellationToken).TotalHits;
 }
