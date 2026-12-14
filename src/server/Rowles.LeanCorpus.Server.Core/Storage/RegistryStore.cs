@@ -37,23 +37,14 @@ internal sealed class RegistryStore
         return registry;
     }
 
-    /// <summary>Gets or sets a callback awaited before each save; tests use it to pause or fail persistence.</summary>
-    private ServerSyncRegistration<Func<ServerSyncContext, ValueTask>>? _observer;
+    private readonly ServerSyncSlot<Func<ServerSyncContext, ValueTask>> _observer = new();
 
-    internal IDisposable RegisterSyncSink(Func<ServerSyncContext, ValueTask> callback)
-    {
-        ArgumentNullException.ThrowIfNull(callback);
-        var registration = new ServerSyncRegistration<Func<ServerSyncContext, ValueTask>>(callback,
-            current => Interlocked.CompareExchange(ref _observer, null, current));
-        if (Interlocked.CompareExchange(ref _observer, registration, null) is not null)
-            throw new InvalidOperationException("A sync point observer is already attached.");
-        return registration;
-    }
+    internal IDisposable RegisterSyncSink(Func<ServerSyncContext, ValueTask> callback) => _observer.Register(callback);
 
     internal async ValueTask SaveAsync(ServerRegistry registry, CancellationToken cancellationToken)
     {
-        if (Volatile.Read(ref _observer) is { } observer)
-            await observer.Callback(new ServerSyncContext(this, ServerSyncPoint.BeforeSave, Registry: registry)).ConfigureAwait(false);
+        if (_observer.Callback is { } observer)
+            await observer(new ServerSyncContext(this, ServerSyncPoint.BeforeSave, Registry: registry)).ConfigureAwait(false);
         string directory = Path.GetDirectoryName(_registryPath)!;
         string temporaryPath = Path.Combine(directory, $".{RegistryFileName}.{Guid.NewGuid():N}.tmp");
 

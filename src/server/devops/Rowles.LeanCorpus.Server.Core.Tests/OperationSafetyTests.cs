@@ -273,15 +273,19 @@ public sealed class OperationSafetyTests
         Assert.Equal(3, (await scope.Server.CountAsync("copy", new CountRequest(new MatchAllQueryDefinition()))).Value!.Count);
     }
 
-    [Fact]
-    public async Task AFailedRestoreRemovesOnlyItsOwnStorageAndReleasesTheName()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AFailedRestoreRemovesOnlyItsOwnStorageAndReleasesTheName(bool failAfterReservation)
     {
         await using IndexScope scope = await OpenAsync();
         await RunAsync(scope.Server, await scope.Server.StartBackupAsync(new StartBackupRequest(IndexScope.IndexName, "nightly")));
         string indices = Path.Combine(scope.Root, "indices");
         int directories = Directory.GetDirectories(indices).Length;
-        using var observer = scope.Server.RegistryForTesting.StoreForTesting.RegisterSyncSink(context =>
-            context.Registry!.Indices.Any(index => index.Name == "copy") ? throw new IOException("disk full") : ValueTask.CompletedTask);
+        using var observer = failAfterReservation
+            ? scope.Server.RegistryForTesting.RegisterSyncSink(_ => ValueTask.FromException(new TimeoutException()))
+            : scope.Server.RegistryForTesting.StoreForTesting.RegisterSyncSink(context =>
+                context.Registry!.Indices.Any(index => index.Name == "copy") ? throw new IOException("disk full") : ValueTask.CompletedTask);
 
         ServiceResult<OperationStatus> started = await scope.Server.StartRestoreAsync(new StartRestoreRequest("nightly", "copy"));
         OperationStatus final = (await WatchAsync(scope.Server, started.Value!.OperationId))[^1];
