@@ -37,8 +37,12 @@ internal static class PlatformFileSystem
 
     internal static DirectorySyncResult SyncDirectory(string path)
     {
-        FileOperationInterception.Resolve(path)?.Before(FileOperation.SyncDirectory, path);
-        return Current.SyncDirectory(path);
+        var observer = FileOperationInterception.Resolve(path);
+        observer?.Before(FileOperation.SyncDirectory, path);
+        var result = Current.SyncDirectory(path);
+        if (result == DirectorySyncResult.Succeeded)
+            observer?.Completed(FileOperation.SyncDirectory, path);
+        return result;
     }
 
     internal static void SyncFile(
@@ -51,8 +55,10 @@ internal static class PlatformFileSystem
         {
             try
             {
-                FileOperationInterception.Resolve(path)?.Before(FileOperation.SyncFile, path);
+                var observer = FileOperationInterception.Resolve(path);
+                observer?.Before(FileOperation.SyncFile, path);
                 fileSystem.SyncFile(path);
+                observer?.Completed(FileOperation.SyncFile, path);
                 return;
             }
             catch (Exception ex) when (retries > 0 && fileSystem.IsTransient(ex))

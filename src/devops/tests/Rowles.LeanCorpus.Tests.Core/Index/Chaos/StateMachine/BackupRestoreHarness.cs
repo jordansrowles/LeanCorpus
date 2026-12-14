@@ -97,7 +97,7 @@ internal sealed class BackupRestoreHarness : IDisposable
         using var plan = new StorageFaultPlan(_restoreRoot,
             new StorageRule(FileOperation.Write, StorageEffect.PartialWrite, ".tmp", Bytes: 1));
         var options = new IndexRestoreOptions { OverwriteTargetDirectory = true };
-        Assert.ThrowsAny<IOException>(() => IndexBackup.Restore(chain, target, options));
+        Assert.ThrowsAny<IOException>(() => IndexBackup.Restore(chain, target, options, TestContext.Current.CancellationToken));
         Assert.Equal("preserved", File.ReadAllText(sentinel));
         Assert.Empty(Directory.GetFiles(target, "segments_*"));
         Assert.Empty(Directory.GetDirectories(_restoreRoot, Path.GetFileName(target) + ".restore.*.tmp"));
