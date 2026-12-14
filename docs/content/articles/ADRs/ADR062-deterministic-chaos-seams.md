@@ -2,6 +2,7 @@
 adr: ADR062
 title: "Deterministic chaos tests use owned directories and writer checkpoints"
 date: 2026-12-13
+last-updated: 2026-12-14
 status: Proposed
 version-added: v4.2.0
 summary: "Inject file faults at the Store boundary and observe publication through a writer-owned test registration."
