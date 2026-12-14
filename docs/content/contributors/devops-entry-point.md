@@ -175,6 +175,8 @@ Keep repository arguments before `--`. Everything after it is passed to the benc
 
 ## Test suites
 
+[Choose a test technique](testing/index.md) or [replay a saved case](testing/chaos.md).
+
 `.config/devops/test-suites.json` is the canonical alias map. It maps short names to project paths or, for Native AOT, to the dedicated command route. Browser-required suites `server-orchard-functional` and `docs-site` are explicit-only and do not run under `test all`; `server-orchard` remains in the generic selection. Server suites default to `net11.0`; their project and registry metadata currently also declare `net10.0`.
 
 The Playwright package version is centrally pinned in `Directory.Packages.props` (currently 1.63.0). Build the browser test project and install Chromium using its generated script. The managed test executor automatically checks the central pin against the selected output's `.deps.json`, verifies the Chromium executable and launches it headlessly before running a browser-required target. For Linux Orchard tests:
@@ -197,7 +199,15 @@ When adding a test project:
 
 Do not bypass the central map with a second list in another script.
 
+### Replay a Core chaos failure
+
+Save the JSON attachment and run `./devops test core --replay ./case.json --framework net10.0`.
+The replay kind selects one codec, frame, storage or recovery test. Leave other selectors
+and test-runner arguments out. An unsupported kind or a changed fixture fails the run.
+
 ## Local mutation testing
+
+See [Mutation testing with Stryker](testing/mutation.md) for guard tests and survivor triage.
 
 Run these from the repository root. Use a path printed by the first command.
 
@@ -532,9 +542,3 @@ messages and warnings remain independent.
 
 Run the regression suite with `./devops test analysers --framework net10.0`
 (and `net11.0`). Generated declarations are excluded; schedules are not inherited.
-
-### Replay a Core chaos failure
-
-Save the JSON attachment and run `./devops test core --replay ./case.json --framework net10.0`.
-The replay kind selects one codec, frame, storage or recovery test. Leave other selectors
-and test-runner arguments out. An unsupported kind or a changed fixture fails the run.

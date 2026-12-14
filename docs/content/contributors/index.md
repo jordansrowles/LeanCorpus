@@ -21,6 +21,7 @@ This section routes repository contributors to the shortest useful guide. Packag
 | --- | --- |
 | Make a normal LeanCorpus change | [General contribution guide](contributing.md) |
 | Change analysers, filters, tokenisers, stemmers or languages | [Rowles.Text contribution guide](rowles-text.md) |
+| Choose a test technique or reproduce a failure | [Test infrastructure](testing/index.md) |
 | Add tests, benchmarks or repository tooling | [DevOps and tests contribution guide](devops-and-tests.md) |
 | Find DevOps projects and commands | [DevOps projects and repository tooling](devops-projects.md) |
 | Understand `devops` and `devops.ps1` | [DevOps entry point](devops-entry-point.md) |

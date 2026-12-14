@@ -174,6 +174,45 @@ public sealed class DocsSiteAcceptanceTests
             Assert.Equal(404, (await request.GetAsync(site.Url(route))).Status);
     }
 
+    [Fact(DisplayName = "Docs Site: Test Infrastructure Cards Link To Visible Guides Without JavaScript")]
+    public async Task TestInfrastructure_CardsExposeEveryGuide()
+    {
+        await using var site = await BrowserSite.StartAsync();
+        var page = await site.NewPageAsync(javaScriptEnabled: false);
+        try
+        {
+            await page.GotoAsync(site.Url("contributors/testing/index.html"));
+            var cards = page.Locator("article .lc-test-grid .lc-feature-card");
+            int count = await cards.CountAsync();
+            Assert.True(count >= 16);
+            var actions = cards.Locator(".lc-card-action a");
+            foreach (int width in new[] { DocsSiteViewports.Desktop, DocsSiteViewports.NarrowPhone })
+            {
+                await page.SetViewportSizeAsync(width, DocsSiteViewports.Height);
+                Assert.Equal(count, await cards.Locator(".lc-card-action a:visible").CountAsync());
+                Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+                Assert.True(await cards.EvaluateAllAsync<bool>("cards => cards.every(c => c.scrollWidth <= c.clientWidth + 1 && c.querySelector('img')?.naturalWidth > 0)"));
+            }
+
+            var links = await actions.EvaluateAllAsync<string[]>("links => links.map(a => a.href)");
+            Assert.Equal(count, links.Distinct(StringComparer.Ordinal).Count());
+            foreach (string link in links)
+            {
+                Assert.StartsWith(site.Url("contributors/testing/"), link, StringComparison.Ordinal);
+                var response = await page.GotoAsync(link);
+                if (response is not null)
+                    Assert.Equal(200, response.Status);
+                var target = new Uri(link).Fragment;
+                Assert.True(await page.Locator(target.Length == 0 ? "article h1" : target).First.IsVisibleAsync(), link);
+            }
+        }
+        catch
+        {
+            await site.CaptureFailureAsync(page, nameof(TestInfrastructure_CardsExposeEveryGuide));
+            throw;
+        }
+    }
+
     [Fact(DisplayName = "Docs Site: Landing Page Uses LeanCorpus Components")]
     public async Task LandingPage_UsesSemanticLeanCorpusComponents()
     {
