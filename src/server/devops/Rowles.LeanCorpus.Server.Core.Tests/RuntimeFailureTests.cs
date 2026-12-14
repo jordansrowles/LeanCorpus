@@ -1,4 +1,5 @@
-﻿using Rowles.LeanCorpus.Index.Indexer;
+﻿using WriterSyncContext = Rowles.LeanCorpus.Index.Indexer.WriterSyncContext;
+using WriterSyncPoint = Rowles.LeanCorpus.Index.Indexer.WriterSyncPoint;
 using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Document.Fields;
 using Rowles.LeanCorpus.Search.Queries;
