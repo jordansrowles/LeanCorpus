@@ -1,9 +1,11 @@
 using System.Text.RegularExpressions;
 using FsCheck.Xunit;
 using Rowles.LeanCorpus.Diagnostics;
+using Rowles.LeanCorpus.Tests.Core.Infrastructure.Chaos.Evidence;
+using Rowles.LeanCorpus.Tests.Core.Infrastructure.Chaos.Recovery;
+using Rowles.LeanCorpus.Tests.Core.Infrastructure.Chaos.Storage;
 using Rowles.LeanCorpus.Tests.Core.Infrastructure;
-using Rowles.LeanCorpus.Tests.Core.Store;
-using Rowles.LeanCorpus.Tests.Shared.Chaos;
+using Rowles.LeanCorpus.Tests.Shared.Chaos.Replay;
 
 namespace Rowles.LeanCorpus.Tests.Core.Index.Chaos.StateMachine;
 
@@ -241,7 +243,7 @@ public sealed partial class RecoveryCommandTests
                 File.WriteAllText(latest.CommitFilePath, "{corrupt commit");
             else
                 File.Delete(latest.CommitFilePath);
-            var record = ChaosIndexes.Recover(_root, path => IndexRecovery.RecoverLatestCommit(path, cleanupOrphans: true));
+            var record = RecoveryProbe.Recover(_root, path => IndexRecovery.RecoverLatestCommit(path, cleanupOrphans: true));
             Assert.Equal("selected", record.Outcome);
             if (corrupt)
             {

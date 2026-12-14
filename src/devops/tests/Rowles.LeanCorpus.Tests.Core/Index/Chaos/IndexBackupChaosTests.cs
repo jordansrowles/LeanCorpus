@@ -4,10 +4,12 @@ using Rowles.LeanCorpus.Search.Queries;
 using Rowles.LeanCorpus.Search.Searcher;
 using Rowles.LeanCorpus.Serialisation;
 using Rowles.LeanCorpus.Store;
+using Rowles.LeanCorpus.Tests.Core.Infrastructure.Chaos.Evidence;
+using Rowles.LeanCorpus.Tests.Core.Infrastructure.Chaos.Indexing;
+using Rowles.LeanCorpus.Tests.Core.Infrastructure.Chaos.Storage;
 using Rowles.LeanCorpus.Tests.Core.Infrastructure;
-using Rowles.LeanCorpus.Tests.Core.Store;
 
-namespace Rowles.LeanCorpus.Tests.Core.Index;
+namespace Rowles.LeanCorpus.Tests.Core.Index.Chaos;
 [Category(TestCategory.Chaos)]
 [Area(TestArea.Index)]
 public sealed class IndexBackupChaosTests : IClassFixture<ChaosDirectoryFixture>

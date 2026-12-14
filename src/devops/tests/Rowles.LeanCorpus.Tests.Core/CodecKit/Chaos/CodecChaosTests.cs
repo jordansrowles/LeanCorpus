@@ -1,15 +1,19 @@
 using System.Buffers;
 using System.Reflection;
-using FsCheck;
 using FsCheck.Fluent;
-using Rowles.LeanCorpus.Codecs.CodecKit;
+using FsCheck;
 using Rowles.LeanCorpus.Codecs.CodecKit.Checksum;
 using Rowles.LeanCorpus.Codecs.CodecKit.Codecs;
 using Rowles.LeanCorpus.Codecs.CodecKit.Enums;
+using Rowles.LeanCorpus.Codecs.CodecKit;
 using Rowles.LeanCorpus.Tests.Core.Infrastructure;
-using Rowles.LeanCorpus.Tests.Shared.Chaos;
+using Rowles.LeanCorpus.Tests.Shared.Chaos.Execution;
+using Rowles.LeanCorpus.Tests.Shared.Chaos.Mutations;
+using Rowles.LeanCorpus.Tests.Shared.Chaos.Replay;
+using Rowles.LeanCorpus.Tests.Shared.Chaos.Shrinking;
+using Rowles.LeanCorpus.Tests.Shared.CodecKit;
 
-namespace Rowles.LeanCorpus.Tests.Core.CodecKit;
+namespace Rowles.LeanCorpus.Tests.Core.CodecKit.Chaos;
 
 [Category(TestCategory.Chaos)]
 [Area(TestArea.CodecKit)]
@@ -306,39 +310,12 @@ public sealed class CodecChaosTests(ChaosDirectoryFixture fixture) : IClassFixtu
             yield return Enumerable.Range(1, length - 1).ToArray();
     }
 
-    private sealed record CodecResult(CodecOutcome Outcome, long Consumed, string? Failure);
-
     private sealed record AtomicityCase(string Member, string Name, byte[] Encoded, Func<ReadOnlySequence<byte>, CodecResult> Run);
 
     private static AtomicityCase Case<T>(string member, ICodec<T> codec, T value, string? name = null)
     {
         byte[] encoded = Codec.EncodeToArray(codec, value);
-        return new(member, name ?? member, encoded, sequence => Decode(codec, sequence, name ?? member));
-    }
-
-    // Checks the reader independently of the exception: a structured failure must leave the
-    // sequence, position and consumed count exactly as they were before the call.
-    private static CodecResult Decode<T>(ICodec<T> codec, ReadOnlySequence<byte> sequence, string name)
-    {
-        var reader = new SequenceReader<byte>(sequence);
-        reader.Advance(1);
-        var start = reader.Position;
-        byte[] unread = reader.UnreadSequence.ToArray();
-        try
-        {
-            codec.Decode(ref reader, Context());
-            return new(CodecOutcome.Decoded, reader.Consumed, null);
-        }
-        catch (Exception error)
-        {
-            var outcome = CodecOutcome.Classify(error);
-            if (!outcome.IsStructured)
-                return new(outcome, reader.Consumed, $"{name} threw {outcome}: {error.Message.ReplaceLineEndings(" ")}");
-            bool atomic = reader.Consumed == 1 && reader.Sequence.Start.Equals(sequence.Start) &&
-                reader.Sequence.End.Equals(sequence.End) && reader.Position.Equals(start) &&
-                reader.UnreadSequence.ToArray().AsSpan().SequenceEqual(unread);
-            return new(outcome, reader.Consumed, atomic ? null : $"{name} moved the reader on {outcome}: consumed {reader.Consumed}");
-        }
+        return new(member, name ?? member, encoded, sequence => CodecAtomicity.Decode(codec, sequence, name ?? member, Context(), 1));
     }
 
     private static CodecContext Context() => new(CodecOptions.Default, CodecRegistry.Default);

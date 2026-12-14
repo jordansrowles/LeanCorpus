@@ -1,7 +1,7 @@
 using System.IO.MemoryMappedFiles;
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis;
 using Rowles.LeanCorpus.Tests.Architecture.Infrastructure;
 
 namespace Rowles.LeanCorpus.Tests.Architecture;
@@ -85,7 +85,7 @@ public sealed class StorageFunnelTests
         string root = RepositoryPaths.FromRoot("src", "devops", "tests", "Rowles.LeanCorpus.Tests.Shared", "Chaos");
         string[] forbidden = ["Rowles.LeanCorpus", "Xunit", "FsCheck", "Microsoft.Testing"];
         var failures = new List<string>();
-        foreach (string path in Directory.EnumerateFiles(root, "*.cs"))
+        foreach (string path in Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
         {
             var tree = CSharpSyntaxTree.ParseText(File.ReadAllText(path));
             var names = tree.GetRoot().DescendantNodes().OfType<UsingDirectiveSyntax>().Select(item => item.NamespaceOrType.ToString())

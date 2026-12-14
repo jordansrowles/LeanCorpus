@@ -85,6 +85,7 @@
     <Compile Include="../Rowles.LeanCorpus.Tests.Shared/Concurrency/DeterministicSchedule.cs" Link="Foundation/Concurrency/DeterministicSchedule.cs" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="../Rowles.LeanCorpus.Tests.Shared/Chaos/*.cs" LinkBase="Chaos" />
+    <Compile Include="../Rowles.LeanCorpus.Tests.Shared/CodecKit/*.cs" LinkBase="CodecKit/Infrastructure" />
+    <Compile Include="../Rowles.LeanCorpus.Tests.Shared/Chaos/**/*.cs" LinkBase="Chaos" />
   </ItemGroup>
 </Project>

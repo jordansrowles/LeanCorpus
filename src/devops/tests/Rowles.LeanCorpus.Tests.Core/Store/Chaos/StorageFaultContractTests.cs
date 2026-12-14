@@ -1,9 +1,10 @@
 using Rowles.LeanCorpus.Diagnostics;
-using Rowles.LeanCorpus.Tests.Shared.Chaos;
-using Rowles.LeanCorpus.Tests.Shared.Concurrency;
+using Rowles.LeanCorpus.Tests.Core.Infrastructure.Chaos.Fixtures;
+using Rowles.LeanCorpus.Tests.Core.Infrastructure.Chaos.Indexing;
+using Rowles.LeanCorpus.Tests.Core.Infrastructure.Chaos.Storage;
 using Rowles.LeanCorpus.Tests.Core.Infrastructure;
 
-namespace Rowles.LeanCorpus.Tests.Core.Store;
+namespace Rowles.LeanCorpus.Tests.Core.Store.Chaos;
 
 /// <summary>Contracts of the funnel registration and the durability oracle themselves.</summary>
 [Category(TestCategory.Chaos)]

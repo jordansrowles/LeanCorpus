@@ -46,6 +46,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="../Rowles.LeanCorpus.Tests.Shared/Chaos/*.cs" LinkBase="Chaos" />
+    <Compile Include="../Rowles.LeanCorpus.Tests.Shared/Chaos/**/*.cs" LinkBase="Chaos" />
   </ItemGroup>
 </Project>

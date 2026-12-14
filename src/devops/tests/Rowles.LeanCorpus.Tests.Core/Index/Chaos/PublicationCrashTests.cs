@@ -1,10 +1,12 @@
-using Rowles.LeanCorpus.Tests.Core.Store;
-using System.Diagnostics;
 using System.Reflection;
 using Rowles.LeanCorpus.Diagnostics;
+using Rowles.LeanCorpus.Tests.Core.Infrastructure.Chaos.Evidence;
+using Rowles.LeanCorpus.Tests.Core.Infrastructure.Chaos.Fixtures;
+using Rowles.LeanCorpus.Tests.Core.Infrastructure.Chaos.Indexing;
+using Rowles.LeanCorpus.Tests.Core.Infrastructure.Chaos.Storage;
 using Rowles.LeanCorpus.Tests.Core.Infrastructure;
 
-namespace Rowles.LeanCorpus.Tests.Core.Index;
+namespace Rowles.LeanCorpus.Tests.Core.Index.Chaos;
 
 [Category(TestCategory.Chaos)]
 [Area(TestArea.Index)]
