@@ -19,6 +19,7 @@ internal sealed class StorageFaultPlan : IFileOperationObserver, IDisposable
     private long? _remaining;
     private readonly long? _initialBudget;
     private bool _disposed;
+    internal bool? FirstFaultAfterPublication { get; private set; }
     internal Exception? ObservationFailure { get; private set; }
     internal DurabilityOracle? Durability { get; }
     internal long? RemainingBytes => _remaining;
@@ -152,6 +153,8 @@ internal sealed class StorageFaultPlan : IFileOperationObserver, IDisposable
                 if (++_counts[i] == rule.Occurrence)
                     match ??= rule;
             }
+            if (match is not null)
+                FirstFaultAfterPublication ??= _reached.Contains(StoreCheckpoint.AfterCommitPublication);
             if (match is not null || ChaosTrace.Verbose)
                 _trace.Record($"{operation} {Path.GetRelativePath(_root, path)} {position}+{length} {match?.Effect}", match is not null);
         }

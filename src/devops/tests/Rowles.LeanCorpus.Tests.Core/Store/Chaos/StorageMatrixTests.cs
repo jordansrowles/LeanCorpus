@@ -68,36 +68,83 @@ public sealed class StorageMatrixTests(ChaosDirectoryFixture fixture) : IClassFi
     public void ReplayStorageCase()
     {
         var replay = ChaosReplayFile.TryRead(ChaosReplayKind.Storage) ?? ChaosReplayEnvelope.Parse(SavedPublicationMove);
-        string[] commands = replay.Commands ?? throw new InvalidDataException("A storage replay needs its command sequence.");
-        string open = commands.FirstOrDefault(command => command.StartsWith("Open(", StringComparison.Ordinal))
-            ?? throw new InvalidDataException("A storage replay must open a writer.");
-        bool durable = open.Contains("durable=True", StringComparison.Ordinal);
-        bool compound = open.Contains("compound=True", StringComparison.Ordinal);
-        bool prepared = commands.Contains("PrepareCommit()");
-        var point = Points(compound).SingleOrDefault(candidate => candidate.Name == replay.Id.Region)
-            ?? throw new InvalidDataException($"The replay names an unknown fault point '{replay.Id.Region}'.");
-        var rules = StorageScenario.FromPlan(replay.Io ?? throw new InvalidDataException("A storage replay needs an I/O plan.")).Rules;
-        if (rules.Length != 1)
-            throw new InvalidDataException("A storage matrix replay holds exactly one rule.");
-
-        string template = Directory.CreateDirectory(Path.Combine(fixture.Path, "replay-" + Guid.NewGuid().ToString("N"))).FullName;
-        int generation = ChaosIndexes.Create(template, ChaosIndexes.Config(durable, compound), "first", "second");
-        string root = ChaosRoots.CopyFlat(template, Path.Combine(fixture.Path, Guid.NewGuid().ToString("N")));
-        Run(root, generation, rules[0], point, durable, compound, prepared, replay, out bool hit);
-        Assert.True(hit, "The replayed fault did not fire.");
+        TestContext.Current.TestOutputHelper?.WriteLine(replay.Serialise());
+        Execute(replay);
     }
+
+    [Fact]
+    public void SuppliedReplaysCannotFallBackToTheSavedCase()
+    {
+        string path = Path.Combine(fixture.Path, "wrong-kind.json");
+        File.WriteAllText(path, SavedPublicationMove);
+        Assert.Throws<InvalidDataException>(() => ChaosReplayFile.Read(path, ChaosReplayKind.Recovery));
+        var saved = ChaosReplayEnvelope.Parse(SavedPublicationMove);
+        Assert.Throws<InvalidDataException>(() => Execute(saved with { Commands = [.. saved.Commands!.Reverse()] }));
+        Assert.Throws<InvalidDataException>(() => Execute(saved with { Commands = ["Open(durable=True)"] }));
+        Assert.Throws<InvalidDataException>(() => Execute(saved with { Io = new(1, saved.Io!.Rules) }));
+    }
+
+    private static string[] Commands(bool durable, bool compound, bool prepared) =>
+        [$"Open(durable={durable}, compound={compound})", "Add(third)", "Arm()",
+            .. prepared ? new[] { "PrepareCommit()" } : [], "Commit()", "Restart()"];
+
+    private string NewRoot() => Directory.CreateDirectory(Path.Combine(fixture.Path, Guid.NewGuid().ToString("N"))).FullName;
+
+    private void Execute(ChaosReplayEnvelope replay, string? template = null)
+    {
+        if (replay.Id.Format != "storage" || replay.Kind != ChaosReplayKind.Storage ||
+            replay.Commands is not { } commands || replay.Io is null || replay.Steps.Length != 0 || replay.SegmentEnds.Length != 0)
+            throw new InvalidDataException("Expected a storage plan with commands.");
+        if (commands is [var command] && command.StartsWith("Exercise(", StringComparison.Ordinal))
+        {
+            StorageProfileExecutor.Run(NewRoot(), replay);
+            return;
+        }
+
+        foreach (var (durable, compound, prepared) in Configurations)
+        {
+            if (!commands.SequenceEqual(Commands(durable, compound, prepared)))
+                continue;
+            var point = Points(compound).SingleOrDefault(candidate => candidate.Name == replay.Id.Region)
+                ?? throw new InvalidDataException("Unknown commit fault point.");
+            var scenario = StorageScenario.FromPlan(replay.Io);
+            if (scenario.Budget is not null || scenario.Rules is not [var rule] ||
+                rule != new StorageRule(point.Operation, point.Effect, point.Suffix, rule.Occurrence, rule.Bytes, point.After, point.RelativePath))
+                throw new InvalidDataException("Expected a single matching commit fault.");
+            if (template is null)
+            {
+                template = NewRoot();
+                Assert.Equal(2, ChaosIndexes.Create(template, ChaosIndexes.Config(durable, compound), "first", "second"));
+            }
+            Run(ChaosRoots.CopyFlat(template, NewRoot()), 2, rule, point, durable, compound, prepared, replay);
+            return;
+        }
+        throw new InvalidDataException("Unsupported or out-of-order storage commands.");
+    }
+
+    private static readonly (bool Durable, bool Compound, bool Prepared)[] Configurations =
+    [
+        (true, false, false), (true, true, false), (false, false, false), (false, true, false),
+        (true, false, true), (false, false, true)
+    ];
+
+    // The small loose segment is written in one buffer. Compound packing copies it instead.
+    // Only prepared commits rename a pending marker. Non-durable commits omit persistence barriers.
+    private static int ExpectedOccurrences(string point, bool durable, bool compound, bool prepared) => point switch
+    {
+        "create data" or "deny data" or "flush marker" or "partial marker" => 2,
+        "fail before data write" or "partial data write" or "exhausted disk" => compound ? 0 : 1,
+        "sync data" or "published barrier" => durable ? 1 : 0,
+        "armed partial marker" or "directory barrier" => durable ? 2 : 0,
+        "pending move" => prepared ? 1 : 0,
+        "publication move" or "armed publication move" or "cleanup delete" => 1,
+        _ => throw new InvalidOperationException($"No coverage contract for {point}.")
+    };
 
     [Fact]
     public void CommitFaultMatrixPreservesTheReportedGeneration()
     {
-        var hits = new Dictionary<string, int>(StringComparer.Ordinal);
-        var outcomes = new List<string>();
-        // Prepared commits use loose segments only: the compound layout adds nothing to the marker path.
-        foreach (var (durable, compound, prepared) in new[]
-        {
-            (true, false, false), (true, true, false), (false, false, false), (false, true, false),
-            (true, false, true), (false, false, true)
-        })
+        foreach (var (durable, compound, prepared) in Configurations)
         {
             string template = Directory.CreateDirectory(Path.Combine(fixture.Path, $"template-{durable}-{compound}-{prepared}")).FullName;
             int generation = ChaosIndexes.Create(template, ChaosIndexes.Config(durable, compound), "first", "second");
@@ -106,35 +153,24 @@ public sealed class StorageMatrixTests(ChaosDirectoryFixture fixture) : IClassFi
             foreach (int occurrence in new[] { 1, 2 })
             {
                 string label = $"{point.Name} #{occurrence} durable={durable} compound={compound} prepared={prepared}";
-                string root = ChaosRoots.CopyFlat(template, Path.Combine(fixture.Path, Guid.NewGuid().ToString("N")));
                 var rule = new StorageRule(point.Operation, point.Effect, point.Suffix, occurrence, point.Bytes, point.After, point.RelativePath);
                 var replay = new ChaosReplayEnvelope(1, new("storage", point.Name, label), [], [])
                 {
                     Kind = ChaosReplayKind.Storage,
                     Io = new StorageScenario(null, [rule]).ToPlan(),
-                    Commands = [$"Open(durable={durable}, compound={compound})", "Add(third)", "Arm()",
-                        .. prepared ? new[] { "PrepareCommit()" } : [], "Commit()", "Restart()"]
+                    Commands = Commands(durable, compound, prepared)
                 };
-                string outcome = Run(root, generation, rule, point, durable, compound, prepared, replay, out bool hit);
-                if (hit)
-                    hits[point.Name] = hits.GetValueOrDefault(point.Name) + 1;
-                outcomes.Add($"{label}: {outcome}");
+                ReplayEvidence.Check(replay, candidate => Execute(candidate, template));
             }
         }
-
-        // Every fault point must actually fire somewhere, or the matrix is not covering it.
-        var missing = Points(false).Select(point => point.Name).Where(name => !hits.ContainsKey(name)).ToArray();
-        if (missing.Length > 0)
-            TestContext.Current.AddAttachment("Storage matrix", string.Join(Environment.NewLine, outcomes));
-        Assert.Empty(missing);
     }
 
-    private static string Run(string root, int generation, StorageRule rule, FaultPoint point, bool durable, bool compound,
-        bool prepared, ChaosReplayEnvelope replay, out bool hit)
+    private static void Run(string root, int generation, StorageRule rule, FaultPoint point, bool durable, bool compound,
+        bool prepared, ChaosReplayEnvelope replay)
     {
         string outcome = "";
         bool fired = false;
-        StorageFaultPlan? captured = null;
+        bool? afterPublication = null;
         var evidence = new ChaosEvidence().Replay(() => replay).Directory(root).Text("Outcome", () => outcome);
         evidence.Run(() =>
         {
@@ -142,7 +178,7 @@ public sealed class StorageMatrixTests(ChaosDirectoryFixture fixture) : IClassFi
             Exception? failure = null;
             using (var plan = new StorageFaultPlan(root, rule))
             {
-                captured = plan;
+
                 evidence.Plan(plan);
                 var writer = new IndexWriter(new MMapDirectory(root), ChaosIndexes.Config(durable, compound));
                 try
@@ -161,6 +197,7 @@ public sealed class StorageMatrixTests(ChaosDirectoryFixture fixture) : IClassFi
                     }
                     reported = writer.CurrentCommitGeneration;
                     fired = plan.HitCount(0) >= rule.Occurrence;
+                    afterPublication = plan.FirstFaultAfterPublication;
                     if (failure is not null)
                     {
                         try { writer.Rollback(); }
@@ -176,13 +213,11 @@ public sealed class StorageMatrixTests(ChaosDirectoryFixture fixture) : IClassFi
                 Assert.Equal(0, plan.OpenStreams);
             }
 
-            // The edge comes from the observed order: a fault after the publication rename is past N + 1.
-            string[] trace = captured!.Trace.Split(Environment.NewLine);
-            int published = Array.FindIndex(trace, line => line.EndsWith(" " + nameof(StoreCheckpoint.AfterCommitPublication), StringComparison.Ordinal));
-            int faulted = Array.FindIndex(trace, line => line.Contains(' ' + rule.Operation.ToString() + ' ', StringComparison.Ordinal));
-            var observed = faulted < 0 ? (Edge?)null
-                : published >= 0 && published < faulted ? Edge.AfterPublication
+            var observed = afterPublication is null ? (Edge?)null
+                : afterPublication.Value ? Edge.AfterPublication
                 : point.Edge == Edge.Publication ? Edge.Publication : Edge.BeforePublication;
+            bool expected = rule.Occurrence <= ExpectedOccurrences(point.Name, durable, compound, prepared);
+            Assert.True(expected == fired, $"{replay.Id.Scenario}: expected hit={expected}, observed hit={fired}.");
             if (rule.Occurrence == 1 && observed is not null)
                 Assert.Equal(point.Edge, observed);
 
@@ -204,8 +239,5 @@ public sealed class StorageMatrixTests(ChaosDirectoryFixture fixture) : IClassFi
             Assert.Equal(1, ChaosIndexes.Hits(root, "second"));
             Assert.Equal(recovered - generation, ChaosIndexes.Hits(root, "third"));
         });
-        hit = fired;
-        GC.KeepAlive(captured);
-        return outcome;
     }
 }

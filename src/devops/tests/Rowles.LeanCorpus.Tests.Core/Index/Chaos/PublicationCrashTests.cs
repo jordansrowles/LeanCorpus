@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using Rowles.LeanCorpus.Diagnostics;
 using Rowles.LeanCorpus.Tests.Core.Infrastructure.Chaos.Evidence;
