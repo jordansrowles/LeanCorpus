@@ -35,13 +35,15 @@ internal sealed class Utf8BytesOwnedCodec : ICodec<byte[]>
 
         byte[] result = new byte[_byteLength];
         reader.TryCopyTo(result.AsSpan());
-        reader.Advance(_byteLength);
 
+        // Validate the copy before advancing so a rejected value leaves the reader in place.
         if (context.Options.Utf8Validation == Utf8ValidationMode.Strict)
         {
             if (!Utf8Helpers.IsValidUtf8(result))
                 throw new InvalidUtf8Exception(offset, context.CurrentPath);
         }
+
+        reader.Advance(_byteLength);
 
         return result;
     }
