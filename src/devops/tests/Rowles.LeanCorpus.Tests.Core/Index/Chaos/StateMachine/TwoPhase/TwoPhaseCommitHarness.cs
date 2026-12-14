@@ -51,7 +51,7 @@ internal sealed class TwoPhaseCommitHarness : IDisposable
     {
         using var directory = new MMapDirectory(_indexPath);
         using var searcher = new IndexSearcher(directory);
-        var results = searcher.Search(new MatchAllDocsQuery(), Math.Max(1, expected.Count + 1));
+        var results = searcher.Search(new MatchAllDocsQuery(), Math.Max(1, expected.Count + 1), TestContext.Current.CancellationToken);
         Assert.Equal(expected.Count, results.TotalHits);
         var actualIds = results.ScoreDocs
             .Select(scoreDocument => searcher.GetStoredFields(scoreDocument.DocId)["id"][0])
