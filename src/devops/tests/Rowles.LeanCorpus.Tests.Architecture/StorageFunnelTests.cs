@@ -1,3 +1,4 @@
+using System.IO.MemoryMappedFiles;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -5,47 +6,194 @@ using Rowles.LeanCorpus.Tests.Architecture.Infrastructure;
 
 namespace Rowles.LeanCorpus.Tests.Architecture;
 
+/// <summary>
+/// Every Core filesystem mutation goes through the Store funnel, so chaos plans observe it and
+/// production retries stay in one place. Exemptions are listed with their reason and must stay in use.
+/// </summary>
 public sealed class StorageFunnelTests
 {
+    private sealed record Exemption(string File, string? Member, string? Type, string? Method, string Reason);
+
+    private static readonly Exemption[] Exemptions =
+    [
+        new("Store/FileOpenRetry.cs", null, null, null, "The funnel itself."),
+        new("Store/MMapDirectory.cs", null, "System.IO.Directory", "CreateDirectory", "Directory bootstrap precedes the writer and any observer."),
+    ];
+
+    private static readonly string[] FileSystemTypes =
+    [
+        "System.IO.File", "System.IO.Directory", "System.IO.FileStream", "System.IO.FileInfo", "System.IO.DirectoryInfo",
+        "System.IO.FileSystemInfo", "System.IO.RandomAccess", "System.IO.MemoryMappedFiles.MemoryMappedFile"
+    ];
+
     [Fact]
     public void CoreFileMutationsUseTheStoreFunnel()
     {
         string root = RepositoryPaths.FromRoot("src", "core", "Rowles.LeanCorpus");
-        var options = new CSharpParseOptions(LanguageVersion.Preview);
-        var trees = Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories)
+        var sources = Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories)
             .Where(path => !Path.GetRelativePath(root, path).Split(Path.DirectorySeparatorChar).Any(part => part is "bin" or "obj"))
-            .Select(path => CSharpSyntaxTree.ParseText(File.ReadAllText(path), options, Path.GetRelativePath(root, path).Replace('\\', '/')))
-            .ToArray();
+            .Select(path => (Path.GetRelativePath(root, path).Replace('\\', '/'), File.ReadAllText(path)));
+        var used = new HashSet<Exemption>();
+        var failures = Scan(sources, Exemptions, used);
+        Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
+        var stale = Exemptions.Where(exemption => !used.Contains(exemption)).Select(exemption => exemption.ToString()).ToArray();
+        Assert.True(stale.Length == 0, "Unused funnel exemptions: " + string.Join(Environment.NewLine, stale));
+    }
+
+    /// <summary>Each line below bypasses the funnel; the guard must report every one and nothing else.</summary>
+    [Fact]
+    public void GuardReportsEachKindOfBypass()
+    {
+        const string source = """
+            using System.IO;
+            using System.IO.MemoryMappedFiles;
+            class Bypass
+            {
+                void Run(string path, Microsoft.Win32.SafeHandles.SafeFileHandle handle, FileInfo info, FileMode mode)
+                {
+                    File.Open(path, FileMode.Open);
+                    File.Open(path, FileMode.Create, FileAccess.Read);
+                    File.Open(path, mode, FileAccess.Read);
+                    File.OpenHandle(path, FileMode.OpenOrCreate, FileAccess.Write);
+                    info.Open(FileMode.Truncate, FileAccess.ReadWrite);
+                    RandomAccess.Write(handle, new byte[1], 0);
+                    RandomAccess.SetLength(handle, 0);
+                    MemoryMappedFile.CreateFromFile(path);
+                    File.SetLastWriteTimeUtc(path, default);
+                    File.SetUnixFileMode(path, UnixFileMode.UserRead);
+                    info.LastWriteTimeUtc = default;
+                    info.Attributes = FileAttributes.Normal;
+                    new FileStream(path, FileMode.Open);
+                    File.WriteAllBytes(path, []);
+                    File.Delete(path);
+                    File.Open(path, FileMode.Open, FileAccess.Read);
+                    File.OpenHandle(path, FileMode.Open);
+                    File.ReadAllBytes(path);
+                    _ = info.Length;
+                }
+            }
+            """;
+        var failures = Scan([("Bypass.cs", source)], [], []);
+        // Lines 7 to 21 bypass the funnel; lines 22 to 25 only read.
+        Assert.Equal(Enumerable.Range(7, 15).Select(line => $"line {line} "),
+            failures.Select(failure => failure[failure.IndexOf("line ", StringComparison.Ordinal)..(failure.IndexOf(" uses", StringComparison.Ordinal) + 1)]));
+    }
+
+    [Fact]
+    public void ChaosCommonStaysIndependentOfTheEngineAndTestFrameworks()
+    {
+        string root = RepositoryPaths.FromRoot("src", "devops", "tests", "Rowles.LeanCorpus.Tests.Shared", "Chaos");
+        string[] forbidden = ["Rowles.LeanCorpus", "Xunit", "FsCheck", "Microsoft.Testing"];
+        var failures = new List<string>();
+        foreach (string path in Directory.EnumerateFiles(root, "*.cs"))
+        {
+            var tree = CSharpSyntaxTree.ParseText(File.ReadAllText(path));
+            var names = tree.GetRoot().DescendantNodes().OfType<UsingDirectiveSyntax>().Select(item => item.NamespaceOrType.ToString())
+                .Concat(tree.GetRoot().DescendantNodes().OfType<QualifiedNameSyntax>()
+                    // The file's own namespace declaration is not a reference.
+                    .Where(item => !item.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().Any(ns => ns.Name.Span.Contains(item.Span)))
+                    .Select(item => item.ToString()));
+            foreach (string name in names.Distinct(StringComparer.Ordinal))
+            {
+                if (name.StartsWith("Rowles.LeanCorpus.Tests.Shared.Chaos", StringComparison.Ordinal))
+                    continue;
+                if (forbidden.Any(prefix => name == prefix || name.StartsWith(prefix + ".", StringComparison.Ordinal)))
+                    failures.Add($"{Path.GetFileName(path)} references {name}");
+            }
+        }
+        Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
+    }
+
+    private static List<string> Scan(IEnumerable<(string Path, string Text)> sources, Exemption[] exemptions, HashSet<Exemption> used)
+    {
+        var options = new CSharpParseOptions(LanguageVersion.Preview);
+        var trees = sources.Select(source => CSharpSyntaxTree.ParseText(source.Text, options, source.Path)).ToArray();
         var globals = CSharpSyntaxTree.ParseText("global using System.IO;", options);
         var compilation = CSharpCompilation.Create("StorageFunnel", [.. trees, globals],
-            [MetadataReference.CreateFromFile(typeof(File).Assembly.Location)]);
+        [
+            MetadataReference.CreateFromFile(typeof(File).Assembly.Location),
+            MetadataReference.CreateFromFile(typeof(MemoryMappedFile).Assembly.Location),
+            MetadataReference.CreateFromFile(typeof(Microsoft.Win32.SafeHandles.SafeFileHandle).Assembly.Location)
+        ]);
         var failures = new List<string>();
         foreach (var tree in trees)
         {
-            if (tree.FilePath is "Store/FileOpenRetry.cs" or "Store/PlatformFileSystem.cs")
-                continue;
             var model = compilation.GetSemanticModel(tree);
-            foreach (var node in tree.GetRoot().DescendantNodes().OfType<ExpressionSyntax>())
+            foreach (var node in tree.GetRoot().DescendantNodes())
             {
-                if (node is not (InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax))
+                ISymbol? symbol = node switch
+                {
+                    InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax => model.GetSymbolInfo(node).Symbol,
+                    // Property setters, such as FileInfo.LastWriteTimeUtc or Attributes.
+                    AssignmentExpressionSyntax assignment => model.GetSymbolInfo(assignment.Left).Symbol,
+                    _ => null
+                };
+                if (symbol?.ContainingType?.ToDisplayString() is not { } type || !FileSystemTypes.Contains(type))
                     continue;
-                if (model.GetSymbolInfo(node).Symbol is not IMethodSymbol method)
+                if (!Mutates(symbol, node, model))
                     continue;
-                string type = method.ContainingType.ToDisplayString();
-                if (type is not ("System.IO.File" or "System.IO.Directory" or "System.IO.FileStream" or "System.IO.FileInfo" or "System.IO.DirectoryInfo"))
+                string name = symbol is IMethodSymbol { MethodKind: MethodKind.Constructor } ? ".ctor" : symbol.Name;
+                string? member = node.Ancestors().OfType<MethodDeclarationSyntax>().FirstOrDefault()?.Identifier.ValueText;
+                var exemption = exemptions.FirstOrDefault(item => item.File == tree.FilePath &&
+                    (item.Member is null || item.Member == member) && (item.Type is null || item.Type == type) &&
+                    (item.Method is null || item.Method == name));
+                if (exemption is not null)
+                {
+                    used.Add(exemption);
                     continue;
-                // Directory bootstrap precedes the writer. Existence checks and enumeration
-                // in the lifetime registry are read-only. IndexInput owns mapping creation.
-                if (tree.FilePath == "Store/MMapDirectory.cs" && method.Name == "CreateDirectory")
-                    continue;
-                if (method.Name is "Move" or "MoveTo" or "Delete" or "Copy" or "CopyTo" or "Replace" or "Create" or
-                    "CreateDirectory" or "CreateText" or "OpenWrite" or "SetAttributes" or "CreateSymbolicLink" ||
-                    method.Name.StartsWith("WriteAll", StringComparison.Ordinal) ||
-                    method.Name.StartsWith("Append", StringComparison.Ordinal) ||
-                    type == "System.IO.FileStream" && method.MethodKind == MethodKind.Constructor)
-                    failures.Add($"{tree.FilePath} line {node.GetLocation().GetLineSpan().StartLinePosition.Line + 1} uses {method}");
+                }
+                failures.Add($"{tree.FilePath} line {node.GetLocation().GetLineSpan().StartLinePosition.Line + 1} uses {type}.{name}");
             }
         }
-        Assert.Empty(failures);
+        return failures;
+    }
+
+    private static bool Mutates(ISymbol symbol, SyntaxNode node, SemanticModel model)
+    {
+        if (symbol is IPropertySymbol)
+            return node is AssignmentExpressionSyntax;
+        if (symbol is not IMethodSymbol method)
+            return false;
+        string type = method.ContainingType.ToDisplayString();
+        if (type == "System.IO.FileStream" && method.MethodKind == MethodKind.Constructor)
+            return true;
+        if (type == "System.IO.RandomAccess")
+            return method.Name is "Write" or "WriteAsync" or "SetLength";
+        if (type == "System.IO.MemoryMappedFiles.MemoryMappedFile")
+            return method.Name is "CreateFromFile" or "CreateNew" or "CreateOrOpen" &&
+                method.Parameters.FirstOrDefault()?.Type.SpecialType == SpecialType.System_String;
+        if (method.Name is "Open" or "OpenHandle")
+            return !ReadOnlyOpen(method, node, model);
+        return method.Name is "Move" or "MoveTo" or "Delete" or "Copy" or "CopyTo" or "Replace" or "Create" or
+            "CreateDirectory" or "CreateText" or "OpenWrite" or "SetAttributes" or "CreateSymbolicLink" or
+            "Encrypt" or "Decrypt" or "SetUnixFileMode" or "SetLength" ||
+            method.Name.StartsWith("WriteAll", StringComparison.Ordinal) ||
+            method.Name.StartsWith("Append", StringComparison.Ordinal) ||
+            method.Name.StartsWith("SetCreationTime", StringComparison.Ordinal) ||
+            method.Name.StartsWith("SetLastWriteTime", StringComparison.Ordinal) ||
+            method.Name.StartsWith("SetLastAccessTime", StringComparison.Ordinal);
+    }
+
+    // An open is read-only only when its mode is a constant Open and its access a constant Read.
+    // Without an access argument File.Open grants ReadWrite and OpenHandle grants Read.
+    private static bool ReadOnlyOpen(IMethodSymbol method, SyntaxNode node, SemanticModel model)
+    {
+        if (node is not InvocationExpressionSyntax invocation)
+            return false;
+        object? Argument(string parameter)
+        {
+            int index = method.Parameters.IndexOf(method.Parameters.FirstOrDefault(item => item.Name == parameter)!);
+            if (index < 0)
+                return null;
+            var argument = invocation.ArgumentList.Arguments.FirstOrDefault(item => item.NameColon?.Name.Identifier.ValueText == parameter)
+                ?? (index < invocation.ArgumentList.Arguments.Count && invocation.ArgumentList.Arguments[index].NameColon is null
+                    ? invocation.ArgumentList.Arguments[index] : null);
+            return argument is null ? "default" : model.GetConstantValue(argument.Expression) is { HasValue: true } value ? value.Value : "unknown";
+        }
+        object? mode = Argument("mode");
+        object? access = Argument("access");
+        bool openMode = mode is int value ? value == (int)FileMode.Open : mode is "default" && method.Name == "OpenHandle";
+        bool readAccess = access is int granted ? granted == (int)FileAccess.Read : access is "default" && method.Name == "OpenHandle";
+        return openMode && readAccess;
     }
 }
