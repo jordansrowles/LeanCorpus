@@ -6,6 +6,7 @@ namespace Rowles.LeanCorpus.Store;
 /// <summary>
 /// Prevents resource reclamation while operations are active. New operations are
 /// rejected once disposal begins and the disposing thread waits for existing work.
+/// Browser callers must release active work and retry instead of blocking the event loop.
 /// </summary>
 internal sealed class OperationDrain : ILifetimeLeaseOwner
 {
@@ -102,6 +103,7 @@ internal sealed class OperationDrain : ILifetimeLeaseOwner
                 long waitStartedAt = 0;
                 while (Volatile.Read(ref _state) != DisposeRequested)
                 {
+                    ThrowIfBrowserWaitRequired();
                     if (!waited)
                         waitStartedAt = System.Diagnostics.Stopwatch.GetTimestamp();
                     waited = true;
@@ -182,6 +184,8 @@ internal sealed class OperationDrain : ILifetimeLeaseOwner
     {
         if (Volatile.Read(ref _state) == DisposeRequested)
             return true;
+        if (timeout != TimeSpan.Zero)
+            ThrowIfBrowserWaitRequired();
 
         long waitStartedAt = System.Diagnostics.Stopwatch.GetTimestamp();
         bool waited = false;
@@ -215,6 +219,12 @@ internal sealed class OperationDrain : ILifetimeLeaseOwner
             if (waited)
                 Diagnostics.StoreTelemetry.RecordDrainWait(waitStartedAt);
         }
+    }
+
+    private static void ThrowIfBrowserWaitRequired()
+    {
+        if (OperatingSystem.IsBrowser())
+            throw new InvalidOperationException("Synchronous close cannot wait for active browser operations or retained leases. Complete or cancel and await operations, release child leases, then retry disposal.");
     }
 
     private void Exit()
@@ -254,6 +264,8 @@ internal sealed class OperationDrain : ILifetimeLeaseOwner
 
         internal void WaitForCompletion()
         {
+            if (!IsCompleted)
+                ThrowIfBrowserWaitRequired();
             ExceptionDispatchInfo? failure = _completion.Task.GetAwaiter().GetResult();
             failure?.Throw();
         }

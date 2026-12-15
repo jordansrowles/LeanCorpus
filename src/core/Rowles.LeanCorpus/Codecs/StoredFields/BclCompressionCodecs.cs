@@ -85,6 +85,8 @@ internal sealed class BrotliCompressionCodec : IBufferedFieldCompressionCodec
         using var input = new MemoryStream(compressed.Length);
         input.Write(compressed);
         input.Position = 0;
+        if (OperatingSystem.IsBrowser())
+            throw new PlatformNotSupportedException("Brotli stored fields require transcoding to Deflate or None before browser use.");
         using var brotli = new BrotliStream(input, CompressionMode.Decompress);
         var raw = new byte[originalSize];
         brotli.ReadExactly(raw);
@@ -103,6 +105,8 @@ internal sealed class BrotliCompressionCodec : IBufferedFieldCompressionCodec
     public byte[] Decompress(byte[] compressed, int compressedLength, int originalSize)
     {
         using var input = new MemoryStream(compressed, 0, compressedLength, writable: false);
+        if (OperatingSystem.IsBrowser())
+            throw new PlatformNotSupportedException("Brotli stored fields require transcoding to Deflate or None before browser use.");
         using var brotli = new BrotliStream(input, CompressionMode.Decompress);
         var raw = new byte[originalSize];
         brotli.ReadExactly(raw);

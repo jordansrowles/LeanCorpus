@@ -64,6 +64,15 @@ internal static class MergeScheduler
                     writer.Config.Metrics.RecordMergeBacklog(pendingBytes, TimeSpan.Zero);
                     // RunMerge must release the snapshot even when cancellation precedes execution.
                     Interlocked.Increment(ref writer.RunningMergeCount);
+                    if (OperatingSystem.IsBrowser())
+                    {
+                        // RunMerge releases the reservation and decrements RunningMergeCount.
+                        // Only an adopted output can make progress towards the next cascade.
+                        if (!RunMerge(writer, sources, sourceFiles, outputOrdinal, commitGeneration))
+                            break;
+                        continue;
+                    }
+
                     // A merge runs for seconds to minutes, so it gets its own thread (bounded by
                     // MaxConcurrentMerges) rather than waiting for a thread-pool thread behind the
                     // application's work; the cascade continuation runs on the same thread.
