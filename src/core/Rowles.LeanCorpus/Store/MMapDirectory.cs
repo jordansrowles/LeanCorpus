@@ -188,12 +188,13 @@ public sealed class MMapDirectory : LeanDirectory, IDisposable
         lock (_trackLock)
         {
             int inputs = 0, views = 0;
+            HashSet<object>? seen = OperatingSystem.IsBrowser() ? [] : null;
             foreach (var reference in _trackedInputs)
             {
                 if (reference.TryGetTarget(out var input) && !input.ResourcesReleased)
                 {
                     inputs++;
-                    if (input.OwnsMappedView) views++;
+                    if (input.CountMappedView(seen)) views++;
                 }
             }
             return (inputs, views);
@@ -214,13 +215,14 @@ public sealed class MMapDirectory : LeanDirectory, IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         var inputs = new List<IndexInputDiagnosticState>();
+        HashSet<object>? seen = OperatingSystem.IsBrowser() ? [] : null;
         lock (_trackLock)
         {
             foreach (var reference in _trackedInputs)
             {
                 if (reference.TryGetTarget(out var input))
                 {
-                    var state = input.GetDiagnosticState();
+                    var state = input.GetDiagnosticState(seen);
                     if (!state.Released)
                         inputs.Add(state);
                 }
