@@ -693,7 +693,8 @@
     },
     "browser": {
       "Globs": [
-        "src/devops/tests/Rowles.LeanCorpus.Tests.Browser*/**"
+        "src/devops/tests/Rowles.LeanCorpus.Tests.Browser*/**",
+        "src/examples/e2e/Rowles.LeanCorpus.Example.BlazorWasm/**"
       ],
       "Targets": [
         "browser:Index"
