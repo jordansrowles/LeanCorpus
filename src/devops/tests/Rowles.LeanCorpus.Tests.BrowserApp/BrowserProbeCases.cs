@@ -224,18 +224,12 @@ public static partial class BrowserCases
         var hits = searcher.Search(new TermQuery("body", "w3"), 5);
         report.Add("termHits", hits.TotalHits);
         report.Add("expectedTermHits", expected.First(result => result.Key == "term:w3").TotalHits);
-        try
-        {
-            report.Add("storedField", searcher.GetStoredFields(hits.ScoreDocs[0].DocId)["id"][0]);
-        }
-        catch (Exception error)
-        {
-            report.Add("storedField", error.GetType().Name + ": " + error.Message);
-        }
-        report.Add("searchAfterStoredFailure", searcher.Search(new TermQuery("body", "w17"), 5).TotalHits);
-        bool clean = !report.Text("storedField").Contains("Exception", StringComparison.Ordinal)
-            || report.Text("storedField").StartsWith(nameof(PlatformNotSupportedException), StringComparison.Ordinal);
-        Check(clean && report.Number("termHits") == report.Number("expectedTermHits"), "Brotli payload read failed without a clear capability error: " + report);
+        Check(hits.TotalHits > 0 && hits.TotalHits == report.Number("expectedTermHits"), "Brotli payload term mismatch.");
+        Expect<PlatformNotSupportedException>(() => searcher.GetStoredFields(hits.ScoreDocs[0].DocId));
+        int after = searcher.Search(new TermQuery("body", "w17"), 5).TotalHits;
+        Check(after == expected.First(result => result.Key == "term:w17").TotalHits,
+            "A rejected stored field invalidated the searcher.");
+        report.Add("searchAfterStoredFailure", after);
         return report.ToString();
     }
 
@@ -286,10 +280,12 @@ public static partial class BrowserCases
         using var second = directory.OpenInput(file);
         using var range = directory.OpenInputSlice(file, 1, 1);
         Check(ReferenceEquals(first.MappingIdentity, second.MappingIdentity), "Duplicate mappings for one range.");
+        Check(directory.CaptureDiagnostics().ActiveMappings == 2, "Compound views were double-counted or missing.");
         Check(!ReferenceEquals(first.MappingIdentity, range.MappingIdentity), "Aliased distinct ranges.");
         first.Dispose();
         Check(second.ReadByte() == 11 && range.ReadByte() == 22, "Closing one reader invalidated another.");
         second.Dispose();
+        Check(directory.CaptureDiagnostics().ActiveMappings == 1, "Last close retained a compound mapping.");
         using var reopened = directory.OpenInput(file);
         Check(!ReferenceEquals(first.MappingIdentity, reopened.MappingIdentity), "Mapping retained after final release.");
         return "Compound mapping lifetime verified";

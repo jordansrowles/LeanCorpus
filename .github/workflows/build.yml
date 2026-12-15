@@ -270,6 +270,11 @@ jobs:
       - name: Bootstrap managed DevOps host
         shell: pwsh
         run: pwsh -NoProfile -File ./devops.ps1 bootstrap
+      - name: Cache pinned lexicon sources
+        uses: actions/cache@v4
+        with:
+          path: artifacts/lexicons/downloads
+          key: lexicon-sources-${{ hashFiles('src/core/langs/lexicons.json') }}
       - name: Build language pack data
         run: ./devops lexicon build
       # The browser client is published as part of this build, so the compilation mode is a build input.
@@ -283,6 +288,7 @@ jobs:
         env:
           # Firefox refuses to start when $HOME is not owned by the container user.
           HOME: /root
+          LEANCORPUS_BROWSER_EXTENDED: ${{ inputs.selection == '' && 'true' || 'false' }}
           LEANCORPUS_BROWSER_ENGINE: ${{ matrix.engine }}
           LEANCORPUS_BROWSER_AOT: ${{ matrix.compilation == 'aot' && 'true' || 'false' }}
         run: ./devops test browser --ci --framework '${{ matrix.framework }}' --timeout 1800s --hang-timeout 600s

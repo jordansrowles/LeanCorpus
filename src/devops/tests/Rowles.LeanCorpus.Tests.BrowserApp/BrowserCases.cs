@@ -67,10 +67,16 @@ public static partial class BrowserCases
                 }
                 else if (name == "cancellation")
                 {
+                    var admissions = new List<int>();
+                    using var sink = writer.RegisterSyncSink((in WriterSyncContext context) =>
+                    {
+                        if (context.Point == WriterSyncPoint.AsyncCommandAdmitted) admissions.Add(context.DocumentCount);
+                    });
                     using var cancellation = new CancellationTokenSource();
                     cancellation.Cancel();
                     await ExpectAsync<OperationCanceledException>(async () => await writer.AddDocumentAsync(Document("cancelled"), cancellation.Token));
                     await writer.AddDocumentAsync(Document("accepted"));
+                    Check(admissions.SequenceEqual([1]), "Cancellation changed admission events.");
                     await writer.CommitAsync();
                 }
                 else throw new ArgumentException("Unknown browser contract case: " + name);
