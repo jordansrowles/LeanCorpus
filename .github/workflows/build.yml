@@ -270,6 +270,11 @@ jobs:
       - name: Bootstrap managed DevOps host
         shell: pwsh
         run: pwsh -NoProfile -File ./devops.ps1 bootstrap
+      - name: Cache pinned lexicon sources
+        uses: actions/cache@v4
+        with:
+          path: artifacts/lexicons/downloads
+          key: lexicon-sources-${{ hashFiles('src/core/langs/lexicons.json') }}
       - name: Build language pack data
         run: ./devops lexicon build
       # The browser client is published as part of this build, so the compilation mode is a build input.
