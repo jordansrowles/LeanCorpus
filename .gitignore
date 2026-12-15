@@ -293,6 +293,7 @@ _UpgradeReport_Files/
 Backup*/
 !src/core/Rowles.LeanCorpus/Index/Backup/
 !src/core/Rowles.LeanCorpus/Index/Backup/**
+!src/devops/tests/Rowles.LeanCorpus.Tests.Core/Index/Chaos/StateMachine/Backup/
 UpgradeLog*.XML
 UpgradeLog*.htm
 ServiceFabricBackup/

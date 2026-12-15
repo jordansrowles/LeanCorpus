@@ -38,6 +38,14 @@ public sealed class BlockAdmissionGateTests : IClassFixture<TestDirectoryFixture
             MaxQueuedDocs = maxQueuedDocs,
             IndexingConcurrency = 2,
             MaxBufferedDocs = 100_000,
+        };
+
+        string path = Path.Combine(_fixture.Path, $"block-gate-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(path);
+        using var directory = new MMapDirectory(path);
+        using var writer = new IndexWriter(directory, config);
+        using var hooks = new WriterTestHooks(writer)
+        {
             AdmissionPermitAcquired = () =>
             {
                 if (Thread.CurrentThread == first && Interlocked.Increment(ref firstPermits) == 2)
@@ -50,13 +58,8 @@ public sealed class BlockAdmissionGateTests : IClassFixture<TestDirectoryFixture
                 {
                     secondAcquired.Set();
                 }
-            },
+            }
         };
-
-        string path = Path.Combine(_fixture.Path, $"block-gate-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(path);
-        using var directory = new MMapDirectory(path);
-        using var writer = new IndexWriter(directory, config);
         var semaphore = writer.BackpressureSemaphoreForTests!;
 
         Exception? firstError = null;
@@ -94,12 +97,15 @@ public sealed class BlockAdmissionGateTests : IClassFixture<TestDirectoryFixture
         {
             MergePolicy = NoMergePolicy.Instance,
             MaxQueuedDocs = maxQueuedDocs,
+        });
+        using var hooks = new WriterTestHooks(writer)
+        {
             AdmissionPermitAcquired = () =>
             {
                 if (Interlocked.Increment(ref calls) == 2)
                     throw new InvalidOperationException("injected admission failure");
-            },
-        });
+            }
+        };
 
         Assert.Throws<InvalidOperationException>(() => writer.AddDocumentBlock(Block("a", 3)));
         Assert.Equal(maxQueuedDocs, writer.BackpressureSemaphoreForTests!.CurrentCount);
@@ -129,6 +135,9 @@ public sealed class BlockAdmissionGateTests : IClassFixture<TestDirectoryFixture
             MaxQueuedDocs = maxQueuedDocs,
             IndexingConcurrency = 2,
             MaxBufferedDocs = 100_000,
+        });
+        using var hooks = new WriterTestHooks(writer)
+        {
             AdmissionPermitAcquired = () =>
             {
                 if (Thread.CurrentThread == first && Interlocked.Increment(ref firstPermits) == 2)
@@ -136,8 +145,8 @@ public sealed class BlockAdmissionGateTests : IClassFixture<TestDirectoryFixture
                     firstPartial.Set();
                     releaseFirst.Wait(Timeout);
                 }
-            },
-        });
+            }
+        };
 
         Exception? firstError = null;
         Exception? secondError = null;

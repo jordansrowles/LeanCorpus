@@ -5,6 +5,7 @@ namespace Rowles.LeanCorpus.Tests.Core.Codecs.CodecKit;
 
 [Category(TestCategory.Unit)]
 [Area(TestArea.CodecKit)]
+[Scope(TestScope.Mutation)]
 public sealed class CodecLifecycleTests
 {
     [Fact]

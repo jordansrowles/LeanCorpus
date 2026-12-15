@@ -7,6 +7,7 @@ using Rowles.LeanCorpus.Store;
 namespace Rowles.LeanCorpus.Tests.Core.Codecs.CodecKit.Adapters;
 [Category(TestCategory.Unit)]
 [Area(TestArea.CodecKit)]
+[Scope(TestScope.Mutation)]
 public sealed class IndexInputSequenceTests : IDisposable
 {
     private readonly string _dir;

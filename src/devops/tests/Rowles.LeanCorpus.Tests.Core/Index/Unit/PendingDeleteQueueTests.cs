@@ -5,6 +5,7 @@ namespace Rowles.LeanCorpus.Tests.Core.Index;
 
 [Category(TestCategory.Unit)]
 [Area(TestArea.Index)]
+[Scope(TestScope.Mutation)]
 public sealed class PendingDeleteQueueTests
 {
     private static byte[] Utf8(string s) => Encoding.UTF8.GetBytes(s);

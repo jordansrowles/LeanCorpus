@@ -6,6 +6,7 @@ namespace Rowles.LeanCorpus.Tests.Core.Index;
 /// </summary>
 [Category(TestCategory.Unit)]
 [Area(TestArea.Index)]
+[Scope(TestScope.Mutation)]
 public sealed class SegmentInfoTests : IDisposable
 {
     public static TheoryData<string, SegmentInfo> InvalidMetadataCases { get; } = new()

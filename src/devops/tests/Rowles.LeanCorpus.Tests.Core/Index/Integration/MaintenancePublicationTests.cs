@@ -47,13 +47,14 @@ public sealed class MaintenancePublicationTests : IClassFixture<TestDirectoryFix
         Seed(writer, batches: 4);
 
         bool captured = false;
-        config.CommitBeforePublication = _ =>
+        using var hooks = new WriterTestHooks(writer);
+        hooks.CommitBeforePublication = _ =>
         {
             captured = true;
             CopyImage(path, image);
         };
         Maintain(writer, forceMerge);
-        config.CommitBeforePublication = null;
+        hooks.CommitBeforePublication = null;
 
         Assert.True(captured);
         Assert.Equal(Expected(48), Ids(image));
@@ -195,9 +196,10 @@ public sealed class MaintenancePublicationTests : IClassFixture<TestDirectoryFix
         Seed(writer, batches: 4);
         int before = LatestGeneration(path);
 
-        config.CommitBeforePublication = _ => throw new IOException("injected before publication");
+        using var hooks = new WriterTestHooks(writer);
+        hooks.CommitBeforePublication = _ => throw new IOException("injected before publication");
         Assert.Throws<IOException>(() => Maintain(writer, forceMerge));
-        config.CommitBeforePublication = null;
+        hooks.CommitBeforePublication = null;
         Assert.Equal(before, LatestGeneration(path));
         Assert.Equal(Expected(48), Ids(path));
 
@@ -220,9 +222,10 @@ public sealed class MaintenancePublicationTests : IClassFixture<TestDirectoryFix
         Seed(writer, batches: 4);
         int before = LatestGeneration(path);
 
-        config.CommitBeforePublication = _ => throw new IOException("injected before publication");
+        using var hooks = new WriterTestHooks(writer);
+        hooks.CommitBeforePublication = _ => throw new IOException("injected before publication");
         Assert.Throws<IOException>(() => Maintain(writer, forceMerge));
-        config.CommitBeforePublication = null;
+        hooks.CommitBeforePublication = null;
 
         writer.Commit();
 

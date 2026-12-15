@@ -14,6 +14,7 @@ namespace Rowles.LeanCorpus.Tests.Core.Codecs;
 
 [Category(TestCategory.Integration)]
 [Area(TestArea.CodecKit)]
+[Scope(TestScope.Mutation)]
 public sealed class FieldLengthCorruptionTests : IDisposable
 {
     private readonly string _path = RepositoryTemporaryStorage.NewPath("tests", "fln-corruption-");

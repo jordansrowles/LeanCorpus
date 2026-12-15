@@ -32,15 +32,13 @@ internal sealed class MagicCodec : ICodec<Unit>
             throw new InsufficientDataException(offset, context.CurrentPath, len, (int)reader.Remaining);
 
         Span<byte> actual = len <= 256 ? stackalloc byte[len] : new byte[len];
-        for (int i = 0; i < len; i++)
-            reader.TryRead(out actual[i]);
+        reader.TryCopyTo(actual);
 
-        for (int i = 0; i < len; i++)
-        {
-            if (actual[i] != _pattern[i])
-                throw new MagicMismatchException(offset, context.CurrentPath, _pattern, actual.ToArray());
-        }
+        // Compare before advancing so a mismatch leaves the reader in place.
+        if (!actual.SequenceEqual(_pattern))
+            throw new MagicMismatchException(offset, context.CurrentPath, _pattern, actual.ToArray());
 
+        reader.Advance(len);
         return Unit.Value;
     }
 

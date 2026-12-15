@@ -6,6 +6,7 @@ using Rowles.LeanCorpus.Codecs.CodecKit.Formats;
 namespace Rowles.LeanCorpus.Tests.Core.Codecs.CodecKit;
 [Category(TestCategory.Unit)]
 [Area(TestArea.CodecKit)]
+[Scope(TestScope.Mutation)]
 public sealed class CodecFileHeaderTrailerTests : IDisposable
 {
     private readonly string _tempDirectory;

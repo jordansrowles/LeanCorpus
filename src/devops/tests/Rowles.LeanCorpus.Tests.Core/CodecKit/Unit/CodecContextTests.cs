@@ -73,8 +73,62 @@ public sealed class CodecContextTests
         Assert.Equal(2, second);
 
         ctx.Rewind(ref reader, checkpoint);
+        Assert.Equal(1L, reader.Consumed);
+        Assert.Equal(seq.Length, reader.Sequence.Length);
         byte secondAgain = Codec.UInt8.Decode(ref reader, ctx);
         Assert.Equal(2, secondAgain);
+    }
+
+    public static TheoryData<string, byte[]> RejectedPrimitiveInputs => new()
+    {
+        { "Bool", [0x02] },
+        { "Bool", [0xFF] },
+        { "Utf8String", [0x61, 0xFF, 0x62] },
+        { "Utf8BytesOwned", [0xC3, 0x28, 0x61] },
+        { "Magic", [0x01, 0x02, 0x04] },
+        { "Padding", [0xAA, 0xAA, 0x00] },
+    };
+
+    // Replays from #126, for example {"Kind":"Overwrite","Offset":1,"Length":1,"Payload":"/w=="} against Codec.Bool.
+    [Theory(DisplayName = "A rejected primitive leaves the reader before the value")]
+    [MemberData(nameof(RejectedPrimitiveInputs))]
+    public void RejectedPrimitive_LeavesReaderInPlace(string codec, byte[] value)
+    {
+        byte[] data = [0x42, .. value];
+        var reader = new SequenceReader<byte>(new ReadOnlySequence<byte>(data));
+        reader.Advance(1);
+        var ctx = new CodecContext(CodecOptions.Default, CodecRegistry.Default);
+
+        CodecException? ex = null;
+        try
+        {
+            switch (codec)
+            {
+                case "Bool": Codec.Bool.Decode(ref reader, ctx); break;
+                case "Utf8String": Codec.Utf8String(3).Decode(ref reader, ctx); break;
+                case "Utf8BytesOwned": Codec.Utf8BytesOwned(3).Decode(ref reader, ctx); break;
+                case "Magic": Codec.Magic(1, 2, 3).Decode(ref reader, ctx); break;
+                case "Padding": Codec.Padding(3, 0xAA).Decode(ref reader, ctx); break;
+            }
+        }
+        catch (CodecException error) { ex = error; }
+
+        Assert.NotNull(ex);
+        Assert.Equal(1L, reader.Consumed);
+        Assert.Equal(value, reader.UnreadSequence.ToArray());
+    }
+
+    [Fact(DisplayName = "Invalid UTF-8 in a delimited remainder leaves the reader and scope in place")]
+    public void RejectedUtf8Remainder_LeavesReaderInPlace()
+    {
+        var codec = Codec.LengthPrefixed(Codec.VarUInt32, Codec.Utf8StringRemaining());
+        Assert.Throws<InvalidUtf8Exception>(() => Codec.Decode(codec, new byte[] { 2, 0xC3, 0x28 }));
+        byte[] data = [2, 0xC3, 0x28];
+        var reader = new SequenceReader<byte>(new ReadOnlySequence<byte>(data));
+        var ctx = new CodecContext(CodecOptions.Default, CodecRegistry.Default);
+        try { codec.Decode(ref reader, ctx); }
+        catch (InvalidUtf8Exception) { }
+        Assert.Equal(0L, reader.Consumed);
     }
 
     [Fact(DisplayName = "Nested scopes: delimited decode within delimited decode")]

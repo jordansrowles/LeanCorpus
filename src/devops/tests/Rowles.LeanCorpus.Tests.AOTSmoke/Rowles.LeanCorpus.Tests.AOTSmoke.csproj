@@ -45,4 +45,7 @@
     <Using Include="Rowles.LeanCorpus.Tests.Shared.Fixtures" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="../Rowles.LeanCorpus.Tests.Shared/Chaos/**/*.cs" LinkBase="Chaos" />
+  </ItemGroup>
 </Project>

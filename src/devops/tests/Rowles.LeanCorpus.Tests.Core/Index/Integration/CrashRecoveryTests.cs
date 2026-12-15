@@ -17,6 +17,7 @@ namespace Rowles.LeanCorpus.Tests.Core.Index;
 /// </summary>
 [Category(TestCategory.Integration)]
 [Area(TestArea.Index)]
+[Scope(TestScope.Mutation)]
 public class CrashRecoveryTests : IDisposable
 {
     private readonly string _dir;

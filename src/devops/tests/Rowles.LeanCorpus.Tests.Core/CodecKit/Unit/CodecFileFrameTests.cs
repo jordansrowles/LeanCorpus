@@ -3,6 +3,7 @@ using System.Buffers;
 namespace Rowles.LeanCorpus.Tests.Core.Codecs.CodecKit;
 [Category(TestCategory.Unit)]
 [Area(TestArea.CodecKit)]
+[Scope(TestScope.Mutation)]
 public sealed class CodecFileFrameTests : IDisposable
 {
     private const string FormatId = "test.frame";
@@ -33,6 +34,12 @@ public sealed class CodecFileFrameTests : IDisposable
         Assert.Equal(Hex(
             "4c434346 01 0a 07000000 00000000 03 00 746573742e6672616d65 " +
             "0000000000000000 99e9d85137db46ef"), File.ReadAllBytes(path));
+
+        using var input = new IndexInput(path);
+        using CodecReadSession session = CodecFileReader.Open(input);
+        Assert.Equal(0, session.Metadata.BodyLength);
+        Assert.Empty(session.ReadBody());
+        session.ValidateChecksum();
     }
 
     [Fact(DisplayName = "Frame v1 one-byte body has exact golden bytes")]
@@ -382,6 +389,53 @@ public sealed class CodecFileFrameTests : IDisposable
             () => CodecFileReader.Open(input, descriptor));
     }
 
+    [Fact(DisplayName = "Catalogue open accepts a readable registered version")]
+    public void Open_Catalogue_ReadableVersion_Opens()
+    {
+        string path = WriteFrame("catalogue-readable.lccf", [0x01]);
+        using var input = new IndexInput(path);
+
+        using CodecReadSession session = CodecFileReader.Open(input, Catalogue(Version(7, readable: true)));
+
+        Assert.Equal(7, session.Metadata.FormatVersion);
+        Assert.Equal([0x01], session.ReadBody());
+    }
+
+    [Fact(DisplayName = "Catalogue open rejects a registered version that is not readable")]
+    public void Open_Catalogue_UnreadableVersion_ThrowsStructuredError()
+    {
+        string path = WriteFrame("catalogue-unreadable.lccf", [0x01]);
+        using var input = new IndexInput(path);
+        CodecCatalog catalogue = Catalogue(Version(7, readable: false), Version(8, readable: true));
+
+        CodecFileException exception = AssertError(
+            CodecFileErrorCode.UnsupportedFormatVersion,
+            () => CodecFileReader.Open(input, catalogue));
+        Assert.Equal(7, exception.FormatVersion);
+    }
+
+    [Fact(DisplayName = "Catalogue open rejects a version the catalogue does not list")]
+    public void Open_Catalogue_UnlistedVersion_ThrowsStructuredError()
+    {
+        string path = WriteFrame("catalogue-unlisted.lccf", [0x01]);
+        using var input = new IndexInput(path);
+
+        AssertError(
+            CodecFileErrorCode.UnsupportedFormatVersion,
+            () => CodecFileReader.Open(input, Catalogue(Version(6, readable: true))));
+    }
+
+    [Fact(DisplayName = "Catalogue open rejects an unregistered format")]
+    public void Open_Catalogue_UnknownFormat_ThrowsStructuredError()
+    {
+        string path = WriteFrame("catalogue-unknown.lccf", [0x01], formatId: "test.other");
+        using var input = new IndexInput(path);
+
+        AssertError(
+            CodecFileErrorCode.UnknownFormat,
+            () => CodecFileReader.Open(input, Catalogue(Version(7, readable: true))));
+    }
+
     [Fact(DisplayName = "Supported body session validates canonical checksums")]
     public void OpenSupported_ValidateChecksum_DetectsCorruptBody()
     {
@@ -483,6 +537,35 @@ public sealed class CodecFileFrameTests : IDisposable
         => Convert.FromHexString(value.Replace(" ", string.Empty, StringComparison.Ordinal));
 
     private string TempFile(string name) => Path.Combine(_tempDirectory, name);
+
+    // The builder requires the newest version to be current, readable and writable.
+    private static CodecCatalog Catalogue(params CodecVersionDescriptor[] versions)
+        => new CodecCatalogBuilder()
+            .Add(new CodecFamilyDescriptor("test.family", "Test family",
+            [
+                new CodecFileDescriptor(
+                    FormatId,
+                    "test.family",
+                    "Test frame",
+                    CodecFileMatcher.Extension(".lccf"),
+                    currentFormatVersion: versions[^1].Version,
+                    versions,
+                    CodecAccessKind.Materialised,
+                    CodecFramingPolicy.Canonical,
+                    CodecChecksumPolicy.XxHash64,
+                    CodecMigrationBehaviour.Reframe,
+                    [CodecFileMatcher.Extension(".lccf.tmp")])
+            ]))
+            .Build();
+
+    private static CodecVersionDescriptor Version(int version, bool readable)
+        => new(
+            version,
+            $"test-frame-v{version}",
+            isReadable: readable,
+            isWritable: true,
+            CodecLegacyFraming.CodecKitEnvelope,
+            CodecMigrationBehaviour.Reframe);
 
     private static CodecFileDescriptor Descriptor()
         => new(

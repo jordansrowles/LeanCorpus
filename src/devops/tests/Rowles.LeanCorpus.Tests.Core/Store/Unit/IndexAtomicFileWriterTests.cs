@@ -3,9 +3,18 @@ using Rowles.LeanCorpus.Tests.Shared.Fixtures;
 
 namespace Rowles.LeanCorpus.Tests.Core.Store;
 
+/// <summary>Serialises tests that assert exact deltas on process-wide filesystem counters.</summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class FileSystemCounterCollection
+{
+    public const string Name = "Filesystem counters";
+}
+
 /// <summary>Tests atomic file publication and temporary-file isolation.</summary>
 [Category(TestCategory.Unit)]
 [Area(TestArea.Store)]
+[Collection(FileSystemCounterCollection.Name)]
+[Scope(TestScope.Mutation)]
 public sealed class IndexAtomicFileWriterTests : IDisposable
 {
     private readonly string _directory = RepositoryTemporaryStorage.NewPath("tests", "leancorpus_atomic_");
@@ -41,7 +50,10 @@ public sealed class IndexAtomicFileWriterTests : IDisposable
 
         var after = Rowles.LeanCorpus.Diagnostics.FileSystemDiagnostics.GetSnapshot();
         Assert.Empty(DirtyFileTracker.Snapshot(_directory, static _ => true));
-        Assert.True(after.SyncOperationCount - before.SyncOperationCount >= 2);
+        // One file flush and one directory sync, each recorded once.
+        Assert.Equal(1, after.FileSyncCount - before.FileSyncCount);
+        Assert.Equal(1, after.DirectorySyncAttemptCount - before.DirectorySyncAttemptCount);
+        Assert.Equal(2, after.SyncOperationCount - before.SyncOperationCount);
         Assert.True(after.SyncElapsedMilliseconds >= before.SyncElapsedMilliseconds);
     }
 }

@@ -9,6 +9,7 @@ namespace Rowles.LeanCorpus.Tests.Core.Codecs;
 
 [Category(TestCategory.Unit)]
 [Area(TestArea.CodecKit)]
+[Scope(TestScope.Mutation)]
 public sealed class PostingsEnumGapsTests : IDisposable
 {
     private readonly string _dir;

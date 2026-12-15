@@ -68,7 +68,8 @@ public sealed class FaultInjectionTests : IDisposable
             writer.Commit();
 
             writer.DeleteDocuments(new TermQuery("body", "target"));
-            config.CommitBeforePublication = commitPath =>
+            using var hooks = new WriterTestHooks(writer);
+            hooks.CommitBeforePublication = commitPath =>
             {
                 Assert.True(File.Exists(Path.Combine(path, "seg_0_gen_2.del")));
                 Assert.Equal(Path.Combine(path, "segments_2"), commitPath);
@@ -76,7 +77,7 @@ public sealed class FaultInjectionTests : IDisposable
             };
 
             Assert.Throws<IOException>(writer.Commit);
-            config.CommitBeforePublication = null;
+            hooks.CommitBeforePublication = null;
 
             Assert.False(File.Exists(Path.Combine(path, "segments_2")));
             using (var publicationSearcher = new IndexSearcher(new MMapDirectory(path)))
@@ -106,7 +107,8 @@ public sealed class FaultInjectionTests : IDisposable
 
         writer.DeleteDocuments(new TermQuery("body", "target"));
         long observedHits = -1;
-        config.CommitBeforePublication = _ =>
+        using var hooks = new WriterTestHooks(writer);
+        hooks.CommitBeforePublication = _ =>
         {
             using var searcher = new IndexSearcher(new MMapDirectory(path));
             observedHits = searcher.Search(new TermQuery("body", "target"), 10, TestContext.Current.CancellationToken).TotalHits;
@@ -115,7 +117,7 @@ public sealed class FaultInjectionTests : IDisposable
         writer.Commit();
 
         Assert.Equal(1, observedHits);
-        config.CommitBeforePublication = null;
+        hooks.CommitBeforePublication = null;
     }
 
     /// <summary>

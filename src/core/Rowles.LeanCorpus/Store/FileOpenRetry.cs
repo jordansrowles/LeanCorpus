@@ -37,7 +37,9 @@ internal static class FileOpenRetry
         {
             try
             {
-                return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+                var observer = FileOperationInterception.Resolve(path);
+                observer?.Before(FileOperation.Open, path);
+                return FileOperationInterception.Wrap(observer, path, new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read));
             }
             catch (Exception ex) when (ShouldRetry(ex, ref retries))
             {
@@ -59,6 +61,7 @@ internal static class FileOpenRetry
         {
             try
             {
+                FileOperationInterception.Resolve(path)?.Before(FileOperation.Open, path);
                 return new FileStream(path, FileMode.Open, FileAccess.Read,
                     FileShare.Read | FileShare.Write | FileShare.Delete);
             }
@@ -73,9 +76,9 @@ internal static class FileOpenRetry
     /// Reads the entire contents of a file as a UTF-8 string, opening with
     /// full sharing so that
     /// concurrent deletion (e.g. commit-policy pruning of old <c>segments_N</c>
-    /// files) can proceed on Windows. Retries on transient locks and
-    /// converts to <see cref="IOException"/> on exhaustion so callers that
-    /// previously used <c>File.ReadAllText</c> see the same exception type.
+    /// files) can proceed on Windows. Retries on transient locks and reports
+    /// access denial as an <see cref="IOException"/> whose inner exception is
+    /// the original <see cref="UnauthorizedAccessException"/>.
     /// </summary>
     internal static string ReadAllText(string path)
     {
@@ -85,10 +88,10 @@ internal static class FileOpenRetry
             using var sr = new StreamReader(fs, Encoding.UTF8);
             return sr.ReadToEnd();
         }
-        catch (UnauthorizedAccessException)
+        catch (UnauthorizedAccessException exception)
         {
-            throw new IOException(
-                $"The process cannot access the file '{path}' because it is being used by another process.");
+            // Callers handle IOException; keep the cause so a denial is not mistaken for a sharing violation.
+            throw new IOException($"Access to the file '{path}' was denied.", exception);
         }
     }
 
@@ -100,9 +103,11 @@ internal static class FileOpenRetry
     /// </summary>
     internal static Stream Open(string path, FileMode mode, FileAccess access, FileShare share)
     {
+        var observer = FileOperationInterception.Resolve(path);
+        observer?.Before(FileOperation.Open, path);
         var stream = new FileStream(path, mode, access, share);
         RecordCreation(mode);
-        return stream;
+        return FileOperationInterception.Wrap(observer, path, stream);
     }
 
     /// <summary>
@@ -112,9 +117,11 @@ internal static class FileOpenRetry
     internal static Stream Open(string path, FileMode mode, FileAccess access, FileShare share,
         int bufferSize, FileOptions options)
     {
+        var observer = FileOperationInterception.Resolve(path);
+        observer?.Before(FileOperation.Open, path);
         var stream = new FileStream(path, mode, access, share, bufferSize, options);
         RecordCreation(mode);
-        return stream;
+        return FileOperationInterception.Wrap(observer, path, stream);
     }
 
     /// <summary>
@@ -127,9 +134,11 @@ internal static class FileOpenRetry
         FileOptions options = FileOptions.None,
         long preallocationSize = 0)
     {
+        var observer = FileOperationInterception.Resolve(path);
+        observer?.Before(FileOperation.Open, path);
         var stream = new TrackedIndexFileStream(path, bufferSize, options, preallocationSize);
         Diagnostics.FileSystemDiagnostics.RecordFileCreated();
-        return stream;
+        return FileOperationInterception.Wrap(observer, path, stream);
     }
 
     /// <summary>Flushes a facade-created file stream through to durable storage.</summary>
@@ -141,7 +150,10 @@ internal static class FileOpenRetry
         bool succeeded = false;
         try
         {
-            ((FileStream)stream).Flush(flushToDisk: true);
+            if (stream is IInterceptedFile intercepted)
+                intercepted.FlushToDisk();
+            else
+                ((FileStream)stream).Flush(flushToDisk: true);
             succeeded = true;
         }
         finally
@@ -166,8 +178,11 @@ internal static class FileOpenRetry
         {
             try
             {
+                var observer = FileOperationInterception.Resolve(path);
+                observer?.Before(FileOperation.Delete, path);
                 File.Delete(path);
                 DirtyFileTracker.Delete(path);
+                FileOperationInterception.Complete(observer, FileOperation.Delete, path);
                 Diagnostics.StoreTelemetry.RecordDelete("deleted", startedAt);
                 return;
             }
@@ -196,8 +211,12 @@ internal static class FileOpenRetry
         {
             try
             {
+                var observer = FileOperationInterception.Resolve(destPath);
+                observer?.Before(FileOperation.Move, destPath);
                 File.Move(sourcePath, destPath, overwrite);
-                return DirtyFileTracker.Move(sourcePath, destPath);
+                var moved = DirtyFileTracker.Move(sourcePath, destPath);
+                FileOperationInterception.Complete(observer, FileOperation.Move, destPath, sourcePath);
+                return moved;
             }
             catch (Exception ex) when (ShouldRetry(ex, ref retries)) { DelayBeforeRetry("move"); }
             catch (Exception ex)
@@ -220,7 +239,10 @@ internal static class FileOpenRetry
         {
             try
             {
+                var observer = FileOperationInterception.Resolve(destPath);
+                observer?.Before(FileOperation.MoveDirectory, destPath);
                 Directory.Move(sourcePath, destPath);
+                FileOperationInterception.Complete(observer, FileOperation.MoveDirectory, destPath, sourcePath);
                 return;
             }
             catch (Exception ex) when (ShouldRetry(ex, ref retries)) { DelayBeforeRetry("move_directory"); }
@@ -238,7 +260,10 @@ internal static class FileOpenRetry
         {
             try
             {
+                var observer = FileOperationInterception.Resolve(destPath);
+                observer?.Before(FileOperation.Copy, destPath);
                 File.Copy(sourcePath, destPath, overwrite);
+                FileOperationInterception.Complete(observer, FileOperation.Copy, destPath, sourcePath);
                 DirtyFileTracker.MarkWritten(destPath);
                 return;
             }
@@ -307,8 +332,11 @@ internal static class FileOpenRetry
         {
             try
             {
+                var observer = FileOperationInterception.Resolve(path);
+                observer?.Before(FileOperation.DeleteDirectory, path);
                 Directory.Delete(path, recursive);
                 DirtyFileTracker.ForgetDirectory(path);
+                FileOperationInterception.Complete(observer, FileOperation.DeleteDirectory, path);
                 return;
             }
             catch (Exception ex) when (ShouldRetry(ex, ref retries)) { DelayBeforeRetry("delete_directory"); }
@@ -318,10 +346,13 @@ internal static class FileOpenRetry
 
     /// <summary>Thin wrapper around Directory.EnumerateFiles for centralised I/O.</summary>
     internal static IEnumerable<string> EnumerateFiles(string path, string pattern) =>
-        Directory.EnumerateFiles(path, pattern);
+        ObserveEnumeration(path, Directory.EnumerateFiles(path, pattern));
 
     /// <summary>Enumerates every file in a directory.</summary>
-    internal static IEnumerable<string> EnumerateFiles(string path) => Directory.EnumerateFiles(path);
+    internal static IEnumerable<string> EnumerateFiles(string path) => ObserveEnumeration(path, Directory.EnumerateFiles(path));
+
+    private static IEnumerable<string> ObserveEnumeration(string path, IEnumerable<string> entries) =>
+        FileOperationInterception.Resolve(path)?.Enumerate(path, entries) ?? entries;
 
     /// <summary>Enumerates every child directory in a directory.</summary>
     internal static IEnumerable<string> EnumerateDirectories(string path) => Directory.EnumerateDirectories(path);

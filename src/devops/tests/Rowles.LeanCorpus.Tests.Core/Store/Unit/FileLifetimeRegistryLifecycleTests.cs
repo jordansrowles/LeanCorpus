@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Tests.Shared.Concurrency;
 using Rowles.LeanCorpus.Store;
 
 namespace Rowles.LeanCorpus.Tests.Core.Store;
@@ -106,25 +107,18 @@ public sealed class FileLifetimeRegistryLifecycleTests
         string path = Path.Combine(RepositoryTemporaryStorage.GetAreaRoot("tests"), "leancorpus-directory-eviction-race", Guid.NewGuid().ToString("N"));
         var first = new MMapDirectory(path);
         var oldState = first.FileLifetimeStateForTesting;
-        var evictionEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var releaseEviction = new ManualResetEventSlim();
-        int hookCalls = 0;
-        oldState.BeforeEvictionForTesting = () =>
-        {
-            if (Interlocked.Increment(ref hookCalls) == 1)
-            {
-                evictionEntered.TrySetResult();
-                Assert.True(releaseEviction.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
-            }
-        };
+        await using var schedule = new DeterministicSchedule<LifetimePoint>(oldState, TimeSpan.FromSeconds(10));
+        schedule.Pause(new(LifetimePoint.Eviction));
+        oldState.BeforeEvictionForTesting = () => schedule.Hit(oldState, LifetimePoint.Eviction);
         Task? disposing = null;
         MMapDirectory? second = null;
         try
         {
             disposing = Task.Run(first.Dispose, TestContext.Current.CancellationToken);
-            await evictionEntered.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+            schedule.Track(disposing);
+            await schedule.WaitAsync(new(LifetimePoint.Eviction), TestContext.Current.CancellationToken);
             Task<MMapDirectory> opening = Task.Run(() => new MMapDirectory(path), TestContext.Current.CancellationToken);
-            releaseEviction.Set();
+            schedule.Resume(new(LifetimePoint.Eviction));
             await disposing.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
             second = await opening.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
             Assert.NotSame(oldState, second.FileLifetimeStateForTesting);
@@ -133,7 +127,8 @@ public sealed class FileLifetimeRegistryLifecycleTests
         }
         finally
         {
-            releaseEviction.Set();
+            schedule.Resume(new(LifetimePoint.Eviction));
+            oldState.BeforeEvictionForTesting = null;
             if (disposing is not null) await disposing;
             first.Dispose();
             second?.Dispose();
@@ -181,4 +176,5 @@ public sealed class FileLifetimeRegistryLifecycleTests
             if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
         }
     }
+    private enum LifetimePoint { Eviction }
 }
