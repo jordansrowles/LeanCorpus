@@ -235,6 +235,68 @@ jobs:
           path: artifacts/test/runs
           if-no-files-found: warn
 
+  engine-browser-linux:
+    if: inputs.selection == '' || contains(fromJSON(inputs.selection || '{}').jobs, 'engine-browser-linux')
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright/dotnet:v1.63.0-noble
+      options: --ipc=host --init
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        framework: [net10.0, net11.0]
+        engine: ${{ fromJSON(inputs.selection == '' && '["chromium","firefox"]' || '["chromium"]') }}
+        compilation: ${{ fromJSON(inputs.selection == '' && '["interpreted","aot"]' || '["interpreted"]') }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with: { dotnet-version: '10.0.x' }
+      - uses: actions/setup-dotnet@v5
+        with: { dotnet-version: '11.0.x' }
+      # System scope: the browser test step overrides HOME, which hides global git configuration.
+      - name: Configure container checkout ownership
+        shell: bash
+        run: git config --system --add safe.directory "$GITHUB_WORKSPACE"
+      # Emscripten's emcc is a Python script and the Playwright image has no Python.
+      - name: Install Python for Emscripten
+        if: matrix.compilation == 'aot'
+        shell: bash
+        run: apt-get update && apt-get install -y --no-install-recommends python3
+      - name: Install WASM AOT workloads
+        if: matrix.compilation == 'aot'
+        shell: pwsh
+        run: dotnet workload install wasm-tools wasm-tools-net10 --skip-manifest-update --disable-parallel
+      - name: Bootstrap managed DevOps host
+        shell: pwsh
+        run: pwsh -NoProfile -File ./devops.ps1 bootstrap
+      - name: Build language pack data
+        run: ./devops lexicon build
+      # The browser client is published as part of this build, so the compilation mode is a build input.
+      - name: Build and publish engine browser test target
+        shell: pwsh
+        env:
+          LEANCORPUS_BROWSER_AOT: ${{ matrix.compilation == 'aot' && 'true' || 'false' }}
+        run: ./devops build --project src/devops/tests/Rowles.LeanCorpus.Tests.Browser/Rowles.LeanCorpus.Tests.Browser.csproj --framework '${{ matrix.framework }}'
+      - name: Run published engine browser contracts
+        shell: pwsh
+        env:
+          # Firefox refuses to start when $HOME is not owned by the container user.
+          HOME: /root
+          LEANCORPUS_BROWSER_ENGINE: ${{ matrix.engine }}
+          LEANCORPUS_BROWSER_AOT: ${{ matrix.compilation == 'aot' && 'true' || 'false' }}
+        run: ./devops test browser --ci --framework '${{ matrix.framework }}' --timeout 1800s --hang-timeout 600s
+      - name: Upload engine browser evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-${{ matrix.engine }}-${{ matrix.framework }}-${{ matrix.compilation }}
+          path: |
+            artifacts/build/runs
+            artifacts/test/runs
+            artifacts/browser/site
+          if-no-files-found: warn
+
   coverage:
     if: inputs.selection == '' || contains(fromJSON(inputs.selection || '{}').jobs, 'coverage')
     runs-on: ubuntu-latest
@@ -639,7 +701,7 @@ jobs:
 
   verify:
     if: always()
-    needs: [managed-devops-foundation, linux-tests, orchard-browser-linux, coverage, windows-tests, orchard-browser-windows, package-validation, package-consumer, platform-smoke, docs-site]
+    needs: [managed-devops-foundation, linux-tests, orchard-browser-linux, engine-browser-linux, coverage, windows-tests, orchard-browser-windows, package-validation, package-consumer, platform-smoke, docs-site]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

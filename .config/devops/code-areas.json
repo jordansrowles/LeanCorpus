@@ -690,6 +690,14 @@
         "text:Analysers",
         "core:TextIntegration"
       ]
+    },
+    "browser": {
+      "Globs": [
+        "src/devops/tests/Rowles.LeanCorpus.Tests.Browser*/**"
+      ],
+      "Targets": [
+        "browser:Index"
+      ]
     }
   }
 }
