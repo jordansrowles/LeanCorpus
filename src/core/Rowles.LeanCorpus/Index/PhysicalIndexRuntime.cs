@@ -191,7 +191,7 @@ internal sealed class PhysicalIndexRuntime : IDisposable, IAsyncDisposable, ILif
         if (startClose)
         {
             // Low-level close includes synchronous drains and filesystem barriers.
-            // One worker performs them; callers asynchronously join the shared task.
+            // Desktop callers share a worker. Browser callers join the same close without scheduling a thread.
             _ = OperatingSystem.IsBrowser()
                 ? CompleteCloseAsync()
                 : Task.Run(CompleteCloseAsync, CancellationToken.None);

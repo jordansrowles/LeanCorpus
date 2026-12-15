@@ -2,7 +2,7 @@ namespace Rowles.LeanCorpus.Index.Indexer;
 
 internal enum WriterSyncPoint
 {
-    // The channel owns the command. Observe only, before signalling the consumer.
+    // The writer owns the command. Observe before inline execution or signalling the consumer.
     AsyncCommandAdmitted,
     // Under the submission gate after ownership transfer. Do not wait for another submission.
     FlushSubmissionReserved,

@@ -1009,6 +1009,7 @@ public sealed partial class IndexWriter : IDisposable
             }
             try
             {
+                NotifySyncPoint(WriterSyncPoint.AsyncCommandAdmitted, command.DocumentCount);
                 ProcessAsyncWriteCommand(command);
                 command.Tcs.TrySetResult();
             }
