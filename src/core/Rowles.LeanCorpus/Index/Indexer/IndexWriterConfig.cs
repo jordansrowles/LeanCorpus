@@ -211,30 +211,6 @@ public sealed class IndexWriterConfig
     /// </summary>
     internal Action<string>? PreparedCommitPublicationSync { get; set; }
 
-    /// <summary>Test-only callback invoked after commit contents are prepared and before publication.</summary>
-    internal Action<string>? CommitBeforePublication { get; set; }
-
-    /// <summary>Test-only callback invoked after physical-flush admission.</summary>
-    internal Action? PhysicalFlushStarted { get; set; }
-
-    /// <summary>Test-only callback invoked after a document block acquires each admission permit.</summary>
-    internal Action? AdmissionPermitAcquired { get; set; }
-
-    /// <summary>Test-only barrier after merge source ownership has been acquired.</summary>
-    internal Action? MergeStarting { get; set; }
-
-    /// <summary>
-    /// Test-only callback invoked at each merge cancellation checkpoint with the stage name
-    /// (<c>postings</c>, <c>stored</c>, <c>doc-values</c>, <c>vectors</c>, <c>spatial</c> or <c>finalise</c>).
-    /// </summary>
-    internal Action<string>? MergeCheckpoint { get; set; }
-
-    /// <summary>Test-only callback invoked while coordinator submission owns its ordering gate.</summary>
-    internal Action? FlushSubmissionReserved { get; set; }
-
-    /// <summary>Test-only callback invoked before physical-flush admission is released.</summary>
-    internal Action? PhysicalFlushCompleted { get; set; }
-
     /// <summary>
     /// Compatibility guardrail applied when opening an existing index. Defaults to strict mode.
     /// </summary>

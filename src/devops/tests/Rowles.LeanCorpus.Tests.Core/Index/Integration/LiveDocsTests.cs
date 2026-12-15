@@ -15,6 +15,7 @@ namespace Rowles.LeanCorpus.Tests.Core.Index;
 /// </summary>
 [Category(TestCategory.Integration)]
 [Area(TestArea.Index)]
+[Scope(TestScope.Mutation)]
 public sealed class LiveDocsTests : IClassFixture<TestDirectoryFixture>
 {
     private readonly TestDirectoryFixture _fixture;

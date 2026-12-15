@@ -53,6 +53,7 @@ Callers should not need to reproduce long `dotnet` command lines or know which g
 | `corpus` | Prepare managed benchmark datasets | `./devops corpus gutenberg --book-count 200` |
 | `fixtures` | List or generate pinned historical fixtures | `./devops fixtures list`; `./devops fixtures generate --version 3.1.1 --scenario migration` |
 | `snowball` | Managed: regenerate the Snowball stemmer ports and analysis identities from the pinned sources, verify the committed output, or download the pinned French and Italian word lists | `./devops snowball verify`; `./devops snowball fetch-data`; `./devops snowball generate --accept-fingerprints`; `./devops snowball generate --code-only` |
+| `stryker` | Run scoped Core mutation diagnostics locally | `./devops stryker list` |
 | `lexicon` | Managed: download the pinned upstream lexicon sources (verifying each SHA-256), compile the MeCab dictionaries, and write the language pack data under `artifacts/lexicons/packs` (ADR056) | `./devops lexicon build`; `./devops lexicon build --pack Rowles.LeanCorpus.Korean` |
 | `data` | Deprecated compatibility routes for corpus and historical fixture workflows | `./devops data gutenberg --book-count 200`; `./devops data fixtures --list` |
 | `dataforge` | Managed apphost: run DataForge generation, reference and qualification commands; `--help` resolves locally without launching the tool | `./devops dataforge --help`; `./devops dataforge qualify` |
@@ -174,7 +175,9 @@ Keep repository arguments before `--`. Everything after it is passed to the benc
 
 ## Test suites
 
-`.config/devops/test-suites.json` is the canonical alias map. It maps short names to project paths or, for Native AOT, to the dedicated command route. Browser-required suites `server-orchard-functional` and `docs-site` are explicit-only and do not run under `test all`; `server-orchard` remains in the generic selection. Server suites default to `net11.0`; their project and registry metadata currently also declare `net10.0`.
+[Choose a test technique](testing/index.md) or [replay a saved case](testing/chaos.md).
+
+`.config/devops/test-suites.json` is the canonical alias map. It maps short names to project paths or, for Native AOT, to the dedicated command route. Browser-required suites `server-orchard-functional`, `server-studio-functional` and `docs-site` are explicit-only and do not run under `test all`; `server-orchard` remains in the generic selection. Server suites default to `net11.0`; their project and registry metadata currently also declare `net10.0`.
 
 The Playwright package version is centrally pinned in `Directory.Packages.props` (currently 1.63.0). Build the browser test project and install Chromium using its generated script. The managed test executor automatically checks the central pin against the selected output's `.deps.json`, verifies the Chromium executable and launches it headlessly before running a browser-required target. For Linux Orchard tests:
 
@@ -184,7 +187,7 @@ pwsh artifacts/bin/Rowles.LeanCorpus.OrchardCore.Search.FunctionalTests/release_
 ./devops test server-orchard-functional --ci --framework net10.0
 ```
 
-On Windows, omit `--with-deps`. `docs-site` uses its own generated script under `artifacts/bin/Rowles.LeanCorpus.Tests.Docs/release_net10.0`; after installing Chromium, run `./devops docs test --framework net10.0 --no-restore`. Affected selection retains matching browser-required suites and marks them with `requiresBrowser` in `selection.json`; route those targets to a browser-capable worker. Neither `test all` nor `test affected` downloads a browser implicitly. `test all` excludes browser-required suites, while `test affected` performs the preflight if it selects one.
+On Windows, omit `--with-deps`. For Studio, build its functional project and install both `chromium` and `firefox` with its generated script; see [Studio tests](testing/targets.md#studio-tests). `docs-site` uses its own generated script under `artifacts/bin/Rowles.LeanCorpus.Tests.Docs/release_net10.0`; after installing Chromium, run `./devops docs test --framework net10.0 --no-restore`. Affected selection retains matching browser-required suites and marks them with `requiresBrowser` in `selection.json`; route those targets to a browser-capable worker. Neither `test all` nor `test affected` downloads a browser implicitly. `test all` excludes browser-required suites, while `test affected` performs the preflight if it selects one.
 
 When adding a test project:
 
@@ -195,6 +198,36 @@ When adding a test project:
 5. update contributor documentation when its role is not obvious.
 
 Do not bypass the central map with a second list in another script.
+
+### Replay a Core chaos failure
+
+Save the JSON attachment and run `./devops test core --replay ./case.json --framework net10.0`.
+The replay kind selects one codec, frame, storage or recovery test. Leave other selectors
+and test-runner arguments out. An unsupported kind or a changed fixture fails the run.
+
+## Local mutation testing
+
+See [Mutation testing with Stryker](testing/mutation.md) for guard tests and survivor triage.
+
+Run these from the repository root. Use a path printed by the first command.
+
+```bash
+./devops stryker list
+./devops stryker run --file Index/CommitFileFormat.cs --dry-run
+./devops stryker run --file Index/CommitFileFormat.cs --serial
+./devops stryker run --all
+```
+
+The SDK fetches Stryker.NET 5.2.0 on demand. Listing and previewing do not
+download or execute it. The committed Core profile uses net10.0, MTP,
+`Scope=Mutation`, per-test coverage and two workers. Use `--serial` for a
+single-worker verdict. `--all` covers the critical profile and can take over
+an hour. Even a single file requires assembly instrumentation.
+
+Find logs and HTML and JSON reports under `artifacts/stryker/runs/<id>/`.
+Inspect surviving mutants even when the tool exits successfully. Mutation
+scores have no release threshold and CI never invokes Stryker. See
+[ADR006](../articles/ADRs/ADR006-stryker-deferred.md).
 
 ## Benchmarks
 

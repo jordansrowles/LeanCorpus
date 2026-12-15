@@ -4,6 +4,7 @@ using Rowles.LeanCorpus.Tests.Shared.Fixtures;
 namespace Rowles.LeanCorpus.Tests.Core.Store;
 [Category(TestCategory.Unit)]
 [Area(TestArea.Store)]
+[Scope(TestScope.Mutation)]
 public sealed class IndexInputRangeValidationTests : IDisposable
 {
     private readonly string _dir;

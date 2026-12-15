@@ -20,6 +20,7 @@ namespace Rowles.LeanCorpus.Tests.Core.Index;
 /// </summary>
 [Category(TestCategory.Integration)]
 [Area(TestArea.Index)]
+[Scope(TestScope.Mutation)]
 public class CommitDurabilityTests : IDisposable
 {
     private readonly string _dir;

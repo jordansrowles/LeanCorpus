@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Tests.Core.Index.Chaos.StateMachine.Recovery;
 using FsCheck;
 using FsCheck.Experimental;
 using FsCheck.Xunit;
@@ -19,6 +20,8 @@ public sealed class IndexRecoveryStateMachineTests
         Parallelism = 1)]
     public Property Recovery_operations_match_the_model() =>
         FsCheckStateMachine.ToProperty(new IndexRecoveryMachine());
+
+    // Generated command sequences, their shrinking and saved replays live in RecoveryCommandTests.
 
     [Fact(DisplayName = "Index recovery falls back after the newest commit is corrupted")]
     public void Recovery_falls_back_to_previous_valid_commit()

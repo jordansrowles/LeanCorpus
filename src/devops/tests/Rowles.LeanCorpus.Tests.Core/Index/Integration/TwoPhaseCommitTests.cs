@@ -6,6 +6,7 @@ using Rowles.LeanCorpus.Tests.Shared.Fixtures;
 namespace Rowles.LeanCorpus.Tests.Core.Index;
 [Category(TestCategory.Integration)]
 [Area(TestArea.Index)]
+[Scope(TestScope.Mutation)]
 public sealed class TwoPhaseCommitTests : IClassFixture<TestDirectoryFixture>
 {
     private readonly TestDirectoryFixture _fixture;

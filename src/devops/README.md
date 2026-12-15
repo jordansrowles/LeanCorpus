@@ -7,6 +7,7 @@ Use this directory when you need to run or extend LeanCorpus tests, benchmarks, 
 | I want to... | Command |
 | --- | --- |
 | Build the normal Release target | `./devops build` |
+| Inspect and run the local mutation profile | `./devops stryker list` then `./devops stryker run --file Index/CommitFileFormat.cs` |
 | Run the managed test executor | `./devops test all` |
 | Run managed tests affected by current changes | `./devops test affected` |
 | Run one managed production area | `./devops test core --area Index` |
@@ -358,3 +359,9 @@ containing report provenance. It admits only successful, clean, same-revision
 `net10.0` evidence for the full registered coverage scope. Partial runs, another
 framework or modified source cannot replace that report. Missing evidence and
 `--skip-coverage` produce an unavailable page and remove previous generated data.
+
+### Replay a Core chaos failure
+
+Save the JSON attachment and run `./devops test core --replay ./case.json --framework net10.0`.
+The replay kind selects one codec, frame, storage or recovery test. Leave other selectors
+and test-runner arguments out. An unsupported kind or a changed fixture fails the run.

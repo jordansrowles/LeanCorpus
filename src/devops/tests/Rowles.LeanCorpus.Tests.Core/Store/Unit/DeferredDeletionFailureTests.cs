@@ -4,6 +4,7 @@ namespace Rowles.LeanCorpus.Tests.Core.Store;
 
 [Category(TestCategory.Unit)]
 [Area(TestArea.Store)]
+[Scope(TestScope.Mutation)]
 public sealed class DeferredDeletionFailureTests
 {
     [Fact]

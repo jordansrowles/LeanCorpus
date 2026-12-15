@@ -1,0 +1,53 @@
+{
+  "stryker-config": {
+    "project": "Rowles.LeanCorpus.csproj",
+    "target-framework": "net10.0",
+    "test-runner": "mtp",
+    "test-case-filter": "Scope=Mutation",
+    "coverage-analysis": "perTest",
+    "concurrency": 2,
+    "mutation-level": "Standard",
+    "mutate": [
+      "**/Codecs/CodecKit/CodecFileFrame.cs",
+      "**/Codecs/CodecKit/CodecFileHeader.cs",
+      "**/Codecs/CodecKit/CodecFileReader.cs",
+      "**/Codecs/CodecKit/CodecFileWriter.cs",
+      "**/Store/IndexInput.cs",
+      "**/Store/IndexOutput.cs",
+      "**/Codecs/Postings/PackedIntCodec.cs",
+      "**/Codecs/Postings/PostingsFileHeader.cs",
+      "**/Codecs/Postings/BlockPostingsWriter.cs",
+      "**/Codecs/Postings/BlockPostingsEnum.cs",
+      "**/Store/PlatformFileSystem.cs",
+      "**/Store/PosixFileSystem.cs",
+      "**/Store/DirectoryFsync.cs",
+      "**/Store/FileOpenRetry.cs",
+      "**/Store/DirtyFileTracker.cs",
+      "**/Store/IndexAtomicFileWriter.cs",
+      "**/Index/CommitFileFormat.cs",
+      "**/Index/CommitData.cs",
+      "**/Index/Segment/SegmentInfo.cs",
+      "**/Index/Indexer/CommitManager.cs",
+      "**/Index/Segment/LiveDocs.cs",
+      "**/Index/Indexer/PendingDeleteQueue.cs",
+      "**/Index/Indexer/DeletionApplier.cs",
+      "**/Index/Indexer/SegmentDeleteFilters.cs"
+    ],
+    "ignore-mutations": [
+      "string"
+    ],
+    "ignore-methods": [
+      "*Exception.ctor"
+    ],
+    "reporters": [
+      "html",
+      "json",
+      "progress"
+    ],
+    "thresholds": {
+      "high": 80,
+      "low": 60,
+      "break": 0
+    }
+  }
+}

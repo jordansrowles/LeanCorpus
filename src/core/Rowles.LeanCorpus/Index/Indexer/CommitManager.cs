@@ -87,6 +87,8 @@ internal static class CommitManager
             writer.Config.UseCompoundFile,
             writer.CompoundPacks,
             writer.PackTotalsAtLastOperation);
+        context.OnPublished = writer.RecordPublication;
+        context.TestObserver = writer.CheckpointObserver;
         writer.ActiveCommit = context;
         return context;
     }
@@ -251,7 +253,7 @@ internal static class CommitManager
         var fileContent = CommitFileFormat.Wrap(commitJson);
         context?.EndPhase(CommitPhase.MetadataPreparation);
 
-        writer.Config.CommitBeforePublication?.Invoke(commitFile);
+        writer.NotifySyncPoint(WriterSyncPoint.CommitBeforePublication, detail: commitFile);
 
         if (writer.Config.DurableCommits)
         {
@@ -500,6 +502,7 @@ internal static class CommitManager
 
         writer.CommitGeneration = recovery.Generation;
         writer.ContentToken = recovery.ContentToken;
+        writer.RecordPublication(recovery.Generation);
 
         var dirPath = directory.DirectoryPath;
         writer.CommittedSegments.AddRange(recovery.SegmentInfos);
@@ -902,7 +905,7 @@ internal static class CommitManager
             PackStatistics = writer.CompoundPacks,
             Checkpoints = writer.Trace,
             MergeCancellation = writer.MergeCts.Token,
-            CheckpointReached = writer.Config.MergeCheckpoint
+            CheckpointReached = writer.MergeCheckpointObserver
         };
 
     /// <summary>

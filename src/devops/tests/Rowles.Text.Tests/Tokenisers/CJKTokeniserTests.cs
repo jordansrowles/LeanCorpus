@@ -605,23 +605,31 @@ public sealed class CJKTokeniserTests
     }
 
     [Fact(DisplayName = "JapaneseTokeniser: Warm tokenisation does not allocate")]
-    public void JapaneseTokeniser_WarmPath_ZeroAllocation()
+    public async Task JapaneseTokeniser_WarmPath_ZeroAllocation()
     {
         var tokeniser = new JapaneseTokeniser();
         var sink = new CountingTokenSink();
         const string Input = "\u79C1\u306F\u5B66\u751F\u3067\u3059";
 
-        for (int i = 0; i < 100; i++)
-            tokeniser.Tokenise(Input, sink);
-        sink.Reset();
-
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100; i++)
-            tokeniser.Tokenise(Input, sink);
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        // Warm and measure the same loop on one dedicated thread. The lattice
+        // scratch space is thread-local and the runner owns its worker threads.
+        long allocated = await Task.Factory.StartNew(() =>
+        {
+            MeasureBatch();
+            sink.Reset();
+            return MeasureBatch();
+        }, TestContext.Current.CancellationToken, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
         Assert.Equal(400, sink.Count);
         Assert.Equal(0, allocated);
+
+        long MeasureBatch()
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 100; i++)
+                tokeniser.Tokenise(Input, sink);
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        }
     }
 
     [Fact(DisplayName = "JapaneseTokeniser: Concurrent calls remain independent")]

@@ -1,3 +1,5 @@
+using WriterSyncContext = Rowles.LeanCorpus.Index.Indexer.WriterSyncContext;
+using WriterSyncPoint = Rowles.LeanCorpus.Index.Indexer.WriterSyncPoint;
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
@@ -33,7 +35,11 @@ public sealed class MaintenanceAndScanLifecycleTests
             await WriteAsync(scope.Server, "one", "pending words", refresh: false);
             LocalIndexHandle handle = scope.Server.GetHandleForTesting("books")!;
             var writer = handle.Runtime.Writer;
-            writer.Config.CommitBeforePublication = _ => throw new IOException("controlled recoverable commit failure");
+            var registration = writer.RegisterSyncSink((in WriterSyncContext context) =>
+            {
+                if (context.Point == WriterSyncPoint.CommitBeforePublication)
+                    throw new IOException("controlled recoverable commit failure");
+            });
             try
             {
                 ServiceResult<IndexMaintenanceResponse> commit = await scope.Server.CommitAsync("books", Ct);
@@ -56,7 +62,7 @@ public sealed class MaintenanceAndScanLifecycleTests
             }
             finally
             {
-                writer.Config.CommitBeforePublication = null;
+                registration.Dispose();
             }
 
             ServiceResult<IndexMaintenanceResponse> retried = await scope.Server.CommitAsync("books", Ct);

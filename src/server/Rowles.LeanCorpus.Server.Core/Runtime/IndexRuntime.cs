@@ -21,7 +21,9 @@ internal sealed class IndexRuntime : IDisposable, IAsyncDisposable
     private int _disposed;
     private Exception? _lastRefreshFailure;
 
-    internal Action? BeforeRefreshForTesting { get; set; }
+    private readonly ServerSyncSlot<Action<ServerSyncContext>> _observer = new();
+
+    internal IDisposable RegisterSyncSink(Action<ServerSyncContext> callback) => _observer.Register(callback);
 
     private readonly Func<ValueTask> _closePhysical;
 
@@ -173,7 +175,7 @@ internal sealed class IndexRuntime : IDisposable, IAsyncDisposable
             {
                 try
                 {
-                    BeforeRefreshForTesting?.Invoke();
+                    _observer.Callback?.Invoke(new ServerSyncContext(this, ServerSyncPoint.BeforeRefresh));
                     _physical.RefreshUnderOperation(operation);
                     using var lease = _physical.AcquireSearcherUnderOperation(operation);
                     visible = _physical.ConsecutiveRefreshFailures == 0 && lease.ContentToken == contentToken;

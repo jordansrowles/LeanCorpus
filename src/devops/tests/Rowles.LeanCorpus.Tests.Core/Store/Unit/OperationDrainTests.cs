@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Tests.Shared.Concurrency;
 using Rowles.LeanCorpus.Store;
 using Rowles.LeanCorpus.Tests.Core.Foundation;
 
@@ -51,17 +52,12 @@ public sealed class OperationDrainTests
     }
 
     [Fact(DisplayName = "Operation Drain: Waiter Observes The Attempt It Joined Across Retry")]
-    public void BeginDisposeAndWaitForCompletion_WaiterKeepsJoinedFailureWhenRetryCompletesFirst()
+    public async Task BeginDisposeAndWaitForCompletion_WaiterKeepsJoinedFailureWhenRetryCompletesFirst()
     {
         var drain = new OperationDrain();
-        using var waiterJoined = new ManualResetEventSlim();
-        using var allowWaiter = new ManualResetEventSlim();
-        drain.BeforeDisposalAttemptWaitTestHook = () =>
-        {
-            waiterJoined.Set();
-            if (!allowWaiter.Wait(TimeSpan.FromSeconds(10)))
-                throw new TimeoutException("The joined disposal waiter was not released.");
-        };
+        await using var schedule = new DeterministicSchedule<DrainPoint>(drain, TimeSpan.FromSeconds(10));
+        schedule.Pause(new(DrainPoint.Joined));
+        drain.BeforeDisposalAttemptWaitTestHook = () => schedule.Hit(drain, DrainPoint.Joined);
 
         OperationDrain.DisposalAttempt firstAttempt = Assert.IsType<OperationDrain.DisposalAttempt>(
             drain.BeginDisposeAndWaitForCompletion());
@@ -77,12 +73,12 @@ public sealed class OperationDrainTests
         try
         {
             waiter.Start();
-            Assert.True(waiterJoined.Wait(TimeSpan.FromSeconds(5)), "The waiter did not capture the first cleanup attempt.");
+            await schedule.WaitAsync(new(DrainPoint.Joined), TestContext.Current.CancellationToken);
 
             drain.CompleteDisposalWithFailure(firstAttempt, injectedFailure);
             retryAttempt = Assert.IsType<OperationDrain.DisposalAttempt>(drain.BeginDisposeAndWaitForCompletion());
             drain.CompleteDisposalSuccessfully(retryAttempt);
-            allowWaiter.Set();
+            schedule.Resume(new(DrainPoint.Joined));
 
             Assert.True(waiter.Join(TimeSpan.FromSeconds(5)), "The waiter did not finish after its joined attempt completed.");
             Assert.Same(injectedFailure, waiterFailure);
@@ -94,7 +90,7 @@ public sealed class OperationDrainTests
                 drain.CompleteDisposalWithFailure(firstAttempt, injectedFailure);
             if (retryAttempt is { IsCompleted: false })
                 drain.CompleteDisposalSuccessfully(retryAttempt);
-            allowWaiter.Set();
+            schedule.Resume(new(DrainPoint.Joined));
             if (waiter.IsAlive)
                 waiter.Join(TimeSpan.FromSeconds(10));
             drain.BeforeDisposalAttemptWaitTestHook = null;
@@ -193,4 +189,5 @@ public sealed class OperationDrainTests
 
         Assert.True(rejected, "Disposal did not reject new operation leases.");
     }
+    private enum DrainPoint { Joined }
 }

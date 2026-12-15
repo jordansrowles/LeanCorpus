@@ -18,7 +18,10 @@ public enum TestTechnique
 
 public enum TestScope
 {
-    PlatformSmoke
+    PlatformSmoke,
+
+    /// <summary>Fast guard tests for the Stryker.NET critical profile (ADR006).</summary>
+    Mutation
 }
 
 public enum TestArea

@@ -36,6 +36,8 @@ public sealed partial class IndexWriter : IDisposable
 
     // --- Commit state ---
     private int _nextSegmentOrdinal;
+    private int _publishedGeneration;
+    private long _publishedContentToken;
     private int _commitGeneration;
     private long _contentToken;
     private bool _contentChangedSinceCommit;
@@ -85,7 +87,6 @@ public sealed partial class IndexWriter : IDisposable
     private Task? _asyncWriteConsumer;
     private AutoResetEvent? _asyncWriteAvailable;
     private readonly Action? _beforeAsyncConsumerExit;
-    private Action<int>? _asyncCommandAdmittedForTests;
     private int _queuedAsyncWrites;
 
     private readonly Lock _writeLock = new();
@@ -1024,7 +1025,7 @@ public sealed partial class IndexWriter : IDisposable
                 }
                 AsyncIndexingDiagnostics.RecordAdmission(command.DocumentCount);
             }
-            _asyncCommandAdmittedForTests?.Invoke(command.DocumentCount);
+            NotifySyncPoint(WriterSyncPoint.AsyncCommandAdmitted, command.DocumentCount);
             Interlocked.Increment(ref _queuedAsyncWrites);
             _asyncWriteAvailable!.Set();
         }
@@ -1103,10 +1104,16 @@ public sealed partial class IndexWriter : IDisposable
         }
     }
     /// <summary>Gets the latest locally published commit generation.</summary>
-    public int CurrentCommitGeneration => Volatile.Read(ref _commitGeneration);
+    public int CurrentCommitGeneration => Volatile.Read(ref _publishedGeneration);
 
     /// <summary>Gets the content token for the latest locally published commit.</summary>
-    public long CurrentContentToken => Volatile.Read(ref _contentToken);
+    public long CurrentContentToken => Volatile.Read(ref _publishedContentToken);
+
+    internal void RecordPublication(int generation)
+    {
+        Volatile.Write(ref _publishedContentToken, _contentToken);
+        Volatile.Write(ref _publishedGeneration, generation);
+    }
 
     /// <summary>
     /// Gets a bounded breakdown of this writer's most recent commit-publishing operation: phase
@@ -1257,12 +1264,6 @@ public sealed partial class IndexWriter : IDisposable
     internal SemaphoreSlim? BlockAdmissionGate => _blockAdmissionGate;
     internal SemaphoreSlim? BackpressureSemaphoreForTests => _backpressureSemaphore;
 
-    /// <summary>Test hook invoked with each admitted async command's document count.</summary>
-    internal Action<int>? AsyncCommandAdmittedForTests
-    {
-        get => _asyncCommandAdmittedForTests;
-        set => _asyncCommandAdmittedForTests = value;
-    }
     internal CancellationToken ShutdownToken => _shutdownToken;
     internal bool IsClosing => Volatile.Read(ref _closing) != 0;
 

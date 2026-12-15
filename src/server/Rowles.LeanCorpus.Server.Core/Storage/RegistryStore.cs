@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Server.Core.Runtime;
 using System.Text.Json;
 
 namespace Rowles.LeanCorpus.Server.Core.Storage;
@@ -36,13 +37,14 @@ internal sealed class RegistryStore
         return registry;
     }
 
-    /// <summary>Gets or sets a callback awaited before each save; tests use it to pause or fail persistence.</summary>
-    internal Func<ServerRegistry, ValueTask>? BeforeSaveForTesting { get; set; }
+    private readonly ServerSyncSlot<Func<ServerSyncContext, ValueTask>> _observer = new();
+
+    internal IDisposable RegisterSyncSink(Func<ServerSyncContext, ValueTask> callback) => _observer.Register(callback);
 
     internal async ValueTask SaveAsync(ServerRegistry registry, CancellationToken cancellationToken)
     {
-        if (BeforeSaveForTesting is { } beforeSave)
-            await beforeSave(registry).ConfigureAwait(false);
+        if (_observer.Callback is { } observer)
+            await observer(new ServerSyncContext(this, ServerSyncPoint.BeforeSave, Registry: registry)).ConfigureAwait(false);
         string directory = Path.GetDirectoryName(_registryPath)!;
         string temporaryPath = Path.Combine(directory, $".{RegistryFileName}.{Guid.NewGuid():N}.tmp");
 

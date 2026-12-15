@@ -16,6 +16,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\..\..\devops\tests\Rowles.LeanCorpus.Tests.Core\Metadata\TestMetadata.cs" Link="Metadata\TestMetadata.cs" />
+    <Compile Include="../../../devops/tests/Rowles.LeanCorpus.Tests.Shared/Concurrency/DeterministicSchedule.cs" Link="Concurrency/DeterministicSchedule.cs" />
     <Compile Include="../../../devops/tests/Rowles.LeanCorpus.Tests.Shared/Diagnostics/LeanCorpusTestDiagnostics.cs" Link="Diagnostics/LeanCorpusTestDiagnostics.cs" />
     <Compile Include="../../../devops/tests/Rowles.LeanCorpus.Tests.Shared/Diagnostics/LeanCorpusTestTelemetryFixture.cs" Link="Diagnostics/LeanCorpusTestTelemetryFixture.cs" />
   </ItemGroup>
