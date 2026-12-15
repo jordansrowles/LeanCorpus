@@ -286,10 +286,12 @@ public static partial class BrowserCases
         using var second = directory.OpenInput(file);
         using var range = directory.OpenInputSlice(file, 1, 1);
         Check(ReferenceEquals(first.MappingIdentity, second.MappingIdentity), "Duplicate mappings for one range.");
+        Check(directory.CaptureDiagnostics().ActiveMappings == 2, "Compound views were double-counted or missing.");
         Check(!ReferenceEquals(first.MappingIdentity, range.MappingIdentity), "Aliased distinct ranges.");
         first.Dispose();
         Check(second.ReadByte() == 11 && range.ReadByte() == 22, "Closing one reader invalidated another.");
         second.Dispose();
+        Check(directory.CaptureDiagnostics().ActiveMappings == 1, "Last close retained a compound mapping.");
         using var reopened = directory.OpenInput(file);
         Check(!ReferenceEquals(first.MappingIdentity, reopened.MappingIdentity), "Mapping retained after final release.");
         return "Compound mapping lifetime verified";
