@@ -1,0 +1,80 @@
+name: Release qualification
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate:
+        description: Full commit SHA of the selected branch or release tag
+        required: true
+        type: string
+      mutation:
+        description: Run the critical Stryker profile
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify the immutable dispatch revision
+        env:
+          EXPECTED: ${{ inputs.candidate }}
+        run: test "$EXPECTED" = "$GITHUB_SHA"
+
+  integration:
+    needs: candidate
+    uses: ./.github/workflows/build.yml
+
+  stress:
+    needs: candidate
+    uses: ./.github/workflows/test-stress.yml
+    with:
+      campaign: chaos
+      suite: core
+      category: Chaos
+      count: 3
+      chaos_iterations: 100
+      linux: true
+      windows: true
+
+  concurrency:
+    needs: candidate
+    uses: ./.github/workflows/test-stress.yml
+    with:
+      campaign: concurrency
+      suite: core
+      filter: FullyQualifiedName~AdmissionFlushTests|FullyQualifiedName~OperationDrainTests|FullyQualifiedName~DeterministicScheduleTests
+      count: 5
+      linux: true
+      windows: true
+
+  mutation:
+    needs: candidate
+    if: inputs.mutation
+    uses: ./.github/workflows/mutation.yml
+
+  qualification:
+    if: always()
+    needs: [candidate, integration, stress, concurrency, mutation]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Record qualification and check completion
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          REQUESTED: ${{ inputs.mutation }}
+        run: |
+          jq -n --argjson results "$RESULTS" --argjson mutation "$REQUESTED" \
+            '{revision: env.GITHUB_SHA, ref: env.GITHUB_REF, run: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, mutation: $mutation, results: ($results | map_values(.result))}' > qualification.json
+          cat qualification.json >> "$GITHUB_STEP_SUMMARY"
+          jq -e '.results.candidate == "success" and .results.integration == "success" and .results.stress == "success" and .results.concurrency == "success" and .results.mutation == (if .mutation then "success" else "skipped" end)' qualification.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: qualification-${{ github.sha }}
+          path: qualification.json
+          if-no-files-found: error

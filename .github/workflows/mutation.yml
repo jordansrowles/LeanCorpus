@@ -1,0 +1,49 @@
+name: Mutation
+
+on:
+  workflow_dispatch:
+    inputs:
+      file:
+        description: Exact path from devops stryker list. Leave blank for the critical profile.
+        type: string
+      serial:
+        description: Verify individual verdicts with one worker
+        type: boolean
+        default: false
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  stryker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - run: pwsh -NoProfile -File ./devops.ps1 bootstrap
+      - name: Run the scoped Core profile
+        timeout-minutes: 160
+        env:
+          TARGET: ${{ inputs.file }}
+          SERIAL: ${{ inputs.serial }}
+        run: |
+          args=(--all)
+          if [[ -n "$TARGET" ]]; then args=(--file "$TARGET"); fi
+          if [[ "$SERIAL" == true ]]; then args+=(--serial); fi
+          ./devops stryker run "${args[@]}"
+          test -s artifacts/stryker/runs/*/reports/mutation-report.json
+          test -s artifacts/stryker/runs/*/reports/mutation-report.html
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: mutation-${{ github.sha }}
+          path: artifacts/stryker/runs
+          if-no-files-found: error

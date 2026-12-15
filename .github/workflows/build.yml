@@ -2,20 +2,24 @@ name: Build
 
 on:
   push:
-    branches: [main, '[0-9]*', 'stabilise/**', 'issue-97', 'fix/bbq-retrieval-quality']
-  pull_request: {}
+    branches: [main, vnext]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      selection:
+        description: Compact DevOps plan for a pull request. An empty value runs integration.
+        type: string
+        default: ''
 
 permissions:
   contents: read
 
-concurrency:
-  # Use the source branch for both push and pull-request events.
-  group: build-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}
-  cancel-in-progress: true
+env:
+  CI_RANGE: ${{ fromJSON(inputs.selection || '{}').range }}
 
 jobs:
   managed-devops-foundation:
+    if: inputs.selection == ''
     strategy:
       fail-fast: false
       matrix:
@@ -103,7 +107,7 @@ jobs:
           if-no-files-found: warn
 
   linux-tests:
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/bbq-retrieval-quality' || startsWith(github.ref, 'refs/heads/stabilise/') || startsWith(github.event.head_commit.message, '[deploy]')
+    if: inputs.selection == '' || contains(fromJSON(inputs.selection || '{}').jobs, 'linux-tests')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -112,6 +116,8 @@ jobs:
         framework: [net10.0, net11.0]
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - uses: actions/setup-dotnet@v5
         with: { dotnet-version: '10.0.x' }
       - uses: actions/setup-dotnet@v5
@@ -143,6 +149,7 @@ jobs:
         shell: pwsh
         run: pwsh -NoProfile -File ./devops.ps1 snowball verify
       - name: Build solution
+        if: env.CI_RANGE == ''
         shell: pwsh
         run: |
           $managedHost = if ($IsWindows) { './devops.exe' } else { './devops' }
@@ -158,7 +165,12 @@ jobs:
       - name: Test deterministic suites
         shell: pwsh
         env: { CHAOS_ITERATIONS: 25 }
-        run: ./devops test all --ci --framework '${{ matrix.framework }}' --hang-timeout 100s
+        run: |
+          if ($env:CI_RANGE) {
+            ./devops test affected --range $env:CI_RANGE --framework '${{ matrix.framework }}' --hang-timeout 100s
+          } else {
+            ./devops test all --ci --framework '${{ matrix.framework }}' --hang-timeout 100s
+          }
       - name: Upload test run artefacts
         if: always()
         uses: actions/upload-artifact@v7
@@ -168,7 +180,7 @@ jobs:
           if-no-files-found: warn
 
   orchard-browser-linux:
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/bbq-retrieval-quality' || startsWith(github.ref, 'refs/heads/stabilise/') || startsWith(github.event.head_commit.message, '[deploy]')
+    if: inputs.selection == '' || contains(fromJSON(inputs.selection || '{}').jobs, 'orchard-browser-linux')
     runs-on: ubuntu-24.04
     container:
       image: mcr.microsoft.com/playwright/dotnet:v1.63.0-noble
@@ -224,7 +236,7 @@ jobs:
           if-no-files-found: warn
 
   studio-browser-linux:
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/bbq-retrieval-quality' || startsWith(github.ref, 'refs/heads/stabilise/') || startsWith(github.event.head_commit.message, '[deploy]')
+    if: inputs.selection == '' || contains(fromJSON(inputs.selection || '{}').jobs, 'studio-browser-linux')
     runs-on: ubuntu-24.04
     container:
       image: mcr.microsoft.com/playwright/dotnet:v1.63.0-noble
@@ -287,7 +299,7 @@ jobs:
           if-no-files-found: warn
 
   coverage:
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/bbq-retrieval-quality' || startsWith(github.ref, 'refs/heads/stabilise/') || startsWith(github.event.head_commit.message, '[deploy]')
+    if: inputs.selection == '' || contains(fromJSON(inputs.selection || '{}').jobs, 'coverage')
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -338,10 +350,13 @@ jobs:
           if-no-files-found: warn
 
   windows-tests:
+    if: inputs.selection == '' || contains(fromJSON(inputs.selection || '{}').jobs, 'windows-tests')
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - uses: actions/setup-dotnet@v5
         with: { dotnet-version: '10.0.x' }
       - uses: actions/setup-dotnet@v5
@@ -370,6 +385,7 @@ jobs:
           & $managedHost lexicon build
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build solution
+        if: env.CI_RANGE == ''
         shell: pwsh
         run: |
           $managedHost = if ($IsWindows) { './devops.exe' } else { './devops' }
@@ -387,7 +403,14 @@ jobs:
         env:
           CHAOS_ITERATIONS: 25
         run: |
-          ./devops.exe test all --ci --hang-timeout 100s
+          if ($env:CI_RANGE) {
+            foreach ($framework in @("net10.0", "net11.0")) {
+              ./devops.exe test affected --range $env:CI_RANGE --framework $framework --hang-timeout 100s
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+          } else {
+            ./devops.exe test all --ci --hang-timeout 100s
+          }
       - name: Upload test run artefacts
         if: always()
         uses: actions/upload-artifact@v7
@@ -397,6 +420,7 @@ jobs:
           if-no-files-found: warn
 
   orchard-browser-windows:
+    if: inputs.selection == '' || contains(fromJSON(inputs.selection || '{}').jobs, 'orchard-browser-windows')
     runs-on: windows-2025
     timeout-minutes: 45
     strategy:
@@ -445,6 +469,7 @@ jobs:
           if-no-files-found: warn
 
   package-validation:
+    if: inputs.selection == '' || contains(fromJSON(inputs.selection || '{}').jobs, 'package-validation')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -483,6 +508,7 @@ jobs:
           if-no-files-found: error
 
   package-consumer:
+    if: inputs.selection == '' || contains(fromJSON(inputs.selection || '{}').jobs, 'package-consumer')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -523,6 +549,7 @@ jobs:
           if-no-files-found: error
 
   platform-smoke:
+    if: inputs.selection == ''
     strategy:
       fail-fast: false
       matrix:
@@ -581,6 +608,7 @@ jobs:
           if-no-files-found: warn
 
   docs-site:
+    if: always() && !cancelled() && (inputs.selection == '' || contains(fromJSON(inputs.selection || '{}').jobs, 'docs-site')) && (needs.coverage.result == 'success' || needs.coverage.result == 'skipped')
     needs: coverage
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -616,6 +644,7 @@ jobs:
         shell: pwsh
         run: pwsh -NoProfile -File ./devops.ps1 bootstrap
       - uses: actions/download-artifact@v7
+        if: needs.coverage.result == 'success'
         with:
           name: coverage-runs
           path: artifacts/coverage/runs
@@ -634,7 +663,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build documentation site with repository statistics
         shell: pwsh
-        run: ./devops docs build
+        run: |
+          if ('${{ needs.coverage.result }}' -eq 'skipped') {
+            ./devops docs build --skip-benchmarks --skip-coverage --skip-statistics
+          } else {
+            ./devops docs build
+          }
       - name: Validate documentation site
         shell: pwsh
         run: ./devops docs test --framework net10.0 --no-restore
@@ -665,3 +699,26 @@ jobs:
             artifacts/build/runs
           if-no-files-found: warn
           retention-days: 30
+
+  verify:
+    if: always()
+    needs: [managed-devops-foundation, linux-tests, orchard-browser-linux, studio-browser-linux, coverage, windows-tests, orchard-browser-windows, package-validation, package-consumer, platform-smoke, docs-site]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Account for every planned job
+        shell: bash
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          SELECTION: ${{ inputs.selection }}
+        run: |
+          jq -n --argjson results "$RESULTS" --argjson plan "${SELECTION:-null}" \
+            '{sha: env.GITHUB_SHA, run: env.GITHUB_RUN_ID, expected: ($plan.jobs // ($results | keys)), results: ($results | map_values(.result))}' > validation.json
+          cat validation.json >> "$GITHUB_STEP_SUMMARY"
+          jq -e '. as $r | (.expected | length > 0) and all(.expected[]; $r.results[.] == "success") and all(.results[]; . == "success" or . == "skipped")' validation.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: validation-summary
+          path: validation.json
+          if-no-files-found: error

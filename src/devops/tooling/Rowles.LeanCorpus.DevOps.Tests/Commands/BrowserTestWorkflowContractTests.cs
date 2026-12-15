@@ -9,7 +9,6 @@ namespace Rowles.LeanCorpus.DevOps.Tests.Commands;
 
 public sealed class BrowserTestWorkflowContractTests
 {
-    private const string LinuxQualificationCondition = "github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/bbq-retrieval-quality' || startsWith(github.ref, 'refs/heads/stabilise/') || startsWith(github.event.head_commit.message, '[deploy]')";
 
     [Theory]
     [InlineData("net10.0")]
@@ -147,14 +146,14 @@ public sealed class BrowserTestWorkflowContractTests
             Assert.DoesNotContain("playwright.ps1", genericJob, StringComparison.OrdinalIgnoreCase);
         }
 
-        Assert.Equal(LinuxQualificationCondition, GetJobCondition(workflow, "linux-tests"));
-        Assert.Equal(LinuxQualificationCondition, GetJobCondition(workflow, "coverage"));
-        Assert.Equal(LinuxQualificationCondition, GetJobCondition(workflow, "orchard-browser-linux"));
-        Assert.Equal(LinuxQualificationCondition, GetJobCondition(workflow, "studio-browser-linux"));
+        Assert.Contains("'studio-browser-linux'", GetJobCondition(workflow, "studio-browser-linux"), StringComparison.Ordinal);
         Assert.Contains("test server-studio-functional --ci --framework '${{ matrix.framework }}'", studioLinux, StringComparison.Ordinal);
         Assert.Equal(["net10.0", "net11.0"], GetFrameworkMatrix(studioLinux));
         Assert.Contains("Upload Studio browser test artefacts", studioLinux, StringComparison.Ordinal);
         Assert.Contains("artifacts/test/runs", studioLinux, StringComparison.Ordinal);
+        Assert.Contains("'linux-tests'", GetJobCondition(workflow, "linux-tests"), StringComparison.Ordinal);
+        Assert.Contains("'coverage'", GetJobCondition(workflow, "coverage"), StringComparison.Ordinal);
+        Assert.Contains("'orchard-browser-linux'", GetJobCondition(workflow, "orchard-browser-linux"), StringComparison.Ordinal);
         Assert.Contains("test server-orchard-functional --ci --framework '${{ matrix.framework }}'", orchardLinux, StringComparison.Ordinal);
         Assert.Contains("test server-orchard-functional --ci --framework '${{ matrix.framework }}'", orchardWindows, StringComparison.Ordinal);
         Assert.Equal(["net10.0", "net11.0"], GetFrameworkMatrix(orchardLinux));
@@ -220,25 +219,24 @@ public sealed class BrowserTestWorkflowContractTests
         Assert.Contains("docs-site-validation", docs, StringComparison.Ordinal);
     }
 
-    [Theory]
-    [InlineData("pull_request", "refs/pull/103/merge", "", true)]
-    [InlineData("workflow_dispatch", "refs/heads/issue-97", "", true)]
-    [InlineData("push", "refs/heads/main", "ordinary change", true)]
-    [InlineData("push", "refs/heads/fix/bbq-retrieval-quality", "ordinary change", true)]
-    [InlineData("push", "refs/heads/stabilise/3.1", "ordinary change", true)]
-    [InlineData("push", "refs/heads/issue-97", "[deploy] publish docs", true)]
-    [InlineData("push", "refs/heads/issue-97", "ordinary change", false)]
-    [InlineData("push", "refs/heads/feature/example", "ordinary change", false)]
-    public void LinuxQualificationPolicyPreservesRequiredEvents(string eventName, string reference, string message, bool expected)
+    [Fact]
+    public void IntegrationAndPullRequestsHaveDistinctTriggers()
     {
-        bool actual = eventName == "workflow_dispatch" ||
-            eventName == "pull_request" ||
-            reference == "refs/heads/main" ||
-            reference == "refs/heads/fix/bbq-retrieval-quality" ||
-            reference.StartsWith("refs/heads/stabilise/", StringComparison.Ordinal) ||
-            message.StartsWith("[deploy]", StringComparison.Ordinal);
-
-        Assert.Equal(expected, actual);
+        var root = RepositoryPaths.Resolve(null, Directory.GetCurrentDirectory(), AppContext.BaseDirectory).RepositoryRoot;
+        string Read(string name) => File.ReadAllText(Path.Combine(root, ".github", "workflows", name + ".yml"));
+        string build = Read("build");
+        Assert.Contains("branches: [main, vnext]", build, StringComparison.Ordinal);
+        Assert.DoesNotContain("pull_request:", build, StringComparison.Ordinal);
+        Assert.Equal("inputs.selection == ''", GetJobCondition(build, "platform-smoke"));
+        Assert.Equal("inputs.selection == ''", GetJobCondition(build, "managed-devops-foundation"));
+        string pr = Read("pull-request");
+        Assert.Contains("github.event.pull_request.base.sha", pr, StringComparison.Ordinal);
+        Assert.Contains("github.event.pull_request.head.sha", pr, StringComparison.Ordinal);
+        Assert.Contains("test affected --range", build, StringComparison.Ordinal);
+        Assert.Contains("Scope=PlatformSmoke", pr, StringComparison.Ordinal);
+        Assert.DoesNotContain("macos-", pr, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("stryker", pr + build, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("uses: ./.github/workflows/mutation.yml", Read("qualification"), StringComparison.Ordinal);
     }
 
     private static string[] FindPlaywrightProjects(string repositoryRoot)
