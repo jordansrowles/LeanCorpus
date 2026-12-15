@@ -36,11 +36,14 @@ public static class BrowserPayload
     public const string MixedSample = "Searching browsers' indexes quickly: Überprüfung, рецепты, البحث, 검색 엔진, búsquedas";
     private static readonly string[] s_terms = ["w0", "w3", "w17", "w250", "w4000", "marker"];
 
+    private static int LargePayloadSize =>
+        Environment.GetEnvironmentVariable("LEANCORPUS_BROWSER_EXTENDED") == "true" ? 40_000 : 4_096;
+
     public static (int Documents, bool Compound, FieldCompressionPolicy Compression) Variant(string name) => name switch
     {
         "small-cfs" => (2_000, true, FieldCompressionPolicy.Deflate),
-        "large-cfs" => (40_000, true, FieldCompressionPolicy.Deflate),
-        "large-loose" => (40_000, false, FieldCompressionPolicy.Deflate),
+        "large-cfs" => (LargePayloadSize, true, FieldCompressionPolicy.Deflate),
+        "large-loose" => (LargePayloadSize, false, FieldCompressionPolicy.Deflate),
         "brotli" => (500, true, FieldCompressionPolicy.Brotli),
         _ => throw new ArgumentException("Unknown payload variant: " + name, nameof(name))
     };

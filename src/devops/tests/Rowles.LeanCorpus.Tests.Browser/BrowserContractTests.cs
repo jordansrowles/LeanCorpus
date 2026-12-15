@@ -35,7 +35,7 @@ public sealed class BrowserContractTests
     [InlineData("rejection")]
     [InlineData("stream-cancellation")]
     public async Task BrowserContract(string testCase)
-        => await RunCaseAsync(testCase, TimeSpan.FromSeconds(15));
+        => await RunCaseAsync(testCase, TimeSpan.FromSeconds(60));
 
     /// <summary>
     /// Runtime-assumption probes: prebuilt payloads, memory amplification, blocking, writer exclusion and

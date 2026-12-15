@@ -288,6 +288,7 @@ jobs:
         env:
           # Firefox refuses to start when $HOME is not owned by the container user.
           HOME: /root
+          LEANCORPUS_BROWSER_EXTENDED: ${{ inputs.selection == '' && 'true' || 'false' }}
           LEANCORPUS_BROWSER_ENGINE: ${{ matrix.engine }}
           LEANCORPUS_BROWSER_AOT: ${{ matrix.compilation == 'aot' && 'true' || 'false' }}
         run: ./devops test browser --ci --framework '${{ matrix.framework }}' --timeout 1800s --hang-timeout 600s

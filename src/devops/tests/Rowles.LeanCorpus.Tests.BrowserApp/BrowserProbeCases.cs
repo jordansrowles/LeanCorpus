@@ -224,18 +224,12 @@ public static partial class BrowserCases
         var hits = searcher.Search(new TermQuery("body", "w3"), 5);
         report.Add("termHits", hits.TotalHits);
         report.Add("expectedTermHits", expected.First(result => result.Key == "term:w3").TotalHits);
-        try
-        {
-            report.Add("storedField", searcher.GetStoredFields(hits.ScoreDocs[0].DocId)["id"][0]);
-        }
-        catch (Exception error)
-        {
-            report.Add("storedField", error.GetType().Name + ": " + error.Message);
-        }
-        report.Add("searchAfterStoredFailure", searcher.Search(new TermQuery("body", "w17"), 5).TotalHits);
-        bool clean = !report.Text("storedField").Contains("Exception", StringComparison.Ordinal)
-            || report.Text("storedField").StartsWith(nameof(PlatformNotSupportedException), StringComparison.Ordinal);
-        Check(clean && report.Number("termHits") == report.Number("expectedTermHits"), "Brotli payload read failed without a clear capability error: " + report);
+        Check(hits.TotalHits > 0 && hits.TotalHits == report.Number("expectedTermHits"), "Brotli payload term mismatch.");
+        Expect<PlatformNotSupportedException>(() => searcher.GetStoredFields(hits.ScoreDocs[0].DocId));
+        int after = searcher.Search(new TermQuery("body", "w17"), 5).TotalHits;
+        Check(after == expected.First(result => result.Key == "term:w17").TotalHits,
+            "A rejected stored field invalidated the searcher.");
+        report.Add("searchAfterStoredFailure", after);
         return report.ToString();
     }
 
