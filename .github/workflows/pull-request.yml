@@ -1,0 +1,104 @@
+name: Pull request
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review, edited]
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Immediate base commit or fetched ref for a local comparison
+        required: true
+        type: string
+      profile:
+        type: choice
+        options: [observe, pr]
+        default: observe
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-validation-${{ (github.event.action != 'edited' || github.event.changes.base) && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    if: github.event.action != 'edited' || github.event.changes.base != null
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      selection: ${{ steps.plan.outputs.selection }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - run: pwsh -NoProfile -File ./devops.ps1 bootstrap
+      - run: ./devops config validate --solution-inventory
+      - id: plan
+        name: Resolve immediate base and test selection
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || inputs.base }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          PROFILE: ${{ inputs.profile || vars.CI_PR_PROFILE || 'observe' }}
+        run: |
+          ./devops ci plan --base "$BASE" --head "$HEAD_SHA" --profile "$PROFILE" > plan.json
+          jq -e --arg sha "$GITHUB_SHA" '.testedCommit == $sha and (.jobs | length > 0)' plan.json
+          echo "selection=$(jq -c '{jobs,range: (if .suite == "affected" then .range else "" end)}' plan.json)" >> "$GITHUB_OUTPUT"
+          jq -r '"Profile: " + .profile, "Proposed: " + (.proposedJobs | join(", ")), "Running: " + (.jobs | join(", "))' plan.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ci-plan
+          path: plan.json
+          if-no-files-found: error
+
+  smoke:
+    if: github.event.action != 'edited' || github.event.changes.base != null
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - run: pwsh -NoProfile -File ./devops.ps1 bootstrap
+      - uses: actions/cache@v4
+        with:
+          path: artifacts/lexicons/downloads
+          key: lexicon-sources-${{ hashFiles('src/core/langs/lexicons.json') }}
+      - run: ./devops lexicon build
+      - run: ./devops test architecture --framework net10.0
+      - run: ./devops test core --framework net10.0 --filter 'Scope=PlatformSmoke' --hang-timeout 100s
+      - run: ./devops aot --ci --framework net10.0 --rid linux-x64
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pr-smoke
+          path: artifacts/test/runs
+
+  selected:
+    needs: plan
+    uses: ./.github/workflows/build.yml
+    with:
+      selection: ${{ needs.plan.outputs.selection }}
+
+  pr-validation:
+    needs: [plan, smoke, selected]
+    if: always() && (github.event.action != 'edited' || github.event.changes.base != null)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require the plan, smoke and selected checks
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: jq -e 'all(.[]; .result == "success")' <<< "$RESULTS"

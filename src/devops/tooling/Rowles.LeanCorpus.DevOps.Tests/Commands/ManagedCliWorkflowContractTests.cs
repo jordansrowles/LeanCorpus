@@ -7,7 +7,7 @@ public sealed class ManagedCliWorkflowContractTests
 {
     private static readonly HashSet<string> TestOptions = new(StringComparer.Ordinal)
     {
-        "--ci", "--framework", "--hang-timeout", "--count", "--profile", "--diagnostics",
+        "--ci", "--range", "--framework", "--hang-timeout", "--count", "--profile", "--diagnostics",
         "--area", "--category", "--filter", "--fail-fast", "--timeout", "--rid", "--runtime-identifier"
     };
 
@@ -23,6 +23,7 @@ public sealed class ManagedCliWorkflowContractTests
         string[] relativeFiles =
         [
             ".github/workflows/build.yml",
+            ".github/workflows/pull-request.yml",
             ".github/workflows/test-stress.yml",
             ".github/workflows/test-diagnostics.yml"
         ];

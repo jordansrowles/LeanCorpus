@@ -12,7 +12,7 @@ Stryker changes production code and runs selected tests against it. Use it when 
 
 Copy one exact path from the list. Previewing validates the path without fetching the tool. The first real run resolves Stryker.NET 5.2.0 through the SDK. The committed Core profile uses MTP on net10.0 and collects coverage per test. The default is two workers. Use `--serial` to confirm individual findings.
 
-`./devops stryker run --all` runs the entire critical profile. Allow over an hour. Even a single file requires instrumenting the assembly and collecting coverage. Mutation runs are local and opt-in. CI does not run Stryker.
+`./devops stryker run --all` runs the entire critical profile. Allow over an hour. Even a single file requires instrumenting the assembly and collecting coverage. Use the manual Mutation workflow for a hosted run. Release qualification includes the critical profile by default. Pull requests and branch pushes never start Stryker.
 
 ## Investigate a survivor
 

@@ -160,7 +160,7 @@ internal sealed class AffectedSelectionService(IProcessRunner processRunner)
                     throw new InvalidOperationException($"Invalid range '{range}': supply an explicit revision range such as A..B.");
                 }
                 paths = await ReadGitPathsAsync(root, temporaryDirectory,
-                    ["diff", "--name-only", "-z", range, "--"], cancellationToken).ConfigureAwait(false);
+                    ["diff", "--no-renames", "--name-only", "-z", range, "--"], cancellationToken).ConfigureAwait(false);
                 resolvedCommit = range;
             }
             else
@@ -207,6 +207,34 @@ internal sealed class AffectedSelectionService(IProcessRunner processRunner)
             catch (UnauthorizedAccessException)
             {
             }
+        }
+    }
+
+    internal async Task<(string Base, string Head, string MergeBase, string Checkout, IReadOnlyList<string> Paths)>
+        CompareAsync(string root, string basis, string head, CancellationToken token)
+    {
+        string logs = new ArtifactPaths(root).CreateTemporaryDirectory("ci-plan-");
+        Directory.CreateDirectory(logs);
+        try
+        {
+            async Task<string> Git(params string[] args) =>
+                (await ReadGitTextAsync(root, logs, args, token).ConfigureAwait(false)).Trim();
+
+            async Task<string> Resolve(string revision) =>
+                await Git("rev-parse", "--verify", "--end-of-options", revision + "^{commit}").ConfigureAwait(false);
+
+            string target = await Resolve(basis).ConfigureAwait(false);
+            string source = await Resolve(head).ConfigureAwait(false);
+            string ancestor = await Git("merge-base", "--all", target, source).ConfigureAwait(false);
+            if (!ancestor.All(char.IsAsciiHexDigit) || ancestor.Length != target.Length)
+                throw new InvalidOperationException("CI planning requires one unambiguous merge base.");
+            var paths = await ReadGitPathsAsync(root, logs,
+                ["diff", "--no-renames", "--name-only", "-z", ancestor, source, "--"], token).ConfigureAwait(false);
+            return (target, source, ancestor, await Resolve("HEAD").ConfigureAwait(false), paths);
+        }
+        finally
+        {
+            Directory.Delete(logs, recursive: true);
         }
     }
 

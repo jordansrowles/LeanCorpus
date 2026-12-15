@@ -2,6 +2,8 @@
 
 ## Added
 
+- Preview affected pull request checks with `./devops ci plan`. PRs run Linux smoke checks without macOS. Integration runs on main and vnext. Manual release qualification records stress and optional Stryker results.
+
 - Generate observability tables from `.config/devops/telemetry-contract.json`.
 
 - Internal `RemoveIn` annotations fail Core and Rowles.Text builds when their independently versioned removal deadlines are reached, without adding runtime or consumer package dependencies.
