@@ -33,7 +33,7 @@
         {
             module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./catalogue.js");
             string result = await module.InvokeAsync<string>("search", term);
-            titles = result.Split('\\n', StringSplitOptions.RemoveEmptyEntries);
+            titles = result.Split("\n", StringSplitOptions.RemoveEmptyEntries);
             status = titles.Length == 1 ? "1 match" : $"{titles.Length} matches";
         }
         catch (JSException error) { status = error.Message; }

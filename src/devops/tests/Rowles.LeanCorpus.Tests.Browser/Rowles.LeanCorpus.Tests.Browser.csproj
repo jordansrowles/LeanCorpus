@@ -29,7 +29,7 @@
     <ProjectReference Include="../../../core/langs/Rowles.LeanCorpus.Chinese/Rowles.LeanCorpus.Chinese.csproj" />
     <ProjectReference Include="../../../core/langs/Rowles.LeanCorpus.Japanese/Rowles.LeanCorpus.Japanese.csproj" />
   </ItemGroup>
-  <Target Name="PublishBrowserContractClient" AfterTargets="Build" Condition="'$(IsCrossTargetingBuild)' != 'true'">
+  <Target Name="PublishBrowserContractClient" AfterTargets="Build" Condition="'$(IsCrossTargetingBuild)' != 'true' and '$(BuildingSolutionFile)' != 'true'">
     <MSBuild Projects="../Rowles.LeanCorpus.Tests.BrowserApp/Rowles.LeanCorpus.Tests.BrowserApp.csproj"
              Targets="Publish" BuildInParallel="false"
              Properties="TargetFramework=$(TargetFramework);Configuration=$(Configuration);PublishDir=$(BrowserSiteDirectory);$(BrowserCompilationProperties)" />

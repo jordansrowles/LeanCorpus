@@ -759,19 +759,29 @@ internal static class CommitManager
         var ordinals = jobs.Select(group => writer.ReserveSegmentOrdinalRange(Math.Max(8, group.Count))).ToArray();
         int commitGeneration = writer.CommitGeneration;
 
+        void MergeGroup(int i)
+        {
+            mergers[i] = CreateForegroundMerger(writer);
+            int ordinal = ordinals[i];
+            outputs[i] = mergers[i].MergeAll(jobs[i], ref ordinal, commitGeneration);
+        }
+
         context.BeginPhase(CommitPhase.Merge);
         try
         {
-            Parallel.For(0, jobs.Length,
-                new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, writer.Config.MaxConcurrentMerges) },
-                i =>
-                {
-                    mergers[i] = CreateForegroundMerger(writer);
-                    int ordinal = ordinals[i];
-                    outputs[i] = mergers[i].MergeAll(jobs[i], ref ordinal, commitGeneration);
-                });
+            if (OperatingSystem.IsBrowser())
+            {
+                for (int i = 0; i < jobs.Length; i++)
+                    MergeGroup(i);
+            }
+            else
+            {
+                Parallel.For(0, jobs.Length,
+                    new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, writer.Config.MaxConcurrentMerges) },
+                    MergeGroup);
+            }
         }
-        catch (AggregateException ex)
+        catch (Exception error) when (OperatingSystem.IsBrowser() || error is AggregateException)
         {
             // Nothing was adopted: completed outputs are unreferenced and the sources remain live.
             for (int i = 0; i < jobs.Length; i++)
@@ -787,6 +797,8 @@ internal static class CommitManager
                     Diagnostics.LeanCorpusActivitySource.TraceSwallowed(cleanup, "force-merge-output-cleanup");
                 }
             }
+            if (error is not AggregateException ex)
+                throw;
             var primary = ex.InnerExceptions.FirstOrDefault(static inner => inner is OperationCanceledException)
                 ?? ex.InnerExceptions[0];
             ExceptionDispatchInfo.Capture(primary).Throw();

@@ -64,6 +64,6 @@ LEANCORPUS_BROWSER_ENGINE=firefox ./devops test browser --framework net11.0
 LEANCORPUS_BROWSER_AOT=true ./devops test browser --framework net11.0
 ```
 
-The example uses the same browser runtime as the test client. See [ADR053](../articles/ADRs/ADR053-browser-wasm-execution-and-volatile-storage.md) for the ownership rules.
+Use `LEANCORPUS_BROWSER_EXTENDED=true` to increase the larger interchange fixtures from 4,096 to 40,000 documents. See [ADR053](../articles/ADRs/ADR053-browser-wasm-execution-and-volatile-storage.md) for the ownership rules.
 
 The explicit browser suite publishes a trimmed test client. Pull requests selected by the CI planner exercise interpreted Chromium on both frameworks. Integration and release qualification exercise both browsers in interpreted and AOT modes.
