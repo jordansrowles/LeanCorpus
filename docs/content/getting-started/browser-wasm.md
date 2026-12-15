@@ -29,7 +29,7 @@ Dispose searchers and their leases before the writer and directory. Finish suspe
 
 Async ingestion can wait for a source. Indexing, flushes, merging and search still use the calling thread. Cancellation stops the next admission. Accepted work completes.
 
-The [browser catalogue](../examples/browser-wasm.md) runs the engine inside a dedicated Web Worker. Keep indexing and querying in that worker because the page cannot see its virtual files. A second runtime costs memory.
+The [browser catalogue](../examples/browser-wasm.md) runs the engine inside a dedicated Web Worker. Keep indexing and querying in that worker because the page cannot see its virtual files. A second runtime costs memory. Import `dotnet.js` statically at the top of the worker module. The runtime treats a worker that already has a message handler as one of its own threads, and startup then never completes.
 
 ## Configure the writer and searcher
 
