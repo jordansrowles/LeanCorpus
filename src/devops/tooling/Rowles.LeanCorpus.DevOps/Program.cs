@@ -61,6 +61,7 @@ internal static partial class Program
         root.Add(test);
         root.Add(aot);
         root.Add(snowball);
+        root.Add(BuildCiCommand(handler, repository));
         root.Add(BuildStrykerCommand(handler, repository));
         root.Add(lexicon);
         root.Add(BuildLabCommand(handler, repository));
@@ -1726,6 +1727,7 @@ internal sealed class UnimplementedCommandHandler(TextWriter error) : ICommandHa
 
     public int Snowball(SnowballCommandOptions options) => Missing("snowball");
 
+    public int CiPlan(CiPlanOptions options) => Missing("ci plan");
     public int Stryker(StrykerCommandOptions options) => Missing("stryker");
     public int Lexicon(LexiconCommandOptions options) => Missing("lexicon");
 

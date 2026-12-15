@@ -46,6 +46,8 @@ internal interface ICommandHandler
 
     int Snowball(SnowballCommandOptions options);
 
+    int CiPlan(CiPlanOptions options);
+
     int Stryker(StrykerCommandOptions options);
     int Lexicon(LexiconCommandOptions options);
 }

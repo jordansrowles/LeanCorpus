@@ -18,6 +18,10 @@ on:
         required: true
         default: all
         type: string
+      base:
+        description: Immediate base SHA for affected stress runs. Defaults to the first parent.
+        type: string
+        default: ''
       count:
         description: Number of times to execute each resolved test target
         required: true
@@ -64,11 +68,74 @@ on:
         default: 'off'
         type: string
 
+  workflow_call:
+    inputs:
+      campaign:
+        type: string
+        default: stress
+      linux:
+        description: Run on Linux
+        default: true
+        type: boolean
+      windows:
+        description: Run on Windows
+        default: true
+        type: boolean
+      suite:
+        description: Test suite, e.g. all, core, text, affected, aot
+        default: all
+        type: string
+      base:
+        description: Immediate base SHA for affected stress runs. Defaults to the first parent.
+        type: string
+        default: ''
+      count:
+        description: Number of times to execute each resolved test target
+        default: 5
+        type: number
+      chaos_iterations:
+        description: FsCheck/chaos iterations inside each test execution
+        default: 100
+        type: number
+      framework:
+        description: Framework override. Blank = all supported frameworks
+        required: false
+        default: ''
+        type: string
+      area:
+        description: Optional comma-separated test areas
+        required: false
+        default: ''
+        type: string
+      category:
+        description: Optional comma-separated test categories
+        required: false
+        default: ''
+        type: string
+      filter:
+        description: Optional MTP/xUnit test filter
+        required: false
+        default: ''
+        type: string
+      fail_fast:
+        description: Stop after the first failing target execution
+        default: false
+        type: boolean
+      hang_timeout:
+        description: MTP hang timeout, e.g. 100s, 2m, or off
+        default: 100s
+        type: string
+      process_timeout:
+        description: Optional outer target-process timeout, e.g. 10m or off
+        required: false
+        default: 'off'
+        type: string
+
 permissions:
   contents: read
 
 concurrency:
-  group: test-stress-${{ github.ref }}
+  group: test-stress-${{ github.run_id }}-${{ inputs.campaign || 'stress' }}
   cancel-in-progress: false
 
 jobs:
@@ -93,6 +160,8 @@ jobs:
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
 
       - name: Setup .NET 10
         uses: actions/setup-dotnet@v5
@@ -138,6 +207,7 @@ jobs:
         shell: pwsh
         env:
           CHAOS_ITERATIONS: ${{ inputs.chaos_iterations }}
+          BASE_SHA: ${{ inputs.base }}
           TEST_SUITE: ${{ inputs.suite }}
           TEST_COUNT: ${{ inputs.count }}
           TEST_FRAMEWORK: ${{ inputs.framework }}
@@ -148,6 +218,21 @@ jobs:
           TEST_HANG_TIMEOUT: ${{ inputs.hang_timeout }}
           TEST_PROCESS_TIMEOUT: ${{ inputs.process_timeout }}
         run: |
+          $range = $null
+          if ($env:TEST_SUITE -ieq 'affected') {
+              $base = if ($env:BASE_SHA) { $env:BASE_SHA } else { 'HEAD^' }
+              $plan = & ./devops ci plan --base $base --head HEAD --profile pr
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              $selection = $plan | ConvertFrom-Json
+              if ($selection.suite -eq 'affected') {
+                  $range = $selection.range
+              } elseif ($selection.proposedSuite -eq 'none') {
+                  throw 'No executable stress targets. Select a suite explicitly.'
+              } else {
+                  Write-Host 'Using all non-browser suites for broad stress selection.'
+                  $env:TEST_SUITE = 'all'
+              }
+          }
           $testArgs = @(
               'test',
               $env:TEST_SUITE,
@@ -160,6 +245,7 @@ jobs:
               $env:TEST_HANG_TIMEOUT
           )
 
+          if ($range) { $testArgs += @('--range', $range) }
           if (-not [string]::IsNullOrWhiteSpace($env:TEST_FRAMEWORK)) {
               $testArgs += @('--framework', $env:TEST_FRAMEWORK)
           }
@@ -187,7 +273,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: test-stress-linux
+          name: test-${{ inputs.campaign || 'stress' }}-linux
           path: artifacts/test/runs
           if-no-files-found: warn
 
@@ -198,6 +284,8 @@ jobs:
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
 
       - name: Setup .NET 10
         uses: actions/setup-dotnet@v5
@@ -243,6 +331,7 @@ jobs:
         shell: pwsh
         env:
           CHAOS_ITERATIONS: ${{ inputs.chaos_iterations }}
+          BASE_SHA: ${{ inputs.base }}
           TEST_SUITE: ${{ inputs.suite }}
           TEST_COUNT: ${{ inputs.count }}
           TEST_FRAMEWORK: ${{ inputs.framework }}
@@ -253,6 +342,21 @@ jobs:
           TEST_HANG_TIMEOUT: ${{ inputs.hang_timeout }}
           TEST_PROCESS_TIMEOUT: ${{ inputs.process_timeout }}
         run: |
+          $range = $null
+          if ($env:TEST_SUITE -ieq 'affected') {
+              $base = if ($env:BASE_SHA) { $env:BASE_SHA } else { 'HEAD^' }
+              $plan = & ./devops ci plan --base $base --head HEAD --profile pr
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              $selection = $plan | ConvertFrom-Json
+              if ($selection.suite -eq 'affected') {
+                  $range = $selection.range
+              } elseif ($selection.proposedSuite -eq 'none') {
+                  throw 'No executable stress targets. Select a suite explicitly.'
+              } else {
+                  Write-Host 'Using all non-browser suites for broad stress selection.'
+                  $env:TEST_SUITE = 'all'
+              }
+          }
           $testArgs = @(
               'test',
               $env:TEST_SUITE,
@@ -265,6 +369,7 @@ jobs:
               $env:TEST_HANG_TIMEOUT
           )
 
+          if ($range) { $testArgs += @('--range', $range) }
           if (-not [string]::IsNullOrWhiteSpace($env:TEST_FRAMEWORK)) {
               $testArgs += @('--framework', $env:TEST_FRAMEWORK)
           }
@@ -292,6 +397,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: test-stress-windows
+          name: test-${{ inputs.campaign || 'stress' }}-windows
           path: artifacts/test/runs
           if-no-files-found: warn

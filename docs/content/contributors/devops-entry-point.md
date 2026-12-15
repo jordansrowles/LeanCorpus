@@ -226,7 +226,7 @@ an hour. Even a single file requires assembly instrumentation.
 
 Find logs and HTML and JSON reports under `artifacts/stryker/runs/<id>/`.
 Inspect surviving mutants even when the tool exits successfully. Mutation
-scores have no release threshold and CI never invokes Stryker. See
+scores have no release threshold. Hosted runs require a manual dispatch. See
 [ADR006](../articles/ADRs/ADR006-stryker-deferred.md).
 
 ## Benchmarks
@@ -391,11 +391,28 @@ tasks that are not command routes.
 
 ## CI contract
 
-`.github/workflows/build.yml` is the required validation contract. The DevOps entry point and CI should use equivalent commands where practical, but local-only diagnostics and expensive repeated benchmarks should remain opt-in unless they are intentionally promoted to merge validation.
+### Pull requests
 
-CI bootstraps the checked-out DevOps host with `pwsh -NoProfile -File ./devops.ps1 bootstrap` and invokes the root apphost directly for product builds, tests, AOT, diagnostics, `report all`, package archive validation, package consumers and the manual benchmark workflow.
+The Pull request workflow runs a Linux smoke job and a managed plan. It checks out the merge result and compares the PR head with its immediate base, including on stacked branches. Use a complete Git history and reproduce the plan locally with the appropriate base.
 
-When changing routing, inspect both local callers and workflow callers before removing an option or alias.
+```bash
+./devops ci plan --base origin/main --head HEAD --profile pr
+./devops ci plan --base origin/main --head HEAD --profile observe
+```
+
+The JSON records source and target commits, merge base, checkout, changed files, proposed targets, fallback reasons and actual jobs. For an affected plan, pass the emitted range to `./devops test affected --range <range> --ci`. Plain `affected` inspects local edits. Use `test all` for a broad fallback and run any listed browser jobs separately.
+
+The repository variable `CI_PR_PROFILE` controls rollout. The default `observe` runs the wider Linux and Windows jobs while retaining the proposed selection in the `ci-plan` artefact. Review failures against the proposed jobs **and test areas**. Set the variable to `pr` after checking coverage of shared inputs, both frameworks and platform-specific failures. Restore `observe` to widen checks again. Neither mode schedules macOS. Require `pr-validation` in branch protection once it has reported successfully and retire obsolete per-job requirements.
+
+### Integration and release
+
+Build runs on pushes to main and vnext, or by manual dispatch. Its reusable jobs also serve PRs and release qualification. Only eligible main Build runs can supply the existing deployment workflow.
+
+In **Release qualification**, select a branch or tag and supply its full commit SHA. A mismatch stops the run. The workflow runs integration, repeated chaos, admission, operation drain and deterministic scheduling tests on Linux and Windows and one Ubuntu mutation job in parallel. Deselect mutation to record an explicit opt-out. Inspect `qualification.json`, `validation.json`, the test run manifests and the mutation reports. A missing requested report or a cancelled required job prevents a passing result.
+
+Use **Test Stress** with suite `affected` and an explicit immediate base SHA for a wider change. Omitting the base selects the first parent. The existing area, category, filter, repetition and chaos iteration controls remain available. For a standalone **Mutation** dispatch, leave the file blank for the whole profile or enter an exact path from `./devops stryker list`.
+
+See [ADR063](../articles/ADRs/ADR063-ci-validation-profiles.md) for the decision.
 
 ## Validate optional compression packages for release
 
