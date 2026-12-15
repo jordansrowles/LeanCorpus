@@ -17,6 +17,8 @@ Exercise the published native executable on the target OS and architecture. Chec
 
 Install Chromium using the generated Playwright script for the relevant suite. Follow the [browser setup instructions](../devops-entry-point.md#test-suites) for prerequisites and paths. Check navigation, keyboard access and narrow viewports on the rendered site. For Orchard, use `./devops test server-orchard-functional --framework net10.0`. Browser suites require explicit selection outside the normal `test all` run.
 
+Run `./devops test browser --framework net10.0` to exercise [browser WebAssembly](../../getting-started/browser-wasm.md). The Playwright host exchanges index fixtures with the published app. A truncated integer must leave the CodecKit reader unchanged. Closing one compound reader must keep the others usable.
+
 ## Generators and analysers
 
 ```bash

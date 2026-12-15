@@ -14,6 +14,8 @@
           href: getting-started/05-configuration-reference.md
         - name: Index handles, dependency injection and options
           href: getting-started/06-hosting.md
+        - name: Browser WebAssembly
+          href: getting-started/browser-wasm.md
     - name: Concepts
       href: concepts/index.md
       items:
@@ -43,6 +45,8 @@
     - name: Examples
       href: examples/index.md
       items:
+        - name: Browser catalogue
+          href: examples/browser-wasm.md
         - name: Linux kernel code search
           href: examples/linux-kernel-code-search.md
     - name: Migrating from Lucene.NET

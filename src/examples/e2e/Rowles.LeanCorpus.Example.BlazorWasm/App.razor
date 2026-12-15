@@ -1,0 +1,49 @@
+@namespace Rowles.LeanCorpus.Example.BlazorWasm
+@using Microsoft.JSInterop
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+<h1>Search a browser catalogue</h1>
+<p>A dedicated worker builds and searches the index. Reloading this page discards it.</p>
+<label>Search one word <input @bind="term" /></label>
+<button @onclick="Search" disabled="@busy">Search</button>
+<p role="status">@status</p>
+<ul>@foreach (string title in titles) { <li>@title</li> }</ul>
+
+@code {
+    private IJSObjectReference? module;
+    private string term = "browser";
+    private string status = "Building catalogue";
+    private string[] titles = [];
+    private bool busy = true;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        await Search();
+        StateHasChanged();
+    }
+
+    private async Task Search()
+    {
+        titles = [];
+        if (string.IsNullOrWhiteSpace(term)) { status = "Enter one search word"; return; }
+        busy = true;
+        try
+        {
+            module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./catalogue.js");
+            string result = await module.InvokeAsync<string>("search", term);
+            titles = result.Split('\\n', StringSplitOptions.RemoveEmptyEntries);
+            status = titles.Length == 1 ? "1 match" : $"{titles.Length} matches";
+        }
+        catch (JSException error) { status = error.Message; }
+        finally { busy = false; }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (module is null) return;
+        await module.InvokeVoidAsync("closeCatalogue");
+        await module.DisposeAsync();
+    }
+}

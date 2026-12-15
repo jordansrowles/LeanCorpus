@@ -49,6 +49,9 @@ internal static class CiPlanner
 
         Include("linux-tests", selection is not null);
         Include("windows-tests", windows);
+        Include("engine-browser-linux", Suite("browser") || Suite("text") ||
+            paths.Any(p => p.StartsWith("src/core/Rowles.LeanCorpus/", StringComparison.Ordinal) ||
+                           p.StartsWith("src/core/langs/", StringComparison.Ordinal)));
         Include("coverage", paths.Any(p => p.Contains("Coverage", StringComparison.OrdinalIgnoreCase)));
         Include("docs-site", docs || Suite("docs-site"));
         Include("package-validation", packages);

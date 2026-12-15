@@ -2,6 +2,8 @@
 
 ## Added
 
+- Run browser WebAssembly contracts with `./devops test browser`. Affected PRs use interpreted Chromium on both frameworks. Integration and release qualification also run Firefox and WASM AOT. (#138)
+
 - Preview affected pull request checks with `./devops ci plan`. PRs run Linux smoke checks without macOS. Integration runs on main and vnext. Manual release qualification records stress and optional Stryker results.
 
 - Generate observability tables from `.config/devops/telemetry-contract.json`. Package validation follows the Server.Client, Server.AdminUI and Server.AdminUI.DI names.

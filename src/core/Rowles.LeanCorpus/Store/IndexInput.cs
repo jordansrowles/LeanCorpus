@@ -42,6 +42,8 @@ public sealed unsafe class IndexInput : IDisposable
     private int _ownerLeaseReleased;
     private int _fileLeaseReleased;
     private byte* _ptr;
+    private readonly bool _browserView;
+    private BrowserCompoundMapping? _browserMapping;
 
     /// <summary>
     /// Opens a file at <paramref name="filePath"/> as a memory-mapped read-only input.
@@ -88,6 +90,18 @@ public sealed unsafe class IndexInput : IDisposable
             _accessor = null;
             _ptr = null;
             Diagnostics.StoreTelemetry.RecordInputOpened(sharedSlice: false);
+            return;
+        }
+
+        // Only immutable compound segments held under a directory lease can be shared.
+        // The private mapping owner has no lease and follows the ordinary mmap path.
+        if (OperatingSystem.IsBrowser() && fileLease is not null && filePath.EndsWith(".cfs", StringComparison.Ordinal))
+        {
+            _browserView = true;
+            _browserMapping = BrowserCompoundMapping.Acquire(filePath, offset, _length);
+            _ptr = _browserMapping.Owner._ptr;
+            _mappingIdentity = _browserMapping.Owner.MappingIdentity;
+            Diagnostics.StoreTelemetry.RecordInputOpened(sharedSlice: true);
             return;
         }
 
@@ -965,6 +979,13 @@ public sealed unsafe class IndexInput : IDisposable
                 }
             }
 
+            if (_browserMapping is { } mapping)
+            {
+                mapping.Release();
+                _browserMapping = null;
+                _ptr = null;
+            }
+
             if (_fileLease is not null && Volatile.Read(ref _fileLeaseReleased) == 0)
             {
                 try
@@ -990,7 +1011,7 @@ public sealed unsafe class IndexInput : IDisposable
         {
             if (_sharedMappingOwner is not null)
                 Interlocked.Decrement(ref _sharedMappingOwner._activeSharedSlices);
-            Diagnostics.StoreTelemetry.RecordInputReleased(sharedSlice: _sharedMappingOwner is not null);
+            Diagnostics.StoreTelemetry.RecordInputReleased(sharedSlice: _sharedMappingOwner is not null || _browserView);
         }
 
         if (failures is { Count: 1 })
