@@ -167,7 +167,7 @@ jobs:
         env: { CHAOS_ITERATIONS: 25 }
         run: |
           if ($env:CI_RANGE) {
-            ./devops test affected --range $env:CI_RANGE --ci --framework '${{ matrix.framework }}' --hang-timeout 100s
+            ./devops test affected --range $env:CI_RANGE --framework '${{ matrix.framework }}' --hang-timeout 100s
           } else {
             ./devops test all --ci --framework '${{ matrix.framework }}' --hang-timeout 100s
           }
@@ -341,7 +341,10 @@ jobs:
           CHAOS_ITERATIONS: 25
         run: |
           if ($env:CI_RANGE) {
-            ./devops.exe test affected --range $env:CI_RANGE --ci --hang-timeout 100s
+            foreach ($framework in @("net10.0", "net11.0")) {
+              ./devops.exe test affected --range $env:CI_RANGE --framework $framework --hang-timeout 100s
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
           } else {
             ./devops.exe test all --ci --hang-timeout 100s
           }

@@ -400,7 +400,7 @@ The Pull request workflow runs a Linux smoke job and a managed plan. It checks o
 ./devops ci plan --base origin/main --head HEAD --profile observe
 ```
 
-The JSON records source and target commits, merge base, checkout, changed files, proposed targets, fallback reasons and actual jobs. For an affected plan, pass the emitted range to `./devops test affected --range <range> --ci`. Plain `affected` inspects local edits. Use `test all` for a broad fallback and run any listed browser jobs separately.
+The JSON records source and target commits, merge base, checkout, changed files, proposed targets, fallback reasons and actual jobs. For an affected plan, pass the emitted range to `./devops test affected --range <range> --framework net10.0` and repeat for net11.0. Reserve `--ci` for prebuilt test outputs. Plain `affected` inspects local edits. Use `test all` for a broad fallback and run any listed browser jobs separately.
 
 The repository variable `CI_PR_PROFILE` controls rollout. The default `observe` runs the wider Linux and Windows jobs while retaining the proposed selection in the `ci-plan` artefact. Review failures against the proposed jobs **and test areas**. Set the variable to `pr` after checking coverage of shared inputs, both frameworks and platform-specific failures. Restore `observe` to widen checks again. Neither mode schedules macOS. Require `pr-validation` in branch protection once it has reported successfully and retire obsolete per-job requirements.
 
