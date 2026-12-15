@@ -1479,6 +1479,8 @@ public sealed class CommandLineContractTests
             return 0;
         }
 
+        public int CiPlan(CiPlanOptions options) { Calls.Add(options); return 0; }
+
         public int Stryker(StrykerCommandOptions options)
         {
             Calls.Add(options);

@@ -2,10 +2,10 @@
 adr: ADR006
 title: "Run scoped Stryker.NET mutation tests locally through DevOps"
 date: 2026-06-17
-last-updated: 2026-12-14
+last-updated: 2026-12-15
 status: Accepted
 version-added: 2.0.0
-summary: "Run the critical profile on demand through DevOps and keep mutation testing out of CI."
+summary: "Run the critical profile on demand through DevOps and reserve hosted mutation testing for manual workflows."
 areas: [testing, tooling]
 ---
 
@@ -43,7 +43,7 @@ The upstream issue linked at the time was
 
 ## Decision
 
-The managed DevOps host runs Stryker.NET on explicit request only. Stryker.NET stays out of CI and the tool manifest. Mutation testing is
+The managed DevOps host runs Stryker.NET on explicit request only. Automatic PR and branch runs exclude Stryker.NET. Manual hosted runs follow [ADR063](ADR063-ci-validation-profiles.md). Mutation testing is
 not a release gate and LeanCorpus does not publish a mutation score.
 
 Since the December 2026 re-evaluation, Stryker.NET 5.2.0 or later may be used locally as a
@@ -85,15 +85,14 @@ concurrency 2 and 4 gave identical per-mutant verdicts on the CodecKit scope, an
 `perTest` coverage lost no kills against `off`. `LibraryImport`, System.Text.Json source
 generation and the LeanCorpus source generator all mutate and compile.
 
-CI integration remains deferred because each Core run still pays several minutes of fixed cost
+Automatic mutation testing remains deferred because each Core run still pays several minutes of fixed cost
 (Stryker instruments the whole assembly), test filters must be chosen by hand, and one
 concurrency issue remains open upstream. The local DevOps route pins 5.2.0 through SDK tool execution and requires an explicit file or the whole critical profile.
 
 ## Consequences
 
-- Mutation runs are a local investigation tool. The critical profile and the `Mutation`
-  test scope are committed; other configurations and all reports stay out of the
-  repository. Only an explicit run resolves the tool through the SDK.
+- Mutation runs support local investigation and manual qualification. The critical profile and the `Mutation`
+  test scope are committed; reports remain outside version control. Only an explicit run resolves the tool through the SDK.
 - A file added to the profile needs guard tests marked in the same change. A test that
   reads process-wide counters must assert exact deltas in a non-parallel collection, or
   its verdict changes with scheduling.
@@ -105,8 +104,7 @@ concurrency issue remains open upstream. The local DevOps route pins 5.2.0 throu
   diagnostic workflows take it as an input.
 - Surviving mutants from the re-evaluation feed the chaos-testing work (#126), in particular
   directory `fsync` and `fsync` failure handling, which ordinary assertions cannot observe.
-- Re-adoption into CI is not a configuration-only change. It needs a filter
-  strategy per test area, cost limits and a superseding ADR.
+- The manual hosted exception uses the existing critical filter and the cost limit in ADR063.
 
 ## Changes
 
@@ -116,3 +114,4 @@ concurrency issue remains open upstream. The local DevOps route pins 5.2.0 throu
 | 2026-12-12 | Amended | Corrected the failure cause from the reproduced 4.14.2 run, confirmed the fix in 4.16.0 and 5.2.0, and allowed scoped local use of Stryker.NET 5.2 or later with the MTP runner. CI and tooling integration remain deferred. | #124 |
 | 2026-12-13 | Amended | Added the committed critical profile, the `Mutation` test scope and the Windows narrowed-run rule. | #124 |
 | 2026-12-14 | Amended | Added manual DevOps discovery and execution while keeping Stryker out of CI. | #124 |
+| 2026-12-15 | Amended | Allow manual hosted mutation testing under ADR063. | ADR063 |

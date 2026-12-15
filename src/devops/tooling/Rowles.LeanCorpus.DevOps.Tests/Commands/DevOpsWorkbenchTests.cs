@@ -873,6 +873,7 @@ public sealed class DevOpsWorkbenchTests
         public int BackupRestoreMatrix(BackupRestoreMatrixCommandOptions options) => 0;
         public int Snowball(SnowballCommandOptions options) => 0;
 
+        public int CiPlan(CiPlanOptions options) => 0;
         public int Stryker(StrykerCommandOptions options) => 0;
         public int Lexicon(LexiconCommandOptions options) => 0;
     }
