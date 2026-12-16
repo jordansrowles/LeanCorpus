@@ -66,7 +66,7 @@ public static partial class BrowserCases
     {
         yield return Document("accepted-before-cancel");
         await Task.Yield();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         token.ThrowIfCancellationRequested();
         yield return Document("not-accepted");
     }

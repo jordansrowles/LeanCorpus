@@ -209,7 +209,7 @@ internal sealed class PhysicalIndexRuntime : IDisposable, IAsyncDisposable, ILif
     {
         var close = CloseAsync(CancellationToken.None);
         if (OperatingSystem.IsBrowser() && !close.IsCompleted)
-            throw new InvalidOperationException("Browser close is awaiting active operations or searcher leases. Release them and await DisposeAsync to complete ownership cleanup.");
+            throw new InvalidOperationException("Browser close is awaiting active operations or searcher leases. Release them and await DisposeAsync to complete ownership cleanup."); // NOSONAR S3877: retryable browser disposal (ADR053); blocking would deadlock the single thread
         close.AsTask().GetAwaiter().GetResult();
     }
 
