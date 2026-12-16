@@ -47,8 +47,8 @@ public static partial class BrowserCases
                 Expect<PlatformNotSupportedException>(() => new IndexWriter(directory, new IndexWriterConfig { DurableCommits = true }));
                 Check(!File.Exists(Path.Combine(path, "write.lock")), "Rejected durable writer retained its lock.");
                 using var recovered = new IndexWriter(directory, Settings());
-                recovered.AddDocument(Document("usable"));
-                recovered.Commit();
+                await recovered.AddDocumentAsync(Document("usable"));
+                await recovered.CommitAsync();
                 return "Unsupported durability rejected before writer ownership; reopen succeeded";
             }
 
@@ -73,7 +73,7 @@ public static partial class BrowserCases
                         if (context.Point == WriterSyncPoint.AsyncCommandAdmitted) admissions.Add(context.DocumentCount);
                     });
                     using var cancellation = new CancellationTokenSource();
-                    cancellation.Cancel();
+                    await cancellation.CancelAsync();
                     await ExpectAsync<OperationCanceledException>(async () => await writer.AddDocumentAsync(Document("cancelled"), cancellation.Token));
                     await writer.AddDocumentAsync(Document("accepted"));
                     Check(admissions.SequenceEqual([1]), "Cancellation changed admission events.");
