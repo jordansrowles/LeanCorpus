@@ -72,7 +72,7 @@ public static partial class BrowserCases
             long length = new FileInfo(target).Length;
             Check(length == file.Length, $"{file.Name}: length {length} != {file.Length}");
             string hash;
-            using (var input = File.OpenRead(target)) hash = Convert.ToHexString(SHA256.HashData(input));
+            await using (var input = File.OpenRead(target)) hash = Convert.ToHexString(await SHA256.HashDataAsync(input));
             Check(hash == file.Sha256, $"{file.Name}: SHA-256 mismatch");
             bytes += length;
         }
@@ -223,8 +223,9 @@ public static partial class BrowserCases
         using var searcher = new IndexSearcher(directory);
         var hits = searcher.Search(new TermQuery("body", "w3"), 5);
         report.Add("termHits", hits.TotalHits);
-        report.Add("expectedTermHits", expected.First(result => result.Key == "term:w3").TotalHits);
-        Check(hits.TotalHits > 0 && hits.TotalHits == report.Number("expectedTermHits"), "Brotli payload term mismatch.");
+        int expectedTermHits = expected.First(result => result.Key == "term:w3").TotalHits;
+        report.Add("expectedTermHits", expectedTermHits);
+        Check(hits.TotalHits > 0 && hits.TotalHits == expectedTermHits, "Brotli payload term mismatch.");
         Expect<PlatformNotSupportedException>(() => searcher.GetStoredFields(hits.ScoreDocs[0].DocId));
         int after = searcher.Search(new TermQuery("body", "w17"), 5).TotalHits;
         Check(after == expected.First(result => result.Key == "term:w17").TotalHits,
@@ -259,7 +260,7 @@ public static partial class BrowserCases
         report.Add("segmentsAfterCommit", writer.GetNrtSegments().Count);
         call.Restart();
         writer.ForceMerge(1);
-        writer.Commit();
+        await writer.CommitAsync();
         report.Add("forceMergeMs", call.Elapsed.TotalMilliseconds);
         report.Heap("end");
         using var searcher = new IndexSearcher(directory);

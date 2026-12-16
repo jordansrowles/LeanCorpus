@@ -34,7 +34,7 @@ public static partial class BrowserCases
             runtime.Dispose();
             using var reopenedDirectory = new MMapDirectory(path);
             using var reopenedWriter = new IndexWriter(reopenedDirectory, new IndexWriterConfig());
-            reopenedWriter.Commit();
+            await reopenedWriter.CommitAsync();
             return "Composed asynchronous close drains leases and allows immediate reopen";
         }
 
@@ -88,7 +88,7 @@ public static partial class BrowserCases
             await writer.CommitAsync();
             Check(writer.GetNrtSegments().Count < 4, "Automatic merges did not adopt completed output inline.");
             writer.ForceMerge(1);
-            writer.Commit();
+            await writer.CommitAsync();
             using var latest = new IndexSearcher(directory);
             Check(Count(historical) == 2 && Count(latest) == 4, "Merge broke historical reader isolation.");
             Check(directory.ListAll().Any(file => file.EndsWith(".cfs", StringComparison.Ordinal)), "Compound merge output is missing.");
@@ -105,7 +105,7 @@ public static partial class BrowserCases
         if (name == "mutation")
         {
             using var writer = new IndexWriter(directory, settings);
-            writer.AddDocument(Document("accepted"));
+            await writer.AddDocumentAsync(Document("accepted"));
             settings.DurableCommits = true;
             Expect<PlatformNotSupportedException>(writer.Commit);
             Expect<PlatformNotSupportedException>(() => writer.AddDocument(Document("rejected")));
@@ -115,7 +115,7 @@ public static partial class BrowserCases
             Expect<PlatformNotSupportedException>(writer.PrepareCommit);
             settings.MaxConcurrentFlushes = 1;
             writer.PrepareCommit();
-            writer.Commit();
+            writer.Commit(); // NOSONAR S6966: completes the synchronous two-phase commit started by PrepareCommit
             using var reader = new IndexSearcher(directory);
             Check(Count(reader) == 1, "Rejected mutable settings admitted work.");
             return "Mutable settings cannot enable durability or parallel execution";
@@ -138,8 +138,8 @@ public static partial class BrowserCases
         }
         using (var reopened = new IndexWriter(directory, settings))
         {
-            reopened.AddDocument(Document("reopened"));
-            reopened.Commit();
+            await reopened.AddDocumentAsync(Document("reopened"));
+            await reopened.CommitAsync();
         }
         using (var reader = new IndexSearcher(directory)) Check(Count(reader) == 1, "Close published uncommitted source work.");
         return "Suspended source closes without blocking and releases writer ownership on retry";
