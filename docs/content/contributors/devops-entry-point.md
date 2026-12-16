@@ -177,7 +177,16 @@ Keep repository arguments before `--`. Everything after it is passed to the benc
 
 [Choose a test technique](testing/index.md) or [replay a saved case](testing/chaos.md).
 
-`.config/devops/test-suites.json` is the canonical alias map. It maps short names to project paths or, for Native AOT, to the dedicated command route. Browser-required suites `server-orchard-functional`, `server-studio-functional` and `docs-site` are explicit-only and do not run under `test all`; `server-orchard` remains in the generic selection. Server suites default to `net11.0`; their project and registry metadata currently also declare `net10.0`.
+`.config/devops/test-suites.json` is the canonical alias map. It maps short names to project paths or, for Native AOT, to the dedicated command route. Browser-required suites `browser`, `server-orchard-functional`, `server-studio-functional` and `docs-site` are explicit-only and do not run under `test all`; `server-orchard` remains in the generic selection. Server suites default to `net11.0`; their project and registry metadata currently also declare `net10.0`.
+
+For [browser WebAssembly](../getting-started/browser-wasm.md), run the following from the repository root.
+
+```bash
+./devops lexicon build
+./devops build --project src/devops/tests/Rowles.LeanCorpus.Tests.Browser/Rowles.LeanCorpus.Tests.Browser.csproj --framework net10.0
+pwsh artifacts/bin/Rowles.LeanCorpus.Tests.Browser/release_net10.0/playwright.ps1 install --with-deps chromium firefox
+./devops test browser --ci --framework net10.0
+```
 
 The Playwright package version is centrally pinned in `Directory.Packages.props` (currently 1.63.0). Build the browser test project and install Chromium using its generated script. The managed test executor automatically checks the central pin against the selected output's `.deps.json`, verifies the Chromium executable and launches it headlessly before running a browser-required target. For Linux Orchard tests:
 

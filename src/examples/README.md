@@ -1,7 +1,7 @@
-# LeanCorpus workload example
+# LeanCorpus examples
 
-The repository retains one runnable application: the Linux kernel code-search
-workload. It indexes Linux kernel source line by line and records search and
+The repository includes a [Blazor WebAssembly catalogue](e2e/Rowles.LeanCorpus.Example.BlazorWasm/README.md) and the Linux kernel code-search
+workload. The latter indexes Linux kernel source line by line and records search and
 indexing measurements. Start with its bounded smoke flow in the
 [workload README](e2e/Rowles.LeanCorpus.Example.LinuxKernelCodeSearch/README.md).
 

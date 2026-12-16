@@ -106,7 +106,7 @@ New checkout? [Set up DevOps](../devops-entry-point.md) first. For project layou
 
 <section class="lc-feature-card">
 <h3><img class="lc-feature-icon" src="../../assets/lucide/settings.svg" alt="" aria-hidden="true">Browser tests</h3>
-<p>Exercise the documentation site and Orchard integration in Chromium.</p>
+<p>Test the documentation site and Orchard in Chromium. Exercise WebAssembly indexing in Chromium and Firefox.</p>
 <p class="lc-card-action"><a class="lc-button" href="targets.md#browser-tests">Test in a browser</a></p>
 </section>
 
