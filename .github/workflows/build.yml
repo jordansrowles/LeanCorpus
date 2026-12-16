@@ -261,8 +261,13 @@ jobs:
       # Emscripten's emcc is a Python script and the Playwright image has no Python.
       - name: Install Python for Emscripten
         if: matrix.compilation == 'aot'
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Verify Emscripten Python
+        if: matrix.compilation == 'aot'
         shell: bash
-        run: apt-get update && apt-get install -y --no-install-recommends python3
+        run: python3 -c 'import sys, ssl, multiprocessing; assert sys.version_info[:2] == (3, 12)'
       - name: Install WASM AOT workloads
         if: matrix.compilation == 'aot'
         shell: pwsh
