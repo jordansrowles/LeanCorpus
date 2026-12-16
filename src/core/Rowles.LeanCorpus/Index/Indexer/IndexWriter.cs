@@ -128,7 +128,7 @@ public sealed partial class IndexWriter : IDisposable
             ? null
             : new Diagnostics.StoreTrace(config.StoreTraceLevel);
         _resolvedIndexingConcurrency = config.IndexingConcurrency == 0
-            ? Math.Max(1, Environment.ProcessorCount)
+            ? (OperatingSystem.IsBrowser() ? 1 : Math.Max(1, Environment.ProcessorCount))
             : config.IndexingConcurrency;
         _disposeTimeout = disposeTimeout;
         _beforeAsyncConsumerExit = beforeAsyncConsumerExit;
@@ -569,6 +569,7 @@ public sealed partial class IndexWriter : IDisposable
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ThrowIfClosingOrDisposed();
+        PlatformFileSystem.ThrowIfBrowser("Index backup");
         return SnapshotManager.BackupSnapshot(snapshot, backupDirectoryPath, _directory.DirectoryPath, options, cancellationToken);
     }
 
@@ -615,9 +616,12 @@ public sealed partial class IndexWriter : IDisposable
     }
 
     private void ThrowIfClosingOrDisposed()
-        => ObjectDisposedException.ThrowIf(
+    {
+        ObjectDisposedException.ThrowIf(
             Volatile.Read(ref _closing) != 0 || Volatile.Read(ref _disposed) != 0,
             this);
+        _config.ValidatePlatform();
+    }
 
     private void DrainIndexingOperations(TimeSpan timeout)
     {
@@ -718,6 +722,7 @@ public sealed partial class IndexWriter : IDisposable
 
     internal void EnterIndexingOperation()
     {
+        _config.ValidatePlatform();
         try
         {
             _indexingOperations.Enter(this);
@@ -993,6 +998,27 @@ public sealed partial class IndexWriter : IDisposable
 
     private async ValueTask EnqueueAsyncWrite(AsyncWriteCommand command, CancellationToken cancellationToken)
     {
+        if (OperatingSystem.IsBrowser())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            // A streaming source can suspend between entering the operation and admitting a batch.
+            _config.ValidatePlatform();
+            if (AsyncIndexingDiagnostics.IsEnabled)
+            {
+                command = command with { RequestedTimestamp = System.Diagnostics.Stopwatch.GetTimestamp() };
+                AsyncIndexingDiagnostics.RecordAdmission(command.DocumentCount);
+                AsyncIndexingDiagnostics.RecordDequeued(command.RequestedTimestamp, command.DocumentCount);
+            }
+            try
+            {
+                NotifySyncPoint(WriterSyncPoint.AsyncCommandAdmitted, command.DocumentCount);
+                ProcessAsyncWriteCommand(command);
+                command.Tcs.TrySetResult();
+            }
+            catch (Exception error) { command.Tcs.TrySetException(error); }
+            finally { AsyncIndexingDiagnostics.RecordCompleted(command.RequestedTimestamp); }
+            return;
+        }
         try
         {
             var writer = EnsureAsyncWriteChannel().Writer;

@@ -24,6 +24,7 @@ public sealed class CiPlannerTests
     {
         var plan = Plan("pr", path);
         Assert.Equal("affected", plan["suite"]!.GetValue<string>());
+        Assert.Contains("engine-browser-linux", Items(plan, "jobs"));
         Assert.Contains("windows-tests", Items(plan, "jobs"));
         Assert.Contains("linux-tests", Items(plan, "jobs"));
     }

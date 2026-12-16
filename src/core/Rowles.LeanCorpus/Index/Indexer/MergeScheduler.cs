@@ -58,27 +58,31 @@ internal static class MergeScheduler
                     Interlocked.Add(ref writer.ReservedMergeBytes, SumBytes(sources));
                 }
 
+                Interlocked.Increment(ref writer.RunningMergeCount);
                 try
                 {
                     long pendingBytes = sources.Sum(static segment => segment.TotalBytes);
                     writer.Config.Metrics.RecordMergeBacklog(pendingBytes, TimeSpan.Zero);
                     // RunMerge must release the snapshot even when cancellation precedes execution.
-                    Interlocked.Increment(ref writer.RunningMergeCount);
-                    // A merge runs for seconds to minutes, so it gets its own thread (bounded by
-                    // MaxConcurrentMerges) rather than waiting for a thread-pool thread behind the
-                    // application's work; the cascade continuation runs on the same thread.
-                    var task = Task.Factory.StartNew(
-                            () => RunMerge(writer, sources, sourceFiles, outputOrdinal, commitGeneration),
-                            CancellationToken.None,
-                            TaskCreationOptions.LongRunning,
-                            TaskScheduler.Default)
-                        .ContinueWith(
-                            static (merge, state) => CascadeAfterAdoption((IndexWriter)state!, merge),
-                            writer,
-                            CancellationToken.None,
-                            TaskContinuationOptions.ExecuteSynchronously,
-                            TaskScheduler.Default);
-                    writer.MergeTasks.Add(task);
+                    if (!OperatingSystem.IsBrowser())
+                    {
+                        // A merge runs for seconds to minutes, so it gets its own thread (bounded by
+                        // MaxConcurrentMerges) rather than waiting for a thread-pool thread behind the
+                        // application's work; the cascade continuation runs on the same thread.
+                        var task = Task.Factory.StartNew(
+                                () => RunMerge(writer, sources, sourceFiles, outputOrdinal, commitGeneration),
+                                CancellationToken.None,
+                                TaskCreationOptions.LongRunning,
+                                TaskScheduler.Default)
+                            .ContinueWith(
+                                static (merge, state) => CascadeAfterAdoption((IndexWriter)state!, merge),
+                                writer,
+                                CancellationToken.None,
+                                TaskContinuationOptions.ExecuteSynchronously,
+                                TaskScheduler.Default);
+                        writer.MergeTasks.Add(task);
+                        continue;
+                    }
                 }
                 catch
                 {
@@ -89,6 +93,11 @@ internal static class MergeScheduler
                     Interlocked.Add(ref writer.ReservedMergeBytes, -SumBytes(sources));
                     throw;
                 }
+
+                // RunMerge owns reservation cleanup once execution starts. Only an
+                // adopted output can make progress towards the next inline merge.
+                if (!RunMerge(writer, sources, sourceFiles, outputOrdinal, commitGeneration))
+                    break;
             }
 
             writer.MergeTask = writer.MergeTasks.Count == 0

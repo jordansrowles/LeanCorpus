@@ -42,6 +42,8 @@ public sealed unsafe class IndexInput : IDisposable
     private int _ownerLeaseReleased;
     private int _fileLeaseReleased;
     private byte* _ptr;
+    private readonly bool _browserView;
+    private BrowserCompoundMapping? _browserMapping;
 
     /// <summary>
     /// Opens a file at <paramref name="filePath"/> as a memory-mapped read-only input.
@@ -88,6 +90,19 @@ public sealed unsafe class IndexInput : IDisposable
             _accessor = null;
             _ptr = null;
             Diagnostics.StoreTelemetry.RecordInputOpened(sharedSlice: false);
+            return;
+        }
+
+        // Only immutable compound segments held under a directory lease can be shared.
+        // The private mapping owner has no lease and follows the ordinary mmap path.
+        if (OperatingSystem.IsBrowser() && fileLease is not null && filePath.EndsWith(".cfs", StringComparison.Ordinal))
+        {
+            _browserView = true;
+            _browserMapping = BrowserCompoundMapping.Acquire(filePath, offset, _length);
+            _ptr = _browserMapping.Owner._ptr;
+            _mappingIdentity = _browserMapping.Owner.MappingIdentity;
+            _mappedViewBytes = _browserMapping.Owner._mappedViewBytes;
+            Diagnostics.StoreTelemetry.RecordInputOpened(sharedSlice: true);
             return;
         }
 
@@ -165,15 +180,18 @@ public sealed unsafe class IndexInput : IDisposable
     /// Reads this input's lifetime state for a Store snapshot. Only fields are read; no filesystem
     /// work happens, so it is safe under the directory's tracking lock.
     /// </summary>
-    internal IndexInputDiagnosticState GetDiagnosticState() => new(
+    internal IndexInputDiagnosticState GetDiagnosticState(HashSet<object>? seen = null) => new(
         _filePath,
         _fileOffset,
         _length,
-        OwnsMappedView ? _mappedViewBytes : 0,
+        CountMappedView(seen) ? _mappedViewBytes : 0,
         Volatile.Read(ref _activeSharedSlices),
         _operations.ActiveCount,
         ResourcesReleased);
     internal bool ResourcesReleased => Volatile.Read(ref _resourcesReleased) != 0;
+    internal bool CountMappedView(HashSet<object>? seen) =>
+        OwnsMappedView || (_browserMapping is not null && (seen is null || seen.Add(_mappingIdentity)));
+
     internal bool OwnsMappedView => _accessor is not null && Volatile.Read(ref _accessorDisposed) == 0;
     internal Action<IndexInputCleanupStage>? CleanupStageTestHook { get; set; }
 
@@ -937,6 +955,13 @@ public sealed unsafe class IndexInput : IDisposable
                 }
             }
 
+            if (_browserMapping is { } mapping)
+            {
+                mapping.Release();
+                _browserMapping = null;
+                _ptr = null;
+            }
+
             if (_fileLease is not null && Volatile.Read(ref _fileLeaseReleased) == 0)
             {
                 try
@@ -962,7 +987,7 @@ public sealed unsafe class IndexInput : IDisposable
         {
             if (_sharedMappingOwner is not null)
                 Interlocked.Decrement(ref _sharedMappingOwner._activeSharedSlices);
-            Diagnostics.StoreTelemetry.RecordInputReleased(sharedSlice: _sharedMappingOwner is not null);
+            Diagnostics.StoreTelemetry.RecordInputReleased(sharedSlice: _sharedMappingOwner is not null || _browserView);
         }
 
         if (failures is { Count: 1 })

@@ -133,9 +133,13 @@ are selected:
 ./devops test all --ci --framework net10.0
 ```
 
-Browser-required suites are explicit-only: `server-orchard-functional` and
+Browser suites require explicit selection. `browser`, `server-orchard-functional` and
 `docs-site` do not run as part of `./devops test all`. `server-orchard` remains
-in the generic selection. The Playwright package is pinned in
+in the generic selection. The [browser WebAssembly suite](../../docs/content/getting-started/browser-wasm.md)
+uses `./devops lexicon build` and `./devops test browser --framework net10.0`.
+Build its test project directly to publish the client before using `--ci`.
+
+The Playwright package is pinned in
 `Directory.Packages.props` (currently 1.63.0). Build the selected test project
 and install Chromium with its generated script. The managed test executor then
 checks the central package pin against the selected output's `.deps.json`,

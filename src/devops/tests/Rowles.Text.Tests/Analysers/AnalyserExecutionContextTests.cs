@@ -22,9 +22,14 @@ public sealed class AnalyserExecutionContextTests
             var firstSink = new MaterialisingTokenSink();
             var secondSink = new MaterialisingTokenSink();
 
-            Task first = Task.Run(() => analyser.Analyse("first", firstSink), cancellationToken);
-            await tokeniser.FirstCallWaiting.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
-            Task second = Task.Run(() => analyser.Analyse("second", secondSink), cancellationToken);
+            // Both calls must be able to progress even when the thread pool is saturated.
+            Task first = Task.Factory.StartNew(() => analyser.Analyse("first", firstSink),
+                cancellationToken, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            Task second = Task.Factory.StartNew(() =>
+            {
+                tokeniser.WaitForFirstCall(cancellationToken);
+                analyser.Analyse("second", secondSink);
+            }, cancellationToken, TaskCreationOptions.LongRunning, TaskScheduler.Default);
             await Task.WhenAll(first, second);
 
             Assert.Equal(["alpha"], firstSink.Tokens.Select(static token => token.Text));
@@ -137,17 +142,21 @@ public sealed class AnalyserExecutionContextTests
 
     private sealed class ConcurrentRoutingTokeniser : IShareableSpanTokeniser, IDisposable
     {
-        private readonly TaskCompletionSource _firstCallWaiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly ManualResetEventSlim _firstCallWaiting = new();
 
         private readonly ManualResetEventSlim _secondTokenRouted = new();
 
-        public Task FirstCallWaiting => _firstCallWaiting.Task;
+        public void WaitForFirstCall(CancellationToken cancellationToken)
+        {
+            if (!_firstCallWaiting.Wait(TimeSpan.FromSeconds(5), cancellationToken))
+                throw new TimeoutException("The first analysis did not start.");
+        }
 
         public void Tokenise(ReadOnlySpan<char> input, ISpanTokenSink sink)
         {
             if (input.SequenceEqual("first"))
             {
-                _firstCallWaiting.TrySetResult();
+                _firstCallWaiting.Set();
                 if (!_secondTokenRouted.Wait(TimeSpan.FromSeconds(5)))
                     throw new TimeoutException("The second analysis did not route its token.");
 
@@ -161,6 +170,7 @@ public sealed class AnalyserExecutionContextTests
 
         public void Dispose()
         {
+            _firstCallWaiting.Dispose();
             _secondTokenRouted.Dispose();
         }
     }

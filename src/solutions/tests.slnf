@@ -16,7 +16,9 @@
       "server/devops/Rowles.LeanCorpus.OrchardCore.Search.TestHost/Rowles.LeanCorpus.OrchardCore.Search.TestHost.csproj",
       "server/devops/Rowles.LeanCorpus.OrchardCore.Search.TestModule/Rowles.LeanCorpus.OrchardCore.Search.TestModule.csproj",
       "server/devops/Rowles.LeanCorpus.OrchardCore.Search.FunctionalTests/Rowles.LeanCorpus.OrchardCore.Search.FunctionalTests.csproj",
-      "devops/tests/Rowles.LeanCorpus.Tests.Analysers/Rowles.LeanCorpus.Tests.Analysers.csproj"
+      "devops/tests/Rowles.LeanCorpus.Tests.Analysers/Rowles.LeanCorpus.Tests.Analysers.csproj",
+      "devops/tests/Rowles.LeanCorpus.Tests.Browser/Rowles.LeanCorpus.Tests.Browser.csproj",
+      "devops/tests/Rowles.LeanCorpus.Tests.BrowserApp/Rowles.LeanCorpus.Tests.BrowserApp.csproj"
     ]
   }
 }
