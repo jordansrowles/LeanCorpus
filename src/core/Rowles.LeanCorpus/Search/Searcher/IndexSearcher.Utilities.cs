@@ -624,10 +624,10 @@ public sealed partial class IndexSearcher
         if (reader.TryGetSortedDocValue(fieldName, localDocId, out string value))
             return value;
 
-        if (reader.TryGetSortedSetDocValues(fieldName, localDocId, out var setValues) && setValues.Count > 0)
+        if (reader.TryGetSortedSetView(fieldName, localDocId, out var setValues) && setValues.Count > 0)
             return setValues[0];
 
-        if (reader.TryGetBinaryDocValues(fieldName, localDocId, out var binaryValues) && binaryValues.Count > 0)
+        if (reader.TryGetBinaryView(fieldName, localDocId, out var binaryValues) && binaryValues.Count > 0)
             return System.Text.Encoding.UTF8.GetString(binaryValues[0]);
 
         return "__null__";
@@ -1134,7 +1134,7 @@ public sealed partial class IndexSearcher
 
             public bool Matches(Index.Segment.SegmentReader reader, int localDocId)
             {
-                if (reader.TryGetSortedSetDocValues(Field, localDocId, out var values))
+                if (reader.TryGetSortedSetView(Field, localDocId, out var values))
                 {
                     foreach (var value in values)
                     {
@@ -1420,7 +1420,7 @@ public sealed partial class IndexSearcher
 
             if (values.IsInt64)
             {
-                if (values.Int64Values is not null)
+                if (values.Int64Values.Count > 0)
                 {
                     foreach (long value in values.Int64Values)
                         CollectNumericRangeValue(requestIndex, request, globalDocId, value);
@@ -1430,7 +1430,7 @@ public sealed partial class IndexSearcher
                     CollectNumericRangeValue(requestIndex, request, globalDocId, values.Int64Value);
                 }
             }
-            else if (values.DoubleValues is not null)
+            else if (values.DoubleValues.Count > 0)
             {
                 foreach (double value in values.DoubleValues)
                     CollectNumericRangeValue(requestIndex, request, globalDocId, value);
@@ -1496,7 +1496,7 @@ public sealed partial class IndexSearcher
             if (!values.IsInt64)
                 throw new InvalidOperationException($"Int64 range facet field '{request.Field}' has an incompatible numeric representation.");
 
-            if (values.Int64Values is not null)
+            if (values.Int64Values.Count > 0)
             {
                 foreach (long value in values.Int64Values)
                     CollectInt64RangeValue(requestIndex, request, globalDocId, value);
@@ -1542,7 +1542,7 @@ public sealed partial class IndexSearcher
             if (!values.IsInt64)
                 throw new InvalidOperationException($"Date range facet field '{request.Field}' has an incompatible numeric representation.");
 
-            if (values.Int64Values is not null)
+            if (values.Int64Values.Count > 0)
             {
                 foreach (long value in values.Int64Values)
                     CollectDateRangeValue(requestIndex, request, globalDocId, value);
@@ -1588,7 +1588,7 @@ public sealed partial class IndexSearcher
             if (!values.IsInt64)
                 throw new InvalidOperationException($"Date histogram facet field '{request.Field}' has an incompatible numeric representation.");
 
-            if (values.Int64Values is not null)
+            if (values.Int64Values.Count > 0)
             {
                 foreach (long value in values.Int64Values)
                     CollectDateHistogramValue(requestIndex, request, globalDocId, value);
@@ -1667,7 +1667,7 @@ public sealed partial class IndexSearcher
             int localDocId)
         {
             bool hasHierarchyValue = false;
-            if (reader.TryGetSortedSetDocValues(request.Field, localDocId, out var setValues))
+            if (reader.TryGetSortedSetView(request.Field, localDocId, out var setValues))
             {
                 foreach (var value in setValues)
                 {

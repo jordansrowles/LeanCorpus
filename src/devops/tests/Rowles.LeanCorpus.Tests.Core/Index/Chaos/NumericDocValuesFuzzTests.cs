@@ -92,18 +92,18 @@ public sealed class NumericDocValuesFuzzTests : IClassFixture<ChaosDirectoryFixt
             bool expectedDouble = reader.TryGetSortedNumericDocValues("d", docId, out var doubleList);
             bool actualDouble = NumericFieldValues.TryRead(reader, "d", docId, doubleAccessor, out var doubleValues);
             Assert.Equal(expectedDouble && doubleList.Count > 0, actualDouble);
-            if (actualDouble)
-                Assert.Equal(Bits(doubleList), Bits(doubleValues.DoubleValues ?? [doubleValues.DoubleValue]));
-            Assert.Equal(doubleList.Count > 1, doubleValues.DoubleValues is not null);
+            Assert.Equal(doubleList.Count > 1 ? doubleList.Count : 0, doubleValues.DoubleValues.Count);
+            for (int i = 0; i < doubleList.Count; i++)
+                Assert.Equal(BitConverter.DoubleToInt64Bits(doubleList[i]),
+                    BitConverter.DoubleToInt64Bits(doubleList.Count == 1 ? doubleValues.DoubleValue : doubleValues.DoubleValues[i]));
 
             bool expectedInt64 = reader.TryGetSortedInt64DocValues("l", docId, out var int64List);
             bool actualInt64 = NumericFieldValues.TryRead(reader, "l", docId, int64Accessor, out var int64Values);
             Assert.Equal(expectedInt64 && int64List.Count > 0, actualInt64);
-            if (actualInt64)
-                Assert.Equal(int64List, int64Values.Int64Values ?? [int64Values.Int64Value]);
-            Assert.Equal(int64List.Count > 1, int64Values.Int64Values is not null);
+            Assert.Equal(int64List.Count > 1 ? int64List.Count : 0, int64Values.Int64Values.Count);
+            for (int i = 0; i < int64List.Count; i++)
+                Assert.Equal(int64List[i],
+                    int64List.Count == 1 ? int64Values.Int64Value : int64Values.Int64Values[i]);
         }
     }
-
-    private static long[] Bits(IEnumerable<double> values) => values.Select(BitConverter.DoubleToInt64Bits).ToArray();
 }

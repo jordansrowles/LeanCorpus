@@ -506,7 +506,7 @@ public sealed partial class IndexSearcher
             // Single-valued fields are the common case: read the value in place instead of copying a slice.
             if (reader.TryGetSingleSortedNumericValue(fieldName, localDocId, out double single, out bool multiValued))
                 return single;
-            if (multiValued && reader.TryGetSortedNumericDocValues(fieldName, localDocId, out var values)
+            if (multiValued && reader.TryGetSortedNumericView(fieldName, localDocId, out var values)
                 && values.Count > 0)
                 return selector == SortValueSelector.Max ? values[^1] : values[0];
             if (reader.TryGetNumericValue(fieldName, localDocId, out double value))
@@ -574,7 +574,7 @@ public sealed partial class IndexSearcher
             int localDocId = globalId - _docBases[readerOrdinal];
             if (reader.TryGetSingleSortedInt64Value(fieldName, localDocId, out long single, out bool multiValued))
                 return single;
-            if (multiValued && reader.TryGetSortedInt64DocValues(fieldName, localDocId, out var values)
+            if (multiValued && reader.TryGetSortedInt64View(fieldName, localDocId, out var values)
                 && values.Count > 0)
                 return selector == SortValueSelector.Max ? values[^1] : values[0];
             if (reader.TryGetInt64Value(fieldName, localDocId, out long value))
@@ -602,10 +602,10 @@ public sealed partial class IndexSearcher
             int localDocId = globalId - _docBases[readerOrdinal];
             if (reader.TryGetSortedDocValue(fieldName, localDocId, out string value))
                 return value;
-            if (reader.TryGetSortedSetDocValues(fieldName, localDocId, out var values)
+            if (reader.TryGetSortedSetView(fieldName, localDocId, out var values)
                 && values.Count > 0)
                 return selector == SortValueSelector.Max ? values[^1] : values[0];
-            if (reader.TryGetBinaryDocValues(fieldName, localDocId, out var binaryValues)
+            if (reader.TryGetBinaryView(fieldName, localDocId, out var binaryValues)
                 && binaryValues.Count > 0)
                 return System.Text.Encoding.UTF8.GetString(binaryValues[0]);
         }
@@ -756,10 +756,10 @@ public sealed partial class IndexSearcher
                 ?? throw new InvalidOperationException("A geographic distance sort has no origin.");
             string pointValuesField = GeoPointDocValues.GetFieldName(sort.FieldName);
             if (resolution == SpatialPointFieldResolution.GeoPoint
-                && reader.TryGetBinaryDocValues(pointValuesField, localDocId, out var values))
+                && reader.TryGetBinaryView(pointValuesField, localDocId, out var values))
             {
                 double minimumDistance = double.PositiveInfinity;
-                foreach (byte[] value in values)
+                foreach (var value in values)
                 {
                     if (!GeoPointDocValues.TryDecode(value, out double latitude, out double longitude))
                         throw new InvalidDataException($"Geo point DocValues for field '{sort.FieldName}' are malformed.");
@@ -795,16 +795,16 @@ public sealed partial class IndexSearcher
 
             Rowles.LeanCorpus.Search.XY.XYPoint origin = sort.XYOrigin
                 ?? throw new InvalidOperationException("A Cartesian distance sort has no origin.");
-            if (!reader.TryGetBinaryDocValues(sort.FieldName, localDocId, out var values))
+            if (!reader.TryGetBinaryView(sort.FieldName, localDocId, out var values))
                 return false;
 
             double minimumSquared = double.PositiveInfinity;
-            foreach (byte[] value in values)
+            foreach (var value in values)
             {
                 if (value.Length != 2 * PackedBkdConfig.FixedBytesPerDimension)
                     throw new InvalidDataException($"XY point DocValues for field '{sort.FieldName}' are malformed.");
                 double x = XYEncodingUtils.Decode(value);
-                double y = XYEncodingUtils.Decode(value.AsSpan(PackedBkdConfig.FixedBytesPerDimension));
+                double y = XYEncodingUtils.Decode(value[PackedBkdConfig.FixedBytesPerDimension..]);
                 double dx = x - origin.X;
                 double dy = y - origin.Y;
                 double squared = dx * dx + dy * dy;
