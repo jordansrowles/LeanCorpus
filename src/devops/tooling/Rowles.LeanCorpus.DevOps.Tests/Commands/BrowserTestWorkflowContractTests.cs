@@ -184,7 +184,10 @@ public sealed class BrowserTestWorkflowContractTests
         Assert.Contains("LEANCORPUS_BROWSER_AOT", engineBrowser, StringComparison.Ordinal);
         Assert.Contains("dotnet workload install wasm-tools wasm-tools-net10", engineBrowser, StringComparison.Ordinal);
         // Emscripten needs Python and Firefox needs a $HOME owned by the container user.
-        Assert.Contains("apt-get install -y --no-install-recommends python3", engineBrowser, StringComparison.Ordinal);
+        Assert.Contains("uses: actions/setup-python@v6", engineBrowser, StringComparison.Ordinal);
+        Assert.Contains("python-version: '3.12'", engineBrowser, StringComparison.Ordinal);
+        Assert.Contains("run: python3 -c", engineBrowser, StringComparison.Ordinal);
+        Assert.DoesNotContain("apt-get", engineBrowser, StringComparison.Ordinal);
         Assert.Contains("HOME: /root", engineBrowser, StringComparison.Ordinal);
         Assert.Contains("git config --system --add safe.directory", engineBrowser, StringComparison.Ordinal);
         foreach (string suiteKey in configuration.TestSuites.Where(static pair => pair.Value.RequiresBrowser).Select(static pair => pair.Key))
