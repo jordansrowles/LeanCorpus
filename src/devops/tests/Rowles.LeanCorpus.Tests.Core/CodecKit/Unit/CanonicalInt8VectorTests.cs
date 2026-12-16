@@ -12,7 +12,7 @@ public sealed class CanonicalInt8VectorTests : IClassFixture<TestDirectoryFixtur
     public CanonicalInt8VectorTests(TestDirectoryFixture fixture) => _fixture = fixture;
 
     [Fact]
-    public void HistoricalCanonicalReader_CopiesRawRowsWithoutAllocatingPerCandidate()
+    public async Task HistoricalCanonicalReader_CopiesRawRowsWithoutAllocatingPerCandidate()
     {
         const int docCount = 5;
         const int dimension = 129;
@@ -37,25 +37,29 @@ public sealed class CanonicalInt8VectorTests : IClassFixture<TestDirectoryFixtur
                 Assert.Equal((float)((double)metadata.Offset + (double)metadata.Scale * codes[index]), decoded[index]);
         }
 
-        // Warm up past the JIT's tier-up threshold so tiering cannot land inside the measured loop.
-        for (int iteration = 0; iteration < 200; iteration++)
+        // Warm the exact measured path, including the allocation counter, on the
+        // same dedicated thread. Keep the runner and task setup outside the sample.
+        long allocated = await Task.Factory.StartNew(() =>
         {
-            reader.ReadVector(0, decoded);
-            reader.CopyCanonicalRecordTo(0, record);
-            _ = reader.GetCanonicalMetadata(0);
-            _ = reader.GetCanonicalCodes(0).Length;
-        }
-
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int iteration = 0; iteration < 256; iteration++)
-        {
-            reader.ReadVector(0, decoded);
-            reader.CopyCanonicalRecordTo(0, record);
-            _ = reader.GetCanonicalMetadata(0);
-            _ = reader.GetCanonicalCodes(0).Length;
-        }
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            _ = MeasureBatch(reader);
+            return MeasureBatch(reader);
+        }, TestContext.Current.CancellationToken, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
         Assert.Equal(0, allocated);
+
+        static long MeasureBatch(QuantisedVectorReader source)
+        {
+            Span<float> vector = stackalloc float[dimension];
+            Span<byte> row = stackalloc byte[CanonicalInt8VectorMetadata.Size + dimension];
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int iteration = 0; iteration < 256; iteration++)
+            {
+                source.ReadVector(0, vector);
+                source.CopyCanonicalRecordTo(0, row);
+                _ = source.GetCanonicalMetadata(0);
+                _ = source.GetCanonicalCodes(0).Length;
+            }
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        }
     }
 }
