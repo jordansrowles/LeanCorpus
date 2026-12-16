@@ -1001,6 +1001,8 @@ public sealed partial class IndexWriter : IDisposable
         if (OperatingSystem.IsBrowser())
         {
             cancellationToken.ThrowIfCancellationRequested();
+            // A streaming source can suspend between entering the operation and admitting a batch.
+            _config.ValidatePlatform();
             if (AsyncIndexingDiagnostics.IsEnabled)
             {
                 command = command with { RequestedTimestamp = System.Diagnostics.Stopwatch.GetTimestamp() };

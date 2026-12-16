@@ -36,8 +36,11 @@ internal sealed class BrowserCompoundMapping
         {
             if (_readers == 1)
             {
+                // Cleanup can release the pointer before failing. A retry must
+                // leave any replacement acquired for the same range intact.
+                if (s_ranges.TryGetValue(_range, out var current) && ReferenceEquals(current, this))
+                    s_ranges.Remove(_range);
                 Owner.Dispose();
-                s_ranges.Remove(_range);
             }
             _readers--;
         }
