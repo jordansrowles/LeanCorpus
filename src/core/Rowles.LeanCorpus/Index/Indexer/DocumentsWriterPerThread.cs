@@ -6,6 +6,7 @@ using Rowles.LeanCorpus.Codecs.ShapeDocValues;
 using Rowles.LeanCorpus.Codecs.StoredFields;
 using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Document.Fields;
+using Rowles.LeanCorpus.Index.Indexer.Columns;
 using Rowles.LeanCorpus.Index.Indexer.Postings;
 using Rowles.LeanCorpus.Index.Segment;
 using Rowles.LeanCorpus.Search.Geo;
@@ -46,14 +47,10 @@ internal sealed class DocumentsWriterPerThread : IDisposable
     internal List<string> StoredFieldIdToName = [];
     private Dictionary<string, int> _storedFieldNameToId = new(StringComparer.Ordinal);
 
-    internal Dictionary<string, Dictionary<int, double>> NumericIndex = new();
-    internal Dictionary<string, Dictionary<int, long>> Int64Index = new();
-    internal Dictionary<string, List<double>> NumericDocValues = new(StringComparer.Ordinal);
-    internal Dictionary<string, List<long>> Int64DocValues = new(StringComparer.Ordinal);
+    internal Dictionary<string, NumericColumn<double>> NumericColumns = new();
+    internal Dictionary<string, NumericColumn<long>> Int64Columns = new();
     internal Dictionary<string, List<string?>> SortedDocValues = new(StringComparer.Ordinal);
     internal Dictionary<string, Dictionary<int, List<string>>> SortedSetDocValues = new(StringComparer.Ordinal);
-    internal Dictionary<string, Dictionary<int, List<double>>> SortedNumericDocValues = new(StringComparer.Ordinal);
-    internal Dictionary<string, Dictionary<int, List<long>>> Int64SortedDocValues = new(StringComparer.Ordinal);
     internal Dictionary<string, Dictionary<int, List<byte[]>>> BinaryDocValues = new(StringComparer.Ordinal);
     internal Dictionary<string, Dictionary<int, ReadOnlyMemory<float>>> Vectors = new(StringComparer.Ordinal);
     internal Dictionary<string, PackedBkdFieldBuffer> PackedBkdFields = new(StringComparer.Ordinal);
@@ -164,14 +161,10 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         StoredFieldIdToName = [];
         _storedFieldNameToId = new(StringComparer.Ordinal);
         _bufferUsages = new(StringComparer.Ordinal);
-        NumericIndex = new();
-        Int64Index = new();
-        NumericDocValues = new(StringComparer.Ordinal);
-        Int64DocValues = new(StringComparer.Ordinal);
+        NumericColumns = new();
+        Int64Columns = new();
         SortedDocValues = new(StringComparer.Ordinal);
         SortedSetDocValues = new(StringComparer.Ordinal);
-        SortedNumericDocValues = new(StringComparer.Ordinal);
-        Int64SortedDocValues = new(StringComparer.Ordinal);
         BinaryDocValues = new(StringComparer.Ordinal);
         Vectors = new(StringComparer.Ordinal);
         PackedBkdFields = new(StringComparer.Ordinal);
@@ -863,27 +856,12 @@ internal sealed class DocumentsWriterPerThread : IDisposable
             AddSortedSetDocValue(fieldName, docId, value);
     }
 
-    private void IndexNumericField(string fieldName, double value, int docId, bool storeDocValues = true)
+    private void IndexNumericField(string fieldName, double value, int docId, bool storeDocValues)
     {
         FieldNames.Add(fieldName);
-        if (!NumericIndex.TryGetValue(fieldName, out var fieldMap))
-        {
-            fieldMap = new Dictionary<int, double>();
-            NumericIndex[fieldName] = fieldMap;
-        }
-        fieldMap[docId] = value;
-
-        if (storeDocValues)
-        {
-            if (!NumericDocValues.TryGetValue(fieldName, out var dvList))
-            {
-                dvList = new List<double>();
-                NumericDocValues[fieldName] = dvList;
-            }
-            while (dvList.Count <= docId) dvList.Add(0);
-            dvList[docId] = value;
-            AddSortedNumericDocValue(fieldName, docId, value);
-        }
+        if (!NumericColumns.TryGetValue(fieldName, out var column))
+            NumericColumns[fieldName] = column = new NumericColumn<double>(storeDocValues);
+        column.Add(docId, value, storeDocValues);
         _estimatedRamBytes += 24;
     }
 
@@ -904,62 +882,13 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         values.Add(value);
     }
 
-    private void AddSortedNumericDocValue(string fieldName, int docId, double value)
-    {
-        if (!SortedNumericDocValues.TryGetValue(fieldName, out var fieldMap))
-        {
-            fieldMap = new Dictionary<int, List<double>>();
-            SortedNumericDocValues[fieldName] = fieldMap;
-        }
-
-        if (!fieldMap.TryGetValue(docId, out var values))
-        {
-            values = [];
-            fieldMap[docId] = values;
-        }
-
-        values.Add(value);
-    }
-
-    private void IndexInt64Field(string fieldName, long value, int docId, bool storeDocValues = true)
+    private void IndexInt64Field(string fieldName, long value, int docId, bool storeDocValues)
     {
         FieldNames.Add(fieldName);
-        if (!Int64Index.TryGetValue(fieldName, out var fieldMap))
-        {
-            fieldMap = new Dictionary<int, long>();
-            Int64Index[fieldName] = fieldMap;
-        }
-        fieldMap[docId] = value;
-
-        if (storeDocValues)
-        {
-            if (!Int64DocValues.TryGetValue(fieldName, out var dvList))
-            {
-                dvList = new List<long>();
-                Int64DocValues[fieldName] = dvList;
-            }
-            while (dvList.Count <= docId) dvList.Add(0);
-            dvList[docId] = value;
-            AddSortedInt64DocValue(fieldName, docId, value);
-        }
+        if (!Int64Columns.TryGetValue(fieldName, out var column))
+            Int64Columns[fieldName] = column = new NumericColumn<long>(storeDocValues);
+        column.Add(docId, value, storeDocValues);
         _estimatedRamBytes += 24;
-    }
-
-    private void AddSortedInt64DocValue(string fieldName, int docId, long value)
-    {
-        if (!Int64SortedDocValues.TryGetValue(fieldName, out var fieldMap))
-        {
-            fieldMap = new Dictionary<int, List<long>>();
-            Int64SortedDocValues[fieldName] = fieldMap;
-        }
-
-        if (!fieldMap.TryGetValue(docId, out var values))
-        {
-            values = [];
-            fieldMap[docId] = values;
-        }
-
-        values.Add(value);
     }
 
     private void AddBinaryDocValue(string fieldName, int docId, string value)

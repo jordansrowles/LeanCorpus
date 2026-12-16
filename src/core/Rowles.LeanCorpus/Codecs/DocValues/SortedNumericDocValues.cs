@@ -80,7 +80,7 @@ internal static class SortedNumericDocValuesWriter
         return true;
     }
 
-    private static void WritePackedDoubles(IBufferWriter<byte> bw, IReadOnlyList<double> values)
+    internal static void WritePackedDoubles(IBufferWriter<byte> bw, IReadOnlyList<double> values)
     {
         if (values.Count == 0)
         {

@@ -87,6 +87,22 @@ public sealed class IndexerColumnsAndFlushSourceTests
         Assert.Equal(0, cleared.MaxDocId);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void NumericColumn_DistinguishesSyntheticGeoValuesFromIndexedOnlyFields(bool firstStores)
+    {
+        var column = new NumericColumn<double>(firstStores);
+        column.Add(0, 12, firstStores);
+        column.Add(1, 42, !firstStores);
+        var remapped = column.Remap([1, 0]);
+        Assert.Equal(42, remapped.Last(0));
+        Assert.Equal(12, remapped.Last(1));
+        var stored = Assert.IsType<NumericColumn<double>>(remapped.DocValues);
+        Assert.Equal(firstStores ? 1 : 0, Assert.Single(stored.Documents));
+        Assert.Equal(firstStores ? 12 : 42, Assert.Single(stored.Values));
+    }
+
     [Fact(DisplayName = "DwptFlushSnapshot: owns detached state after DWPT reset")]
     public void DwptFlushSnapshot_OwnsDetachedStateAfterDwptReset()
     {
@@ -125,15 +141,13 @@ public sealed class IndexerColumnsAndFlushSourceTests
         Assert.NotEmpty(batch.StoredFieldIds);
         Assert.NotEmpty(batch.StoredValues);
         Assert.NotEmpty(batch.StoredFieldIdToName);
-        Assert.NotEmpty(batch.NumericIndex);
-        Assert.NotEmpty(batch.Int64Index);
+        Assert.NotEmpty(batch.NumericColumns);
+        Assert.NotEmpty(batch.Int64Columns);
         Assert.NotEmpty(batch.Vectors);
-        Assert.NotEmpty(batch.NumericDocValues);
-        Assert.NotEmpty(batch.Int64DocValues);
+        Assert.All(batch.NumericColumns.Values, column => Assert.Same(column, column.DocValues));
+        Assert.All(batch.Int64Columns.Values, column => Assert.Same(column, column.DocValues));
         Assert.NotEmpty(batch.SortedDocValues);
         Assert.NotEmpty(batch.SortedSetDocValues);
-        Assert.NotEmpty(batch.SortedNumericDocValues);
-        Assert.NotEmpty(batch.Int64SortedDocValues);
         Assert.NotEmpty(batch.BinaryDocValues);
         Assert.NotNull(batch.ParentDocIds);
         Assert.True(batch.Postings.TermCount > 0);
