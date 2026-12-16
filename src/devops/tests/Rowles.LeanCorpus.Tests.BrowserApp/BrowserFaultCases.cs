@@ -44,6 +44,22 @@ public static partial class BrowserCases
 
         using var reopened = directory.OpenInput(file);
         Check(reopened.ReadByte() == 42, "Failed mapping poisoned the next open.");
-        return "Mapping failure distinguished from corruption";
+        var mapping = BrowserCompoundMapping.Acquire(Path.Combine(root, file), 0, 1);
+        mapping.Owner.CleanupStageTestHook = stage =>
+        {
+            if (stage != IndexInputCleanupStage.DisposeAccessor) return;
+            mapping.Owner.CleanupStageTestHook = null;
+            throw new IOException("Simulated accessor disposal failure");
+        };
+        mapping.Release();
+        Expect<IOException>(reopened.Dispose);
+        using var replacement = directory.OpenInput(file);
+        Check(!ReferenceEquals(reopened.MappingIdentity, replacement.MappingIdentity), "Reused a partially disposed mapping.");
+        Check(replacement.ReadByte() == 42, "Replacement mapping was unreadable.");
+        reopened.Dispose();
+        using var shared = directory.OpenInput(file);
+        Check(ReferenceEquals(shared.MappingIdentity, replacement.MappingIdentity) && shared.ReadByte() == 42,
+            "Retrying cleanup displaced the replacement mapping.");
+        return "Mapping creation and cleanup failures leave subsequent opens usable";
     }
 }

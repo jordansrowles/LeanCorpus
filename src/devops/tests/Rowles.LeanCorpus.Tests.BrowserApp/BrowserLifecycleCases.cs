@@ -106,7 +106,12 @@ public static partial class BrowserCases
         {
             using var writer = new IndexWriter(directory, settings);
             await writer.AddDocumentAsync(Document("accepted"));
+            var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            Task stream = writer.AddDocumentsConcurrentAsync(PausedSource(resume.Task), batchSize: 1).AsTask();
+            Check(!stream.IsCompleted, "Concurrent source did not suspend.");
             settings.DurableCommits = true;
+            resume.SetResult();
+            await ExpectAsync<PlatformNotSupportedException>(() => stream);
             Expect<PlatformNotSupportedException>(writer.Commit);
             Expect<PlatformNotSupportedException>(() => writer.AddDocument(Document("rejected")));
             Expect<PlatformNotSupportedException>(() => writer.GetNrtSegments());
@@ -117,7 +122,7 @@ public static partial class BrowserCases
             writer.PrepareCommit();
             writer.Commit(); // NOSONAR S6966: completes the synchronous two-phase commit started by PrepareCommit
             using var reader = new IndexSearcher(directory);
-            Check(Count(reader) == 1, "Rejected mutable settings admitted work.");
+            Check(Count(reader) == 2, "Rejected mutable settings admitted work.");
             return "Mutable settings cannot enable durability or parallel execution";
         }
 
