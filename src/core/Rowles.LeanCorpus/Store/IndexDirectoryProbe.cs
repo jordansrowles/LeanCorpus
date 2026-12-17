@@ -45,7 +45,7 @@ internal static class IndexDirectoryProbe
     /// <summary>Creates <paramref name="fullPath"/> and any missing parents.</summary>
     internal static void Create(string fullPath)
     {
-        Directory.CreateDirectory(fullPath);
+        FileOpenRetry.CreateDirectory(fullPath);
         AfterCreate?.Invoke(fullPath);
     }
 
@@ -72,10 +72,10 @@ internal static class IndexDirectoryProbe
         if (!Directory.Exists(fullPath))
             return false;
         string lockPath = Path.Combine(fullPath, WriteLockFileName);
-        FileStream writeLock;
+        Stream writeLock;
         try
         {
-            writeLock = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+            writeLock = FileOpenRetry.Open(lockPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
         }
         catch (IOException)
         {
@@ -91,9 +91,9 @@ internal static class IndexDirectoryProbe
             if (!unchanged)
                 return false;
             foreach (string name in current.Keys)
-                File.Delete(Path.Combine(fullPath, name));
+                FileOpenRetry.Delete(Path.Combine(fullPath, name));
         }
-        File.Delete(lockPath);
+        FileOpenRetry.Delete(lockPath);
         return DeleteIfEmpty(fullPath);
     }
 
@@ -105,7 +105,7 @@ internal static class IndexDirectoryProbe
             return false;
         try
         {
-            Directory.Delete(fullPath, recursive: false);
+            FileOpenRetry.DeleteDirectory(fullPath, recursive: false);
             return true;
         }
         catch (IOException)
