@@ -1,0 +1,148 @@
+{
+  "name": "OrchardSearch",
+  "displayName": "Orchard Search",
+  "description": "Search published articles with LeanCorpus.",
+  "author": "LeanCorpus",
+  "website": "https://orchardcore.net",
+  "version": "1.0.0",
+  "issetuprecipe": true,
+  "tags": [
+    "search"
+  ],
+  "steps": [
+    {
+      "name": "feature",
+      "enable": [
+        "OrchardCore.ContentFields",
+        "OrchardCore.ContentFields.Indexing.SQL",
+        "OrchardCore.ContentTypes",
+        "OrchardCore.Contents",
+        "OrchardCore.Admin",
+        "OrchardCore.Indexing",
+        "OrchardCore.Navigation",
+        "OrchardCore.Search",
+        "OrchardCore.Users",
+        "OrchardCore.Queries",
+        "Rowles.LeanCorpus.OrchardCore.Search",
+        "OrchardCore.Roles",
+        "OrchardCore.Settings",
+        "OrchardCore.Title",
+        "OrchardCore.Themes",
+        "OrchardCore.BackgroundTasks",
+        "OrchardCore.Resources",
+        "OrchardCore.Features",
+        "TheAdmin",
+        "TheTheme"
+      ]
+    },
+    {
+      "name": "ContentDefinition",
+      "ContentTypes": [
+        {
+          "Name": "Article",
+          "DisplayName": "Article",
+          "Settings": {
+            "ContentTypeSettings": {
+              "Creatable": true,
+              "Listable": true,
+              "Draftable": true,
+              "Versionable": true,
+              "Securable": true
+            },
+            "FullTextAspectSettings": {
+              "IncludeFullTextTemplate": false,
+              "IncludeBodyAspect": true,
+              "IncludeDisplayText": true
+            }
+          },
+          "ContentTypePartDefinitionRecords": [
+            {
+              "PartName": "TitlePart",
+              "Name": "TitlePart",
+              "Settings": {}
+            },
+            {
+              "PartName": "Article",
+              "Name": "Article",
+              "Settings": {}
+            }
+          ]
+        }
+      ],
+      "ContentParts": [
+        {
+          "Name": "Article",
+          "Settings": {
+            "ContentPartSettings": {
+              "Attachable": false,
+              "Reusable": false
+            }
+          },
+          "ContentPartFieldDefinitionRecords": [
+            {
+              "FieldName": "TextField",
+              "Name": "Body",
+              "Settings": {
+                "ContentPartFieldSettings": {
+                  "DisplayName": "Body",
+                  "Editor": "TextArea"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "CreateOrUpdateIndexProfile",
+      "indexes": [
+        {
+          "Id": "profile-search-leancorpus",
+          "Name": "Articles",
+          "IndexName": "Articles",
+          "ProviderName": "LeanCorpus",
+          "Type": "Content",
+          "Properties": {
+            "ContentIndexMetadata": {
+              "IndexLatest": false,
+              "IndexedContentTypes": [
+                "Article"
+              ],
+              "Culture": "any"
+            },
+            "LeanCorpus": {
+              "DefaultAnalyser": "standard",
+              "SearchFields": [
+                "Article.Body",
+                "Article.TitlePart"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "themes",
+      "admin": "TheAdmin",
+      "site": "TheTheme"
+    },
+    {
+      "name": "settings",
+      "SearchSettings": {
+        "DefaultIndexProfileName": "Articles"
+      }
+    },
+    {
+      "name": "roles",
+      "Roles": [
+        {
+          "Name": "Anonymous",
+          "Permissions": [
+            "ViewContent",
+            "QuerySearchIndex"
+          ]
+        }
+      ]
+    }
+  ]
+}
