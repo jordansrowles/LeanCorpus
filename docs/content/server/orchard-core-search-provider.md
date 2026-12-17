@@ -2,9 +2,9 @@
 
 `LeanCorpus.OrchardCore.Search` adds an embedded LeanCorpus indexing provider, Orchard's generic search service, and a native LeanCorpus query source. It stores each tenant's indexes locally and does not call an external service.
 
-The package is an optional Orchard Core module. It targets .NET 10 and .NET 11 and is built against Orchard Core 3.0.1. Building from source requires the .NET 11 SDK and preview C# compiler. The provider is released as `0.1.0-alpha.1`.
+The package is an optional Orchard Core module. It targets .NET 10 and .NET 11 and is built against Orchard Core 3.0.1. Building from source requires the .NET 11 SDK and preview C# compiler. This line packs the provider as `0.1.0-alpha.1`.
 
-The module uses Orchard's Indexing, Search, and Queries packages and depends on `Rowles.LeanCorpus` Core. Enabling the feature is optional; it does not replace or alter Orchard's Lucene provider. The Core change needed by the provider is the additive public `IndexWriter.UpdateDocuments` batch API, which applies deletes before replacements in an Orchard document batch.
+The module uses Orchard's Indexing, Search, and Queries packages and depends on exactly one version of the `LeanCorpus` Core package. The provider calls Core runtime APIs that are not public, so its package pins Core with an exact version range such as `[5.0.0]`. Upgrade the provider and Core together; a Core patch needs a matching provider release. Enabling the feature is optional; it does not replace or alter Orchard's Lucene provider. The Core change needed by the provider is the additive public `IndexWriter.UpdateDocuments` batch API, which applies deletes before replacements in an Orchard document batch.
 
 ## Install and enable
 
@@ -61,6 +61,17 @@ advances only after both commit and the required refresh succeed.
 
 Each active provider instance assumes exclusive ownership of its tenant's index and cursor files. Do not point multiple active Orchard processes at the same `App_Data` directory. The provider has no cross-process writer lease or distributed cursor coordination. A multi-node deployment needs independent per-node indexes and an explicit rebuild/replay plan after failover; otherwise use a search service that provides shared distributed ownership.
 
+## Make LeanCorpus the default site search
+
+Orchard's search page uses the site's default search index. To serve it from LeanCorpus without Lucene:
+
+1. Reference the Orchard modules the site needs individually instead of `OrchardCore.Application.Cms.Targets`, which brings in the Lucene modules. Include `OrchardCore.Indexing`, `OrchardCore.Search` and this package.
+2. Enable `Rowles.LeanCorpus.OrchardCore.Search`, create a **Content** index profile with provider **LeanCorpus**, select the published content types and analysed fields, then build it.
+3. In the search settings, select the LeanCorpus profile as the default search index and grant anonymous visitors the search permission if the site is public.
+4. Visit `/search`. Orchard generates the form action for the default profile, so visitors do not supply an index name.
+
+The repository example `src/examples/Rowles.LeanCorpus.Example.Orchard` contains a setup recipe that does this, and a browser check covering publish, edit, unpublish, delete, restart and rebuild with no Lucene assemblies in the resolved dependencies or output.
+
 ## Configure generic site search
 
 Edit the LeanCorpus index profile's provider settings:
@@ -93,6 +104,16 @@ For example, this matches analysed text in one field:
 ```
 
 Supported clause types are `match`, `term`, `range`, `exists`, `isNull`, `and`, `or`, `not`, `geoDistance`, and `vectorKnn`. Field names and supported operations are checked against the index schema. Boolean clauses accept 1 to 32 child clauses. Queries are limited to 16,384 JSON characters, nesting depth 16, and a `take` value of at most 100; `skip` is limited to 1,000,000. Vector queries must match the indexed dimensions, and their `topK` is limited to 100.
+
+## Failure and recovery
+
+The provider writes the schema and cursor files to a temporary file, flushes it, renames it into place and synchronises the parent directory. Orchard's task cursor is written only after the document batch has been committed and refreshed, so a failure replays work instead of skipping it. Replaying a batch replaces documents by ID and does not create duplicates.
+
+Rebuild builds the replacement index beside the live one, stages its schema inside the replacement, rewinds the cursor to zero, then swaps the directories and publishes the staged schema. If the process stops part-way, the next access to the index finishes the swap or restores the previous index, and Orchard replays content from the rewound cursor. Deleting an index does not depend on that recovery succeeding.
+
+If the disk fills, the failed batch is logged, the cursor does not advance and the last committed state remains searchable. Orchard retries the batch once space is available.
+
+These behaviours have been tested by killing the process at each write and rebuild step on Linux and on Windows NTFS. They are not a power-loss guarantee: a power cut or hard reset can still lose acknowledged LeanCorpus commits, which is a Core limit. After an unrecoverable or corrupt index, delete or rebuild the profile from Orchard content.
 
 ## Validation and performance status
 
