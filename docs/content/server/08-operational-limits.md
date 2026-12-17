@@ -1,4 +1,4 @@
-# Operational limits and alpha limitations
+# Operational limits and preview limitations
 
 `ServerCoreOptions` bounds bulk-operation count, document bytes, result count,
 query-string input characters, parser tokens and syntax nodes, query depth and
@@ -9,7 +9,7 @@ intervals. Structured and query-string clauses share the request clause and
 depth budget. The reference host also applies a maximum HTTP request body size.
 Limits apply after request decompression.
 
-Community Server 0.1.0-alpha.1 is deliberately single-node: one shard, no replicas, local consistency and local persistence. Memory and LocalFsync are the supported write durability requests. Replica, Quorum and Replicated are explicit unsupported capabilities and return typed failures.
+Community Server 1.0.0-preview.1 is deliberately single-node: one shard, no replicas, local consistency and local persistence. Memory and LocalFsync are the supported write durability requests. Replica, Quorum and Replicated are explicit unsupported capabilities and return typed failures.
 
 Search features have their own limits: aggregations and buckets, highlight fields, the rescore window, suggestions, rank-evaluation queries, open search sessions and their keep-alive, multi-get and delete-by-query sizes, and analyse text and tokens. Long-running operations are limited by `MaximumConcurrentOperations`, `MaximumQueuedOperations`, `MaximumQueuedOperationsPerIndex` and `MaximumRetainedOperations`; see [Operation queue](#operation-queue). Cluster administration and vector-graph inspection are typed unsupported operations.
 
@@ -117,9 +117,9 @@ graph-path and phrase limits as structured queries, and charges the parsed
 clauses to the request's `MaximumQueryClauses` budget. A query string over a
 limit is refused with `query_too_complex`.
 
-## Not in 0.1.0-alpha.1
+## Not in 1.0.0-preview.1
 
-These are known gaps for the alpha, not planned behaviour:
+These are known gaps for the preview, not planned behaviour:
 
 - **Per-index engine settings.** Every index uses the server's engine settings,
   from `LeanCorpus:Defaults` or `ServerCoreOptions.EngineProfile`. Index

@@ -105,7 +105,7 @@ public sealed class TelemetryTests
         Assert.Equal(TelemetryInstrumentKind.Histogram, engine.Kind);
         Assert.Equal("5.0.0", engine.MeterVersion);
         Assert.Contains(series.Series, item => item.Instrument == "leancorpus.server.search.duration"
-            && item.MeterVersion == "0.1.0-alpha.1" && !item.Tags.ContainsKey("index"));
+            && item.MeterVersion == "1.0.0-preview.1" && !item.Tags.ContainsKey("index"));
         Assert.True(engine.Points.Sum(point => point.Count) >= 1);
         TelemetrySeries searches = Assert.Single(series.Series, item => item.Instrument == "leancorpus.server.search.duration_by_index" && item.Tags.GetValueOrDefault("index") == IndexScope.IndexName);
         TelemetryPoint point = Assert.Single(searches.Points);
@@ -341,7 +341,7 @@ public sealed class TelemetryTests
         // Spans are collected process-wide, so other servers in this test run may add their own; look for ours.
         TelemetryTracesResponse traces = (await scope.Server.GetTelemetryTracesAsync()).Value!;
         Assert.True(traces.Enabled);
-        TelemetrySpan[] searches = traces.Spans.Where(span => span.Source == "Rowles.LeanCorpus.Server" && span.Name == "leancorpus.server.request.search" && span.SourceVersion == "0.1.0-alpha.1" && span.IndexName == IndexScope.IndexName).ToArray();
+        TelemetrySpan[] searches = traces.Spans.Where(span => span.Source == "Rowles.LeanCorpus.Server" && span.Name == "leancorpus.server.request.search" && span.SourceVersion == "1.0.0-preview.1" && span.IndexName == IndexScope.IndexName).ToArray();
         Assert.Contains(searches, span => span.Status == "ok" && span.ErrorType is null);
         Assert.Contains(searches, span => span.Status == "error" && span.ErrorType is { Length: > 0 });
         Assert.DoesNotContain(traces.Spans, span => string.Join('|', span.Name, span.IndexName, span.ErrorType, span.Status).Contains("secret-term", StringComparison.Ordinal));

@@ -45,7 +45,7 @@ public sealed class TelemetryTransportTests
         await SendAsync(@operator, HttpMethod.Get, "/v1/diagnostics/telemetry/traces", HttpStatusCode.Forbidden);
         using (JsonDocument traces = await SendAsync(administrator, HttpMethod.Get, "/v1/diagnostics/telemetry/traces", HttpStatusCode.OK))
             Assert.Contains(traces.RootElement.GetProperty("value").GetProperty("spans").EnumerateArray(), span => span.GetProperty("name").GetString() == "leancorpus.server.request.list_indexes"
-                && span.GetProperty("sourceVersion").GetString() == "0.1.0-alpha.1");
+                && span.GetProperty("sourceVersion").GetString() == "1.0.0-preview.1");
 
         using (JsonDocument off = await SendAsync(administrator, HttpMethod.Post, "/v1/diagnostics/telemetry:disable", HttpStatusCode.OK))
             Assert.False(off.RootElement.GetProperty("value").GetProperty("enabled").GetBoolean());
@@ -81,7 +81,7 @@ public sealed class TelemetryTransportTests
         var traces = await administrator.Diagnostics.GetTelemetryTracesAsync(new Empty(), cancellationToken: Ct);
         Assert.True(traces.Enabled);
         Assert.Contains(traces.Spans, span => span.Name == "leancorpus.server.request.list_indexes"
-            && span.HasSourceVersion && span.SourceVersion == "0.1.0-alpha.1");
+            && span.HasSourceVersion && span.SourceVersion == "1.0.0-preview.1");
 
         Assert.False((await administrator.Diagnostics.SetTelemetryAsync(new V1.SetTelemetryRequest { Enabled = false }, cancellationToken: Ct)).Enabled);
     }

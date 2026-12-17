@@ -43,7 +43,7 @@ public sealed class DocumentationSectionCatalogWriterTests
         File.WriteAllText(Path.Combine(changelog, "engine", "2.3.0 - 2026-08-08.md"), "# LeanCorpus 2.3.0\n");
         File.WriteAllText(Path.Combine(changelog, "text", "unreleased.md"), "# Rowles.Text unreleased\n");
         File.WriteAllText(Path.Combine(changelog, "text", "1.0.0 - 2026-08-08.md"), "# Rowles.Text 1.0.0\n");
-        File.WriteAllText(Path.Combine(changelog, "server", "0.1.0-alpha.1 - unreleased.md"), "# Community Server alpha\n");
+        File.WriteAllText(Path.Combine(changelog, "server", "1.0.0-preview.1 - unreleased.md"), "# Community Server preview\n");
         File.WriteAllText(Path.Combine(changelog, "devops", "unreleased.md"), "# DevOps unreleased\n");
 
         new DocumentationSectionCatalogWriter().Generate(changelog, "Changelog",
@@ -126,8 +126,8 @@ public sealed class DocumentationSectionCatalogWriterTests
         }
 
         Page("engine/4.1.0 - 2026-12-04.md", "LeanCorpus 4.1.0");
-        Page("di/0.1.0-alpha.1 - unreleased.md", "LeanCorpus.DI alpha");
-        Page("options/0.1.0-alpha.1 - unreleased.md", "LeanCorpus.Options alpha");
+        Page("di/1.0.0-preview.1 - unreleased.md", "LeanCorpus.DI preview");
+        Page("options/1.0.0-preview.1 - unreleased.md", "LeanCorpus.Options preview");
         Page("text/2.1.0 - 2026-12-04.md", "Rowles.Text 2.1.0");
         Page("text/1.0.0 - 2026-08-08.md", "Rowles.Text 1.0.0");
         Page("text/langs/zh/1.0.0 - 2026-12-04.md", "LeanCorpus.Chinese 1.0.0");
@@ -135,7 +135,7 @@ public sealed class DocumentationSectionCatalogWriterTests
         Page("text/langs/ja/_template.md", "LeanCorpus.Japanese template");
         Page("text/langs/ko/1.0.0 - 2026-12-04.md", "LeanCorpus.Korean 1.0.0");
         Page("text/langs/sea/1.0.0 - 2026-12-04.md", "LeanCorpus.SouthEastAsian 1.0.0");
-        Page("server/0.1.0-alpha.1 - unreleased.md", "Community Server alpha");
+        Page("server/1.0.0-preview.1 - unreleased.md", "Community Server preview");
         Page("devops/unreleased.md", "DevOps unreleased");
 
         new DocumentationSectionCatalogWriter().Generate(changelog, "Changelog",
@@ -147,7 +147,7 @@ public sealed class DocumentationSectionCatalogWriterTests
             Assert.Equal(1, CountOccurrences(toc, $"name: '{stream.Name}'\n"));
         Assert.Equal(1, CountOccurrences(toc, "name: 'Language packs'"));
         Assert.Equal(0, CountOccurrences(toc, "template"));
-        foreach (var page in new[] { "LeanCorpus.Japanese 1.0.0", "Rowles.Text 1.0.0", "LeanCorpus.DI alpha" })
+        foreach (var page in new[] { "LeanCorpus.Japanese 1.0.0", "Rowles.Text 1.0.0", "LeanCorpus.DI preview" })
             Assert.Equal(1, CountOccurrences(index, $"[{page}]"));
 
         AssertInOrder(index, "## LeanCorpus\n", "## LeanCorpus.DI\n", "## LeanCorpus.Options\n", "## Rowles.Text\n",

@@ -3,7 +3,7 @@ using OrchardCore.Modules.Manifest;
 [assembly: Module(
     Name = "LeanCorpus Search Test Host",
     Author = "LeanCorpus",
-    Version = "0.1.0",
+    Version = "1.0.0",
     Description = "Deterministic content and profiles for the LeanCorpus Orchard provider test host.")]
 
 [assembly: Feature(

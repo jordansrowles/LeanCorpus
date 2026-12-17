@@ -317,11 +317,11 @@
             - name: LeanCorpus.SouthEastAsian
               href: changelog/text/langs/sea/1.0.0 - 2026-12-04.md
         - name: LeanCorpus.DI
-          href: changelog/di/0.1.0-alpha.1 - unreleased.md
+          href: changelog/di/1.0.0-preview.1 - unreleased.md
         - name: LeanCorpus.Options
-          href: changelog/options/0.1.0-alpha.1 - unreleased.md
+          href: changelog/options/1.0.0-preview.1 - unreleased.md
         - name: Community Server
-          href: changelog/server/0.1.0-alpha.1 - unreleased.md
+          href: changelog/server/1.0.0-preview.1 - unreleased.md
         - name: LeanCorpus DevOps
           href: changelog/devops/1.0.0 - 2026-11-26.md
     - name: Contributing
