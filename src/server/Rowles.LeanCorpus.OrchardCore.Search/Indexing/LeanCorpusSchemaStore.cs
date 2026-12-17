@@ -50,6 +50,7 @@ internal sealed class LeanCorpusSchemaStore(ILeanCorpusFailureInjector failures)
             }
 
             File.Move(temporaryPath, path, overwrite: true);
+            global::Rowles.LeanCorpus.Store.DirectoryFsync.Sync(Path.GetDirectoryName(path)!, strict: true);
             failures.Check(LeanCorpusFailurePoint.AfterSchemaPublishBeforeCommit);
         }
         finally

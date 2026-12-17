@@ -69,6 +69,13 @@ internal sealed class OrchardTestFailureInjector : ILeanCorpusFailureInjector, I
         if (Interlocked.CompareExchange(ref _point, -1, (int)point) == (int)point)
         {
             Volatile.Write(ref _lastTriggered, point.ToString());
+            // Only the isolated process harness supplies a rendezvous path.
+            if (Environment.GetEnvironmentVariable("ORCHARD_CRASH_MARKER") is { Length: > 0 } marker)
+            {
+                File.WriteAllText(marker + ".tmp", point.ToString());
+                File.Move(marker + ".tmp", marker);
+                Thread.Sleep(TimeSpan.FromMinutes(2));
+            }
             throw new IOException($"Injected Orchard test-host failure at {point}.");
         }
     }

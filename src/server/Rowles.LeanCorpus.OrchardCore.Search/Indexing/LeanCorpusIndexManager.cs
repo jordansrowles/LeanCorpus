@@ -84,13 +84,17 @@ public sealed class LeanCorpusIndexManager : IIndexManager
     public async Task<bool> ExistsAsync(string indexFullName)
     {
         LeanCorpusIndexPaths paths = _paths.Resolve(indexFullName);
-        if (!HasCommit(paths.IndexDirectory) || !File.Exists(paths.SchemaPath))
-            return false;
-
         try
         {
-            LeanCorpusSchemaManifest schema = await _schemas.ReadAsync(paths.SchemaPath).ConfigureAwait(false);
-            return await _handles.WithSearcherAsync(paths, _ => true, schema).ConfigureAwait(false);
+            return await _handles.WithExclusiveAsync(paths, async entry =>
+            {
+                if (!HasCommit(paths.IndexDirectory) || !File.Exists(paths.SchemaPath))
+                    return false;
+
+                var schema = await _schemas.ReadAsync(paths.SchemaPath).ConfigureAwait(false);
+                using var lease = entry.Open(createIfMissing: false, schema).AcquireSearcher();
+                return true;
+            }).ConfigureAwait(false);
         }
         catch (Exception exception)
         {
@@ -120,7 +124,7 @@ public sealed class LeanCorpusIndexManager : IIndexManager
                 _logger.LogError(exception, "Failed to delete LeanCorpus index {IndexFullName}.", indexProfile.IndexFullName);
                 return Task.FromResult(false);
             }
-        }).ConfigureAwait(false);
+        }, recover: false).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -178,10 +182,14 @@ public sealed class LeanCorpusIndexManager : IIndexManager
                 }))
                     writer.Commit();
 
-                // A stale cursor is safe: if publication fails, Orchard replays from zero.
+                await _schemas.PublishAsync(Path.Combine(replacementPath, "pending-schema.json"), replacementSchema).ConfigureAwait(false);
+                _failures.Check(LeanCorpusFailurePoint.ReplacementReady);
+                // Publish zero before either rename so both possible generations can replay.
                 await LeanCorpusIndexingStateStore.PublishAsync(paths.StatePath, 0, _failures).ConfigureAwait(false);
+                _failures.Check(LeanCorpusFailurePoint.CursorRewound);
                 if (Directory.Exists(paths.IndexDirectory))
                     Directory.Move(paths.IndexDirectory, previousPath);
+                _failures.Check(LeanCorpusFailurePoint.PreviousMoved);
                 try
                 {
                     Directory.Move(replacementPath, paths.IndexDirectory);
@@ -193,8 +201,13 @@ public sealed class LeanCorpusIndexManager : IIndexManager
                     throw;
                 }
 
-                await _schemas.PublishAsync(paths.SchemaPath, replacementSchema).ConfigureAwait(false);
+                _failures.Check(LeanCorpusFailurePoint.ReplacementInstalled);
+                DirectoryFsync.Sync(Path.GetDirectoryName(paths.IndexDirectory)!, strict: true);
+                File.Move(Path.Combine(paths.IndexDirectory, "pending-schema.json"), paths.SchemaPath, overwrite: true);
+                DirectoryFsync.Sync(Path.GetDirectoryName(paths.SchemaPath)!, strict: true);
+                _failures.Check(LeanCorpusFailurePoint.ReplacementSchemaPublished);
                 DeleteIfPresent(previousPath);
+                _failures.Check(LeanCorpusFailurePoint.PreviousRemoved);
                 return true;
             }
             catch (Exception exception)
@@ -204,7 +217,7 @@ public sealed class LeanCorpusIndexManager : IIndexManager
                 _logger.LogError(exception, "Failed to rebuild LeanCorpus index {IndexFullName}.", indexProfile.IndexFullName);
                 return false;
             }
-        }).ConfigureAwait(false);
+        }, recover: false).ConfigureAwait(false);
     }
 
     private static bool HasCommit(string path)

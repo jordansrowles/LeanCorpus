@@ -76,6 +76,92 @@ public sealed class ProviderIntegrationTests
             (await second.Search.SearchAsync(second.Profile, "writer", 0, 10)).ContentItemIds));
     }
 
+    [Theory]
+    [InlineData("ReplacementReady", 7, true)]
+    [InlineData("CursorRewound", 0, true)]
+    [InlineData("PreviousMoved", 0, true)]
+    [InlineData("ReplacementInstalled", 0, false)]
+    [InlineData("ReplacementSchemaPublished", 0, false)]
+    [InlineData("PreviousRemoved", 0, false)]
+    public async Task InterruptedRebuildRecoversOnFirstAccess(string point, long expectedCursor, bool retained)
+    {
+        await using var fixture = new ProviderFixture();
+        Assert.True(await fixture.Indexes.CreateAsync(fixture.Profile));
+        Assert.True(await fixture.Documents.AddOrUpdateDocumentsAsync(fixture.Profile, [Article("original", "coastline")]));
+        await fixture.Documents.SetLastTaskIdAsync(fixture.Profile, 7);
+        fixture.Failures.Point = Enum.Parse<LeanCorpusFailurePoint>(point);
+        Assert.False(await fixture.Indexes.RebuildAsync(fixture.Profile));
+        Assert.Null(fixture.Failures.Point);
+        await fixture.RestartAsync();
+
+        Assert.True(await fixture.Indexes.ExistsAsync(fixture.Profile.IndexFullName));
+        Assert.Equal(expectedCursor, await fixture.Documents.GetLastTaskIdAsync(fixture.Profile));
+        var paths = fixture.Paths.Resolve(fixture.Profile.IndexFullName);
+        Assert.False(Directory.Exists(paths.IndexDirectory + ".replaced"));
+        Assert.False(Directory.Exists(paths.IndexDirectory + ".rebuild"));
+        Assert.False(File.Exists(Path.Combine(paths.IndexDirectory, "pending-schema.json")));
+        Assert.Equal(retained, (await fixture.Schemas.ReadAsync(paths.SchemaPath)).Fields.Count > 0);
+        Assert.True(await fixture.Documents.AddOrUpdateDocumentsAsync(fixture.Profile, [Article("original", "coastline")]));
+        Assert.Equal("original", Assert.Single((await fixture.Search.SearchAsync(fixture.Profile, "coastline", 0, 10)).ContentItemIds));
+    }
+
+    [Theory]
+    [InlineData("DuringCursorWrite")]
+    [InlineData("AfterCursorFlushBeforePublish")]
+    public async Task FailedCursorWritePreservesPublishedState(string point)
+    {
+        await using var fixture = new ProviderFixture();
+        Assert.True(await fixture.Indexes.CreateAsync(fixture.Profile));
+        await fixture.Documents.SetLastTaskIdAsync(fixture.Profile, 2);
+        fixture.Failures.Point = Enum.Parse<LeanCorpusFailurePoint>(point);
+        await Assert.ThrowsAsync<IOException>(() => fixture.Documents.SetLastTaskIdAsync(fixture.Profile, 3));
+        await fixture.RestartAsync();
+        Assert.Equal(2, await fixture.Documents.GetLastTaskIdAsync(fixture.Profile));
+    }
+
+    [Fact]
+    public async Task DeleteSucceedsWhenFirstAccessRecoveryCannotComplete()
+    {
+        await using var fixture = new ProviderFixture();
+        Assert.True(await fixture.Indexes.CreateAsync(fixture.Profile));
+        Assert.True(await fixture.Documents.AddOrUpdateDocumentsAsync(fixture.Profile, [Article("original", "coastline")]));
+        fixture.Failures.Point = LeanCorpusFailurePoint.PreviousMoved;
+        Assert.False(await fixture.Indexes.RebuildAsync(fixture.Profile));
+        await fixture.RestartAsync();
+        var paths = fixture.Paths.Resolve(fixture.Profile.IndexFullName);
+        Assert.True(Directory.Exists(paths.IndexDirectory + ".replaced"));
+        // A file at the live path makes restoring the previous generation fail.
+        await File.WriteAllTextAsync(paths.IndexDirectory, "blocked", TestContext.Current.CancellationToken);
+
+        Assert.False(await fixture.Indexes.ExistsAsync(fixture.Profile.IndexFullName));
+        Assert.True(await fixture.Indexes.DeleteAsync(fixture.Profile));
+        Assert.False(File.Exists(paths.IndexDirectory));
+        Assert.False(Directory.Exists(paths.IndexDirectory + ".replaced"));
+        Assert.False(File.Exists(paths.SchemaPath));
+        Assert.False(File.Exists(paths.StatePath));
+    }
+
+    [Fact]
+    public async Task RevertedSchemaIsRelearnedOnTheNextWriteWithoutRemapping()
+    {
+        await using var fixture = new ProviderFixture();
+        Assert.True(await fixture.Indexes.CreateAsync(fixture.Profile));
+        var paths = fixture.Paths.Resolve(fixture.Profile.IndexFullName);
+        byte[] initial = await File.ReadAllBytesAsync(paths.SchemaPath, TestContext.Current.CancellationToken);
+        Assert.True(await fixture.Documents.AddOrUpdateDocumentsAsync(fixture.Profile, [Article("first", "coastline")]));
+        await fixture.Documents.SetLastTaskIdAsync(fixture.Profile, 1);
+        await fixture.RestartAsync();
+        // Simulates a lost schema rename after the commit, which directory sync makes a power-loss case only.
+        await File.WriteAllBytesAsync(paths.SchemaPath, initial, TestContext.Current.CancellationToken);
+
+        Assert.True(await fixture.Indexes.ExistsAsync(fixture.Profile.IndexFullName));
+        Assert.Empty((await fixture.Search.SearchAsync(fixture.Profile, "coastline", 0, 10)).ContentItemIds);
+        Assert.True(await fixture.Documents.AddOrUpdateDocumentsAsync(fixture.Profile, [Article("second", "coastline")]));
+        Assert.Equal(["first", "second"],
+            (await fixture.Search.SearchAsync(fixture.Profile, "coastline", 0, 10)).ContentItemIds.Order(StringComparer.Ordinal));
+        Assert.Equal(1, await fixture.Documents.GetLastTaskIdAsync(fixture.Profile));
+    }
+
     [Fact]
     public async Task LifecycleSupportsCreateIndexUpdateDeleteAllRebuildAndDelete()
     {
