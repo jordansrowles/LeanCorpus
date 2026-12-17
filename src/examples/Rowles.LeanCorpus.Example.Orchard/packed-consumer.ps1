@@ -32,7 +32,7 @@ try {
             if (($group.dependency | Where-Object id -eq $id).version -ne '3.0.1') { throw "Unexpected $id version." }
         }
         foreach ($extension in 'xml', 'dll') {
-            if (!$archive.GetEntry("lib/$tfm/Rowles.$module.$extension")) { throw "Missing $extension for $tfm." }
+            if (-not $archive.GetEntry("lib/$tfm/Rowles.$module.$extension")) { throw "Missing $extension for $tfm." }
         }
     }
 } finally { $archive.Dispose() }
@@ -40,7 +40,7 @@ try {
 $feed = (New-Item -ItemType Directory -Path "$root/feed").FullName
 foreach ($package in "$module.$version", "LeanCorpus.$core") {
     Copy-Item "$Packages/$package.nupkg" $feed
-    if (!(Test-Path "$Packages/$package.snupkg")) { throw "Missing symbols for $package." }
+    if (-not (Test-Path "$Packages/$package.snupkg")) { throw "Missing symbols for $package." }
 }
 [xml]$project = Get-Content "$PSScriptRoot/$name.csproj" -Raw
 $properties = $project.Project.PropertyGroup

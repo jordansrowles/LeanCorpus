@@ -20,8 +20,8 @@ const rebuild = 'indexes/' + profile + '/rebuild';
 const writes = ['AfterSchemaPublishBeforeCommit', 'BeforeDocumentWrite', 'AfterDocumentWriteBeforeCommit',
     'AfterCommitBeforeRefresh', 'AfterCommitBeforeCursor', 'DuringCursorWrite',
     'AfterCursorFlushBeforePublish', 'AfterCursorPublish'];
-const swaps = ['ReplacementReady', 'CursorRewound', 'PreviousMoved', 'ReplacementInstalled',
-    'ReplacementSchemaPublished', 'PreviousRemoved'];
+const swaps = new Set(['ReplacementReady', 'CursorRewound', 'PreviousMoved', 'ReplacementInstalled',
+    'ReplacementSchemaPublished', 'PreviousRemoved']);
 
 async function trial(iteration) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orchard-crash-'));
@@ -46,7 +46,7 @@ async function trial(iteration) {
         } finally { clearTimeout(timeout); }
     }
     async function stop() {
-        if (!child || child.exitCode !== null || child.signalCode) return;
+        if (child?.exitCode !== null || child.signalCode) return;
         const exit = once(child, 'exit');
         if (!child.kill('SIGKILL')) {
             if (child.exitCode !== null || child.signalCode) return;
@@ -54,7 +54,7 @@ async function trial(iteration) {
         }
         await exit;
     }
-    async function request(route, method = 'GET', body) {
+    async function request(route, { method = 'GET', body } = {}) {
         const response = await fetch(url + '__test/' + route, {
             method, body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' },
             signal: AbortSignal.timeout(90000)
@@ -62,7 +62,7 @@ async function trial(iteration) {
         if (!response.ok) throw new Error(route + ' ' + response.status + ' ' + (await response.text()).slice(0, 300));
         return response.status === 204 ? null : response.json();
     }
-    const post = (route, body) => request(route, 'POST', body);
+    const post = (route, body) => request(route, { method: 'POST', body });
     const expected = [];
     async function interrupt(point, action) {
         const before = await request(cursor);
@@ -82,9 +82,13 @@ async function trial(iteration) {
         await start();
         const recovered = await request(cursor);
         assert.equal(recovered.latestTaskId, before.latestTaskId);
-        const rewind = swaps.includes(point) && point !== 'ReplacementReady';
-        assert.equal(recovered.lastTaskId, rewind ? 0 :
-            point === 'AfterCursorPublish' ? before.latestTaskId : before.lastTaskId);
+        // A rebuild rewinds the cursor once it is past ReplacementReady; a published cursor keeps its new value.
+        let expectedCursor = before.lastTaskId;
+        if (swaps.has(point) && point !== 'ReplacementReady')
+            expectedCursor = 0;
+        else if (point === 'AfterCursorPublish')
+            expectedCursor = before.latestTaskId;
+        assert.equal(recovered.lastTaskId, expectedCursor);
         if (point === 'AfterDeleteCommitBeforeCursor') {
             const replay = await post(action);
             assert(replay.foundTask && replay.succeeded);
