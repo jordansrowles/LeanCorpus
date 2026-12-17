@@ -19,6 +19,7 @@
 ## Changed
 
 - Numeric and Int64 fields now share one per-field buffer for indexing, sorting and DocValues. Single-valued fields no longer allocate a list for each document. The index format is unchanged. (#100)
+- Sorting, collapse, faceting, numeric aggregations, merges, binary range and point-in-set queries, and geo and Cartesian distance sorts and filters read multi-valued and binary DocValues in place instead of copying them for each document. A binary range query over 4,096 documents allocated about 1 MB before and 1.5 KB after. Public DocValues APIs are unchanged. (#99)
 
 - The vnext package line is LeanCorpus 5.0.0 and Rowles.Text 3.0.0. Optional LZ4, Snappy and Zstandard compression packages are 3.0.0 and require Core `[5.0.0,6.0.0)`; use compression 2.0.0 with Core 4.x.
 - **Breaking:** Chinese factory analysis and default identity lookup now require a registered lexicon. Use `AnalyserFactory.UseLexicon`, or `CreateWithLexicon` without registration. Existing lexicon pipelines keep their identities; moving from the retired implicit Chinese pipeline requires reindexing or explicit acceptance of the new identity.

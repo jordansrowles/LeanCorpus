@@ -405,10 +405,10 @@ internal static class SegmentMergePlanner
             switch (_field.Type)
             {
                 case SortFieldType.Numeric:
-                    if (_reader.TryGetSortedNumericDocValues(_field.FieldName, oldDocId, out var sortedNumericValues)
+                    if (_reader.TryGetSortedNumericView(_field.FieldName, oldDocId, out var sortedNumericValues)
                         && sortedNumericValues.Count > 0)
-                        return MergeSortValue.Numeric(SegmentFlusher.SelectNumericValue(
-                            sortedNumericValues, _field.Selector));
+                        return MergeSortValue.Numeric(_field.Selector == SortValueSelector.Max && !double.IsNaN(sortedNumericValues[0])
+                            ? sortedNumericValues[^1] : sortedNumericValues[0]);
                     if (_reader.HasNumericDocValues(_field.FieldName))
                     {
                         _reader.TryGetNumericValue(_field.FieldName, oldDocId, out double docValue);
@@ -428,10 +428,10 @@ internal static class SegmentMergePlanner
                     return MergeSortValue.Numeric(0);
 
                 case SortFieldType.Int64:
-                    if (_reader.TryGetSortedInt64DocValues(_field.FieldName, oldDocId, out var sortedInt64Values)
+                    if (_reader.TryGetSortedInt64View(_field.FieldName, oldDocId, out var sortedInt64Values)
                         && sortedInt64Values.Count > 0)
-                        return MergeSortValue.Int64(SegmentFlusher.SelectInt64Value(
-                            sortedInt64Values, _field.Selector));
+                        return MergeSortValue.Int64(_field.Selector == SortValueSelector.Max
+                            ? sortedInt64Values[^1] : sortedInt64Values[0]);
                     if (_reader.HasInt64DocValues(_field.FieldName))
                     {
                         _reader.TryGetInt64Value(_field.FieldName, oldDocId, out long docValue);
@@ -458,12 +458,12 @@ internal static class SegmentMergePlanner
                                 ? value
                                 : null);
                     }
-                    if (_reader.TryGetSortedSetDocValues(_field.FieldName, oldDocId, out var sortedSetValues)
+                    if (_reader.TryGetSortedSetView(_field.FieldName, oldDocId, out var sortedSetValues)
                         && sortedSetValues.Count > 0)
                         return MergeSortValue.String(_field.Selector == SortValueSelector.Max
                             ? sortedSetValues[^1]
                             : sortedSetValues[0]);
-                    if (_reader.TryGetBinaryDocValues(_field.FieldName, oldDocId, out var binaryValues)
+                    if (_reader.TryGetBinaryView(_field.FieldName, oldDocId, out var binaryValues)
                         && binaryValues.Count > 0)
                         return MergeSortValue.String(System.Text.Encoding.UTF8.GetString(binaryValues[0]));
                     if (TryGetStoredSortValue(_reader, _field.FieldName, oldDocId, storedFieldFilter, out var stringStored))
@@ -562,6 +562,7 @@ internal static class SegmentMergePlanner
 
         internal bool TryAdvance()
         {
+            using var pin = Reader.AcquireQueryLease();
             while (_nextOldDocId < Segment.DocCount)
             {
                 int oldDocId = _nextOldDocId++;

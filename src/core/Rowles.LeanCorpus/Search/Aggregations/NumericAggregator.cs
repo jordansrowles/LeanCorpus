@@ -120,7 +120,7 @@ public static class NumericAggregator
         var fieldIndexByName = new Dictionary<string, int>(StringComparer.Ordinal);
         var fieldNames = new List<string>();
         var fieldAccessors = new List<NumericFieldAccessor>();
-        var requestField = new int[requests.Length];
+        var requestsByField = new List<List<int>>();
         for (int r = 0; r < requests.Length; r++)
         {
             ArgumentNullException.ThrowIfNull(requests[r]);
@@ -130,9 +130,10 @@ public static class NumericAggregator
                 fieldIndex = fieldNames.Count;
                 fieldAccessors.Add(NumericFieldValues.ResolveFieldAccessor(requests[r].Field, readers));
                 fieldNames.Add(requests[r].Field);
+                requestsByField.Add([]);
                 fieldIndexByName.Add(requests[r].Field, fieldIndex);
             }
-            requestField[r] = fieldIndex;
+            requestsByField[fieldIndex].Add(r);
             states[r] = NumericAggregationStateFactory.Create(requests[r]);
         }
 
@@ -145,8 +146,6 @@ public static class NumericAggregator
         {
             int fieldCount = fieldNames.Count;
             var segmentAccessors = new Dictionary<int, NumericSegmentAccessor[]>();
-            var values = new NumericDocumentValues[fieldCount];
-            var hasValue = new bool[fieldCount];
             foreach (int globalDocId in matchingDocs)
             {
                 var (readerIdx, localDocId) = ResolveDoc(globalDocId, segments);
@@ -158,12 +157,11 @@ public static class NumericAggregator
                 }
 
                 for (int f = 0; f < fieldCount; f++)
-                    hasValue[f] = row[f].TryRead(reader, fieldNames[f], localDocId, fieldAccessors[f], out values[f]);
-                for (int r = 0; r < requests.Length; r++)
                 {
-                    int f = requestField[r];
-                    if (hasValue[f])
-                        states[r].Collect(values[f]);
+                    if (!row[f].TryRead(reader, fieldNames[f], localDocId, fieldAccessors[f], out var values))
+                        continue;
+                    foreach (int request in requestsByField[f])
+                        states[request].Collect(values);
                 }
             }
         }
