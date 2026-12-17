@@ -1,0 +1,10 @@
+<Project>
+  <!--
+    Packed as build/LeanCorpus.OrchardCore.Search.props so NuGet imports it for the package ID.
+    Orchard's own module props registers its file name as the module, which only works when the
+    package ID equals the assembly name, so this file names the module assembly explicitly.
+  -->
+  <ItemGroup>
+    <ModulePackageNames Include="Rowles.LeanCorpus.OrchardCore.Search" />
+  </ItemGroup>
+</Project>
