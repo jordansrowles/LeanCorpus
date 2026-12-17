@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.OrchardCore.Search.Storage;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Mvc;
@@ -142,6 +143,28 @@ public static class OrchardSearchTestHost
             if (!await contentManager.PublishAsync(item).ConfigureAwait(false))
                 return Results.Problem("Orchard did not publish the SearchTestArticle item.", statusCode: StatusCodes.Status422UnprocessableEntity);
             return Results.Ok(new TestArticleResponse(item.ContentItemId));
+        });
+
+        // Generic site search de-duplicates content IDs. Inspect every live document
+        // independently so replay cannot hide duplicate replacements.
+        app.MapGet("/__test/recovery/ids/{name}", async (
+            string name,
+            [FromServices] IIndexProfileManager profiles,
+            [FromServices] LeanCorpusIndexPathResolver paths,
+            [FromServices] LeanCorpusIndexHandleCache handles,
+            [FromServices] LeanCorpusSchemaStore schemas) =>
+        {
+            var profile = await profiles.FindByNameAndProviderAsync(name, "LeanCorpus");
+            if (profile is null)
+                return Results.NotFound();
+
+            var files = paths.Resolve(profile.IndexFullName);
+            var ids = await handles.WithSearcherAsync(files, (searcher, _) =>
+            {
+                var hits = searcher.Search(new Rowles.LeanCorpus.Search.Queries.MatchAllDocsQuery(), 100);
+                return hits.ScoreDocs.Select(hit => searcher.GetStoredFields(hit.DocId)[LeanCorpusDocumentMapper.ContentItemIdField].Single()).ToArray();
+            }, _ => schemas.ReadAsync(files.SchemaPath));
+            return Results.Ok(ids);
         });
 
         app.MapPost("/__test/recovery/articles", async (

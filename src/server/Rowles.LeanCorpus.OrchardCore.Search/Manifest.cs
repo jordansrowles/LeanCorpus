@@ -3,7 +3,7 @@ using OrchardCore.Modules.Manifest;
 [assembly: Module(
     Name = "LeanCorpus Orchard Core Search",
     Author = "LeanCorpus",
-    Version = "0.1.0",
+    Version = "1.0.0",
     Description = "Embedded LeanCorpus indexing and search provider for Orchard Core.")]
 
 [assembly: Feature(

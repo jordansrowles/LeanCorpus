@@ -11,6 +11,13 @@ internal sealed record LeanCorpusIndexingState
 
 internal enum LeanCorpusFailurePoint
 {
+    ReplacementReady,
+    CursorRewound,
+    PreviousMoved,
+    ReplacementInstalled,
+    ReplacementSchemaPublished,
+    PreviousRemoved,
+    AfterCommitBeforeRefresh,
     BeforeDocumentWrite,
     AfterDocumentWriteBeforeCommit,
     AfterCommitBeforeCursor,
@@ -91,6 +98,7 @@ internal static class LeanCorpusIndexingStateStore
 
             failures.Check(LeanCorpusFailurePoint.AfterCursorFlushBeforePublish);
             File.Move(temporaryPath, path, overwrite: true);
+            global::Rowles.LeanCorpus.Store.DirectoryFsync.Sync(Path.GetDirectoryName(path)!, strict: true);
             failures.Check(LeanCorpusFailurePoint.AfterCursorPublish);
         }
         finally

@@ -2,10 +2,10 @@
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <LangVersion>preview</LangVersion>
-    <PackageId>Rowles.LeanCorpus.OrchardCore.Search</PackageId>
-    <Version>0.1.0-alpha.1</Version>
-    <AssemblyVersion>0.1.0.0</AssemblyVersion>
-    <FileVersion>0.1.0.0</FileVersion>
+    <PackageId>LeanCorpus.OrchardCore.Search</PackageId>
+    <Version>1.0.0-preview.1</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
     <Authors>Jordan Rowles</Authors>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <RepositoryUrl>https://github.com/jordansrowles/LeanCorpus</RepositoryUrl>
@@ -38,6 +38,19 @@
     <ProjectReference Include="../../core/Rowles.LeanCorpus/Rowles.LeanCorpus.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="..\README.md" Pack="true" PackagePath="\" />
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <EmbeddedResource Remove="README.md" />
+    <!-- Orchard packs build\$(AssemblyName).props, which NuGet ignores because the package ID differs. -->
+    <None Remove="@(None->WithMetadataValue('PackagePath', 'build\$(AssemblyName).props'))" />
+    <None Include="build/LeanCorpus.OrchardCore.Search.props" Pack="true" PackagePath="build/$(PackageId).props" />
   </ItemGroup>
+  <!-- The provider uses Core internals. Pin the resolved project version in each target group. -->
+  <Target Name="PinOrchardCoreDependency" AfterTargets="_GetProjectReferenceVersions">
+    <ItemGroup>
+      <_ProjectReferencesWithVersions Update="@(_ProjectReferencesWithVersions)"
+                                      Condition="'%(_ProjectReferencesWithVersions.Filename)' == 'Rowles.LeanCorpus'">
+        <ProjectVersion>[%(_ProjectReferencesWithVersions.ProjectVersion)]</ProjectVersion>
+      </_ProjectReferencesWithVersions>
+    </ItemGroup>
+  </Target>
 </Project>
