@@ -1,0 +1,58 @@
+using Microsoft.Extensions.DependencyInjection;
+using Rowles.LeanCorpus;
+using Rowles.LeanCorpus.DependencyInjection;
+using Rowles.LeanCorpus.Document;
+using Rowles.LeanCorpus.Document.Fields;
+using Rowles.LeanCorpus.Index;
+using Rowles.LeanCorpus.Search.Queries;
+using Rowles.LeanCorpus.Search.Searcher;
+
+string root = Path.Combine(AppContext.BaseDirectory, "di-indexes-" + Guid.NewGuid().ToString("N"));
+try
+{
+    LeanCorpusIndexReference products;
+    await using (ServiceProvider services = new ServiceCollection()
+        .AddLeanCorpus(indexes => indexes
+            .Add("products", definition =>
+            {
+                definition.Path = Path.Combine(root, "products");
+                definition.Creation = LeanCorpusIndexCreation.OpenOrCreate;
+                definition.Profile = LeanCorpusConfigurationProfile.BuiltIn.With(static options => options.IndexWriter.DurableCommits = false);
+            })
+            .Add("audit", definition =>
+            {
+                definition.Path = Path.Combine(root, "audit");
+                definition.Creation = LeanCorpusIndexCreation.CreateNew;
+            }))
+        .BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true }))
+    {
+        ILeanCorpusIndexProvider provider = services.GetRequiredService<ILeanCorpusIndexProvider>();
+        products = await provider.AcquireAsync("products");
+        LeanCorpusIndexReference audit = await provider.AcquireAsync("audit");
+        if (products.RuntimeId == audit.RuntimeId || !ReferenceEquals(products, await provider.AcquireAsync("products")))
+            throw new InvalidDataException("Named indexes were not kept separate and shared.");
+
+        using (LeanCorpusIndexOperation operation = products.EnterOperation())
+        {
+            var document = new LeanDocument();
+            document.Add(new TextField("body", "kettle"));
+            operation.Writer.AddDocument(document);
+            operation.Commit(refresh: true);
+        }
+
+        using SearcherLease productsLease = products.AcquireSearcher();
+        using SearcherLease auditLease = audit.AcquireSearcher();
+        if (productsLease.Searcher.Search(new TermQuery("body", "kettle"), 10).TotalHits != 1
+            || auditLease.Searcher.Search(new TermQuery("body", "kettle"), 10).TotalHits != 0)
+            throw new InvalidDataException("A document reached the wrong index.");
+    }
+
+    if (products.GetDiagnostics().State != LeanCorpusIndexState.Closed)
+        throw new InvalidDataException("Disposing the service provider did not close the index.");
+    Console.WriteLine("DI named indexes passed.");
+}
+finally
+{
+    if (Directory.Exists(root))
+        Directory.Delete(root, recursive: true);
+}

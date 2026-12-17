@@ -227,12 +227,14 @@ internal sealed class DocumentationSectionCatalogWriter
     [
         ("engine/", "LeanCorpus"),
         ("text/", "Rowles.Text"),
+        ("di/", "LeanCorpus.DI"),
+        ("options/", "LeanCorpus.Options"),
         ("server/", "Community Server"),
         ("devops/", "LeanCorpus DevOps"),
     ];
 
     /// <summary>
-    /// Groups changelog pages into the four release streams by folder. A page outside every stream
+    /// Groups changelog pages into the release streams by folder. A page outside every stream
     /// folder would be published without navigation, so it is rejected rather than grouped by default.
     /// </summary>
     private static CatalogGroup[] CreateChangelogGroups(IReadOnlyList<CatalogPage> pages)
@@ -245,7 +247,7 @@ internal sealed class DocumentationSectionCatalogWriter
         if (orphaned.Length > 0)
         {
             throw new InvalidDataException(
-                "Changelog pages must belong to a release stream folder (engine, text, server or devops): " +
+                "Changelog pages must belong to a release stream folder (engine, text, di, options, server or devops): " +
                 string.Join(", ", orphaned));
         }
 

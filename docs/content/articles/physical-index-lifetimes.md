@@ -1,9 +1,10 @@
 # Physical index lifetimes
 
 Community Server and the Orchard provider use one internal Core runtime to own a
-physical index's directory, optional writer and searcher manager. The runtime is
-an implementation boundary, rather than a public embedded-engine API. Direct
-Core callers still own the engine objects they construct.
+physical index's directory, optional writer and searcher manager. Applications
+reach the same runtime through the public `LeanCorpusIndexHandle`, described in
+[Index handles, dependency injection and options](../getting-started/06-hosting.md).
+Direct Core callers still own the engine objects they construct.
 
 ## Lease and shutdown contract
 

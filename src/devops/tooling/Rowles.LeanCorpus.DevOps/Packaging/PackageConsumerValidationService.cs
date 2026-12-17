@@ -344,6 +344,14 @@ internal sealed class PackageConsumerValidationService(
                     {
                         throw new InvalidDataException("SourceGen output did not prove generated mapper use.");
                     }
+                    if (scenario.Kind == "dependency-injection" && !runtimeOutput.Contains("DI named indexes passed", StringComparison.Ordinal))
+                    {
+                        throw new InvalidDataException("Dependency injection consumer did not open, use and close its indexes.");
+                    }
+                    if (scenario.Kind == "options" && !runtimeOutput.Contains("OPTIONS named settings passed", StringComparison.Ordinal))
+                    {
+                        throw new InvalidDataException("Options consumer did not bind and validate named index settings.");
+                    }
                     if (scenario.Kind == "orchard" && !runtimeOutput.Contains("ORCHARD module bootstrap passed", StringComparison.Ordinal))
                     {
                         throw new InvalidDataException("Orchard consumer did not finish its module bootstrap.");

@@ -27,7 +27,9 @@ public sealed class SearcherManagerConfig
     /// <summary>Test-only barrier before a refresh inspects the current commit.</summary>
     internal Action? RefreshStarting { get; set; }
 
-    internal void Validate()
+    /// <summary>Validates the configuration and its searcher configuration.</summary>
+    /// <exception cref="ArgumentException">A property is invalid.</exception>
+    public void Validate()
     {
         if (RefreshInterval <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(RefreshInterval), RefreshInterval,

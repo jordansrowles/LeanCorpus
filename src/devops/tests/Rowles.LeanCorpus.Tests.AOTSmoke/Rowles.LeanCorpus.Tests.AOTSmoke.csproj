@@ -15,6 +15,7 @@
     <PackageReference Include="xunit.v3.aot" />
     <PackageReference Include="xunit.v3.aot.mtp-v2" />
     <PackageReference Include="xunit.v3.assert.aot" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
   </ItemGroup>
 
   <ItemGroup>
@@ -24,6 +25,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\..\core\Rowles.LeanCorpus\Rowles.LeanCorpus.csproj" />
+    <ProjectReference Include="..\..\..\core\Rowles.LeanCorpus.DI\Rowles.LeanCorpus.DI.csproj" />
+    <ProjectReference Include="..\..\..\core\Rowles.LeanCorpus.Options\Rowles.LeanCorpus.Options.csproj" />
     <ProjectReference Include="..\..\..\core\Rowles.LeanCorpus.Compression.LZ4\Rowles.LeanCorpus.Compression.LZ4.csproj" />
     <ProjectReference Include="..\..\..\core\Rowles.LeanCorpus.Compression.Snappy\Rowles.LeanCorpus.Compression.Snappy.csproj" />
     <ProjectReference Include="..\..\..\core\Rowles.LeanCorpus.Compression.Zstandard\Rowles.LeanCorpus.Compression.Zstandard.csproj" />

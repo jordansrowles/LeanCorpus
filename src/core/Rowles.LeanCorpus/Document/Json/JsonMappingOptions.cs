@@ -26,7 +26,9 @@ public sealed class JsonMappingOptions
     private static T Effective<T>(DefaultOverride<T> value, T builtIn)
         => value.IsSet ? value.Value : builtIn;
 
-    internal void Validate()
+    /// <summary>Validates that property values are sensible.</summary>
+    /// <exception cref="ArgumentException">A property is invalid.</exception>
+    public void Validate()
     {
         if (_fieldNameSeparator is null)
             throw new ArgumentNullException(nameof(FieldNameSeparator));

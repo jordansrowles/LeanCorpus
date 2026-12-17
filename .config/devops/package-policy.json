@@ -9,6 +9,8 @@
       "LeanCorpus.Japanese",
       "LeanCorpus.Korean",
       "LeanCorpus.SouthEastAsian",
+      "LeanCorpus.DI",
+      "LeanCorpus.Options",
       "LeanCorpus.SourceGen",
       "LeanCorpus.Compression.LZ4",
       "LeanCorpus.Compression.Snappy",
@@ -113,6 +115,30 @@
       "packageGroups": [],
       "allowedAssetCategories": ["licences"],
       "consumerScenario": "lexicon-southeastasian"
+    },
+    {
+      "packageId": "LeanCorpus.DI",
+      "projectPath": "src/core/Rowles.LeanCorpus.DI/Rowles.LeanCorpus.DI.csproj",
+      "kind": "library",
+      "expectedFrameworks": ["net10.0", "net11.0"],
+      "baselineVersion": null,
+      "enableApiCompatibility": true,
+      "requireXmlDocs": true,
+      "requireSymbols": true,
+      "packageGroups": [],
+      "consumerScenario": "dependency-injection"
+    },
+    {
+      "packageId": "LeanCorpus.Options",
+      "projectPath": "src/core/Rowles.LeanCorpus.Options/Rowles.LeanCorpus.Options.csproj",
+      "kind": "library",
+      "expectedFrameworks": ["net10.0", "net11.0"],
+      "baselineVersion": null,
+      "enableApiCompatibility": true,
+      "requireXmlDocs": true,
+      "requireSymbols": true,
+      "packageGroups": [],
+      "consumerScenario": "options"
     },
     {
       "packageId": "LeanCorpus.SourceGen",

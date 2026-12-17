@@ -3,9 +3,12 @@
     "path": "../Rowles.LeanCorpus.slnx",
     "projects": [
       "core/Rowles.LeanCorpus/Rowles.LeanCorpus.csproj",
+      "core/Rowles.LeanCorpus.DI/Rowles.LeanCorpus.DI.csproj",
+      "core/Rowles.LeanCorpus.Options/Rowles.LeanCorpus.Options.csproj",
       "core/Rowles.LeanCorpus.Compression.LZ4/Rowles.LeanCorpus.Compression.LZ4.csproj",
       "core/Rowles.LeanCorpus.Compression.Snappy/Rowles.LeanCorpus.Compression.Snappy.csproj",
       "core/Rowles.LeanCorpus.Compression.Zstandard/Rowles.LeanCorpus.Compression.Zstandard.csproj",
+      "devops/tests/Rowles.LeanCorpus.Tests.Hosting/Rowles.LeanCorpus.Tests.Hosting.csproj",
       "devops/tests/Rowles.LeanCorpus.Tests.Core/Rowles.LeanCorpus.Tests.Core.csproj",
       "devops/tests/Rowles.LeanCorpus.Tests.Shared/Rowles.LeanCorpus.Tests.Shared.csproj",
       "devops/tests/Rowles.LeanCorpus.Tests.Browser/Rowles.LeanCorpus.Tests.Browser.csproj",

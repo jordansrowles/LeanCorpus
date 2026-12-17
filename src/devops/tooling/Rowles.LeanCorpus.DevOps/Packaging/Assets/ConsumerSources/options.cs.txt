@@ -1,0 +1,36 @@
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Rowles.LeanCorpus.Configuration;
+using Rowles.LeanCorpus.Index;
+
+IConfiguration configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+{
+    ["LeanCorpus:Defaults:Writer:RamBufferSizeMB"] = "96",
+    ["LeanCorpus:Indices:products:Path"] = "data/products",
+    ["LeanCorpus:Indices:products:Writer:IndexingConcurrency"] = "3",
+    ["LeanCorpus:Indices:audit:OpenMode"] = "ReadOnly",
+    ["LeanCorpus:Indices:bad:Writer:MaxConcurrentFlushes"] = "0",
+}).Build();
+
+using ServiceProvider services = new ServiceCollection()
+    .AddLeanCorpusOptions(configuration.GetSection("LeanCorpus"))
+    .BuildServiceProvider();
+ILeanCorpusIndexOptionsCatalogue catalogue = services.GetRequiredService<ILeanCorpusIndexOptionsCatalogue>();
+
+var products = catalogue.Get("products").CreateProfile().CreateWriterConfig();
+if (products.RamBufferSizeMB != 96 || products.IndexingConcurrency != 3)
+    throw new InvalidDataException("Named settings did not inherit the defaults and apply their overrides.");
+if (catalogue.Get("audit").CreateOpenOptions().Mode != LeanCorpusIndexOpenMode.ReadOnly)
+    throw new InvalidDataException("The open mode did not bind.");
+
+try
+{
+    catalogue.Get("bad");
+    throw new InvalidDataException("An invalid setting was accepted.");
+}
+catch (OptionsValidationException exception) when (exception.Message.Contains("LeanCorpus:Indices:bad", StringComparison.Ordinal))
+{
+}
+
+Console.WriteLine("OPTIONS named settings passed.");
