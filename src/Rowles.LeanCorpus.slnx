@@ -36,6 +36,7 @@
   <Project Path="devops/tooling/Rowles.LeanCorpus.DevOps.Tests/Rowles.LeanCorpus.DevOps.Tests.csproj" />
   <Project Path="devops/tooling/Rowles.LeanCorpus.DevOps/Rowles.LeanCorpus.DevOps.csproj" />
   <Project Path="devops/tooling/Rowles.LeanCorpus.LexiconTool/Rowles.LeanCorpus.LexiconTool.csproj" />
+  <Project Path="examples/Rowles.LeanCorpus.Example.Orchard/Rowles.LeanCorpus.Example.Orchard.csproj" />
   <Project Path="examples/e2e/Rowles.LeanCorpus.Example.BlazorWasm/Rowles.LeanCorpus.Example.BlazorWasm.csproj" />
   <Project Path="examples/e2e/Rowles.LeanCorpus.Example.LinuxKernelCodeSearch/Rowles.LeanCorpus.Example.LinuxKernelCodeSearch.csproj" />
   <Project Path="server/Rowles.LeanCorpus.OrchardCore.Search/Rowles.LeanCorpus.OrchardCore.Search.csproj" />

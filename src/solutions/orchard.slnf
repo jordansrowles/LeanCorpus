@@ -2,6 +2,7 @@
   "solution": {
     "path": "../Rowles.LeanCorpus.slnx",
     "projects": [
+      "examples/Rowles.LeanCorpus.Example.Orchard/Rowles.LeanCorpus.Example.Orchard.csproj",
       "server/Rowles.LeanCorpus.OrchardCore.Search/Rowles.LeanCorpus.OrchardCore.Search.csproj",
       "server/devops/Rowles.LeanCorpus.OrchardCore.Search.Tests/Rowles.LeanCorpus.OrchardCore.Search.Tests.csproj",
       "server/devops/Rowles.LeanCorpus.OrchardCore.Search.TestHost/Rowles.LeanCorpus.OrchardCore.Search.TestHost.csproj",

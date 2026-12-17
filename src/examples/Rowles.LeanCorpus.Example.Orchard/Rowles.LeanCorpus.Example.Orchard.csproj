@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../server/Rowles.LeanCorpus.OrchardCore.Search/Rowles.LeanCorpus.OrchardCore.Search.csproj" />
+    <PackageReference Include="OrchardCore.Application.Targets" />
+    <PackageReference Include="OrchardCore.Infrastructure" />
+    <PackageReference Include="OrchardCore.Admin" />
+    <PackageReference Include="OrchardCore.AutoSetup" />
+    <PackageReference Include="OrchardCore.BackgroundTasks" />
+    <PackageReference Include="OrchardCore.ContentFields" />
+    <PackageReference Include="OrchardCore.ContentTypes" />
+    <PackageReference Include="OrchardCore.Contents" />
+    <PackageReference Include="OrchardCore.Features" />
+    <PackageReference Include="OrchardCore.HomeRoute" />
+    <PackageReference Include="OrchardCore.Indexing" />
+    <PackageReference Include="OrchardCore.Liquid" />
+    <PackageReference Include="OrchardCore.Navigation" />
+    <PackageReference Include="OrchardCore.Queries" />
+    <PackageReference Include="OrchardCore.Recipes" />
+    <PackageReference Include="OrchardCore.Resources" />
+    <PackageReference Include="OrchardCore.Roles" />
+    <PackageReference Include="OrchardCore.Scripting" />
+    <PackageReference Include="OrchardCore.Search" />
+    <PackageReference Include="OrchardCore.Settings" />
+    <PackageReference Include="OrchardCore.Setup" />
+    <PackageReference Include="OrchardCore.Themes" />
+    <PackageReference Include="OrchardCore.Title" />
+    <PackageReference Include="OrchardCore.Users" />
+    <PackageReference Include="TheAdmin" />
+    <PackageReference Include="TheTheme" />
+  </ItemGroup>
+</Project>
