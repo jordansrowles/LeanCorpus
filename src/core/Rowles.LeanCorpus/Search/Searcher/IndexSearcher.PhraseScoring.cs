@@ -1,4 +1,4 @@
-using System.Buffers;
+﻿using System.Buffers;
 
 namespace Rowles.LeanCorpus.Search.Searcher;
 
@@ -543,68 +543,108 @@ public sealed partial class IndexSearcher
         if (TryExecuteTwoSlotMultiPhraseQuery(query, reader, ref collector))
             return;
 
-        var perGroupPositions = new List<Dictionary<int, int[]>>(query.TermGroups.Count);
-        HashSet<int>? candidateDocs = null;
-
-        foreach (var group in query.TermGroups)
+        // Document-at-a-time intersection of the slot groups, as in the two-slot path, with one
+        // reusable position list per slot instead of per-document dictionaries.
+        int groupCount = query.TermGroups.Count;
+        var postings = new PostingsEnum[groupCount][];
+        var currentDocs = new int[groupCount][];
+        var groupDocs = new int[groupCount];
+        var slotPositions = new List<int>[groupCount];
+        for (int g = 0; g < groupCount; g++)
         {
-            var positionsByDoc = new Dictionary<int, List<int>>();
-            foreach (var term in group)
+            postings[g] = new PostingsEnum[query.TermGroups[g].Count];
+            currentDocs[g] = new int[query.TermGroups[g].Count];
+            slotPositions[g] = [];
+        }
+
+        try
+        {
+            for (int g = 0; g < groupCount; g++)
             {
-                using var postings = reader.GetPostingsEnumWithPositions(string.Concat(query.Field, "\x00", term));
-                while (postings.MoveNext())
+                if (!InitialiseMultiPhraseGroup(query.Field, query.TermGroups[g], reader, postings[g], currentDocs[g]))
+                    return;
+                groupDocs[g] = GetCurrentGroupDoc(currentDocs[g]);
+            }
+
+            int[] expectedPositions = query.Positions.ToArray();
+            int docBase = reader.DocBase;
+            float baseScore = query.Boost != 1.0f ? query.Boost : 1.0f;
+            reader.TryGetFieldBoosts(query.Field, out var fieldBoosts);
+            bool hasDeletions = reader.HasDeletions;
+
+            while (true)
+            {
+                int target = groupDocs[0];
+                bool aligned = true;
+                for (int g = 1; g < groupCount; g++)
                 {
-                    int docId = postings.DocId;
-                    if (!reader.IsLive(docId))
-                        continue;
+                    if (groupDocs[g] != target)
+                        aligned = false;
+                    if (groupDocs[g] > target)
+                        target = groupDocs[g];
+                }
 
-                    var positions = postings.GetCurrentPositions();
-                    if (positions.IsEmpty)
-                        continue;
+                if (target == int.MaxValue)
+                    return;
 
-                    if (!positionsByDoc.TryGetValue(docId, out var docPositions))
+                if (!aligned)
+                {
+                    for (int g = 0; g < groupCount; g++)
                     {
-                        docPositions = [];
-                        positionsByDoc[docId] = docPositions;
+                        while (groupDocs[g] < target)
+                        {
+                            AdvanceMultiPhraseGroup(postings[g], currentDocs[g], groupDocs[g]);
+                            groupDocs[g] = GetCurrentGroupDoc(currentDocs[g]);
+                        }
                     }
 
-                    for (int i = 0; i < positions.Length; i++)
-                        docPositions.Add(positions[i]);
+                    continue;
+                }
+
+                int docId = target;
+                if (!hasDeletions || reader.IsLive(docId))
+                {
+                    bool everySlotHasPositions = true;
+                    for (int g = 0; g < groupCount; g++)
+                    {
+                        CollectMultiPhraseGroupPositions(postings[g], currentDocs[g], docId, slotPositions[g]);
+                        RemoveAdjacentDuplicates(slotPositions[g]);
+                        if (slotPositions[g].Count == 0)
+                        {
+                            everySlotHasPositions = false;
+                            break;
+                        }
+                    }
+
+                    if (everySlotHasPositions
+                        && HasMultiPhrasePositionsWithinSlop(slotPositions, expectedPositions, query.Slop))
+                        collector.Collect(docBase + docId, ApplyFieldBoost(fieldBoosts, docId, baseScore));
+                }
+
+                for (int g = 0; g < groupCount; g++)
+                {
+                    AdvanceMultiPhraseGroup(postings[g], currentDocs[g], docId);
+                    groupDocs[g] = GetCurrentGroupDoc(currentDocs[g]);
                 }
             }
-
-            if (positionsByDoc.Count == 0)
-                return;
-
-            var compacted = new Dictionary<int, int[]>(positionsByDoc.Count);
-            foreach (var (docId, docPositions) in positionsByDoc)
-            {
-                docPositions.Sort();
-                compacted[docId] = docPositions.Distinct().ToArray();
-            }
-
-            candidateDocs ??= new HashSet<int>(compacted.Keys);
-            candidateDocs.IntersectWith(compacted.Keys);
-            if (candidateDocs.Count == 0)
-                return;
-
-            perGroupPositions.Add(compacted);
         }
-
-        int[] expectedPositions = query.Positions.ToArray();
-        int docBase = reader.DocBase;
-        float baseScore = query.Boost != 1.0f ? query.Boost : 1.0f;
-        reader.TryGetFieldBoosts(query.Field, out var fieldBoosts);
-
-        foreach (int docId in candidateDocs!)
+        finally
         {
-            var slotPositions = new int[perGroupPositions.Count][];
-            for (int i = 0; i < perGroupPositions.Count; i++)
-                slotPositions[i] = perGroupPositions[i][docId];
-
-            if (HasMultiPhrasePositionsWithinSlop(slotPositions, expectedPositions, query.Slop))
-                collector.Collect(docBase + docId, ApplyFieldBoost(fieldBoosts, docId, baseScore));
+            for (int g = 0; g < groupCount; g++)
+                DisposePostings(postings[g]);
         }
+    }
+
+    private static void RemoveAdjacentDuplicates(List<int> sortedPositions)
+    {
+        int write = 0;
+        for (int read = 0; read < sortedPositions.Count; read++)
+        {
+            if (write == 0 || sortedPositions[read] != sortedPositions[write - 1])
+                sortedPositions[write++] = sortedPositions[read];
+        }
+
+        sortedPositions.RemoveRange(write, sortedPositions.Count - write);
     }
 
     private bool TryExecuteTwoSlotMultiPhraseQuery(MultiPhraseQuery query, SegmentReader reader, ref TopNCollector collector)
@@ -767,31 +807,31 @@ public sealed partial class IndexSearcher
         return false;
     }
 
-    private static bool HasMultiPhrasePositionsWithinSlop(IReadOnlyList<int[]> slotPositions, IReadOnlyList<int> expectedPositions, int slop)
+    private static bool HasMultiPhrasePositionsWithinSlop(List<int>[] slotPositions, int[] expectedPositions, int slop)
     {
-        if (slotPositions.Count == 0)
+        if (slotPositions.Length == 0)
             return false;
-        if (slotPositions.Count == 1)
-            return slotPositions[0].Length > 0;
+        if (slotPositions.Length == 1)
+            return slotPositions[0].Count > 0;
 
-        var selected = new int[slotPositions.Count];
+        var selected = new int[slotPositions.Length];
 
         return SelectPosition(0);
 
         bool SelectPosition(int slotIndex)
         {
             var positions = slotPositions[slotIndex];
-            for (int i = 0; i < positions.Length; i++)
+            for (int i = 0; i < positions.Count; i++)
             {
                 int candidate = positions[i];
                 if (slotIndex > 0 && candidate < selected[slotIndex - 1])
                     continue;
 
                 selected[slotIndex] = candidate;
-                if (slotIndex + 1 == slotPositions.Count)
+                if (slotIndex + 1 == slotPositions.Length)
                 {
                     int totalDeviation = 0;
-                    for (int j = 1; j < slotPositions.Count; j++)
+                    for (int j = 1; j < slotPositions.Length; j++)
                     {
                         int expectedDelta = expectedPositions[j] - expectedPositions[j - 1];
                         int actualDelta = selected[j] - selected[j - 1];
