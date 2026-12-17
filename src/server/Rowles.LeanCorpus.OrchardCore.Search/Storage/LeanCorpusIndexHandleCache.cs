@@ -368,10 +368,7 @@ internal sealed class LeanCorpusIndexHandleCache : IDisposable, IAsyncDisposable
 
             string staged = Path.Combine(live, "pending-schema.json");
             if (File.Exists(staged))
-            {
-                File.Move(staged, paths.SchemaPath, overwrite: true);
-                global::Rowles.LeanCorpus.Store.DirectoryFsync.Sync(Path.GetDirectoryName(paths.SchemaPath)!, strict: true);
-            }
+                LeanCorpusSchemaStore.PublishReplacement(paths);
 
             if (Directory.Exists(pending))
                 Directory.Delete(pending, recursive: true);

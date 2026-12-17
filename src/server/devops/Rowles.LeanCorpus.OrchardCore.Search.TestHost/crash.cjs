@@ -67,7 +67,7 @@ async function trial(iteration) {
     async function interrupt(point, action) {
         const before = await request(cursor);
         await post('failures/' + point);
-        const pending = post(action).then(() => new Error('Operation finished before ' + point), error => error);
+        const pending = action().then(() => new Error('Operation finished before ' + point), error => error);
         const deadline = Date.now() + 90000;
         while (!fs.existsSync(marker)) {
             if (Date.now() > deadline) throw new Error('No marker for ' + point);
@@ -81,7 +81,11 @@ async function trial(iteration) {
         fs.unlinkSync(marker);
         await start();
         const recovered = await request(cursor);
-        assert.equal(recovered.latestTaskId, before.latestTaskId);
+        const deleting = point === 'AfterDeleteCommitBeforeCursor';
+        if (deleting)
+            assert(recovered.latestTaskId > before.latestTaskId);
+        else
+            assert.equal(recovered.latestTaskId, before.latestTaskId);
         // A rebuild rewinds the cursor once it is past ReplacementReady; a published cursor keeps its new value.
         let expectedCursor = before.lastTaskId;
         if (swaps.has(point) && point !== 'ReplacementReady')
@@ -89,16 +93,27 @@ async function trial(iteration) {
         else if (point === 'AfterCursorPublish')
             expectedCursor = before.latestTaskId;
         assert.equal(recovered.lastTaskId, expectedCursor);
-        if (point === 'AfterDeleteCommitBeforeCursor') {
-            const replay = await post(action);
-            assert(replay.foundTask && replay.succeeded);
-        } else {
+        if (deleting) {
+            // Orchard removes the document directly. Its content queue advances only
+            // when a batch contains an indexable update, so check both stages.
+            const remaining = await request('recovery/ids/Search-LeanCorpus');
+            assert.deepEqual(remaining.toSorted(ordinal), expected.toSorted(ordinal));
             await post(processTasks);
+            const idle = await request(cursor);
+            assert.equal(idle.lastTaskId, before.lastTaskId);
+            assert(idle.hasPendingContentTasks);
+            const next = await post('articles', { title: 'After removal', body: 'coastline' });
+            expected.push(next.contentItemId);
         }
+        await post(processTasks);
         const after = await request(cursor);
         const documents = await request('recovery/ids/Search-LeanCorpus');
         assert.deepEqual(documents.toSorted(ordinal), expected.toSorted(ordinal));
-        assert.equal(after.lastTaskId, before.latestTaskId);
+        if (deleting)
+            assert(after.latestTaskId > recovered.latestTaskId);
+        else
+            assert.equal(after.latestTaskId, before.latestTaskId);
+        assert.equal(after.lastTaskId, after.latestTaskId);
         assert.equal(after.hasPendingContentTasks, false);
         const hits = await request('search/' + profile + '?terms=coastline&start=0&size=100');
         assert(hits.success);
@@ -132,11 +147,11 @@ async function trial(iteration) {
             const article = await post('recovery/articles', { title: point, body: 'coastline' });
             expected.push(article.contentItemId);
             await post('recovery/tasks/' + article.contentItemId + '/Update');
-            await interrupt(point, processTasks);
+            await interrupt(point, () => post(processTasks));
         }
-        for (const point of swaps) await interrupt(point, rebuild);
-        await post('recovery/tasks/' + expected.pop() + '/Delete');
-        await interrupt('AfterDeleteCommitBeforeCursor', 'recovery/process-delete/' + profile);
+        for (const point of swaps) await interrupt(point, () => post(rebuild));
+        const removed = expected.pop();
+        await interrupt('AfterDeleteCommitBeforeCursor', () => request('articles/' + removed, { method: 'DELETE' }));
     } finally {
         // Report a cleanup failure without replacing the trial's own error.
         try { await stop(); } catch (error) { console.error('Cleanup failed', error); process.exitCode = 1; }
