@@ -10,6 +10,7 @@ using Rowles.LeanCorpus.Codecs.Bkd;
 using Rowles.LeanCorpus.Codecs.TermVectors;
 using Rowles.LeanCorpus.Codecs.TermDictionary;
 using Rowles.LeanCorpus.Index.Segment;
+using Rowles.LeanCorpus.Index.Indexer.Columns;
 using Rowles.LeanCorpus.Index.Indexer.Postings;
 using Rowles.LeanCorpus.Search;
 using Rowles.LeanCorpus.Search.Scoring;
@@ -166,11 +167,7 @@ internal static class SegmentFlusher
             source.StoredDocStarts, source.StoredFieldIds, source.StoredValues, source.StoredFieldIdToName,
             config.StoredFieldBlockSize, config.CompressionPolicy, config.CodecCatalog);
 
-        // Numeric field index
-        WriteNumericIndex(source.NumericIndex, basePath + ".num");
-
-        // 64-bit integer field index
-        WriteInt64Index(source.Int64Index, basePath + ".numl");
+        NumericColumnWriter.Write(source, basePath, docCount, config.BKDMaxLeafSize);
 
         // Vectors
         if (source.Vectors.Count > 0)
@@ -264,46 +261,6 @@ internal static class SegmentFlusher
         }
 
         // DocValues
-        if (source.NumericDocValues.Count > 0)
-        {
-            var dvn = new Dictionary<string, double[]>(source.NumericDocValues.Count, StringComparer.Ordinal);
-            var dvnReturnList = new List<double[]>(source.NumericDocValues.Count);
-            var dvnPresence = new Dictionary<string, IReadOnlySet<int>>(source.NumericIndex.Count, StringComparer.Ordinal);
-            foreach (var (field, list) in source.NumericDocValues)
-            {
-                var arr = ArrayPool<double>.Shared.Rent(docCount);
-                Array.Clear(arr, 0, docCount);
-                for (int i = 0; i < Math.Min(list.Count, docCount); i++)
-                    arr[i] = list[i];
-                dvn[field] = arr;
-                dvnReturnList.Add(arr);
-                if (source.NumericIndex.TryGetValue(field, out var sparseMap))
-                    dvnPresence[field] = sparseMap.Keys.ToHashSet();
-            }
-            NumericDocValuesWriter.Write(basePath + ".dvn", dvn, docCount, dvnPresence);
-            foreach (var arr in dvnReturnList) ArrayPool<double>.Shared.Return(arr, clearArray: false);
-        }
-
-        if (source.Int64DocValues.Count > 0)
-        {
-            var dvnl = new Dictionary<string, long[]>(source.Int64DocValues.Count, StringComparer.Ordinal);
-            var dvnlReturnList = new List<long[]>(source.Int64DocValues.Count);
-            var dvnlPresence = new Dictionary<string, IReadOnlySet<int>>(source.Int64Index.Count, StringComparer.Ordinal);
-            foreach (var (field, list) in source.Int64DocValues)
-            {
-                var arr = ArrayPool<long>.Shared.Rent(docCount);
-                Array.Clear(arr, 0, docCount);
-                for (int i = 0; i < Math.Min(list.Count, docCount); i++)
-                    arr[i] = list[i];
-                dvnl[field] = arr;
-                dvnlReturnList.Add(arr);
-                if (source.Int64Index.TryGetValue(field, out var sparseMap))
-                    dvnlPresence[field] = sparseMap.Keys.ToHashSet();
-            }
-            Int64DocValuesWriter.Write(basePath + ".dvnl", dvnl, docCount, dvnlPresence);
-            foreach (var arr in dvnlReturnList) ArrayPool<long>.Shared.Return(arr, clearArray: false);
-        }
-
         if (source.SortedDocValues.Count > 0)
         {
             var dvs = new Dictionary<string, string?[]>(source.SortedDocValues.Count, StringComparer.Ordinal);
@@ -320,52 +277,8 @@ internal static class SegmentFlusher
         if (source.SortedSetDocValues.Count > 0)
             SortedSetDocValuesWriter.Write(basePath + ".dss", ToDenseMultiValueColumns(source.SortedSetDocValues, docCount), docCount);
 
-        if (source.SortedNumericDocValues.Count > 0)
-            SortedNumericDocValuesWriter.Write(basePath + ".dsn", ToDenseMultiValueColumns(source.SortedNumericDocValues, docCount), docCount);
-
-        if (source.Int64SortedDocValues.Count > 0)
-            Int64SortedNumericDocValuesWriter.Write(basePath + ".dsnl", ToDenseMultiValueColumns(source.Int64SortedDocValues, docCount), docCount);
-
         if (source.BinaryDocValues.Count > 0)
             BinaryDocValuesWriter.Write(basePath + ".dvb", ToDenseMultiValueColumns(source.BinaryDocValues, docCount), docCount);
-
-        // BKD tree
-        if (source.NumericIndex.Count > 0)
-        {
-            var bkdData = new Dictionary<string, List<(double Value, int DocId)>>(source.NumericIndex.Count, StringComparer.Ordinal);
-            foreach (var (field, docMap) in source.NumericIndex)
-            {
-                var points = new List<(double Value, int DocId)>(docMap.Count);
-                foreach (var (docId, value) in docMap)
-                {
-                    if (docId < docCount)
-                        points.Add((value, docId));
-                }
-                if (points.Count > 0)
-                    bkdData[field] = points;
-            }
-            if (bkdData.Count > 0)
-                BKDWriter.Write(basePath + ".bkd", bkdData, config.BKDMaxLeafSize);
-        }
-
-        // 64-bit integer BKD tree
-        if (source.Int64Index.Count > 0)
-        {
-            var int64BkdData = new Dictionary<string, List<(long Value, int DocId)>>(source.Int64Index.Count, StringComparer.Ordinal);
-            foreach (var (field, docMap) in source.Int64Index)
-            {
-                var points = new List<(long Value, int DocId)>(docMap.Count);
-                foreach (var (docId, value) in docMap)
-                {
-                    if (docId < docCount)
-                        points.Add((value, docId));
-                }
-                if (points.Count > 0)
-                    int64BkdData[field] = points;
-            }
-            if (int64BkdData.Count > 0)
-                Int64BKDWriter.Write(basePath + ".bkdl", int64BkdData, config.BKDMaxLeafSize);
-        }
 
         if (source.PackedBkdFields.Count > 0)
         {
@@ -915,40 +828,18 @@ internal static class SegmentFlusher
 
     private static double ResolveNumericSortValue(DwptFlushSnapshot source, SortField field, int docId)
     {
-        if (source.SortedNumericDocValues.TryGetValue(field.FieldName, out var sortedValues)
-            && sortedValues.TryGetValue(docId, out var multiValues)
-            && multiValues.Count > 0)
-        {
-            return SelectNumericValue(multiValues, field.Selector);
-        }
-
-        if (source.NumericDocValues.TryGetValue(field.FieldName, out var values)
-            && docId < values.Count)
-            return values[docId];
-
-        if (source.NumericIndex.TryGetValue(field.FieldName, out var indexedValues)
-            && indexedValues.TryGetValue(docId, out var indexedValue))
-            return indexedValue;
+        if (source.NumericColumns.TryGetValue(field.FieldName, out var column)
+            && column.TrySelect(docId, field.Selector == SortValueSelector.Max, out double value))
+            return value;
 
         return ResolveStoredDouble(source, field.FieldName, docId);
     }
 
     private static long ResolveInt64SortValue(DwptFlushSnapshot source, SortField field, int docId)
     {
-        if (source.Int64SortedDocValues.TryGetValue(field.FieldName, out var sortedValues)
-            && sortedValues.TryGetValue(docId, out var multiValues)
-            && multiValues.Count > 0)
-        {
-            return SelectInt64Value(multiValues, field.Selector);
-        }
-
-        if (source.Int64DocValues.TryGetValue(field.FieldName, out var values)
-            && docId < values.Count)
-            return values[docId];
-
-        if (source.Int64Index.TryGetValue(field.FieldName, out var indexedValues)
-            && indexedValues.TryGetValue(docId, out var indexedValue))
-            return indexedValue;
+        if (source.Int64Columns.TryGetValue(field.FieldName, out var column)
+            && column.TrySelect(docId, field.Selector == SortValueSelector.Max, out long value))
+            return value;
 
         return ResolveStoredInt64(source, field.FieldName, docId);
     }
@@ -1080,29 +971,10 @@ internal static class SegmentFlusher
             buffer.FieldBoosts[field] = remapped;
         }
 
-        foreach (var field in buffer.NumericDocValues.Keys.ToArray())
-        {
-            var list = buffer.NumericDocValues[field];
-            var reordered = new List<double>(n);
-            for (int i = 0; i < n; i++)
-            {
-                int old = sortPerm[i];
-                reordered.Add(old < list.Count ? list[old] : 0);
-            }
-            buffer.NumericDocValues[field] = reordered;
-        }
-
-        foreach (var field in buffer.Int64DocValues.Keys.ToArray())
-        {
-            var list = buffer.Int64DocValues[field];
-            var reordered = new List<long>(n);
-            for (int i = 0; i < n; i++)
-            {
-                int old = sortPerm[i];
-                reordered.Add(old < list.Count ? list[old] : 0);
-            }
-            buffer.Int64DocValues[field] = reordered;
-        }
+        foreach (var (field, column) in buffer.NumericColumns)
+            buffer.NumericColumns[field] = column.Remap(sortPerm.AsSpan(0, n));
+        foreach (var (field, column) in buffer.Int64Columns)
+            buffer.Int64Columns[field] = column.Remap(sortPerm.AsSpan(0, n));
 
         foreach (var field in buffer.SortedDocValues.Keys.ToArray())
         {
@@ -1117,33 +989,7 @@ internal static class SegmentFlusher
         }
 
         RemapMultiValuedDocValues(buffer.SortedSetDocValues, sortPerm, n);
-        RemapMultiValuedDocValues(buffer.SortedNumericDocValues, sortPerm, n);
-        RemapMultiValuedDocValues(buffer.Int64SortedDocValues, sortPerm, n);
         RemapMultiValuedDocValues(buffer.BinaryDocValues, sortPerm, n);
-
-        foreach (var field in buffer.NumericIndex.Keys.ToArray())
-        {
-            var docMap = buffer.NumericIndex[field];
-            var remapped = new Dictionary<int, double>(docMap.Count);
-            foreach (var (oldDoc, val) in docMap)
-            {
-                if (oldDoc < inversePerm.Length)
-                    remapped[inversePerm[oldDoc]] = val;
-            }
-            buffer.NumericIndex[field] = remapped;
-        }
-
-        foreach (var field in buffer.Int64Index.Keys.ToArray())
-        {
-            var docMap = buffer.Int64Index[field];
-            var remapped = new Dictionary<int, long>(docMap.Count);
-            foreach (var (oldDoc, val) in docMap)
-            {
-                if (oldDoc < inversePerm.Length)
-                    remapped[inversePerm[oldDoc]] = val;
-            }
-            buffer.Int64Index[field] = remapped;
-        }
 
         foreach (var packedField in buffer.PackedBkdFields.Values)
             packedField.RemapDocumentIds(inversePerm);
@@ -1283,18 +1129,6 @@ internal static class SegmentFlusher
         }
 
         return dense;
-    }
-
-    private static void WriteNumericIndex(Dictionary<string, Dictionary<int, double>> numericIndex, string filePath)
-    {
-        if (numericIndex.Count == 0) return;
-        NumericIndexCodec.WriteDouble(filePath, numericIndex);
-    }
-
-    private static void WriteInt64Index(Dictionary<string, Dictionary<int, long>> int64Index, string filePath)
-    {
-        if (int64Index.Count == 0) return;
-        NumericIndexCodec.WriteInt64(filePath, int64Index);
     }
 
     internal static (float min, float alpha) ComputeInt8Params(

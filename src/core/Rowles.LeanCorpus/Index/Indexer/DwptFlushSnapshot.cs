@@ -1,6 +1,7 @@
 using Rowles.LeanCorpus.Codecs.StoredFields;
 using Rowles.LeanCorpus.Codecs.ShapeDocValues;
 using Rowles.LeanCorpus.Index.Segment;
+using Rowles.LeanCorpus.Index.Indexer.Columns;
 using Rowles.LeanCorpus.Index.Indexer.Postings;
 
 namespace Rowles.LeanCorpus.Index.Indexer;
@@ -22,18 +23,14 @@ internal sealed class DwptFlushSnapshot : IDisposable
     internal required List<int> StoredFieldIds { get; init; }
     internal required List<StoredFieldValue> StoredValues { get; init; }
     internal required List<string> StoredFieldIdToName { get; init; }
-    internal required Dictionary<string, Dictionary<int, double>> NumericIndex { get; init; }
-    internal required Dictionary<string, Dictionary<int, long>> Int64Index { get; init; }
+    internal required Dictionary<string, NumericColumn<double>> NumericColumns { get; init; }
+    internal required Dictionary<string, NumericColumn<long>> Int64Columns { get; init; }
     internal required Dictionary<string, Dictionary<int, ReadOnlyMemory<float>>> Vectors { get; init; }
     internal required Dictionary<string, PackedBkdFieldBuffer> PackedBkdFields { get; init; }
     internal required Dictionary<string, ShapeDocValuesFieldBuffer> ShapeDocValuesFields { get; init; }
     internal required Dictionary<string, SpatialFieldKind> SpatialFieldKinds { get; init; }
-    internal required Dictionary<string, List<double>> NumericDocValues { get; init; }
-    internal required Dictionary<string, List<long>> Int64DocValues { get; init; }
     internal required Dictionary<string, List<string?>> SortedDocValues { get; init; }
     internal required Dictionary<string, Dictionary<int, List<string>>> SortedSetDocValues { get; init; }
-    internal required Dictionary<string, Dictionary<int, List<double>>> SortedNumericDocValues { get; init; }
-    internal required Dictionary<string, Dictionary<int, List<long>>> Int64SortedDocValues { get; init; }
     internal required Dictionary<string, Dictionary<int, List<byte[]>>> BinaryDocValues { get; init; }
     internal required PostingsStore Postings { get; init; }
     internal HashSet<int>? ParentDocIds { get; init; }
@@ -66,18 +63,14 @@ internal sealed class DwptFlushSnapshot : IDisposable
             StoredFieldIds = dwpt.StoredFieldIds,
             StoredValues = dwpt.StoredValues,
             StoredFieldIdToName = new List<string>(dwpt.StoredFieldIdToName),
-            NumericIndex = dwpt.NumericIndex,
-            Int64Index = dwpt.Int64Index,
+            NumericColumns = dwpt.NumericColumns,
+            Int64Columns = dwpt.Int64Columns,
             Vectors = dwpt.Vectors,
             PackedBkdFields = dwpt.PackedBkdFields,
             ShapeDocValuesFields = dwpt.ShapeDocValuesFields,
             SpatialFieldKinds = dwpt.SpatialFieldKinds,
-            NumericDocValues = dwpt.NumericDocValues,
-            Int64DocValues = dwpt.Int64DocValues,
             SortedDocValues = dwpt.SortedDocValues,
             SortedSetDocValues = dwpt.SortedSetDocValues,
-            SortedNumericDocValues = dwpt.SortedNumericDocValues,
-            Int64SortedDocValues = dwpt.Int64SortedDocValues,
             BinaryDocValues = dwpt.BinaryDocValues,
             Postings = dwpt.Postings,
             ParentDocIds = dwpt.ParentDocIds,

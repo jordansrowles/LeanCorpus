@@ -18,6 +18,8 @@
 
 ## Changed
 
+- Numeric and Int64 fields now share one per-field buffer for indexing, sorting and DocValues. Single-valued fields no longer allocate a list for each document. The index format is unchanged. (#100)
+
 - The vnext package line is LeanCorpus 5.0.0 and Rowles.Text 3.0.0. Optional LZ4, Snappy and Zstandard compression packages are 3.0.0 and require Core `[5.0.0,6.0.0)`; use compression 2.0.0 with Core 4.x.
 - **Breaking:** Chinese factory analysis and default identity lookup now require a registered lexicon. Use `AnalyserFactory.UseLexicon`, or `CreateWithLexicon` without registration. Existing lexicon pipelines keep their identities; moving from the retired implicit Chinese pipeline requires reindexing or explicit acceptance of the new identity.
 - **Breaking:** `MediaWikiTokeniser` accepts `UrlEmailTokeniser` directly for its optional body-text tokeniser.
