@@ -2,6 +2,8 @@
 
 ## Added
 
+- Run the DI and Options tests with `./devops test hosting`. Package validation now exercises both packages as external consumers.
+
 - Run browser WebAssembly contracts with `./devops test browser`. Affected PRs use interpreted Chromium on both frameworks. Integration and release qualification also run Firefox and WASM AOT. (#138)
 
 - Preview affected pull request checks with `./devops ci plan`. PRs run Linux smoke checks without macOS. Integration runs on main and vnext. Manual release qualification records stress and optional Stryker results.
@@ -50,6 +52,8 @@
 - `./devops pack --validate-packages` checks the LeanCorpus API against the published 4.0.1 package instead of 3.1.1, so a 4.0.x patch that removes or changes an API shipped in 4.0.0 now fails validation. The compression consumer check takes the Core version the codecs must reject from a new `incompatibleCoreVersion` field in the compression contract of `.config/devops/package-policy.json` (still 3.1.1), so the two settings no longer share one value. ([afd094024](https://github.com/jordansrowles/LeanCorpus/commit/afd094024bb0c439749939851c4319bd34a9686d))
 
 ## Fixed
+
+- Package validation checks NuGet restore metadata for each target framework so it accepts dependencies supplied by the framework and still rejects missing package references.
 
 - Exclusive DevOps lease acquisition retries a marker collision even when its holder releases the file before the exception is handled, preventing spurious infrastructure failures in concurrent benchmark and lab commands and their tests. ([a0e91ee0f](https://github.com/jordansrowles/LeanCorpus/commit/a0e91ee0f25d874bd161924cebbfd613abf578bb))
 - DevOps lease markers no longer take an exclusive Unix file lock while being written. A reader opening a new marker before it was locked could leave an empty, ownerless marker that blocked every later lease until its wait timed out. ([869153aa9](https://github.com/jordansrowles/LeanCorpus/commit/869153aa9daead154b5d15a7f4b9ec856d2e4f5f))

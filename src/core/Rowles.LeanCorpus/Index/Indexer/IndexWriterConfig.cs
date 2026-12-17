@@ -418,7 +418,7 @@ public sealed class IndexWriterConfig
     /// is surfaced before any state is set up.
     /// </summary>
     /// <exception cref="ArgumentException">Thrown when a property is invalid.</exception>
-    internal void Validate()
+    public void Validate()
     {
         ValidatePlatform();
         if (BuildHnswOnFlush && HnswBuildConfig is null)

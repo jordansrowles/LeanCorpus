@@ -23,7 +23,7 @@ Versions marked *unreleased* are in development and can change before release.
 |---|---|---|---|---|---|
 | Status | Previous major | Superseded by 4.1 | Current release | In development (`main`), unreleased | In development (`vnext`), unreleased |
 | Target frameworks | `net10.0`, `net11.0` | `net10.0`, `net11.0` | `net10.0`, `net11.0` | `net10.0`, `net11.0` | `net10.0`, `net11.0` |
-| Native AOT | Core, Rowles.Text and compression | Core, Rowles.Text and compression | Core, Rowles.Text, compression and language packs | As 4.1.0 | As 4.1.0, plus `LeanCorpus.Options` and `LeanCorpus.DI` |
+| Native AOT | Core, Rowles.Text and compression | Core, Rowles.Text and compression | Core, Rowles.Text, compression and language packs | As 4.1.0, plus `LeanCorpus.Options` and `LeanCorpus.DI` | As 4.2 |
 
 ### Packages
 
@@ -34,8 +34,8 @@ Versions marked *unreleased* are in development and can change before release.
 | `LeanCorpus.Compression.LZ4`, `.Snappy`, `.Zstandard` | 1.0.1 | 2.0.0 | 2.0.0 | 2.0.0 | 3.0.0, unreleased |
 | `LeanCorpus.SourceGen` | 1.1.0 | 1.1.0 | 1.1.0 | 1.1.0 | 1.1.0; the 5.0 field usage support is unreleased |
 | `LeanCorpus.Chinese`, `.Japanese`, `.Korean`, `.SouthEastAsian` | Not available | Not available | 1.0.0 | 1.0.0 | 1.0.0 |
-| `LeanCorpus.Options` | Not available | Not available | Not available | Not available | 0.1.0-alpha.1, unreleased |
-| `LeanCorpus.DI` | Not available | Not available | Not available | Not available | 0.1.0-alpha.1, unreleased |
+| `LeanCorpus.Options` | Not available | Not available | Not available | 1.0.0-preview.1, unreleased | 1.0.0-preview.1, unreleased |
+| `LeanCorpus.DI` | Not available | Not available | Not available | 1.0.0-preview.1, unreleased | 1.0.0-preview.1, unreleased |
 
 - **Rowles.Text** has no package dependency on LeanCorpus. LeanCorpus builds the
   same analysis source into its own assembly
@@ -51,8 +51,7 @@ Versions marked *unreleased* are in development and can change before release.
   later. The 4.1 packs first published under `Rowles.LeanCorpus.*` IDs are
   unlisted; use the `LeanCorpus.*` IDs.
 - **LeanCorpus.Options and LeanCorpus.DI** depend on the index handle and
-  configuration profile types added in 5.0 (ADR059) and cannot be used with
-  4.x.
+  configuration profile types introduced in 4.2 (ADR059). Each package can be used independently.
 - **Community Server** packages are unreleased previews for the 5.0 line and are
   not covered by this matrix.
 

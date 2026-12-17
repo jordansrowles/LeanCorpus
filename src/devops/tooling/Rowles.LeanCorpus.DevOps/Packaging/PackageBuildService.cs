@@ -204,8 +204,9 @@ internal sealed class PackageBuildService(
                     : null;
                 var projectPath = Path.Combine(artifactPaths.RepositoryRoot, entry.ProjectPath.Replace('/', Path.DirectorySeparatorChar));
                 var dependencyIds = PackageProjectInspector.ReadDependencyIds(projectPath, artifactPaths.RepositoryRoot);
+                var prunedIds = PackageProjectInspector.ReadPrunedPackageIds(projectPath, artifactPaths.RepositoryRoot);
                 PackageArchiveInspector.Validate(packagePath,
-                    symbolName is null ? null : Path.Combine(outputDirectory, symbolName), entry, metadata, dependencyIds);
+                    symbolName is null ? null : Path.Combine(outputDirectory, symbolName), entry, metadata, dependencyIds, prunedIds);
                 if (policy.CompressionContract.CodecPackageIds.Contains(entry.PackageId, StringComparer.Ordinal))
                 {
                     PackageArchiveInspector.ValidateCompressionDependencyRange(packagePath, entry, policy.CompressionContract);

@@ -20,7 +20,9 @@ public sealed class ProviderShellLifecycleTests
     public async Task HostShutdownReleasesWriterWhileReleasedShellScopeIsStillRetained(int repetition)
     {
         string root = Path.Combine(RepositoryTemporaryStorage.GetAreaRoot("server-tests"), "leancorpus-orchard-shell-lifecycle", $"{repetition}-{Guid.NewGuid():N}");
-        (WebApplication app, Uri address) = await OrchardSearchTestHost.StartIsolatedAsync(root);
+        // Keep unrelated Lucene background writers out of this shutdown and directory removal test.
+        const string recipeName = "LeanCorpusShellTest";
+        (WebApplication app, Uri address) = await OrchardSearchTestHost.StartIsolatedAsync(root, recipeName);
         using var http = new HttpClient { BaseAddress = address };
         ShellScope? oldScope = null;
         var connectionOwners = new HashSet<IDisposable>(ReferenceEqualityComparer.Instance);
@@ -31,7 +33,7 @@ public sealed class ProviderShellLifecycleTests
             using IPlaywright playwright = await Playwright.CreateAsync();
             await using IBrowser browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = true });
             IPage page = await browser.NewPageAsync();
-            await SearchLifecycleBrowserTests.InstallTestSiteAsync(page, address);
+            await SearchLifecycleBrowserTests.InstallTestSiteAsync(page, address, recipeName);
 
             using HttpResponseMessage created = await http.PostAsync("/__test/vector-probe/LeanCorpus/Search-LeanCorpus", null, TestContext.Current.CancellationToken);
             created.EnsureSuccessStatusCode();
@@ -82,8 +84,6 @@ public sealed class ProviderShellLifecycleTests
                 Console.WriteLine($"Retained shell {oldShell.GetHashCode()}, replacement {replacement.GetHashCode()}, shared state {oldOwnership.SharedStateId}, runtime {Assert.Single(oldOwnership.RuntimeIds)}, shell owners {replacementOwnership.ShellReferences}.");
             }
 
-            // The site also has a Lucene index, whose background writer may own
-            // another write.lock. Probe the retained LeanCorpus runtime's path.
             string lockPath = Path.Combine(oldPaths.IndexDirectory, "write.lock");
             Assert.True(File.Exists(lockPath), $"LeanCorpus writer lock is missing: {lockPath}");
             Assert.Throws<IOException>(() => File.Open(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None).Dispose());

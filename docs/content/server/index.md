@@ -1,6 +1,6 @@
 # Community Server
 
-LeanCorpus Community Server `0.1.0-alpha.1` is a local, single-node server over the existing LeanCorpus engine. It has no licence, account, cluster or external-service dependency.
+LeanCorpus Community Server `1.0.0-preview.1` is a local, single-node server over the existing LeanCorpus engine. It has no licence, account, cluster or external-service dependency.
 
 The supported journey is:
 
@@ -24,5 +24,5 @@ Topics:
 - [REST and gRPC](05-rest-and-grpc.md)
 - [Studio](06-studio.md)
 - [Persistence and security](07-persistence-and-security.md)
-- [Operational limits and alpha limitations](08-operational-limits.md)
+- [Operational limits and preview limitations](08-operational-limits.md)
 - [Orchard Core search provider](orchard-core-search-provider.md)

@@ -12,6 +12,8 @@
           href: getting-started/03-configuration.md
         - name: Configuration reference
           href: getting-started/05-configuration-reference.md
+        - name: Index handles, dependency injection and options
+          href: getting-started/06-hosting.md
         - name: Browser WebAssembly
           href: getting-started/browser-wasm.md
     - name: Concepts
@@ -300,8 +302,12 @@
           href: changelog/engine/3.1.1 - 2026-09-13.md
         - name: Rowles.Text 2.1.0
           href: changelog/text/2.1.0 - 2026-12-04.md
+        - name: LeanCorpus.DI
+          href: changelog/di/1.0.0-preview.1 - unreleased.md
+        - name: LeanCorpus.Options
+          href: changelog/options/1.0.0-preview.1 - unreleased.md
         - name: Community Server
-          href: changelog/server/0.1.0-alpha.1 - unreleased.md
+          href: changelog/server/1.0.0-preview.1 - unreleased.md
         - name: LeanCorpus DevOps
           href: changelog/devops/1.0.0 - 2026-11-26.md
     - name: Contributing

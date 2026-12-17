@@ -250,9 +250,10 @@ internal sealed class PackageConsumerValidationService(
             }
 
             var dependencyIds = PackageProjectInspector.ReadDependencyIds(projectPath, request.Checkout.RepositoryRoot);
+            var prunedIds = PackageProjectInspector.ReadPrunedPackageIds(projectPath, request.Checkout.RepositoryRoot);
             var symbolPath = Path.Combine(request.PackageDirectory, $"{entry.PackageId}.{package.Version}.snupkg");
             PackageArchiveInspector.Validate(package.Path, File.Exists(symbolPath) ? symbolPath : null,
-                entry, project, dependencyIds);
+                entry, project, dependencyIds, prunedIds);
             if (policy.CompressionContract.CodecPackageIds.Contains(entry.PackageId, StringComparer.Ordinal))
                 PackageArchiveInspector.ValidateCompressionDependencyRange(package.Path, entry, policy.CompressionContract);
         }
@@ -343,6 +344,14 @@ internal sealed class PackageConsumerValidationService(
                     if (scenario.Kind == "sourcegen" && !runtimeOutput.Contains("SOURCEGEN Product", StringComparison.Ordinal))
                     {
                         throw new InvalidDataException("SourceGen output did not prove generated mapper use.");
+                    }
+                    if (scenario.Kind == "dependency-injection" && !runtimeOutput.Contains("DI named indexes passed", StringComparison.Ordinal))
+                    {
+                        throw new InvalidDataException("Dependency injection consumer did not open, use and close its indexes.");
+                    }
+                    if (scenario.Kind == "options" && !runtimeOutput.Contains("OPTIONS named settings passed", StringComparison.Ordinal))
+                    {
+                        throw new InvalidDataException("Options consumer did not bind and validate named index settings.");
                     }
                     if (scenario.Kind == "orchard" && !runtimeOutput.Contains("ORCHARD module bootstrap passed", StringComparison.Ordinal))
                     {

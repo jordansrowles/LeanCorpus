@@ -23,7 +23,8 @@ internal static class PackageArchiveInspector
         string? symbolPath,
         PackagePolicyEntry policy,
         PackageProjectMetadata project,
-        IReadOnlyCollection<string> projectDependencyIds)
+        IReadOnlyCollection<string> projectDependencyIds,
+        IReadOnlyDictionary<string, IReadOnlySet<string>>? prunedPackageIds = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(packagePath);
         ArgumentNullException.ThrowIfNull(policy);
@@ -41,7 +42,7 @@ internal static class PackageArchiveInspector
             throw new InvalidDataException($"Package policy ID '{packageId}' does not match project ID '{project.PackageId}'.");
         }
 
-        ValidateDependencies(archive, policy, projectDependencyIds, packagePath);
+        ValidateDependencies(archive, policy, projectDependencyIds, prunedPackageIds, packagePath);
         ValidateAssets(archive, policy, project, packagePath);
         ValidateSymbols(symbolPath, policy, project, archive, packagePath);
     }
@@ -102,6 +103,7 @@ internal static class PackageArchiveInspector
         ArchiveInfo archive,
         PackagePolicyEntry policy,
         IReadOnlyCollection<string> projectDependencyIds,
+        IReadOnlyDictionary<string, IReadOnlySet<string>>? prunedPackageIds,
         string packagePath)
     {
         if (archive.DependencyGroups.Count == 0)
@@ -131,10 +133,15 @@ internal static class PackageArchiveInspector
             {
                 throw new InvalidDataException($"Dependency is missing an ID or version in {packagePath}.");
             }
+            // A package the target framework supplies is pruned from that framework's group, and only from that one.
+            var groupExpectedIds = prunedPackageIds is not null &&
+                prunedPackageIds.TryGetValue(ToShortFrameworkName(group.TargetFramework), out var pruned)
+                    ? expectedIds.Where(id => !pruned.Contains(id)).ToArray()
+                    : expectedIds;
             var actualIds = group.Dependencies.Select(static dependency => dependency.Id).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
-            if (!actualIds.SequenceEqual(expectedIds, StringComparer.Ordinal))
+            if (!actualIds.SequenceEqual(groupExpectedIds, StringComparer.Ordinal))
             {
-                throw new InvalidDataException($"Unexpected dependency IDs for '{group.TargetFramework}' in {packagePath}. Expected '{string.Join(',', expectedIds)}', found '{string.Join(',', actualIds)}'.");
+                throw new InvalidDataException($"Unexpected dependency IDs for '{group.TargetFramework}' in {packagePath}. Expected '{string.Join(',', groupExpectedIds)}', found '{string.Join(',', actualIds)}'.");
             }
         }
     }

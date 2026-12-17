@@ -36,14 +36,17 @@ public sealed class DocumentationSectionCatalogWriterTests
     {
         using var directory = new TemporaryDirectory();
         var changelog = Path.Combine(directory.Path, "changelog");
-        foreach (var stream in new[] { "engine", "text", "server", "devops" })
+        foreach (var stream in new[] { "engine", "text", "di", "options", "server", "devops" })
             Directory.CreateDirectory(Path.Combine(changelog, stream));
         File.WriteAllText(Path.Combine(changelog, "engine", "unreleased.md"), "# LeanCorpus unreleased\n");
         File.WriteAllText(Path.Combine(changelog, "engine", "3.1.1 - 2026-09-13.md"), "# LeanCorpus 3.1.1\n");
         File.WriteAllText(Path.Combine(changelog, "engine", "2.3.0 - 2026-08-08.md"), "# LeanCorpus 2.3.0\n");
         File.WriteAllText(Path.Combine(changelog, "text", "unreleased.md"), "# Rowles.Text unreleased\n");
         File.WriteAllText(Path.Combine(changelog, "text", "1.0.0 - 2026-08-08.md"), "# Rowles.Text 1.0.0\n");
-        File.WriteAllText(Path.Combine(changelog, "server", "0.1.0-alpha.1 - unreleased.md"), "# Community Server alpha\n");
+        File.WriteAllText(Path.Combine(changelog, "di", "1.0.0-preview.1 - unreleased.md"), "# LeanCorpus.DI preview\n");
+        File.WriteAllText(Path.Combine(changelog, "options", "1.0.0-preview.1 - unreleased.md"), "# LeanCorpus.Options preview\n");
+        File.WriteAllText(Path.Combine(changelog, "server", "0.9.0 - 2026-01-01.md"), "# Community Server 0.9.0\n");
+        File.WriteAllText(Path.Combine(changelog, "server", "1.0.0-preview.1 - unreleased.md"), "# Community Server preview\n");
         File.WriteAllText(Path.Combine(changelog, "devops", "unreleased.md"), "# DevOps unreleased\n");
 
         new DocumentationSectionCatalogWriter().Generate(changelog, "Changelog",
@@ -52,7 +55,7 @@ public sealed class DocumentationSectionCatalogWriterTests
         var toc = File.ReadAllText(Path.Combine(changelog, "toc.yml"));
         // The writer uses platform line endings; compare headings independently of them.
         var index = File.ReadAllText(Path.Combine(changelog, "index.md")).ReplaceLineEndings("\n");
-        string[] streams = ["LeanCorpus", "Rowles.Text", "Community Server", "LeanCorpus DevOps"];
+        string[] streams = ["LeanCorpus", "Rowles.Text", "LeanCorpus.DI", "LeanCorpus.Options", "Community Server", "LeanCorpus DevOps"];
         foreach (var stream in streams)
         {
             Assert.Contains($"name: '{stream}'", toc, StringComparison.Ordinal);
