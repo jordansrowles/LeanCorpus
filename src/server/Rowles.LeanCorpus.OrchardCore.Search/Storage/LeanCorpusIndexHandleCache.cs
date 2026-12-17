@@ -50,13 +50,15 @@ internal sealed class LeanCorpusIndexHandleCache : IDisposable, IAsyncDisposable
         }
     }
 
-    public async Task<T> WithExclusiveAsync<T>(LeanCorpusIndexPaths paths, Func<Entry, T> operation)
+    public async Task<T> WithExclusiveAsync<T>(LeanCorpusIndexPaths paths, Func<Entry, T> operation, bool recover = true)
     {
         var entry = await GetEntryAsync(paths).ConfigureAwait(false);
         await entry.Gate.WaitAsync(_stoppingRegistration.Token).ConfigureAwait(false);
         try
         {
             ThrowIfUnavailable();
+            if (recover)
+                entry.RecoverReplacement();
             return operation(entry);
         }
         finally
@@ -65,13 +67,17 @@ internal sealed class LeanCorpusIndexHandleCache : IDisposable, IAsyncDisposable
         }
     }
 
-    public async Task<T> WithExclusiveAsync<T>(LeanCorpusIndexPaths paths, Func<Entry, Task<T>> operation)
+    // Delete and rebuild pass recover: false. They reconcile interrupted replacements themselves,
+    // and a failed recovery must not prevent removing or replacing a damaged index.
+    public async Task<T> WithExclusiveAsync<T>(LeanCorpusIndexPaths paths, Func<Entry, Task<T>> operation, bool recover = true)
     {
         var entry = await GetEntryAsync(paths).ConfigureAwait(false);
         await entry.Gate.WaitAsync(_stoppingRegistration.Token).ConfigureAwait(false);
         try
         {
             ThrowIfUnavailable();
+            if (recover)
+                entry.RecoverReplacement();
             return await operation(entry).ConfigureAwait(false);
         }
         finally
@@ -91,6 +97,7 @@ internal sealed class LeanCorpusIndexHandleCache : IDisposable, IAsyncDisposable
         try
         {
             ThrowIfUnavailable();
+            entry.RecoverReplacement();
             lease = entry.Open(createIfMissing: false, manifest).AcquireSearcher();
         }
         finally
@@ -114,6 +121,7 @@ internal sealed class LeanCorpusIndexHandleCache : IDisposable, IAsyncDisposable
         try
         {
             ThrowIfUnavailable();
+            entry.RecoverReplacement();
             manifest = await manifestFactory(entry).ConfigureAwait(false);
             lease = entry.Open(createIfMissing: false, manifest).AcquireSearcher();
         }
@@ -345,6 +353,29 @@ internal sealed class LeanCorpusIndexHandleCache : IDisposable, IAsyncDisposable
         internal string IndexDirectory => paths.IndexDirectory;
         internal LeanCorpusIndexHandle? Handle => _handle;
 
+        // Called only under Gate. Before installation the old index wins. Once installed,
+        // the staged schema travels with the new directory until publication completes.
+        internal void RecoverReplacement()
+        {
+            if (_handle is not null)
+                return;
+
+            string live = paths.IndexDirectory;
+            string previous = live + ".replaced";
+            string pending = live + ".rebuild";
+            if (!Directory.Exists(live) && Directory.Exists(previous))
+                Directory.Move(previous, live);
+
+            string staged = Path.Combine(live, "pending-schema.json");
+            if (File.Exists(staged))
+                LeanCorpusSchemaStore.PublishReplacement(paths);
+
+            if (Directory.Exists(pending))
+                Directory.Delete(pending, recursive: true);
+            if (Directory.Exists(previous) && HasCommit(live))
+                Directory.Delete(previous, recursive: true);
+        }
+
         internal LeanCorpusIndexHandle Open(bool createIfMissing, LeanCorpusSchemaManifest? manifest = null)
         {
             if (_handle is not null)
@@ -438,7 +469,12 @@ internal sealed class LeanCorpusIndexHandle(PhysicalIndexRuntime runtime, string
     internal Guid RuntimeId => runtime.Id;
     internal PhysicalIndexRuntime.OperationLease EnterOperation() => runtime.EnterOperation();
     public SearcherLease AcquireSearcher() => runtime.AcquireSearcher();
-    public void CommitAndRefresh(PhysicalIndexRuntime.OperationLease operation) => runtime.CommitUnderOperation(operation, refresh: true);
+    public void CommitAndRefresh(PhysicalIndexRuntime.OperationLease operation, ILeanCorpusFailureInjector? failures = null)
+    {
+        runtime.CommitUnderOperation(operation, refresh: false);
+        failures?.Check(LeanCorpusFailurePoint.AfterCommitBeforeRefresh);
+        runtime.RefreshUnderOperation(operation);
+    }
     public void Dispose() => runtime.Dispose();
     public ValueTask DisposeAsync() => runtime.DisposeAsync();
 }

@@ -45,6 +45,26 @@
     <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.15.3" />
     <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.15.3" />
     <PackageVersion Include="OpenTelemetry.Instrumentation.Runtime" Version="1.12.0" />
+    <PackageVersion Include="OrchardCore.Application.Targets" Version="3.0.1" />
+    <PackageVersion Include="OrchardCore.Infrastructure" Version="3.0.1" />
+    <PackageVersion Include="OrchardCore.Admin" Version="3.0.1" />
+    <PackageVersion Include="OrchardCore.AutoSetup" Version="3.0.1" />
+    <PackageVersion Include="OrchardCore.BackgroundTasks" Version="3.0.1" />
+    <PackageVersion Include="OrchardCore.Features" Version="3.0.1" />
+    <PackageVersion Include="OrchardCore.HomeRoute" Version="3.0.1" />
+    <PackageVersion Include="OrchardCore.Liquid" Version="3.0.1" />
+    <PackageVersion Include="OrchardCore.Navigation" Version="3.0.1" />
+    <PackageVersion Include="OrchardCore.Recipes" Version="3.0.1" />
+    <PackageVersion Include="OrchardCore.Resources" Version="3.0.1" />
+    <PackageVersion Include="OrchardCore.Roles" Version="3.0.1" />
+    <PackageVersion Include="OrchardCore.Scripting" Version="3.0.1" />
+    <PackageVersion Include="OrchardCore.Settings" Version="3.0.1" />
+    <PackageVersion Include="OrchardCore.Setup" Version="3.0.1" />
+    <PackageVersion Include="OrchardCore.Themes" Version="3.0.1" />
+    <PackageVersion Include="OrchardCore.Title" Version="3.0.1" />
+    <PackageVersion Include="OrchardCore.Users" Version="3.0.1" />
+    <PackageVersion Include="TheAdmin" Version="3.0.1" />
+    <PackageVersion Include="TheTheme" Version="3.0.1" />
     <PackageVersion Include="OrchardCore.Application.Cms.Targets" Version="3.0.1" />
     <PackageVersion Include="OrchardCore.ContentFields" Version="3.0.1" />
     <PackageVersion Include="OrchardCore.ContentTypes" Version="3.0.1" />

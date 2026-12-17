@@ -108,7 +108,7 @@ public sealed class LeanCorpusDocumentIndexManager : IDocumentIndexManager
                 handle.Writer.UpdateDocuments(LeanCorpusDocumentMapper.DocumentIdField, updates);
 
                 _failures.Check(LeanCorpusFailurePoint.AfterDocumentWriteBeforeCommit);
-                handle.CommitAndRefresh(runtimeOperation);
+                handle.CommitAndRefresh(runtimeOperation, _failures);
                 _failures.Check(LeanCorpusFailurePoint.AfterCommitBeforeCursor);
                 return true;
             }
