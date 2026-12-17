@@ -307,7 +307,7 @@ Slow query log
 ## Project and tooling
 
 Community Server
-:   A local, single-node HTTP and gRPC host for LeanCorpus, released separately as an alpha. See [Community Server](../server/index.md).
+:   A local, single-node HTTP and gRPC host for LeanCorpus, versioned separately as a preview. See [Community Server](../server/index.md).
 
 ADR
 :   Architecture decision record: a numbered document recording a design decision and its reasons. See [Architecture decisions](../articles/ADRs/index.md).

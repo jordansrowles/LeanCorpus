@@ -43,7 +43,7 @@ public sealed class DocumentationSectionCatalogWriterTests
         File.WriteAllText(Path.Combine(changelog, "engine", "2.3.0 - 2026-08-08.md"), "# LeanCorpus 2.3.0\n");
         File.WriteAllText(Path.Combine(changelog, "text", "unreleased.md"), "# Rowles.Text unreleased\n");
         File.WriteAllText(Path.Combine(changelog, "text", "1.0.0 - 2026-08-08.md"), "# Rowles.Text 1.0.0\n");
-        File.WriteAllText(Path.Combine(changelog, "server", "0.1.0-alpha.1 - unreleased.md"), "# Community Server alpha\n");
+        File.WriteAllText(Path.Combine(changelog, "server", "1.0.0-preview.1 - unreleased.md"), "# Community Server preview\n");
         File.WriteAllText(Path.Combine(changelog, "devops", "unreleased.md"), "# DevOps unreleased\n");
 
         new DocumentationSectionCatalogWriter().Generate(changelog, "Changelog",

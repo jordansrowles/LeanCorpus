@@ -31,7 +31,7 @@ namespace Rowles.LeanCorpus.Server.Core.Services;
 public sealed class LocalServerCore : IIndexService, IHealthService, IDocumentService, ISearchService, IInspectionService, IDisposable
 {
     private static readonly ActivitySource ActivitySource = new("Rowles.LeanCorpus.Server");
-    private static readonly Meter ServerMeter = new("Rowles.LeanCorpus.Server", "0.1.0-alpha.1");
+    private static readonly Meter ServerMeter = new("Rowles.LeanCorpus.Server", "1.0.0-preview.1");
     private static readonly Counter<long> RequestCounter = ServerMeter.CreateCounter<long>("leancorpus.server.requests");
     private static readonly Histogram<double> RequestDuration = ServerMeter.CreateHistogram<double>("leancorpus.server.request.duration", "ms");
     private static readonly Counter<long> BulkOperationCounter = ServerMeter.CreateCounter<long>("leancorpus.server.bulk.operations");

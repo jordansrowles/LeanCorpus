@@ -8,7 +8,7 @@ http://127.0.0.1:5080/studio
 
 Studio calls the public Community REST endpoints. It does not parse index files or use a private storage path.
 
-The alpha workflow includes:
+The preview workflow includes:
 
 - server health and readiness;
 - index listing, creation, selection and confirmed deletion;

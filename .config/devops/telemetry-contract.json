@@ -56,7 +56,7 @@
     {
       "kind": "Meter",
       "name": "Rowles.LeanCorpus.Server",
-      "version": "0.1.0-alpha.1",
+      "version": "1.0.0-preview.1",
       "owner": "Rowles.LeanCorpus.Server.Core",
       "path": "src/server/Rowles.LeanCorpus.Server.Core/Services/LocalServerCore.cs",
       "member": "ServerMeter",

@@ -1,6 +1,6 @@
 # Running the Community Server
 
-Community Server 0.1.0-alpha.1 targets .NET 10 and .NET 11. Building from source requires the .NET 11 SDK and preview C# compiler. The reference host runs in the foreground:
+Community Server 1.0.0-preview.1 targets .NET 10 and .NET 11. Building from source requires the .NET 11 SDK and preview C# compiler. The reference host runs in the foreground:
 
 ~~~
 ./devops server start

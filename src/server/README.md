@@ -1,6 +1,6 @@
 # LeanCorpus Community Server
 
-LeanCorpus Community Server `0.1.0-alpha.1` is a local, single-node HTTP and gRPC host for LeanCorpus. It has no licence, account, cluster or external-service dependency.
+LeanCorpus Community Server `1.0.0-preview.1` is a local, single-node HTTP and gRPC host for LeanCorpus. It has no licence, account, cluster or external-service dependency.
 
 ## Quick start
 
@@ -42,7 +42,7 @@ curl -X PUT http://127.0.0.1:5080/v1/indices/books \
 
 Bulk writes accept `Memory` or `LocalFsync` independently of `refresh`. `Memory` acknowledges an accepted local writer operation; `LocalFsync` waits for a local durable commit. `refresh: true` makes committed data visible before the response. Successful writes return a versioned `writeToken`; send that token with `consistency: "ReadYourWrites"` when a search must wait for the write.
 
-The complete alpha guide is in [`docs/server`](../../docs/content/server/index.md), including schema rules, cursor paging, REST/gRPC examples, Studio and persistence details.
+The complete preview guide is in [`docs/server`](../../docs/content/server/index.md), including schema rules, cursor paging, REST/gRPC examples, Studio and persistence details.
 
 ## Package boundaries
 
@@ -57,6 +57,6 @@ The complete alpha guide is in [`docs/server`](../../docs/content/server/index.m
 
 The Community implementation deliberately has no Enterprise or distributed-server dependency.
 
-## Alpha limitations
+## Preview limitations
 
-Community `0.1.0-alpha.1` is one local shard with no replicas. Terms facets are the supported facet subset. Highlights, range facets, postings/terms/analysis inspection, cluster administration, `Replica` consistency, `Quorum` durability and `Replicated` durability return typed unsupported failures. Alpha contracts may change before the final `0.1.0` release.
+Community `1.0.0-preview.1` is one local shard with no replicas. Terms facets are the supported facet subset. Highlights, range facets, postings/terms/analysis inspection, cluster administration, `Replica` consistency, `Quorum` durability and `Replicated` durability return typed unsupported failures. Preview contracts may change before the final `1.0.0` release.
