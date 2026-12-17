@@ -34,6 +34,14 @@ internal sealed class LeanCorpusSchemaStore(ILeanCorpusFailureInjector failures)
         }
     }
 
+    internal static void PublishReplacement(LeanCorpusIndexPaths paths)
+    {
+        string directory = Path.GetDirectoryName(paths.SchemaPath)!;
+        Directory.CreateDirectory(directory);
+        File.Move(Path.Combine(paths.IndexDirectory, "pending-schema.json"), paths.SchemaPath, overwrite: true);
+        global::Rowles.LeanCorpus.Store.DirectoryFsync.Sync(directory, strict: true);
+    }
+
     public async Task PublishAsync(string path, LeanCorpusSchemaManifest manifest, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(manifest);

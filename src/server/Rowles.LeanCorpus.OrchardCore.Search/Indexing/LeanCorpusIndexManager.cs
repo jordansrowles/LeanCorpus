@@ -203,8 +203,7 @@ public sealed class LeanCorpusIndexManager : IIndexManager
 
                 _failures.Check(LeanCorpusFailurePoint.ReplacementInstalled);
                 DirectoryFsync.Sync(Path.GetDirectoryName(paths.IndexDirectory)!, strict: true);
-                File.Move(Path.Combine(paths.IndexDirectory, "pending-schema.json"), paths.SchemaPath, overwrite: true);
-                DirectoryFsync.Sync(Path.GetDirectoryName(paths.SchemaPath)!, strict: true);
+                LeanCorpusSchemaStore.PublishReplacement(paths);
                 _failures.Check(LeanCorpusFailurePoint.ReplacementSchemaPublished);
                 DeleteIfPresent(previousPath);
                 _failures.Check(LeanCorpusFailurePoint.PreviousRemoved);

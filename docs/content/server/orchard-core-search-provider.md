@@ -109,7 +109,9 @@ Supported clause types are `match`, `term`, `range`, `exists`, `isNull`, `and`, 
 
 The provider writes the schema and cursor files to a temporary file, flushes it, renames it into place and synchronises the parent directory. Orchard's task cursor is written only after the document batch has been committed and refreshed, so a failure replays work instead of skipping it. Replaying a batch replaces documents by ID and does not create duplicates.
 
-Rebuild builds the replacement index beside the live one, stages its schema inside the replacement, rewinds the cursor to zero, then swaps the directories and publishes the staged schema. If the process stops part-way, the next access to the index finishes the swap or restores the previous index, and Orchard replays content from the rewound cursor. Deleting an index does not depend on that recovery succeeding.
+Orchard Core 3.0.1 removes a document directly when content is deleted. Its content indexing service advances the cursor only for a batch with an indexable update. After a deletion the cursor can therefore lag behind even when the document is already absent from search. The next indexed update advances it past the deletion.
+
+Rebuild recreates the schema directory if it is missing. It builds the replacement index beside the live one, stages its schema inside the replacement, rewinds the cursor to zero, then swaps the directories and publishes the staged schema. If the process stops part-way, the next access to the index finishes the swap or restores the previous index, and Orchard replays content from the rewound cursor. Deleting an index does not depend on that recovery succeeding.
 
 If the disk fills, the failed batch is logged, the cursor does not advance and the last committed state remains searchable. Orchard retries the batch once space is available.
 

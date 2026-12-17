@@ -77,6 +77,31 @@ public sealed class ProviderIntegrationTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RebuildRestoresMissingSchemaDirectory(bool interrupted)
+    {
+        await using var fixture = new ProviderFixture();
+        Assert.True(await fixture.Indexes.CreateAsync(fixture.Profile));
+        var paths = fixture.Paths.Resolve(fixture.Profile.IndexFullName);
+        Directory.Delete(Path.GetDirectoryName(paths.SchemaPath)!, recursive: true);
+        if (interrupted)
+            fixture.Failures.Point = LeanCorpusFailurePoint.ReplacementInstalled;
+
+        Assert.Equal(!interrupted, await fixture.Indexes.RebuildAsync(fixture.Profile));
+        Assert.Null(fixture.Failures.Point);
+        if (!interrupted)
+            Assert.True(File.Exists(paths.SchemaPath));
+
+        await fixture.RestartAsync();
+        Assert.True(await fixture.Indexes.ExistsAsync(fixture.Profile.IndexFullName));
+        Assert.True(File.Exists(paths.SchemaPath));
+        Assert.False(File.Exists(Path.Combine(paths.IndexDirectory, "pending-schema.json")));
+        Assert.True(await fixture.Documents.AddOrUpdateDocumentsAsync(fixture.Profile, [Article("restored", "coastline")]));
+        Assert.Equal("restored", Assert.Single((await fixture.Search.SearchAsync(fixture.Profile, "coastline", 0, 10)).ContentItemIds));
+    }
+
+    [Theory]
     [InlineData("ReplacementReady", 7, true)]
     [InlineData("CursorRewound", 0, true)]
     [InlineData("PreviousMoved", 0, true)]
