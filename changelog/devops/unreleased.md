@@ -53,6 +53,8 @@
 
 ## Fixed
 
+- Package validation checks NuGet restore metadata for each target framework so it accepts dependencies supplied by the framework and still rejects missing package references.
+
 - Exclusive DevOps lease acquisition retries a marker collision even when its holder releases the file before the exception is handled, preventing spurious infrastructure failures in concurrent benchmark and lab commands and their tests. ([a0e91ee0f](https://github.com/jordansrowles/LeanCorpus/commit/a0e91ee0f25d874bd161924cebbfd613abf578bb))
 - DevOps lease markers no longer take an exclusive Unix file lock while being written. A reader opening a new marker before it was locked could leave an empty, ownerless marker that blocked every later lease until its wait timed out. ([869153aa9](https://github.com/jordansrowles/LeanCorpus/commit/869153aa9daead154b5d15a7f4b9ec856d2e4f5f))
 

@@ -35,7 +35,7 @@ public static class OrchardSearchTestHost
         return BuildApplication(builder);
     }
 
-    public static async Task<(WebApplication App, Uri Address)> StartIsolatedAsync(string contentRoot)
+    public static async Task<(WebApplication App, Uri Address)> StartIsolatedAsync(string contentRoot, string recipeName = "LeanCorpusSearchTest")
     {
         Directory.CreateDirectory(contentRoot);
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
@@ -57,7 +57,7 @@ public static class OrchardSearchTestHost
             ["OrchardCore_AutoSetup:Tenants:0:DatabaseProvider"] = "Sqlite",
             ["OrchardCore_AutoSetup:Tenants:0:DatabaseConnectionString"] = string.Empty,
             ["OrchardCore_AutoSetup:Tenants:0:DatabaseTablePrefix"] = string.Empty,
-            ["OrchardCore_AutoSetup:Tenants:0:RecipeName"] = "LeanCorpusSearchTest",
+            ["OrchardCore_AutoSetup:Tenants:0:RecipeName"] = recipeName,
         });
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         Configure(builder);
