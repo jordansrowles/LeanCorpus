@@ -21,4 +21,4 @@ builder.Services.AddOrchardCore()
 
 var app = builder.Build();
 app.UseOrchardCore();
-app.Run();
+await app.RunAsync();

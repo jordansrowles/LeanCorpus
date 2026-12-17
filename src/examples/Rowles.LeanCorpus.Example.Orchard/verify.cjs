@@ -10,6 +10,7 @@ const { setTimeout: delay } = require('node:timers/promises');
 const { chromium } = require('playwright-core');
 
 const name = 'Rowles.LeanCorpus.Example.Orchard';
+const ordinal = (a, b) => a.localeCompare(b, 'en');
 const output = path.resolve(process.argv[2] || path.join(__dirname, '../../../artifacts/bin', name, 'release'));
 const deps = JSON.parse(fs.readFileSync(path.join(output, name + '.deps.json')));
 const libraries = Object.keys(deps.libraries);
@@ -22,12 +23,13 @@ const evidence = process.env.ORCHARD_EVIDENCE;
 let host, browser, baseURL, admin, visitor;
 
 async function start() {
-    host = spawn('dotnet', [path.join(output, name + '.dll'), '--urls', 'http://127.0.0.1:0'],
+    // A developer or CI tool environment supplies the dotnet host on PATH.
+    host = spawn('dotnet', [path.join(output, name + '.dll'), '--urls', 'http://127.0.0.1:0'], // NOSONAR
         { cwd: root, stdio: ['ignore', 'pipe', 'inherit'] });
     host.stdout.pipe(fs.createWriteStream(path.join(root, 'host.log'), { flags: 'a' }));
     baseURL = await new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(Error('Host startup timed out')), 30000);
-        host.once('exit', code => { clearTimeout(timer); reject(Error('Host exited ' + code)); });
+        const timer = setTimeout(() => reject(new Error('Host startup timed out')), 30000);
+        host.once('exit', code => { clearTimeout(timer); reject(new Error('Host exited ' + code)); });
         host.stdout.on('data', data => {
             const url = data.toString().match(/Now listening on: (http:\/\/127\.0\.0\.1:\d+)/);
             if (url) { clearTimeout(timer); resolve(url[1]); }
@@ -38,7 +40,7 @@ async function start() {
 }
 
 async function stop() {
-    if (host && host.exitCode === null && !host.signalCode) {
+    if (host?.exitCode === null && !host.signalCode) {
         const exited = once(host, 'exit');
         host.kill('SIGTERM');
         await exited;
@@ -95,13 +97,13 @@ async function search(term, expected) {
         assert.equal(response.status(), 200);
         await visitor.locator('input[name=Terms]').waitFor();
         const titles = await visitor.locator('h2 a').allTextContents();
-        if (JSON.stringify(titles.sort()) === JSON.stringify([...expected].sort())) {
+        if (JSON.stringify(titles.toSorted(ordinal)) === JSON.stringify(expected.toSorted(ordinal))) {
             console.log(term, titles);
             return;
         }
         await delay(1000);
     } while (Date.now() < deadline);
-    throw Error(await visitor.innerText('body'));
+    throw new Error(await visitor.innerText('body'));
 }
 
 async function verify() {
@@ -125,7 +127,7 @@ async function verify() {
     assert.deepEqual(await visitor.locator('h2 a').allTextContents(), [title]);
     if (evidence) {
         fs.mkdirSync(evidence, { recursive: true });
-        fs.writeFileSync(path.join(evidence, 'libraries.json'), JSON.stringify(libraries.sort(), null, 2));
+        fs.writeFileSync(path.join(evidence, 'libraries.json'), JSON.stringify(libraries.toSorted(ordinal), null, 2));
         await visitor.screenshot({ path: path.join(evidence, 'search.png') });
     }
     await visitor.getByRole('link', { name: title }).click();
