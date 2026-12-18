@@ -1348,9 +1348,23 @@ public sealed class CommandLineContractTests
         Assert.Equal(new LabCommandOptions(action, "playlist with spaces.json", dry, "selected checkout"), Assert.Single(handler.Calls));
     }
 
+    [Fact]
+    public void Benchmark_release_binds_its_options_and_is_not_read_as_a_suite()
+    {
+        var handler = new RecordingCommandHandler();
+        var resume = Guid.NewGuid();
+        var exit = CommandLineApplication.Run(
+            ["benchmark", "release", "--versions", "4.1.0,1.3.0", "--scenarios", "term", "--corpus", "corpus", "--work", "work",
+                "--resume", resume.ToString("D"), "--smoke", "--dry"],
+            TextWriter.Null, TextWriter.Null, handler);
+        Assert.Equal(0, exit);
+        Assert.Equal(new ReleaseBenchmarkCommandOptions("4.1.0,1.3.0", "term", "corpus", "work", resume, true, true), Assert.Single(handler.Calls));
+    }
+
     private sealed class RecordingCommandHandler : ICommandHandler
     {
         public int Lab(LabCommandOptions options) { Calls.Add(options); return 0; }
+        public int BenchmarkRelease(ReleaseBenchmarkCommandOptions options) { Calls.Add(options); return 0; }
         public List<object> Calls { get; } = [];
 
         public int Build(BuildCommandOptions options)

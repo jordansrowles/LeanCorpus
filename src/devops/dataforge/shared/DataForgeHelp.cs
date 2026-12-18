@@ -159,9 +159,9 @@ internal static class DataForgeHelp
             case "reference":
                 output.WriteLine($"Usage: {commandPrefix} reference <download|build|inspect|verify>");
                 output.WriteLine("  download [-Cache <path>] [-Force]");
-                output.WriteLine("  build [-Cache <path>] [-Output <path>]");
-                output.WriteLine("  inspect [-ReferencePath <path>]");
-                output.WriteLine("  verify [-ReferencePath <path>]");
+                output.WriteLine("  build [-Tier <20k|500k>] [-Cache <path>] [-Output <path>]");
+                output.WriteLine("  inspect [-Tier <20k|500k>] [-ReferencePath <path>]");
+                output.WriteLine("  verify [-Tier <20k|500k>] [-ReferencePath <path>]");
                 output.WriteLine("These commands operate on the pinned Wikipedia reference dataset.");
                 break;
             case "reference download":
@@ -169,15 +169,15 @@ internal static class DataForgeHelp
                 output.WriteLine("Downloads the pinned Wikipedia reference dump and index into the local cache.");
                 break;
             case "reference build":
-                output.WriteLine($"Usage: {commandPrefix} reference build [-Cache <path>] [-Output <path>]");
+                output.WriteLine($"Usage: {commandPrefix} reference build [-Tier <20k|500k>] [-Cache <path>] [-Output <path>]");
                 output.WriteLine("Builds the deterministic reference dataset from the cached dump.");
                 break;
             case "reference inspect":
-                output.WriteLine($"Usage: {commandPrefix} reference inspect [-ReferencePath <path>]");
+                output.WriteLine($"Usage: {commandPrefix} reference inspect [-Tier <20k|500k>] [-ReferencePath <path>]");
                 output.WriteLine("Displays the pinned Wikipedia reference manifest and summaries.");
                 break;
             case "reference verify":
-                output.WriteLine($"Usage: {commandPrefix} reference verify [-ReferencePath <path>]");
+                output.WriteLine($"Usage: {commandPrefix} reference verify [-Tier <20k|500k>] [-ReferencePath <path>]");
                 output.WriteLine("Verifies the pinned Wikipedia reference dataset and manifest.");
                 break;
             case "inspect":
