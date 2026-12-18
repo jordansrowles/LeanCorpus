@@ -94,7 +94,11 @@ public sealed class LeanCorpusQueryDisplayDriver : DisplayDriver<Query>
         try
         {
             using JsonDocument document = JsonDocument.Parse(json);
-            return document.RootElement.TryGetProperty("index", out var index) ? index.GetString() ?? string.Empty : string.Empty;
+            return document.RootElement.ValueKind == JsonValueKind.Object
+                && document.RootElement.TryGetProperty("index", out var index)
+                && index.ValueKind == JsonValueKind.String
+                    ? index.GetString()!
+                    : string.Empty;
         }
         catch (JsonException)
         {

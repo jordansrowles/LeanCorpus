@@ -1,4 +1,6 @@
 ﻿using Microsoft.Extensions.Hosting;
+using Rowles.LeanCorpus.OrchardCore.Search.Indexing;
+using Rowles.LeanCorpus.OrchardCore.Search.Models;
 using Rowles.LeanCorpus.OrchardCore.Search.Storage;
 
 namespace Rowles.LeanCorpus.OrchardCore.Search.Tests;
@@ -6,6 +8,201 @@ namespace Rowles.LeanCorpus.OrchardCore.Search.Tests;
 [Trait("Area", "Orchard")]
 public sealed class ProviderOwnershipTests
 {
+    [Fact]
+    public async Task SynchronousHandleDisposalReleasesTheWriterForAnotherOwner()
+    {
+        await using var fixture = new ProviderFixture();
+        var paths = fixture.Paths.Resolve(fixture.Profile.IndexFullName);
+        var first = new LeanCorpusIndexHandleCache.Entry(paths);
+        Guid previous;
+        using (var handle = first.Open(createIfMissing: true))
+            previous = handle.RuntimeId;
+        var reopened = await fixture.Handles.WithExclusiveAsync(paths, entry => entry.Open(false).RuntimeId);
+        Assert.NotEqual(previous, reopened);
+    }
+
+    [Fact]
+    public void LegacyMetadataTreatsMissingFieldsAsEmptyButPreservesFieldOrderAndAnalyser()
+    {
+        var empty = new LeanCorpusIndexMetadata();
+        var missing = new LeanCorpusIndexMetadata { SearchFields = null! };
+        Assert.True(LeanCorpusIndexProfileMetadataExtensions.MetadataEquals(missing, empty));
+        Assert.True(LeanCorpusIndexProfileMetadataExtensions.MetadataEquals(empty, missing));
+        Assert.False(LeanCorpusIndexProfileMetadataExtensions.MetadataEquals(empty, new() { DefaultAnalyser = "keyword" }));
+        Assert.False(LeanCorpusIndexProfileMetadataExtensions.MetadataEquals(
+            new() { SearchFields = ["Title", "Body"] }, new() { SearchFields = ["Body", "Title"] }));
+    }
+
+    [Fact]
+    public async Task PublishedCursorRoundTripsWithTheDefaultProvider()
+    {
+        await using var fixture = new ProviderFixture();
+        var path = fixture.Paths.Resolve(fixture.Profile.IndexFullName).StatePath;
+        var token = TestContext.Current.CancellationToken;
+        await LeanCorpusIndexingStateStore.PublishAsync(path, long.MaxValue, new NoOpLeanCorpusFailureInjector(), token);
+        Assert.Equal(long.MaxValue, await LeanCorpusIndexingStateStore.ReadLastTaskIdAsync(path, token));
+    }
+
+    public static bool IsWindows => OperatingSystem.IsWindows();
+
+    [Theory(SkipWhen = nameof(IsWindows), Skip = "Moving an open writer directory requires Unix rename semantics.")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CachedWriterIsRetiredIfTheLiveDirectoryIsReplacedOrRemoved(bool replace)
+    {
+        await using var fixture = new ProviderFixture();
+        var paths = fixture.Paths.Resolve(fixture.Profile.IndexFullName);
+        Assert.True(await fixture.Indexes.CreateAsync(fixture.Profile));
+        var previous = await fixture.Handles.WithExclusiveAsync(paths, entry =>
+        {
+            Assert.Equal(paths.IndexDirectory, entry.IndexDirectory);
+            return entry.Open(false).RuntimeId;
+        });
+
+        Directory.Move(paths.IndexDirectory, paths.IndexDirectory + ".removed");
+        if (replace)
+        {
+            Directory.CreateDirectory(paths.IndexDirectory);
+            await Assert.ThrowsAsync<InvalidDataException>(() => fixture.Handles.WithSearcherAsync(paths, _ => true));
+            Assert.Empty(Directory.EnumerateFiles(paths.IndexDirectory, "segments_*"));
+        }
+        else
+        {
+            await Assert.ThrowsAsync<DirectoryNotFoundException>(() => fixture.Handles.WithSearcherAsync(paths, _ => true));
+            Assert.False(Directory.Exists(paths.IndexDirectory));
+        }
+        Assert.DoesNotContain(previous, fixture.Handles.GetDiagnostics().RuntimeIds);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ReplacementWaitsForTheLastOwnerToDrainBeforeOpening(bool sameRoot)
+    {
+        await using var fixture = new ProviderFixture();
+        Assert.True(await fixture.Indexes.CreateAsync(fixture.Profile));
+        var paths = fixture.Paths.Resolve(fixture.Profile.IndexFullName);
+        var previous = fixture.Handles;
+        var prior = Assert.Single(previous.GetDiagnostics().RuntimeIds);
+        await using var next = new LeanCorpusIndexHandleCache(fixture.Paths, null,
+            sameRoot ? fixture.RootHostContext : new object());
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var token = TestContext.Current.CancellationToken;
+        var limit = TimeSpan.FromSeconds(20);
+        var active = previous.WithExclusiveAsync(paths, async entry =>
+        {
+            entered.SetResult();
+            await release.Task.WaitAsync(limit, token);
+            return entry.Handle!.RuntimeId;
+        });
+        Task closing;
+        Task<Guid> opening;
+        try
+        {
+            await entered.Task.WaitAsync(limit, token);
+            closing = previous.DisposeAsync().AsTask();
+            Assert.True(previous.GetDiagnostics().AdmissionClosed);
+            opening = next.WithExclusiveAsync(paths, entry => entry.Open(createIfMissing: false).RuntimeId);
+            Assert.False(opening.IsCompleted);
+            Assert.False(closing.IsCompleted);
+            Assert.Empty(next.GetDiagnostics().RuntimeIds);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await active.WaitAsync(limit, token);
+        }
+        Assert.Equal(prior, await active);
+        await closing.WaitAsync(limit, token);
+        Assert.NotEqual(prior, await opening.WaitAsync(limit, token));
+        Assert.True(previous.GetDiagnostics().CloseCompleted);
+        Assert.Single(next.GetDiagnostics().RuntimeIds);
+        next.Dispose();
+        using var probe = File.Open(Path.Combine(paths.IndexDirectory, "write.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+    }
+
+    [Fact]
+    public async Task FailedShutdownRemainsVisibleToNewHostsAndClosesOtherIndexes()
+    {
+        // A failed owner deliberately remains registered for the life of the process. Give it a unique tenant path.
+        using var root = RepositoryTemporaryStorage.CreateDirectory("server-tests", "orchard-failed-close-");
+        var resolver = new LeanCorpusIndexPathResolver(root.Path, "Default");
+        var broken = resolver.Resolve("Broken");
+        var healthy = resolver.Resolve("Healthy");
+        var owner = new LeanCorpusIndexHandleCache(resolver);
+        var failure = new IOException("Controlled Orchard flush failure");
+        try
+        {
+            await owner.WithExclusiveAsync(healthy, entry => entry.Open(createIfMissing: true).RuntimeId);
+            await owner.WithExclusiveAsync(broken, async entry =>
+            {
+                var handle = entry.Open(createIfMissing: true);
+                await FailedWriterFlush.InjectAsync(handle.Writer, failure, TestContext.Current.CancellationToken);
+                return true;
+            });
+
+            var error = await Assert.ThrowsAsync<AggregateException>(() => owner.DisposeAsync().AsTask());
+            Assert.Same(failure, Assert.Single(error.InnerExceptions));
+            var status = owner.GetDiagnostics();
+            Assert.True(status.AdmissionClosed);
+            Assert.False(status.CloseCompleted);
+            Assert.Same(failure, status.CloseFailure);
+            Assert.Single(status.RuntimeIds);
+            await using var replacement = new LeanCorpusIndexHandleCache(resolver);
+            var refused = await Assert.ThrowsAsync<AggregateException>(() =>
+                replacement.WithExclusiveAsync(broken, entry => entry.Open(createIfMissing: true).RuntimeId));
+            Assert.Same(error, refused);
+            Assert.Empty(replacement.GetDiagnostics().RuntimeIds);
+            foreach (var path in new[] { healthy, broken })
+            {
+                using var probe = File.Open(Path.Combine(path.IndexDirectory, "write.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            }
+        }
+        finally
+        {
+            try { await owner.DisposeAsync(); }
+            catch (AggregateException error) when (error.InnerExceptions.Count == 1 && ReferenceEquals(error.InnerException, failure)) { }
+        }
+    }
+
+    [Fact]
+    public async Task AnalyserChangesReplaceTheRuntimeAndAnInvalidAnalyserLeavesNoWriter()
+    {
+        await using var fixture = new ProviderFixture();
+        Assert.True(await fixture.Indexes.CreateAsync(fixture.Profile));
+        var paths = fixture.Paths.Resolve(fixture.Profile.IndexFullName);
+        var initial = Assert.Single(fixture.Handles.GetDiagnostics().RuntimeIds);
+        var schema = new LeanCorpusSchemaManifest { Metadata = new LeanCorpusIndexMetadata { DefaultAnalyser = "keyword" } };
+        var keyword = await fixture.Handles.WithExclusiveAsync(paths, entry => entry.Open(false, schema));
+        Assert.NotEqual(initial, keyword.RuntimeId);
+        Assert.Equal("keyword", keyword.DefaultAnalyserName);
+        Assert.Same(keyword, await fixture.Handles.WithExclusiveAsync(paths, entry => entry.Open(false, schema)));
+        var invalid = schema with { Metadata = new LeanCorpusIndexMetadata { DefaultAnalyser = "unknown" } };
+        await Assert.ThrowsAsync<InvalidDataException>(() => fixture.Handles.WithExclusiveAsync(paths, entry => entry.Open(false, invalid)));
+        Assert.Empty(fixture.Handles.GetDiagnostics().RuntimeIds);
+        using (File.Open(Path.Combine(paths.IndexDirectory, "write.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None)) { }
+        var restored = await fixture.Handles.WithExclusiveAsync(paths, entry => entry.Open(false, schema));
+        Assert.NotEqual(keyword.RuntimeId, restored.RuntimeId);
+    }
+
+    [Fact]
+    public async Task RecoveryDiscardsAbandonedStagingAndRefusesAnUncommittedDirectory()
+    {
+        await using var fixture = new ProviderFixture();
+        var paths = fixture.Paths.Resolve(fixture.Profile.IndexFullName);
+        Directory.CreateDirectory(paths.IndexDirectory);
+        string pending = paths.IndexDirectory + ".rebuild";
+        Directory.CreateDirectory(pending);
+        await File.WriteAllTextAsync(Path.Combine(pending, "partial"), "not published", TestContext.Current.CancellationToken);
+        await Assert.ThrowsAsync<InvalidDataException>(() => fixture.Handles.WithSearcherAsync(paths, _ => true));
+        Assert.False(Directory.Exists(pending));
+        Assert.Empty(fixture.Handles.GetDiagnostics().RuntimeIds);
+        Assert.Empty(Directory.EnumerateFiles(paths.IndexDirectory));
+        await fixture.Handles.WithExclusiveAsync(paths, entry => entry.Open(createIfMissing: true).RuntimeId);
+        Assert.True(await fixture.Handles.WithSearcherAsync(paths, _ => true));
+    }
+
     [Fact]
     public async Task HostStopInvalidatesHistoricalOwnersAndClosesTheirSharedRuntime()
     {
