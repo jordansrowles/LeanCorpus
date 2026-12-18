@@ -14,6 +14,21 @@ namespace Rowles.LeanCorpus.Tests.Hosting;
 public sealed class LeanCorpusOptionsTests
 {
     [Fact]
+    public void BindingAtTheConfigurationRootReportsRelativePaths()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Defaults:Path"] = "forbidden",
+            ["Indices:bad:Writer:MaxConcurrentFlushes"] = "0",
+        }).Build();
+        using var services = new ServiceCollection().AddLeanCorpusOptions(configuration).BuildServiceProvider();
+        var catalogue = services.GetRequiredService<ILeanCorpusIndexOptionsCatalogue>();
+        var error = Assert.Throws<OptionsValidationException>(() => catalogue.Get("bad"));
+        Assert.Contains(error.Failures, message => message.StartsWith("Defaults:Path ", StringComparison.Ordinal));
+        Assert.Contains(error.Failures, message => message.StartsWith("Indices:bad:", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void NamedIndexesInheritDefaultsAndOverrideIndependently()
     {
         using ServiceProvider services = Build(new Dictionary<string, string?>

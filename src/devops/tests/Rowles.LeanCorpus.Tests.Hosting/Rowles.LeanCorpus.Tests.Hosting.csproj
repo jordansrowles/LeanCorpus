@@ -24,6 +24,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../Rowles.LeanCorpus.Tests.Shared/Rowles.LeanCorpus.Tests.Shared.csproj" />
     <ProjectReference Include="..\..\..\core\Rowles.LeanCorpus.DI\Rowles.LeanCorpus.DI.csproj" />
     <ProjectReference Include="..\..\..\core\Rowles.LeanCorpus.Options\Rowles.LeanCorpus.Options.csproj" />
   </ItemGroup>

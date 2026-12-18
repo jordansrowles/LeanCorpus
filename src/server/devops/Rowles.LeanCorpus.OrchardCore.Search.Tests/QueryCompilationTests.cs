@@ -34,6 +34,60 @@ public sealed class QueryCompilationTests
     }
 
     [Fact]
+    public async Task TypedTermsAndOpenEndedRangesMatchOnlyTheExpectedDocuments()
+    {
+        await using var fixture = new ProviderFixture();
+        Assert.True(await fixture.Indexes.CreateAsync(fixture.Profile));
+        static DocumentIndex Item(string id, int number, string category)
+        {
+            var item = new DocumentIndex(id);
+            item.Set("Sequence", number, DocumentIndexOptions.None);
+            item.Set("Rating", number + 0.25d, DocumentIndexOptions.None);
+            item.Set("Published", new DateTimeOffset(2026, 1, number, 0, 0, 0, TimeSpan.Zero), DocumentIndexOptions.None);
+            item.Set("Category", category, DocumentIndexOptions.Keyword);
+            item.Set("Active", number == 1, DocumentIndexOptions.None);
+            return item;
+        }
+
+        Assert.True(await fixture.Documents.AddOrUpdateDocumentsAsync(fixture.Profile,
+            [Item("first", 1, "alpha"), Item("second", 2, "beta")]));
+        var schema = await fixture.Schemas.ReadAsync(fixture.Paths.Resolve(fixture.Profile.IndexFullName).SchemaPath,
+            TestContext.Current.CancellationToken);
+        async Task Check(string clause, string expected)
+        {
+            string json = """{"index":"Search","query":""" + clause + "}";
+            var compiled = _compiler.Compile(json, schema).Compiled;
+            Assert.Equal([expected], await fixture.SearchCompiledAsync(compiled, 10));
+        }
+
+        await Check("""{"type":"term","field":"Sequence","value":2}""", "second");
+        await Check("""{"type":"term","field":"Rating","value":1.25}""", "first");
+        await Check("""{"type":"term","field":"Published","value":"2026-01-02T02:00:00+02:00"}""", "second");
+        await Check("""{"type":"term","field":"Active","value":false}""", "second");
+        await Check("""{"type":"term","field":"Active","value":true}""", "first");
+        await Check("""{"type":"range","field":"Sequence","lt":2}""", "first");
+        await Check("""{"type":"range","field":"Sequence","gt":1}""", "second");
+        await Check("""{"type":"range","field":"Rating","lte":1.25}""", "first");
+        await Check("""{"type":"range","field":"Rating","gt":1.25}""", "second");
+        await Check("""{"type":"range","field":"Published","lt":"2026-01-02T00:00:00Z"}""", "first");
+        await Check("""{"type":"range","field":"Published","gte":"2026-01-02T00:00:00Z"}""", "second");
+        await Check("""{"type":"range","field":"Category","gte":"alpha","lt":"beta"}""", "first");
+        await Check("""{"type":"range","field":"Active","gt":false}""", "first");
+    }
+
+    [Fact]
+    public void NativeQueriesRejectOverlongIndexNamesAndUnindexedFields()
+    {
+        var schema = QuerySchema();
+        string Request(int length) => "{\"index\":\"" + new string('x', length) + "\",\"query\":" + Exists + "}";
+        Assert.Equal(256, _compiler.Compile(Request(256), schema).Request.Index.Length);
+        Assert.Throws<InvalidDataException>(() => _compiler.Compile(Request(257), schema));
+        schema.Fields["Title"] = schema.Fields["Title"] with { Indexed = false };
+        var failure = Assert.Throws<InvalidDataException>(() => _compiler.Compile(Request(256), schema));
+        Assert.Contains("not indexed", failure.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void GenericSearchBoundsDistinctTokensAndRejectsUnsuitableFields()
     {
         var compiler = new LeanCorpusSearchCompiler();
@@ -115,6 +169,10 @@ public sealed class QueryCompilationTests
     }
 
     [Theory]
+    [InlineData("""{"type":"term","field":"Embedding","value":"invalid"}""")]
+    [InlineData("""{"type":"range","field":"Location","gt":3}""")]
+    [InlineData("""{"type":"vectorKnn","field":"Embedding","value":[true,0,1]}""")]
+    [InlineData("""{"type":"geoDistance","field":"Location","latitude":0,"longitude":0,"radiusMetres":1e500}""")]
     [InlineData("""{"type":"term","field":"Title","value":"two words"}""")]
     [InlineData("""{"type":"term","field":"Title","value":[]}""")]
     [InlineData("""{"type":"term","field":"Title"}""")]

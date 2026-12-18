@@ -17,6 +17,88 @@ public sealed class LeanCorpusDependencyInjectionTests : IDisposable
 
     public void Dispose() => _root.Dispose();
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task DisposalReportsEveryFailedWriterAndStillClosesHealthyIndexes(int failureCount)
+    {
+        var services = new ServiceCollection().AddLeanCorpus().BuildServiceProvider();
+        var factory = services.GetRequiredService<ILeanCorpusIndexFactory>();
+        var failed = new List<(LeanCorpusIndexReference Index, IOException Failure)>();
+        try
+        {
+            for (int i = 0; i < failureCount; i++)
+            {
+                var index = await factory.OpenAsync(Dynamic($"fault{i}", LeanCorpusIndexCreation.CreateNew), Ct);
+                var failure = new IOException($"Flush failed for {index.Name}");
+                using var operation = index.EnterOperation();
+                await FailedWriterFlush.InjectAsync(operation.Writer, failure, Ct);
+                failed.Add((index, failure));
+            }
+
+            var healthy = await factory.OpenAsync(Dynamic("healthy", LeanCorpusIndexCreation.CreateNew), Ct);
+            Write(healthy, "visible");
+            var error = await Record.ExceptionAsync(() => services.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30), Ct));
+            if (failureCount == 1)
+                Assert.Same(failed[0].Failure, error);
+            else
+            {
+                var aggregate = Assert.IsType<AggregateException>(error);
+                Assert.Equal(failureCount, aggregate.InnerExceptions.Count);
+                foreach (var item in failed)
+                    Assert.Contains(item.Failure, aggregate.InnerExceptions);
+            }
+
+            foreach (var (index, failure) in failed)
+            {
+                Assert.Equal(LeanCorpusIndexState.Faulted, index.GetDiagnostics().State);
+                Assert.Same(failure, index.GetDiagnostics().LastCloseFailure);
+                Assert.Throws<ObjectDisposedException>(() => index.AcquireSearcher());
+                AssertWriterLockReleased(index.Path);
+            }
+            Assert.Equal(LeanCorpusIndexState.Closed, healthy.GetDiagnostics().State);
+            AssertWriterLockReleased(healthy.Path);
+            await Assert.ThrowsAsync<ObjectDisposedException>(() =>
+                factory.OpenAsync(Dynamic("late", LeanCorpusIndexCreation.CreateNew), Ct).AsTask());
+        }
+        finally
+        {
+            await services.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task CloseWaitersSeeTheSameFailureAndReopenReadsOnlyCommittedData()
+    {
+        await using var services = new ServiceCollection().AddLeanCorpus().BuildServiceProvider();
+        var factory = services.GetRequiredService<ILeanCorpusIndexFactory>();
+        var index = await factory.OpenAsync(Dynamic("failed", LeanCorpusIndexCreation.CreateNew), Ct);
+        Write(index, "committed");
+        var failure = new IOException("Controlled flush failure");
+        Task first, second;
+        Task<LeanCorpusIndexReference> reopening;
+        using (var operation = index.EnterOperation())
+        {
+            await FailedWriterFlush.InjectAsync(operation.Writer, failure, Ct);
+            first = factory.CloseAsync(index.Path, Ct).AsTask();
+            await WaitForQuiescenceAsync(index);
+            second = factory.CloseAsync(index.Path, Ct).AsTask();
+            reopening = factory.OpenAsync(Dynamic("failed", LeanCorpusIndexCreation.OpenExisting), Ct).AsTask();
+            Assert.False(first.IsCompleted);
+            Assert.False(second.IsCompleted);
+            Assert.False(reopening.IsCompleted);
+        }
+
+        Assert.Same(failure, await Assert.ThrowsAsync<IOException>(() => first.WaitAsync(TimeSpan.FromSeconds(15), Ct)));
+        Assert.Same(failure, await Assert.ThrowsAsync<IOException>(() => second.WaitAsync(TimeSpan.FromSeconds(15), Ct)));
+        var next = await reopening.WaitAsync(TimeSpan.FromSeconds(15), Ct);
+        Assert.NotEqual(index.RuntimeId, next.RuntimeId);
+        Assert.Equal(1, Count(next, "committed"));
+        Assert.Equal(0, Count(next, "unpublished"));
+        Write(next, "recovered");
+        Assert.Equal(1, Count(next, "recovered"));
+    }
+
     [Fact]
     public async Task NamedIndexesAreIndependentAndShareOneRuntimeEach()
     {
