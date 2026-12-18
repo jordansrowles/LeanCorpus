@@ -11,6 +11,61 @@ namespace Rowles.LeanCorpus.OrchardCore.Search.Tests;
 public sealed class MappingAndStorageTests
 {
     [Fact]
+    public void MapperPreservesRenderedHtmlAndNormalisesDateTimesToUtcTicks()
+    {
+        var mapper = new LeanCorpusDocumentMapper(Microsoft.Extensions.Logging.Abstractions.NullLogger<LeanCorpusDocumentMapper>.Instance);
+        var source = new DocumentIndex("one");
+        var instant = new DateTime(2026, 1, 3, 12, 0, 0, DateTimeKind.Utc);
+        source.Entries.Add(new DocumentIndex.DocumentIndexEntry("Body", new Microsoft.AspNetCore.Html.HtmlString("<b>green</b>"),
+            DocumentIndex.Types.Text, DocumentIndexOptions.Store));
+        source.Entries.Add(new DocumentIndex.DocumentIndexEntry("Utc", instant, DocumentIndex.Types.DateTime, DocumentIndexOptions.None));
+        source.Entries.Add(new DocumentIndex.DocumentIndexEntry("Unspecified", DateTime.SpecifyKind(instant, DateTimeKind.Unspecified),
+            DocumentIndex.Types.DateTime, DocumentIndexOptions.None));
+        var document = Assert.Single(mapper.Map([source], new LeanCorpusSchemaManifest()).Documents);
+        Assert.Equal("<b>green</b>", Assert.IsType<TextField>(document.GetField("Body")).Value);
+        Assert.Equal(instant.Ticks, Assert.IsType<Int64Field>(document.GetField("Utc")).Value);
+        Assert.Equal(instant.Ticks, Assert.IsType<Int64Field>(document.GetField("Unspecified")).Value);
+    }
+
+    [Theory]
+    [InlineData(DocumentIndex.Types.Text, 42)]
+    [InlineData(DocumentIndex.Types.GeoPoint, "invalid")]
+    [InlineData(DocumentIndex.Types.DateTime, "invalid")]
+    [InlineData(DocumentIndex.Types.Number, double.PositiveInfinity)]
+    [InlineData(DocumentIndex.Types.Number, double.NaN)]
+    public void InvalidFieldValuesLeaveTheOriginalManifestUntouched(DocumentIndex.Types type, object value)
+    {
+        var mapper = new LeanCorpusDocumentMapper(Microsoft.Extensions.Logging.Abstractions.NullLogger<LeanCorpusDocumentMapper>.Instance);
+        var source = new DocumentIndex("one");
+        source.Set("Title", "valid", DocumentIndexOptions.None);
+        source.Entries.Add(new DocumentIndex.DocumentIndexEntry("Invalid", value, type, DocumentIndexOptions.None));
+        var schema = new LeanCorpusSchemaManifest();
+        Assert.Throws<InvalidDataException>(() => mapper.Map([source], schema));
+        Assert.Empty(schema.Fields);
+    }
+
+    [Fact]
+    public void FirstNonNullVectorEstablishesDimensionsForFutureBatches()
+    {
+        var mapper = new LeanCorpusDocumentMapper(Microsoft.Extensions.Logging.Abstractions.NullLogger<LeanCorpusDocumentMapper>.Instance);
+        static DocumentIndex Vector(string id, float[]? value)
+        {
+            var source = new DocumentIndex(id);
+            source.Entries.Add(new DocumentIndex.DocumentIndexEntry("Vector", value, DocumentIndex.Types.Vector,
+                DocumentIndexOptions.None) { Dimensions = value?.Length ?? 0 });
+            return source;
+        }
+
+        var empty = mapper.Map([Vector("one", null)], new LeanCorpusSchemaManifest()).Manifest;
+        Assert.Null(empty.Fields["Vector"].Dimensions);
+        var observed = mapper.Map([Vector("two", [1f, 0f])], empty).Manifest;
+        Assert.Equal(2, observed.Fields["Vector"].Dimensions);
+        var retained = mapper.Map([Vector("three", null)], observed).Manifest;
+        Assert.Equal(2, retained.Fields["Vector"].Dimensions);
+        Assert.Throws<InvalidDataException>(() => mapper.Map([Vector("four", [1f, 0f, 0f])], retained));
+    }
+
+    [Fact]
     public void PathResolverIsDeterministicTenantLocalAndRejectsPathTraversal()
     {
         string root = Path.Combine(RepositoryTemporaryStorage.GetAreaRoot("server-tests"), "orchard-path-test");

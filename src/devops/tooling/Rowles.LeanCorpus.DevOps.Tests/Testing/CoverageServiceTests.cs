@@ -40,6 +40,19 @@ public sealed class CoverageServiceTests
     }
 
     [Fact]
+    public async Task CoverageUsesRequestedFrameworkEvenWhenTheSuiteDefaultsToAnother()
+    {
+        using var checkout = new TemporaryCheckout();
+        var executor = new RecordingTestExecutor(checkout.Root);
+        var service = CreateService(checkout, executor, new RecordingProcessRunner());
+        var result = await service.RunAsync(Request(checkout, "server-orchard-functional"),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(OutcomeKind.Success, result.CommandResult.Outcome);
+        Assert.Equal("server-orchard-functional/net10.0", Assert.Single(executor.Request!.Targets).Key);
+    }
+
+    [Fact]
     public async Task TechniquesRetainTheCompleteReportAndSeparateFilteredChildren()
     {
         using var checkout = new TemporaryCheckout();
@@ -283,7 +296,8 @@ public sealed class CoverageServiceTests
         var suites = ImmutableDictionary.Create<string, TestSuiteConfiguration>(StringComparer.OrdinalIgnoreCase)
             .Add("core", Suite("Core", true) with { CoverageTechniques = ["PropertyBased", "StateMachine", "Metamorphic"] })
             .Add("text", Suite("Text", false))
-            .Add("sourcegen", Suite("SourceGen", true));
+            .Add("sourcegen", Suite("SourceGen", true))
+            .Add("server-orchard-functional", Suite("Orchard", true) with { DefaultFramework = "net11.0", IncludeInAll = false });
         return new DevOpsConfiguration(
             suites,
             ImmutableDictionary.Create<string, CodeAreaConfiguration>(StringComparer.OrdinalIgnoreCase),

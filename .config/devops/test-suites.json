@@ -57,7 +57,7 @@
       "DataForgeQualification": true
     },
     "server-orchard-functional": {
-      "Coverage": false,
+      "Coverage": true,
       "DefaultFilter": "FullyQualifiedName!~Rowles.LeanCorpus.OrchardCore.Search.FunctionalTests.ProviderPerformanceTests.",
       "IncludeInAll": false,
       "Project": "src/server/devops/Rowles.LeanCorpus.OrchardCore.Search.FunctionalTests/Rowles.LeanCorpus.OrchardCore.Search.FunctionalTests.csproj",
@@ -208,7 +208,7 @@
       "Order": 30
     },
     "server-orchard": {
-      "Coverage": false,
+      "Coverage": true,
       "Project": "src/server/devops/Rowles.LeanCorpus.OrchardCore.Search.Tests/Rowles.LeanCorpus.OrchardCore.Search.Tests.csproj",
       "Runner": "Mtp",
       "Capabilities": [

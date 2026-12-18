@@ -2,6 +2,8 @@
 
 ## Added
 
+- Collect Orchard provider coverage with `./devops coverage --suite server-orchard`. Select `server-orchard-functional` separately for Chromium coverage.
+
 - Run browser WebAssembly contracts with `./devops test browser`. Affected PRs use interpreted Chromium on both frameworks. Integration and release qualification also run Firefox and WASM AOT. (#138)
 
 - Preview affected pull request checks with `./devops ci plan`. PRs run Linux smoke checks without macOS. Integration runs on main and vnext. Manual release qualification records stress and optional Stryker results.
@@ -68,6 +70,8 @@
 - `./devops pack --validate-packages` checks the LeanCorpus API against the published 4.0.1 package instead of 3.1.1, so a 4.0.x patch that removes or changes an API shipped in 4.0.0 now fails validation. The compression consumer check takes the Core version the codecs must reject from a new `incompatibleCoreVersion` field in the compression contract of `.config/devops/package-policy.json` (still 3.1.1), so the two settings no longer share one value. ([afd094024](https://github.com/jordansrowles/LeanCorpus/commit/afd094024bb0c439749939851c4319bd34a9686d))
 
 ## Fixed
+
+- Honour the coverage framework when a suite has a different default framework.
 
 - `./devops report` no longer fails with "An item with the same key has already been added" when two tracked projects share a file name. The project graph is keyed by repository-relative path; each project row also reports its `Path` and `RefPaths`, and dependency cycles are listed by path. ([e0bd98312](https://github.com/jordansrowles/LeanCorpus/commit/e0bd98312f6eadbca6a8e29378f461f173f27999))
 - `./devops pack` no longer rejects a package whose dependency the target framework supplies itself. NuGet prunes such a dependency from that framework's group, as .NET 11 does for `Microsoft.Extensions.DependencyInjection.Abstractions` in `LeanCorpus.DI`; validation now reads the pruned packages from restore output and excuses them for that framework only. ([cb16b669d](https://github.com/jordansrowles/LeanCorpus/commit/cb16b669dd6cf8589f7602ce8b0e35b5148e1a60))
