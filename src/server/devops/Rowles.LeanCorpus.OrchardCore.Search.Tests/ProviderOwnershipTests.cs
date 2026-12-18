@@ -43,15 +43,29 @@ public sealed class ProviderOwnershipTests
         Assert.Equal(long.MaxValue, await LeanCorpusIndexingStateStore.ReadLastTaskIdAsync(path, token));
     }
 
-    public static bool IsWindows => OperatingSystem.IsWindows();
-
-    [Theory(SkipWhen = nameof(IsWindows), Skip = "Moving an open writer directory requires Unix rename semantics.")]
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task CachedWriterIsRetiredIfTheLiveDirectoryIsReplacedOrRemoved(bool replace)
     {
         await using var fixture = new ProviderFixture();
         var paths = fixture.Paths.Resolve(fixture.Profile.IndexFullName);
+        // A junction lets Windows detach the live path without moving open writer files.
+        var parent = Path.GetDirectoryName(paths.IndexDirectory)!;
+        if (OperatingSystem.IsWindows())
+        {
+            var target = Directory.CreateDirectory(parent + ".original");
+            var start = new System.Diagnostics.ProcessStartInfo("cmd.exe")
+            {
+                UseShellExecute = false,
+                WorkingDirectory = target.Parent!.FullName,
+                ArgumentList = { "/d", "/c", "mklink", "/J", Path.GetFileName(parent), target.Name }
+            };
+            using var junction = System.Diagnostics.Process.Start(start)!;
+            await junction.WaitForExitAsync(TestContext.Current.CancellationToken);
+            Assert.Equal(0, junction.ExitCode);
+        }
+
         Assert.True(await fixture.Indexes.CreateAsync(fixture.Profile));
         var previous = await fixture.Handles.WithExclusiveAsync(paths, entry =>
         {
@@ -59,7 +73,10 @@ public sealed class ProviderOwnershipTests
             return entry.Open(false).RuntimeId;
         });
 
-        Directory.Move(paths.IndexDirectory, paths.IndexDirectory + ".removed");
+        if (OperatingSystem.IsWindows())
+            Directory.Delete(parent);
+        else
+            Directory.Move(paths.IndexDirectory, paths.IndexDirectory + ".removed");
         if (replace)
         {
             Directory.CreateDirectory(paths.IndexDirectory);
