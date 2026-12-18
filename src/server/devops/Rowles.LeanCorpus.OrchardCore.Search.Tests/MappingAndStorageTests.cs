@@ -10,6 +10,36 @@ namespace Rowles.LeanCorpus.OrchardCore.Search.Tests;
 [Area(TestArea.Orchard)]
 public sealed class MappingAndStorageTests
 {
+    [Theory]
+    [InlineData(DocumentIndex.Types.Integer, DocumentIndexOptions.None)]
+    [InlineData(DocumentIndex.Types.Text, DocumentIndexOptions.Keyword)]
+    [InlineData(DocumentIndex.Types.Text, DocumentIndexOptions.Store)]
+    public void RepeatedFieldsMustAgreeOnTypeStorageAndAnalysis(DocumentIndex.Types type, DocumentIndexOptions options)
+    {
+        var mapper = new LeanCorpusDocumentMapper(Microsoft.Extensions.Logging.Abstractions.NullLogger<LeanCorpusDocumentMapper>.Instance);
+        var source = new DocumentIndex("article");
+        source.Set("Shared", "first", DocumentIndexOptions.None);
+        source.Entries.Add(new DocumentIndex.DocumentIndexEntry("Shared", type == DocumentIndex.Types.Integer ? 2 : "second", type, options));
+        var schema = new LeanCorpusSchemaManifest();
+        var error = Assert.Throws<InvalidDataException>(() => mapper.Map([source], schema));
+        Assert.Contains("Shared", error.Message, StringComparison.Ordinal);
+        Assert.Empty(schema.Fields);
+    }
+
+    [Fact]
+    public void MapperRejectsMissingIdentityAndInconsistentVectorDimensions()
+    {
+        var mapper = new LeanCorpusDocumentMapper(Microsoft.Extensions.Logging.Abstractions.NullLogger<LeanCorpusDocumentMapper>.Instance);
+        var schema = new LeanCorpusSchemaManifest();
+        var missing = new DocumentIndex(" ");
+        Assert.Throws<InvalidDataException>(() => mapper.Map([missing], schema));
+        var malformed = new DocumentIndex("article");
+        malformed.Entries.Add(new DocumentIndex.DocumentIndexEntry("Vector", new[] { 1f, 2f },
+            DocumentIndex.Types.Vector, DocumentIndexOptions.None) { Dimensions = 3 });
+        Assert.Throws<InvalidDataException>(() => mapper.Map([malformed], schema));
+        Assert.Empty(schema.Fields);
+    }
+
     [Fact]
     public void MapperPreservesRenderedHtmlAndNormalisesDateTimesToUtcTicks()
     {
