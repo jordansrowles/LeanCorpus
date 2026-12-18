@@ -319,6 +319,51 @@ public sealed class WikipediaReferenceToolTests
     }
 
     [Fact]
+    public void Larger_tier_must_start_with_the_exact_bytes_of_the_smaller_tier()
+    {
+        WithTempDirectory(root =>
+        {
+            var cache = Path.Combine(root, "cache");
+            Directory.CreateDirectory(cache);
+            ulong[] pageIds = [11, 22, 33, 44];
+            var (dump, offsets) = CompressMembers([.. pageIds.Select(static id => PageXml(id))]);
+            File.WriteAllBytes(Path.Combine(cache, WikipediaReferenceContract.PrimaryFilename), dump);
+            var indexText = string.Join('\n', pageIds.Select((id, index) => $"{offsets[index]}:{id}:Fixture title {index}"));
+            File.WriteAllBytes(Path.Combine(cache, WikipediaReferenceContract.IndexFilename), CompressMembers([indexText]).Bytes);
+
+            var small = WikipediaReferenceBuilder.BuildFixture(cache, Path.Combine(root, "small"), 2);
+            var matching = WikipediaReferenceTier.Release500K with
+            {
+                RequiredPrefix = new WikipediaReferencePrefix("small", small.Manifest.LogicalByteCount, small.Manifest.ContentSha256)
+            };
+            var large = Path.Combine(root, "large");
+            var result = WikipediaReferenceBuilder.BuildFixture(cache, large, 3, tier: matching);
+
+            Assert.Equal("leancorpus-wikipedia-en-500k", result.Manifest.Source!["datasetId"]);
+            Assert.Contains("Dataset: leancorpus-wikipedia-en-500k-v1",
+                File.ReadAllText(Path.Combine(large, "LICENSES", "attribution.txt")), StringComparison.Ordinal);
+            var different = matching with { RequiredPrefix = matching.RequiredPrefix! with { Sha256 = new string('0', 64) } };
+            var exception = Assert.Throws<InvalidDataException>(() =>
+                WikipediaReferenceBuilder.BuildFixture(cache, Path.Combine(root, "different"), 3, tier: different));
+            Assert.Contains("do not begin with the exact small content", exception.Message, StringComparison.Ordinal);
+            Assert.False(Directory.Exists(Path.Combine(root, "different")));
+        });
+    }
+
+    [Fact]
+    public void Published_tiers_have_distinct_identities_and_keep_the_v1_contract()
+    {
+        Assert.Equal("leancorpus-wikipedia-en-v1", WikipediaReferenceTier.V1.Name);
+        Assert.Equal(20_000, WikipediaReferenceTier.V1.TargetCount);
+        Assert.Equal(1_048_576, WikipediaReferenceTier.V1.MaximumCandidateLimit);
+        Assert.Null(WikipediaReferenceTier.V1.RequiredPrefix);
+        Assert.Same(WikipediaReferenceTier.Release500K, WikipediaReferenceTier.Find("500K"));
+        Assert.Null(WikipediaReferenceTier.Find("1m"));
+        Assert.Equal(WikipediaReferenceTier.All.Count,
+            WikipediaReferenceTier.All.Select(static tier => tier.DatasetId).Distinct(StringComparer.Ordinal).Count());
+    }
+
+    [Fact]
     public void Miniature_reference_build_is_byte_reproducible_and_verifies_without_source_files()
     {
         WithTempDirectory(root =>

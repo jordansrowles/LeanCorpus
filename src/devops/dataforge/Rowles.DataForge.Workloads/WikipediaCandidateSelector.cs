@@ -8,7 +8,7 @@ namespace Rowles.DataForge.Workloads;
 public static class WikipediaCandidateSelector
 {
     public const int InitialCandidateLimit = 32_768;
-    public const int MaximumCandidateLimit = 1_048_576;
+    public const int MaximumCandidateLimit = 4_194_304;
     public const int MaximumIndexLineBytes = 64 * 1024;
 
     public static WikipediaCandidateSelection Select(TextReader indexReader, int candidateLimit)
