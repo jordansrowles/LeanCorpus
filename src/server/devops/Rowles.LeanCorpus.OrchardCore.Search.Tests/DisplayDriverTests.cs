@@ -8,6 +8,7 @@ using OrchardCore.DisplayManagement.Handlers;
 using OrchardCore.DisplayManagement.ModelBinding;
 using OrchardCore.Indexing;
 using OrchardCore.Indexing.Models;
+using OrchardCore.Indexing.Core.Handlers;
 using OrchardCore.Infrastructure.Entities;
 using Query = OrchardCore.Queries.Query;
 using Rowles.LeanCorpus.OrchardCore.Search.Drivers;
@@ -20,6 +21,89 @@ namespace Rowles.LeanCorpus.OrchardCore.Search.Tests;
 public sealed class DisplayDriverTests
 {
     [Fact]
+    public async Task ResetRejectsAnUnrelatedManagerRegisteredUnderTheProviderKey()
+    {
+        using var services = new ServiceCollection()
+            .AddKeyedSingleton<IDocumentIndexManager>("LeanCorpus", new OtherDocumentManager())
+            .BuildServiceProvider();
+        var handler = new LeanCorpusIndexProfileHandler(services);
+        var context = new IndexProfileResetContext(new IndexProfile { ProviderName = "LeanCorpus" });
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => handler.ResetAsync(context));
+        Assert.Contains("provider key", error.Message, StringComparison.Ordinal);
+    }
+
+    private sealed class OtherDocumentManager : IDocumentIndexManager
+    {
+        public Task<bool> AddOrUpdateDocumentsAsync(IndexProfile profile, IEnumerable<DocumentIndex> documents) => throw new NotSupportedException();
+        public Task<bool> DeleteDocumentsAsync(IndexProfile profile, IEnumerable<string> ids) => throw new NotSupportedException();
+        public Task<bool> DeleteAllDocumentsAsync(IndexProfile profile) => throw new NotSupportedException();
+        public Task<long> GetLastTaskIdAsync(IndexProfile profile) => throw new NotSupportedException();
+        public Task SetLastTaskIdAsync(IndexProfile profile, long id) => throw new NotSupportedException();
+        public IContentIndexSettings GetContentIndexSettings() => throw new NotSupportedException();
+    }
+
+    [Fact]
+    public async Task OtherProvidersAreIgnoredWithoutBindingOrChangingMetadata()
+    {
+        await using var fixture = new ProviderFixture();
+        using var services = await CreateServicesAsync(fixture);
+        fixture.Profile.ProviderName = "Other";
+        var profiles = new LeanCorpusIndexProfileDisplayDriver(services);
+        var profileEdit = ProfileEdit("keyword", "Title");
+        Assert.Null(await profiles.EditAsync(fixture.Profile, profileEdit));
+        Assert.Null(await profiles.UpdateAsync(fixture.Profile, profileEdit));
+        Assert.False(fixture.Profile.HasLeanCorpusMetadata());
+
+        var queries = new LeanCorpusQueryDisplayDriver(services);
+        var query = new Query { Source = "Other", Schema = "original" };
+        var queryEdit = QueryEdit("Search", "{}");
+        Assert.Null(await queries.EditAsync(query, queryEdit));
+        Assert.Null(await queries.UpdateAsync(query, queryEdit));
+        Assert.Equal("original", query.Schema);
+    }
+
+    [Fact]
+    public async Task ResetOnlyResolvesTheProviderForMatchingProfilesAndSurfacesFailures()
+    {
+        await using var fixture = new ProviderFixture();
+        using var services = new ServiceCollection()
+            .AddKeyedSingleton<IDocumentIndexManager>("LeanCorpus", fixture.Documents)
+            .BuildServiceProvider();
+        var handler = new LeanCorpusIndexProfileHandler(services);
+        var profile = fixture.Profile;
+        profile.Name = "My search";
+        profile.ProviderName = "Other";
+        var context = new IndexProfileResetContext(profile);
+        await handler.ResetAsync(context);
+        profile.ProviderName = "leancorpus";
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => handler.ResetAsync(context));
+        Assert.Contains(profile.Name, error.Message, StringComparison.Ordinal);
+        Assert.True(await fixture.Indexes.CreateAsync(profile));
+        await handler.ResetAsync(context);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("{}")]
+    [InlineData("[]")]
+    [InlineData("""{"index":1}""")]
+    [InlineData("""{"index":null}""")]
+    public async Task StoredQueryWithNoUsableIndexCanBeOpenedAndRepaired(string schema)
+    {
+        await using var fixture = new ProviderFixture();
+        using var services = await CreateServicesAsync(fixture);
+        var driver = new LeanCorpusQueryDisplayDriver(services);
+        var query = new Query { Source = "LeanCorpus", Schema = schema };
+        var edit = QueryEdit("Search", """{"query":{"type":"exists","field":"Title"}}""");
+        Assert.NotNull(await driver.EditAsync(query, edit));
+        Assert.Equal(schema, query.Schema);
+        await driver.UpdateAsync(query, edit);
+        Assert.True(edit.Updater.ModelState.IsValid);
+        using var repaired = JsonDocument.Parse(query.Schema);
+        Assert.Equal("Search", repaired.RootElement.GetProperty("index").GetString());
+    }
+
+    [Fact]
     public async Task ProfileSavesDistinctAnalysedFieldsAndRejectsInvalidEdits()
     {
         await using var fixture = new ProviderFixture();
@@ -29,6 +113,7 @@ public sealed class DisplayDriverTests
         var valid = ProfileEdit("keyword", "Title", "Title");
         Assert.NotNull(await driver.UpdateAsync(profile, valid));
         Assert.True(valid.Updater.ModelState.IsValid);
+        Assert.True(profile.HasLeanCorpusMetadata());
         var saved = profile.GetLeanCorpusMetadata();
         Assert.Equal("keyword", saved.DefaultAnalyser);
         Assert.Equal(["Title"], saved.SearchFields);

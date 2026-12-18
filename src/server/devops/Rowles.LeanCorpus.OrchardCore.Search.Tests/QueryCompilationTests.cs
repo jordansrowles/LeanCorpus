@@ -15,6 +15,44 @@ namespace Rowles.LeanCorpus.OrchardCore.Search.Tests;
 [Trait("Area", "Orchard")]
 public sealed class QueryCompilationTests
 {
+    [Fact]
+    public async Task StoredQueryPropagatesMalformedJsonBeforeOpeningAnIndex()
+    {
+        await using var fixture = new ProviderFixture();
+        var source = new LeanCorpusQuerySource(fixture.Names, fixture.Paths, fixture.Handles, fixture.Schemas,
+            _compiler, NullLogger<LeanCorpusQuerySource>.Instance);
+        var query = new OrchardQuery { Source = source.Name, Schema = "{" };
+        await Assert.ThrowsAnyAsync<System.Text.Json.JsonException>(() => source.ExecuteQueryAsync(query, new Dictionary<string, object>()));
+        Assert.Empty(fixture.Handles.GetDiagnostics().RuntimeIds);
+    }
+
+    [Fact]
+    public void SearchRejectsUnindexedTextAndVectorsWithoutEstablishedDimensions()
+    {
+        var schema = QuerySchema();
+        schema.Fields["Title"] = schema.Fields["Title"] with { Indexed = false };
+        schema.Fields["Embedding"] = schema.Fields["Embedding"] with { Dimensions = null };
+        var metadata = new LeanCorpusIndexMetadata { SearchFields = ["Title"] };
+        Assert.Throws<InvalidDataException>(() => new LeanCorpusSearchCompiler().Compile("garden", metadata, schema));
+        Assert.Throws<InvalidDataException>(() => _compiler.Compile(
+            """{"index":"Search","query":{"type":"vectorKnn","field":"Embedding","value":[1,0,0]}}""", schema));
+    }
+
+    [Theory]
+    [InlineData(" ")]
+    [InlineData("{}")]
+    [InlineData("""{"index":false}""")]
+    [InlineData("""{"index":" "}""")]
+    public async Task InvalidStoredQueryFailsBeforeOpeningAnyIndex(string schema)
+    {
+        await using var fixture = new ProviderFixture();
+        var source = new LeanCorpusQuerySource(fixture.Names, fixture.Paths, fixture.Handles, fixture.Schemas,
+            _compiler, NullLogger<LeanCorpusQuerySource>.Instance);
+        var query = new OrchardQuery { Source = source.Name, Schema = schema };
+        await Assert.ThrowsAsync<InvalidDataException>(() => source.ExecuteQueryAsync(query, new Dictionary<string, object>()));
+        Assert.Empty(fixture.Handles.GetDiagnostics().RuntimeIds);
+    }
+
     private readonly LeanCorpusDocumentMapper _mapper = new(Microsoft.Extensions.Logging.Abstractions.NullLogger<LeanCorpusDocumentMapper>.Instance);
     private readonly LeanCorpusQueryCompiler _compiler = new();
 
@@ -190,6 +228,20 @@ public sealed class QueryCompilationTests
     [InlineData("""{"type":"geoDistance","field":"Location","latitude":0,"longitude":-181,"radiusMetres":10}""")]
     [InlineData("""{"type":"geoDistance","field":"Location","latitude":0,"longitude":0,"radiusMetres":0}""")]
     [InlineData("""{"type":"geoDistance","field":"Location","latitude":0,"longitude":0}""")]
+    [InlineData("""false""")]
+    [InlineData("""{"type":1}""")]
+    [InlineData("""{"type":"unknown"}""")]
+    [InlineData("""{"type":"term","field":"Title","value":"!!!"}""")]
+    [InlineData("""{"type":"exists"}""")]
+    [InlineData("""{"type":"exists","field":" "}""")]
+    [InlineData("""{"type":"match","field":"Title","value":"!!!"}""")]
+    [InlineData("""{"type":"and"}""")]
+    [InlineData("""{"type":"vectorKnn","field":"Embedding"}""")]
+    [InlineData("""{"type":"vectorKnn","field":"Embedding","value":[1,0,0],"topK":"1"}""")]
+    [InlineData("""{"type":"vectorKnn","field":"Embedding","value":[1,0,0],"topK":1.5}""")]
+    [InlineData("""{"type":"geoDistance","field":"Location","latitude":-91,"longitude":0,"radiusMetres":1}""")]
+    [InlineData("""{"type":"geoDistance","field":"Location","latitude":0,"longitude":181,"radiusMetres":1}""")]
+    [InlineData("""{"type":"geoDistance","field":"Location","latitude":false,"longitude":0,"radiusMetres":1}""")]
     public void InvalidNativeClausesAreRejected(string clause)
     {
         var schema = QuerySchema();
@@ -387,6 +439,13 @@ public sealed class QueryCompilationTests
         Assert.Equal("query-source-item", result.Id);
         Assert.Equal("Stored query source result", Assert.Single(result.Fields["Title"]));
         Assert.Equal("guides", Assert.Single(result.Fields["Category"]));
+
+        query.Schema = """{"index":"Search","skip":1,"take":1,"query":{"type":"term","field":"Category","value":"guides"}}""";
+        var next = await source.ExecuteQueryAsync(query, new Dictionary<string, object>());
+        Assert.Empty(next.Items);
+
+        query.Schema = """{"index":"Search","skip":1.5,"take":1.5,"query":{"type":"term","field":"Category","value":"guides"}}""";
+        await Assert.ThrowsAsync<InvalidDataException>(() => source.ExecuteQueryAsync(query, new Dictionary<string, object>()));
     }
 
     private static LeanCorpusIndexHandleCache GetHandles(ProviderFixture fixture)

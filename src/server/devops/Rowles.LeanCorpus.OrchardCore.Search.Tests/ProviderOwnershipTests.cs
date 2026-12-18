@@ -8,6 +8,72 @@ namespace Rowles.LeanCorpus.OrchardCore.Search.Tests;
 [Trait("Area", "Orchard")]
 public sealed class ProviderOwnershipTests
 {
+    [Fact]
+    public async Task SynchronousHandleDisposalReleasesTheWriterForAnotherOwner()
+    {
+        await using var fixture = new ProviderFixture();
+        var paths = fixture.Paths.Resolve(fixture.Profile.IndexFullName);
+        var first = new LeanCorpusIndexHandleCache.Entry(paths);
+        Guid previous;
+        using (var handle = first.Open(createIfMissing: true))
+            previous = handle.RuntimeId;
+        var reopened = await fixture.Handles.WithExclusiveAsync(paths, entry => entry.Open(false).RuntimeId);
+        Assert.NotEqual(previous, reopened);
+    }
+
+    [Fact]
+    public void LegacyMetadataTreatsMissingFieldsAsEmptyButPreservesFieldOrderAndAnalyser()
+    {
+        var empty = new LeanCorpusIndexMetadata();
+        var missing = new LeanCorpusIndexMetadata { SearchFields = null! };
+        Assert.True(LeanCorpusIndexProfileMetadataExtensions.MetadataEquals(missing, empty));
+        Assert.True(LeanCorpusIndexProfileMetadataExtensions.MetadataEquals(empty, missing));
+        Assert.False(LeanCorpusIndexProfileMetadataExtensions.MetadataEquals(empty, new() { DefaultAnalyser = "keyword" }));
+        Assert.False(LeanCorpusIndexProfileMetadataExtensions.MetadataEquals(
+            new() { SearchFields = ["Title", "Body"] }, new() { SearchFields = ["Body", "Title"] }));
+    }
+
+    [Fact]
+    public async Task PublishedCursorRoundTripsWithTheDefaultProvider()
+    {
+        await using var fixture = new ProviderFixture();
+        var path = fixture.Paths.Resolve(fixture.Profile.IndexFullName).StatePath;
+        var token = TestContext.Current.CancellationToken;
+        await LeanCorpusIndexingStateStore.PublishAsync(path, long.MaxValue, new NoOpLeanCorpusFailureInjector(), token);
+        Assert.Equal(long.MaxValue, await LeanCorpusIndexingStateStore.ReadLastTaskIdAsync(path, token));
+    }
+
+    public static bool IsWindows => OperatingSystem.IsWindows();
+
+    [Theory(SkipWhen = nameof(IsWindows), Skip = "Moving an open writer directory requires Unix rename semantics.")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CachedWriterIsRetiredIfTheLiveDirectoryIsReplacedOrRemoved(bool replace)
+    {
+        await using var fixture = new ProviderFixture();
+        var paths = fixture.Paths.Resolve(fixture.Profile.IndexFullName);
+        Assert.True(await fixture.Indexes.CreateAsync(fixture.Profile));
+        var previous = await fixture.Handles.WithExclusiveAsync(paths, entry =>
+        {
+            Assert.Equal(paths.IndexDirectory, entry.IndexDirectory);
+            return entry.Open(false).RuntimeId;
+        });
+
+        Directory.Move(paths.IndexDirectory, paths.IndexDirectory + ".removed");
+        if (replace)
+        {
+            Directory.CreateDirectory(paths.IndexDirectory);
+            await Assert.ThrowsAsync<InvalidDataException>(() => fixture.Handles.WithSearcherAsync(paths, _ => true));
+            Assert.Empty(Directory.EnumerateFiles(paths.IndexDirectory, "segments_*"));
+        }
+        else
+        {
+            await Assert.ThrowsAsync<DirectoryNotFoundException>(() => fixture.Handles.WithSearcherAsync(paths, _ => true));
+            Assert.False(Directory.Exists(paths.IndexDirectory));
+        }
+        Assert.DoesNotContain(previous, fixture.Handles.GetDiagnostics().RuntimeIds);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
