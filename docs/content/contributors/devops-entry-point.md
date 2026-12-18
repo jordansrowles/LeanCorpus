@@ -151,6 +151,12 @@ run and validates every Wikipedia report against the verified reference
 identity. This is qualification evidence, not a performance comparison. Generation and reference commands use the same managed route and retain their
 DataForge tool arguments.
 
+For DI and Options use `./devops coverage --suite hosting --generate-report`.
+Orchard provider coverage runs with `--suite server-orchard` and as part of
+`all`. Run `./devops coverage --suite server-orchard-functional --generate-report`
+separately with Chromium installed for the browser scenarios. Build the matching
+test project and framework first.
+
 Coverage selects suites marked eligible in the managed test registry. `all`
 skips ineligible suites, and tests marked `Coverage=Skip` remain excluded unless
 `-IncludePerformance` is supplied. Failed, cancelled or timed-out tests retain raw Cobertura files and their

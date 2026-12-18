@@ -78,7 +78,7 @@ public sealed class LeanCorpusIndexProfileDisplayDriver : DisplayDriver<IndexPro
         {
             schema = await _schemas.ReadAsync(_paths.Resolve(profile.IndexFullName).SchemaPath).ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is InvalidDataException or IOException or UnauthorizedAccessException)
         {
             context.Updater.ModelState.AddModelError(nameof(viewModel.SearchFields), "The LeanCorpus schema is unavailable. Rebuild the index before configuring search fields.");
             return await EditAsync(profile, context).ConfigureAwait(false);

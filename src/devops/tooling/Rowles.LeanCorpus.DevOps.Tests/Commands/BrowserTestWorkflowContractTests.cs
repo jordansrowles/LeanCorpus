@@ -39,6 +39,32 @@ public sealed class BrowserTestWorkflowContractTests
         Assert.DoesNotContain("docs-site", targets.Select(static target => target.Suite), StringComparer.OrdinalIgnoreCase);
     }
 
+    [Theory]
+    [InlineData("net10.0")]
+    [InlineData("net11.0")]
+    public void OrchardCoverageRequiresExplicitSelectionForBrowserTests(string framework)
+    {
+        var checkout = RepositoryPaths.Resolve(null, Directory.GetCurrentDirectory(), AppContext.BaseDirectory);
+        var resolver = new TestTargetResolver(new ConfigurationLoader(checkout.RepositoryRoot).Load().TestSuites);
+        var request = new TestTargetRequest
+        {
+            Suites = ["all"],
+            Framework = framework,
+            FrameworkExplicit = true,
+            CollectCoverage = true,
+            Filter = "Coverage!=Skip"
+        };
+        var targets = resolver.Resolve(request);
+        Assert.Contains(targets, target => target.Suite == "server-orchard");
+        Assert.DoesNotContain(targets, target => target.Suite == "server-orchard-functional");
+
+        var browser = Assert.Single(resolver.Resolve(request with { Suites = ["server-orchard-functional"] }));
+        Assert.True(browser.RequiresBrowser);
+        Assert.True(browser.CoverageEligible);
+        Assert.Contains("ProviderPerformanceTests.", browser.Filter, StringComparison.Ordinal);
+        Assert.Contains("Coverage!=Skip", browser.Filter, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task EveryPlaywrightProjectIsClassifiedAndExplicitBrowserTargetsRetainTheirRequirements()
     {
