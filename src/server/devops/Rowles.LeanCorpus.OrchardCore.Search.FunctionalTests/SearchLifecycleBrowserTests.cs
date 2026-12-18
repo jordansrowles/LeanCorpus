@@ -104,7 +104,7 @@ public sealed class SearchLifecycleBrowserTests
         }
     }
 
-    internal static async Task InstallTestSiteAsync(IPage page, Uri address)
+    internal static async Task InstallTestSiteAsync(IPage page, Uri address, string recipeName = "LeanCorpusSearchTest")
     {
         await page.GotoAsync(new Uri(address, "/").ToString(), new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
         var setupButton = page.Locator("#SubmitButton");
@@ -113,7 +113,7 @@ public sealed class SearchLifecycleBrowserTests
 
         await page.Locator("#SiteName").FillAsync("LeanCorpus Orchard Search Test Site");
         await page.Locator("#recipeButton").ClickAsync();
-        await page.Locator("#recipes a[data-recipe-name='LeanCorpusSearchTest']").ClickAsync();
+        await page.Locator($"#recipes a[data-recipe-name='{recipeName}']").ClickAsync();
         await page.Locator("#SiteTimeZone").SelectOptionAsync("Europe/London");
         await page.Locator("#UserName").FillAsync("admin");
         await page.Locator("#Email").FillAsync("admin@example.test");

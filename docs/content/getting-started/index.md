@@ -7,4 +7,5 @@ New to LeanCorpus? Follow the first three pages in order to create an index, add
 - [Writer configuration](03-configuration.md)
 - [Source-generated mapping](04-source-generated-mapping.md)
 - [Configuration reference](05-configuration-reference.md)
+- [Index handles, dependency injection and options](06-hosting.md)
 - [Browser WebAssembly](browser-wasm.md)

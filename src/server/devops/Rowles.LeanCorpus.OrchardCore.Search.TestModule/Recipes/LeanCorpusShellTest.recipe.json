@@ -1,0 +1,76 @@
+{
+  "name": "LeanCorpusShellTest",
+  "displayName": "LeanCorpus Shell Test",
+  "description": "A single LeanCorpus index for shell ownership and shutdown tests.",
+  "author": "LeanCorpus",
+  "website": "https://orchardcore.net",
+  "version": "1.0.0",
+  "issetuprecipe": true,
+  "tags": [
+    "testing",
+    "search"
+  ],
+  "steps": [
+    {
+      "name": "feature",
+      "enable": [
+        "OrchardCore.ContentFields",
+        "OrchardCore.ContentFields.Indexing.SQL",
+        "OrchardCore.ContentTypes",
+        "OrchardCore.Contents",
+        "OrchardCore.Admin",
+        "OrchardCore.Indexing",
+        "OrchardCore.Navigation",
+        "OrchardCore.Search",
+        "OrchardCore.Users",
+        "OrchardCore.Queries",
+        "Rowles.LeanCorpus.OrchardCore.Search",
+        "Rowles.LeanCorpus.OrchardCore.Search.TestHostModule"
+      ]
+    },
+    {
+      "name": "ContentDefinition",
+      "ContentTypes": [
+        {
+          "Name": "VectorProbeArticle",
+          "DisplayName": "Vector Probe Article",
+          "ContentTypePartDefinitionRecords": [
+            {
+              "PartName": "TitlePart",
+              "Name": "TitlePart",
+              "Settings": {}
+            }
+          ]
+        }
+      ],
+      "ContentParts": []
+    },
+    {
+      "name": "CreateOrUpdateIndexProfile",
+      "indexes": [
+        {
+          "Id": "profile-search-leancorpus",
+          "Name": "Search-LeanCorpus",
+          "IndexName": "Search-LeanCorpus",
+          "ProviderName": "LeanCorpus",
+          "Type": "Content",
+          "Properties": {
+            "ContentIndexMetadata": {
+              "IndexLatest": false,
+              "IndexedContentTypes": [
+                "VectorProbeArticle"
+              ],
+              "Culture": "any"
+            },
+            "LeanCorpus": {
+              "DefaultAnalyser": "standard",
+              "SearchFields": [
+                "VectorProbeArticle.Title"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

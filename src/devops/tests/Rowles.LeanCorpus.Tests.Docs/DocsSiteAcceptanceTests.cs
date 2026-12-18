@@ -852,6 +852,7 @@ public sealed class DocsSiteAcceptanceTests
             "changelog/text/1.0.0 - 2026-08-08.html",
             "changelog/text/langs/ja/1.0.0 - 2026-12-04.html",
             "changelog/text/langs/sea/1.0.0 - 2026-12-04.html",
+            "getting-started/06-hosting.html",
             "changelog/di/1.0.0-preview.1 - unreleased.html",
             "changelog/options/1.0.0-preview.1 - unreleased.html",
             "benchmarks/overview.html"
