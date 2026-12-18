@@ -11,6 +11,172 @@ namespace Rowles.LeanCorpus.OrchardCore.Search.Tests;
 public sealed class MappingAndStorageTests
 {
     [Fact]
+    public void IncompatiblePersistedFieldSettingsCannotBeSilentlyReplaced()
+    {
+        var mapper = new LeanCorpusDocumentMapper(Microsoft.Extensions.Logging.Abstractions.NullLogger<LeanCorpusDocumentMapper>.Instance);
+        var source = new DocumentIndex("one");
+        source.Set("Title", "garden", DocumentIndexOptions.None);
+        var schema = mapper.Map([source], new LeanCorpusSchemaManifest()).Manifest;
+        var title = schema.Fields["Title"];
+        foreach (var incompatible in new[]
+        {
+            title with { Name = "Body" },
+            title with { Representation = "keyword" },
+            title with { Indexed = false },
+            title with { Stored = !title.Stored },
+            title with { Keyword = true },
+            title with { Analyser = "keyword" },
+            title with { NullPolicy = "unknown" },
+        })
+        {
+            schema.Fields["Title"] = incompatible;
+            var error = Assert.Throws<InvalidDataException>(() => mapper.Map([source], schema));
+            Assert.Contains("Title", error.Message, StringComparison.Ordinal);
+            Assert.Same(incompatible, schema.Fields["Title"]);
+        }
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("""{"version":2,"fields":{}}""")]
+    [InlineData("""{"version":1,"fields":null}""")]
+    public async Task InvalidSchemaIsRejectedWithoutRewritingTheManifest(string json)
+    {
+        await using var fixture = new ProviderFixture();
+        var path = fixture.Paths.Resolve(fixture.Profile.IndexFullName).SchemaPath;
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var token = TestContext.Current.CancellationToken;
+        await File.WriteAllTextAsync(path, json, token);
+        await Assert.ThrowsAsync<InvalidDataException>(() => fixture.Schemas.ReadAsync(path, token));
+        Assert.Equal(json, await File.ReadAllTextAsync(path, token));
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("""{"version":2,"lastTaskId":1}""")]
+    [InlineData("""{"version":1,"lastTaskId":-1}""")]
+    public async Task InvalidCursorCannotBeMistakenForAnEmptyIndex(string json)
+    {
+        await using var fixture = new ProviderFixture();
+        var path = fixture.Paths.Resolve(fixture.Profile.IndexFullName).StatePath;
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var token = TestContext.Current.CancellationToken;
+        await File.WriteAllTextAsync(path, json, token);
+        await Assert.ThrowsAsync<InvalidDataException>(() => LeanCorpusIndexingStateStore.ReadLastTaskIdAsync(path, token));
+        Assert.Equal(json, await File.ReadAllTextAsync(path, token));
+    }
+
+    [Fact]
+    public void SafeKeysDisambiguateNamesWithIdenticalReadablePrefixes()
+    {
+        var prefix = new string('x', 48);
+        Assert.StartsWith(prefix + "-", LeanCorpusIndexPathResolver.SafeKey(prefix + "a"), StringComparison.Ordinal);
+        Assert.NotEqual(LeanCorpusIndexPathResolver.SafeKey(prefix + "a"), LeanCorpusIndexPathResolver.SafeKey(prefix + "b"));
+        Assert.StartsWith("index-", LeanCorpusIndexPathResolver.SafeKey("東京"), StringComparison.Ordinal);
+        Assert.NotEqual(LeanCorpusIndexPathResolver.SafeKey("東京"), LeanCorpusIndexPathResolver.SafeKey("大阪"));
+    }
+
+    [Theory]
+    [InlineData(-91, 0)]
+    [InlineData(0, -181)]
+    [InlineData(0, 181)]
+    public void OutOfBoundsCoordinatesAreRejected(int latitude, int longitude)
+    {
+        var source = new DocumentIndex("geo");
+        source.Entries.Add(new DocumentIndex.DocumentIndexEntry("Location",
+            new DocumentIndex.GeoPoint { Latitude = latitude, Longitude = longitude },
+            DocumentIndex.Types.GeoPoint, DocumentIndexOptions.None));
+        var mapper = new LeanCorpusDocumentMapper(Microsoft.Extensions.Logging.Abstractions.NullLogger<LeanCorpusDocumentMapper>.Instance);
+        Assert.Throws<InvalidDataException>(() => mapper.Map([source], new LeanCorpusSchemaManifest()));
+    }
+
+    [Theory]
+    [InlineData(DocumentIndex.Types.Integer, DocumentIndexOptions.None)]
+    [InlineData(DocumentIndex.Types.Text, DocumentIndexOptions.Keyword)]
+    [InlineData(DocumentIndex.Types.Text, DocumentIndexOptions.Store)]
+    public void RepeatedFieldsMustAgreeOnTypeStorageAndAnalysis(DocumentIndex.Types type, DocumentIndexOptions options)
+    {
+        var mapper = new LeanCorpusDocumentMapper(Microsoft.Extensions.Logging.Abstractions.NullLogger<LeanCorpusDocumentMapper>.Instance);
+        var source = new DocumentIndex("article");
+        source.Set("Shared", "first", DocumentIndexOptions.None);
+        source.Entries.Add(new DocumentIndex.DocumentIndexEntry("Shared", type == DocumentIndex.Types.Integer ? 2 : "second", type, options));
+        var schema = new LeanCorpusSchemaManifest();
+        var error = Assert.Throws<InvalidDataException>(() => mapper.Map([source], schema));
+        Assert.Contains("Shared", error.Message, StringComparison.Ordinal);
+        Assert.Empty(schema.Fields);
+    }
+
+    [Fact]
+    public void MapperRejectsMissingIdentityAndInconsistentVectorDimensions()
+    {
+        var mapper = new LeanCorpusDocumentMapper(Microsoft.Extensions.Logging.Abstractions.NullLogger<LeanCorpusDocumentMapper>.Instance);
+        var schema = new LeanCorpusSchemaManifest();
+        var missing = new DocumentIndex(" ");
+        Assert.Throws<InvalidDataException>(() => mapper.Map([missing], schema));
+        var malformed = new DocumentIndex("article");
+        malformed.Entries.Add(new DocumentIndex.DocumentIndexEntry("Vector", new[] { 1f, 2f },
+            DocumentIndex.Types.Vector, DocumentIndexOptions.None) { Dimensions = 3 });
+        Assert.Throws<InvalidDataException>(() => mapper.Map([malformed], schema));
+        Assert.Empty(schema.Fields);
+    }
+
+    [Fact]
+    public void MapperPreservesRenderedHtmlAndNormalisesDateTimesToUtcTicks()
+    {
+        var mapper = new LeanCorpusDocumentMapper(Microsoft.Extensions.Logging.Abstractions.NullLogger<LeanCorpusDocumentMapper>.Instance);
+        var source = new DocumentIndex("one");
+        var instant = new DateTime(2026, 1, 3, 12, 0, 0, DateTimeKind.Utc);
+        source.Entries.Add(new DocumentIndex.DocumentIndexEntry("Body", new Microsoft.AspNetCore.Html.HtmlString("<b>green</b>"),
+            DocumentIndex.Types.Text, DocumentIndexOptions.Store));
+        source.Entries.Add(new DocumentIndex.DocumentIndexEntry("Utc", instant, DocumentIndex.Types.DateTime, DocumentIndexOptions.None));
+        source.Entries.Add(new DocumentIndex.DocumentIndexEntry("Unspecified", DateTime.SpecifyKind(instant, DateTimeKind.Unspecified),
+            DocumentIndex.Types.DateTime, DocumentIndexOptions.None));
+        var document = Assert.Single(mapper.Map([source], new LeanCorpusSchemaManifest()).Documents);
+        Assert.Equal("<b>green</b>", Assert.IsType<TextField>(document.GetField("Body")).Value);
+        Assert.Equal(instant.Ticks, Assert.IsType<Int64Field>(document.GetField("Utc")).Value);
+        Assert.Equal(instant.Ticks, Assert.IsType<Int64Field>(document.GetField("Unspecified")).Value);
+    }
+
+    [Theory]
+    [InlineData((DocumentIndex.Types)999, "unknown")]
+    [InlineData(DocumentIndex.Types.Text, 42)]
+    [InlineData(DocumentIndex.Types.GeoPoint, "invalid")]
+    [InlineData(DocumentIndex.Types.DateTime, "invalid")]
+    [InlineData(DocumentIndex.Types.Number, double.PositiveInfinity)]
+    [InlineData(DocumentIndex.Types.Number, double.NaN)]
+    public void InvalidFieldValuesLeaveTheOriginalManifestUntouched(DocumentIndex.Types type, object value)
+    {
+        var mapper = new LeanCorpusDocumentMapper(Microsoft.Extensions.Logging.Abstractions.NullLogger<LeanCorpusDocumentMapper>.Instance);
+        var source = new DocumentIndex("one");
+        source.Set("Title", "valid", DocumentIndexOptions.None);
+        source.Entries.Add(new DocumentIndex.DocumentIndexEntry("Invalid", value, type, DocumentIndexOptions.None));
+        var schema = new LeanCorpusSchemaManifest();
+        Assert.Throws<InvalidDataException>(() => mapper.Map([source], schema));
+        Assert.Empty(schema.Fields);
+    }
+
+    [Fact]
+    public void FirstNonNullVectorEstablishesDimensionsForFutureBatches()
+    {
+        var mapper = new LeanCorpusDocumentMapper(Microsoft.Extensions.Logging.Abstractions.NullLogger<LeanCorpusDocumentMapper>.Instance);
+        static DocumentIndex Vector(string id, float[]? value)
+        {
+            var source = new DocumentIndex(id);
+            source.Entries.Add(new DocumentIndex.DocumentIndexEntry("Vector", value, DocumentIndex.Types.Vector,
+                DocumentIndexOptions.None) { Dimensions = value?.Length ?? 0 });
+            return source;
+        }
+
+        var empty = mapper.Map([Vector("one", null)], new LeanCorpusSchemaManifest()).Manifest;
+        Assert.Null(empty.Fields["Vector"].Dimensions);
+        var observed = mapper.Map([Vector("two", [1f, 0f])], empty).Manifest;
+        Assert.Equal(2, observed.Fields["Vector"].Dimensions);
+        var retained = mapper.Map([Vector("three", null)], observed).Manifest;
+        Assert.Equal(2, retained.Fields["Vector"].Dimensions);
+        Assert.Throws<InvalidDataException>(() => mapper.Map([Vector("four", [1f, 0f, 0f])], retained));
+    }
+
+    [Fact]
     public void PathResolverIsDeterministicTenantLocalAndRejectsPathTraversal()
     {
         string root = Path.Combine(RepositoryTemporaryStorage.GetAreaRoot("server-tests"), "orchard-path-test");

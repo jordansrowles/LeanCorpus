@@ -12,6 +12,43 @@ namespace Rowles.LeanCorpus.OrchardCore.Search.Tests;
 [Area(TestArea.Orchard)]
 public sealed class ProviderIntegrationTests
 {
+    [Fact]
+    public async Task EmptyBatchesAndBlankSearchDoNotCreateAnIndex()
+    {
+        await using var fixture = new ProviderFixture();
+        Assert.False(await fixture.Documents.AddOrUpdateDocumentsAsync(fixture.Profile, []));
+        Assert.False(await fixture.Documents.AddOrUpdateDocumentsAsync(fixture.Profile, null!));
+        Assert.False(await fixture.Documents.DeleteDocumentsAsync(fixture.Profile, null!));
+        Assert.False(await fixture.Documents.DeleteDocumentsAsync(fixture.Profile, [" ", ""]));
+        var result = await fixture.Search.SearchAsync(fixture.Profile, "  ", 0, 10);
+        Assert.True(result.Success);
+        Assert.Empty(result.ContentItemIds);
+        Assert.False(Directory.Exists(fixture.Paths.Resolve(fixture.Profile.IndexFullName).IndexDirectory));
+    }
+
+    [Fact]
+    public async Task DeleteAllRemovesEveryPageAndSurvivesRestart()
+    {
+        await using var fixture = new ProviderFixture();
+        Assert.True(await fixture.Indexes.CreateAsync(fixture.Profile));
+        var documents = Enumerable.Range(0, 257).Select(i => Article($"page-{i}", "garden"));
+        Assert.True(await fixture.Documents.AddOrUpdateDocumentsAsync(fixture.Profile, documents));
+        Assert.Equal(257, (await fixture.Search.SearchAsync(fixture.Profile, "garden", 0, 1)).TotalCount);
+        Assert.True(await fixture.Documents.DeleteAllDocumentsAsync(fixture.Profile));
+        await fixture.RestartAsync();
+        var result = await fixture.Search.SearchAsync(fixture.Profile, "garden", 0, 10);
+        Assert.True(result.Success);
+        Assert.Equal(0, result.TotalCount);
+    }
+
+    [Fact]
+    public async Task RefreshWithoutContentHandlersPreservesTheOriginalBatch()
+    {
+        var refresher = new LeanCorpusContentFieldRefresher(null!, null!, [], []);
+        DocumentIndex[] batch = [Article("one", "garden")];
+        Assert.Same(batch, await refresher.RefreshAsync(batch, new LeanCorpusContentIndexSettings()));
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(1)]

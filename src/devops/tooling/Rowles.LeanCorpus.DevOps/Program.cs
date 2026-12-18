@@ -615,7 +615,7 @@ internal static partial class Program
         };
         var suite = new Option<string>("--suite", ["-Suite"])
         {
-            Description = "Coverage-eligible test suite: core, sourcegen, or all (default: all).",
+            Description = "Coverage suite (default: all). Select hosting, server-orchard or server-orchard-functional for package tests.",
             DefaultValueFactory = _ => "all"
         };
         var clean = new Option<bool>("--clean", ["-Clean"])

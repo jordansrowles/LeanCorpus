@@ -52,6 +52,7 @@ internal sealed class CoverageService(
             {
                 Suites = [request.Suite],
                 Framework = request.Framework,
+                FrameworkExplicit = true,
                 Configuration = request.Configuration,
                 CollectCoverage = true,
                 Technique = request.Technique,

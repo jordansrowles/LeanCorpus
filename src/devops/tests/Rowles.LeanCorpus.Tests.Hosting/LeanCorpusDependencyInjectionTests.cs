@@ -17,6 +17,88 @@ public sealed class LeanCorpusDependencyInjectionTests : IDisposable
 
     public void Dispose() => _root.Dispose();
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task DisposalReportsEveryFailedWriterAndStillClosesHealthyIndexes(int failureCount)
+    {
+        var services = new ServiceCollection().AddLeanCorpus().BuildServiceProvider();
+        var factory = services.GetRequiredService<ILeanCorpusIndexFactory>();
+        var failed = new List<(LeanCorpusIndexReference Index, IOException Failure)>();
+        try
+        {
+            for (int i = 0; i < failureCount; i++)
+            {
+                var index = await factory.OpenAsync(Dynamic($"fault{i}", LeanCorpusIndexCreation.CreateNew), Ct);
+                var failure = new IOException($"Flush failed for {index.Name}");
+                using var operation = index.EnterOperation();
+                await FailedWriterFlush.InjectAsync(operation.Writer, failure, Ct);
+                failed.Add((index, failure));
+            }
+
+            var healthy = await factory.OpenAsync(Dynamic("healthy", LeanCorpusIndexCreation.CreateNew), Ct);
+            Write(healthy, "visible");
+            var error = await Record.ExceptionAsync(() => services.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30), Ct));
+            if (failureCount == 1)
+                Assert.Same(failed[0].Failure, error);
+            else
+            {
+                var aggregate = Assert.IsType<AggregateException>(error);
+                Assert.Equal(failureCount, aggregate.InnerExceptions.Count);
+                foreach (var item in failed)
+                    Assert.Contains(item.Failure, aggregate.InnerExceptions);
+            }
+
+            foreach (var (index, failure) in failed)
+            {
+                Assert.Equal(LeanCorpusIndexState.Faulted, index.GetDiagnostics().State);
+                Assert.Same(failure, index.GetDiagnostics().LastCloseFailure);
+                Assert.Throws<ObjectDisposedException>(() => index.AcquireSearcher());
+                AssertWriterLockReleased(index.Path);
+            }
+            Assert.Equal(LeanCorpusIndexState.Closed, healthy.GetDiagnostics().State);
+            AssertWriterLockReleased(healthy.Path);
+            await Assert.ThrowsAsync<ObjectDisposedException>(() =>
+                factory.OpenAsync(Dynamic("late", LeanCorpusIndexCreation.CreateNew), Ct).AsTask());
+        }
+        finally
+        {
+            await services.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task CloseWaitersSeeTheSameFailureAndReopenReadsOnlyCommittedData()
+    {
+        await using var services = new ServiceCollection().AddLeanCorpus().BuildServiceProvider();
+        var factory = services.GetRequiredService<ILeanCorpusIndexFactory>();
+        var index = await factory.OpenAsync(Dynamic("failed", LeanCorpusIndexCreation.CreateNew), Ct);
+        Write(index, "committed");
+        var failure = new IOException("Controlled flush failure");
+        Task first, second;
+        Task<LeanCorpusIndexReference> reopening;
+        using (var operation = index.EnterOperation())
+        {
+            await FailedWriterFlush.InjectAsync(operation.Writer, failure, Ct);
+            first = factory.CloseAsync(index.Path, Ct).AsTask();
+            await WaitForQuiescenceAsync(index);
+            second = factory.CloseAsync(index.Path, Ct).AsTask();
+            reopening = factory.OpenAsync(Dynamic("failed", LeanCorpusIndexCreation.OpenExisting), Ct).AsTask();
+            Assert.False(first.IsCompleted);
+            Assert.False(second.IsCompleted);
+            Assert.False(reopening.IsCompleted);
+        }
+
+        Assert.Same(failure, await Assert.ThrowsAsync<IOException>(() => first.WaitAsync(TimeSpan.FromSeconds(15), Ct)));
+        Assert.Same(failure, await Assert.ThrowsAsync<IOException>(() => second.WaitAsync(TimeSpan.FromSeconds(15), Ct)));
+        var next = await reopening.WaitAsync(TimeSpan.FromSeconds(15), Ct);
+        Assert.NotEqual(index.RuntimeId, next.RuntimeId);
+        Assert.Equal(1, Count(next, "committed"));
+        Assert.Equal(0, Count(next, "unpublished"));
+        Write(next, "recovered");
+        Assert.Equal(1, Count(next, "recovered"));
+    }
+
     [Fact]
     public async Task NamedIndexesAreIndependentAndShareOneRuntimeEach()
     {
@@ -56,9 +138,11 @@ public sealed class LeanCorpusDependencyInjectionTests : IDisposable
 
         SearcherLease held = products.AcquireSearcher();
         ValueTask disposing = services.DisposeAsync();
-        await Task.Delay(50, Ct);
-        Assert.False(disposing.IsCompleted);
-        held.Dispose();
+        using (held)
+        {
+            await WaitForQuiescenceAsync(products);
+            Assert.False(disposing.IsCompleted);
+        }
         await disposing;
 
         Assert.Throws<ObjectDisposedException>(() => products.AcquireSearcher());
@@ -132,11 +216,13 @@ public sealed class LeanCorpusDependencyInjectionTests : IDisposable
         LeanCorpusIndexOperation operation = first.EnterOperation();
         Task closing = factory.CloseAsync(PathOf("tenant"), Ct).AsTask();
         Task<LeanCorpusIndexReference> reopening = factory.OpenAsync(Dynamic("tenant", LeanCorpusIndexCreation.OpenExisting), Ct).AsTask();
-        await Task.Delay(50, Ct);
-        Assert.False(closing.IsCompleted);
-        Assert.False(reopening.IsCompleted);
-        Assert.Throws<ObjectDisposedException>(() => first.EnterOperation());
-        operation.Dispose();
+        using (operation)
+        {
+            await WaitForQuiescenceAsync(first);
+            Assert.False(closing.IsCompleted);
+            Assert.False(reopening.IsCompleted);
+            Assert.Throws<ObjectDisposedException>(() => first.EnterOperation());
+        }
         await closing;
 
         LeanCorpusIndexReference second = await reopening;
@@ -146,6 +232,138 @@ public sealed class LeanCorpusDependencyInjectionTests : IDisposable
         await factory.CloseAsync(PathOf("tenant"), Ct);
         Directory.Delete(PathOf("tenant"), recursive: true);
         await factory.CloseAsync(PathOf("tenant"), Ct);
+    }
+
+    [Fact]
+    public async Task CancellingOneWaiterDoesNotCancelTheSharedOpenOrClose()
+    {
+        await using var services = new ServiceCollection().AddLeanCorpus().BuildServiceProvider();
+        var factory = services.GetRequiredService<ILeanCorpusIndexFactory>();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        var definition = Dynamic("shared", LeanCorpusIndexCreation.CreateNew).ConfigureWriter(_ =>
+        {
+            entered.SetResult();
+            Assert.True(release.Wait(TimeSpan.FromSeconds(20), Ct));
+        });
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        Task<LeanCorpusIndexReference> cancelled = factory.OpenAsync(definition, cancellation.Token).AsTask();
+        Task<LeanCorpusIndexReference> remaining;
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+            remaining = factory.OpenAsync(definition, Ct).AsTask();
+            cancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled);
+            Assert.False(remaining.IsCompleted);
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        var index = await remaining;
+        Write(index, "persisted");
+        Task close;
+        using (var inspector = index.OpenInspector())
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+            Task cancelledClose = factory.CloseAsync(index.Path, timeout.Token).AsTask();
+            close = factory.CloseAsync(index.Path, Ct).AsTask();
+            await WaitForQuiescenceAsync(index);
+            var reopen = factory.OpenAsync(Dynamic("shared", LeanCorpusIndexCreation.OpenExisting), timeout.Token).AsTask();
+            timeout.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelledClose);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => reopen);
+            Assert.False(close.IsCompleted);
+            Assert.Single(inspector.GetPostings("body", "persisted"));
+        }
+        await close.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        AssertWriterLockReleased(index.Path);
+    }
+
+    [Fact]
+    public async Task CloseDuringFailedOpenReleasesTheRegistrationForRetry()
+    {
+        await using var services = new ServiceCollection().AddLeanCorpus().BuildServiceProvider();
+        var factory = services.GetRequiredService<ILeanCorpusIndexFactory>();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        var definition = Dynamic("retry", LeanCorpusIndexCreation.CreateNew).ConfigureWriter(_ =>
+        {
+            entered.SetResult();
+            Assert.True(release.Wait(TimeSpan.FromSeconds(20), Ct));
+            throw new InvalidOperationException("Failed writer configuration");
+        });
+        var opening = factory.OpenAsync(definition, Ct).AsTask();
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        var closing = factory.CloseAsync(PathOf("retry"), Ct).AsTask();
+        release.Set();
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => opening);
+        Assert.Equal("Failed writer configuration", failure.Message);
+        await closing.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        var retry = await factory.OpenAsync(Dynamic("retry", LeanCorpusIndexCreation.CreateNew), Ct);
+        Assert.Equal(LeanCorpusIndexState.Open, retry.GetDiagnostics().State);
+    }
+
+    [Fact]
+    public async Task ReferenceCommitsRefreshesAndReopensReadOnly()
+    {
+        using (var services = new ServiceCollection().AddLeanCorpus().BuildServiceProvider())
+        {
+            var factory = services.GetRequiredService<ILeanCorpusIndexFactory>();
+            var index = await factory.OpenAsync(Dynamic("catalogue", LeanCorpusIndexCreation.CreateNew), Ct);
+            using (var operation = index.EnterOperation(allowFaultedWriter: false))
+            {
+                var document = new LeanDocument();
+                document.Add(new TextField("body", "green"));
+                operation.Writer.AddDocument(document);
+            }
+            index.Commit();
+            index.Refresh();
+            Assert.Equal(1, Count(index, "green"));
+            await factory.CloseAsync(index.Path, Ct);
+
+            var definition = Dynamic("catalogue", LeanCorpusIndexCreation.OpenExisting);
+            definition.Mode = LeanCorpusIndexOpenMode.ReadOnly;
+            definition.ConfigureWriter(_ => Assert.Fail("A read-only open configured a writer."));
+            definition.ConfigureSearchers(config => config.RefreshInterval = TimeSpan.FromSeconds(12));
+            definition.ConfigureSearchers(config => Assert.Equal(TimeSpan.FromSeconds(12), config.RefreshInterval));
+            var reader = await factory.OpenAsync(definition, Ct);
+            Assert.Equal(LeanCorpusIndexOpenMode.ReadOnly, reader.Mode);
+            Assert.Equal(PathOf("catalogue"), reader.Path);
+            Assert.Equal(1, Count(reader, "green"));
+            Assert.Throws<InvalidOperationException>(() => reader.Commit());
+            using var read = reader.EnterOperation();
+            Assert.Throws<InvalidOperationException>(() => read.Writer);
+        }
+        Directory.Delete(PathOf("catalogue"), recursive: true);
+    }
+
+    [Fact]
+    public void RegistrationsAccumulateAndRejectUndefinedModes()
+    {
+        var services = new ServiceCollection().AddLeanCorpus(indexes => indexes.Add(Dynamic("first", LeanCorpusIndexCreation.OpenExisting)));
+        services.AddLeanCorpus(indexes =>
+        {
+            Assert.Equal(["first"], indexes.Names);
+            var invalid = Dynamic("bad", LeanCorpusIndexCreation.OpenExisting);
+            invalid.Mode = (LeanCorpusIndexOpenMode)99;
+            Assert.Throws<ArgumentException>(() => indexes.Add(invalid));
+            Assert.Throws<ArgumentException>(() => indexes.Add(Dynamic("bad", (LeanCorpusIndexCreation)99)));
+            indexes.Add(Dynamic("second", LeanCorpusIndexCreation.OpenExisting));
+        });
+        using var provider = services.BuildServiceProvider();
+        Assert.Equal(["first", "second"], provider.GetRequiredService<ILeanCorpusIndexProvider>().Names);
+    }
+
+    private static async Task WaitForQuiescenceAsync(LeanCorpusIndexReference index)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        while (index.GetDiagnostics().State == LeanCorpusIndexState.Open)
+            await Task.Delay(5, timeout.Token);
+        Assert.Equal(LeanCorpusIndexState.Quiescing, index.GetDiagnostics().State);
     }
 
     private LeanCorpusIndexDefinition Dynamic(string name, LeanCorpusIndexCreation creation, string? directory = null) => new(name)
