@@ -6,7 +6,7 @@
 
 **Branches**
 
-![Live](https://img.shields.io/badge/Live-4.1.0-512BD4) ![Main](https://img.shields.io/badge/Main-4.2.0-512BD4) ![vNext](https://img.shields.io/badge/vNext-5.0.0-512BD4)
+![Live](https://img.shields.io/badge/Live-4.2.0-512BD4) ![Main](https://img.shields.io/badge/Main-4.2.0-512BD4) ![vNext](https://img.shields.io/badge/vNext-5.0.0-512BD4)
 
 LeanCorpus is an embeddable, segment-centric full-text search engine for modern .NET. It provides indexing, search, vector retrieval, typed mapping, optional compression and observability without requiring a separate search service.
 
@@ -58,7 +58,7 @@ Found 1 document(s).
 ## Packages
 
 Start with the engine, standalone text analysis or typed document mappings.
-Hosting and server packages marked **Planned for 5.0** describe the forthcoming
+Server packages marked **Planned for 5.0** describe the forthcoming
 LeanCorpus 5.0 package family. Package versions and compatibility requirements
 vary; published packages show their NuGet versions.
 
@@ -70,8 +70,8 @@ vary; published packages show their NuGet versions.
 | **[LeanCorpus](https://leancorpus.com/getting-started/01-installation.html)** | [![LeanCorpus NuGet version](https://img.shields.io/nuget/v/LeanCorpus?style=flat)](https://www.nuget.org/packages/LeanCorpus/) | Full-text and vector indexing and search. |
 | **[Rowles.Text](https://leancorpus.com/analysis/08-rowles-text.html)** | [![Rowles.Text NuGet version](https://img.shields.io/nuget/v/Rowles.Text?style=flat)](https://www.nuget.org/packages/Rowles.Text/) | Standalone tokenisation, analysis and stemming. |
 | **[LeanCorpus.SourceGen](https://leancorpus.com/getting-started/04-source-generated-mapping.html)** | [![LeanCorpus.SourceGen NuGet version](https://img.shields.io/nuget/v/LeanCorpus.SourceGen?style=flat)](https://www.nuget.org/packages/LeanCorpus.SourceGen/) | Source-generated document maps, schemas and typed query helpers. |
-| **[LeanCorpus.Options](https://github.com/jordansrowles/LeanCorpus/blob/2af0c3f86a08f129c64948fd8ca07a2ec48c3f47/src/core/Rowles.LeanCorpus.Options/README.md)** | Planned for 5.0 | Configuration binding and validated per-index settings. |
-| **[LeanCorpus.DI](https://github.com/jordansrowles/LeanCorpus/blob/2af0c3f86a08f129c64948fd8ca07a2ec48c3f47/src/core/Rowles.LeanCorpus.DI/README.md)** | Planned for 5.0 | Dependency injection, named indexes and managed index lifetimes. |
+| **[LeanCorpus.Options](https://www.nuget.org/packages/LeanCorpus.Options/1.0.0-preview.1)** | 1.0.0-preview.1 | Configuration binding and validated per-index settings. |
+| **[LeanCorpus.DI](https://www.nuget.org/packages/LeanCorpus.DI/1.0.0-preview.1)** | 1.0.0-preview.1 | Dependency injection, named indexes and managed index lifetimes. |
 
 </details>
 
@@ -116,7 +116,7 @@ Connect applications, embed administration or integrate with Orchard Core.
 | **[LeanCorpus.Client](https://github.com/jordansrowles/LeanCorpus/blob/2af0c3f86a08f129c64948fd8ca07a2ec48c3f47/src/server/Rowles.LeanCorpus.Client/Rowles.LeanCorpus.Client.csproj)** | Planned for 5.0 | Typed gRPC client with streaming scan and ingest. |
 | **[LeanCorpus.AdminUI](https://github.com/jordansrowles/LeanCorpus/blob/2af0c3f86a08f129c64948fd8ca07a2ec48c3f47/src/server/Rowles.LeanCorpus.AdminUI/Rowles.LeanCorpus.AdminUI.csproj)** | Planned for 5.0 | Blazor components for embedded index administration. |
 | **[LeanCorpus.AdminUI.DI](https://github.com/jordansrowles/LeanCorpus/blob/2af0c3f86a08f129c64948fd8ca07a2ec48c3f47/src/server/Rowles.LeanCorpus.AdminUI.DI/Rowles.LeanCorpus.AdminUI.DI.csproj)** | Planned for 5.0 | Connects AdminUI to indexes registered with LeanCorpus.DI. |
-| **[LeanCorpus.OrchardCore.Search](https://github.com/jordansrowles/LeanCorpus/blob/2af0c3f86a08f129c64948fd8ca07a2ec48c3f47/src/server/Rowles.LeanCorpus.OrchardCore.Search/Rowles.LeanCorpus.OrchardCore.Search.csproj)** | Planned for 5.0 | Orchard Core search integration. |
+| **[LeanCorpus.OrchardCore.Search](https://www.nuget.org/packages/LeanCorpus.OrchardCore.Search/1.0.0-preview.1)** | 1.0.0-preview.1 | Orchard Core search integration. |
 
 ### Server implementation
 
