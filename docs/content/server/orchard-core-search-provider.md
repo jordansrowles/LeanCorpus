@@ -6,6 +6,8 @@ The package is an optional Orchard Core module. It targets .NET 10 and .NET 11 a
 
 The module uses Orchard's Indexing, Search, and Queries packages and depends on exactly one version of the `LeanCorpus` Core package. The provider calls Core runtime APIs that are not public, so its package pins Core with an exact version range such as `[4.2.0]`. Upgrade the provider and Core together; a Core patch needs a matching provider release. Enabling the feature is optional; it does not replace or alter Orchard's Lucene provider. The Core change needed by the provider is the additive public `IndexWriter.UpdateDocuments` batch API, which applies deletes before replacements in an Orchard document batch.
 
+The package also sets minimum versions for two packages that Orchard Core 3.0.1 brings in: `MySqlConnector` 2.6.1 and `System.Security.Cryptography.Pkcs` 10.0.13. The versions Orchard selects have published security advisories. LeanCorpus does not call either package. These minimums do not cover other Orchard modules, so run `dotnet list package --vulnerable --include-transitive` on your own application.
+
 ## Install and enable
 
 Add the package to an Orchard Core application and enable the feature with ID `Rowles.LeanCorpus.OrchardCore.Search` (display name **LeanCorpus Search Provider**). The module registers a content indexing source named `LeanCorpus`, an `ISearchService` named `LeanCorpus`, and an Orchard query source named `LeanCorpus`.
