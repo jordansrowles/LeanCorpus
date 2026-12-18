@@ -55,7 +55,7 @@ public sealed class ProviderOwnershipTests
         if (OperatingSystem.IsWindows())
         {
             var target = Directory.CreateDirectory(parent + ".original");
-            var start = new System.Diagnostics.ProcessStartInfo("cmd.exe")
+            var start = new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"))
             {
                 UseShellExecute = false,
                 WorkingDirectory = target.Parent!.FullName,
