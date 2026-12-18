@@ -13,15 +13,19 @@ namespace Rowles.LeanCorpus.Tests.Hosting;
 
 public sealed class LeanCorpusOptionsTests
 {
-    [Fact]
-    public void BindingAtTheConfigurationRootReportsRelativePaths()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BindingAtTheConfigurationRootReportsRelativePaths(bool emptySection)
     {
+        string prefix = emptySection ? ":" : string.Empty;
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["Defaults:Path"] = "forbidden",
-            ["Indices:bad:Writer:MaxConcurrentFlushes"] = "0",
+            [prefix + "Defaults:Path"] = "forbidden",
+            [prefix + "Indices:bad:Writer:MaxConcurrentFlushes"] = "0",
         }).Build();
-        using var services = new ServiceCollection().AddLeanCorpusOptions(configuration).BuildServiceProvider();
+        IConfiguration root = emptySection ? configuration.GetSection(string.Empty) : configuration;
+        using var services = new ServiceCollection().AddLeanCorpusOptions(root).BuildServiceProvider();
         var catalogue = services.GetRequiredService<ILeanCorpusIndexOptionsCatalogue>();
         var error = Assert.Throws<OptionsValidationException>(() => catalogue.Get("bad"));
         Assert.Contains(error.Failures, message => message.StartsWith("Defaults:Path ", StringComparison.Ordinal));
