@@ -55,6 +55,8 @@
 
 ## Fixed
 
+- Publish coverage reports and badges again. Documentation builds no longer require the explicit-only `server-orchard-functional` suite, which the complete coverage run never collects.
+
 - Honour the coverage framework when a suite has a different default framework.
 
 - Package validation checks NuGet restore metadata for each target framework so it accepts dependencies supplied by the framework and still rejects missing package references.

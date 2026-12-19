@@ -1,8 +1,10 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Rowles.LeanCorpus.DevOps.Artifacts;
+using Rowles.LeanCorpus.DevOps.Configuration;
 using Rowles.LeanCorpus.DevOps.Documentation;
 using Rowles.LeanCorpus.DevOps.Infrastructure;
+using Rowles.LeanCorpus.DevOps.Repository;
 using Rowles.LeanCorpus.DevOps.Terminal;
 using Rowles.LeanCorpus.DevOps.Testing;
 
@@ -37,6 +39,23 @@ public sealed class DocumentationCoverageReportPreparerTests
         var svg = System.Xml.Linq.XDocument.Parse(await File.ReadAllTextAsync(Path.Combine(fixture.Output, "badges", "complete-lines.svg"), TestContext.Current.CancellationToken));
         Assert.Equal("complete lines: 82.4%", svg.Root!.Attribute("aria-label")!.Value);
         Assert.Contains("Technique reports", await File.ReadAllTextAsync(Path.Combine(fixture.Output, "index.html"), TestContext.Current.CancellationToken), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RegisteredExplicitOnlyCoverageSuitesDoNotRejectTheCompleteRun()
+    {
+        var checkout = RepositoryPaths.Resolve(null, Directory.GetCurrentDirectory(), AppContext.BaseDirectory);
+        var suites = new ConfigurationLoader(checkout.RepositoryRoot).Load().TestSuites;
+        Assert.Contains(suites, pair => pair.Value is { Coverage: true, IncludeInAll: false });
+        var collected = suites.Where(pair => pair.Value.Coverage && pair.Value.IncludeInAll != false)
+            .Select(pair => pair.Key).Order(StringComparer.Ordinal).ToArray();
+
+        var required = DocumentationCoverageReportPreparer.GetRequiredSuites(suites, "net10.0");
+
+        Assert.Equal(collected, required);
+        using var fixture = new Fixture();
+        var complete = fixture.WriteRun(suites: string.Join(',', collected));
+        Assert.Equal(complete.RunId.ToString("D"), (await fixture.Prepare(requiredSuites: required)).SourceRunId);
     }
 
     [Fact]
@@ -177,9 +196,9 @@ public sealed class DocumentationCoverageReportPreparerTests
             Directory.CreateDirectory(directory);
             File.WriteAllText(Path.Combine(directory, "run.json"), JsonSerializer.Serialize(run, Options));
         }
-        public Task<DocumentationCoverageResult> Prepare(bool dirty = false, Guid? preview = null)
+        public Task<DocumentationCoverageResult> Prepare(bool dirty = false, Guid? preview = null, IReadOnlyList<string>? requiredSuites = null)
             => new DocumentationCoverageReportPreparer(Process).PrepareAsync(Root, new string('a', 40), dirty,
-                Output, Path.Combine(Root, "artifacts", "docs", "runs"), TestContext.Current.CancellationToken, previewRunId: preview);
+                Output, Path.Combine(Root, "artifacts", "docs", "runs"), TestContext.Current.CancellationToken, requiredSuites, previewRunId: preview);
         public void Dispose() { if (Directory.Exists(Root)) Directory.Delete(Root, true); }
     }
 
