@@ -32,7 +32,7 @@ internal sealed class ReleaseBenchmarkCommandService(
     private const int SmokeDocuments = 5_000;
     private static readonly TimeSpan LeaseWait = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan SmokeCellLimit = TimeSpan.FromMinutes(10);
-    /// <summary>Healthy cells take about 12 minutes at most on 500k articles, so an hour means a package is not progressing.</summary>
+    /// <summary>Healthy cells take about 12 minutes at most on 500k articles. The slowest faulty one that still finished took 30.</summary>
     private static readonly TimeSpan MeasuredCellLimit = TimeSpan.FromHours(1);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 

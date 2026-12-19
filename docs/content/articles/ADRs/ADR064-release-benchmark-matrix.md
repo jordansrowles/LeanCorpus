@@ -52,7 +52,8 @@ results from different months used different hosts, corpora and fixtures.
    smoke run starts it, because these defects only show at full size. `ingest`
    cannot be listed: later scenarios read its index.
 9. **One hour per cell.** A measured cell is stopped after an hour. Healthy cells
-   take about 12 minutes at most on 500,000 articles.
+   take about 12 minutes at most on 500,000 articles. With the 4.x reader cache
+   fault, one took 30 minutes and another had not finished after 100.
 
 ## Rationale
 
