@@ -515,7 +515,8 @@ See [the lab runner guide](lab-runner.md) for playlist/workload contracts and re
 Run `./devops coverage --framework net10.0 --by-technique --generate-report` to
 retain the complete coverage report and collect independent reports for each
 technique declared in the selected suites' `CoverageTechniques` registry entries.
-This checkout enables coverage for Core and SourceGen; Core declares
+The complete report covers Core, hosting, the Orchard provider and SourceGen. The
+Orchard browser suite is collected only when selected explicitly. Core declares
 PropertyBased, StateMachine and Metamorphic. The complete report retains all
 eligible tests, including tests without technique tags. Explicit tests and
 `Coverage=Skip` tests remain excluded by default. Standalone Text, Server and
@@ -530,7 +531,7 @@ requested technique fails or is incomplete.
 CI collects both forms. The documentation build publishes `/coverage/index.html`,
 with links to the complete report and technique reports and a `summary.json`
 containing report provenance. It admits only successful, clean, same-revision
-`net10.0` evidence for the full registered coverage scope. Partial runs, another
+`net10.0` evidence for every suite that `./devops coverage` collects by default. Partial runs, another
 framework or modified source cannot replace that report. Missing evidence and
 `--skip-coverage` produce an unavailable page and remove previous generated data.
 

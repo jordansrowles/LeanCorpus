@@ -849,8 +849,10 @@ public sealed class DocsSiteAcceptanceTests
             "changelog/engine/4.0.0 - 2026-11-26.html",
             "changelog/engine/3.1.0 - 2026-09-03.html",
             "changelog/text/2.0.0 - 2026-11-26.html",
-            "changelog/di/1.0.0-preview.1 - unreleased.html",
-            "changelog/options/1.0.0-preview.1 - unreleased.html",
+            "changelog/engine/4.2.0 - 2026-12-18.html",
+            "changelog/server/1.0.0-preview.1 - 2026-12-18.html",
+            "changelog/di/1.0.0-preview.1 - 2026-12-18.html",
+            "changelog/options/1.0.0-preview.1 - 2026-12-18.html",
             "getting-started/06-hosting.html",
             "changelog/text/1.0.0 - 2026-08-08.html",
             "benchmarks/overview.html"

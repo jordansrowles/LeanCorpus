@@ -280,9 +280,7 @@ internal sealed class DocumentationCommandService(
         _stager.SetContributionMetadata(repository, content, manifestPath, provenance.Commit!);
         _catalogWriter.GenerateSectionTocs(content);
 
-        var coverageSuites = configuration.TestSuites.Where(pair => pair.Value.Coverage &&
-                pair.Value.Frameworks.Contains(request.Framework, StringComparer.Ordinal))
-            .Select(pair => pair.Key).Order(StringComparer.Ordinal).ToArray();
+        var coverageSuites = DocumentationCoverageReportPreparer.GetRequiredSuites(configuration.TestSuites, request.Framework);
         var coverageResult = await _coveragePreparer.PrepareAsync(repository,
             request.SkipCoverage ? null : provenance.Commit, provenance.Dirty,
             DocsPath("coverage"), runDirectory, cancellationToken, coverageSuites, request.Framework, request.CoverageRun).ConfigureAwait(false);

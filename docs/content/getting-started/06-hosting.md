@@ -4,8 +4,8 @@
 a close that waits for work in progress. `LeanCorpus.DI` registers handles with
 Microsoft dependency injection, and `LeanCorpus.Options` binds their settings
 from configuration. Both packages are optional and Native AOT compatible, and
-each has its own release notes: [LeanCorpus.DI](<../changelog/di/1.0.0-preview.1 - unreleased.md>)
-and [LeanCorpus.Options](<../changelog/options/1.0.0-preview.1 - unreleased.md>).
+each has its own release notes: [LeanCorpus.DI](<../changelog/di/1.0.0-preview.1 - 2026-12-18.md>)
+and [LeanCorpus.Options](<../changelog/options/1.0.0-preview.1 - 2026-12-18.md>).
 
 The preview packages target .NET 10 and .NET 11 and require LeanCorpus 4.2.0.
 Install either package independently, or both to configure named indexes through DI.
