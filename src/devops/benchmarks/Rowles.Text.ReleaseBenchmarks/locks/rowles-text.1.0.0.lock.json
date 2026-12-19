@@ -30,7 +30,7 @@
         "type": "Direct",
         "requested": "[1.0.0, 1.0.0]",
         "resolved": "1.0.0",
-        "contentHash": "fr/lrOjEEQMkmnP1LN7a8OrNKbhBisgdQdOUWamAsKYjgEi6mitg9ehq1D9wXCLKa9XWXe8oenkBNXMdbK/Kbg=="
+        "contentHash": "0fJ2GMc0XPswy3jsSKKQnU+qsh6bQ+XAWUDknKSMC323OnTzvsREq3lW4OlkFKbUWgqvm3i4pyChK5W6L8k3HQ=="
       },
       "Azure.Core": {
         "type": "Transitive",
