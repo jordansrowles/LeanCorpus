@@ -331,7 +331,10 @@ in a fresh process, with Lucene.NET first and last as the drift control:
 A measured run needs a clean checkout and the 500k reference from
 `./devops dataforge reference build -Tier 500k`. `release-results.json` holds the
 collated results. A failed cell does not stop the run, but the run then fails and
-its results must not be published. See [ADR064](../articles/ADRs/ADR064-release-benchmark-matrix.md)
+its results must not be published. A cell that takes longer than an hour is
+stopped. A scenario that a package is known to fail belongs in `knownFailures`
+in the matrix file, with the reason and the release that fixed it: a measured
+run records it without starting it, and the results still count as complete. See [ADR064](../articles/ADRs/ADR064-release-benchmark-matrix.md)
 for what makes the results comparable. Pass `release` and its options after `--`
 to start the matrix on a remote host.
 

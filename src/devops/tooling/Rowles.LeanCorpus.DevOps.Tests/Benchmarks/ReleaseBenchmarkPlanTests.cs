@@ -43,6 +43,26 @@ public sealed class ReleaseBenchmarkPlanTests
         Assert.Equal(["faster", "slower"], ReleaseBenchmarkPlan.FindDrift(first, last).Select(static drift => drift.Measurement));
     }
 
+    [Theory]
+    [InlineData("""{"scenario":"ingest","reason":"Broken."}""")]
+    [InlineData("""{"scenario":"term","reason":" "}""")]
+    [InlineData("""{"scenario":"term","reason":"Broken.","fixedIn":"1.0.0"}""")]
+    [InlineData("""{"scenario":"term","reason":"Broken.","fixedIn":"9.9.9"}""")]
+    public void Known_failure_that_cannot_be_honoured_is_rejected(string failure)
+    {
+        var root = RepositoryTemporaryStorage.NewPath("devops-tests", "release-matrix-");
+        var path = Path.Combine(root, ReleaseMatrix.RelativePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        try
+        {
+            File.WriteAllText(path, $$"""
+                {"schemaVersion":1,"leancorpus":[{"version":"1.0.0"},{"version":"1.1.0","knownFailures":[{{failure}}]}],"rowlesText":[],"luceneNet":"4.8.0"}
+                """);
+            Assert.Throws<InvalidDataException>(() => ReleaseMatrix.Load(root));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
     [Fact]
     public void Checked_in_matrix_is_valid_and_selects_one_version_per_minor()
     {

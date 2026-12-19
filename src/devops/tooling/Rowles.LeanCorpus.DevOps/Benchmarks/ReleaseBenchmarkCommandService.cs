@@ -26,10 +26,14 @@ internal sealed class ReleaseBenchmarkCommandService(
 {
     internal const string HarnessProject = "src/devops/benchmarks/Rowles.LeanCorpus.ReleaseBenchmarks/Rowles.LeanCorpus.ReleaseBenchmarks.csproj";
     internal const string TextHarnessProject = "src/devops/benchmarks/Rowles.Text.ReleaseBenchmarks/Rowles.Text.ReleaseBenchmarks.csproj";
-    private const string IngestScenario = "ingest";
+    private const string IngestScenario = ReleaseBenchmarkPlan.IngestScenario;
+    private const string KnownFailureStatus = "known-failure";
     private const string TextScenario = "analysis";
     private const int SmokeDocuments = 5_000;
     private static readonly TimeSpan LeaseWait = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan SmokeCellLimit = TimeSpan.FromMinutes(10);
+    /// <summary>Healthy cells take about 12 minutes at most on 500k articles, so an hour means a package is not progressing.</summary>
+    private static readonly TimeSpan MeasuredCellLimit = TimeSpan.FromHours(1);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
     public async Task<BenchmarkCommandResult> RunAsync(
@@ -44,7 +48,12 @@ internal sealed class ReleaseBenchmarkCommandService(
             progress?.Invoke($"Corpus: {(options.Smoke ? $"{SmokeDocuments} generated smoke documents" : corpus)}");
             progress?.Invoke($"Index directory: {workRoot}");
             foreach (var pass in passes)
+            {
                 progress?.Invoke($"{pass.Label}: {pass.Engine} {pass.EngineVersion}, {(pass.IsText ? TextScenario : options.Scenarios ?? "all scenarios")}");
+                if (!options.Smoke)
+                    foreach (var known in pass.KnownFailures ?? [])
+                        progress?.Invoke($"{pass.Label} {known.Scenario}: skipped as a known failure. {Describe(known)}");
+            }
             return new BenchmarkCommandResult(new CommandResult(OutcomeKind.Success, $"Release benchmark plan has {passes.Count} passes."), null, null);
         }
 
@@ -85,7 +94,7 @@ internal sealed class ReleaseBenchmarkCommandService(
             // Every version is built before anything is measured, so a package that no longer restores fails early.
             foreach (var pass in passes.DistinctBy(static pass => pass.BuildKey))
                 await BuildAsync(run, pass, cancellationToken).ConfigureAwait(false);
-            var scenarios = await ListScenariosAsync(run, passes[0], options.Scenarios, cancellationToken).ConfigureAwait(false);
+            var scenarios = await ListScenariosAsync(run, passes, options.Scenarios, cancellationToken).ConfigureAwait(false);
             var dataset = await PrepareCorpusAsync(run, passes[0], corpus, cancellationToken).ConfigureAwait(false);
             var identity = new JsonObject
             {
@@ -157,12 +166,17 @@ internal sealed class ReleaseBenchmarkCommandService(
             throw new IOException($"The harness does not build against {pass.BuildKey}. See build-{pass.BuildKey}.stdout.log.");
     }
 
-    private async Task<IReadOnlyList<string>> ListScenariosAsync(RunContext run, ReleaseBenchmarkPass pass, string? selection, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<string>> ListScenariosAsync(
+        RunContext run, IReadOnlyList<ReleaseBenchmarkPass> passes, string? selection, CancellationToken cancellationToken)
     {
-        var result = await RunProcessAsync(run, [HarnessPath(pass), "list"], "scenarios", TimeSpan.FromMinutes(1), cancellationToken).ConfigureAwait(false);
+        var result = await RunProcessAsync(run, [HarnessPath(passes[0]), "list"], "scenarios", TimeSpan.FromMinutes(1), cancellationToken).ConfigureAwait(false);
         var known = result.StandardOutputTail.Select(static line => line.Trim()).Where(static line => line.Length > 0).ToArray();
         if (result.Outcome != OutcomeKind.Success || known.Length == 0)
             throw new IOException("The harness did not list its scenarios.");
+        // A misspelt entry would otherwise skip nothing and leave the broken cell to run until its time limit.
+        var misspelt = passes.SelectMany(static pass => pass.KnownFailures ?? []).Select(static failure => failure.Scenario).Except(known, StringComparer.Ordinal).ToArray();
+        if (misspelt.Length > 0)
+            throw new InvalidDataException($"{ReleaseMatrix.RelativePath} lists a known failure of unknown scenario {string.Join(", ", misspelt)}.");
         if (selection is null)
             return known;
         var requested = selection.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.Ordinal);
@@ -234,6 +248,14 @@ internal sealed class ReleaseBenchmarkCommandService(
             Directory.CreateDirectory(directory);
             var requestPath = Path.Combine(directory, "request.json");
             var resultPath = Path.Combine(directory, "result.json");
+            // The defects only show at full size, so a smoke run still starts these cells.
+            if (!run.Smoke && pass.FindKnownFailure(scenario) is { } known)
+            {
+                await WriteKnownFailureAsync(pass, known, resultPath, cancellationToken).ConfigureAwait(false);
+                run.Artifacts.Add(Path.GetRelativePath(run.Directory, resultPath).Replace('\\', '/'));
+                progress?.Invoke($"{pass.Label} {scenario}: {KnownFailureStatus}. {Describe(known)}");
+                continue;
+            }
             await File.WriteAllTextAsync(requestPath, JsonSerializer.Serialize(new
             {
                 schemaVersion = 1,
@@ -248,7 +270,7 @@ internal sealed class ReleaseBenchmarkCommandService(
             }, Json), cancellationToken).ConfigureAwait(false);
             var started = DateTimeOffset.UtcNow;
             var result = await RunProcessAsync(run, [HarnessPath(pass), "run", requestPath, resultPath], $"cells/{pass.Label}/{scenario}/child",
-                run.Smoke ? TimeSpan.FromMinutes(10) : TimeSpan.FromHours(12), cancellationToken).ConfigureAwait(false);
+                run.Smoke ? SmokeCellLimit : MeasuredCellLimit, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             if (File.Exists(resultPath))
                 run.Artifacts.Add(Path.GetRelativePath(run.Directory, resultPath).Replace('\\', '/'));
@@ -257,6 +279,25 @@ internal sealed class ReleaseBenchmarkCommandService(
         }
         Directory.Delete(work, recursive: true);
     }
+
+    private static string Describe(ReleaseKnownFailure failure) =>
+        $"{failure.Reason} {(failure.FixedIn is null ? "Not fixed in a release yet." : $"Fixed in {failure.FixedIn}.")}";
+
+    /// <summary>Gives a skipped cell the same shape as a measured one, so results show why it has no timing.</summary>
+    private static Task WriteKnownFailureAsync(ReleaseBenchmarkPass pass, ReleaseKnownFailure failure, string resultPath, CancellationToken cancellationToken) =>
+        File.WriteAllTextAsync(resultPath, new JsonObject
+        {
+            ["schemaVersion"] = 1,
+            ["engine"] = pass.Engine,
+            ["engineVersion"] = pass.EngineVersion,
+            ["scenario"] = failure.Scenario,
+            ["status"] = KnownFailureStatus,
+            ["failure"] = failure.Reason,
+            ["fixedIn"] = failure.FixedIn,
+            ["measurements"] = new JsonArray(),
+            ["metrics"] = new JsonObject(),
+            ["answers"] = new JsonObject()
+        }.ToJsonString(Json), cancellationToken);
 
     /// <summary>Reuses finished cells only when the harness, corpus and queries are exactly the same.</summary>
     private void ImportCompletedCells(RunContext run, string previousDirectory, JsonObject identity)
@@ -331,7 +372,7 @@ internal sealed class ReleaseBenchmarkCommandService(
     private static bool IsFinished(RunContext run, ReleaseBenchmarkPass pass, string scenario) =>
         IsFinishedStatus(ReadStatus(Path.Combine(run.CellDirectory(pass, scenario), "result.json")));
 
-    private static bool IsFinishedStatus(string? status) => status is "completed" or "not-supported";
+    private static bool IsFinishedStatus(string? status) => status is "completed" or "not-supported" or KnownFailureStatus;
 
     private static string? ReadStatus(string resultPath)
     {

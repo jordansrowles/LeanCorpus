@@ -2,6 +2,7 @@
 adr: ADR064
 title: "Release benchmark matrix"
 date: 2026-12-18
+last-updated: 2026-12-19
 status: Accepted
 version-added: v4.2.0
 summary: "One harness is compiled against each published package and run once per version on one host, with Lucene.NET first and last as the drift control."
@@ -44,6 +45,14 @@ results from different months used different hosts, corpora and fixtures.
    recorded, so a changed answer is visible beside the changed timing.
 7. **Resume by identity.** An interrupted run reuses finished cells only when
    the harness commit, corpus hash and query hash are the same.
+8. **Known failures are declared.** Published packages cannot change, so a
+   scenario that a package cannot finish is listed in `release-matrix.json` with
+   its reason and the release that fixed it. A measured run records it as
+   `known-failure` without starting it, and the matrix can still be complete. A
+   smoke run starts it, because these defects only show at full size. `ingest`
+   cannot be listed: later scenarios read its index.
+9. **One hour per cell.** A measured cell is stopped after an hour. Healthy cells
+   take about 12 minutes at most on 500,000 articles.
 
 ## Rationale
 
@@ -56,6 +65,10 @@ still not detect slow host drift, which the two control passes do directly.
 
 - Only compare results that share a harness commit, corpus, query set and host.
 - Adding a release means one entry in `release-matrix.json` and one lock file.
+- A known failure is shown with its reason. It is never worked around with a
+  non-default configuration, which would break decision 3.
+- LeanCorpus 4.0.0 has no concurrent ingest result, and 4.0.0 and 4.0.1 have no
+  force-merge result. 4.0.2 represents the 4.0 line.
 - The update scenario changes 200 documents. Several releases spend between 0.1
   and 0.6 seconds on each update whatever the index size, so a workload
   proportional to the corpus would not finish.
@@ -70,3 +83,4 @@ still not detect slow host drift, which the two control passes do directly.
 | Date | Type | Change | Reference |
 | --- | --- | --- | --- |
 | 2026-12-18 | Accepted | Original decision recorded. | `./devops benchmark release` |
+| 2026-12-19 | Amended | Declared known failures and the one-hour cell limit added after the first full run. | `release-matrix.json` |

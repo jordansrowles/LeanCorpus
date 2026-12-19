@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using Rowles.LeanCorpus.DevOps.Artifacts;
 using Rowles.LeanCorpus.DevOps.Benchmarks;
@@ -51,6 +52,52 @@ public sealed class ReleaseBenchmarkCommandServiceTests
         finally { Directory.Delete(root, recursive: true); }
     }
 
+    [Theory]
+    [InlineData("term", false, true)]
+    [InlineData("term", true, true)]
+    [InlineData("trem", false, false)]
+    public async Task Known_failure_is_recorded_but_only_started_by_a_smoke_run(string scenario, bool smoke, bool accepted)
+    {
+        var root = RepositoryTemporaryStorage.NewPath("devops-tests", "release-benchmark-");
+        Directory.CreateDirectory(Path.Combine(root, ".git"));
+        var matrixPath = Path.Combine(root, ReleaseMatrix.RelativePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(matrixPath)!);
+        await File.WriteAllTextAsync(matrixPath, $$"""
+            {"schemaVersion":1,"rowlesText":[],"luceneNet":"4.8.0","leancorpus":[
+              {"version":"4.0.0","knownFailures":[{"scenario":"{{scenario}}","reason":"Broken.","fixedIn":"4.0.1"}]},
+              {"version":"4.0.1","latestMinor":true}]}
+            """, TestContext.Current.CancellationToken);
+        var corpus = Directory.CreateDirectory(Path.Combine(root, "corpus")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(corpus, "records.ndjson"), "records", TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(corpus, "manifest.json"), $$"""
+            {"contentSha256":"{{Convert.ToHexStringLower(SHA256.HashData("records"u8))}}","source":{"datasetId":"test","datasetVersion":"1"} }
+            """, TestContext.Current.CancellationToken);
+        try
+        {
+            var runner = new HarnessProcessRunner();
+            var result = await CreateService(root, runner).RunAsync(
+                new CheckoutIdentity(root, Path.Combine(root, ".git"), CheckoutGitMarkerKind.Directory),
+                new ReleaseBenchmarkCommandOptions("all", null, corpus, null, null, smoke, Dry: false), TestContext.Current.CancellationToken);
+
+            Assert.Equal(accepted ? OutcomeKind.Success : OutcomeKind.ValidationFailure, result.CommandResult.Outcome);
+            if (!accepted)
+            {
+                Assert.Empty(runner.Cells);
+                return;
+            }
+            Assert.Equal(smoke ? 2 : 1, runner.Cells.Count(static cell => cell == "leancorpus/term"));
+            Assert.All(runner.CellLimits, limit => Assert.Equal(smoke ? TimeSpan.FromMinutes(10) : TimeSpan.FromHours(1), limit));
+            using var results = Read(result.RunDirectory!);
+            Assert.True(results.RootElement.GetProperty("complete").GetBoolean());
+            var broken = results.RootElement.GetProperty("passes").EnumerateArray().Single(static pass => pass.GetProperty("label").GetString() == "leancorpus-4.0.0")
+                .GetProperty("cells").EnumerateArray().Last();
+            Assert.Equal(smoke ? "completed" : "known-failure", broken.GetProperty("status").GetString());
+            if (!smoke)
+                Assert.Equal(("Broken.", "4.0.1"), (broken.GetProperty("failure").GetString(), broken.GetProperty("fixedIn").GetString()));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
     private static JsonDocument Read(string runDirectory) =>
         JsonDocument.Parse(File.ReadAllBytes(Path.Combine(runDirectory, "release-results.json")));
 
@@ -65,6 +112,7 @@ public sealed class ReleaseBenchmarkCommandServiceTests
         public string? Crash { get; init; }
         public string Records { get; init; } = "records";
         public List<string> Cells { get; } = [];
+        public List<TimeSpan?> CellLimits { get; } = [];
 
         public Task<ProcessResult> RunAsync(ProcessRequest request, CancellationToken cancellationToken = default)
         {
@@ -83,6 +131,7 @@ public sealed class ReleaseBenchmarkCommandServiceTests
                     File.WriteAllText(request.Arguments[3], "{}");
                     break;
                 case "run":
+                    CellLimits.Add(request.Timeout);
                     exitCode = RunCell(request.Arguments[2], request.Arguments[3]);
                     break;
             }
