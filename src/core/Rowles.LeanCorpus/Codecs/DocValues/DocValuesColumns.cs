@@ -28,6 +28,9 @@ internal sealed class NumericDocValuesColumn
         Presence = presence;
     }
 
+    /// <summary>Gets the estimated bytes this column holds in memory, excluding the mapped file.</summary>
+    internal long HeldBytes => Presence is null ? 0 : SegmentReaderState.ArrayBytes((DocumentCount + 7L) / 8, sizeof(byte));
+
     internal int DocumentCount { get; }
     internal RoaringBitmap? Presence { get; }
 
@@ -87,6 +90,9 @@ internal sealed class Int64DocValuesColumn
         Presence = presence;
     }
 
+    /// <summary>Gets the estimated bytes this column holds in memory, excluding the mapped file.</summary>
+    internal long HeldBytes => Presence is null ? 0 : SegmentReaderState.ArrayBytes((DocumentCount + 7L) / 8, sizeof(byte));
+
     internal int DocumentCount { get; }
     internal RoaringBitmap? Presence { get; }
 
@@ -144,6 +150,10 @@ internal sealed class SortedDocValuesColumn
         _packedDataOffset = packedDataOffset;
         Presence = presence;
     }
+
+    /// <summary>Gets the estimated bytes this column holds in memory, excluding the mapped file.</summary>
+    internal long HeldBytes => SegmentReaderState.EstimateStringArray(_terms)
+        + (Presence is null ? 0 : SegmentReaderState.ArrayBytes((DocumentCount + 7L) / 8, sizeof(byte)));
 
     internal int DocumentCount { get; }
     internal int ValueCount => _terms.Length;
@@ -207,6 +217,11 @@ internal sealed class SortedSetDocValuesColumn
         _documentStarts = documentStarts;
         _ordinals = ordinals;
     }
+
+    /// <summary>Gets the estimated bytes this column holds in memory, excluding the mapped file.</summary>
+    internal long HeldBytes => SegmentReaderState.EstimateStringArray(_terms)
+        + SegmentReaderState.ArrayBytes(_documentStarts.LongLength, sizeof(int))
+        + SegmentReaderState.ArrayBytes(_ordinals.LongLength, sizeof(int));
 
     internal int DocumentCount => _documentStarts.Length - 1;
     internal int ValueCount => _terms.Length;
@@ -278,6 +293,9 @@ internal sealed class SortedNumericDocValuesColumn
         _packedDataOffset = packedDataOffset;
     }
 
+    /// <summary>Gets the estimated bytes this column holds in memory, excluding the mapped file.</summary>
+    internal long HeldBytes => SegmentReaderState.ArrayBytes(_documentStarts.LongLength, sizeof(int));
+
     internal int DocumentCount => _documentStarts.Length - 1;
     internal bool HasValues(int documentId)
         => (uint)documentId < (uint)DocumentCount
@@ -345,6 +363,9 @@ internal sealed class Int64SortedNumericDocValuesColumn
         _packedDataOffset = packedDataOffset;
     }
 
+    /// <summary>Gets the estimated bytes this column holds in memory, excluding the mapped file.</summary>
+    internal long HeldBytes => SegmentReaderState.ArrayBytes(_documentStarts.LongLength, sizeof(int));
+
     internal int DocumentCount => _documentStarts.Length - 1;
     internal bool HasValues(int documentId)
         => (uint)documentId < (uint)DocumentCount
@@ -408,6 +429,10 @@ internal sealed class BinaryDocValuesColumn
         _valueByteOffsets = valueByteOffsets;
         _payloadOffset = payloadOffset;
     }
+
+    /// <summary>Gets the estimated bytes this column holds in memory, excluding the mapped file.</summary>
+    internal long HeldBytes => SegmentReaderState.ArrayBytes(_documentStarts.LongLength, sizeof(int))
+        + SegmentReaderState.ArrayBytes(_valueByteOffsets.LongLength, sizeof(int));
 
     internal int DocumentCount => _documentStarts.Length - 1;
     internal bool HasValues(int documentId)
