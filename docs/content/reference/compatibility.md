@@ -29,7 +29,7 @@ Versions marked *unreleased* are in development and can change before release.
 
 | Package | 3.1.1 | 4.0.x | 4.1.0 | 4.2 | 5.0 |
 |---|---|---|---|---|---|
-| `LeanCorpus` | 3.1.1 | 4.0.0 to 4.0.2 | 4.1.0 | 4.2.0 | 5.0.0, unreleased |
+| `LeanCorpus` | 3.1.1 | 4.0.0 to 4.0.2 | 4.1.0 | 4.2.0 to 4.2.1 | 5.0.0, unreleased |
 | `Rowles.Text` | 1.0.0 | 2.0.0 | 2.1.0 | 2.1.0 | 3.0.0, unreleased |
 | `LeanCorpus.Compression.LZ4`, `.Snappy`, `.Zstandard` | 1.0.1 | 2.0.0 | 2.0.0 | 2.0.0 | 3.0.0, unreleased |
 | `LeanCorpus.SourceGen` | 1.1.0 | 1.1.0 | 1.1.0 | 1.1.0 | 1.1.0; the 5.0 field usage support is unreleased |
@@ -53,7 +53,7 @@ Versions marked *unreleased* are in development and can change before release.
   unlisted; use the `LeanCorpus.*` IDs.
 - **LeanCorpus.Options and LeanCorpus.DI** depend on the index handle and
   configuration profile types introduced in 4.2 (ADR059). Each package can be used independently.
-- **LeanCorpus.OrchardCore.Search** 1.0.0-preview.1 requires exactly LeanCorpus 4.2.0. Upgrade the two packages together.
+- **LeanCorpus.OrchardCore.Search** 1.0.0-preview.1 requires exactly LeanCorpus 4.2.0. It does not accept 4.2.1.
 - **Community Server** packages are unreleased previews for the 5.0 line and are
   not covered by this matrix.
 

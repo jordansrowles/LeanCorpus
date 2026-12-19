@@ -10,6 +10,7 @@ using Rowles.LeanCorpus.Codecs.Vectors;
 using Rowles.LeanCorpus.Codecs.TermVectors;
 using Rowles.LeanCorpus.Codecs.TermDictionary;
 using Rowles.LeanCorpus.Store;
+using Rowles.LeanCorpus.Util;
 
 namespace Rowles.LeanCorpus.Index.Segment;
 
@@ -561,11 +562,11 @@ internal sealed partial class SegmentReaderState : IDisposable
             {
                 normsAndLengthsBytes += FileBytes(".nrm") + FileBytes(".fln");
                 foreach (byte[] values in norms.Norms.Values)
-                    normsAndLengthsBytes += ArrayBytes(values.LongLength, sizeof(byte));
+                    normsAndLengthsBytes += RetainedSize.OfArray(values.LongLength, sizeof(byte));
                 foreach (float[] values in norms.Boosts.Values)
-                    normsAndLengthsBytes += ArrayBytes(values.LongLength, sizeof(float));
+                    normsAndLengthsBytes += RetainedSize.OfArray(values.LongLength, sizeof(float));
                 foreach (int[] values in norms.FieldLengths.Values)
-                    normsAndLengthsBytes += ArrayBytes(values.LongLength, sizeof(int));
+                    normsAndLengthsBytes += RetainedSize.OfArray(values.LongLength, sizeof(int));
             }
 
             if (_storedReader is { } storedReader)
@@ -733,49 +734,49 @@ internal sealed partial class SegmentReaderState : IDisposable
             + SumHeldBytes(_binaryDocValueColumns, static column => column.HeldBytes);
         if (_numericDocValues is not null)
             foreach (double[] values in _numericDocValues.Values)
-                bytes += ArrayBytes(values.LongLength, sizeof(double));
+                bytes += RetainedSize.OfArray(values.LongLength, sizeof(double));
         if (_int64DocValues is not null)
             foreach (long[] values in _int64DocValues.Values)
-                bytes += ArrayBytes(values.LongLength, sizeof(long));
+                bytes += RetainedSize.OfArray(values.LongLength, sizeof(long));
         if (_sortedDocValues is not null)
             foreach (string[] values in _sortedDocValues.Values)
-                bytes += EstimateStringArray(values);
+                bytes += RetainedSize.OfStrings(values);
         if (_sortedDocValueTerms is not null)
             foreach (string[] values in _sortedDocValueTerms.Values)
-                bytes += EstimateStringArray(values);
+                bytes += RetainedSize.OfStrings(values);
         if (_sortedSetDocValues is not null)
             foreach (string[][] values in _sortedSetDocValues.Values)
             {
-                bytes += ArrayBytes(values.LongLength, IntPtr.Size);
+                bytes += RetainedSize.OfArray(values.LongLength, IntPtr.Size);
                 foreach (string[] documentValues in values)
-                    bytes += EstimateStringArray(documentValues);
+                    bytes += RetainedSize.OfStrings(documentValues);
             }
         if (_sortedSetDocValueTerms is not null)
             foreach (string[] values in _sortedSetDocValueTerms.Values)
-                bytes += EstimateStringArray(values);
+                bytes += RetainedSize.OfStrings(values);
         if (_sortedNumericDocValues is not null)
             foreach (double[][] values in _sortedNumericDocValues.Values)
             {
-                bytes += ArrayBytes(values.LongLength, IntPtr.Size);
+                bytes += RetainedSize.OfArray(values.LongLength, IntPtr.Size);
                 foreach (double[] documentValues in values)
-                    bytes += ArrayBytes(documentValues.LongLength, sizeof(double));
+                    bytes += RetainedSize.OfArray(documentValues.LongLength, sizeof(double));
             }
         if (_int64SortedDocValues is not null)
             foreach (long[][] values in _int64SortedDocValues.Values)
             {
-                bytes += ArrayBytes(values.LongLength, IntPtr.Size);
+                bytes += RetainedSize.OfArray(values.LongLength, IntPtr.Size);
                 foreach (long[] documentValues in values)
-                    bytes += ArrayBytes(documentValues.LongLength, sizeof(long));
+                    bytes += RetainedSize.OfArray(documentValues.LongLength, sizeof(long));
             }
         if (_binaryDocValues is not null)
             foreach (byte[][][] values in _binaryDocValues.Values)
             {
-                bytes += ArrayBytes(values.LongLength, IntPtr.Size);
+                bytes += RetainedSize.OfArray(values.LongLength, IntPtr.Size);
                 foreach (byte[][] documentValues in values)
                 {
-                    bytes += ArrayBytes(documentValues.LongLength, IntPtr.Size);
+                    bytes += RetainedSize.OfArray(documentValues.LongLength, IntPtr.Size);
                     foreach (byte[] value in documentValues)
-                        bytes += ArrayBytes(value.LongLength, sizeof(byte));
+                        bytes += RetainedSize.OfArray(value.LongLength, sizeof(byte));
                 }
             }
         return bytes;
@@ -784,14 +785,6 @@ internal sealed partial class SegmentReaderState : IDisposable
     private static long SumHeldBytes<TColumn>(Dictionary<string, TColumn>? columns, Func<TColumn, long> heldBytes)
         => columns?.Values.Sum(heldBytes) ?? 0;
 
-    internal static long EstimateStringArray(string[] values)
-    {
-        long bytes = ArrayBytes(values.LongLength, IntPtr.Size);
-        foreach (string value in values)
-            bytes += 24 + value.Length * sizeof(char);
-        return bytes;
-    }
-
     private static long EstimateNumericIndex<TValue>(Dictionary<string, Dictionary<int, TValue>> values)
     {
         long bytes = values.Count * 64L;
@@ -799,9 +792,6 @@ internal sealed partial class SegmentReaderState : IDisposable
             bytes += 48 + field.Length * sizeof(char) + fieldValues.Count * 64L;
         return bytes;
     }
-
-    internal static long ArrayBytes(long length, int elementSize)
-        => length == 0 ? 0 : 24 + length * elementSize;
 
     /// <inheritdoc/>
     public void Dispose()
