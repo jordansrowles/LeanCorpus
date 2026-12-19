@@ -2,6 +2,10 @@
 
 ## Added
 
+- Compare published releases with `./devops benchmark release`. It runs the same scenarios against each selected LeanCorpus and Rowles.Text package, with Lucene.NET first and last as a drift control, and resumes after an interruption.
+
+- Build a 500,000-document Wikipedia reference with `./devops dataforge reference build -Tier 500k`. Its first records are identical to the existing 20k reference.
+
 - Collect Orchard provider coverage with `./devops coverage --suite server-orchard`. Select `server-orchard-functional` separately for Chromium coverage.
 
 - Run browser WebAssembly contracts with `./devops test browser`. Affected PRs use interpreted Chromium on both frameworks. Integration and release qualification also run Firefox and WASM AOT. (#138)

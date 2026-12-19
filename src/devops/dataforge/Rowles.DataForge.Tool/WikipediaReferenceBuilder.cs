@@ -16,19 +16,20 @@ public static class WikipediaReferenceBuilder
     private const string SharpCompressVersion = "0.50.4";
 
     public static WikipediaReferenceBuildResult Build(string cacheDirectory, string outputDirectory)
-        => Build(cacheDirectory, outputDirectory, CancellationToken.None);
+        => Build(cacheDirectory, outputDirectory, WikipediaReferenceTier.V1, CancellationToken.None);
 
-    internal static WikipediaReferenceBuildResult Build(string cacheDirectory, string outputDirectory, CancellationToken cancellationToken)
+    internal static WikipediaReferenceBuildResult Build(string cacheDirectory, string outputDirectory, WikipediaReferenceTier tier,
+        CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(tier);
         ArgumentException.ThrowIfNullOrWhiteSpace(cacheDirectory);
         ArgumentException.ThrowIfNullOrWhiteSpace(outputDirectory);
         cancellationToken.ThrowIfCancellationRequested();
         var output = Path.GetFullPath(outputDirectory);
         if (Directory.Exists(output) || File.Exists(output))
-            throw new IOException($"Wikipedia v1 output '{output}' already exists. It is immutable and will not be overwritten.");
+            throw new IOException($"Wikipedia reference output '{output}' already exists. It is immutable and will not be overwritten.");
         var source = WikipediaReferenceSource.Verify(cacheDirectory);
-        return BuildCore(cacheDirectory, output, source, WikipediaReferenceContract.TargetCount,
-            WikipediaCandidateSelector.InitialCandidateLimit, WikipediaCandidateSelector.MaximumCandidateLimit, cancellationToken);
+        return BuildCore(cacheDirectory, output, source, tier, cancellationToken);
     }
 
     internal static WikipediaReferenceBuildResult BuildFixture(
@@ -37,6 +38,7 @@ public static class WikipediaReferenceBuilder
         int targetCount,
         int initialCandidateLimit = WikipediaCandidateSelector.InitialCandidateLimit,
         int maximumCandidateLimit = WikipediaCandidateSelector.MaximumCandidateLimit,
+        WikipediaReferenceTier? tier = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(cacheDirectory);
@@ -60,22 +62,28 @@ public static class WikipediaReferenceBuilder
             Sha256(indexPath),
             Sha256(indexPath),
             Sha256(primaryPath));
-        return BuildCore(cache, outputDirectory, source, targetCount, initialCandidateLimit, maximumCandidateLimit, cancellationToken);
+        return BuildCore(cache, outputDirectory, source, (tier ?? WikipediaReferenceTier.V1) with
+        {
+            TargetCount = targetCount,
+            InitialCandidateLimit = initialCandidateLimit,
+            MaximumCandidateLimit = maximumCandidateLimit
+        }, cancellationToken);
     }
 
     private static WikipediaReferenceBuildResult BuildCore(
         string cacheDirectory,
         string outputDirectory,
         WikipediaDumpSource source,
-        int targetCount,
-        int initialCandidateLimit,
-        int maximumCandidateLimit,
+        WikipediaReferenceTier tier,
         CancellationToken cancellationToken)
     {
+        var targetCount = tier.TargetCount;
+        var initialCandidateLimit = tier.InitialCandidateLimit;
+        var maximumCandidateLimit = tier.MaximumCandidateLimit;
         var timer = Stopwatch.StartNew();
         var output = Path.GetFullPath(outputDirectory);
         if (Directory.Exists(output) || File.Exists(output))
-            throw new IOException($"Wikipedia v1 output '{output}' already exists. It is immutable and will not be overwritten.");
+            throw new IOException($"Wikipedia reference output '{output}' already exists. It is immutable and will not be overwritten.");
         var parent = Path.GetDirectoryName(output) ?? throw new ArgumentException("Output directory must have a parent directory.", nameof(outputDirectory));
         Directory.CreateDirectory(parent);
         var temporary = output + ".building-" + Guid.NewGuid().ToString("N");
@@ -117,7 +125,7 @@ public static class WikipediaReferenceBuilder
                     break;
                 }
                 if (candidateLimit == maximumCandidateLimit)
-                    throw new InvalidDataException($"Only {eligible.Length} eligible Wikipedia pages were found among {candidateLimit} candidates; v1 requires exactly {targetCount}.");
+                    throw new InvalidDataException($"Only {eligible.Length} eligible Wikipedia pages were found among {candidateLimit} candidates; {tier.Name} requires exactly {targetCount}.");
                 candidateLimit = Math.Min(candidateLimit * 2, maximumCandidateLimit);
             }
 
@@ -169,7 +177,7 @@ public static class WikipediaReferenceBuilder
             File.Copy(licenceSource, licenceDestination);
             var attributionPath = Path.Combine(supportPath, "attribution.txt");
             var attribution = string.Join('\n',
-                "Dataset: leancorpus-wikipedia-en-v1",
+                $"Dataset: {tier.Name}",
                 "Source: English Wikipedia contributors",
                 "Source snapshot: enwiki 20260901",
                 "Licence: CC BY-SA 4.0",
@@ -180,7 +188,7 @@ public static class WikipediaReferenceBuilder
                 string.Empty);
             File.WriteAllText(attributionPath, attribution, new UTF8Encoding(false));
 
-            var sourceMetadata = CreateManifestSource(source, candidateLimit, licenceDestination, attributionPath);
+            var sourceMetadata = CreateManifestSource(source, tier, candidateLimit, licenceDestination, attributionPath);
             var summaries = CreateSummaries(selected.Select(candidate => cached[candidate.Entry.PageId]).ToArray(), candidateLimit, CountRejections(cached.Values));
             var contentHash = Sha256(finalRecordsPath);
             var manifest = new DataForgeManifest(
@@ -209,8 +217,8 @@ public static class WikipediaReferenceBuilder
             timer.Stop();
             var rejectionCounts = CountRejections(cached.Values);
             WriteBuildEvidence(temporary, new BuildEvidence(
-                WikipediaReferenceContract.DatasetId,
-                WikipediaReferenceContract.DatasetVersion,
+                tier.DatasetId,
+                tier.DatasetVersion,
                 candidateLimit,
                 selection.IndexEntriesScanned,
                 indexEntriesScanned * passes,
@@ -223,7 +231,7 @@ public static class WikipediaReferenceBuilder
                 timer.ElapsedMilliseconds,
                 rejectionCounts));
 
-            _ = WikipediaReferenceVerifier.Verify(temporary, targetCount, initialCandidateLimit);
+            _ = WikipediaReferenceVerifier.Verify(temporary, tier);
             Directory.Move(temporary, output);
             return new WikipediaReferenceBuildResult(output, candidateLimit, indexEntriesScanned, cached.Count,
                 cached.Values.Count(static snapshot => snapshot.IsEligible), selected.Length, offsetsRead.Count,
@@ -340,11 +348,11 @@ public static class WikipediaReferenceBuilder
         return total;
     }
 
-    private static IReadOnlyDictionary<string, string> CreateManifestSource(WikipediaDumpSource source, int candidateLimit,
+    private static IReadOnlyDictionary<string, string> CreateManifestSource(WikipediaDumpSource source, WikipediaReferenceTier tier, int candidateLimit,
         string licencePath, string attributionPath) => new SortedDictionary<string, string>(StringComparer.Ordinal)
     {
-        ["datasetId"] = WikipediaReferenceContract.DatasetId,
-        ["datasetVersion"] = WikipediaReferenceContract.DatasetVersion.ToString(CultureInfo.InvariantCulture),
+        ["datasetId"] = tier.DatasetId,
+        ["datasetVersion"] = tier.DatasetVersion.ToString(CultureInfo.InvariantCulture),
         ["wiki"] = source.Wiki,
         ["dumpDate"] = source.DumpDate,
         ["primaryFilename"] = source.PrimaryFilename,

@@ -6,7 +6,9 @@
       "devops/benchmarks/Rowles.LeanCorpus.Benchmark.Workloads/Rowles.LeanCorpus.Benchmark.Workloads.csproj",
       "devops/benchmarks/Rowles.LeanCorpus.Lab.Workload/Rowles.LeanCorpus.Lab.Workload.csproj",
       "devops/benchmarks/Rowles.LeanCorpus.Benchmarks.Compression/Rowles.LeanCorpus.Benchmarks.Compression.csproj",
+      "devops/benchmarks/Rowles.LeanCorpus.ReleaseBenchmarks/Rowles.LeanCorpus.ReleaseBenchmarks.csproj",
       "devops/benchmarks/Rowles.Text.Benchmarks/Rowles.Text.Benchmarks.csproj",
+      "devops/benchmarks/Rowles.Text.ReleaseBenchmarks/Rowles.Text.ReleaseBenchmarks.csproj",
       "devops/benchmarks/Rowles.LeanCorpus.Profiling/Rowles.LeanCorpus.Profiling.csproj"
     ]
   }

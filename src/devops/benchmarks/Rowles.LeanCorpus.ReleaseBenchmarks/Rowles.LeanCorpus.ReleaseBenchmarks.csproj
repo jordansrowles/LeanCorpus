@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Builds one workload against one published LeanCorpus package: -p:LeanCorpusVersion=3.1.1.
+    This is the one deliberate exception to central package versions for LeanCorpus (ADR064): the version is
+    the variable under test. Every other package version stays central.
+  -->
+  <PropertyGroup>
+    <LeanCorpusVersion Condition="'$(LeanCorpusVersion)' == ''">4.1.0</LeanCorpusVersion>
+    <DefineConstants Condition="$(LeanCorpusVersion.StartsWith('1.'))">$(DefineConstants);LEANCORPUS_1X</DefineConstants>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <NuGetLockFilePath>locks/leancorpus.$(LeanCorpusVersion).lock.json</NuGetLockFilePath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="LeanCorpus" VersionOverride="[$(LeanCorpusVersion)]" />
+    <PackageReference Include="BenchmarkDotNet" />
+    <!-- As in the other suites: the weaver does not support every runtime, and methods are marked NoInlining. -->
+    <PackageReference Include="BenchmarkDotNet.Annotations" ExcludeAssets="buildTransitive" />
+    <PackageReference Include="Lucene.Net" />
+    <PackageReference Include="Lucene.Net.Analysis.Common" />
+    <PackageReference Include="Lucene.Net.Highlighter" />
+  </ItemGroup>
+
+</Project>
