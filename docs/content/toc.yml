@@ -300,6 +300,10 @@
     - name: Releases
       href: changelog/index.md
       items:
+        - name: LeanCorpus 4.2.1
+          href: changelog/engine/4.2.1 - 2026-12-20.md
+        - name: LeanCorpus 4.2.0
+          href: changelog/engine/4.2.0 - 2026-12-18.md
         - name: LeanCorpus 4.1.0
           href: changelog/engine/4.1.0 - 2026-12-04.md
         - name: LeanCorpus 3.1.1
@@ -317,9 +321,11 @@
             - name: LeanCorpus.SouthEastAsian
               href: changelog/text/langs/sea/1.0.0 - 2026-12-04.md
         - name: LeanCorpus.DI
-          href: changelog/di/1.0.0-preview.1 - unreleased.md
+          href: changelog/di/1.0.0-preview.1 - 2026-12-18.md
         - name: LeanCorpus.Options
-          href: changelog/options/1.0.0-preview.1 - unreleased.md
+          href: changelog/options/1.0.0-preview.1 - 2026-12-18.md
+        - name: LeanCorpus.OrchardCore.Search
+          href: changelog/server/1.0.0-preview.2 - 2026-12-20.md
         - name: Community Server
           href: changelog/server/1.0.0-preview.1 - unreleased.md
         - name: LeanCorpus DevOps

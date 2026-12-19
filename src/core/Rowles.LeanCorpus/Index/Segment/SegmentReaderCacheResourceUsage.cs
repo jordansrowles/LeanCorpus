@@ -11,9 +11,11 @@ internal readonly record struct SegmentReaderCacheResourceUsage(
     long VectorsBytes,
     long LiveDocsAndParentsBytes,
     long OtherBytes,
-    long MappedVectorBytes = 0)
+    long MappedVectorBytes = 0,
+    long MappedFileBytes = 0)
 {
-    // MappedVectorBytes is reported but deliberately not part of TotalBytes, the weighed budget.
+    // MappedVectorBytes and MappedFileBytes are reported but deliberately not part of TotalBytes,
+    // the weighed budget.
     internal long TotalBytes => PostingsAndTermsBytes + NormsAndLengthsBytes + StoredFieldsBytes
         + TermVectorsBytes + DocValuesBytes + NumericIndexesBytes + SpatialIndexesBytes
         + VectorsBytes + LiveDocsAndParentsBytes + OtherBytes;
@@ -32,7 +34,8 @@ internal readonly record struct SegmentReaderCacheResourceUsage(
             left.VectorsBytes + right.VectorsBytes,
             left.LiveDocsAndParentsBytes + right.LiveDocsAndParentsBytes,
             left.OtherBytes + right.OtherBytes,
-            left.MappedVectorBytes + right.MappedVectorBytes);
+            left.MappedVectorBytes + right.MappedVectorBytes,
+            left.MappedFileBytes + right.MappedFileBytes);
 
     public static SegmentReaderCacheResourceUsage operator -(
         SegmentReaderCacheResourceUsage left,
@@ -48,7 +51,8 @@ internal readonly record struct SegmentReaderCacheResourceUsage(
             left.VectorsBytes - right.VectorsBytes,
             left.LiveDocsAndParentsBytes - right.LiveDocsAndParentsBytes,
             left.OtherBytes - right.OtherBytes,
-            left.MappedVectorBytes - right.MappedVectorBytes);
+            left.MappedVectorBytes - right.MappedVectorBytes,
+            left.MappedFileBytes - right.MappedFileBytes);
 }
 
 internal readonly record struct SegmentReaderCacheResourceMetrics(

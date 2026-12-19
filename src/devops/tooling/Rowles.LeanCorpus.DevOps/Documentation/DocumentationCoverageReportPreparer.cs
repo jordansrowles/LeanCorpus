@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Rowles.LeanCorpus.DevOps.Artifacts;
+using Rowles.LeanCorpus.DevOps.Configuration;
 using Rowles.LeanCorpus.DevOps.Infrastructure;
 using Rowles.LeanCorpus.DevOps.Terminal;
 using Rowles.LeanCorpus.DevOps.Testing;
@@ -16,6 +17,20 @@ internal sealed class DocumentationCoverageReportPreparer(IProcessRunner process
     {
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
     };
+
+    /// <summary>
+    /// Gets the suites collected by <c>coverage --suite all</c>, using the same resolver so that
+    /// explicit-only suites are not required from a complete run.
+    /// </summary>
+    internal static string[] GetRequiredSuites(IReadOnlyDictionary<string, TestSuiteConfiguration> suites, string framework)
+        => new TestTargetResolver(suites).Resolve(new TestTargetRequest
+            {
+                Suites = ["all"],
+                Framework = framework,
+                FrameworkExplicit = true,
+                CollectCoverage = true
+            })
+            .Select(target => target.Suite).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
 
     public async Task<DocumentationCoverageResult> PrepareAsync(
         string repositoryRoot,

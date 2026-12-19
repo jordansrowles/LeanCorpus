@@ -28,6 +28,9 @@ internal sealed class NumericDocValuesColumn
         Presence = presence;
     }
 
+    /// <summary>Gets the estimated bytes this column holds in memory, excluding the mapped file.</summary>
+    internal long HeldBytes => Presence is null ? 0 : RetainedSize.OfArray((DocumentCount + 7L) / 8, sizeof(byte));
+
     internal int DocumentCount { get; }
     internal RoaringBitmap? Presence { get; }
 
@@ -87,6 +90,9 @@ internal sealed class Int64DocValuesColumn
         Presence = presence;
     }
 
+    /// <summary>Gets the estimated bytes this column holds in memory, excluding the mapped file.</summary>
+    internal long HeldBytes => Presence is null ? 0 : RetainedSize.OfArray((DocumentCount + 7L) / 8, sizeof(byte));
+
     internal int DocumentCount { get; }
     internal RoaringBitmap? Presence { get; }
 
@@ -144,6 +150,10 @@ internal sealed class SortedDocValuesColumn
         _packedDataOffset = packedDataOffset;
         Presence = presence;
     }
+
+    /// <summary>Gets the estimated bytes this column holds in memory, excluding the mapped file.</summary>
+    internal long HeldBytes => RetainedSize.OfStrings(_terms)
+        + (Presence is null ? 0 : RetainedSize.OfArray((DocumentCount + 7L) / 8, sizeof(byte)));
 
     internal int DocumentCount { get; }
     internal int ValueCount => _terms.Length;
@@ -207,6 +217,11 @@ internal sealed class SortedSetDocValuesColumn : IFlatDocValues<string>
         _documentStarts = documentStarts;
         _ordinals = ordinals;
     }
+
+    /// <summary>Gets the estimated bytes this column holds in memory, excluding the mapped file.</summary>
+    internal long HeldBytes => RetainedSize.OfStrings(_terms)
+        + RetainedSize.OfArray(_documentStarts.LongLength, sizeof(int))
+        + RetainedSize.OfArray(_ordinals.LongLength, sizeof(int));
 
     internal int DocumentCount => _documentStarts.Length - 1;
     internal int ValueCount => _terms.Length;
@@ -291,6 +306,9 @@ internal sealed class SortedNumericDocValuesColumn : IFlatDocValues<double>
         _packedDataOffset = packedDataOffset;
     }
 
+    /// <summary>Gets the estimated bytes this column holds in memory, excluding the mapped file.</summary>
+    internal long HeldBytes => RetainedSize.OfArray(_documentStarts.LongLength, sizeof(int));
+
     internal int DocumentCount => _documentStarts.Length - 1;
     internal bool HasValues(int documentId)
         => (uint)documentId < (uint)DocumentCount
@@ -358,6 +376,9 @@ internal sealed class Int64SortedNumericDocValuesColumn : IFlatDocValues<long>
         _packedDataOffset = packedDataOffset;
     }
 
+    /// <summary>Gets the estimated bytes this column holds in memory, excluding the mapped file.</summary>
+    internal long HeldBytes => RetainedSize.OfArray(_documentStarts.LongLength, sizeof(int));
+
     internal int DocumentCount => _documentStarts.Length - 1;
     internal bool HasValues(int documentId)
         => (uint)documentId < (uint)DocumentCount
@@ -421,6 +442,10 @@ internal sealed class BinaryDocValuesColumn
         _valueByteOffsets = valueByteOffsets;
         _payloadOffset = payloadOffset;
     }
+
+    /// <summary>Gets the estimated bytes this column holds in memory, excluding the mapped file.</summary>
+    internal long HeldBytes => RetainedSize.OfArray(_documentStarts.LongLength, sizeof(int))
+        + RetainedSize.OfArray(_valueByteOffsets.LongLength, sizeof(int));
 
     internal int DocumentCount => _documentStarts.Length - 1;
     internal bool HasValues(int documentId)

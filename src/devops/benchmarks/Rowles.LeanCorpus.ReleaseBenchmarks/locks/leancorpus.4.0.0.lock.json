@@ -30,7 +30,7 @@
         "type": "Direct",
         "requested": "[4.0.0, 4.0.0]",
         "resolved": "4.0.0",
-        "contentHash": "t0M2HoPAPmcRNqOejNIxGDMWGY7eO5xQMZQEZMVUwtuWxBh0bvpA0zGxekrhJSC47s8nQMQRy1d+Hh04fvXO9A=="
+        "contentHash": "LKs9PM1qkfcj4dTydIOjcHjHKEhohGmzJWBuAIyCV+Dqm4Oa9cxB6p4L3PeV7dUmCzhFW/48TUSzDFy13KV6Zw=="
       },
       "Lucene.Net": {
         "type": "Direct",

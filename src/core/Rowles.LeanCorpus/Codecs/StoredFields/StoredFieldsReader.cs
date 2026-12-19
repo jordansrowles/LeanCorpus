@@ -80,6 +80,11 @@ internal sealed class StoredFieldsReader : IDisposable
     /// <summary>Number of documents indexed in this stored-fields file.</summary>
     internal int DocCount => _docCount;
 
+    /// <summary>Estimated bytes held in memory: block metadata and cached decompressed blocks.</summary>
+    internal long HeldBytes => _blockOffsets.LongLength * sizeof(long)
+        + (_blockDocCounts.LongLength + (_blockDocStarts?.LongLength ?? 0)) * sizeof(int)
+        + (Volatile.Read(ref _blockCache) is { } cache ? Volatile.Read(ref cache.Bytes) : 0);
+
     /// <summary>Compression policy used for the blocks in this file.</summary>
     internal FieldCompressionPolicy Compression => _compression;
 

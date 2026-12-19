@@ -1,4 +1,5 @@
 using System.Globalization;
+using Rowles.LeanCorpus.Analysis.Analysers;
 using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Document.Fields;
 using Rowles.LeanCorpus.Index;
@@ -69,6 +70,74 @@ public sealed class ReaderCacheAccountingTests : IClassFixture<TestDirectoryFixt
         Assert.True(metrics.EvictionCount > 0, "states over the byte limit must be evicted after their last release");
         Assert.True(metrics.RetainedBytes <= metrics.MaximumRetainedBytes,
             $"retained {metrics.RetainedBytes} of {metrics.MaximumRetainedBytes}");
+    }
+
+    [Fact(DisplayName = "Reader Cache: An Index Whose Mapped Files Exceed The Byte Limit Is Not Evicted")]
+    public void ReaderCache_MappedFilesOverByteLimit_AreNotEvicted()
+    {
+        // A small vocabulary keeps the held dictionary small while postings with positions and
+        // stored text make the mapped files several times larger than the limit.
+        const int documents = 1_200;
+        string path = Path.Combine(_fixture.Path, "accounting_mapped_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(path);
+        using var directory = new MMapDirectory(path);
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig
+        {
+            DefaultAnalyser = new WhitespaceAnalyser(),
+            MaxBufferedDocs = documents / 4,
+            MergePolicy = NoMergePolicy.Instance
+        }))
+        {
+            var random = new Random(4021); // NOSONAR S2245: fixed seed for a reproducible corpus
+            for (int i = 0; i < documents; i++)
+            {
+                string body = "common " + string.Join(' ', Enumerable.Range(0, 400)
+                    .Select(_ => "w" + random.Next(300).ToString(CultureInfo.InvariantCulture)));
+                var document = new LeanDocument();
+                document.Add(new TextField("body", body, stored: true));
+                writer.AddDocument(document);
+            }
+            writer.Commit();
+        }
+
+        using var searcher = new IndexSearcher(directory, new IndexSearcherConfig
+        {
+            EnableQueryCache = false,
+            MaxCachedSegmentReaderBytes = 512 * 1024
+        });
+        int segments = searcher.GetSegmentReaders().Count;
+        Assert.True(segments > 1, "the corpus must span several segments");
+        for (int round = 0; round < 5; round++)
+        {
+            var results = searcher.Search(new TermQuery("body", "common"), 3, TestContext.Current.CancellationToken);
+            Assert.Equal(documents, results.TotalHits);
+            foreach (var hit in results.ScoreDocs)
+                Assert.NotEmpty(searcher.GetStoredFields(hit.DocId)["body"]);
+        }
+
+        var metrics = searcher.SegmentReaderCacheMetrics;
+        Assert.Equal(0, metrics.EvictionCount);
+        Assert.True(metrics.MappedFileBytes > 2 * metrics.MaximumRetainedBytes,
+            $"mapped files {metrics.MappedFileBytes} must exceed the {metrics.MaximumRetainedBytes} limit");
+        Assert.Equal(segments, metrics.EntryCount);
+        Assert.True(metrics.PostingsAndTermsBytes > 0, "the held term dictionary must still be weighed");
+        Assert.True(metrics.StoredFieldsBytes > 0, "cached stored-field blocks must still be weighed");
+        Assert.True(metrics.RetainedBytes <= metrics.MaximumRetainedBytes,
+            $"retained {metrics.RetainedBytes} of {metrics.MaximumRetainedBytes}");
+    }
+
+    [Fact(DisplayName = "Reader Cache: Held DocValues Tables Are Weighed Without Their Mapped Files")]
+    public void ReaderCache_HeldDocValuesTables_AreWeighed()
+    {
+        using var directory = Build("accounting_docvalues", segments: 1);
+        using var searcher = new IndexSearcher(directory);
+        RunWorkload(searcher);
+
+        // The sorted-set column holds one start per document and one ordinal per value.
+        var metrics = searcher.SegmentReaderCacheMetrics;
+        Assert.True(metrics.DocValuesBytes >= DocumentCount * 3L * sizeof(int),
+            $"held DocValues bytes {metrics.DocValuesBytes} must include the sorted-set arrays");
+        Assert.True(metrics.MappedFileBytes > 0, "mapped files must be reported");
     }
 
     [Fact(DisplayName = "Reader Cache: Concurrent Leases Lose No Refresh")]
