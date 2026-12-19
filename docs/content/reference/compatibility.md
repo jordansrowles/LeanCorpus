@@ -36,7 +36,7 @@ Versions marked *unreleased* are in development and can change before release.
 | `LeanCorpus.Chinese`, `.Japanese`, `.Korean`, `.SouthEastAsian` | Not available | Not available | 1.0.0 | 1.0.0 | 1.0.0 |
 | `LeanCorpus.Options` | Not available | Not available | Not available | 1.0.0-preview.1 | Unreleased |
 | `LeanCorpus.DI` | Not available | Not available | Not available | 1.0.0-preview.1 | Unreleased |
-| `LeanCorpus.OrchardCore.Search` | Not available | Not available | Not available | 1.0.0-preview.1 | Unreleased |
+| `LeanCorpus.OrchardCore.Search` | Not available | Not available | Not available | 1.0.0-preview.2 | Unreleased |
 
 - **Rowles.Text** has no package dependency on LeanCorpus. LeanCorpus builds the
   same analysis source into its own assembly
@@ -53,7 +53,7 @@ Versions marked *unreleased* are in development and can change before release.
   unlisted; use the `LeanCorpus.*` IDs.
 - **LeanCorpus.Options and LeanCorpus.DI** depend on the index handle and
   configuration profile types introduced in 4.2 (ADR059). Each package can be used independently.
-- **LeanCorpus.OrchardCore.Search** 1.0.0-preview.1 requires exactly LeanCorpus 4.2.0. It does not accept 4.2.1.
+- **LeanCorpus.OrchardCore.Search** requires one exact LeanCorpus version: 1.0.0-preview.1 needs 4.2.0 and 1.0.0-preview.2 needs 4.2.1. Upgrade the two packages together.
 - **Community Server** packages are unreleased previews for the 5.0 line and are
   not covered by this matrix.
 
