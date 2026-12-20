@@ -248,7 +248,7 @@ public static class DataForgeCommandLine
             throw new CommandLineException("Usage: verify <dataset-dir-or-manifest>");
         var manifestPath = DataForgeVerifier.ResolveManifestPath(args[0]);
         var manifest = DataForgeManifestCodec.Read(manifestPath);
-        if (manifest.SourceKind == DataForgeSourceKind.Imported && manifest.Source?.GetValueOrDefault("datasetId") == WikipediaReferenceContract.DatasetId)
+        if (manifest.SourceKind == DataForgeSourceKind.Imported && WikipediaReferenceTier.FindByDatasetId(manifest.Source?.GetValueOrDefault("datasetId")) is not null)
         {
             var wikipedia = WikipediaReferenceVerifier.Verify(manifestPath);
             output.WriteLine("Verified: true");
@@ -308,13 +308,14 @@ public static class DataForgeCommandLine
             case "build":
             {
                 var options = ParseFlags(tail, new HashSet<string>(StringComparer.OrdinalIgnoreCase),
-                    new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Cache", "Output" });
+                    new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Cache", "Output", "Tier" });
+                var tier = ResolveTier(options.Values);
                 var cache = options.Values.TryGetValue("Cache", out var requestedCache)
                     ? Path.GetFullPath(requestedCache)
                     : WikipediaReferenceContract.CachePath(repositoryRoot);
                 var destination = options.Values.TryGetValue("Output", out var requestedOutput)
                     ? ResolveOutputPath(repositoryRoot, requestedOutput)
-                    : WikipediaReferenceContract.ReferencePath(repositoryRoot);
+                    : tier.ReferencePath(repositoryRoot);
                 using var cancellation = new CancellationTokenSource();
                 ConsoleCancelEventHandler handler = (_, eventArgs) =>
                 {
@@ -324,9 +325,9 @@ public static class DataForgeCommandLine
                 Console.CancelKeyPress += handler;
                 try
                 {
-                    var result = WikipediaReferenceBuilder.Build(cache, destination, cancellation.Token);
-                    output.WriteLine($"DatasetId: {WikipediaReferenceContract.DatasetId}");
-                    output.WriteLine($"DatasetVersion: {WikipediaReferenceContract.DatasetVersion.ToString(CultureInfo.InvariantCulture)}");
+                    var result = WikipediaReferenceBuilder.Build(cache, destination, tier, cancellation.Token);
+                    output.WriteLine($"DatasetId: {tier.DatasetId}");
+                    output.WriteLine($"DatasetVersion: {tier.DatasetVersion.ToString(CultureInfo.InvariantCulture)}");
                     output.WriteLine($"Count: {result.SelectedCount.ToString(CultureInfo.InvariantCulture)}");
                     output.WriteLine($"CandidateLimit: {result.CandidateLimit.ToString(CultureInfo.InvariantCulture)}");
                     output.WriteLine($"ContentSha256: {result.Manifest.ContentSha256}");
@@ -343,10 +344,10 @@ public static class DataForgeCommandLine
             case "verify":
             {
                 var options = ParseFlags(tail, new HashSet<string>(StringComparer.OrdinalIgnoreCase),
-                    new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "ReferencePath" });
+                    new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "ReferencePath", "Tier" });
                 var reference = options.Values.TryGetValue("ReferencePath", out var requestedPath)
                     ? Path.GetFullPath(requestedPath)
-                    : WikipediaReferenceContract.ReferencePath(repositoryRoot);
+                    : ResolveTier(options.Values).ReferencePath(repositoryRoot);
                 var result = WikipediaReferenceVerifier.Verify(reference);
                 if (operation == "verify")
                     output.WriteLine("Verified: true");
@@ -370,6 +371,11 @@ public static class DataForgeCommandLine
                 throw new CommandLineException($"Unknown reference command '{args[0]}'.");
         }
     }
+
+    private static WikipediaReferenceTier ResolveTier(IReadOnlyDictionary<string, string> values) =>
+        !values.TryGetValue("Tier", out var name) ? WikipediaReferenceTier.V1
+        : WikipediaReferenceTier.Find(name) ?? throw new CommandLineException(
+            $"Unknown Wikipedia reference tier '{name}'. Valid tiers are {string.Join(", ", WikipediaReferenceTier.All.Select(static tier => tier.Alias))}.");
 
     private static int RunReproduce(string[] args, TextWriter output)
     {

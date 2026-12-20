@@ -39,6 +39,56 @@ public sealed class SegmentMergerTests : IClassFixture<TestDirectoryFixture>
         return path;
     }
 
+    [Fact(DisplayName = "Force Merge: Keeps Terms Matching More Than 524,288 Documents")]
+    public void ForceMerge_KeepsTermsMatchingMoreThan4096Blocks()
+    {
+        const int initial = 4096 * 128 + 1000;
+        const int added = 500;
+        string dir = SubDir(nameof(ForceMerge_KeepsTermsMatchingMoreThan4096Blocks));
+        using var directory = new MMapDirectory(dir);
+
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        {
+            Add(writer, initial, "common word");
+            writer.Commit();
+            writer.ForceMerge(1);
+            writer.Commit();
+            AssertMatches(initial);
+
+            // The second merge reads the long list back, so a misread list would be written out again.
+            Add(writer, added - 1, "common word");
+            Add(writer, 1, "common word last");
+            writer.Commit();
+            writer.ForceMerge(1);
+            writer.Commit();
+        }
+        AssertMatches(initial + added);
+
+        using var searcher = new IndexSearcher(directory);
+        var both = new BooleanQuery.Builder()
+            .Add(new TermQuery("body", "common"), Occur.Must)
+            .Add(new TermQuery("body", "last"), Occur.Must)
+            .Build();
+        Assert.Equal(initial + added - 1, Assert.Single(searcher.Search(both, 10).ScoreDocs).DocId);
+
+        static void Add(IndexWriter writer, int count, string text)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                var document = new LeanDocument();
+                document.Add(new TextField("body", text, stored: false));
+                writer.AddDocument(document);
+            }
+        }
+
+        void AssertMatches(int expected)
+        {
+            using var searcher = new IndexSearcher(directory);
+            Assert.Equal(expected, searcher.Search(new TermQuery("body", "common"), 10).TotalHits);
+            Assert.Equal(expected, searcher.Search(new PhraseQuery("body", ["common", "word"]), 10).TotalHits);
+        }
+    }
+
     private static int SegmentOrdinal(string segmentId)
     {
         Assert.StartsWith("seg_", segmentId);

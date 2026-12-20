@@ -112,6 +112,8 @@ public struct BlockPostingsEnum : IDisposable
             skipCount = reader.ReadInt32(ref cursor);
             if (skipCount < 0)
                 throw new InvalidDataException("Postings data is corrupt: negative skip count.");
+            if (skipCount > docFreq / BlockSize)
+                throw new InvalidDataException("Postings data is corrupt: skip count exceeds the document frequency.");
         }
 
         var skipEntries = ArrayPool<SkipEntry>.Shared.Rent(Math.Max(skipCount, 1));

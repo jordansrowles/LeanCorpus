@@ -65,6 +65,10 @@ The managed benchmark command can run a bounded correctness smoke for `ingest-th
 
 Remove `--dry` to execute the internal worker. The run stores versioned input and terminal JSON, child logs, source and host identity, input/output hashes, logical IDs, operation samples and counters under `artifacts/benchmark/runs/`. Two-engine runs record whether completed logical work matched. Every sustained-worker result remains unqualified and cannot supply a performance ratio; controlled, repeated host qualification is a separate step.
 
+## Comparing releases
+
+Use `./devops benchmark release` to compare published packages. To add a release, add its version to `release-matrix.json`, move `latestMinor` if it replaces a patch release, build the harness once with `-p:LeanCorpusVersion=<version>` and commit the new lock file. Set `NUGET_PACKAGES` to an empty directory for that build, so a locally packed copy in your cache cannot be locked instead of the published package. Do not change a scenario between versions: results are comparable only when the harness commit, corpus, queries and host are the same. If a package cannot finish a scenario because of its own defect, add it to `knownFailures` for that version with the reason and the release that fixed it. See [ADR064](../articles/ADRs/ADR064-release-benchmark-matrix.md).
+
 ## BenchmarkDotNet shape
 
 Keep global setup outside the measured method. Consume returned values so work cannot be removed. Parameterise meaningful dimensions, but avoid a Cartesian product that makes the suite impractical.

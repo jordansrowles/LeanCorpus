@@ -51,6 +51,14 @@ public readonly record struct SegmentReaderCacheMetricsSnapshot
     /// </summary>
     public long MappedVectorBytes { get; init; }
 
+    /// <summary>
+    /// Gets the bytes of postings, stored fields, term vectors, DocValues, BKD and shape files read
+    /// through mapped files. Like <see cref="MappedVectorBytes"/>, they are not counted in
+    /// <see cref="RetainedBytes"/> or against <see cref="MaximumRetainedBytes"/>. Zero in a browser,
+    /// where a mapping is held in memory and is counted in its component instead.
+    /// </summary>
+    public long MappedFileBytes { get; init; }
+
     /// <summary>Gets estimated bytes retained by live-document and parent bitsets.</summary>
     public long LiveDocsAndParentsBytes { get; init; }
 

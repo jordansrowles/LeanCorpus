@@ -406,7 +406,7 @@ public sealed class ProviderOwnershipTests
         using var listener = new System.Diagnostics.ActivityListener
         {
             ShouldListenTo = source => source.Name == "Rowles.LeanCorpus" ||
-                source.Name == "Rowles.LeanCorpus.OrchardCore.Search" && source.Version == "1.0.0-preview.1",
+                source.Name == "Rowles.LeanCorpus.OrchardCore.Search" && source.Version == "1.0.0-preview.2",
             Sample = (ref System.Diagnostics.ActivityCreationOptions<System.Diagnostics.ActivityContext> _) => System.Diagnostics.ActivitySamplingResult.AllData,
             ActivityStopped = activity =>
             {

@@ -277,6 +277,25 @@ Select benchmark classes that match current dirty paths with
 and records changed paths and matched groups in the benchmark run evidence.
 Area and group filters can narrow the selected classes.
 
+Compare published releases with one harness. The command builds it against each
+package in `src/devops/benchmarks/release-matrix.json`, then runs every scenario
+in a fresh process, with Lucene.NET first and last as the drift control:
+
+```bash
+./devops benchmark release --dry
+./devops benchmark release --smoke --versions 4.1.0
+./devops benchmark release --corpus <reference-directory> --work <directory-on-the-tested-disk>
+./devops benchmark release --resume <run-id>
+```
+
+A measured run needs a clean checkout and the 500k reference from
+`./devops dataforge reference build -Tier 500k`. `release-results.json` holds the
+collated results. A failed cell does not stop the run, but the run then fails and
+its results must not be published. A cell that takes longer than an hour is
+stopped. A scenario that a package is known to fail belongs in `knownFailures`
+in the matrix file, with the reason and the release that fixed it: a measured
+run records it without starting it, and the results still count as complete.
+
 Remote runs use SSH and tmux through the managed benchmark command:
 
 ```bash

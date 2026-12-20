@@ -23,14 +23,29 @@ public static class WikipediaReferenceVerifier
     private static readonly string[] RecordProperties =
     ["Id", "PageId", "RevisionId", "RevisionTimestampUtc", "Title", "SourceUrl", "RawWikitextSha256", "TextSha256", "Text"];
 
-    public static WikipediaReferenceVerificationResult Verify(string datasetDirectoryOrManifest) =>
-        Verify(datasetDirectoryOrManifest, WikipediaReferenceContract.TargetCount);
+    /// <summary>Verifies the artefact against the published tier named by its manifest.</summary>
+    public static WikipediaReferenceVerificationResult Verify(string datasetDirectoryOrManifest)
+    {
+        var manifest = DataForgeManifestCodec.Read(DataForgeVerifier.ResolveManifestPath(datasetDirectoryOrManifest));
+        var tier = WikipediaReferenceTier.FindByDatasetId(manifest.Source?.GetValueOrDefault("datasetId"))
+            ?? throw new InvalidDataException("Wikipedia source field 'datasetId' does not name a pinned reference tier.");
+        return Verify(datasetDirectoryOrManifest, tier);
+    }
 
     internal static WikipediaReferenceVerificationResult Verify(string datasetDirectoryOrManifest, int expectedCount) =>
         Verify(datasetDirectoryOrManifest, expectedCount, WikipediaCandidateSelector.InitialCandidateLimit);
 
-    internal static WikipediaReferenceVerificationResult Verify(string datasetDirectoryOrManifest, int expectedCount, int minimumCandidateLimit)
+    internal static WikipediaReferenceVerificationResult Verify(string datasetDirectoryOrManifest, int expectedCount, int minimumCandidateLimit) =>
+        Verify(datasetDirectoryOrManifest, WikipediaReferenceTier.V1 with
+        {
+            TargetCount = expectedCount,
+            InitialCandidateLimit = minimumCandidateLimit
+        });
+
+    internal static WikipediaReferenceVerificationResult Verify(string datasetDirectoryOrManifest, WikipediaReferenceTier tier)
     {
+        ArgumentNullException.ThrowIfNull(tier);
+        var expectedCount = tier.TargetCount;
         var verification = DataForgeVerifier.VerifyMaterialised(datasetDirectoryOrManifest);
         var manifest = verification.Manifest;
         if (manifest.SourceKind != DataForgeSourceKind.Imported || manifest.ProfileId is not null || manifest.ProfileVersion is not null || manifest.Seed is not null)
@@ -40,8 +55,8 @@ public static class WikipediaReferenceVerifier
         if (!manifest.Dependencies.Contains(new DataForgeDependencyVersion("SharpCompress", "0.50.4")))
             throw new InvalidDataException("Wikipedia manifest does not record SharpCompress 0.50.4.");
         var source = manifest.Source ?? throw new InvalidDataException("Wikipedia manifest is missing source metadata.");
-        Require(source, "datasetId", WikipediaReferenceContract.DatasetId);
-        Require(source, "datasetVersion", WikipediaReferenceContract.DatasetVersion.ToString(CultureInfo.InvariantCulture));
+        Require(source, "datasetId", tier.DatasetId);
+        Require(source, "datasetVersion", tier.DatasetVersion.ToString(CultureInfo.InvariantCulture));
         Require(source, "wiki", WikipediaReferenceContract.Wiki);
         Require(source, "dumpDate", WikipediaReferenceContract.DumpDate);
         Require(source, "primaryFilename", WikipediaReferenceContract.PrimaryFilename);
@@ -52,7 +67,7 @@ public static class WikipediaReferenceVerifier
         Require(source, "selectionSalt", "leancorpus-wikipedia-en-v1");
         Require(source, "normaliser", WikipediaTextNormaliserV1.Version);
         Require(source, "eligibilityVersion", "1");
-        var candidateLimit = ParseCandidateLimit(source, minimumCandidateLimit);
+        var candidateLimit = ParseCandidateLimit(source, tier);
         ValidateSha1(source, "indexSha1");
         ValidateSha256(source, "primarySha256");
         ValidateSha256(source, "indexSha256");
@@ -73,7 +88,7 @@ public static class WikipediaReferenceVerifier
         var attribution = File.ReadAllText(attributionPath, new UTF8Encoding(false, true));
         foreach (var required in new[]
                  {
-                     "Dataset: leancorpus-wikipedia-en-v1",
+                     $"Dataset: {tier.Name}",
                      "Source: English Wikipedia contributors",
                      "Source snapshot: enwiki 20260901",
                      "Licence: CC BY-SA 4.0",
@@ -84,15 +99,40 @@ public static class WikipediaReferenceVerifier
                 throw new InvalidDataException($"Wikipedia attribution file is missing required line '{required}'.");
 
         VerifyRecords(verification.RecordsPath, expectedCount);
+        VerifyPrefix(verification.RecordsPath, tier);
         return new WikipediaReferenceVerificationResult(
-            WikipediaReferenceContract.DatasetId,
-            WikipediaReferenceContract.DatasetVersion,
+            tier.DatasetId,
+            tier.DatasetVersion,
             manifest.RecordCount,
             manifest.LogicalByteCount,
             manifest.ContentSha256,
             manifest.ArtefactSha256,
             WikipediaReferenceContract.DumpDate,
             candidateLimit);
+    }
+
+    /// <summary>
+    /// Every tier shares one selection order, so a larger tier must start with the exact bytes of v1.
+    /// This ties a new build to the already accepted v1 content without needing the source dump.
+    /// </summary>
+    private static void VerifyPrefix(string recordsPath, WikipediaReferenceTier tier)
+    {
+        if (tier.RequiredPrefix is not { } prefix)
+            return;
+        using var stream = new FileStream(recordsPath, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, FileOptions.SequentialScan);
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = new byte[64 * 1024];
+        var remaining = prefix.ByteCount;
+        while (remaining > 0)
+        {
+            var read = stream.Read(buffer, 0, (int)Math.Min(buffer.Length, remaining));
+            if (read == 0)
+                throw new InvalidDataException($"Wikipedia records are shorter than the {prefix.TierName} prefix they must contain.");
+            hash.AppendData(buffer, 0, read);
+            remaining -= read;
+        }
+        if (Convert.ToHexStringLower(hash.GetHashAndReset()) != prefix.Sha256)
+            throw new InvalidDataException($"Wikipedia records do not begin with the exact {prefix.TierName} content.");
     }
 
     private static void VerifyRecords(string recordsPath, int expectedCount)
@@ -205,10 +245,10 @@ public static class WikipediaReferenceVerifier
             throw new InvalidDataException(ordinal == 0 ? $"Wikipedia source field '{field}' is not a lowercase SHA-256." : $"Wikipedia record {ordinal} field '{field}' is not a lowercase SHA-256.");
     }
 
-    private static int ParseCandidateLimit(IReadOnlyDictionary<string, string> source, int minimumCandidateLimit)
+    private static int ParseCandidateLimit(IReadOnlyDictionary<string, string> source, WikipediaReferenceTier tier)
     {
         if (!int.TryParse(RequireValue(source, "candidateLimitUsed"), NumberStyles.None, CultureInfo.InvariantCulture, out var limit) ||
-            limit < minimumCandidateLimit || limit > WikipediaCandidateSelector.MaximumCandidateLimit ||
+            limit < tier.InitialCandidateLimit || limit > tier.MaximumCandidateLimit ||
             (limit & (limit - 1)) != 0)
             throw new InvalidDataException("Wikipedia manifest candidateLimitUsed is invalid.");
         return limit;
@@ -241,6 +281,6 @@ public static class WikipediaReferenceVerifier
     private static void Require(IReadOnlyDictionary<string, string> source, string key, string expected)
     {
         if (RequireValue(source, key) != expected)
-            throw new InvalidDataException($"Wikipedia source field '{key}' is not the pinned v1 value.");
+            throw new InvalidDataException($"Wikipedia source field '{key}' is not the pinned value.");
     }
 }

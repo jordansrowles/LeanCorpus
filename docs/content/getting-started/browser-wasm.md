@@ -45,7 +45,7 @@ The [browser catalogue](../examples/browser-wasm.md) runs the engine inside a de
 | `MaxCachedSegmentReaders` | 32 | 256 |
 | `MaxCachedSegmentReaderBytes` | 16 MiB | 256 MiB |
 
-These thresholds limit individual buffers and caches. Allow additional memory for the downloaded files, active readers, vectors and merge output. For a prebuilt index, transfer one file at a time and release the download buffer before fetching the next file. Readers share identical leased compound ranges until the last reader closes.
+These thresholds limit individual buffers and caches. Allow additional memory for the downloaded files, active readers, vectors and merge output. For a prebuilt index, transfer one file at a time and release the download buffer before fetching the next file. Readers share identical leased compound ranges until the last reader closes. A mapped file is a copy in WebAssembly memory, so postings, stored fields and DocValues files count against `MaxCachedSegmentReaderBytes` in a browser. They do not on desktop.
 
 Use serial execution. The browser rejects durable commits, parallel search, concurrent flushes or merges, background slow-query logging, backup, restore and codec migration. An exclusive writer lock applies within one runtime. IndexedDB, OPFS and cross-tab sharing are outside this storage model.
 

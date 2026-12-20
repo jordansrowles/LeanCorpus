@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The release benchmark harness against one published Rowles.Text package: -p:RowlesTextVersion=2.0.0 (ADR064). -->
+  <PropertyGroup>
+    <RowlesTextVersion Condition="'$(RowlesTextVersion)' == ''">2.1.0</RowlesTextVersion>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <NuGetLockFilePath>locks/rowles-text.$(RowlesTextVersion).lock.json</NuGetLockFilePath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../Rowles.LeanCorpus.ReleaseBenchmarks/**/*.cs"
+             Exclude="../Rowles.LeanCorpus.ReleaseBenchmarks/Engines/LeanCorpusEngine.cs;../Rowles.LeanCorpus.ReleaseBenchmarks/Engines/LuceneNetEngine.cs;../Rowles.LeanCorpus.ReleaseBenchmarks/Engines/EngineFactory.cs;../Rowles.LeanCorpus.ReleaseBenchmarks/bin/**;../Rowles.LeanCorpus.ReleaseBenchmarks/obj/**"
+             LinkBase="Harness" />
+    <PackageReference Include="Rowles.Text" VersionOverride="[$(RowlesTextVersion)]" />
+    <PackageReference Include="BenchmarkDotNet" />
+    <PackageReference Include="BenchmarkDotNet.Annotations" ExcludeAssets="buildTransitive" />
+  </ItemGroup>
+
+</Project>

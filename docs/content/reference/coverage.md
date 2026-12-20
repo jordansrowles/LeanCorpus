@@ -3,9 +3,10 @@
 [Open the complete and technique coverage reports](../coverage/index.html).
 
 The report index shows the source revision, framework, included suites and
-collection filters. The current coverage registry includes Core and SourceGen
-on `net10.0`. This is not a whole-repository percentage: standalone Rowles.Text,
-Server, browser, Native AOT and other ineligible suites are outside its scope.
+collection filters. The complete report covers Core, hosting, the Orchard provider
+and SourceGen on `net10.0`. This is not a whole-repository percentage: standalone
+Rowles.Text, Community Server, browser, Native AOT and other suites that
+`./devops coverage` does not collect by default are outside its scope.
 Explicit tests and tests marked `Coverage=Skip` are excluded by default.
 
 ## Complete report

@@ -317,6 +317,27 @@ the selected paths and groups with the run. It refuses an empty selection.
 Area and group filters narrow that selection; a custom BenchmarkDotNet filter
 cannot be combined with class-scoped affected runs.
 
+Compare published releases with one harness. The command builds it against each
+package in `src/devops/benchmarks/release-matrix.json`, then runs every scenario
+in a fresh process, with Lucene.NET first and last as the drift control:
+
+```bash
+./devops benchmark release --dry
+./devops benchmark release --smoke --versions 4.1.0
+./devops benchmark release --corpus <reference-directory> --work <directory-on-the-tested-disk>
+./devops benchmark release --resume <run-id>
+```
+
+A measured run needs a clean checkout and the 500k reference from
+`./devops dataforge reference build -Tier 500k`. `release-results.json` holds the
+collated results. A failed cell does not stop the run, but the run then fails and
+its results must not be published. A cell that takes longer than an hour is
+stopped. A scenario that a package is known to fail belongs in `knownFailures`
+in the matrix file, with the reason and the release that fixed it: a measured
+run records it without starting it, and the results still count as complete. See [ADR064](../articles/ADRs/ADR064-release-benchmark-matrix.md)
+for what makes the results comparable. Pass `release` and its options after `--`
+to start the matrix on a remote host.
+
 Start a remote run by naming the host, absolute POSIX checkout path and branch;
 arguments after `--` are forwarded as benchmark command tokens:
 
@@ -521,7 +542,8 @@ See [the lab runner guide](lab-runner.md) for playlist/workload contracts and re
 Run `./devops coverage --framework net10.0 --by-technique --generate-report` to
 retain the complete coverage report and collect independent reports for each
 technique declared in the selected suites' `CoverageTechniques` registry entries.
-This checkout enables coverage for Core and SourceGen; Core declares
+The complete report covers Core, hosting, the Orchard provider and SourceGen. The
+Orchard browser suite is collected only when selected explicitly. Core declares
 PropertyBased, StateMachine and Metamorphic. The complete report retains all
 eligible tests, including tests without technique tags. Explicit tests and
 `Coverage=Skip` tests remain excluded by default. Standalone Text, Server and
@@ -536,7 +558,7 @@ requested technique fails or is incomplete.
 CI collects both forms. The documentation build publishes `/coverage/index.html`,
 with links to the complete report and technique reports and a `summary.json`
 containing report provenance. It admits only successful, clean, same-revision
-`net10.0` evidence for the full registered coverage scope. Partial runs, another
+`net10.0` evidence for every suite that `./devops coverage` collects by default. Partial runs, another
 framework or modified source cannot replace that report. Missing evidence and
 `--skip-coverage` produce an unavailable page and remove previous generated data.
 

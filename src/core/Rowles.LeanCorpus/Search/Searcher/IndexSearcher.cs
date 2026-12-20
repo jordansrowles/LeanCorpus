@@ -163,6 +163,7 @@ public sealed partial class IndexSearcher : IDisposable
                 LiveDocsAndParentsBytes = resources.LiveDocsAndParentsBytes,
                 OtherBytes = resources.OtherBytes,
                 MappedVectorBytes = resources.MappedVectorBytes,
+                MappedFileBytes = resources.MappedFileBytes,
             };
         }
     }
