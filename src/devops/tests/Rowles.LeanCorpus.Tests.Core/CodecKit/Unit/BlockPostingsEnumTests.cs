@@ -140,6 +140,67 @@ public sealed class BlockPostingsEnumTests : IDisposable
     }
 
     /// <summary>
+    /// Verifies lists longer than 4,096 blocks, whose later blocks were once decoded as tails.
+    /// </summary>
+    /// <param name="count">The count value for the test case.</param>
+    [Theory(DisplayName = "Long Lists: Return Every Doc And Frequency")]
+    [InlineData(4096 * 128)]
+    [InlineData(4096 * 128 + 1)]
+    [InlineData(4097 * 128)]
+    [InlineData(4097 * 128 + 1)]
+    [InlineData(5000 * 128 + 77)]
+    public void LongLists_ReturnEveryDocAndFrequency(int count)
+    {
+        var docIds = new int[count];
+        var freqs = new int[count];
+        for (int i = 0; i < count; i++)
+        {
+            docIds[i] = i * 2 + i % 2;
+            freqs[i] = i % 7 + 1;
+        }
+
+        var (docPath, meta) = WritePostings(docIds, freqs);
+        using var input = new IndexInput(docPath);
+
+        using (var all = BlockPostingsEnum.Create(input, meta.DocStartOffset, meta.SkipOffset, meta.DocFreq))
+        {
+            var readDocIds = new List<int>(count);
+            var readFreqs = new List<int>(count);
+            while (all.NextDoc() != BlockPostingsEnum.NoMoreDocs)
+            {
+                readDocIds.Add(all.DocId);
+                readFreqs.Add(all.Freq);
+            }
+            Assert.True(docIds.AsSpan().SequenceEqual(readDocIds.ToArray()));
+            Assert.True(freqs.AsSpan().SequenceEqual(readFreqs.ToArray()));
+        }
+
+        foreach (int index in new[] { 4095 * 128, 4096 * 128 - 1, 4096 * 128, 4096 * 128 + 5, count - 1 })
+        {
+            if (index >= count)
+                continue;
+            using var seek = BlockPostingsEnum.Create(input, meta.DocStartOffset, meta.SkipOffset, meta.DocFreq);
+            Assert.Equal(docIds[index], seek.Advance(docIds[index]));
+            Assert.Equal(freqs[index], seek.Freq);
+            Assert.Equal(index + 1 < count ? docIds[index + 1] : BlockPostingsEnum.NoMoreDocs, seek.NextDoc());
+        }
+    }
+
+    /// <summary>
+    /// Verifies that a skip count larger than the posting list allows is rejected before it is used.
+    /// </summary>
+    [Fact(DisplayName = "Create: Rejects Skip Count Above Document Frequency")]
+    public void Create_RejectsSkipCountAboveDocumentFrequency()
+    {
+        int[] docIds = [.. Enumerable.Range(0, 256)];
+        var (docPath, meta) = WritePostings(docIds, [.. docIds.Select(static _ => 1)]);
+        using var input = new IndexInput(docPath);
+
+        Assert.Throws<InvalidDataException>(() =>
+            BlockPostingsEnum.Create(input, meta.DocStartOffset, meta.SkipOffset, docFreq: 255));
+    }
+
+    /// <summary>
     /// Verifies the Advance: Within Current Block scenario.
     /// </summary>
     [Fact(DisplayName = "Advance: Within Current Block")]
