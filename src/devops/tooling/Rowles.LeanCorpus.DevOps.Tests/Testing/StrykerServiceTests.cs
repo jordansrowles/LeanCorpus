@@ -97,6 +97,7 @@ public sealed class StrykerServiceTests
     [InlineData("Index", "../Store", false, null, false)]
     [InlineData("Index", "/", false, null, false)]
     [InlineData("Index", "Index/Index", false, null, false)]
+    [InlineData("Index", "Index/Backup,Index/Nowhere", false, null, false)]
     [InlineData("Index", null, true, null, false)]
     [InlineData("Index", null, false, 0, false)]
     [InlineData("Index", null, false, 4, true)]
@@ -141,6 +142,18 @@ public sealed class StrykerServiceTests
         Assert.Equal(string.Join('&', StrykerArea.SlowTextTests.Select(static test => "FullyQualifiedName!~" + test)),
             settings["test-case-filter"]!.GetValue<string>());
         Assert.Equal("**/Analysis/Filters/CommonGramsFilter.cs", Assert.Single(settings["mutate"]!.AsArray())!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task AreaRunTakesSeveralPathsSeparatedByCommas()
+    {
+        var (_, settings) = await RunAreaAsync(new(null, File: "Index/Backup, Index/Format,Index/Backup/IndexBackup.cs", Area: "Index"));
+
+        var mutate = settings["mutate"]!.AsArray().Select(static item => item!.GetValue<string>()).ToArray();
+        Assert.Contains("**/Index/Backup/IndexBackup.cs", mutate);
+        Assert.Contains(mutate, static pattern => pattern.StartsWith("**/Index/Format/", StringComparison.Ordinal));
+        Assert.All(mutate, static pattern => Assert.Matches("^\\*\\*/Index/(Backup|Format)/", pattern));
+        Assert.Equal(mutate.Length, mutate.Distinct(StringComparer.Ordinal).Count());
     }
 
     private static async Task<(ProcessRequest Request, JsonObject Settings)> RunAreaAsync(StrykerCommandOptions options)

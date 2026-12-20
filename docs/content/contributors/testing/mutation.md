@@ -19,6 +19,7 @@ Copy one exact path from the list. Previewing validates the path without fetchin
 ```bash
 ./devops stryker run --area Index --dry-run
 ./devops stryker run --area Index --file Index/Indexer
+./devops stryker run --area Index --file Index/Backup,Index/Format
 ./devops stryker run --area Store --concurrency 4
 ```
 
@@ -33,7 +34,7 @@ The critical profile covers a short list of files. Use `--area` to mutate everyt
 | `Other` | The rest of Core | Every other area |
 | `Text` | `Rowles.Text` | Its own tests |
 
-Add `--file` with a file or folder to narrow the run. Generated code, Core's chaos tests and tests too slow for Stryker are left out. The slow ones are listed in `StrykerArea.cs`. If the log says a test timed out while capturing coverage, add it there. Analysis code is mutated through `Text` only. All other settings come from the critical profile, and the configuration used is saved beside the reports.
+Add `--file` with files or folders, separated by commas, to narrow the run. Generated code, Core's chaos tests and tests too slow for Stryker are left out. The slow ones are listed in `StrykerArea.cs`. If the log says a test timed out while capturing coverage, add it there. Analysis code is mutated through `Text` only. All other settings come from the critical profile, and the configuration used is saved beside the reports.
 
 Large areas take many hours, and reports appear only when a run finishes, so split `Index`, `Codecs` and `Search` by folder. A test outside the chosen areas may still catch a surviving change. Check the whole suite before calling a survivor a gap.
 

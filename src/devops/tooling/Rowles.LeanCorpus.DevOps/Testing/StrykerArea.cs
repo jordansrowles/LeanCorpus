@@ -27,6 +27,7 @@ internal sealed record StrykerArea(string Name, string TestProject, string Proje
         "MergeConcurrencyTests.Cascade_DoesNotDeadlockWithFrequentCommits",
         "DwptTests.DwptPool_ConcurrentProducersOverBudget_DoNotFlushNearEmptySegments",
         "PhysicalIndexRuntimeProcessTests.SeparateProcessCannotOpenTheWriterUntilTerminalClose",
+        "ConcurrentIndexingTests.ConcurrentReadersDuringWriterCommits_NeverThrowAndEventuallySeeCommittedDocs",
         "LevenshteinConstructionTests.MatchesReferenceByteDistance",
         "StoredFieldsBoundaryIntegrationTests.MaximumRawDocumentWithExpandingCodecRoundTrips",
         "VectorGraphRobustnessTests.Numerics_MixedMagnitudesRankByCosineWithRecall",

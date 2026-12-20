@@ -11,7 +11,7 @@ internal static partial class Program
         var command = new Command("stryker", "Inspect or run local mutation tests.");
         var list = new Command("list", "List the files in the critical profile without downloading Stryker.");
         list.SetAction(result => handler.Stryker(new(result.GetValue(repository), List: true)));
-        var file = new Option<string?>("--file") { Description = "One Core path from 'stryker list'. With --area, any file or folder in that area." };
+        var file = new Option<string?>("--file") { Description = "One Core path from 'stryker list'. With --area, any files or folders in that area, separated by commas." };
         var all = new Option<bool>("--all") { Description = "Run the entire critical profile. This can take over an hour." };
         var area = new Option<string?>("--area") { Description = $"Run every file in one area: {string.Join(", ", StrykerArea.Names)}. Large areas take many hours." };
         var concurrency = new Option<int?>("--concurrency") { Description = "Number of workers. The default is 2." };

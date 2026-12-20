@@ -47,12 +47,18 @@ internal sealed class StrykerService(IProcessRunner runner, TextWriter output)
             if (StrykerArea.Find(name) is not { } area)
                 return new(OutcomeKind.ValidationFailure, $"Unknown area '{name}'. Choose one of: {string.Join(", ", StrykerArea.Names)}.");
             var selected = area.Files(root);
-            if (options.File is { } path)
+            if (options.File is { } paths)
             {
-                string wanted = path.Replace(Path.DirectorySeparatorChar, '/').TrimEnd('/');
-                selected = [.. selected.Where(item => item == wanted || item.StartsWith(wanted + "/", StringComparison.Ordinal))];
-                if (wanted.Length == 0 || selected.Count == 0)
-                    return new(OutcomeKind.ValidationFailure, $"'{path}' is not a file or folder in the {area.Name} area.");
+                var chosen = new HashSet<string>(StringComparer.Ordinal);
+                foreach (string path in paths.Split(',', StringSplitOptions.TrimEntries))
+                {
+                    string wanted = path.Replace(Path.DirectorySeparatorChar, '/').TrimEnd('/');
+                    var matches = selected.Where(item => item == wanted || item.StartsWith(wanted + "/", StringComparison.Ordinal)).ToArray();
+                    if (wanted.Length == 0 || matches.Length == 0)
+                        return new(OutcomeKind.ValidationFailure, $"'{path}' is not a file or folder in the {area.Name} area.");
+                    chosen.UnionWith(matches);
+                }
+                selected = [.. selected.Where(chosen.Contains)];
             }
             directory = Path.Combine(root, area.TestProject);
             areaConfig = CreateAreaConfig(profile, area, selected);
