@@ -10,6 +10,7 @@ using Rowles.LeanCorpus.Codecs.Vectors;
 using Rowles.LeanCorpus.Codecs.TermVectors;
 using Rowles.LeanCorpus.Codecs.TermDictionary;
 using Rowles.LeanCorpus.Store;
+using Rowles.LeanCorpus.Util;
 
 namespace Rowles.LeanCorpus.Index.Segment;
 
@@ -540,36 +541,47 @@ internal sealed partial class SegmentReaderState : IDisposable
         long spatialIndexesBytes = 0;
         long vectorsBytes = 0;
         long mappedVectorBytes = 0;
+        long mappedFileBytes = 0;
         long liveDocsAndParentsBytes = 0;
         const long readerShellEstimateBytes = 2_048;
+        const long spatialDirectoryEstimateBytes = 1_024;
 
         object lockObj = LazyInitializer.EnsureInitialized(ref _lazyInitLock)!;
         lock (lockObj)
         {
+            // Only memory the state holds is weighed. Files read through a mapping are reported
+            // separately: evicting the state frees nothing the page cache would not keep, while
+            // reopening it reloads the held dictionary and norms on every query (ADR011).
             if (_dictionaryReader is not null)
-                postingsAndTermsBytes += FileBytes(".dic") * 2;
+                postingsAndTermsBytes += FileBytes(".dic");
             if (_postingsInput is not null)
-                postingsAndTermsBytes += FileBytes(".pos");
+                AddMapped(ref postingsAndTermsBytes, ref mappedFileBytes, FileBytes(".pos"));
             postingsAndTermsBytes += _termOffsetCache.Count * 192L;
 
             if (_normState is { } norms)
             {
                 normsAndLengthsBytes += FileBytes(".nrm") + FileBytes(".fln");
                 foreach (byte[] values in norms.Norms.Values)
-                    normsAndLengthsBytes += ArrayBytes(values.LongLength, sizeof(byte));
+                    normsAndLengthsBytes += RetainedSize.OfArray(values.LongLength, sizeof(byte));
                 foreach (float[] values in norms.Boosts.Values)
-                    normsAndLengthsBytes += ArrayBytes(values.LongLength, sizeof(float));
+                    normsAndLengthsBytes += RetainedSize.OfArray(values.LongLength, sizeof(float));
                 foreach (int[] values in norms.FieldLengths.Values)
-                    normsAndLengthsBytes += ArrayBytes(values.LongLength, sizeof(int));
+                    normsAndLengthsBytes += RetainedSize.OfArray(values.LongLength, sizeof(int));
             }
 
-            if (_storedReader is not null)
-                storedFieldsBytes = FileBytes(".fdt") + FileBytes(".fdx");
-            if (_termVectorsReader is not null)
-                termVectorsBytes = FileBytes(".tvd") + FileBytes(".tvx");
+            if (_storedReader is { } storedReader)
+            {
+                storedFieldsBytes = storedReader.HeldBytes;
+                AddMapped(ref storedFieldsBytes, ref mappedFileBytes, FileBytes(".fdt"));
+            }
+            if (_termVectorsReader is { } termVectorsReader)
+            {
+                termVectorsBytes = termVectorsReader.HeldBytes;
+                AddMapped(ref termVectorsBytes, ref mappedFileBytes, FileBytes(".tvd"));
+            }
 
             foreach (IndexInput input in _docValuesInputs)
-                docValuesBytes += Math.Max(0, input.Length);
+                AddMapped(ref docValuesBytes, ref mappedFileBytes, Math.Max(0, input.Length));
             docValuesBytes += GetMaterialisedDocValuesEstimate();
 
             if (_numericIndex is not null)
@@ -578,13 +590,25 @@ internal sealed partial class SegmentReaderState : IDisposable
                 numericIndexesBytes += FileBytes(".numl") + EstimateNumericIndex(_int64Index);
 
             if (_bkdReader is not null)
-                spatialIndexesBytes += FileBytes(".bkd") * 2;
+            {
+                spatialIndexesBytes += spatialDirectoryEstimateBytes;
+                AddMapped(ref spatialIndexesBytes, ref mappedFileBytes, FileBytes(".bkd"));
+            }
             if (_int64BkdReader is not null)
-                spatialIndexesBytes += FileBytes(".bkdl") * 2;
+            {
+                spatialIndexesBytes += spatialDirectoryEstimateBytes;
+                AddMapped(ref spatialIndexesBytes, ref mappedFileBytes, FileBytes(".bkdl"));
+            }
             if (_packedBkdReader is not null)
-                spatialIndexesBytes += FileBytes(".pbkd") * 2;
+            {
+                spatialIndexesBytes += spatialDirectoryEstimateBytes;
+                AddMapped(ref spatialIndexesBytes, ref mappedFileBytes, FileBytes(".pbkd"));
+            }
             if (_shapeDocValuesReader is not null)
-                spatialIndexesBytes += FileBytes(".dvg") * 2;
+            {
+                spatialIndexesBytes += spatialDirectoryEstimateBytes;
+                AddMapped(ref spatialIndexesBytes, ref mappedFileBytes, FileBytes(".dvg"));
+            }
 
             if (_liveDocuments is not null)
                 liveDocsAndParentsBytes += FileBytes(".del") * 2;
@@ -634,7 +658,20 @@ internal sealed partial class SegmentReaderState : IDisposable
             vectorsBytes,
             liveDocsAndParentsBytes,
             readerShellEstimateBytes,
-            mappedVectorBytes);
+            mappedVectorBytes,
+            mappedFileBytes);
+    }
+
+    /// <summary>
+    /// Adds a mapped file's length to the separately reported total, or to the weighed component in
+    /// a browser, where a mapping is a copy in WebAssembly memory that eviction does free.
+    /// </summary>
+    private static void AddMapped(ref long weighedBytes, ref long mappedBytes, long length)
+    {
+        if (OperatingSystem.IsBrowser())
+            weighedBytes += length;
+        else
+            mappedBytes += length;
     }
 
     private long FileBytes(string extension)
@@ -653,9 +690,10 @@ internal sealed partial class SegmentReaderState : IDisposable
     }
 
     /// <summary>
-    /// Returns <see cref="EstimateMaterialisedDocValues"/>, recomputing it only when a compatibility
-    /// array has been materialised since the last call. Each array is assigned once and never changed
-    /// or released while the state lives, so the set that exists determines the estimate exactly.
+    /// Returns <see cref="EstimateMaterialisedDocValues"/>, recomputing it only when a column set has
+    /// been opened or a compatibility array materialised since the last call. Each is assigned once
+    /// and never changed or released while the state lives, so the set that exists determines the
+    /// estimate exactly.
     /// Callers hold the state's lazy-initialisation lock.
     /// </summary>
     private long GetMaterialisedDocValuesEstimate()
@@ -668,7 +706,14 @@ internal sealed partial class SegmentReaderState : IDisposable
             | (_sortedSetDocValueTerms is not null ? 32 : 0)
             | (_sortedNumericDocValues is not null ? 64 : 0)
             | (_int64SortedDocValues is not null ? 128 : 0)
-            | (_binaryDocValues is not null ? 256 : 0);
+            | (_binaryDocValues is not null ? 256 : 0)
+            | (_numericDocValueColumns is not null ? 512 : 0)
+            | (_int64DocValueColumns is not null ? 1024 : 0)
+            | (_sortedDocValueColumns is not null ? 2048 : 0)
+            | (_sortedSetDocValueColumns is not null ? 4096 : 0)
+            | (_sortedNumericDocValueColumns is not null ? 8192 : 0)
+            | (_int64SortedDocValueColumns is not null ? 16384 : 0)
+            | (_binaryDocValueColumns is not null ? 32768 : 0);
         if (mask != _materialisedDocValuesEstimateMask)
         {
             _materialisedDocValuesEstimateBytes = EstimateMaterialisedDocValues();
@@ -680,64 +725,65 @@ internal sealed partial class SegmentReaderState : IDisposable
 
     private long EstimateMaterialisedDocValues()
     {
-        long bytes = 0;
+        long bytes = SumHeldBytes(_numericDocValueColumns, static column => column.HeldBytes)
+            + SumHeldBytes(_int64DocValueColumns, static column => column.HeldBytes)
+            + SumHeldBytes(_sortedDocValueColumns, static column => column.HeldBytes)
+            + SumHeldBytes(_sortedSetDocValueColumns, static column => column.HeldBytes)
+            + SumHeldBytes(_sortedNumericDocValueColumns, static column => column.HeldBytes)
+            + SumHeldBytes(_int64SortedDocValueColumns, static column => column.HeldBytes)
+            + SumHeldBytes(_binaryDocValueColumns, static column => column.HeldBytes);
         if (_numericDocValues is not null)
             foreach (double[] values in _numericDocValues.Values)
-                bytes += ArrayBytes(values.LongLength, sizeof(double));
+                bytes += RetainedSize.OfArray(values.LongLength, sizeof(double));
         if (_int64DocValues is not null)
             foreach (long[] values in _int64DocValues.Values)
-                bytes += ArrayBytes(values.LongLength, sizeof(long));
+                bytes += RetainedSize.OfArray(values.LongLength, sizeof(long));
         if (_sortedDocValues is not null)
             foreach (string[] values in _sortedDocValues.Values)
-                bytes += EstimateStringArray(values);
+                bytes += RetainedSize.OfStrings(values);
         if (_sortedDocValueTerms is not null)
             foreach (string[] values in _sortedDocValueTerms.Values)
-                bytes += EstimateStringArray(values);
+                bytes += RetainedSize.OfStrings(values);
         if (_sortedSetDocValues is not null)
             foreach (string[][] values in _sortedSetDocValues.Values)
             {
-                bytes += ArrayBytes(values.LongLength, IntPtr.Size);
+                bytes += RetainedSize.OfArray(values.LongLength, IntPtr.Size);
                 foreach (string[] documentValues in values)
-                    bytes += EstimateStringArray(documentValues);
+                    bytes += RetainedSize.OfStrings(documentValues);
             }
         if (_sortedSetDocValueTerms is not null)
             foreach (string[] values in _sortedSetDocValueTerms.Values)
-                bytes += EstimateStringArray(values);
+                bytes += RetainedSize.OfStrings(values);
         if (_sortedNumericDocValues is not null)
             foreach (double[][] values in _sortedNumericDocValues.Values)
             {
-                bytes += ArrayBytes(values.LongLength, IntPtr.Size);
+                bytes += RetainedSize.OfArray(values.LongLength, IntPtr.Size);
                 foreach (double[] documentValues in values)
-                    bytes += ArrayBytes(documentValues.LongLength, sizeof(double));
+                    bytes += RetainedSize.OfArray(documentValues.LongLength, sizeof(double));
             }
         if (_int64SortedDocValues is not null)
             foreach (long[][] values in _int64SortedDocValues.Values)
             {
-                bytes += ArrayBytes(values.LongLength, IntPtr.Size);
+                bytes += RetainedSize.OfArray(values.LongLength, IntPtr.Size);
                 foreach (long[] documentValues in values)
-                    bytes += ArrayBytes(documentValues.LongLength, sizeof(long));
+                    bytes += RetainedSize.OfArray(documentValues.LongLength, sizeof(long));
             }
         if (_binaryDocValues is not null)
             foreach (byte[][][] values in _binaryDocValues.Values)
             {
-                bytes += ArrayBytes(values.LongLength, IntPtr.Size);
+                bytes += RetainedSize.OfArray(values.LongLength, IntPtr.Size);
                 foreach (byte[][] documentValues in values)
                 {
-                    bytes += ArrayBytes(documentValues.LongLength, IntPtr.Size);
+                    bytes += RetainedSize.OfArray(documentValues.LongLength, IntPtr.Size);
                     foreach (byte[] value in documentValues)
-                        bytes += ArrayBytes(value.LongLength, sizeof(byte));
+                        bytes += RetainedSize.OfArray(value.LongLength, sizeof(byte));
                 }
             }
         return bytes;
     }
 
-    private static long EstimateStringArray(string[] values)
-    {
-        long bytes = ArrayBytes(values.LongLength, IntPtr.Size);
-        foreach (string value in values)
-            bytes += 24 + value.Length * sizeof(char);
-        return bytes;
-    }
+    private static long SumHeldBytes<TColumn>(Dictionary<string, TColumn>? columns, Func<TColumn, long> heldBytes)
+        => columns?.Values.Sum(heldBytes) ?? 0;
 
     private static long EstimateNumericIndex<TValue>(Dictionary<string, Dictionary<int, TValue>> values)
     {
@@ -746,9 +792,6 @@ internal sealed partial class SegmentReaderState : IDisposable
             bytes += 48 + field.Length * sizeof(char) + fieldValues.Count * 64L;
         return bytes;
     }
-
-    private static long ArrayBytes(long length, int elementSize)
-        => length == 0 ? 0 : 24 + length * elementSize;
 
     /// <inheritdoc/>
     public void Dispose()

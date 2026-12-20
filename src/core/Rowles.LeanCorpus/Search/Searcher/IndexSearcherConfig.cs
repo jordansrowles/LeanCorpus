@@ -157,9 +157,11 @@ public sealed class IndexSearcherConfig
     /// <summary>
     /// Maximum estimated bytes retained by this searcher's heavy segment-reader states.
     /// Active states are protected from eviction until their operation or cursor leases end.
-    /// The estimate includes logical mapped-file lengths and materialised arrays where available,
-    /// except Float32 vector values and vector-graph level zero, which are mapped and reported
-    /// separately as <see cref="Diagnostics.SegmentReaderCacheMetricsSnapshot.MappedVectorBytes"/>.
+    /// The estimate covers what a state holds in memory, such as term dictionaries, norms, DocValues
+    /// tables and decompressed stored-field blocks. Files read through a mapping, such as postings,
+    /// stored fields and vector values, are not counted outside a browser. They are reported as
+    /// <see cref="Diagnostics.SegmentReaderCacheMetricsSnapshot.MappedFileBytes"/> and
+    /// <see cref="Diagnostics.SegmentReaderCacheMetricsSnapshot.MappedVectorBytes"/>.
     /// Default: 16 MiB in a browser, 256 MiB elsewhere.
     /// </summary>
     public long MaxCachedSegmentReaderBytes { get; set; } = (OperatingSystem.IsBrowser() ? 16L : 256L) * 1024 * 1024;

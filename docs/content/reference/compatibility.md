@@ -29,14 +29,14 @@ Versions marked *unreleased* are in development and can change before release.
 
 | Package | 3.1.1 | 4.0.x | 4.1.0 | 4.2 | 5.0 |
 |---|---|---|---|---|---|
-| `LeanCorpus` | 3.1.1 | 4.0.0 to 4.0.2 | 4.1.0 | 4.2.0 | 5.0.0, unreleased |
+| `LeanCorpus` | 3.1.1 | 4.0.0 to 4.0.2 | 4.1.0 | 4.2.0 to 4.2.1 | 5.0.0, unreleased |
 | `Rowles.Text` | 1.0.0 | 2.0.0 | 2.1.0 | 2.1.0 | 3.0.0, unreleased |
 | `LeanCorpus.Compression.LZ4`, `.Snappy`, `.Zstandard` | 1.0.1 | 2.0.0 | 2.0.0 | 2.0.0 | 3.0.0, unreleased |
 | `LeanCorpus.SourceGen` | 1.1.0 | 1.1.0 | 1.1.0 | 1.1.0 | 1.1.0; the 5.0 field usage support is unreleased |
 | `LeanCorpus.Chinese`, `.Japanese`, `.Korean`, `.SouthEastAsian` | Not available | Not available | 1.0.0 | 1.0.0 | 1.0.0 |
 | `LeanCorpus.Options` | Not available | Not available | Not available | 1.0.0-preview.1 | Unreleased |
 | `LeanCorpus.DI` | Not available | Not available | Not available | 1.0.0-preview.1 | Unreleased |
-| `LeanCorpus.OrchardCore.Search` | Not available | Not available | Not available | 1.0.0-preview.1 | Unreleased |
+| `LeanCorpus.OrchardCore.Search` | Not available | Not available | Not available | 1.0.0-preview.2 | Unreleased |
 
 - **Rowles.Text** has no package dependency on LeanCorpus. LeanCorpus builds the
   same analysis source into its own assembly
@@ -53,7 +53,7 @@ Versions marked *unreleased* are in development and can change before release.
   unlisted; use the `LeanCorpus.*` IDs.
 - **LeanCorpus.Options and LeanCorpus.DI** depend on the index handle and
   configuration profile types introduced in 4.2 (ADR059). Each package can be used independently.
-- **LeanCorpus.OrchardCore.Search** 1.0.0-preview.1 requires exactly LeanCorpus 4.2.0. Upgrade the two packages together.
+- **LeanCorpus.OrchardCore.Search** requires one exact LeanCorpus version: 1.0.0-preview.1 needs 4.2.0 and 1.0.0-preview.2 needs 4.2.1. Upgrade the two packages together.
 - **Community Server** packages are unreleased previews for the 5.0 line and are
   not covered by this matrix.
 

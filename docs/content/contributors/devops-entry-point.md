@@ -317,6 +317,27 @@ the selected paths and groups with the run. It refuses an empty selection.
 Area and group filters narrow that selection; a custom BenchmarkDotNet filter
 cannot be combined with class-scoped affected runs.
 
+Compare published releases with one harness. The command builds it against each
+package in `src/devops/benchmarks/release-matrix.json`, then runs every scenario
+in a fresh process, with Lucene.NET first and last as the drift control:
+
+```bash
+./devops benchmark release --dry
+./devops benchmark release --smoke --versions 4.1.0
+./devops benchmark release --corpus <reference-directory> --work <directory-on-the-tested-disk>
+./devops benchmark release --resume <run-id>
+```
+
+A measured run needs a clean checkout and the 500k reference from
+`./devops dataforge reference build -Tier 500k`. `release-results.json` holds the
+collated results. A failed cell does not stop the run, but the run then fails and
+its results must not be published. A cell that takes longer than an hour is
+stopped. A scenario that a package is known to fail belongs in `knownFailures`
+in the matrix file, with the reason and the release that fixed it: a measured
+run records it without starting it, and the results still count as complete. See [ADR064](../articles/ADRs/ADR064-release-benchmark-matrix.md)
+for what makes the results comparable. Pass `release` and its options after `--`
+to start the matrix on a remote host.
+
 Start a remote run by naming the host, absolute POSIX checkout path and branch;
 arguments after `--` are forwarded as benchmark command tokens:
 

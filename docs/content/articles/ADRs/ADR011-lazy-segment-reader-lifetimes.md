@@ -2,7 +2,7 @@
 adr: ADR011
 title: "Lazy segment readers use bounded leases and process-wide file lifetimes"
 date: 2026-07-21
-last-updated: 2026-11-24
+last-updated: 2026-12-19
 status: Accepted
 version-added: 2.1.0
 summary: "Use bounded lazy segment readers with shared file lifetimes."
@@ -35,18 +35,24 @@ on first use and retain it privately. An `IndexSearcher` gives all of its facade
 one thread-safe LRU cache, bounded by
 `IndexSearcherConfig.MaxCachedSegmentReaders`, which defaults to 256, and
 `IndexSearcherConfig.MaxCachedSegmentReaderBytes`, which defaults to 256 MiB.
-The byte limit weights each cached state by logical mapped-file lengths and
-estimated materialised arrays, grouped by reader component and exposed through
-`IndexSearcher.SegmentReaderCacheMetrics`. These figures estimate retained
-reader resources; they do not represent process working set or RSS.
-Float32 vector values and Float32 vector-graph level zero
-([ADR052](ADR052-float32-vector-graph.md)) are the exception: they are reported
-as `MappedVectorBytes` and not weighed. They grow by kilobytes per document, so
-weighing them evicted any vector segment above about 40,000 1536-dimensional
-documents on every query, freeing no memory the page cache would not keep while
-reloading the state's held arrays each time. Their held parts (presence
-bitmaps, graph document IDs, upper levels and inverse norms) are still weighed
-exactly, and `MaxCachedSegmentReaders` still bounds the number of mapped states.
+The byte limit weighs each cached state by what it holds in memory, grouped by
+reader component and exposed through `IndexSearcher.SegmentReaderCacheMetrics`:
+the term dictionary, norms and lengths, stored-field block metadata and cached
+decompressed blocks, term-vector offsets, DocValues tables and presence,
+materialised arrays, and held vector and graph arrays. These figures estimate
+retained reader resources; they do not represent process working set or RSS.
+
+Files read through a mapping are reported and not weighed. `MappedFileBytes`
+covers postings, stored fields, term vectors, DocValues, BKD and shape files.
+`MappedVectorBytes` covers Float32 vector values and vector-graph level zero
+([ADR052](ADR052-float32-vector-graph.md)). Evicting a state frees no mapped
+memory the page cache would not keep, but the next query reloads its held
+arrays. Weighing mapped files therefore made every query evict and reopen
+readers once an index outgrew the limit. `MaxCachedSegmentReaders` still bounds
+the number of mapped states.
+
+In a browser a mapping is a copy in WebAssembly memory, so the files behind
+`MappedFileBytes` are weighed in their component there.
 
 Cache hits return value-type leases. An entry with an active lease cannot be
 evicted. Concurrent operations and cursors may temporarily take the cache over
@@ -100,6 +106,9 @@ workaround that was introduced to avoid a merge deletion race.
   budget evicts heavier states first by LRU order, while the public metrics show
   retained estimates by component. A component remains owned by its state and
   is disposed with that state after active leases end.
+- Term dictionaries are held in memory and weighed at their file length. An
+  index whose dictionaries alone exceed the limit still evicts and reloads
+  readers, so raise `MaxCachedSegmentReaderBytes` above their total size.
 - Resource estimates use logical compound-member lengths, so accounting does
   not charge every reader for the whole `.cfs` file. Array estimates include
   loaded materialisations; they are conservative guidance for retained cache
@@ -124,3 +133,4 @@ workaround that was introduced to avoid a merge deletion race.
 | 2026-10-03 | Amended | Added a byte-weighted segment-reader cache bound and exposed retained-resource estimates. | `f03538876` |
 | 2026-10-08 | Clarified | Required bounded structural validation of field-length sidecars before publishing a reader facade. | `af6aacfa7`, `53b537956` |
 | 2026-11-24 | Amended | Float32 vector values and vector-graph level zero are reported as `MappedVectorBytes` and no longer weighed against the byte limit; their held arrays are weighed exactly. Measured under the default 256 MiB on a 553 MB segment: no evictions, graph p95 0.93 ms against 11.0 ms, allocation about 15 KB against 3.6 MB per query. | PR #132 |
+| 2026-12-19 | Amended | Postings, stored fields, term vectors, DocValues, BKD and shape files are reported as `MappedFileBytes` and no longer weighed outside a browser; term dictionaries are weighed once, not twice. Measured under the default 256 MiB on a 693 MB index with 20 segments: no evictions against 4.0 per query, common-term queries 3.8 ms against 13.9 ms, allocation 8 KB against 5.1 MB per query. | `4.2/reader-cache-limit` |

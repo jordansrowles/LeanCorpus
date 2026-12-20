@@ -16,7 +16,9 @@
   <Project Path="devops/benchmarks/Rowles.LeanCorpus.Benchmarks.Compression/Rowles.LeanCorpus.Benchmarks.Compression.csproj" />
   <Project Path="devops/benchmarks/Rowles.LeanCorpus.Benchmarks/Rowles.LeanCorpus.Benchmarks.csproj" />
   <Project Path="devops/benchmarks/Rowles.LeanCorpus.Profiling/Rowles.LeanCorpus.Profiling.csproj" />
+  <Project Path="devops/benchmarks/Rowles.LeanCorpus.ReleaseBenchmarks/Rowles.LeanCorpus.ReleaseBenchmarks.csproj" />
   <Project Path="devops/benchmarks/Rowles.Text.Benchmarks/Rowles.Text.Benchmarks.csproj" />
+  <Project Path="devops/benchmarks/Rowles.Text.ReleaseBenchmarks/Rowles.Text.ReleaseBenchmarks.csproj" />
   <Project Path="devops/dataforge/Rowles.DataForge.Tests/Rowles.DataForge.Tests.csproj" />
   <Project Path="devops/dataforge/Rowles.DataForge.Tool/Rowles.DataForge.Tool.csproj" />
   <Project Path="devops/dataforge/Rowles.DataForge.Workloads/Rowles.DataForge.Workloads.csproj" />

@@ -26,6 +26,9 @@ internal sealed class TermVectorsReader : IDisposable
         _tvdFrame = tvdFrame;
     }
 
+    /// <summary>Estimated bytes held in memory: the per-document offsets.</summary>
+    internal long HeldBytes => _offsets.LongLength * sizeof(long);
+
     public static TermVectorsReader Open(string tvdPath, string tvxPath)
         => OpenPaths(tvdPath, tvxPath, requireMatchingVersions: true);
 

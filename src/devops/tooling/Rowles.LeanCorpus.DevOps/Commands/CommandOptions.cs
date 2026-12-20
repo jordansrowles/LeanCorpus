@@ -184,4 +184,14 @@ internal sealed record LexiconCommandOptions(
 
 internal sealed record BackupRestoreMatrixCommandOptions(BackupRestoreMatrixOptions MatrixOptions, string? RepositoryPath = null);
 
+internal sealed record ReleaseBenchmarkCommandOptions(
+    string Versions,
+    string? Scenarios,
+    string? CorpusPath,
+    string? WorkPath,
+    Guid? ResumeRunId,
+    bool Smoke,
+    bool Dry,
+    string? RepositoryPath = null);
+
 internal sealed record LabCommandOptions(string Action, string Playlist, bool DryRun, string? RepositoryPath = null);

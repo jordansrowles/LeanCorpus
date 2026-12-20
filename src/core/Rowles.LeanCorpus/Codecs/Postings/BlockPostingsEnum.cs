@@ -15,7 +15,6 @@ public struct BlockPostingsEnum : IDisposable
     private const int BlockSize = PackedIntCodec.BlockSize;
     /// <summary>Sentinel returned by <see cref="DocId"/> once the iterator is exhausted.</summary>
     public const int NoMoreDocs = int.MaxValue;
-    private const int MaxPreloadedSkipEntries = 4096;
 
     // Doc file
     private readonly IndexInput _docInput;
@@ -74,9 +73,11 @@ public struct BlockPostingsEnum : IDisposable
         int skipCount = reader.ReadInt32(ref cursor);
         if (skipCount < 0)
             throw new InvalidDataException("Postings data is corrupt: negative skip count.");
-        int loadCount = Math.Min(skipCount, MaxPreloadedSkipEntries);
-        var skipEntries = ArrayPool<SkipEntry>.Shared.Rent(Math.Max(loadCount, 1));
-        for (int i = 0; i < loadCount; i++)
+        // Every full block has an entry, and decoding needs all of them: a block without one is read as a tail.
+        if (skipCount > docFreq / BlockSize)
+            throw new InvalidDataException("Postings data is corrupt: skip count exceeds the document frequency.");
+        var skipEntries = ArrayPool<SkipEntry>.Shared.Rent(Math.Max(skipCount, 1));
+        for (int i = 0; i < skipCount; i++)
         {
             skipEntries[i] = new SkipEntry
             {
@@ -88,14 +89,8 @@ public struct BlockPostingsEnum : IDisposable
             };
         }
 
-        if (skipCount > loadCount)
-        {
-            int bytesPerEntry = hasPositions ? 23 : 15;
-            cursor += (long)(skipCount - loadCount) * bytesPerEntry;
-        }
-
         return new BlockPostingsEnum(docInput, docStartOffset, docFreq,
-            skipEntries, loadCount, hasPositions);
+            skipEntries, skipCount, hasPositions);
     }
 
     private BlockPostingsEnum(IndexInput docInput, long docStartOffset, int docFreq,

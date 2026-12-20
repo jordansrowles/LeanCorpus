@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "leancorpus": [
+    { "version": "1.3.0", "latestMinor": true },
+    { "version": "1.4.0" },
+    { "version": "1.4.1" },
+    { "version": "1.4.2", "latestMinor": true },
+    { "version": "2.0.0", "latestMinor": true },
+    { "version": "2.1.0" },
+    { "version": "2.1.1", "latestMinor": true },
+    { "version": "2.2.0", "latestMinor": true },
+    { "version": "2.3.0", "latestMinor": true },
+    { "version": "3.0.0", "latestMinor": true },
+    { "version": "3.1.0" },
+    { "version": "3.1.1", "latestMinor": true },
+    {
+      "version": "4.0.0",
+      "knownFailures": [
+        {
+          "scenario": "ingest-concurrent",
+          "reason": "Concurrent producers write segments of one or two documents once the memory budget is reached, so the ingest does not finish in a useful time.",
+          "fixedIn": "4.0.1"
+        },
+        {
+          "scenario": "force-merge",
+          "reason": "Merging fails with 'Duplicate keys are not permitted' on terms that mix full-width and supplementary characters.",
+          "fixedIn": "4.0.2"
+        }
+      ]
+    },
+    {
+      "version": "4.0.1",
+      "knownFailures": [
+        {
+          "scenario": "force-merge",
+          "reason": "Merging fails with 'Duplicate keys are not permitted' on terms that mix full-width and supplementary characters.",
+          "fixedIn": "4.0.2"
+        }
+      ]
+    },
+    { "version": "4.0.2", "latestMinor": true },
+    { "version": "4.1.0", "latestMinor": true },
+    { "version": "4.2.0" },
+    { "version": "4.2.1", "latestMinor": true }
+  ],
+  "rowlesText": ["1.0.0", "2.0.0", "2.1.0"],
+  "luceneNet": "4.8.0-beta00018"
+}

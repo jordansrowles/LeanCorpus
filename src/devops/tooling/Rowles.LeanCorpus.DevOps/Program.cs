@@ -1064,6 +1064,7 @@ internal static partial class Program
 
         var command = new Command("benchmark", "Run selected BenchmarkDotNet suites and sustained workloads.");
         command.Add(BuildBenchmarkWorkloadCommand(handler, repository));
+        command.Add(BuildReleaseBenchmarkCommand(handler, repository));
         command.Add(BuildBenchmarkQualificationSummaryCommand(handler, repository));
         command.Add(suite);
         command.Add(strategy);
@@ -1520,6 +1521,7 @@ internal static class CommandLineApplication
         if (commandIndex >= args.Length || !args[commandIndex].Equals("benchmark", StringComparison.OrdinalIgnoreCase) ||
             suiteIndex >= args.Length || args[suiteIndex].StartsWith("-", StringComparison.Ordinal) || args[suiteIndex] == "--" ||
             args[suiteIndex].Equals("workload", StringComparison.OrdinalIgnoreCase) ||
+            args[suiteIndex].Equals("release", StringComparison.OrdinalIgnoreCase) ||
             args[suiteIndex].Equals("qualification-summary", StringComparison.OrdinalIgnoreCase))
         {
             return args;
@@ -1685,6 +1687,7 @@ internal static class CommandLineApplication
 internal sealed class UnimplementedCommandHandler(TextWriter error) : ICommandHandler
 {
     public int Lab(LabCommandOptions options) => Missing("lab");
+    public int BenchmarkRelease(ReleaseBenchmarkCommandOptions options) => Missing("benchmark release");
     public int Build(BuildCommandOptions options) => Missing("build");
 
     public int Clean(CleanCommandOptions options) => Missing("clean");

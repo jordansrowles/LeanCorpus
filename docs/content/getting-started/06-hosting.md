@@ -7,13 +7,16 @@ from configuration. Both packages are optional and Native AOT compatible, and
 each has its own release notes: [LeanCorpus.DI](<../changelog/di/1.0.0-preview.1 - 2026-12-18.md>)
 and [LeanCorpus.Options](<../changelog/options/1.0.0-preview.1 - 2026-12-18.md>).
 
-The preview packages target .NET 10 and .NET 11 and require LeanCorpus 4.2.0.
+The preview packages target .NET 10 and .NET 11 and require LeanCorpus 4.2.0 or later.
 Install either package independently, or both to configure named indexes through DI.
 
 ```sh
 dotnet add package LeanCorpus.DI --version 1.0.0-preview.1
 dotnet add package LeanCorpus.Options --version 1.0.0-preview.1
+dotnet add package LeanCorpus --version 4.2.1
 ```
+
+Reference LeanCorpus directly as shown to get the latest fixes.
 
 ## Opening an index
 
