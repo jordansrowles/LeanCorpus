@@ -2,7 +2,7 @@
 adr: ADR006
 title: "Run scoped Stryker.NET mutation tests locally through DevOps"
 date: 2026-06-17
-last-updated: 2026-12-15
+last-updated: 2026-12-20
 status: Accepted
 version-added: 2.0.0
 summary: "Run the critical profile on demand through DevOps and reserve hosted mutation testing for manual workflows."
@@ -76,6 +76,13 @@ runs narrow the profile on the command line, for example
 `./devops stryker run --file Index/CommitFileFormat.cs`, which keeps the filter and costs the
 fixed 11 minutes plus about 2 to 8 seconds per mutant.
 
+`./devops stryker run --area <name>` mutates a whole part of the product instead: `Store`, `Index`,
+`Codecs`, `Search` or `Other` in Core, or `Text` for `Rowles.Text`. It keeps the critical profile's
+settings and changes only the files and the tests. Core areas select tests by their `Area` trait, so the
+filter rule above still holds, and leave out chaos tests. Every area also leaves out a
+named list of slow tests: a test that passes the 30-second capture limit runs again for every mutant. An area run is a survey: it uses integration tests
+as well as guard classes, so confirm a finding serially before acting on it. Area runs are local only.
+
 ## Rationale
 
 The re-evaluation found every validity condition met for scoped runs on `main`: baselines
@@ -87,7 +94,7 @@ generation and the LeanCorpus source generator all mutate and compile.
 
 Automatic mutation testing remains deferred because each Core run still pays several minutes of fixed cost
 (Stryker instruments the whole assembly), test filters must be chosen by hand, and one
-concurrency issue remains open upstream. The local DevOps route pins 5.2.0 through SDK tool execution and requires an explicit file or the whole critical profile.
+concurrency issue remains open upstream. The local DevOps route pins 5.2.0 through SDK tool execution and requires an explicit file, the whole critical profile or a named area.
 
 ## Consequences
 
@@ -115,3 +122,4 @@ concurrency issue remains open upstream. The local DevOps route pins 5.2.0 throu
 | 2026-12-13 | Amended | Added the committed critical profile, the `Mutation` test scope and the Windows narrowed-run rule. | #124 |
 | 2026-12-14 | Amended | Added manual DevOps discovery and execution while keeping Stryker out of CI. | #124 |
 | 2026-12-15 | Amended | Allow manual hosted mutation testing under ADR063. | ADR063 |
+| 2026-12-20 | Amended | Allow local runs over a whole Core area or `Rowles.Text`, outside the critical profile. | #124 |

@@ -180,6 +180,8 @@ public sealed class CommandLineContractTests
         Assert.Equal(new StrykerCommandOptions(null, List: true), handler.Calls[0]);
         Assert.Equal(new StrykerCommandOptions(null, File: "Index/CommitFileFormat.cs", Serial: true, DryRun: true), handler.Calls[1]);
         Assert.Equal(new StrykerCommandOptions(null, All: true), handler.Calls[2]);
+        Assert.Equal(0, Invoke(["stryker", "run", "--area", "Index", "--file", "Index/Indexer", "--concurrency", "4"], handler));
+        Assert.Equal(new StrykerCommandOptions(null, File: "Index/Indexer", Area: "Index", Concurrency: 4), handler.Calls[3]);
     }
 
     [Fact]
