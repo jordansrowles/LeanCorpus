@@ -979,25 +979,45 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
     }
 
     [Theory(DisplayName = "Migrate: Rewriting a file keeps every value it holds")]
-    [InlineData("*.dvn")]
-    [InlineData("*.dvnl")]
-    [InlineData("*.dvs")]
-    [InlineData("*.dss")]
-    [InlineData("*.dsn")]
-    [InlineData("*.dsnl")]
-    [InlineData("*.dvb")]
-    [InlineData("*.fln")]
-    [InlineData("*.nrm")]
-    [InlineData("*.bkd")]
-    [InlineData("*.bkdl")]
-    public void Migrate_Rewrite_KeepsEveryValue(string pattern)
+    [InlineData("*.dvn", 0)]
+    [InlineData("*.dvn", 1)]
+    [InlineData("*.dvnl", 0)]
+    [InlineData("*.dvnl", 1)]
+    [InlineData("*.dvs", 0)]
+    [InlineData("*.dvs", 2)]
+    [InlineData("*.dss", 0)]
+    [InlineData("*.dss", 1)]
+    [InlineData("*.dsn", 0)]
+    [InlineData("*.dsn", 1)]
+    [InlineData("*.dsnl", 0)]
+    [InlineData("*.dsnl", 1)]
+    [InlineData("*.dvb", 0)]
+    [InlineData("*.dvb", 1)]
+    [InlineData("*.fln", 0)]
+    [InlineData("*.fln", 1)]
+    [InlineData("*.nrm", 0)]
+    [InlineData("*.nrm", 2)]
+    [InlineData("*.bkd", 0)]
+    [InlineData("*.bkdl", 0)]
+    [InlineData("*.num", 0)]
+    [InlineData("*.numl", 0)]
+    public void Migrate_Rewrite_KeepsEveryValue(string pattern, byte olderVersion)
     {
-        string path = CreateIndexWithEveryValueKind($"migrate_values_{pattern[2..]}");
+        // Version 0 stands for the current version in the old framing, which migration copies without decoding.
+        // An older version makes it decode every value and write it again.
+        string path = CreateIndexWithEveryValueKind($"migrate_values_{pattern[2..]}_{olderVersion}");
         string expected = DescribeValues(path);
-        Assert.NotEmpty(Directory.GetFiles(path, pattern));
-        DowngradeVersionByte(path, pattern, 0);
-        Assert.Contains(IndexCodecMigrator.Plan(new MMapDirectory(path)).Actions,
-            action => action.Kind != IndexCodecMigrationActionKind.NoOp);
+        string changedPath = Assert.Single(Directory.GetFiles(path, pattern));
+        string changedFile = Path.GetFileName(changedPath);
+        if (pattern is "*.num" or "*.numl")
+            RemoveFrame(changedPath);
+        else
+            DowngradeVersionByte(path, pattern, olderVersion);
+        var action = Assert.Single(IndexCodecMigrator.Plan(new MMapDirectory(path)).Actions,
+            action => Path.GetFileName(action.SourcePath) == changedFile);
+        Assert.Equal(
+            olderVersion == 0 ? IndexCodecMigrationActionKind.Reframe : IndexCodecMigrationActionKind.Rewrite,
+            action.Kind);
 
         var result = IndexCodecMigrator.Migrate(
             new MMapDirectory(path),
@@ -1022,7 +1042,7 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
         for (int i = 0; i < 5; i++)
         {
             var doc = new LeanDocument();
-            doc.Add(new TextField("body", string.Join(' ', Enumerable.Repeat("word", i + 2))));
+            doc.Add(new TextField("body", string.Join(' ', Enumerable.Repeat("word", i + 2)), stored: true, boost: 1 + i));
             doc.Add(new StringField("tag", $"tag-{i}"));
             doc.Add(new StringField("tag", $"other-{i}"));
             doc.Add(new BinaryField("raw", new byte[] { (byte)(i + 1), 0xFE }));
@@ -1041,11 +1061,30 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
         return path;
     }
 
+    /// <summary>Leaves only the body, as releases before the common frame wrote these files.</summary>
+    private static void RemoveFrame(string filePath)
+    {
+        Assert.True(CodecCatalog.Default.TryMatchFile(Path.GetFileName(filePath), out var descriptor));
+        byte[] body;
+        using (var input = new IndexInput(filePath))
+        using (var frame = CodecFileReader.Open(input, descriptor!))
+            body = frame.ReadBody();
+        File.WriteAllBytes(filePath, body);
+    }
+
     private static string DescribeValues(string path)
     {
         using var searcher = new IndexSearcher(new MMapDirectory(path));
         var reader = Assert.Single(searcher.GetSegmentReaders());
         var text = new StringBuilder();
+
+        // Single value lookups prefer the .num files, so read the .dvn and .dvnl columns on their own as well.
+        double[] priceColumn = reader.GetNumericDocValues("price")!;
+        long[] countColumn = reader.GetInt64DocValues("count")!;
+        Assert.True(reader.TryGetFieldBoosts("body", out float[]? boosts));
+        text.Append("price column ").AppendJoin(',', priceColumn.Select(static v => v.ToString("R", CultureInfo.InvariantCulture))).Append('\n');
+        text.Append("count column ").AppendJoin(',', countColumn).Append('\n');
+        text.Append("boosts ").AppendJoin(',', boosts.Select(static v => v.ToString("R", CultureInfo.InvariantCulture))).Append('\n');
         for (int doc = 0; doc < reader.MaxDoc; doc++)
         {
             text.Append(CultureInfo.InvariantCulture, $"{doc}: length {reader.GetFieldLength(doc, "body")}");
