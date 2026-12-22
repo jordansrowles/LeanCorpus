@@ -51,6 +51,8 @@
 
 ## Changed
 
+- The macOS jobs in Build and Release qualification are off by default, because hosted macOS runners are often not allocated. Tick `macos` when dispatching, or set the repository variable `LEANCORPUS_MACOS_CI` to `true`.
+
 - Chinese benchmark setup supplies the existing historical dictionary explicitly after removal of the factory fallback; the recorded input file and hash are unchanged.
 
 - The vnext package validation contract targets Core 5.0.0, Rowles.Text 3.0.0 and optional compression 3.0.0. Compression consumers reject Core 4.1.0. Released API baselines restart at these intentional major breaks; same-release archive and cross-framework API validation remain enabled.

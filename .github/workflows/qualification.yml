@@ -11,6 +11,10 @@ on:
         description: Run the critical Stryker profile
         type: boolean
         default: true
+      macos:
+        description: Also run the macOS jobs (hosted macOS runners are often not allocated)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -28,6 +32,8 @@ jobs:
   integration:
     needs: candidate
     uses: ./.github/workflows/build.yml
+    with:
+      macos: ${{ inputs.macos }}
 
   stress:
     needs: candidate

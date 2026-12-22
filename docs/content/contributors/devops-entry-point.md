@@ -469,6 +469,8 @@ The repository variable `CI_PR_PROFILE` controls rollout. The default `observe` 
 
 Build runs on pushes to main and vnext, or by manual dispatch. Its reusable jobs also serve PRs and release qualification. Only eligible main Build runs can supply the existing deployment workflow.
 
+The macOS jobs (DevOps foundation and platform smoke) are off by default, because hosted macOS runners are often not allocated. Tick `macos` when dispatching Build or Release qualification to include them, or set the repository variable `LEANCORPUS_MACOS_CI` to `true` to run them on every Build.
+
 In **Release qualification**, select a branch or tag and supply its full commit SHA. A mismatch stops the run. The workflow runs integration, repeated chaos, admission, operation drain and deterministic scheduling tests on Linux and Windows and one Ubuntu mutation job in parallel. Deselect mutation to record an explicit opt-out. Inspect `qualification.json`, `validation.json`, the test run manifests and the mutation reports. A missing requested report or a cancelled required job prevents a passing result.
 
 Use **Test Stress** with suite `affected` and an explicit immediate base SHA for a wider change. Omitting the base selects the first parent. The existing area, category, filter, repetition and chaos iteration controls remain available. For a standalone **Mutation** dispatch, leave the file blank for the whole profile or enter an exact path from `./devops stryker list`.
