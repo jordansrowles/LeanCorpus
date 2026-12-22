@@ -23,6 +23,8 @@ internal sealed class DwptFlushSnapshot : IDisposable
     internal required List<string> StoredFieldIdToName { get; init; }
     internal required Dictionary<string, Dictionary<int, double>> NumericIndex { get; init; }
     internal required Dictionary<string, Dictionary<int, long>> Int64Index { get; init; }
+    internal required Dictionary<string, List<(int DocId, double Value)>> NumericExtraPoints { get; init; }
+    internal required Dictionary<string, List<(int DocId, long Value)>> Int64ExtraPoints { get; init; }
     internal required Dictionary<string, Dictionary<int, ReadOnlyMemory<float>>> Vectors { get; init; }
     internal required Dictionary<string, PackedBkdFieldBuffer> PackedBkdFields { get; init; }
     internal required Dictionary<string, ShapeDocValuesFieldBuffer> ShapeDocValuesFields { get; init; }
@@ -66,6 +68,8 @@ internal sealed class DwptFlushSnapshot : IDisposable
             StoredFieldIdToName = new List<string>(dwpt.StoredFieldIdToName),
             NumericIndex = dwpt.NumericIndex,
             Int64Index = dwpt.Int64Index,
+            NumericExtraPoints = dwpt.NumericExtraPoints,
+            Int64ExtraPoints = dwpt.Int64ExtraPoints,
             Vectors = dwpt.Vectors,
             PackedBkdFields = dwpt.PackedBkdFields,
             ShapeDocValuesFields = dwpt.ShapeDocValuesFields,

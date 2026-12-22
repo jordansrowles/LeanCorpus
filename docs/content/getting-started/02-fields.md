@@ -28,6 +28,16 @@ doc.Add(new StringField("tenant", "acme", stored: false, boost: 1, storeDocValue
 ```
 Turn it off for fields you never sort, facet, collapse, or aggregate on. The inverted index still serves queries; only column-store operations are affected.
 
+## Repeated numeric fields
+
+Add a `NumericField` or `Int64Field` more than once to give a document several values. `JsonDocumentMapper` does this
+for a JSON array of numbers. Range and set queries match the document through any of its values and return it once.
+Sorting and single-value reads use the last value added; aggregations and facets see every value.
+
+Before 4.3, range and set queries matched only the last value. An index written by an earlier release gains the
+other values when its segments are merged, for example by `ForceMerge`, provided the field stored doc values. A field
+indexed with `storeDocValues: false` must be indexed again.
+
 ## Index a document
 
 ```csharp

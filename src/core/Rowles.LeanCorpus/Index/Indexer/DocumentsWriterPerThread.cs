@@ -44,6 +44,9 @@ internal sealed class DocumentsWriterPerThread : IDisposable
 
     internal Dictionary<string, Dictionary<int, double>> NumericIndex = new();
     internal Dictionary<string, Dictionary<int, long>> Int64Index = new();
+    // Earlier values of a repeated numeric field, written as companion points (ADR065). The index maps above keep the last.
+    internal Dictionary<string, List<(int DocId, double Value)>> NumericExtraPoints = new(StringComparer.Ordinal);
+    internal Dictionary<string, List<(int DocId, long Value)>> Int64ExtraPoints = new(StringComparer.Ordinal);
     internal Dictionary<string, List<double>> NumericDocValues = new(StringComparer.Ordinal);
     internal Dictionary<string, List<long>> Int64DocValues = new(StringComparer.Ordinal);
     internal Dictionary<string, List<string?>> SortedDocValues = new(StringComparer.Ordinal);
@@ -149,6 +152,8 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         _storedFieldNameToId = new(StringComparer.Ordinal);
         NumericIndex = new();
         Int64Index = new();
+        NumericExtraPoints = new(StringComparer.Ordinal);
+        Int64ExtraPoints = new(StringComparer.Ordinal);
         NumericDocValues = new(StringComparer.Ordinal);
         Int64DocValues = new(StringComparer.Ordinal);
         SortedDocValues = new(StringComparer.Ordinal);
@@ -560,8 +565,9 @@ internal sealed class DocumentsWriterPerThread : IDisposable
                         GeoPointDocValues.GetFieldName(gf.Name),
                         localDocId,
                         geoPointDocValue);
-                    IndexNumericField(gf.LatFieldName, gf.Latitude, localDocId, gf.StoreDocValues);
-                    IndexNumericField(gf.LonFieldName, gf.Longitude, localDocId, gf.StoreDocValues);
+                    // Latitude and longitude points cannot be paired across repeats, so a repeated point keeps only the last.
+                    IndexNumericField(gf.LatFieldName, gf.Latitude, localDocId, gf.StoreDocValues, keepEarlierValues: false);
+                    IndexNumericField(gf.LonFieldName, gf.Longitude, localDocId, gf.StoreDocValues, keepEarlierValues: false);
                     if (gf.IsStored)
                     {
                         AppendStored(gf.Name, StoredFieldValue.FromString(gf.Value), storeDocValues: gf.StoreDocValues);
@@ -810,7 +816,7 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         _estimatedRamBytes += value.Length * 2 + 16;
     }
 
-    private void IndexNumericField(string fieldName, double value, int docId, bool storeDocValues = true)
+    private void IndexNumericField(string fieldName, double value, int docId, bool storeDocValues = true, bool keepEarlierValues = true)
     {
         FieldNames.Add(fieldName);
         if (!NumericIndex.TryGetValue(fieldName, out var fieldMap))
@@ -818,6 +824,8 @@ internal sealed class DocumentsWriterPerThread : IDisposable
             fieldMap = new Dictionary<int, double>();
             NumericIndex[fieldName] = fieldMap;
         }
+        if (keepEarlierValues && fieldMap.TryGetValue(docId, out double earlier))
+            AddExtraPoint(NumericExtraPoints, fieldName, docId, earlier);
         fieldMap[docId] = value;
 
         if (storeDocValues)
@@ -851,6 +859,14 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         values.Add(value);
     }
 
+    private void AddExtraPoint<T>(Dictionary<string, List<(int DocId, T Value)>> extras, string fieldName, int docId, T value)
+    {
+        if (!extras.TryGetValue(fieldName, out var points))
+            extras[fieldName] = points = [];
+        points.Add((docId, value));
+        _estimatedRamBytes += 16;
+    }
+
     private void AddSortedNumericDocValue(string fieldName, int docId, double value)
     {
         if (!SortedNumericDocValues.TryGetValue(fieldName, out var fieldMap))
@@ -876,6 +892,8 @@ internal sealed class DocumentsWriterPerThread : IDisposable
             fieldMap = new Dictionary<int, long>();
             Int64Index[fieldName] = fieldMap;
         }
+        if (fieldMap.TryGetValue(docId, out long earlier))
+            AddExtraPoint(Int64ExtraPoints, fieldName, docId, earlier);
         fieldMap[docId] = value;
 
         if (storeDocValues)

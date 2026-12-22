@@ -12,6 +12,11 @@ internal static class SegmentMergeDocValuesWriter
         internal int TotalDocs { get; }
         internal Dictionary<string, Dictionary<int, double>> NumericFields { get; } = new(StringComparer.Ordinal);
         internal Dictionary<string, Dictionary<int, long>> Int64Fields { get; } = new(StringComparer.Ordinal);
+        /// <summary>Companion points copied from source segments, in merged document IDs (ADR065).</summary>
+        internal Dictionary<string, List<(int DocId, double Value)>> NumericCompanionPoints { get; } = new(StringComparer.Ordinal);
+        internal Dictionary<string, List<(int DocId, long Value)>> Int64CompanionPoints { get; } = new(StringComparer.Ordinal);
+        /// <summary>Latitude and longitude fields of geo points, which never get companion points.</summary>
+        internal HashSet<string> GeoCoordinateFields { get; } = new(StringComparer.Ordinal);
         internal Dictionary<string, int[]> FieldLengths { get; } = new(StringComparer.Ordinal);
         internal Dictionary<string, double[]> NumericDocValues { get; } = new(StringComparer.Ordinal);
         internal Dictionary<string, HashSet<int>> NumericDocValuesPresence { get; } = new(StringComparer.Ordinal);
@@ -41,6 +46,7 @@ internal static class SegmentMergeDocValuesWriter
         var segInt64Index = ReadInt64Index(reader);
         AccumulateNumericIndexColumns(segNumericIndex, docIdMap, ctx);
         AccumulateInt64IndexColumns(segInt64Index, docIdMap, ctx);
+        AccumulateCompanionPoints(reader, segNumericIndex.Keys, segInt64Index.Keys, docIdMap, ctx);
         AccumulateFieldLengthColumns(segFieldLengths, docIdMap, ctx);
         AccumulateNumericDocValuesColumns(reader, docIdMap, ctx);
         AccumulateInt64DocValuesColumns(reader, docIdMap, ctx);
@@ -99,6 +105,41 @@ internal static class SegmentMergeDocValuesWriter
             }
         }
     }
+
+    private static void AccumulateCompanionPoints(
+        SegmentReader reader,
+        IEnumerable<string> numericFields,
+        IEnumerable<string> int64Fields,
+        int[] docIdMap,
+        State ctx)
+    {
+        foreach (string field in numericFields)
+        {
+            if (IsGeoCoordinate(reader, field))
+            {
+                ctx.GeoCoordinateFields.Add(field);
+                continue;
+            }
+
+            reader.VisitNumericCompanionPoints(field, (oldDocId, value) => AddMapped(ctx.NumericCompanionPoints, field, docIdMap, oldDocId, value));
+        }
+
+        foreach (string field in int64Fields)
+            reader.VisitInt64CompanionPoints(field, (oldDocId, value) => AddMapped(ctx.Int64CompanionPoints, field, docIdMap, oldDocId, value));
+    }
+
+    private static void AddMapped<T>(Dictionary<string, List<(int DocId, T Value)>> points, string field, int[] docIdMap, int oldDocId, T value)
+    {
+        if ((uint)oldDocId >= (uint)docIdMap.Length || docIdMap[oldDocId] < 0)
+            return;
+        if (!points.TryGetValue(field, out var list))
+            points[field] = list = [];
+        list.Add((docIdMap[oldDocId], value));
+    }
+
+    private static bool IsGeoCoordinate(SegmentReader reader, string field) =>
+        (field.EndsWith("_lat", StringComparison.Ordinal) || field.EndsWith("_lon", StringComparison.Ordinal))
+        && SpatialPointFieldCompatibility.Resolve(reader, field[..^4]) != SpatialPointFieldResolution.None;
 
     private static void AccumulateInt64IndexColumns(
         Dictionary<string, Dictionary<int, long>> columns,

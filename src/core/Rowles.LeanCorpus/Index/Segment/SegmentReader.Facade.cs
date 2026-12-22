@@ -702,6 +702,10 @@ public sealed partial class SegmentReader : IDisposable
     public List<(int DocId, double Value)> GetNumericPointsInSet(string field, IReadOnlySet<double> values) { using var lease = AcquireReadLease(); return lease.State.GetNumericPointsInSet(field, values); }
     public List<(int DocId, long Value)> GetInt64Range(string field, long min, long max) { using var lease = AcquireReadLease(); return lease.State.GetInt64Range(field, min, max); }
     internal bool VisitInt64Range(string field, long min, long max, Action<int, long> visitor) { using var lease = AcquireReadLease(); return lease.State.VisitInt64Range(field, min, max, visitor); }
+    internal bool HasNumericCompanionPoints(string field) { using var lease = AcquireReadLease(); return lease.State.HasNumericCompanionPoints(field); }
+    internal bool HasInt64CompanionPoints(string field) { using var lease = AcquireReadLease(); return lease.State.HasInt64CompanionPoints(field); }
+    internal void VisitNumericCompanionPoints(string field, Action<int, double> visitor) { using var lease = AcquireReadLease(); lease.State.VisitNumericCompanionPoints(field, visitor); }
+    internal void VisitInt64CompanionPoints(string field, Action<int, long> visitor) { using var lease = AcquireReadLease(); lease.State.VisitInt64CompanionPoints(field, visitor); }
     public List<(int DocId, long Value)> GetInt64PointsInSet(string field, IReadOnlySet<long> values) { using var lease = AcquireReadLease(); return lease.State.GetInt64PointsInSet(field, values); }
     public bool HasFieldValue(string field, int docId) { using var lease = AcquireReadLease(); return lease.State.HasFieldValue(field, docId); }
     public bool HasVectors { get { using var lease = AcquireReadLease(); return lease.State.HasVectors; } }

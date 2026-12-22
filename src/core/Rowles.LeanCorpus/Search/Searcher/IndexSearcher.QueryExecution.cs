@@ -1002,9 +1002,11 @@ public sealed partial class IndexSearcher
                     var rangeResults = reader.GetNumericRange(rq.Field, rq.Min, rq.Max);
                     float rqScore = rq.Boost != 1.0f ? rq.Boost : 1.0f;
                     reader.TryGetFieldBoosts(rq.Field, out var fieldBoosts);
+                    HashSet<int>? collected = reader.HasNumericCompanionPoints(rq.Field) ? [] : null;
                     foreach (var r in rangeResults)
                     {
-                        if (IsWithinRange(r.Value, rq.Min, rq.Max, rq.IncludeMin, rq.IncludeMax))
+                        if (IsWithinRange(r.Value, rq.Min, rq.Max, rq.IncludeMin, rq.IncludeMax)
+                            && (collected is null || collected.Add(r.DocId)))
                             results.Add(new ScoreDoc(r.DocId, ApplyFieldBoost(fieldBoosts, r.DocId, rqScore)));
                     }
                     break;
@@ -1014,6 +1016,7 @@ public sealed partial class IndexSearcher
                     var rangeResults = reader.GetInt64Range(irq.Field, irq.Min, irq.Max);
                     float score = irq.Boost;
                     reader.TryGetFieldBoosts(irq.Field, out var fieldBoosts);
+                    HashSet<int>? collected = reader.HasInt64CompanionPoints(irq.Field) ? [] : null;
                     foreach (var result in rangeResults)
                     {
                         if (IsWithinRange(
@@ -1021,7 +1024,8 @@ public sealed partial class IndexSearcher
                                 irq.Min,
                                 irq.Max,
                                 irq.IncludeMin,
-                                irq.IncludeMax))
+                                irq.IncludeMax)
+                            && (collected is null || collected.Add(result.DocId)))
                         {
                             results.Add(new ScoreDoc(
                                 result.DocId,

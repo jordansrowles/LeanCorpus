@@ -437,9 +437,12 @@ public sealed partial class IndexSearcher
         float score = query.Boost;
         reader.TryGetFieldBoosts(query.Field, out var fieldBoosts);
         var localCollector = collector;
+        // A repeated field can match through several values: collect each document once (ADR065).
+        HashSet<int>? collected = reader.HasNumericCompanionPoints(query.Field) ? [] : null;
         if (reader.VisitNumericRange(query.Field, query.Min, query.Max, (docId, value) =>
         {
-            if (IsWithinRange(value, query.Min, query.Max, query.IncludeMin, query.IncludeMax))
+            if (IsWithinRange(value, query.Min, query.Max, query.IncludeMin, query.IncludeMax)
+                && (collected is null || collected.Add(docId)))
                 localCollector.Collect(docBase + docId, ApplyFieldBoost(fieldBoosts, docId, score));
         }))
         {
@@ -477,9 +480,11 @@ public sealed partial class IndexSearcher
         int docBase = reader.DocBase;
         float score = Math.Abs(query.Boost - 1.0f) > 1e-6f ? query.Boost : 1.0f;
         var localCollector = collector;
+        HashSet<int>? collected = reader.HasInt64CompanionPoints(query.Field) ? [] : null;
         if (reader.VisitInt64Range(query.Field, query.Min, query.Max, (docId, value) =>
         {
-            if (IsWithinRange(value, query.Min, query.Max, query.IncludeMin, query.IncludeMax))
+            if (IsWithinRange(value, query.Min, query.Max, query.IncludeMin, query.IncludeMax)
+                && (collected is null || collected.Add(docId)))
                 localCollector.Collect(docBase + docId, ApplyFieldBoost(reader, docId, query.Field, score));
         }))
         {

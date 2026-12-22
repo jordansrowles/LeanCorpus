@@ -355,6 +355,7 @@ internal static class SegmentFlusher
                 if (points.Count > 0)
                     bkdData[field] = points;
             }
+            AddCompanionPoints(source.NumericExtraPoints, bkdData, docCount);
             if (bkdData.Count > 0)
                 BKDWriter.Write(basePath + ".bkd", bkdData, config.BKDMaxLeafSize);
         }
@@ -374,6 +375,7 @@ internal static class SegmentFlusher
                 if (points.Count > 0)
                     int64BkdData[field] = points;
             }
+            AddCompanionPoints(source.Int64ExtraPoints, int64BkdData, docCount);
             if (int64BkdData.Count > 0)
                 Int64BKDWriter.Write(basePath + ".bkdl", int64BkdData, config.BKDMaxLeafSize);
         }
@@ -933,6 +935,37 @@ internal static class SegmentFlusher
         return perm;
     }
 
+    /// <summary>Writes the earlier values of repeated numeric fields under their companion entries (ADR065).</summary>
+    private static void AddCompanionPoints<T>(
+        Dictionary<string, List<(int DocId, T Value)>> extras,
+        Dictionary<string, List<(T Value, int DocId)>> bkdData,
+        int docCount)
+    {
+        foreach (var (field, extraPoints) in extras)
+        {
+            var points = new List<(T Value, int DocId)>(extraPoints.Count);
+            foreach (var (docId, value) in extraPoints)
+            {
+                if (docId < docCount)
+                    points.Add((value, docId));
+            }
+            if (points.Count > 0)
+                bkdData[Index.Segment.NumericPointFields.Companion(field)] = points;
+        }
+    }
+
+    private static void RemapExtraPoints<T>(Dictionary<string, List<(int DocId, T Value)>> extras, int[] inversePerm)
+    {
+        foreach (var points in extras.Values)
+        {
+            for (int i = 0; i < points.Count; i++)
+            {
+                var (oldDoc, value) = points[i];
+                points[i] = (oldDoc < inversePerm.Length ? inversePerm[oldDoc] : oldDoc, value);
+            }
+        }
+    }
+
     private static double ResolveNumericSortValue(DwptFlushSnapshot source, SortField field, int docId)
     {
         if (source.SortedNumericDocValues.TryGetValue(field.FieldName, out var sortedValues)
@@ -1152,6 +1185,9 @@ internal static class SegmentFlusher
             }
             buffer.NumericIndex[field] = remapped;
         }
+
+        RemapExtraPoints(buffer.NumericExtraPoints, inversePerm);
+        RemapExtraPoints(buffer.Int64ExtraPoints, inversePerm);
 
         foreach (var field in buffer.Int64Index.Keys.ToArray())
         {
