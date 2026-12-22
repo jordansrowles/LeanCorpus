@@ -71,8 +71,8 @@ Resolution:
 - A background merge does not apply queued deletes. When its output is adopted under the write
   lock, the writer gives each kept document the admission number its source recorded, through the
   merge's document map, and drops the sources' entries. A source without an entry contributes 0:
-  all its documents precede every queued delete. Adoption already rejects a merge whose sources
-  gained deletions while it ran, so the numbers are read at adoption.
+  all its documents precede every queued delete. Deletes applied to the sources while the
+  merge ran are carried into its output first (ADR036), so the numbers are read at adoption.
 - Queued deletes are therefore only ever applied completely, never to a subset of segments. A query
   is always evaluated over the whole index, which matters for queries whose matches depend on the
   index, such as a fuzzy query with bounded expansions.
@@ -186,3 +186,4 @@ feature, to be proposed in its own issue if it is wanted.
 | --- | --- | --- | --- |
 | 2026-12-12 | Accepted | Original decision accepted. | #166 |
 | 2026-12-12 | Amended | PR review: queries are evaluated over the whole index, merges carry admission numbers instead of applying deletes to their sources, ranked queries are rejected after rewriting, and hard deletes precede soft deletes across term and query deletes. | #167 |
+| 2026-12-22 | Amended | Adoption carries deletes applied to the sources during a merge instead of rejecting it (ADR036). | 4.3.0 |

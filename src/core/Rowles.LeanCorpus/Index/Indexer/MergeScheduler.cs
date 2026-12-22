@@ -215,18 +215,18 @@ internal static class MergeScheduler
             var currentSegments = writer.CommittedSegments.ToDictionary(
                 static segment => segment.SegmentId, StringComparer.Ordinal);
 
-            // A delete may have committed while this merge was reading the source
-            // segments. Publishing that stale merge would resurrect deleted docs.
-            for (int i = 0; i < sources.Length; i++)
+            foreach (var source in sources)
             {
-                if (!currentSegments.TryGetValue(sources[i].SegmentId, out var current) ||
-                    current.DelGeneration != sources[i].DelGeneration ||
-                    current.LiveDocCount != sources[i].LiveDocCount ||
-                    current.EarliestSoftDeleteTimestamp != sources[i].EarliestSoftDeleteTimestamp)
-                {
+                if (!currentSegments.ContainsKey(source.SegmentId))
                     return false;
-                }
             }
+
+            // Deletes may have been applied to the sources while this merge was reading them. Without
+            // them the output would bring deleted documents back. This can fail, so it comes before
+            // any change to the writer's segment set.
+            if (!DeletionApplier.CarryDeletions(
+                    writer.Directory.DirectoryPath, sources, currentSegments, merged, documentMaps, writer.CommitGeneration))
+                return false;
 
             var sourceIds = new HashSet<string>(
                 sources.Select(static source => source.SegmentId), StringComparer.Ordinal);

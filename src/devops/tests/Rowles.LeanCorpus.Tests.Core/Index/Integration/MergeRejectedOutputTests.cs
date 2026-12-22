@@ -8,10 +8,9 @@ using Rowles.LeanCorpus.Tests.Shared.Fixtures;
 namespace Rowles.LeanCorpus.Tests.Core.Index;
 
 /// <summary>
-/// Deterministic background-merge checks for the three non-adoption outcomes: cancellation before merge
-/// work, cancellation after completed output but before adoption, and completed output rejected because
-/// a source segment changed. Each must keep the previous commit readable, publish nothing, release source
-/// reservations and leave no destination segment files behind.
+/// Deterministic background-merge checks for cancellation before merge work and after completed output but
+/// before adoption. Each must keep the previous commit readable, publish nothing, release source reservations
+/// and leave no destination segment files behind. A source that gained deletes does not reject the output.
 /// </summary>
 [Category(TestCategory.Integration)]
 [Area(TestArea.Index)]
@@ -89,12 +88,12 @@ public sealed class MergeRejectedOutputTests : IClassFixture<TestDirectoryFixtur
         AssertCommittedSourcesReadable(directory);
     }
 
-    [Theory(DisplayName = "Completed merge output rejected after a source change is removed and not published")]
+    [Theory(DisplayName = "Completed merge output is kept after a source gains a delete, and no files are left unowned")]
     [MemberData(nameof(CompoundModes))]
-    public async Task StaleSourceRejection_RemovesCompletedDestination(bool useCompoundFile)
+    public async Task SourceGainsDelete_KeepsCompletedDestination(bool useCompoundFile)
     {
         var policy = new OnceEnabledMergePolicy();
-        using var directory = new MMapDirectory(NewPath(nameof(StaleSourceRejection_RemovesCompletedDestination), useCompoundFile));
+        using var directory = new MMapDirectory(NewPath(nameof(SourceGainsDelete_KeepsCompletedDestination), useCompoundFile));
         using var writer = new IndexWriter(directory, Config(policy, metrics: null, useCompoundFile));
         IndexSources(writer);
         var committedIds = SegmentIds(writer);
@@ -113,8 +112,7 @@ public sealed class MergeRejectedOutputTests : IClassFixture<TestDirectoryFixtur
         await writer.MergeTask.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
 
         Assert.Empty(writer.ReservedMergeSegments);
-        Assert.Empty(writer.ObsoleteMergeSegments);
-        Assert.All(committedIds, id => Assert.Contains(id, SegmentIds(writer)));
+        Assert.All(committedIds, id => Assert.DoesNotContain(id, SegmentIds(writer)));
 
         // Commit publishes the update's flushed segment, so every remaining segment file is then owned.
         writer.Commit();

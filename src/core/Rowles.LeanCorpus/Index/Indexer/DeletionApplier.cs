@@ -115,22 +115,100 @@ internal static class DeletionApplier
             if (changed)
             {
                 changedSegments++;
-                // A reader or merge can still select an earlier uncommitted delete.
-                // Never overwrite its generation when another update precedes commit.
-                int pendingGen = Math.Max(checked(commitGeneration + 1), checked((seg.DelGeneration ?? -1) + 1));
-                var newDelPath = basePath + $"_gen_{pendingGen}.del";
-                while (FileOpenRetry.FileExists(newDelPath))
-                    newDelPath = basePath + $"_gen_{checked(++pendingGen)}.del";
-                LiveDocs.Serialise(newDelPath, liveDocs, durable: false);
-                seg.DelGeneration = pendingGen;
-                seg.LiveDocCount = liveDocs.LiveCount;
-                seg.EarliestSoftDeleteTimestamp = liveDocs.EarliestSoftDeleteTimestamp;
+                WriteNextGeneration(basePath, seg, liveDocs, commitGeneration);
                 UpdateSegmentStatistics(basePath, seg, segmentReader, liveDocs);
             }
         }
 
         stopwatch.Stop();
         metrics.RecordDeleteApplication(stopwatch.Elapsed, pendingDeletes.Count + queryDeletes.Count, changedSegments);
+    }
+
+    /// <summary>
+    /// Carries deletes applied to a merge's sources while it ran into its completed output, through
+    /// the merge's document map (ADR036). <paramref name="current"/> holds the writer's state of each
+    /// source; a source whose state still matches the one the merge read is skipped.
+    /// </summary>
+    /// <returns>
+    /// <see langword="false"/>, with nothing written, when a source lost a delete the merge acted on, as
+    /// a rollback does. The merge may already have dropped that document, so its output must be rejected.
+    /// </returns>
+    internal static bool CarryDeletions(
+        string directoryPath,
+        IReadOnlyList<SegmentInfo> sources,
+        IReadOnlyDictionary<string, SegmentInfo> current,
+        SegmentInfo merged,
+        IReadOnlyDictionary<string, int[]>? documentMaps,
+        int commitGeneration)
+    {
+        string mergedBasePath = Path.Combine(directoryPath, merged.SegmentId);
+        LiveDocs? mergedLiveDocs = null;
+        bool changed = false;
+        foreach (var source in sources)
+        {
+            var latest = current[source.SegmentId];
+            if (latest.DelGeneration == source.DelGeneration
+                && latest.LiveDocCount == source.LiveDocCount
+                && latest.EarliestSoftDeleteTimestamp == source.EarliestSoftDeleteTimestamp)
+                continue;
+
+            string sourceBasePath = Path.Combine(directoryPath, source.SegmentId);
+            var liveDocs = DeletionStateValidator.RequireValid(sourceBasePath, latest);
+            var mergedFrom = DeletionStateValidator.RequireValid(sourceBasePath, source);
+            if (!KeepsEveryDelete(mergedFrom, liveDocs))
+                return false;
+            if (liveDocs is null)
+                continue;
+            if (documentMaps is null || !documentMaps.TryGetValue(source.SegmentId, out var map))
+                throw new InvalidOperationException($"Merge output '{merged.SegmentId}' has no document map for source '{source.SegmentId}'.");
+
+            mergedLiveDocs ??= DeletionStateValidator.RequireValid(mergedBasePath, merged) ?? new LiveDocs(merged.DocCount);
+            foreach (int sourceDocId in liveDocs.DeletedBitmap)
+            {
+                int mergedDocId = map[sourceDocId];
+                if (mergedDocId < 0)
+                    continue;
+                if (liveDocs.SoftDeleteTimestamps is { } timestamps && timestamps.TryGetValue(sourceDocId, out long timestamp))
+                    mergedLiveDocs.SoftDelete(mergedDocId, timestamp);
+                else
+                    mergedLiveDocs.Delete(mergedDocId);
+                changed = true;
+            }
+        }
+
+        // The next commit rebuilds the statistics, because the live count no longer matches them.
+        if (changed)
+            WriteNextGeneration(mergedBasePath, merged, mergedLiveDocs!, commitGeneration);
+        return true;
+    }
+
+    /// <summary>Whether every document deleted in <paramref name="earlier"/> is at least as deleted in <paramref name="latest"/>.</summary>
+    private static bool KeepsEveryDelete(LiveDocs? earlier, LiveDocs? latest)
+    {
+        if (earlier is null)
+            return true;
+        foreach (int docId in earlier.DeletedBitmap)
+        {
+            if (latest is null || latest.IsLive(docId))
+                return false;
+            if (latest.IsSoftDeleted(docId) && !earlier.IsSoftDeleted(docId))
+                return false;
+        }
+        return true;
+    }
+
+    private static void WriteNextGeneration(string basePath, SegmentInfo segment, LiveDocs liveDocs, int commitGeneration)
+    {
+        // A reader or merge can still select an earlier uncommitted delete.
+        // Never overwrite its generation when another update precedes commit.
+        int generation = Math.Max(checked(commitGeneration + 1), checked((segment.DelGeneration ?? -1) + 1));
+        string path = basePath + $"_gen_{generation}.del";
+        while (FileOpenRetry.FileExists(path))
+            path = basePath + $"_gen_{checked(++generation)}.del";
+        LiveDocs.Serialise(path, liveDocs, durable: false);
+        segment.DelGeneration = generation;
+        segment.LiveDocCount = liveDocs.LiveCount;
+        segment.EarliestSoftDeleteTimestamp = liveDocs.EarliestSoftDeleteTimestamp;
     }
 
     private static bool AnyAdmitted(
