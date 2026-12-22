@@ -138,6 +138,9 @@ internal static class MergeScheduler
         int outputOrdinal,
         int commitGeneration)
     {
+        SegmentMerger? merger = null;
+        SegmentInfo? merged = null;
+        bool adopted = false;
         try
         {
             if (writer.MergeCts.IsCancellationRequested)
@@ -145,7 +148,7 @@ internal static class MergeScheduler
 
             writer.NotifySyncPoint(WriterSyncPoint.MergeStarting);
             int nextOrdinal = outputOrdinal;
-            var merger = new SegmentMerger(writer.Directory, writer.Config.MergePolicy,
+            merger = new SegmentMerger(writer.Directory, writer.Config.MergePolicy,
                 writer.Config.PostingsSkipInterval, writer.Config.SoftDeleteRetentionSeconds,
                 writer.Config.HnswBuildConfig, useCompoundFile: writer.Config.UseCompoundFile,
                 destinationVectorQuantisation: writer.Config.VectorQuantisation,
@@ -162,18 +165,20 @@ internal static class MergeScheduler
                 MergeCancellation = writer.MergeCts.Token,
                 CheckpointReached = writer.MergeCheckpointObserver
             };
-            var merged = merger.MergeAll(sources.ToList(), ref nextOrdinal, commitGeneration);
-            if (merged is null)
-                return false;
-
-            if (TryAdopt(writer, sources, merged, merger.LastDocumentMaps))
-                return true;
-            DiscardRejectedOutput(merger, merged);
-            return false;
+            merged = merger.MergeAll(sources.ToList(), ref nextOrdinal, commitGeneration);
+            adopted = TryAdopt(writer, sources, merged, merger.LastDocumentMaps);
+            return adopted;
         }
         catch (OperationCanceledException) when (writer.MergeCts.IsCancellationRequested)
         {
             // Disposal stopped the merge at a checkpoint; the merger has already deleted its partial output.
+            return false;
+        }
+        catch (Exception ex) when (CouldNotWriteOutput(ex))
+        {
+            // A merge only reads committed segments and writes new files, so this costs the merge and
+            // nothing else. The sources stay in place and the next commit schedules a merge again.
+            Diagnostics.LeanCorpusActivitySource.TraceSwallowed(ex, "background-merge-retryable");
             return false;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -184,6 +189,8 @@ internal static class MergeScheduler
         }
         finally
         {
+            if (!adopted && merged is not null)
+                DiscardRejectedOutput(merger!, merged);
             sourceFiles.Dispose();
             lock (writer.MergeLock)
             {
@@ -195,6 +202,14 @@ internal static class MergeScheduler
         }
     }
 
+    /// <summary>
+    /// Whether a merge failed on ordinary file access, such as a full disk or a denied write. A missing
+    /// source file or damaged contents have their own exception types: they mean the index itself is
+    /// damaged, so they still stop the writer.
+    /// </summary>
+    internal static bool CouldNotWriteOutput(Exception exception)
+        => exception is UnauthorizedAccessException || exception.GetType() == typeof(IOException);
+
     private static long SumBytes(SegmentInfo[] segments)
     {
         long bytes = 0;
@@ -203,9 +218,12 @@ internal static class MergeScheduler
         return bytes;
     }
 
-    /// <summary>Publishes completed output into the writer's segment set unless it must be rejected.</summary>
+    /// <summary>
+    /// Publishes completed output into the writer's segment set unless it must be rejected. A merge has no
+    /// output when no source document was live or retained; the sources are then removed without a replacement.
+    /// </summary>
     private static bool TryAdopt(
-        IndexWriter writer, SegmentInfo[] sources, SegmentInfo merged, IReadOnlyDictionary<string, int[]>? documentMaps)
+        IndexWriter writer, SegmentInfo[] sources, SegmentInfo? merged, IReadOnlyDictionary<string, int[]>? documentMaps)
     {
         lock (writer.WriteLock)
         {
@@ -221,27 +239,40 @@ internal static class MergeScheduler
                     return false;
             }
 
+            if (merged is null && !sources.All(source => HasNothingToKeep(source, currentSegments[source.SegmentId])))
+                return false;
+
             // Deletes may have been applied to the sources while this merge was reading them. Without
             // them the output would bring deleted documents back. This can fail, so it comes before
             // any change to the writer's segment set.
-            if (!DeletionApplier.CarryDeletions(
+            if (merged is not null && !DeletionApplier.CarryDeletions(
                     writer.Directory.DirectoryPath, sources, currentSegments, merged, documentMaps, writer.CommitGeneration))
                 return false;
 
             var sourceIds = new HashSet<string>(
                 sources.Select(static source => source.SegmentId), StringComparer.Ordinal);
             writer.CommittedSegments.RemoveAll(segment => sourceIds.Contains(segment.SegmentId));
-            writer.CommittedSegments.Add(merged);
+            if (merged is not null)
+                writer.CommittedSegments.Add(merged);
             // Queued deletes have not been applied to the sources, so the output keeps each
             // document's admission number and the next full application filters by it (ADR061).
             writer.CarryAdmissionSequences(sources, merged, documentMaps);
-            writer.UnpublishedMergeOutputs.Add(merged.SegmentId);
+            if (merged is not null)
+                writer.UnpublishedMergeOutputs.Add(merged.SegmentId);
             foreach (string sourceId in sourceIds)
                 writer.ObsoleteMergeSegments.Add(sourceId);
             writer.ContentChangedSinceCommit = true;
             return true;
         }
     }
+
+    // The merge found nothing to keep in the captured state. That still holds if the state is unchanged, or
+    // if every document is hard-deleted now.
+    private static bool HasNothingToKeep(SegmentInfo captured, SegmentInfo current)
+        => (current.DelGeneration == captured.DelGeneration
+                && current.LiveDocCount == captured.LiveDocCount
+                && current.EarliestSoftDeleteTimestamp == captured.EarliestSoftDeleteTimestamp)
+            || (current.LiveDocCount == 0 && current.EarliestSoftDeleteTimestamp is null);
 
     /// <summary>
     /// Deletes a completed destination that was never adopted. No commit or reader references it, so

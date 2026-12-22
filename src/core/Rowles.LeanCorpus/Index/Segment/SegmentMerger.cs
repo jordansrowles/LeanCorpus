@@ -250,6 +250,15 @@ public sealed class SegmentMerger
         return MergeSegments(segments, ref nextSegmentOrdinal, commitGeneration);
     }
 
+    /// <summary>Whether rewriting the segment on its own would drop deleted documents from it.</summary>
+    internal bool HasReclaimableDocuments(SegmentInfo segment)
+    {
+        if (segment.LiveDocCount == segment.DocCount)
+            return false;
+        using var reader = new SegmentReader(_directory, segment, FileCatalog);
+        return SegmentMergePlanner.DropsAnyDocument(reader, segment, _softDeleteRetentionSeconds);
+    }
+
     private SegmentInfo? MergeSegments(List<SegmentInfo> segments, ref int nextSegmentOrdinal, int commitGeneration)
     {
         VectorCodecFiles.EnsureCanCreate(_destinationVectorQuantisation);

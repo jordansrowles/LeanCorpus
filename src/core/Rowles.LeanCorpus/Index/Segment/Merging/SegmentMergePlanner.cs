@@ -350,6 +350,21 @@ internal static class SegmentMergePlanner
         return droppedBlocks;
     }
 
+    /// <summary>
+    /// Whether merging the segment now would drop at least one document. Soft deletes still inside
+    /// their retention time are kept by a merge, so they do not count.
+    /// </summary>
+    internal static bool DropsAnyDocument(SegmentReader reader, SegmentInfo segment, double softDeleteRetentionSeconds)
+    {
+        long softDeleteCutoff = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - (long)(softDeleteRetentionSeconds * 1000);
+        for (int docId = 0; docId < segment.DocCount; docId++)
+        {
+            if (!IsRetainedDuringMerge(reader, segment, docId, softDeleteCutoff))
+                return true;
+        }
+        return false;
+    }
+
     private static bool IsRetainedDuringMerge(
         SegmentReader reader,
         SegmentInfo segment,

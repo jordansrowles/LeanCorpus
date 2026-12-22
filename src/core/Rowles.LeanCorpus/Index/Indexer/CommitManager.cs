@@ -624,9 +624,6 @@ internal static class CommitManager
         context.EndPhase(CommitPhase.Flush);
         ApplyPendingDeletes(writer, context);
 
-        if (writer.CommittedSegments.Count <= 1)
-            return PublishIfChanged(writer, context, 0);
-
         var segmentsToMerge = writer.CommittedSegments.ToList();
         var protectedSegments = SnapshotManager.GetSnapshotProtectedSegments(writer);
 
@@ -634,28 +631,26 @@ internal static class CommitManager
             .Where(s => !protectedSegments.Contains(s.SegmentId))
             .ToList();
 
-        if (mergeable.Count < 2)
+        // A lone segment is rewritten only when that reclaims deleted documents.
+        var merger = CreateForegroundMerger(writer);
+        if (mergeable.Count == 0 || (mergeable.Count == 1 && !merger.HasReclaimableDocuments(mergeable[0])))
             return PublishIfChanged(writer, context, 0);
 
         int mergeableCount = mergeable.Count;
 
         context.BeginPhase(CommitPhase.Merge);
-        var merger = CreateForegroundMerger(writer);
         int localOrdinal = writer.ReserveSegmentOrdinal();
         var merged = merger.MergeAll(mergeable, ref localOrdinal, writer.CommitGeneration);
         context.EndPhase(CommitPhase.Merge);
 
-        if (merged is null)
-        {
-            // All docs in the source segments are dead. Preserve source
-            // segments rather than silently dropping them.
-            return PublishIfChanged(writer, context, 0);
-        }
-
         foreach (var seg in mergeable)
             writer.CommittedSegments.Remove(seg);
-        writer.CommittedSegments.Add(merged);
-        writer.UnpublishedMergeOutputs.Add(merged.SegmentId);
+        // No output means no source document was live or retained, so the sources go without a replacement.
+        if (merged is not null)
+        {
+            writer.CommittedSegments.Add(merged);
+            writer.UnpublishedMergeOutputs.Add(merged.SegmentId);
+        }
         writer.ContentChangedSinceCommit = true;
 
         PublishMaintenanceCommit(writer, context, mergeable);
@@ -755,11 +750,16 @@ internal static class CommitManager
         IndexWriter writer, CommitDiagnosticsContext context, int maxSegments, List<SegmentInfo> consumed)
     {
         var segments = writer.CommittedSegments.ToList();
-        if (segments.Count <= maxSegments)
+        // One segment is the target of ForceMerge(1), so a lone segment is rewritten when that reclaims
+        // deleted documents. A larger limit that is already met leaves every segment as it is.
+        bool reclaimLoneSegment = maxSegments == 1 && segments.Count == 1
+            && CreateForegroundMerger(writer).HasReclaimableDocuments(segments[0]);
+        if (segments.Count <= maxSegments && !reclaimLoneSegment)
             return 0;
 
+        int minimumSources = reclaimLoneSegment ? 1 : 2;
         var groups = PartitionContiguous(segments, maxSegments);
-        var jobs = groups.Where(static group => group.Count >= 2).ToArray();
+        var jobs = groups.Where(group => group.Count >= minimumSources).ToArray();
         if (jobs.Length == 0)
             return 0;
 
@@ -823,22 +823,18 @@ internal static class CommitManager
         var adopted = new List<SegmentInfo>(groups.Count);
         foreach (var group in groups)
         {
-            if (group.Count < 2)
+            if (group.Count < minimumSources)
             {
                 adopted.AddRange(group);
                 continue;
             }
 
-            var output = outputs[job++];
-            if (output is null)
+            // No output means no document in the group was live or retained, so the group goes without a replacement.
+            if (outputs[job++] is { } output)
             {
-                // Every document in the group is dead: keep the sources rather than dropping them.
-                adopted.AddRange(group);
-                continue;
+                adopted.Add(output);
+                writer.UnpublishedMergeOutputs.Add(output.SegmentId);
             }
-
-            adopted.Add(output);
-            writer.UnpublishedMergeOutputs.Add(output.SegmentId);
             consumed.AddRange(group);
             merged += group.Count;
         }
@@ -959,18 +955,14 @@ internal static class CommitManager
             var merged = merger.MergeAll(toMerge, ref localOrdinal, writer.CommitGeneration);
             context.EndPhase(CommitPhase.Merge);
 
-            if (merged is null)
-            {
-                // All docs in the source segments are dead (deleted or soft-deleted
-                // past retention). Preserve source segments rather than silently
-                // dropping them with no replacement.
-                break;
-            }
-
             foreach (var seg in toMerge)
                 writer.CommittedSegments.Remove(seg);
-            writer.CommittedSegments.Add(merged);
-            writer.UnpublishedMergeOutputs.Add(merged.SegmentId);
+            // No output means no source document was live or retained.
+            if (merged is not null)
+            {
+                writer.CommittedSegments.Add(merged);
+                writer.UnpublishedMergeOutputs.Add(merged.SegmentId);
+            }
             writer.ContentChangedSinceCommit = true;
 
             allConsumed.AddRange(toMerge);

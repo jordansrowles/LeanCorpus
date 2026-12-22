@@ -137,7 +137,9 @@ Reduce the number of segments in the index:
 writer.ForceMerge(maxSegments: 1);
 ```
 
-`ForceMerge` consolidates segments down to `maxSegments`. A single-segment merge eliminates all deleted documents and produces the smallest possible index. Merges are I/O-intensive, so call it during maintenance windows, not on every commit. An index that already has at most `maxSegments` segments is left as it is, deleted documents included. `Compact()` does the same for an index with one segment.
+`ForceMerge` consolidates segments down to `maxSegments`. A single-segment merge eliminates all deleted documents and produces the smallest possible index. Merges are I/O-intensive, so call it during maintenance windows, not on every commit. `ForceMerge(1)` and `Compact()` also rewrite an index that is already one segment if that removes deleted documents. Before 4.3 they left it alone, so the space was never reclaimed. Soft-deleted documents are kept until their retention time ends, so they do not cause a rewrite. With a higher `maxSegments`, an index already within the limit is left as it is. Segments in which every document is deleted are removed by the next merge that includes them.
+
+If a background merge cannot write its output, for example because the disk is full, the merge is dropped and tried again after a later commit. The writer stays usable. A merge that finds a missing or damaged file still stops the writer.
 
 Documents can be deleted while a background merge runs. The merge is kept and the deletes move to the merged segment, so those documents stay hidden and a later merge reclaims their space. Before 4.3, such a merge was thrown away and started again.
 

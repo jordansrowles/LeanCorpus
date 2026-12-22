@@ -229,7 +229,7 @@ public sealed class PhysicalIndexRuntimeResourceTests
     public async Task FailedBackgroundMergePoisonsWritesAndRetainsTheCommittedReader()
     {
         string path = NewPath();
-        var failure = new IOException("controlled background merge failure");
+        var failure = new InvalidDataException("controlled background merge failure");
         var runtime = Open(path, new IndexWriterConfig
         {
             DurableCommits = false, MaxBufferedDocs = 1, MergeThreshold = 2,

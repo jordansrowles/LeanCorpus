@@ -63,6 +63,86 @@ public sealed class MergeFailureTests : IClassFixture<TestDirectoryFixture>
         }
     }
 
+    [Theory(DisplayName = "Background merge that cannot write its output leaves the writer usable and is retried")]
+    [InlineData(false, "postings")]
+    [InlineData(true, "finalise")]
+    public void BackgroundMergeWriteFailure_IsRetried(bool denied, string stage)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var dirPath = SubDir($"bg_merge_retry_{denied}");
+        using var dir = new MMapDirectory(dirPath);
+        using (var writer = new IndexWriter(dir, new IndexWriterConfig { MergePolicy = new TieredMergePolicy(2) }))
+        {
+            int failures = 0;
+            using var hooks = new WriterTestHooks(writer);
+            hooks.MergeCheckpoint = reached =>
+            {
+                if (reached == stage && Interlocked.Exchange(ref failures, 1) == 0)
+                    throw denied ? new UnauthorizedAccessException("injected") : new IOException("injected: disk full");
+            };
+            writer.AddDocument(MakeDoc("doc-0", "first"));
+            writer.Commit();
+            writer.AddDocument(MakeDoc("doc-1", "second"));
+            writer.Commit();
+            writer.WaitForMerges(token);
+
+            Assert.Equal(1, failures);
+            Assert.Equal(2, writer.CommittedSegments.Count);
+            Assert.Equal(2, Directory.GetFiles(dirPath, "*.seg").Length);
+            Assert.Equal(2, Directory.GetFiles(dirPath, "*.dic").Length);
+
+            writer.AddDocument(MakeDoc("doc-2", "third"));
+            writer.Commit();
+            writer.WaitForMerges(token);
+            writer.Commit();
+            Assert.True(writer.CommittedSegments.Count < 3, "The merge was not tried again.");
+        }
+
+        using var searcher = new IndexSearcher(new MMapDirectory(dirPath));
+        Assert.Equal(3, searcher.Search(new MatchAllDocsQuery(), 10, token).TotalHits);
+    }
+
+    [Fact(DisplayName = "Damaged or missing merge sources are not treated as a failed write")]
+    public void DamagedSources_AreNotRetryable()
+    {
+        Assert.True(MergeScheduler.CouldNotWriteOutput(new IOException()));
+        Assert.True(MergeScheduler.CouldNotWriteOutput(new UnauthorizedAccessException()));
+        Assert.False(MergeScheduler.CouldNotWriteOutput(new FileNotFoundException()));
+        Assert.False(MergeScheduler.CouldNotWriteOutput(new EndOfStreamException()));
+        Assert.False(MergeScheduler.CouldNotWriteOutput(new InvalidDataException()));
+        Assert.False(MergeScheduler.CouldNotWriteOutput(new OutOfMemoryException()));
+    }
+
+    [Fact(DisplayName = "Background merge of fully deleted segments drops them")]
+    public void BackgroundMerge_DropsFullyDeletedSegments()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var dirPath = SubDir("bg_merge_dead");
+        using var dir = new MMapDirectory(dirPath);
+        using (var writer = new IndexWriter(dir, new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance }))
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                writer.AddDocument(MakeDoc($"doc-{i}", "text"));
+                writer.Commit();
+            }
+        }
+        using (var writer = new IndexWriter(dir, new IndexWriterConfig { MergePolicy = new TieredMergePolicy(2) }))
+        {
+            writer.DeleteDocuments(new MatchAllDocsQuery());
+            writer.Commit();
+            writer.WaitForMerges(token);
+            Assert.Empty(writer.CommittedSegments);
+            writer.Commit();
+            Assert.Empty(Directory.GetFiles(dirPath, "seg_*"));
+            writer.AddDocument(MakeDoc("doc-9", "text"));
+            writer.Commit();
+        }
+
+        using var searcher = new IndexSearcher(new MMapDirectory(dirPath));
+        Assert.Equal(1, searcher.Search(new MatchAllDocsQuery(), 10, token).TotalHits);
+    }
+
     private static LeanDocument MakeDoc(string id, string body)
     {
         var doc = new LeanDocument();

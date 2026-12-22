@@ -181,13 +181,15 @@ public sealed partial class IndexWriter
     /// Caller holds <see cref="WriteLock"/>.
     /// </summary>
     internal void CarryAdmissionSequences(
-        IReadOnlyList<SegmentInfo> sources, SegmentInfo merged, IReadOnlyDictionary<string, int[]>? documentMaps)
+        IReadOnlyList<SegmentInfo> sources, SegmentInfo? merged, IReadOnlyDictionary<string, int[]>? documentMaps)
     {
         Debug.Assert(_writeLock.IsHeldByCurrentThread, "CarryAdmissionSequences requires the caller to hold the write lock.");
         long[]? carried = null;
         foreach (var source in sources)
         {
             // A source without a filter holds only documents admitted before every queued delete.
+            if (merged is null)
+                break;
             if (_segmentDeleteFilters.Get(source.SegmentId) is not { } filter)
                 continue;
             if (documentMaps is null || !documentMaps.TryGetValue(source.SegmentId, out var map))
@@ -208,7 +210,7 @@ public sealed partial class IndexWriter
 
         foreach (var source in sources)
             _segmentDeleteFilters.Remove(source.SegmentId);
-        if (carried is not null && _deleteQueue.Count > 0)
+        if (merged is not null && carried is not null && _deleteQueue.Count > 0)
             _segmentDeleteFilters.Retain(merged.SegmentId, carried);
     }
 
