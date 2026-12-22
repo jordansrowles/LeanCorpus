@@ -4,12 +4,21 @@ on:
   push:
     branches: [main, vnext]
   workflow_dispatch:
+    inputs:
+      macos:
+        description: Also run the macOS jobs (hosted macOS runners are often not allocated)
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       selection:
         description: Compact DevOps plan for a pull request. An empty value runs integration.
         type: string
         default: ''
+      macos:
+        description: Also run the macOS jobs (hosted macOS runners are often not allocated)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -17,21 +26,16 @@ permissions:
 env:
   CI_RANGE: ${{ fromJSON(inputs.selection || '{}').range }}
 
+# macOS jobs are off unless the run asks for them (the macos input) or the repository variable
+# LEANCORPUS_MACOS_CI is 'true'. Each macOS matrix entry is added only then, so no job waits for a runner.
+
 jobs:
   managed-devops-foundation:
     if: inputs.selection == ''
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - platform: linux-x64
-            runner: ubuntu-latest
-          - platform: linux-arm64
-            runner: ubuntu-24.04-arm
-          - platform: osx-arm64
-            runner: macos-15
-          - platform: win-x64
-            runner: windows-2025
+        include: ${{ fromJSON(format('[{0}{1}]', '{"platform":"linux-x64","runner":"ubuntu-latest"},{"platform":"linux-arm64","runner":"ubuntu-24.04-arm"},{"platform":"win-x64","runner":"windows-2025"}', (inputs.macos || vars.LEANCORPUS_MACOS_CI == 'true') && ',{"platform":"osx-arm64","runner":"macos-15"}' || '')) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
@@ -563,19 +567,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - platform: linux-x64
-            runner: ubuntu-24.04
-            rid: linux-x64
-          - platform: linux-arm64
-            runner: ubuntu-24.04-arm
-            rid: linux-arm64
-          - platform: windows-x64
-            runner: windows-2025
-            rid: win-x64
-          - platform: macos-arm64
-            runner: macos-15
-            rid: osx-arm64
+        include: ${{ fromJSON(format('[{0}{1}]', '{"platform":"linux-x64","runner":"ubuntu-24.04","rid":"linux-x64"},{"platform":"linux-arm64","runner":"ubuntu-24.04-arm","rid":"linux-arm64"},{"platform":"windows-x64","runner":"windows-2025","rid":"win-x64"}', (inputs.macos || vars.LEANCORPUS_MACOS_CI == 'true') && ',{"platform":"macos-arm64","runner":"macos-15","rid":"osx-arm64"}' || '')) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:

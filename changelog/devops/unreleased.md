@@ -45,6 +45,8 @@
 
 ## Changed
 
+- The macOS jobs in Build and Release qualification are off by default, because hosted macOS runners are often not allocated. Tick `macos` when dispatching, or set the repository variable `LEANCORPUS_MACOS_CI` to `true`.
+
 - The homepage groups build, NuGet, download, framework, AOT, documentation and changelog badges, with explicit Live, Main and vNext version badges.
 
 - The homepage moves Feature tour above the code examples and adds cards for embedded search, typed mapping, document modelling, configuration, production, recovery, highlighting, geo search, query syntax, pagination and rescoring.
