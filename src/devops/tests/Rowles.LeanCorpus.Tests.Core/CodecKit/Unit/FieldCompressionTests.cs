@@ -177,6 +177,62 @@ public class FieldCompressionTests : IDisposable
         Assert.True(customCodec.DecompressCalls > 0);
     }
 
+    /// <summary>
+    /// Merging and AddIndexes rewrite stored fields with the writer's policy, not the default.
+    /// </summary>
+    [Theory]
+    [InlineData(FieldCompressionPolicy.None)]
+    [InlineData(FieldCompressionPolicy.Lz4)]
+    [InlineData(FieldCompressionPolicy.Zstandard)]
+    [InlineData(FieldCompressionPolicy.Brotli)]
+    public void MergedSegments_KeepTheWritersCompressionPolicy(FieldCompressionPolicy policy)
+    {
+        var dir = SubDir("merge_" + policy);
+        IndexWriterConfig Config(int maxBufferedDocs = 10) => new()
+        {
+            CompressionPolicy = policy,
+            MergePolicy = NoMergePolicy.Instance,
+            MaxBufferedDocs = maxBufferedDocs,
+            UseCompoundFile = false,
+        };
+        IndexDocs(dir, Config(), count: 40);
+        Assert.True(IndexRecovery.RecoverLatestCommit(dir, cleanupOrphans: false)!.SegmentIds.Count > 1);
+        using (var writer = new IndexWriter(new MMapDirectory(dir), Config()))
+        {
+            writer.ForceMerge(1);
+            writer.Commit();
+        }
+
+        Assert.Equal(policy, Assert.Single(LiveStoredFieldPolicies(dir)));
+
+        var target = SubDir("addindexes_" + policy);
+        using (var source = new MMapDirectory(dir))
+        using (var writer = new IndexWriter(new MMapDirectory(target), Config()))
+        {
+            writer.AddIndexes(source);
+            writer.Commit();
+        }
+
+        Assert.All(LiveStoredFieldPolicies(target), merged => Assert.Equal(policy, merged));
+        using var searcher = new IndexSearcher(new MMapDirectory(target));
+        Assert.Equal(40, searcher.Stats.TotalDocCount);
+        for (int docId = 0; docId < 40; docId++)
+            Assert.Single(searcher.GetStoredFields(docId)["body"]);
+    }
+
+    private static IReadOnlyList<FieldCompressionPolicy> LiveStoredFieldPolicies(string dir)
+    {
+        var policies = new List<FieldCompressionPolicy>();
+        foreach (var segmentId in IndexRecovery.RecoverLatestCommit(dir, cleanupOrphans: false)!.SegmentIds)
+        {
+            using var reader = StoredFieldsReader.Open(
+                Path.Combine(dir, segmentId + ".fdt"), Path.Combine(dir, segmentId + ".fdx"));
+            policies.Add(reader.Compression);
+        }
+
+        return policies;
+    }
+
     private static long GetFdtSize(string dir)
     {
         return Directory.GetFiles(dir, "*.fdt")

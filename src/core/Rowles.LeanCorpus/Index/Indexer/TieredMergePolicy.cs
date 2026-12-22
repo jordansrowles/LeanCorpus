@@ -1,7 +1,15 @@
 namespace Rowles.LeanCorpus.Index.Indexer;
 
-/// <summary>Selects balanced merges using physical bytes and reclaimable deletions.</summary>
-public sealed class TieredMergePolicy : IMergePolicy
+/// <summary>
+/// Merges segments of a similar size once a size tier holds <see cref="SegmentsPerTier"/> of them, and
+/// reclaims space from segments with many deleted documents.
+/// </summary>
+/// <remarks>
+/// Tiers grow by a factor of <see cref="SegmentsPerTier"/> from <see cref="FloorSegmentMB"/>, so each byte is
+/// rewritten about once per tier. Before 4.2.2 the policy counted every segment together, so it merged the
+/// whole index whenever ten segments existed, and a deletion merge took in every segment too.
+/// </remarks>
+public sealed class TieredMergePolicy : IMergePolicy, ISoftDeleteAwareMergePolicy
 {
     /// <summary>Segments smaller than this value are treated as this size for tier budgeting.</summary>
     public double FloorSegmentMB { get; init; } = 2;
@@ -15,7 +23,10 @@ public sealed class TieredMergePolicy : IMergePolicy
     /// <summary>Maximum normal merged-segment size.</summary>
     public double MaxMergedSegmentMB { get; init; } = 5 * 1024;
 
-    /// <summary>Deletion percentage that makes a segment eligible for reclamation.</summary>
+    /// <summary>
+    /// Deletion percentage that makes a segment eligible for reclamation. Soft-deleted documents that must
+    /// still be kept do not count, because a merge cannot remove them yet.
+    /// </summary>
     public double DeletesPctAllowed { get; init; } = 20;
 
     /// <summary>Initialises a byte-aware tiered policy.</summary>
@@ -31,6 +42,19 @@ public sealed class TieredMergePolicy : IMergePolicy
     public IReadOnlyList<SegmentInfo> FindMerges(
         IReadOnlyList<SegmentInfo> segments,
         IReadOnlySet<string> protectedSegmentIds)
+        => Select(segments, protectedSegmentIds, softDeleteCutoffMilliseconds: null);
+
+    /// <inheritdoc/>
+    IReadOnlyList<SegmentInfo> ISoftDeleteAwareMergePolicy.FindMerges(
+        IReadOnlyList<SegmentInfo> segments,
+        IReadOnlySet<string> protectedSegmentIds,
+        long? softDeleteCutoffMilliseconds)
+        => Select(segments, protectedSegmentIds, softDeleteCutoffMilliseconds);
+
+    private IReadOnlyList<SegmentInfo> Select(
+        IReadOnlyList<SegmentInfo> segments,
+        IReadOnlySet<string> protectedSegmentIds,
+        long? softDeleteCutoffMilliseconds)
     {
         var candidates = new List<SegmentInfo>(segments.Count);
         foreach (var segment in segments)
@@ -39,55 +63,104 @@ public sealed class TieredMergePolicy : IMergePolicy
                 candidates.Add(segment);
         }
 
-        bool hasDeletionCandidate = candidates.Any(segment => segment.DeletionDensity * 100 >= DeletesPctAllowed);
-        if (candidates.Count < SegmentsPerTier && !hasDeletionCandidate)
+        if (candidates.Count < 2)
             return Array.Empty<SegmentInfo>();
 
         candidates.Sort(static (left, right) => EffectiveBytes(left).CompareTo(EffectiveBytes(right)));
-        int width = Math.Min(MaxMergeAtOnce, candidates.Count);
-        if (width < 2)
-            return Array.Empty<SegmentInfo>();
-
-        double floorBytes = FloorSegmentMB * 1024 * 1024;
+        double floorBytes = Math.Max(1, FloorSegmentMB * 1024 * 1024);
         double maxMergedBytes = MaxMergedSegmentMB * 1024 * 1024;
-        SegmentInfo[]? best = null;
-        double bestScore = double.MaxValue;
 
-        for (int start = 0; start + width <= candidates.Count; start++)
+        return FindSizeMerge(candidates, floorBytes, maxMergedBytes)
+            ?? FindDeletionMerge(candidates, floorBytes, maxMergedBytes, softDeleteCutoffMilliseconds)
+            ?? (IReadOnlyList<SegmentInfo>)Array.Empty<SegmentInfo>();
+    }
+
+    // Merges the smallest segments of the lowest tier that is full. Segments of at least half the
+    // maximum size are left out: merging them would soon pass the maximum.
+    private SegmentInfo[]? FindSizeMerge(List<SegmentInfo> sortedCandidates, double floorBytes, double maxMergedBytes)
+    {
+        var tiers = new SortedDictionary<int, List<SegmentInfo>>();
+        foreach (var segment in sortedCandidates)
         {
-            int count = width;
-            double total = 0;
-            double smallest = double.MaxValue;
-            double largest = 0;
-            long reclaimed = 0;
-            var selection = new SegmentInfo[count];
-
-            for (int i = 0; i < count; i++)
-            {
-                var segment = candidates[start + i];
-                selection[i] = segment;
-                double effective = Math.Max(floorBytes, EffectiveBytes(segment));
-                total += effective;
-                smallest = Math.Min(smallest, effective);
-                largest = Math.Max(largest, effective);
-                reclaimed += Math.Max(0, segment.TotalBytes - EffectiveBytes(segment));
-            }
-
-            if (total > maxMergedBytes)
+            long bytes = EffectiveBytes(segment);
+            if (bytes >= maxMergedBytes / 2)
                 continue;
-
-            double skew = largest / Math.Max(1, smallest);
-            double reclaimRatio = reclaimed / Math.Max(1, total);
-            double score = skew + total / Math.Max(1, maxMergedBytes) - reclaimRatio;
-            if (score < bestScore)
-            {
-                bestScore = score;
-                best = selection;
-            }
+            int tier = Tier(bytes, floorBytes);
+            if (!tiers.TryGetValue(tier, out var members))
+                tiers.Add(tier, members = []);
+            members.Add(segment);
         }
 
-        return best ?? Array.Empty<SegmentInfo>();
+        foreach (var members in tiers.Values)
+        {
+            if (members.Count < SegmentsPerTier)
+                continue;
+
+            var selection = new List<SegmentInfo>(Math.Min(MaxMergeAtOnce, members.Count));
+            double total = 0;
+            foreach (var segment in members)
+            {
+                if (selection.Count == MaxMergeAtOnce)
+                    break;
+                long bytes = EffectiveBytes(segment);
+                if (total + bytes > maxMergedBytes)
+                    break;
+                selection.Add(segment);
+                total += bytes;
+            }
+
+            if (selection.Count >= 2)
+                return [.. selection];
+        }
+
+        return null;
     }
+
+    // Rewrites the segment with the most reclaimable deletes, together with the smallest other segment
+    // because a merge needs two sources. The partner must be in the same size tier or a lower one, so a
+    // small segment's deletes never cause a large segment to be rewritten. Before 4.2.2 a deletion merge
+    // took in every segment.
+    private SegmentInfo[]? FindDeletionMerge(
+        List<SegmentInfo> sortedCandidates, double floorBytes, double maxMergedBytes, long? softDeleteCutoffMilliseconds)
+    {
+        SegmentInfo? worst = null;
+        foreach (var segment in sortedCandidates)
+        {
+            if (segment.DeletionDensity * 100 < DeletesPctAllowed || KeepsSoftDeletes(segment, softDeleteCutoffMilliseconds))
+                continue;
+            if (worst is null || segment.DeletionDensity > worst.DeletionDensity)
+                worst = segment;
+        }
+
+        if (worst is null)
+            return null;
+
+        foreach (var partner in sortedCandidates)
+        {
+            if (ReferenceEquals(partner, worst))
+                continue;
+            if (EffectiveBytes(worst) + EffectiveBytes(partner) > maxMergedBytes
+                || Tier(EffectiveBytes(partner), floorBytes) > Tier(EffectiveBytes(worst), floorBytes))
+            {
+                return null;
+            }
+
+            return [partner, worst];
+        }
+
+        return null;
+    }
+
+    // A segment holding soft deletes newer than the cutoff would keep them through a merge, still look
+    // deleted afterwards and be merged again at every commit until they expire.
+    private static bool KeepsSoftDeletes(SegmentInfo segment, long? softDeleteCutoffMilliseconds)
+        => segment.EarliestSoftDeleteTimestamp is long earliest
+            && (softDeleteCutoffMilliseconds is not long cutoff || earliest > cutoff);
+
+    // Tier boundaries sit a quarter of a tier below each power of SegmentsPerTier, so a merged segment
+    // a little smaller than SegmentsPerTier times its sources still moves up a tier.
+    private int Tier(long bytes, double floorBytes)
+        => (int)Math.Floor(Math.Log(Math.Max(floorBytes, bytes) / floorBytes, SegmentsPerTier) + 0.25);
 
     private static long EffectiveBytes(SegmentInfo segment)
     {

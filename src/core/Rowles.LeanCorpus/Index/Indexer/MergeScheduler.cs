@@ -36,7 +36,8 @@ internal static class MergeScheduler
                     foreach (string reserved in writer.ReservedMergeSegments)
                         protectedSegments.Add(reserved);
 
-                    var selected = writer.Config.MergePolicy.FindMerges(writer.CommittedSegments, protectedSegments);
+                    var selected = MergePolicySelection.Find(
+                        writer.Config.MergePolicy, writer.CommittedSegments, protectedSegments, writer.Config.SoftDeleteRetentionSeconds);
                     if (selected.Count < 2)
                         break;
 
@@ -151,6 +152,9 @@ internal static class MergeScheduler
                 hnswSeed: writer.Config.HnswSeed)
             {
                 FileCatalog = writer.Config.CodecCatalog,
+                StoredFieldCompression = writer.Config.CompressionPolicy,
+                StoredFieldBlockSize = writer.Config.StoredFieldBlockSize,
+                BKDMaxLeafSize = writer.Config.BKDMaxLeafSize,
                 BuildVectorGraphs = writer.Config.BuildHnswOnFlush,
                 Metrics = writer.Config.Metrics,
                 PackStatistics = writer.CompoundPacks,

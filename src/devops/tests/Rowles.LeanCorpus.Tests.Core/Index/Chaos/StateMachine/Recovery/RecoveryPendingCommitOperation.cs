@@ -6,7 +6,8 @@ internal sealed class RecoveryPendingCommitOperation : IndexRecoveryOperation
 {
     public override bool Pre(IndexRecoveryModel model) => !model.InvalidLatestCommitPresent;
 
-    public override IndexRecoveryModel Run(IndexRecoveryModel model) => model.Commit();
+    // Closing the writer abandons the prepared commit, so the index reopens at the last commit.
+    public override IndexRecoveryModel Run(IndexRecoveryModel model) => model.Reopen();
 
     public override Property Check(IndexRecoveryHarness actual, IndexRecoveryModel model)
     {

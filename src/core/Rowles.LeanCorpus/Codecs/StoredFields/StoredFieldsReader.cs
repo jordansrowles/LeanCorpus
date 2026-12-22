@@ -88,6 +88,9 @@ internal sealed class StoredFieldsReader : IDisposable
     /// <summary>Compression policy used for the blocks in this file.</summary>
     internal FieldCompressionPolicy Compression => _compression;
 
+    /// <summary>Documents per block in this file.</summary>
+    internal int BlockSize => _blockSize;
+
     public static StoredFieldsReader Open(string fdtPath, string fdxPath, CodecCatalog? catalog = null)
         => OpenPaths(fdtPath, fdxPath, requireMatchingVersions: true, catalog);
 

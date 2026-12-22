@@ -86,14 +86,14 @@ internal static class SegmentMergeSpatialWriter
         }
     }
 
-    internal static void Write(SegmentMergePlan plan, SegmentMergeDocValuesWriter.State columns, State ctx)
+    internal static void Write(SegmentMergePlan plan, SegmentMergeDocValuesWriter.State columns, State ctx, int maxLeafSize)
     {
-        WriteBkdTree(columns, plan.BasePath);
+        WriteBkdTree(columns, plan.BasePath, maxLeafSize);
         WritePackedBkdTree(ctx, plan.BasePath);
         WriteShapeDocValues(ctx, plan.BasePath);
     }
 
-    private static void WriteBkdTree(SegmentMergeDocValuesWriter.State ctx, string basePath)
+    private static void WriteBkdTree(SegmentMergeDocValuesWriter.State ctx, string basePath, int maxLeafSize)
     {
         if (ctx.NumericFields.Count > 0)
         {
@@ -105,7 +105,7 @@ internal static class SegmentMergeSpatialWriter
                     points.Add((value, docId));
                 bkdData[field] = points;
             }
-            BKDWriter.Write(basePath + ".bkd", bkdData);
+            BKDWriter.Write(basePath + ".bkd", bkdData, maxLeafSize);
         }
 
         if (ctx.Int64Fields.Count > 0)
@@ -118,7 +118,7 @@ internal static class SegmentMergeSpatialWriter
                     points.Add((value, docId));
                 int64BkdData[field] = points;
             }
-            Int64BKDWriter.Write(basePath + ".bkdl", int64BkdData);
+            Int64BKDWriter.Write(basePath + ".bkdl", int64BkdData, maxLeafSize);
         }
     }
 

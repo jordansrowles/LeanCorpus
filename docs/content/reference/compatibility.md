@@ -29,7 +29,7 @@ Versions marked *unreleased* are in development and can change before release.
 
 | Package | 3.1.1 | 4.0.x | 4.1.0 | 4.2 | 5.0 |
 |---|---|---|---|---|---|
-| `LeanCorpus` | 3.1.1 | 4.0.0 to 4.0.2 | 4.1.0 | 4.2.0 to 4.2.1 | 5.0.0, unreleased |
+| `LeanCorpus` | 3.1.1 | 4.0.0 to 4.0.2 | 4.1.0 | 4.2.0 to 4.2.2 | 5.0.0, unreleased |
 | `Rowles.Text` | 1.0.0 | 2.0.0 | 2.1.0 | 2.1.0 | 3.0.0, unreleased |
 | `LeanCorpus.Compression.LZ4`, `.Snappy`, `.Zstandard` | 1.0.1 | 2.0.0 | 2.0.0 | 2.0.0 | 3.0.0, unreleased |
 | `LeanCorpus.SourceGen` | 1.1.0 | 1.1.0 | 1.1.0 | 1.1.0 | 1.1.0; the 5.0 field usage support is unreleased |

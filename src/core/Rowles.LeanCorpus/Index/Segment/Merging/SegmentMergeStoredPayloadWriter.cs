@@ -1,4 +1,5 @@
 ﻿using Rowles.LeanCorpus.Codecs.CodecKit;
+using Rowles.LeanCorpus.Codecs.StoredFields;
 using Rowles.LeanCorpus.Codecs.TermVectors;
 
 namespace Rowles.LeanCorpus.Index.Segment.Merging;
@@ -10,12 +11,13 @@ internal static class SegmentMergeStoredPayloadWriter
     private const int CheckpointInterval = 1024;
 
     internal static void Write(SegmentMergePlan plan, CodecCatalog catalog,
+        FieldCompressionPolicy compression, int blockSize,
         SegmentMergeDocValuesWriter.State columns, SegmentMergeVectorWriter.State vectors,
         SegmentMergeSpatialWriter.State spatial, Action? checkpoint = null)
     {
         bool anyTermVectors = plan.Readers.Values.Any(reader => reader.HasTermVectors);
         using var storedWriter = new StoredFieldsStreamWriter(
-            plan.BasePath + ".fdt", plan.BasePath + ".fdx", catalog: catalog);
+            plan.BasePath + ".fdt", plan.BasePath + ".fdx", blockSize, compression, catalog);
         using var termVectorWriter = anyTermVectors
             ? new TermVectorsStreamWriter(plan.BasePath + ".tvd", plan.BasePath + ".tvx") : null;
         foreach (var source in plan.DocumentMap.Sources)

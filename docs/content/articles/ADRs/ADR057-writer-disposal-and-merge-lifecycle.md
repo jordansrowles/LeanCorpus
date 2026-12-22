@@ -45,8 +45,8 @@ Issue #139 and its follow-up #145 found four lifecycle faults in `IndexWriter`:
    `OperationCanceledException`, and the merger deletes the files it owns for that output.
 4. **Disposal removes unpublished merge output.** After running merges stop, `Dispose` deletes merge
    output adopted since the last published commit, and merge sources made obsolete since then, unless
-   a retained commit or held snapshot references them. With a prepared commit pending it deletes
-   nothing and leaves the files to reopen recovery. Flushed but uncommitted segments remain reopen
+   a retained commit or held snapshot references them. A prepared commit still pending is rolled
+   back first, as `Rollback()` would; reopen recovery discards any pending marker left by a crash. Flushed but uncommitted segments remain reopen
    recovery's responsibility, as before.
 5. **`IndexWriter.WaitForMerges(CancellationToken)`** blocks until no background merge is running,
    including merges scheduled while it waits. Cancelling the wait does not cancel the merges.
@@ -76,3 +76,4 @@ for an unspecified time.
 | Date | Type | Change | Reference |
 | --- | --- | --- | --- |
 | 2026-12-02 | Accepted | Original decision recorded. | #145 |
+| 2026-12-22 | Amended | Decision 4: with a prepared commit pending, `Dispose` rolls it back first, then removes unpublished merge output as usual. Reopen recovery discards a leftover pending marker instead of publishing it. | 4.2.2 |

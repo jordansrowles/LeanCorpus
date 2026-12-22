@@ -66,15 +66,20 @@ public static class IndexRecovery
         RecoveryTrace trace)
     {
         var activity = trace.Activity;
+        RecoveryResult? committed = null;
+        List<CommitRejection>? committedRejections = null;
+        int committedCommitCount = 0;
         if (cleanupOrphans)
         {
-            RecoveryResult? committed = null;
             var existingCommits = FindCommitFiles(directoryPath);
+            committedCommitCount = existingCommits.Count;
             for (int index = 0; index < existingCommits.Count; index++)
             {
                 var (generation, file) = existingCommits[index];
                 committed = TryLoadCommit(directoryPath, file, generation, catalog, wasFallback: index > 0, out var rejection);
                 StopIfUndecidable(directoryPath, rejection, trace);
+                if (rejection is not null)
+                    (committedRejections ??= []).Add(rejection);
                 if (committed is not null)
                     break;
             }
@@ -103,7 +108,16 @@ public static class IndexRecovery
         if (cleanupOrphans)
         {
             CleanupTempFiles(directoryPath, catalog);
-            PromotePendingCommits(directoryPath);
+            DiscardPendingCommits(directoryPath);
+
+            // Cleanup changes no commit file, so validating the commits again would select the same one.
+            if (committed is not null)
+            {
+                activity?.SetTag("index.recovery.commit_count", committedCommitCount);
+                foreach (CommitRejection rejection in committedRejections ?? [])
+                    RecordRejection(activity, rejection);
+                return Select(committed, committedRejections, directoryPath, cleanupOrphans: true, catalog, activity);
+            }
         }
 
         var commitFiles = FindCommitFiles(directoryPath);
@@ -124,16 +138,7 @@ public static class IndexRecovery
                 (rejections ??= []).Add(rejection);
             }
             if (result is not null)
-            {
-                activity?.SetTag("index.commit_generation", result.Generation);
-                activity?.SetTag("index.recovery.fallback", result.WasFallback);
-                activity?.SetTag("index.recovery.rejected_commits", rejections?.Count ?? 0);
-                if (result.WasFallback)
-                    Diagnostics.LeanCorpusMaintenanceMetrics.RecordRecoveryFallback();
-                if (cleanupOrphans)
-                    CleanupOrphanedSegments(directoryPath, result.SegmentInfos, catalog);
-                return result;
-            }
+                return Select(result, rejections, directoryPath, cleanupOrphans, catalog, activity);
         }
 
         // Commit files exist but none validated. The index is corrupt: refuse to open
@@ -143,6 +148,24 @@ public static class IndexRecovery
         throw new InvalidDataException(
             $"Index at '{directoryPath}' is corrupt: {commitFiles.Count} commit file(s) found but none reference a valid set of segment files. "
             + "Rejected: " + string.Join("; ", rejections?.Select(static rejection => rejection.Describe()) ?? []) + ".");
+    }
+
+    private static RecoveryResult Select(
+        RecoveryResult result,
+        List<CommitRejection>? rejections,
+        string directoryPath,
+        bool cleanupOrphans,
+        CodecCatalog catalog,
+        System.Diagnostics.Activity? activity)
+    {
+        activity?.SetTag("index.commit_generation", result.Generation);
+        activity?.SetTag("index.recovery.fallback", result.WasFallback);
+        activity?.SetTag("index.recovery.rejected_commits", rejections?.Count ?? 0);
+        if (result.WasFallback)
+            Diagnostics.LeanCorpusMaintenanceMetrics.RecordRecoveryFallback();
+        if (cleanupOrphans)
+            CleanupOrphanedSegments(directoryPath, result.SegmentInfos, catalog);
+        return result;
     }
 
     // A mapping failure means the file was never examined. Falling back would select an older commit
@@ -178,6 +201,18 @@ public static class IndexRecovery
     /// <summary>
     /// Enumerates all segments_N files, sorted by generation descending.
     /// </summary>
+    /// <summary>
+    /// Returns the highest commit generation named by a <c>segments_N</c> file, or 0 when there is none.
+    /// Reads only the directory listing: the commit itself may still be invalid.
+    /// </summary>
+    internal static int NewestCommitGenerationOnDisk(string directoryPath)
+    {
+        int newest = 0;
+        foreach (var (generation, _) in FindCommitFiles(directoryPath))
+            newest = Math.Max(newest, generation);
+        return newest;
+    }
+
     private static List<(int Generation, string FilePath)> FindCommitFiles(string directoryPath)
     {
         var result = new List<(int, string)>();
@@ -488,31 +523,17 @@ public static class IndexRecovery
     }
 
     /// <summary>
-    /// Promotes orphaned <c>segments_N.pending</c> files to full commits.
-    /// An orphaned pending file (no corresponding <c>segments_N</c>) indicates a crash
-    /// after <c>PrepareCommit</c> but before <c>Commit</c>. The prepared data is complete
-    /// and should be recovered.
+    /// Deletes every <c>segments_N.pending</c> marker. A marker left at open belongs to a commit that
+    /// was prepared but never committed: the writer closed, crashed or failed to roll it back. Such a
+    /// commit is abandoned, so it is never published; the orphaned segment cleanup that follows
+    /// removes its files.
     /// </summary>
-    private static void PromotePendingCommits(string directoryPath)
+    private static void DiscardPendingCommits(string directoryPath)
     {
         foreach (var pendingFile in FileOpenRetry.GetFiles(directoryPath, "segments_*.pending"))
         {
-            var fileName = Path.GetFileName(pendingFile);
-            // Strip ".pending" suffix to get the target segments_N name.
-            var finalName = fileName.Substring(0, fileName.Length - ".pending".Length);
-            var finalPath = Path.Combine(directoryPath, finalName);
-
-            if (!FileOpenRetry.FileExists(finalPath))
-            {
-                try { FileOpenRetry.Move(pendingFile, finalPath); }
-                catch (Exception ex) { Diagnostics.LeanCorpusActivitySource.TraceSwallowed(ex, "pending commit promote move"); }
-            }
-            else
-            {
-                // Both .pending and final exist — the final commit won, discard the stale pending.
-                try { FileOpenRetry.Delete(pendingFile); }
-                catch (Exception ex) { Diagnostics.LeanCorpusActivitySource.TraceSwallowed(ex, "stale pending file delete"); }
-            }
+            try { FileOpenRetry.Delete(pendingFile); }
+            catch (Exception ex) { Diagnostics.LeanCorpusActivitySource.TraceSwallowed(ex, "abandoned pending commit delete"); }
         }
     }
 

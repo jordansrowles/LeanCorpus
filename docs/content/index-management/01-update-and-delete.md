@@ -127,6 +127,8 @@ writer.Commit(); // Makes the staged changes visible
 
 Use `PrepareCommit()` when you need atomic visibility: add several documents, stage the commit, then either publish or roll back as a unit. Readers never see a partial batch.
 
+A prepared commit that is never committed is rolled back. Disposing the writer rolls it back, and after a crash the next writer to open the index discards it, so the index stays at the last commit. Before 4.2.2, the next writer published it.
+
 ## ForceMerge
 
 Reduce the number of segments in the index:
@@ -149,6 +151,8 @@ writer.ForceMerge(maxSegments: 1);
 ## Background merges and disposal
 
 Background merges run after commits and continue on their own: when a merge's output is adopted, the merge policy is consulted again without waiting for another commit. Merged output is not durable until the next `Commit()`, `ForceMerge` or `Compact`.
+
+The default `TieredMergePolicy(10)` groups segments by size, each tier ten times larger than the one below, and merges ten segments of the lowest full tier. Each byte is therefore rewritten about once per tier, and an index settles at up to about ten segments per tier rather than one. A segment with at least `DeletesPctAllowed` (20%) of its documents deleted is merged with the smallest other segment of its tier or a lower one, so deletes in a small segment never rewrite a large one. Soft-deleted documents that must still be kept do not count as deleted. Before 4.2.2 the policy counted every segment together, so it merged the whole index whenever ten segments existed or any segment passed the deletion limit. Call `ForceMerge` to reach fewer segments.
 
 `Dispose()` does not commit. It cancels running merges, which stop at their next checkpoint, and deletes merge output that no commit references. To keep the result of background merges, wait for them and commit before disposing:
 

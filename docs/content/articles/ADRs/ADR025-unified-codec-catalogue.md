@@ -274,3 +274,4 @@ old writing paths to remain current architecture.
 | 2026-08-11 | Amended | Removed the mutable migration registry and disconnected typed format specifications as competing metadata authorities. | `1e447c3aa` |
 | 2026-08-24 | Amended | Narrowed supported legacy index reads to the recorded 2.x generations. | `0d93f3a6b` |
 | 2026-10-03 | Clarified | Added shared structural presence checks for reader construction and committed-index recovery. | `f03538876` |
+| 2026-12-22 | Amended | Segment metadata may name a vector field's file stem. Writers record one only when two vector fields in a segment have sanitised names that differ only by letter case, which shared a file on case-insensitive file systems. Segments without it keep the sanitised-name layout; readers before 4.2.2 cannot open segments that use it. | 4.2.2 |

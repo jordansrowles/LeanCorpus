@@ -1,4 +1,5 @@
 ﻿using Rowles.LeanCorpus.Codecs.CodecKit;
+using Rowles.LeanCorpus.Codecs.StoredFields;
 using Rowles.LeanCorpus.Codecs.Hnsw;
 using Rowles.LeanCorpus.Codecs.Vectors;
 using Rowles.LeanCorpus.Store;
@@ -26,6 +27,25 @@ public sealed class SegmentMerger
     private readonly long _graphSeed;
 
     internal CodecCatalog FileCatalog { get; set; } = CodecCatalog.Default;
+
+    /// <summary>
+    /// Compression policy for the merged segment's stored fields, mirroring the writer's
+    /// <see cref="IndexWriterConfig.CompressionPolicy"/>. Default: <see cref="FieldCompressionPolicy.Deflate"/>.
+    /// </summary>
+    internal FieldCompressionPolicy StoredFieldCompression { get; init; } = FieldCompressionPolicy.Deflate;
+
+    /// <summary>
+    /// Documents per stored-field block in the merged segment, mirroring the writer's
+    /// <see cref="IndexWriterConfig.StoredFieldBlockSize"/>. Default: 16.
+    /// </summary>
+    internal int StoredFieldBlockSize { get; init; } = 16;
+
+    /// <summary>
+    /// Maximum points per leaf in the merged segment's numeric point trees, mirroring the writer's
+    /// <see cref="IndexWriterConfig.BKDMaxLeafSize"/>. Default: 512. Packed spatial trees keep the
+    /// leaf size recorded in their source segments.
+    /// </summary>
+    internal int BKDMaxLeafSize { get; init; } = Codecs.Bkd.BKDWriter.DefaultMaxLeafSize;
 
     /// <summary>
     /// Whether merged Float32 vector fields receive a rebuilt vector graph (ADR052), mirroring the
@@ -183,7 +203,7 @@ public sealed class SegmentMerger
 
         while (true)
         {
-            var toMerge = _mergePolicy.FindMerges(result, protectedSegmentIds);
+            var toMerge = MergePolicySelection.Find(_mergePolicy, result, protectedSegmentIds, _softDeleteRetentionSeconds);
             if (toMerge.Count < 2)
                 break;
 
@@ -303,7 +323,8 @@ public sealed class SegmentMerger
             var vectors = new SegmentMergeVectorWriter.State(plan.TotalDocs);
             using var spatial = new SegmentMergeSpatialWriter.State(plan.TotalDocs);
             Checkpoint("stored");
-            SegmentMergeStoredPayloadWriter.Write(plan, FileCatalog, columns, vectors, spatial, () => Checkpoint("stored"));
+            SegmentMergeStoredPayloadWriter.Write(plan, FileCatalog, StoredFieldCompression, StoredFieldBlockSize,
+                columns, vectors, spatial, () => Checkpoint("stored"));
             Checkpoint("doc-values");
             SegmentMergeDocValuesWriter.Write(plan, columns, () => Checkpoint("doc-values"));
             Checkpoint("vectors");
@@ -313,7 +334,7 @@ public sealed class SegmentMerger
                     ? new SegmentMergeVectorWriter.GraphSettings(_graphConfig, _graphSeed, Metrics, MergeCancellation)
                     : null);
             Checkpoint("spatial");
-            SegmentMergeSpatialWriter.Write(plan, columns, spatial);
+            SegmentMergeSpatialWriter.Write(plan, columns, spatial, BKDMaxLeafSize);
             Checkpoint("finalise");
             return SegmentMergeFinaliser.Finish(plan, vectorFields, _directory, FileCatalog, _useCompoundFile, PackStatistics, Checkpoints);
         }
