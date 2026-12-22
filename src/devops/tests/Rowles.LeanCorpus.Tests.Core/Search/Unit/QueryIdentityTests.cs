@@ -344,4 +344,31 @@ public sealed class QueryIdentityTests
             query.Add(Term(term));
         return query;
     }
+
+    [Fact(DisplayName = "Query cache: Different queries with the same hash code do not share a result")]
+    public void SameHashCode_DoesNotShareAResult()
+    {
+        var cache = new QueryCache();
+        var result = new TopDocs(1, [new ScoreDoc(3, 1f)]);
+        cache.Put(new CollidingQuery("first"), 10, result);
+        cache.Put(Wrap("first"), 10, result);
+
+        Assert.Same(result, cache.TryGet(new CollidingQuery("first"), 10));
+        Assert.Same(result, cache.TryGet(Wrap("first"), 10));
+        Assert.Null(cache.TryGet(new CollidingQuery("second"), 10));
+        Assert.Null(cache.TryGet(Wrap("second"), 10));
+
+        static Query Wrap(string value) => new ConstantScoreQuery(new CollidingQuery(value), 2f);
+    }
+
+    private sealed class CollidingQuery(string value) : Query
+    {
+        private readonly string _value = value;
+
+        public override string Field => "body";
+
+        public override bool Equals(object? obj) => obj is CollidingQuery other && other._value == _value;
+
+        public override int GetHashCode() => 1;
+    }
 }

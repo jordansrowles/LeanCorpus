@@ -73,7 +73,7 @@ public sealed class QueryCache
     public TopDocs? TryGet(Query query, int topN, string resultIdentity)
     {
         ArgumentNullException.ThrowIfNull(resultIdentity);
-        var key = new CacheKey(QueryFingerprint.Create(query), topN, resultIdentity);
+        var key = CreateKey(query, topN, resultIdentity);
         var map = _map;
         long gen = Interlocked.Read(ref _generation);
 
@@ -99,7 +99,7 @@ public sealed class QueryCache
     {
         ArgumentNullException.ThrowIfNull(result);
         ArgumentNullException.ThrowIfNull(resultIdentity);
-        var key = new CacheKey(QueryFingerprint.Create(query), topN, resultIdentity);
+        var key = CreateKey(query, topN, resultIdentity);
         long gen = Interlocked.Read(ref _generation);
         var entry = new CacheEntry(key, result, gen);
 
@@ -154,7 +154,16 @@ public sealed class QueryCache
         Interlocked.Exchange(ref _map, fresh);
     }
 
-    private readonly record struct CacheKey(string QueryFingerprint, int TopN, string ResultIdentity);
+    // Some fingerprints identify a query, or part of one, only by its 32-bit hash code. Two different queries can
+    // share that, so the key then holds the query as well and compares it.
+    private static CacheKey CreateKey(Query query, int topN, string resultIdentity)
+    {
+        string fingerprint = QueryFingerprint.Create(query);
+        bool identifiedByHash = fingerprint.Contains(QueryFingerprint.HashMarker, StringComparison.Ordinal);
+        return new CacheKey(fingerprint, topN, resultIdentity, identifiedByHash ? query : null);
+    }
+
+    private readonly record struct CacheKey(string QueryFingerprint, int TopN, string ResultIdentity, Query? Query);
 
     private sealed class CacheEntry(CacheKey key, TopDocs result, long generation)
     {
@@ -165,6 +174,8 @@ public sealed class QueryCache
 
     private static class QueryFingerprint
     {
+        internal const string HashMarker = "|hash=";
+
         public static string Create(Query query)
         {
             var builder = new StringBuilder(128);
@@ -373,7 +384,7 @@ public sealed class QueryCache
                     break;
                 default:
                     AppendPart(builder, query.Field);
-                    builder.Append("|hash=").Append(query.GetHashCode());
+                    builder.Append(HashMarker).Append(query.GetHashCode());
                     break;
             }
         }
@@ -387,7 +398,7 @@ public sealed class QueryCache
         {
             AppendPart(builder, source.GetType().FullName ?? source.GetType().Name);
             AppendPart(builder, source.ToString() ?? string.Empty);
-            builder.Append("|hash=").Append(source.GetHashCode());
+            builder.Append(HashMarker).Append(source.GetHashCode());
         }
 
         private static void AppendBytes(StringBuilder builder, ReadOnlyMemory<byte>? value)
