@@ -978,6 +978,100 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
         Assert.True(searcher.Search(new TermQuery("body", "hello"), 10).TotalHits > 0);
     }
 
+    [Theory(DisplayName = "Migrate: Rewriting a file keeps every value it holds")]
+    [InlineData("*.dvn")]
+    [InlineData("*.dvnl")]
+    [InlineData("*.dvs")]
+    [InlineData("*.dss")]
+    [InlineData("*.dsn")]
+    [InlineData("*.dsnl")]
+    [InlineData("*.dvb")]
+    [InlineData("*.fln")]
+    [InlineData("*.nrm")]
+    [InlineData("*.bkd")]
+    [InlineData("*.bkdl")]
+    public void Migrate_Rewrite_KeepsEveryValue(string pattern)
+    {
+        string path = CreateIndexWithEveryValueKind($"migrate_values_{pattern[2..]}");
+        string expected = DescribeValues(path);
+        Assert.NotEmpty(Directory.GetFiles(path, pattern));
+        DowngradeVersionByte(path, pattern, 0);
+        Assert.Contains(IndexCodecMigrator.Plan(new MMapDirectory(path)).Actions,
+            action => action.Kind != IndexCodecMigrationActionKind.NoOp);
+
+        var result = IndexCodecMigrator.Migrate(
+            new MMapDirectory(path),
+            new IndexCodecMigrationOptions
+            {
+                DryRun = false,
+                ValidateBeforeMigration = false,
+                ValidateAfterMigration = false,
+            });
+
+        Assert.True(result.Succeeded, string.Join("; ", result.Issues.Select(static issue => issue.Message)));
+        Assert.Equal(expected, DescribeValues(path));
+    }
+
+    /// <summary>Creates documents holding each kind of column value, including missing and repeated values.</summary>
+    private string CreateIndexWithEveryValueKind(string name)
+    {
+        string path = Path.Combine(_fixture.Path, name);
+        Directory.CreateDirectory(path);
+        using var directory = new MMapDirectory(path);
+        using var writer = new IndexWriter(directory, new IndexWriterConfig());
+        for (int i = 0; i < 5; i++)
+        {
+            var doc = new LeanDocument();
+            doc.Add(new TextField("body", string.Join(' ', Enumerable.Repeat("word", i + 2))));
+            doc.Add(new StringField("tag", $"tag-{i}"));
+            doc.Add(new StringField("tag", $"other-{i}"));
+            doc.Add(new BinaryField("raw", new byte[] { (byte)(i + 1), 0xFE }));
+            if (i != 2)
+            {
+                doc.Add(new NumericField("price", 10.5 + i));
+                doc.Add(new NumericField("price", 100.5 + i));
+                doc.Add(new Int64Field("count", (1L << 60) + i));
+                doc.Add(new Int64Field("count", 7 + i));
+            }
+
+            writer.AddDocument(doc);
+        }
+
+        writer.Commit();
+        return path;
+    }
+
+    private static string DescribeValues(string path)
+    {
+        using var searcher = new IndexSearcher(new MMapDirectory(path));
+        var reader = Assert.Single(searcher.GetSegmentReaders());
+        var text = new StringBuilder();
+        for (int doc = 0; doc < reader.MaxDoc; doc++)
+        {
+            text.Append(CultureInfo.InvariantCulture, $"{doc}: length {reader.GetFieldLength(doc, "body")}");
+            text.Append(CultureInfo.InvariantCulture, $" norm {reader.GetNorm(doc, "body"):R}");
+            text.Append(reader.TryGetNumericValue("price", doc, out double price)
+                ? string.Create(CultureInfo.InvariantCulture, $" price {price:R}") : " no price");
+            text.Append(reader.TryGetInt64Value("count", doc, out long count)
+                ? string.Create(CultureInfo.InvariantCulture, $" count {count}") : " no count");
+            reader.TryGetSortedNumericDocValues("price", doc, out var prices);
+            text.Append(" prices ").AppendJoin(',', (prices ?? []).Select(static v => v.ToString("R", CultureInfo.InvariantCulture)));
+            reader.TryGetSortedInt64DocValues("count", doc, out var counts);
+            text.Append(" counts ").AppendJoin(',', counts ?? []);
+            reader.TryGetSortedSetDocValues("tag", doc, out var tags);
+            text.Append(" tags ").AppendJoin(',', tags ?? []);
+            text.Append(" tag ").Append(reader.GetSortedDocValues("tag")?[doc]);
+            reader.TryGetBinaryDocValues("raw", doc, out var raw);
+            text.Append(" raw ").AppendJoin(',', (raw ?? []).Select(Convert.ToHexString)).Append('\n');
+        }
+
+        foreach (var (doc, value) in reader.GetNumericRange("price", double.MinValue, double.MaxValue).Order())
+            text.Append(CultureInfo.InvariantCulture, $"price point {doc} {value:R}\n");
+        foreach (var (doc, value) in reader.GetInt64Range("count", long.MinValue, long.MaxValue).Order())
+            text.Append(CultureInfo.InvariantCulture, $"count point {doc} {value}\n");
+        return text.ToString();
+    }
+
     [Fact(DisplayName = "Migrate: Rewrite field lengths")]
     public void Migrate_Rewrite_FieldLengths()
         => AssertRewriteRestoresVersion("migrate_rewrite_fln", "*.fln", CodecConstants.FieldLengthVersion);

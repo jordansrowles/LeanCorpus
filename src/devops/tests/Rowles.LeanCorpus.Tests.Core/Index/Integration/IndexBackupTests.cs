@@ -242,6 +242,43 @@ public sealed class IndexBackupTests : IClassFixture<TestDirectoryFixture>
         Assert.False(Directory.Exists(backupPath));
     }
 
+    [Fact(DisplayName = "IndexBackup: Refused Backup Leaves The Existing Folder Untouched")]
+    public void IndexBackup_RefusedBackup_LeavesExistingFolderUntouched()
+    {
+        var indexPath = CreateIndex("refused_backup_source");
+        var backupPath = Path.Combine(_fixture.Path, "refused_backup_output");
+        IndexBackup.Backup(indexPath, backupPath, cancellationToken: TestContext.Current.CancellationToken);
+        Directory.CreateDirectory(Path.Combine(backupPath, "notes"));
+        File.WriteAllText(Path.Combine(backupPath, "notes", "keep.txt"), "keep");
+        var before = ReadFolder(backupPath);
+
+        Assert.Throws<InvalidOperationException>(() => IndexBackup.Backup(
+            indexPath, backupPath, cancellationToken: TestContext.Current.CancellationToken));
+
+        Assert.Equal(before, ReadFolder(backupPath));
+        IndexBackup.ValidateBackup(backupPath);
+    }
+
+    [Fact(DisplayName = "IndexBackup: Refused Restore Leaves The Existing Index Untouched")]
+    public void IndexBackup_RefusedRestore_LeavesExistingIndexUntouched()
+    {
+        var indexPath = CreateIndex("refused_restore_source");
+        var backupPath = Path.Combine(_fixture.Path, "refused_restore_backup");
+        IndexBackup.Backup(indexPath, backupPath, cancellationToken: TestContext.Current.CancellationToken);
+        var targetPath = CreateIndexWithTwoCommits("refused_restore_target");
+        var before = ReadFolder(targetPath);
+
+        Assert.ThrowsAny<InvalidOperationException>(() => IndexBackup.Restore(
+            backupPath, targetPath, cancellationToken: TestContext.Current.CancellationToken));
+
+        Assert.Equal(before, ReadFolder(targetPath));
+    }
+
+    private static string[] ReadFolder(string path)
+        => [.. Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories)
+            .Order(StringComparer.Ordinal)
+            .Select(file => $"{Path.GetRelativePath(path, file)} {Convert.ToHexString(File.ReadAllBytes(file))}")];
+
     [Fact(DisplayName = "IndexBackup: Compound Segment Restores Without Expanded Members")]
     public void IndexBackup_CompoundSegment_RestoresWithoutExpandedMembers()
     {
