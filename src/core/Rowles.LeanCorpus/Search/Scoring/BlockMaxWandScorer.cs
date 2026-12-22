@@ -6,7 +6,7 @@ namespace Rowles.LeanCorpus.Search.Scoring;
 /// <summary>
 /// Block-Max WAND (Weak AND) scorer for top-K disjunctive query evaluation.
 /// Uses per-block impact metadata (maxFreq, maxNorm) from skip entries
-/// to skip entire 128-doc blocks whose maximum possible score contribution
+/// to skip postings blocks whose maximum possible score contribution
 /// falls below the current threshold.
 /// </summary>
 internal sealed class BlockMaxWandScorer
@@ -48,20 +48,28 @@ internal sealed class BlockMaxWandScorer
 
             float threshold = collector.MinScore;
 
-            int blockIndex = minDoc / PackedIntCodec.BlockSize;
+            // Each term has its own blocks, so the limit holds only up to the first one that ends.
             float sumBlockMax = 0f;
+            int limitEnd = BlockPostingsEnum.NoMoreDocs;
             foreach (var scorer in _scorers)
             {
-                if (scorer.CurrentDoc != BlockPostingsEnum.NoMoreDocs)
-                    sumBlockMax += scorer.GetBlockMaxScore(blockIndex);
+                if (scorer.CurrentDoc == BlockPostingsEnum.NoMoreDocs)
+                    continue;
+                // A document may lack the term, so a negative score, as language models give, adds nothing.
+                sumBlockMax += Math.Max(0f, scorer.GetCurrentBlockMaxScore(out int lastDocInBlock));
+                limitEnd = Math.Min(limitEnd, lastDocInBlock);
             }
 
             if (sumBlockMax <= threshold && collector.TotalHits >= collector.Capacity)
             {
                 _blocksSkipped++;
-                int nextBlockStart = (blockIndex + 1) * PackedIntCodec.BlockSize;
+                if (limitEnd == BlockPostingsEnum.NoMoreDocs)
+                    break;
                 foreach (var scorer in _scorers)
-                    scorer.CurrentDoc = scorer.Postings.Advance(nextBlockStart);
+                {
+                    if (scorer.CurrentDoc <= limitEnd)
+                        scorer.CurrentDoc = scorer.Postings.Advance(limitEnd + 1);
+                }
                 continue;
             }
 
@@ -98,6 +106,8 @@ internal sealed class BlockMaxWandScorer
         public float[] BlockMaxScores;
         public float MaxScore;
         public int CurrentDoc;
+        private int _currentBlock;
+        private float _tailMaxScore;
 
         private readonly ScoreFunc _scoreFunc;
         private readonly ReadOnlyMemory<int>? _fieldLengths;
@@ -132,9 +142,7 @@ internal sealed class BlockMaxWandScorer
             for (int i = 0; i < skipEntries.Length; i++)
             {
                 ref readonly var skip = ref skipEntries[i];
-                float maxNorm = skip.MaxNormInBlock > 0 ? skip.MaxNormInBlock / 255f : 1f;
-                float minDl = 1f / (maxNorm + float.Epsilon);
-                float score = _scoreFunc((int)skip.MaxFreqInBlock, (int)minDl);
+                float score = _scoreFunc(MaxFrequency(skip), ShortestLength(skip));
                 BlockMaxScores[i] = score;
                 if (score > MaxScore) MaxScore = score;
             }
@@ -167,17 +175,7 @@ internal sealed class BlockMaxWandScorer
             for (int i = 0; i < skipEntries.Length; i++)
             {
                 ref readonly var skip = ref skipEntries[i];
-                // maxNorm quantises 1/(1+docLength) to 0-255. Largest norm
-                // → shortest doc → highest LM score.
-                // When no norm metadata is available, assume the shortest possible
-                // document length so the bound remains safe for similarities whose
-                // maximum score for a fixed term frequency occurs at minimum length
-                // (BM25 and all built-in language models).
-                float minDl = skip.MaxNormInBlock > 0
-                    ? (255f / skip.MaxNormInBlock - 1f)
-                    : 1f;
-                if (minDl < 1f) minDl = 1f;
-                float score = _scoreFunc((int)skip.MaxFreqInBlock, (int)minDl);
+                float score = _scoreFunc(MaxFrequency(skip), ShortestLength(skip));
                 BlockMaxScores[i] = score;
                 if (score > MaxScore) MaxScore = score;
             }
@@ -185,6 +183,17 @@ internal sealed class BlockMaxWandScorer
             CurrentDoc = BlockPostingsEnum.NoMoreDocs;
             UpdateMaxScoreWithTail();
         }
+
+        // The norm byte is 1/(1+length) scaled to 255 and rounded, so the next byte up gives a length that is
+        // never longer than the shortest document. Without a norm, assume the shortest length possible. The limit
+        // is then safe for scoring models that score shorter documents higher, as BM25 and the built-in language
+        // models do.
+        private static int ShortestLength(in SkipEntry skip)
+            => skip.MaxNormInBlock > 0 ? Math.Max(1, (int)(255f / (skip.MaxNormInBlock + 1) - 1f)) : 1;
+
+        // The writer stores at most ushort.MaxValue, so that value can stand for any higher frequency.
+        private static int MaxFrequency(in SkipEntry skip)
+            => skip.MaxFreqInBlock == ushort.MaxValue ? int.MaxValue : skip.MaxFreqInBlock;
 
         /// <summary>
         /// Scans the tail block (docs not covered by skip entries) to ensure
@@ -205,10 +214,11 @@ internal sealed class BlockMaxWandScorer
             while (Postings.DocId != BlockPostingsEnum.NoMoreDocs)
             {
                 float score = ScoreCurrent();
-                if (score > MaxScore)
-                    MaxScore = score;
+                if (score > _tailMaxScore)
+                    _tailMaxScore = score;
                 Postings.NextDoc();
             }
+            MaxScore = Math.Max(MaxScore, _tailMaxScore);
             Postings.Reset();
         }
 
@@ -233,12 +243,21 @@ internal sealed class BlockMaxWandScorer
             return score;
         }
 
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public float GetBlockMaxScore(int blockIndex)
+        /// <summary>Returns the highest score in the block holding <see cref="CurrentDoc"/>, and that block's last document.</summary>
+        public float GetCurrentBlockMaxScore(out int lastDocId)
         {
-            if (blockIndex < 0 || blockIndex >= BlockMaxScores.Length)
-                return MaxScore;
-            return BlockMaxScores[blockIndex];
+            var blocks = Postings.SkipEntries;
+            while (_currentBlock < blocks.Length && blocks[_currentBlock].LastDocId < CurrentDoc)
+                _currentBlock++;
+
+            if (_currentBlock < blocks.Length)
+            {
+                lastDocId = blocks[_currentBlock].LastDocId;
+                return BlockMaxScores[_currentBlock];
+            }
+
+            lastDocId = BlockPostingsEnum.NoMoreDocs;
+            return _tailMaxScore;
         }
     }
 }

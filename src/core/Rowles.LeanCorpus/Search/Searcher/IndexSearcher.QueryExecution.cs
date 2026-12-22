@@ -537,7 +537,8 @@ public sealed partial class IndexSearcher
                 {
                     for (int i = 0; i < shouldCount; i++)
                     {
-                        if (!localShouldEnums[i].HasBlockMetadata)
+                        // Block limits do not include field boosts.
+                        if (!localShouldEnums[i].HasBlockMetadata || shouldFieldBoosts![i] is not null)
                         {
                             useWand = false;
                             break;

@@ -105,9 +105,11 @@ var searcherConfig = new IndexSearcherConfig
 };
 ```
 
-The current optimised path applies to should-only Boolean term queries when every postings stream has block metadata and there are no `MustNot` clauses. Other shapes fall back to exhaustive scoring.
+The current optimised path applies to should-only Boolean term queries when every postings stream has block metadata, no field in it has an index-time boost and there are no `MustNot` clauses. Other shapes fall back to exhaustive scoring.
 
-WAND changes work performed, not the intended result ordering or scores. Validate parity against the disabled path and benchmark broad disjunctions with a small top-N. Selective queries or large requested result sets may not benefit enough to offset bound management.
+Before 4.3 this setting could miss the best results, because it compared documents with another block's score limit. From 4.3 the results match the disabled path. The limits assume that a scoring model gives shorter documents and higher term frequencies a higher score, as every built-in model does.
+
+`TotalHits` stays exact, so the hits are counted in a second pass that visits every match. Benchmark broad disjunctions with a small top-N. Selective queries or large requested result sets may not benefit enough to offset bound management.
 
 Use [score explanations](11-score-explanations.md) for individual factors and [search internals](../contributors/search-internals.md) for the skipping model.
 
