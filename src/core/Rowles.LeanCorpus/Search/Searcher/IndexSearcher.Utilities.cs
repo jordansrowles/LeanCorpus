@@ -435,13 +435,13 @@ public sealed partial class IndexSearcher
                 if (postings.IsExhausted) continue;
                 var bare = qualifiedTerm.AsSpan(field.Length + 1).ToString();
                 int frequency = postings.DocFreq;
-                if (allowedDocIds is not null)
+                if (allowedDocIds is not null || reader.HasDeletions)
                 {
                     frequency = 0;
                     while (postings.MoveNextUnchecked(out int docId, out _))
                     {
                         if (reader.IsLive(docId)
-                            && allowedDocIds.Contains(reader.DocBase + docId))
+                            && (allowedDocIds is null || allowedDocIds.Contains(reader.DocBase + docId)))
                         {
                             frequency++;
                         }
@@ -460,7 +460,11 @@ public sealed partial class IndexSearcher
         var result = new List<(string, int)>(termFreqs.Count);
         foreach (var kv in termFreqs)
             result.Add((kv.Key, kv.Value));
-        result.Sort((a, b) => b.Item2.CompareTo(a.Item2));
+        result.Sort(static (a, b) =>
+        {
+            int frequency = b.Item2.CompareTo(a.Item2);
+            return frequency != 0 ? frequency : string.CompareOrdinal(a.Item1, b.Item1);
+        });
         if (result.Count > topN)
             result.RemoveRange(topN, result.Count - topN);
         return result;
