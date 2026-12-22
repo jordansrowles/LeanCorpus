@@ -286,8 +286,10 @@ internal static class SegmentFlusher
                     arr[i] = list[i];
                 dvn[field] = arr;
                 dvnReturnList.Add(arr);
-                if (source.NumericIndex.TryGetValue(field, out var sparseMap))
-                    dvnPresence[field] = sparseMap.Keys.ToHashSet();
+                // Only documents that wrote doc values for the field are present. A document that indexed the
+                // field without doc values reads as missing, not as zero.
+                if (source.SortedNumericDocValues.TryGetValue(field, out var withDocValues))
+                    dvnPresence[field] = withDocValues.Keys.ToHashSet();
             }
             NumericDocValuesWriter.Write(basePath + ".dvn", dvn, docCount, dvnPresence);
             foreach (var arr in dvnReturnList) ArrayPool<double>.Shared.Return(arr, clearArray: false);
@@ -306,8 +308,8 @@ internal static class SegmentFlusher
                     arr[i] = list[i];
                 dvnl[field] = arr;
                 dvnlReturnList.Add(arr);
-                if (source.Int64Index.TryGetValue(field, out var sparseMap))
-                    dvnlPresence[field] = sparseMap.Keys.ToHashSet();
+                if (source.Int64SortedDocValues.TryGetValue(field, out var withDocValues))
+                    dvnlPresence[field] = withDocValues.Keys.ToHashSet();
             }
             Int64DocValuesWriter.Write(basePath + ".dvnl", dvnl, docCount, dvnlPresence);
             foreach (var arr in dvnlReturnList) ArrayPool<long>.Shared.Return(arr, clearArray: false);
