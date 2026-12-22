@@ -3,6 +3,7 @@ adr: ADR057
 title: "Maintenance merges publish before reclaiming, and disposal cancels merges and removes unpublished output"
 date: 2026-12-02
 status: Accepted
+last-updated: 2026-12-22
 version-added: v4.1.0
 summary: "ForceMerge and Compact publish a commit before any segment it replaces is deleted; merges check cancellation between and inside stages, so Dispose stops them promptly, deletes partial and unpublished merge output, and WaitForMerges is the public barrier for background merges."
 areas: [indexing, durability, merging]

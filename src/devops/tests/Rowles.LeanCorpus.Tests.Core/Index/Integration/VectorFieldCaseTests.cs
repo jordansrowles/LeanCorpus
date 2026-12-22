@@ -108,6 +108,18 @@ public sealed class VectorFieldCaseTests(TestDirectoryFixture fixture) : IClassF
     public void LegacyLayout_StillOpensSearchesAndMerges()
     {
         string path = NewDirectory();
+
+        // Only a case-sensitive disk can hold this layout. On Windows and macOS the two fields' 4.2.1 file
+        // names are one file, which is the bug 4.2.2 fixes, so check that and stop.
+        File.WriteAllText(Path.Combine(path, "probe_v_Vec.vec"), "");
+        bool ignoresCase = File.Exists(Path.Combine(path, "probe_v_vec.vec"));
+        File.Delete(Path.Combine(path, "probe_v_Vec.vec"));
+        if (ignoresCase)
+        {
+            Assert.True(OperatingSystem.IsWindows() || OperatingSystem.IsMacOS(), "Only Windows and macOS disks are expected to ignore case here.");
+            return;
+        }
+
         WriteClashingIndex(path, graph: false, compound: false, differentSizes: false);
         foreach (SegmentInfo segment in Segments(path))
             RewriteAsLegacyLayout(path, segment);

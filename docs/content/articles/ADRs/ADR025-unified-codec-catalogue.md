@@ -2,7 +2,7 @@
 adr: ADR025
 title: "Unified codec catalogue defines every persistent format"
 date: 2026-08-09
-last-updated: 2026-10-03
+last-updated: 2026-12-22
 status: Accepted
 version-added: 3.0.0
 summary: "Declare persistent formats once and use that immutable declaration throughout writing, reading, inspection, validation and migration."
