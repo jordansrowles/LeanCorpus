@@ -83,6 +83,46 @@ public sealed class MergeConcurrencyTests : IClassFixture<TestDirectoryFixture>
         Assert.DoesNotContain(3, before);
     }
 
+    [Theory(DisplayName = "Background Merge: MaxConcurrentMerges Limits How Many Start Together")]
+    [InlineData(1, 0)]
+    [InlineData(2, 2)]
+    [InlineData(3, 4)]
+    public void MaxConcurrentMerges_LimitsMergesStartedTogether(int limit, int mostReserved)
+    {
+        using var directory = new MMapDirectory(SubDir($"limit-{limit}"));
+        var policy = new ReservationPolicy();
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { MergePolicy = policy, MaxConcurrentMerges = limit });
+        for (int batch = 0; batch < 8; batch++)
+        {
+            writer.AddDocument(Doc(batch));
+            writer.Commit();
+        }
+
+        // The policy is asked once for every merge that may start, and is told which segments the others reserved.
+        policy.Enabled = true;
+        lock (writer.WriteLock)
+        {
+            MergeScheduler.ScheduleBackgroundMerge(writer);
+            Assert.Equal(mostReserved, policy.MostReserved);
+        }
+        writer.WaitForMerges(TestContext.Current.CancellationToken);
+    }
+
+    private sealed class ReservationPolicy : IMergePolicy
+    {
+        public bool Enabled { get; set; }
+
+        public int MostReserved { get; private set; }
+
+        public IReadOnlyList<SegmentInfo> FindMerges(IReadOnlyList<SegmentInfo> segments, IReadOnlySet<string> protectedSegmentIds)
+        {
+            if (!Enabled)
+                return [];
+            MostReserved = Math.Max(MostReserved, protectedSegmentIds.Count);
+            return [.. segments.Where(segment => !protectedSegmentIds.Contains(segment.SegmentId)).Take(2)];
+        }
+    }
+
     [Fact(DisplayName = "Merge Cascade: Adoption Schedules The Next Merge Without A Commit")]
     public void Cascade_ReachesSteadyStateWithoutCommits()
     {

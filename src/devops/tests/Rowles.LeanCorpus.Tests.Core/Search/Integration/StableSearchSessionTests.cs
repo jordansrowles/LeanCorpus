@@ -36,6 +36,41 @@ public sealed class StableSearchSessionTests : IDisposable
     }
 
     [Fact]
+    public void MaximumRetainedGenerationsRefusesSessionsOnMoreCommits()
+    {
+        using var directory = new MMapDirectory(_path);
+        using var searchers = new SearcherManager(directory);
+        using var sessions = new SearchSessionManager(searchers, new SearchSessionOptions { MaximumRetainedGenerations = 1 });
+        using var first = sessions.OpenSession();
+        using var sameCommit = sessions.OpenSession();
+
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        {
+            Add(writer, 99);
+            writer.Commit();
+        }
+        Assert.True(searchers.MaybeRefresh());
+
+        AssertFailure(SearchSessionFailureReason.ResourceLimit, () => sessions.OpenSession());
+    }
+
+    [Fact]
+    public void MaximumCursorBytesRefusesLongerCursors()
+    {
+        using var directory = new MMapDirectory(_path);
+        using var searchers = new SearcherManager(directory);
+        using var small = new SearchSessionManager(searchers, new SearchSessionOptions { MaximumCursorBytes = 256 });
+        using var normal = new SearchSessionManager(searchers);
+        using var smallSession = small.OpenSession();
+        using var normalSession = normal.OpenSession();
+        var query = new TermQuery("body", "common");
+        string ranking = new('r', 300);
+
+        Assert.NotNull(normalSession.Search(query, 2, rankingIdentity: ranking).NextCursor);
+        AssertFailure(SearchSessionFailureReason.InvalidCursor, () => smallSession.Search(query, 2, rankingIdentity: ranking));
+    }
+
+    [Fact]
     public void SessionRemainsStableAcrossCommitDeleteAndRefresh()
     {
         using var directory = new MMapDirectory(_path);

@@ -304,8 +304,8 @@ public sealed class IndexWriterConfig
     public int BKDMaxLeafSize { get; set; } = 512;
 
     /// <summary>
-    /// Maximum number of entries in the StandardAnalyser token intern cache.
-    /// Larger caches reduce per-token string allocation for repeated terms. Default: 4096.
+    /// Has no effect. The analyser passes tokens on without creating strings, so there is no cache to size.
+    /// Default: 4096.
     /// </summary>
     public int AnalyserInternCacheSize { get; set; } = 4096;
 

@@ -135,16 +135,10 @@ public sealed partial class IndexWriter : IDisposable
         _shutdownToken = _shutdownCts.Token;
         _flushCoordinator = new FlushCoordinator(this);
 
-        // If using default StandardAnalyser and config has custom stop words or cache size, rebuild it
-        if (config.DefaultAnalyser is StandardAnalyser &&
-            (config.StopWords is not null || config.AnalyserInternCacheSize != 4096))
-        {
-            _defaultAnalyser = new StandardAnalyser(config.AnalyserInternCacheSize, config.StopWords);
-        }
-        else
-        {
-            _defaultAnalyser = config.DefaultAnalyser;
-        }
+        // Stop words configured on the writer replace those of a StandardAnalyser.
+        _defaultAnalyser = config.DefaultAnalyser is StandardAnalyser && config.StopWords is not null
+            ? new StandardAnalyser(stopWords: config.StopWords)
+            : config.DefaultAnalyser;
 
         // Acquire exclusive write lock for this directory
         var lockPath = Path.Combine(directory.DirectoryPath, "write.lock");
