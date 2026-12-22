@@ -22,19 +22,19 @@ internal static class SegmentStructureValidator
         foreach (VectorFieldInfo vector in info.VectorFields)
         {
             string vectorFileName = Path.GetFileName(vector.Quantisation == VectorQuantisation.None
-                ? VectorFilePaths.VectorFile(info.SegmentId, vector.FieldName)
-                : VectorFilePaths.QuantisedVectorFile(info.SegmentId, vector.FieldName));
+                ? VectorFieldFiles.VectorFile(info.SegmentId, vector)
+                : VectorFieldFiles.QuantisedVectorFile(info.SegmentId, vector));
             RequirePresentFile(source, vectorFileName, $"Segment '{info.SegmentId}' is missing vector file '{vectorFileName}'.");
 
             if (vector.HasHnsw)
             {
-                string hnswFileName = Path.GetFileName(VectorFilePaths.HnswFile(info.SegmentId, vector.FieldName));
+                string hnswFileName = Path.GetFileName(VectorFieldFiles.HnswFile(info.SegmentId, vector));
                 RequirePresentFile(source, hnswFileName, $"Segment '{info.SegmentId}' is missing HNSW file '{hnswFileName}'.");
             }
 
             if (vector.HasGraph)
             {
-                string graphFileName = Path.GetFileName(VectorFilePaths.GraphFile(info.SegmentId, vector.FieldName));
+                string graphFileName = Path.GetFileName(VectorFieldFiles.GraphFile(info.SegmentId, vector));
                 RequirePresentFile(source, graphFileName, $"Segment '{info.SegmentId}' is missing vector graph file '{graphFileName}'.");
             }
         }

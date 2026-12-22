@@ -162,7 +162,8 @@ public sealed class SegmentInfo
             Normalised = field.Normalised,
             HasHnsw = field.HasHnsw,
             HasGraph = field.HasGraph,
-            Quantisation = field.Quantisation
+            Quantisation = field.Quantisation,
+            FileStem = field.FileStem,
         }).ToList(),
         SpatialFields = SpatialFields.Select(static field => new SpatialFieldInfo
         {
@@ -253,6 +254,7 @@ public sealed class SegmentInfo
         }
 
         var vectorFieldNames = new HashSet<string>(StringComparer.Ordinal);
+        var vectorFileStems = new HashSet<string>(StringComparer.Ordinal);
         foreach (var vf in VectorFields)
         {
             if (vf is null)
@@ -260,6 +262,8 @@ public sealed class SegmentInfo
             vf.Validate();
             if (!vectorFieldNames.Add(vf.FieldName))
                 throw new InvalidDataException($"Segment '{SegmentId}' contains duplicate vector metadata for field '{vf.FieldName}'.");
+            if (!vectorFileStems.Add(VectorFieldFiles.StemOf(vf)))
+                throw new InvalidDataException($"Segment '{SegmentId}' gives vector field '{vf.FieldName}' the same files as another field.");
         }
 
         var spatialFieldNames = new HashSet<string>(StringComparer.Ordinal);

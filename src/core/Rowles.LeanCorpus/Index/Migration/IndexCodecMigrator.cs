@@ -1274,8 +1274,8 @@ public static class IndexCodecMigrator
         var info = SegmentInfo.ReadFrom(Path.Combine(directoryPath, segmentId + ".seg"));
         var field = info.VectorFields.SingleOrDefault(field =>
             Path.GetFileName(action.SourcePath) == Path.GetFileName(action.FormatId == "leancorpus.vectors.float32"
-                ? VectorFilePaths.VectorFile(segmentId, field.FieldName)
-                : VectorFilePaths.QuantisedVectorFile(segmentId, field.FieldName)))
+                ? VectorFieldFiles.VectorFile(segmentId, field)
+                : VectorFieldFiles.QuantisedVectorFile(segmentId, field)))
             ?? throw new InvalidDataException("Vector migration cannot resolve owning field metadata.");
         if (!field.HasHnsw)
             throw new InvalidDataException($"UnsupportedMigrationPath: v1 vector field '{field.FieldName}' has no persisted HNSW presence; dense contents cannot reconstruct presence.");
@@ -1283,7 +1283,7 @@ public static class IndexCodecMigrator
         using (var input = openInput(action.SourcePath))
         using (var frame = CodecFileReader.OpenSupported(input, action.FormatId == "leancorpus.vectors.float32" ? VectorCodecFiles.Float32 : VectorCodecFiles.Quantised))
             frame.ValidateChecksum();
-        using (var input = openInput(VectorFilePaths.HnswFile(segmentId, field.FieldName)))
+        using (var input = openInput(VectorFieldFiles.HnswFile(segmentId, field)))
         using (var frame = CodecFileReader.OpenSupported(input, VectorCodecFiles.Hnsw))
             frame.ValidateChecksum();
 
@@ -1295,7 +1295,7 @@ public static class IndexCodecMigrator
             (quantised is not null && quantised.Quantisation != field.Quantisation))
             throw new InvalidDataException("Vector body does not match owning segment metadata.");
         IVectorSource source = vector is not null ? new VectorReaderSource(vector) : new QuantisedVectorSource(quantised!);
-        using var graph = Codecs.Hnsw.HnswReader.Read(openInput(VectorFilePaths.HnswFile(segmentId, field.FieldName)),
+        using var graph = Codecs.Hnsw.HnswReader.Read(openInput(VectorFieldFiles.HnswFile(segmentId, field)),
             source, field.Normalised, docIdRemap: null);
         int[] docIds = graph.GetNodesAtLevel(0).ToArray();
         if (docIds.Length != graph.NodeCount)
@@ -1343,7 +1343,7 @@ public static class IndexCodecMigrator
         SegmentInfo info = SegmentInfo.ReadFrom(Path.Combine(directoryPath, segmentId + ".seg"));
         string fileName = Path.GetFileName(action.SourcePath);
         VectorFieldInfo field = info.VectorFields.SingleOrDefault(candidate =>
-            fileName == Path.GetFileName(VectorFilePaths.QuantisedVectorFile(segmentId, candidate.FieldName)))
+            fileName == Path.GetFileName(VectorFieldFiles.QuantisedVectorFile(segmentId, candidate)))
             ?? throw new InvalidDataException("Vector migration cannot resolve owning field metadata.");
 
         using (var input = openInput(action.SourcePath))

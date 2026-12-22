@@ -284,7 +284,7 @@ internal static class CommitManager
     /// <summary>
     /// Deletes merge output that was adopted but never published, and merge sources that no
     /// retained commit or held snapshot references (ADR057). Runs during disposal after merges
-    /// have stopped. Leaves everything to reopen recovery while a prepared commit is pending.
+    /// have stopped and after any prepared commit has been rolled back.
     /// </summary>
     internal static void DiscardUnpublishedMergeOutput(IndexWriter writer)
     {
@@ -920,6 +920,9 @@ internal static class CommitManager
             hnswSeed: writer.Config.HnswSeed)
         {
             FileCatalog = writer.Config.CodecCatalog,
+            StoredFieldCompression = writer.Config.CompressionPolicy,
+            StoredFieldBlockSize = writer.Config.StoredFieldBlockSize,
+            BKDMaxLeafSize = writer.Config.BKDMaxLeafSize,
             BuildVectorGraphs = writer.Config.BuildHnswOnFlush,
             Metrics = writer.Config.Metrics,
             PackStatistics = writer.CompoundPacks,
@@ -1053,7 +1056,18 @@ internal static class CommitManager
 
         var pendingPath = Path.Combine(directoryPath,
             $"segments_{writer.PreparedGeneration}.pending");
-        try { FileOpenRetry.Delete(pendingPath); } catch (Exception ex) { Diagnostics.LeanCorpusActivitySource.TraceSwallowed(ex, "rollback pending-file delete"); }
+        bool pendingRemoved = true;
+        try
+        {
+            FileOpenRetry.Delete(pendingPath);
+        }
+        catch (Exception ex)
+        {
+            // Keep the prepared segment files: deleting them while the marker survives would leave a
+            // marker that names missing files. Reopen recovery discards the marker and then the files.
+            pendingRemoved = false;
+            Diagnostics.LeanCorpusActivitySource.TraceSwallowed(ex, "rollback pending-file delete");
+        }
 
         if (writer.PreparedSegments is not null)
         {
@@ -1063,7 +1077,7 @@ internal static class CommitManager
                 StringComparer.Ordinal);
             foreach (var seg in writer.CommittedSegments)
             {
-                if (!rollbackIds.Contains(seg.SegmentId))
+                if (pendingRemoved && !rollbackIds.Contains(seg.SegmentId))
                     DeleteSegmentFiles(seg.SegmentId, writer.Directory, writer.Config.CodecCatalog);
             }
 

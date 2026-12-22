@@ -1072,8 +1072,7 @@ internal sealed partial class SegmentReaderState
             if (fieldState.GraphLoaded)
                 return fieldState.Graph;
 
-            var path = VectorFilePaths.HnswFile(_basePath, fieldName);
-            string hnswExtension = Path.GetFileName(path)[_info.SegmentId.Length..];
+            string hnswExtension = VectorFileExtension(fieldName, "hnsw");
             HnswGraph? graph = null;
 
             if (_files.Exists(hnswExtension) && EnsureVectorReadersLoaded(fieldName, fieldState))
@@ -1134,7 +1133,7 @@ internal sealed partial class SegmentReaderState
                     }
                     else
                     {
-                        string extension = Path.GetFileName(VectorFilePaths.GraphFile(_basePath, fieldName))[_info.SegmentId.Length..];
+                        string extension = Path.GetFileName(VectorFieldFiles.GraphFile(_basePath, field))[_info.SegmentId.Length..];
                         bool validated = _graphValidation?.IsValidated(fieldName) == true;
                         graph = VectorGraphReader.Read(_files.OpenInput(extension), new VectorGraphReader.Expectation(
                             field.Dimension, field.Normalised, _info.DocCount, vectors.HasVector), fullValidation: !validated);
@@ -1205,4 +1204,16 @@ internal sealed partial class SegmentReaderState
 
     private static Dictionary<string, Dictionary<int, long>> ReadInt64Index(IndexInput input)
         => NumericIndexCodec.ReadInt64(input);
+
+    /// <summary>Returns the segment-relative name of a vector field's file with the given extension.</summary>
+    private string VectorFileExtension(string fieldName, string extension)
+    {
+        foreach (VectorFieldInfo field in _info.VectorFields)
+        {
+            if (string.Equals(field.FieldName, fieldName, StringComparison.Ordinal))
+                return Path.GetFileName(VectorFilePaths.ForStem(_basePath, VectorFieldFiles.StemOf(field), extension))[_info.SegmentId.Length..];
+        }
+
+        return Path.GetFileName(VectorFilePaths.ForStem(_basePath, VectorFilePaths.Sanitise(fieldName), extension))[_info.SegmentId.Length..];
+    }
 }

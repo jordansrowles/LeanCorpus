@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Index.Segment;
 using Rowles.LeanCorpus.Codecs;
 using Rowles.LeanCorpus.Codecs.CodecKit;
 using Rowles.LeanCorpus.Codecs.Hnsw;
@@ -434,8 +435,8 @@ public static class IndexValidator
         foreach (var vectorField in info.VectorFields)
         {
             var vectorPath = vectorField.Quantisation == VectorQuantisation.None
-                ? VectorFilePaths.VectorFile(basePath, vectorField.FieldName)
-                : VectorFilePaths.QuantisedVectorFile(basePath, vectorField.FieldName);
+                ? VectorFieldFiles.VectorFile(basePath, vectorField)
+                : VectorFieldFiles.QuantisedVectorFile(basePath, vectorField);
             if (!FileOpenRetry.FileExists(vectorPath))
             {
                 result.AddIssue(
@@ -452,7 +453,7 @@ public static class IndexValidator
 
             if (vectorField.HasHnsw)
             {
-                var hnswPath = VectorFilePaths.HnswFile(basePath, vectorField.FieldName);
+                var hnswPath = VectorFieldFiles.HnswFile(basePath, vectorField);
                 if (!FileOpenRetry.FileExists(hnswPath))
                 {
                     result.AddIssue(
@@ -470,7 +471,7 @@ public static class IndexValidator
 
             if (vectorField.HasGraph)
             {
-                var graphPath = VectorFilePaths.GraphFile(basePath, vectorField.FieldName);
+                var graphPath = VectorFieldFiles.GraphFile(basePath, vectorField);
                 if (!FileOpenRetry.FileExists(graphPath))
                 {
                     result.AddIssue(
@@ -755,7 +756,7 @@ public static class IndexValidator
             {
                 foreach (var vectorField in info.VectorFields)
                 {
-                    string graphFileName = Path.GetFileName(VectorFilePaths.GraphFile(info.SegmentId, vectorField.FieldName));
+                    string graphFileName = Path.GetFileName(VectorFieldFiles.GraphFile(info.SegmentId, vectorField));
                     if (!vectorField.HasGraph || source.FileExists(graphFileName))
                         continue;
                     missing = true;
@@ -777,7 +778,7 @@ public static class IndexValidator
             {
                 if (!vectorField.HasGraph || reader.TryValidateVectorGraph(vectorField.FieldName, out _, out string? reason))
                     continue;
-                string fileName = Path.GetFileName(VectorFilePaths.GraphFile(info.SegmentId, vectorField.FieldName));
+                string fileName = Path.GetFileName(VectorFieldFiles.GraphFile(info.SegmentId, vectorField));
                 result.AddIssue(
                     IndexCheckSeverity.Error,
                     IndexCheckIssueCodes.VectorGraphReadFailure,
@@ -938,8 +939,8 @@ public static class IndexValidator
         foreach (var vectorField in info.VectorFields)
         {
             var vectorPath = vectorField.Quantisation == VectorQuantisation.None
-                ? VectorFilePaths.VectorFile(basePath, vectorField.FieldName)
-                : VectorFilePaths.QuantisedVectorFile(basePath, vectorField.FieldName);
+                ? VectorFieldFiles.VectorFile(basePath, vectorField)
+                : VectorFieldFiles.QuantisedVectorFile(basePath, vectorField);
             string fileName = Path.GetFileName(vectorPath);
             try
             {
@@ -969,7 +970,7 @@ public static class IndexValidator
             if (!vectorField.HasHnsw)
                 continue;
 
-            var hnswPath = VectorFilePaths.HnswFile(basePath, vectorField.FieldName);
+            var hnswPath = VectorFieldFiles.HnswFile(basePath, vectorField);
             string fileName = Path.GetFileName(hnswPath);
             try
             {

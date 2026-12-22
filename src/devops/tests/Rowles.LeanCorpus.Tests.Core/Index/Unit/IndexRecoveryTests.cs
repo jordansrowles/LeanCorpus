@@ -81,25 +81,42 @@ public sealed class IndexRecoveryTests : IClassFixture<TestDirectoryFixture>
     }
 
     [Fact]
-    public void PromotePendingCommits_OrphanedPending_IsPromotedToCommit()
+    public void DiscardPendingCommits_OrphanedPending_IsDiscardedNotPublished()
     {
-        var dir = SubDir("promote-pending");
+        var dir = SubDir("discard-pending");
         Directory.CreateDirectory(dir);
         var json = JsonSerializer.Serialize(
             new { Segments = new[] { "seg_missing" }, Generation = 1, ContentToken = 0L });
         File.WriteAllText(Path.Combine(dir, "segments_1.pending"), CommitFileFormat.Wrap(json));
 
-        // Recovery still fails (the promoted commit references a missing segment), but the
-        // orphaned pending file must have been promoted to a full commit first.
-        Assert.Throws<InvalidDataException>(
-            () => IndexRecovery.RecoverLatestCommit(dir, cleanupOrphans: true));
+        // A prepared commit that was never committed is abandoned: the index has no commit.
+        Assert.Null(IndexRecovery.RecoverLatestCommit(dir, cleanupOrphans: true));
 
         Assert.False(File.Exists(Path.Combine(dir, "segments_1.pending")));
-        Assert.True(File.Exists(Path.Combine(dir, "segments_1")));
+        Assert.False(File.Exists(Path.Combine(dir, "segments_1")));
     }
 
     [Fact]
-    public void PromotePendingCommits_StalePending_WhenFinalExists_IsDeleted()
+    public void DiscardPendingCommits_OrphanedPending_KeepsTheEarlierCommit()
+    {
+        var dir = SubDir("discard-pending-keeps-earlier");
+        Directory.CreateDirectory(dir);
+        WriteCommit(dir, "segments_1", 1, ["seg_missing"]);
+        var json = JsonSerializer.Serialize(
+            new { Segments = new[] { "seg_other" }, Generation = 2, ContentToken = 0L });
+        File.WriteAllText(Path.Combine(dir, "segments_2.pending"), CommitFileFormat.Wrap(json));
+
+        // The earlier commit is still the one recovery reads; the marker is never renamed into place.
+        Assert.Throws<InvalidDataException>(
+            () => IndexRecovery.RecoverLatestCommit(dir, cleanupOrphans: true));
+
+        Assert.True(File.Exists(Path.Combine(dir, "segments_1")));
+        Assert.False(File.Exists(Path.Combine(dir, "segments_2")));
+        Assert.False(File.Exists(Path.Combine(dir, "segments_2.pending")));
+    }
+
+    [Fact]
+    public void DiscardPendingCommits_StalePending_WhenFinalExists_IsDeleted()
     {
         var dir = SubDir("stale-pending");
         Directory.CreateDirectory(dir);

@@ -32,7 +32,7 @@ var config = new IndexWriterConfig
 | `CompressionPolicy` | `Deflate` | Stored field compression |
 | `StoredFieldBlockSize` | `16` | Maximum docs per block; a 1 MiB raw-byte target can flush sooner |
 | `PostingsSkipInterval` | `128` | Postings skip-list frequency |
-| `MergeThreshold` | `10` | Segment count that triggers a merge |
+| `MergeThreshold` | `10` | Segments of a similar size that trigger a merge |
 | `BKDMaxLeafSize` | `512` | BKD tree leaf capacity |
 | `MaxTokensPerDocument` | `0` (unlimited) | Token cap per document |
 | `TokenBudgetPolicy` | `Truncate` | What happens when the cap is hit |
