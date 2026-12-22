@@ -13,9 +13,18 @@
 - Fixed `ForceMerge(1)` and `Compact()` leaving deleted documents in an index that is already one segment, so their space was never reclaimed. They now rewrite that segment when it removes at least one document. ([515d77ea4](https://github.com/jordansrowles/LeanCorpus/commit/515d77ea4))
 - Fixed segments in which every document is deleted never being removed by merges, `ForceMerge` or `Compact`. ([515d77ea4](https://github.com/jordansrowles/LeanCorpus/commit/515d77ea4))
 - Fixed a background merge that could not write its output, for example because the disk was full, stopping the writer for good. The merge is now dropped and tried again after a later commit. Missing or damaged files still stop the writer. ([515d77ea4](https://github.com/jordansrowles/LeanCorpus/commit/515d77ea4))
+- Fixed `IndexWriterConfig.Similarity` having no effect. An index opened with writer and searcher settings now scores with the writer's similarity unless the searcher sets its own, so scores change for anyone who set it only on the writer. ([11245956a](https://github.com/jordansrowles/LeanCorpus/commit/11245956a))
+- Fixed `SlowQueryLog.IncludeExplain` having no effect. Slow query entries now carry an explanation when it is on. ([11245956a](https://github.com/jordansrowles/LeanCorpus/commit/11245956a))
+- Fixed `IndexCheckOptions.IncludeOrphans` having no effect. Files the index does not need are now reported as `LLIDX055`, as information only. ([11245956a](https://github.com/jordansrowles/LeanCorpus/commit/11245956a))
+- Fixed `LengthFilter`, `KeepWordFilter` and `TypeTokenFilter` closing the gap a removed token leaves, so a phrase could match across it. Reindex fields that use these filters. See ADR043. ([2c0209709](https://github.com/jordansrowles/LeanCorpus/commit/2c0209709))
+- Fixed `ClassicFilter` damaging a possessive that contains periods but is not an acronym. `example.com's` now becomes `example.com`. ([2c0209709](https://github.com/jordansrowles/LeanCorpus/commit/2c0209709))
+- Fixed suggestions and `SpellIndex` counting deleted documents, and returning equally ranked terms in no fixed order. Ties are now ordered by term. ([a5797f2d7](https://github.com/jordansrowles/LeanCorpus/commit/a5797f2d7))
+- Fixed the result cache being able to return another query's results when two queries of a less common type had the same hash code. ([1dec7ca0a](https://github.com/jordansrowles/LeanCorpus/commit/1dec7ca0a))
 
 ### Removed
 
 ### Deprecated
+
+- Deprecated `PostingsSkipInterval`, which has no effect: skip points are always 128 documents apart. It will be removed in 5.0.0. ([11245956a](https://github.com/jordansrowles/LeanCorpus/commit/11245956a))
 
 ### Security
