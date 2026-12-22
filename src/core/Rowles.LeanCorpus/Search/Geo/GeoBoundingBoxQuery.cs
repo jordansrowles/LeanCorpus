@@ -40,7 +40,7 @@ public sealed class GeoBoundingBoxQuery : Query
     public override bool Equals(object? obj)
         => obj is GeoBoundingBoxQuery q &&
            q.Field == Field && q.MinLat == MinLat && q.MaxLat == MaxLat &&
-           q.MinLon == MinLon && q.MaxLon == MaxLon;
+           q.MinLon == MinLon && q.MaxLon == MaxLon && q.Boost == Boost;
 
     /// <inheritdoc/>
     public override int GetHashCode()

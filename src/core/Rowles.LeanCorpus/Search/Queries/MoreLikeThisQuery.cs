@@ -34,6 +34,7 @@ public sealed class MoreLikeThisQuery : Query
         obj is MoreLikeThisQuery other &&
         DocId == other.DocId &&
         Boost == other.Boost &&
+        Parameters == other.Parameters &&
         Fields.AsSpan().SequenceEqual(other.Fields);
 
     /// <inheritdoc/>
@@ -42,6 +43,7 @@ public sealed class MoreLikeThisQuery : Query
         var h = new HashCode();
         h.Add(nameof(MoreLikeThisQuery));
         h.Add(DocId);
+        h.Add(Parameters);
         foreach (var f in Fields) h.Add(f);
         return CombineBoost(h.ToHashCode());
     }
