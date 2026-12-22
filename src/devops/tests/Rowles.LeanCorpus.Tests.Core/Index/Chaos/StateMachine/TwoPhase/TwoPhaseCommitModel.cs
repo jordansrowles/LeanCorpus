@@ -26,9 +26,8 @@ internal sealed record TwoPhaseCommitModel(
 
     public TwoPhaseCommitModel Rollback() => this with { Working = Committed, Prepared = null };
 
-    public TwoPhaseCommitModel Restart() => Prepared is null
-        ? this with { Working = Committed }
-        : this with { Working = Prepared, Committed = Prepared, Prepared = null };
+    // Closing the writer abandons a prepared commit, so a restart returns to the last commit.
+    public TwoPhaseCommitModel Restart() => this with { Working = Committed, Prepared = null };
 
     private static ImmutableDictionary<string, ModelDocument> EmptyDocuments() =>
         ImmutableDictionary.Create<string, ModelDocument>(StringComparer.Ordinal);

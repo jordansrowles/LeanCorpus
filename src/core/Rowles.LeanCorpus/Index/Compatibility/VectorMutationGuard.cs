@@ -18,7 +18,7 @@ internal static class VectorMutationGuard
             var declaredFiles = new HashSet<string>(StringComparer.Ordinal);
             foreach (var field in segment.VectorFields.Where(static field => field.Quantisation != VectorQuantisation.None))
             {
-                string name = Path.GetFileName(VectorFilePaths.QuantisedVectorFile(segment.SegmentId, field.FieldName));
+                string name = Path.GetFileName(VectorFieldFiles.QuantisedVectorFile(segment.SegmentId, field));
                 declaredFiles.Add(name);
                 if (!files.FileExists(name))
                     throw new InvalidDataException($"Declared quantised vector file '{name}' is missing from segment '{segment.SegmentId}'.");

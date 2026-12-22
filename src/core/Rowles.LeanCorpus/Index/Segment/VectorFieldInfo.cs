@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Rowles.LeanCorpus.Codecs.Vectors;
 using Rowles.LeanCorpus.Document.Fields;
 
@@ -35,6 +36,15 @@ public sealed class VectorFieldInfo
     public VectorQuantisation Quantisation { get; init; } = VectorQuantisation.None;
 
     /// <summary>
+    /// File name stem of this field's files, written only when another vector field in the segment
+    /// has a name that differs only by letter case. <see langword="null"/> means the sanitised field
+    /// name, as in every segment written before 4.2.2.
+    /// </summary>
+    [JsonInclude]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal string? FileStem { get; init; }
+
+    /// <summary>
     /// Validates invariants after deserialisation. Throws <see cref="InvalidDataException"/>
     /// when required fields are missing, empty, or out of range.
     /// </summary>
@@ -55,6 +65,8 @@ public sealed class VectorFieldInfo
             throw new InvalidDataException($"Vector field '{FieldName}' has an undefined quantisation value '{Quantisation}'.");
         if (HasGraph && Quantisation != VectorQuantisation.None)
             throw new InvalidDataException($"Vector field '{FieldName}' declares a vector graph for quantisation '{Quantisation}'; graphs are Float32 only.");
+        if (FileStem is not null && !VectorFilePaths.IsValidStem(FileStem))
+            throw new InvalidDataException($"Vector field '{FieldName}' has an invalid file stem.");
     }
 }
 

@@ -299,7 +299,7 @@ public sealed class BbqRetirementTests : IClassFixture<TestDirectoryFixture>
     }
 
     [Fact]
-    public void WriterRecovery_PreservesFloat32PendingCommitAfterCorruptPreviousCommit()
+    public void WriterRecovery_DoesNotPublishFloat32PendingCommitOverCorruptPreviousCommit()
     {
         string path = Path.Combine(_fixture.Path, Guid.NewGuid().ToString("N"));
         using var directory = new MMapDirectory(path);
@@ -315,11 +315,11 @@ public sealed class BbqRetirementTests : IClassFixture<TestDirectoryFixture>
         WritePending(path, committed.Generation + 1, committed.SegmentInfos);
         File.WriteAllText(committed.CommitFilePath, "corrupt previous commit");
 
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig { VectorQuantisation = VectorQuantisation.None })) { }
-
-        using var searcher = new IndexSearcher(directory);
-        Assert.Single(searcher.Search(new TermQuery("id", "survivor"), 1, TestContext.Current.CancellationToken).ScoreDocs);
-        Assert.False(File.Exists(Path.Combine(path, $"segments_{committed.Generation + 1}.pending")));
+        // The vector guard accepts the Float32 pending commit, but an abandoned prepared commit is never
+        // published, so the corrupt previous commit is reported rather than replaced.
+        Assert.Throws<InvalidDataException>(() =>
+            new IndexWriter(directory, new IndexWriterConfig { VectorQuantisation = VectorQuantisation.None }).Dispose());
+        Assert.False(File.Exists(Path.Combine(path, $"segments_{committed.Generation + 1}")));
     }
 
     private static void WritePending(string path, int generation, IReadOnlyList<SegmentInfo> segments)

@@ -79,16 +79,19 @@ internal sealed class SegmentMergeVectorWriter
         GraphSettings? graphs)
     {
         var merged = new List<VectorFieldInfo>();
+        var vectorFieldNames = ctx.VectorFieldDocIds.Keys.ToArray();
         foreach (var (fieldName, vectorDocIds) in ctx.VectorFieldDocIds)
         {
             if (vectorDocIds.Count == 0) continue;
+            string? fileStem = Codecs.Vectors.VectorFilePaths.DisambiguatedStem(fieldName, vectorFieldNames);
+            string stem = fileStem ?? Codecs.Vectors.VectorFilePaths.Sanitise(fieldName);
             if (!vectorContracts.TryGetValue(fieldName, out VectorFieldContract contract))
                 throw new InvalidOperationException(
                     $"Cannot determine the vector contract for field '{fieldName}' during merge. Source segments must declare this field.");
 
             int dimension = contract.Dimension;
             bool normalised = contract.Normalised;
-            string vecPath = Codecs.Vectors.VectorFilePaths.VectorFile(basePath, fieldName);
+            string vecPath = Codecs.Vectors.VectorFilePaths.ForStem(basePath, stem, "vec");
             var mergedSource = new MergedDocumentVectorSource(documentOrder, fieldName, dimension);
             VectorWriter.WriteField(vecPath, ctx.TotalDocs, dimension, mergedSource, vectorDocIds);
             bool hasGraph = false;
@@ -97,7 +100,7 @@ internal sealed class SegmentMergeVectorWriter
                 if (!Codecs.Hnsw.VectorGraphBuilder.CanBuild(vectorDocIds.Count, graphs.Config))
                     graphs.Metrics.RecordVectorGraphBuildSkipped(Diagnostics.VectorGraphBuildSkipReason.TooLarge);
                 else
-                    hasGraph = BuildGraph(vecPath, Codecs.Vectors.VectorFilePaths.GraphFile(basePath, fieldName), vectorDocIds, normalised, graphs);
+                    hasGraph = BuildGraph(vecPath, Codecs.Vectors.VectorFilePaths.ForStem(basePath, stem, "vgr"), vectorDocIds, normalised, graphs);
             }
             merged.Add(new VectorFieldInfo
             {
@@ -107,6 +110,7 @@ internal sealed class SegmentMergeVectorWriter
                 Quantisation = VectorQuantisation.None,
                 HasHnsw = false,
                 HasGraph = hasGraph,
+                FileStem = fileStem,
             });
         }
         return merged;

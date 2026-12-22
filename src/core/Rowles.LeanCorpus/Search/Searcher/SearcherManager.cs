@@ -132,7 +132,10 @@ public sealed class SearcherManager : IDisposable
             cleanupOrphans: false,
             catalog: _config.SearcherConfig.CodecCatalog);
         var searcher = new IndexSearcher(_directory, _config.SearcherConfig);
-        _metadata.Add(searcher, new SearcherMetadata(latestCommit?.Generation ?? 0, latestCommit?.ContentToken ?? 0));
+        _metadata.Add(searcher, new SearcherMetadata(latestCommit?.Generation ?? 0, latestCommit?.ContentToken ?? 0)
+        {
+            CommitFile = CommitFileStamp.Of(latestCommit?.CommitFilePath),
+        });
         return searcher;
     }
 
@@ -140,6 +143,17 @@ public sealed class SearcherManager : IDisposable
     {
         _config.RefreshStarting?.Invoke();
         IndexOpenGuard.EnsureNoBlockingMigration(_directory, _config.CompatibilityMode);
+
+        // Recovery validates every file of the commit it selects, and can only select a generation
+        // named on disk. With nothing newer listed and the current commit file unchanged, it would
+        // select the current commit again, so the refresh ends without reading any file.
+        var currentMetadata = GetMetadata(current);
+        if (Index.IndexRecovery.NewestCommitGenerationOnDisk(_directory.DirectoryPath) <= currentMetadata.Generation
+            && currentMetadata.CommitFile is { } stamp && stamp.IsUnchanged())
+        {
+            return null;
+        }
+
         var latestCommit = Index.IndexRecovery.RecoverLatestCommit(
             _directory.DirectoryPath,
             cleanupOrphans: false,
@@ -147,9 +161,11 @@ public sealed class SearcherManager : IDisposable
         if (latestCommit is null)
             return null;
 
-        var currentMetadata = GetMetadata(current);
         if (latestCommit.Generation <= currentMetadata.Generation)
+        {
+            currentMetadata.CommitFile = CommitFileStamp.Of(latestCommit.CommitFilePath);
             return null;
+        }
 
         IndexOpenGuard.EnsureCanOpenSegments(
             _directory,
@@ -160,11 +176,15 @@ public sealed class SearcherManager : IDisposable
         if (latestCommit.ContentToken == currentMetadata.ContentToken)
         {
             currentMetadata.Generation = latestCommit.Generation;
+            currentMetadata.CommitFile = CommitFileStamp.Of(latestCommit.CommitFilePath);
             return null;
         }
 
         var replacement = new IndexSearcher(_directory, _config.SearcherConfig);
-        _metadata.Add(replacement, new SearcherMetadata(latestCommit.Generation, latestCommit.ContentToken));
+        _metadata.Add(replacement, new SearcherMetadata(latestCommit.Generation, latestCommit.ContentToken)
+        {
+            CommitFile = CommitFileStamp.Of(latestCommit.CommitFilePath),
+        });
         _queryCache?.Invalidate();
         return replacement;
     }
@@ -187,5 +207,30 @@ public sealed class SearcherManager : IDisposable
     {
         internal int Generation { get; set; } = generation;
         internal long ContentToken { get; } = contentToken;
+        internal CommitFileStamp? CommitFile { get; set; }
+    }
+
+    /// <summary>The size and last write time of the commit file a searcher was opened from.</summary>
+    private sealed record CommitFileStamp(string Path, long Length, DateTime LastWriteTimeUtc)
+    {
+        internal static CommitFileStamp? Of(string? path)
+        {
+            if (path is null)
+                return null;
+            try
+            {
+                if (!FileOpenRetry.FileExists(path))
+                    return null;
+                var file = FileOpenRetry.GetFileMetadata(path);
+                return new CommitFileStamp(path, file.Length, file.LastWriteTimeUtc);
+            }
+            catch (IOException)
+            {
+                // Deleted or replaced while it was being examined: treat it as changed.
+                return null;
+            }
+        }
+
+        internal bool IsUnchanged() => Of(Path) == this;
     }
 }

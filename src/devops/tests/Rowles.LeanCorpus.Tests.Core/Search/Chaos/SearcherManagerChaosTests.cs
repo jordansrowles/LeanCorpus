@@ -1,5 +1,7 @@
 using Rowles.LeanCorpus.Search.Searcher;
+using Rowles.LeanCorpus.Store;
 using Rowles.LeanCorpus.Tests.Core.Infrastructure;
+using Rowles.LeanCorpus.Tests.Core.Infrastructure.Chaos.Storage;
 
 namespace Rowles.LeanCorpus.Tests.Core.Search;
 
@@ -78,15 +80,45 @@ public sealed class SearcherManagerChaosTests : IClassFixture<ChaosDirectoryFixt
         Assert.True(after2 > after1, $"Expected counter to grow: after1={after1}, after2={after2}");
     }
 
-    // ── Helpers ───────────────────────────────────────────────────────────────
+    [Fact(DisplayName = "SearcherManager: a refresh with no new commit opens and reads no file")]
+    public void SearcherManager_NoNewCommit_RefreshOpensAndReadsNoFile()
+    {
+        using var dir = ChaosIndexFactory.CreateSimpleIndex(_fixture.Path, "smgr_noop_refresh");
+        using var mgr = new SearcherManager(dir, new SearcherManagerConfig { RefreshInterval = TimeSpan.FromHours(1) });
 
+        // Every open and read in the index fails while the plan is active, so any file access fails the refresh.
+        var rules = Enumerable.Range(1, 100)
+            .SelectMany(static occurrence => new[]
+            {
+                new StorageRule(FileOperation.Open, StorageEffect.Fail, "", occurrence),
+                new StorageRule(FileOperation.Read, StorageEffect.Fail, "", occurrence),
+            })
+            .ToArray();
+        using (new StorageFaultPlan(dir.DirectoryPath, rules))
+            Assert.False(mgr.MaybeRefresh());
+
+        Assert.Null(mgr.LastRefreshError);
+        Assert.Equal(0, mgr.ConsecutiveRefreshFailures);
+    }
+
+    #region Helpers
+
+    // Corrupts every commit and adds a newer corrupt generation, so a refresh finds a new commit to read
+    // and every candidate fails.
     private static void CorruptAllCommitFiles(string directoryPath)
     {
+        int newest = 0;
         foreach (var file in Directory.GetFiles(directoryPath, "segments_*"))
         {
-            if (file.EndsWith(".tmp", StringComparison.Ordinal))
+            if (file.EndsWith(".tmp", StringComparison.Ordinal) || file.EndsWith(".pending", StringComparison.Ordinal))
                 continue;
             File.WriteAllBytes(file, [0xDE, 0xAD, 0xBE, 0xEF]);
+            if (int.TryParse(Path.GetFileName(file).AsSpan("segments_".Length), out int generation))
+                newest = Math.Max(newest, generation);
         }
+
+        File.WriteAllBytes(Path.Combine(directoryPath, $"segments_{newest + 1}"), [0xDE, 0xAD, 0xBE, 0xEF]);
     }
+
+    #endregion
 }

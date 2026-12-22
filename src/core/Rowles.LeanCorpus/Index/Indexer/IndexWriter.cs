@@ -370,6 +370,7 @@ public sealed partial class IndexWriter : IDisposable
                         FileCatalog = _config.CodecCatalog,
                         StoredFieldCompression = _config.CompressionPolicy,
                         StoredFieldBlockSize = _config.StoredFieldBlockSize,
+                        BKDMaxLeafSize = _config.BKDMaxLeafSize,
                         BuildVectorGraphs = _config.BuildHnswOnFlush,
                         Metrics = _config.Metrics,
                         PackStatistics = CompoundPacks,
@@ -655,6 +656,13 @@ public sealed partial class IndexWriter : IDisposable
             catch (TaskSchedulerException) { /* Task was rejected by scheduler during shutdown */ }
         }
         CaptureDisposeFailure(ref failure, _mergeCts.Dispose, "dispose-merge-cancellation");
+        // A prepared commit that was never committed is abandoned, as if Rollback() had been called.
+        CaptureDisposeFailure(ref failure, () =>
+        {
+            lock (_mergeIoLock)
+            lock (_writeLock)
+                CommitManager.RollbackPrepared(this);
+        }, "dispose-rollback-prepared");
         CaptureDisposeFailure(ref failure, () => CommitManager.DiscardUnpublishedMergeOutput(this),
             "dispose-unpublished-merge-output");
 

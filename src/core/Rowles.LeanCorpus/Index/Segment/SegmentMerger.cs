@@ -41,6 +41,13 @@ public sealed class SegmentMerger
     internal int StoredFieldBlockSize { get; init; } = 16;
 
     /// <summary>
+    /// Maximum points per leaf in the merged segment's numeric point trees, mirroring the writer's
+    /// <see cref="IndexWriterConfig.BKDMaxLeafSize"/>. Default: 512. Packed spatial trees keep the
+    /// leaf size recorded in their source segments.
+    /// </summary>
+    internal int BKDMaxLeafSize { get; init; } = Codecs.Bkd.BKDWriter.DefaultMaxLeafSize;
+
+    /// <summary>
     /// Whether merged Float32 vector fields receive a rebuilt vector graph (ADR052), mirroring the
     /// writer's <see cref="Indexer.IndexWriterConfig.BuildHnswOnFlush"/>. Default: <c>false</c>.
     /// </summary>
@@ -196,7 +203,7 @@ public sealed class SegmentMerger
 
         while (true)
         {
-            var toMerge = _mergePolicy.FindMerges(result, protectedSegmentIds);
+            var toMerge = MergePolicySelection.Find(_mergePolicy, result, protectedSegmentIds, _softDeleteRetentionSeconds);
             if (toMerge.Count < 2)
                 break;
 
@@ -327,7 +334,7 @@ public sealed class SegmentMerger
                     ? new SegmentMergeVectorWriter.GraphSettings(_graphConfig, _graphSeed, Metrics, MergeCancellation)
                     : null);
             Checkpoint("spatial");
-            SegmentMergeSpatialWriter.Write(plan, columns, spatial);
+            SegmentMergeSpatialWriter.Write(plan, columns, spatial, BKDMaxLeafSize);
             Checkpoint("finalise");
             return SegmentMergeFinaliser.Finish(plan, vectorFields, _directory, FileCatalog, _useCompoundFile, PackStatistics, Checkpoints);
         }

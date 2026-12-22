@@ -119,29 +119,65 @@ public sealed class TwoPhaseCommitTests : IClassFixture<TestDirectoryFixture>
         Assert.NotEmpty(segFiles);
     }
 
-    [Fact(DisplayName = "Two-phase: Crash after PrepareCommit recovers data")]
-    public void CrashAfterPrepareCommit_RecoversData()
+    [Fact(DisplayName = "Two-phase: Closing the writer after PrepareCommit abandons the batch")]
+    public void DisposeAfterPrepareCommit_AbandonsTheBatch()
+    {
+        var subDir = SubDir("twophase_dispose_prepared");
+        using (var writer = new IndexWriter(new MMapDirectory(subDir), new IndexWriterConfig()))
+        {
+            writer.AddDocument(CreateDoc("body", "kept"));
+            writer.Commit();
+            writer.AddDocument(CreateDoc("body", "staged"));
+            writer.PrepareCommit();
+        }
+
+        Assert.Empty(System.IO.Directory.GetFiles(subDir, "segments_*.pending"));
+        AssertHits(subDir, kept: 1, staged: 0);
+
+        // The next writer must not publish it either.
+        using (var writer = new IndexWriter(new MMapDirectory(subDir), new IndexWriterConfig()))
+            writer.Commit();
+        AssertHits(subDir, kept: 1, staged: 0);
+    }
+
+    [Fact(DisplayName = "Two-phase: A crash after PrepareCommit abandons the batch")]
+    public void CrashAfterPrepareCommit_AbandonsTheBatch()
     {
         var subDir = SubDir("twophase_crash");
-
-        // Phase 1: PrepareCommit then "crash" (dispose without Commit).
+        var crashImage = SubDir("twophase_crash_image");
         using (var writer = new IndexWriter(new MMapDirectory(subDir), new IndexWriterConfig()))
         {
-            writer.AddDocument(CreateDoc("body", "recovered data"));
+            writer.AddDocument(CreateDoc("body", "kept"));
+            writer.Commit();
+            writer.AddDocument(CreateDoc("body", "staged"));
             writer.PrepareCommit();
-            // No Commit — simulate crash.
+
+            // The files as a crash at this point leaves them: prepared, never committed or rolled back.
+            foreach (var file in System.IO.Directory.GetFiles(subDir))
+            {
+                if (System.IO.Path.GetFileName(file) != "write.lock")
+                    System.IO.File.Copy(file, System.IO.Path.Combine(crashImage, System.IO.Path.GetFileName(file)));
+            }
         }
 
-        // Phase 2: Open a new writer — recovery should promote the .pending file.
-        using (var writer = new IndexWriter(new MMapDirectory(subDir), new IndexWriterConfig()))
+        Assert.NotEmpty(System.IO.Directory.GetFiles(crashImage, "segments_*.pending"));
+        AssertHits(crashImage, kept: 1, staged: 0);
+
+        using (var writer = new IndexWriter(new MMapDirectory(crashImage), new IndexWriterConfig()))
         {
-            // The prepared data should be visible.
-            writer.Commit(); // publish it (or it may have already been promoted by recovery)
-
-            var segFiles = System.IO.Directory.GetFiles(subDir, "segments_*")
-                .Where(f => !f.EndsWith(".pending", StringComparison.Ordinal)).ToArray();
-            Assert.NotEmpty(segFiles);
+            Assert.False(writer.HasPreparedCommit);
+            writer.Commit();
         }
+
+        Assert.Empty(System.IO.Directory.GetFiles(crashImage, "segments_*.pending"));
+        AssertHits(crashImage, kept: 1, staged: 0);
+    }
+
+    private static void AssertHits(string path, int kept, int staged)
+    {
+        using var searcher = new Rowles.LeanCorpus.Search.Searcher.IndexSearcher(new MMapDirectory(path));
+        Assert.Equal(kept, searcher.Search(new Rowles.LeanCorpus.Search.Queries.TermQuery("body", "kept"), 10, TestContext.Current.CancellationToken).TotalHits);
+        Assert.Equal(staged, searcher.Search(new Rowles.LeanCorpus.Search.Queries.TermQuery("body", "staged"), 10, TestContext.Current.CancellationToken).TotalHits);
     }
 
     [Fact(DisplayName = "Two-phase: Double PrepareCommit overwrites previous")]

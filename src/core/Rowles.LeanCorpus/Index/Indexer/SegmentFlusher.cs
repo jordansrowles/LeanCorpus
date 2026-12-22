@@ -172,9 +172,12 @@ internal static class SegmentFlusher
         // Vectors
         if (source.Vectors.Count > 0)
         {
+            var vectorFieldNames = source.Vectors.Keys.ToArray();
             foreach (var (fieldName, perField) in source.Vectors)
             {
                 if (perField.Count == 0) continue;
+                string? fileStem = Codecs.Vectors.VectorFilePaths.DisambiguatedStem(fieldName, vectorFieldNames);
+                string stem = fileStem ?? Codecs.Vectors.VectorFilePaths.Sanitise(fieldName);
 
                 int dimension = 0;
                 foreach (var v in perField.Values)
@@ -200,7 +203,7 @@ internal static class SegmentFlusher
 
                 if (quantisation == VectorQuantisation.None)
                 {
-                    var vecPath = Codecs.Vectors.VectorFilePaths.VectorFile(basePath, fieldName);
+                    var vecPath = Codecs.Vectors.VectorFilePaths.ForStem(basePath, stem, "vec");
                     Codecs.Vectors.VectorWriter.WriteField(vecPath, docCount, dimension, perField, quantisation);
                 }
                 else if (quantisation == VectorQuantisation.Int8)
@@ -212,7 +215,7 @@ internal static class SegmentFlusher
                 {
                     // Unreachable while Int8 creation is retired (EnsureCanCreate above), kept for the
                     // catalogue lifecycle to decide. Int8 never receives a graph.
-                    var vqPath = Codecs.Vectors.VectorFilePaths.QuantisedVectorFile(basePath, fieldName);
+                    var vqPath = Codecs.Vectors.VectorFilePaths.ForStem(basePath, stem, "vq");
                     Codecs.Vectors.QuantisedVectorWriter.WriteInt8(vqPath, docCount, dimension, perField);
                 }
 
@@ -236,7 +239,7 @@ internal static class SegmentFlusher
                         config.HnswSeed ?? Codecs.Hnsw.VectorGraphBuilder.DefaultSeed, config.NormaliseVectors);
                     if (graph is not null)
                     {
-                        Codecs.Hnsw.VectorGraphWriter.Write(Codecs.Vectors.VectorFilePaths.GraphFile(basePath, fieldName), graph);
+                        Codecs.Hnsw.VectorGraphWriter.Write(Codecs.Vectors.VectorFilePaths.ForStem(basePath, stem, "vgr"), graph);
                         graphSw.Stop();
                         config.Metrics.RecordHnswBuild(graphSw.Elapsed, docIds.Length);
                         hasGraph = true;
@@ -254,6 +257,7 @@ internal static class SegmentFlusher
                     Normalised = config.NormaliseVectors,
                     Quantisation = quantisation,
                     HasGraph = hasGraph,
+                    FileStem = fileStem,
                 });
             }
 
