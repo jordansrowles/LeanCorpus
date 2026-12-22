@@ -74,7 +74,35 @@ public static class IndexValidator
         for (int i = 0; i < commitData.Segments.Count; i++)
             CheckSegment(dirPath, commitData.Segments[i], commitData.GetSegmentState(i), options, result);
 
+        if (options.IncludeOrphans)
+            ReportOrphanFiles(formatInventory, commits, result);
         return result;
+    }
+
+    // The inventory covers the newest commit only. A deletion policy may keep older commits, and the files of
+    // their segments are still in use.
+    private static void ReportOrphanFiles(
+        IndexFormatInventory inventory, IReadOnlyList<(int Generation, string FilePath)> commits, IndexCheckResult result)
+    {
+        var keptSegments = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (generation, commitPath) in commits.Skip(1))
+        {
+            if (IndexFileInspector.TryReadCommit(commitPath, generation, new IndexCheckResult()) is { } older)
+                keptSegments.UnionWith(older.Segments);
+        }
+
+        foreach (var orphan in inventory.OrphanFiles)
+        {
+            if (keptSegments.Any(segment => SegmentReader.IsSegmentFile(segment, orphan.FileName)))
+                continue;
+            result.AddIssue(
+                IndexCheckSeverity.Info,
+                IndexCheckIssueCodes.OrphanFile,
+                $"File '{orphan.FileName}' is not used by any readable commit.",
+                orphan.FileName,
+                orphan.SegmentId,
+                true);
+        }
     }
 
     private static void CheckMigrationMarker(string dirPath, IndexCheckResult result)

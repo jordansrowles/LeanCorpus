@@ -909,7 +909,7 @@ internal static class CommitManager
     }
 
     private static SegmentMerger CreateForegroundMerger(IndexWriter writer)
-        => new(writer.Directory, writer.Config.MergePolicy, writer.Config.PostingsSkipInterval,
+        => new(writer.Directory, writer.Config.MergePolicy,
             writer.Config.SoftDeleteRetentionSeconds, writer.Config.HnswBuildConfig,
             useCompoundFile: writer.Config.UseCompoundFile,
             destinationVectorQuantisation: writer.Config.VectorQuantisation,

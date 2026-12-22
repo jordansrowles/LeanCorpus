@@ -22,7 +22,12 @@ public sealed class SlowQueryLog : IDisposable
     /// <summary>Minimum elapsed milliseconds before a query is logged.</summary>
     public double ThresholdMs { get; }
 
-    /// <summary>Whether to include query explain output in log entries.</summary>
+    /// <summary>
+    /// Whether each entry explains the score of the query's best hit. Only <see cref="Search.Queries.TermQuery"/> and
+    /// <see cref="Search.Queries.VectorQuery"/> can be explained; entries for other queries, and for queries
+    /// without hits, have no explanation. Explaining runs on the searching thread after the query is timed,
+    /// and for a vector query costs about as much as the query itself. Default: <see langword="false"/>.
+    /// </summary>
     public bool IncludeExplain { get; init; }
 
     /// <summary>Creates a slow query log that writes to the given <see cref="TextWriter"/>.</summary>
@@ -56,21 +61,21 @@ public sealed class SlowQueryLog : IDisposable
     }
 
     /// <summary>
-    /// Records a query execution. If elapsed exceeds the threshold, enqueues
-    /// a log entry for asynchronous writing. Never blocks on disk I/O.
+    /// Whether a query that took <paramref name="elapsed"/> reaches the threshold and should be logged.
     /// </summary>
-    internal void MaybeLog(Search.Query query, TimeSpan elapsed, int totalHits)
-    {
-        double ms = elapsed.TotalMilliseconds;
-        if (ms < ThresholdMs) return;
+    internal bool IsSlow(TimeSpan elapsed) => elapsed.TotalMilliseconds >= ThresholdMs;
 
+    /// <summary>Enqueues a log entry for asynchronous writing. Never blocks on disk I/O.</summary>
+    internal void Log(Search.Query query, TimeSpan elapsed, int totalHits, string? explanation)
+    {
         var entry = new SlowQueryEntry
         {
             Timestamp = DateTime.UtcNow,
             QueryType = query.GetType().Name,
             Query = query.ToString() ?? query.GetType().Name,
-            ElapsedMs = Math.Round(ms, 2),
-            TotalHits = totalHits
+            ElapsedMs = Math.Round(elapsed.TotalMilliseconds, 2),
+            TotalHits = totalHits,
+            Explanation = explanation
         };
 
         _channel.Writer.TryWrite(entry);

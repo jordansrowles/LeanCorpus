@@ -17,12 +17,13 @@ LeanCorpus defaults to BM25 (`Bm25Similarity`).
 | `LMAbsoluteDiscountingSimilarity` | LM with absolute discounting | Subtracts constant δ from counts |
 | `LMJelinekMercerSimilarity` | LM with Jelinek-Mercer (λ=0.7) | Linear interpolation with collection |
 
-All implement `ISimilarity`. Set on both writer (for norms) and searcher (for scoring):
+All implement `ISimilarity`. The scoring model is used when searching and does not change what is written, so you can change it without reindexing. Set it on the searcher:
 
 ```csharp
-var config = new IndexWriterConfig { Similarity = new Bm25PlusSimilarity() };
 var searcherConfig = new IndexSearcherConfig { Similarity = new Bm25PlusSimilarity() };
 ```
+
+An index opened for writing through `LeanCorpusIndexHandle` also uses the model set on `IndexWriterConfig.Similarity`, unless the searcher sets its own. Before 4.3 the writer's setting was ignored. A searcher you create yourself cannot see the writer, so set the model there.
 
 ## Per-query boost
 

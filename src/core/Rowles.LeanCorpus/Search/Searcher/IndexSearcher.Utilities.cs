@@ -57,6 +57,25 @@ public sealed partial class IndexSearcher
         return new Dictionary<string, IReadOnlyList<byte[]>>();
     }
 
+    private void LogSlowQuery(Query query, TimeSpan elapsed, TopDocs result)
+    {
+        if (_config.SlowQueryLog is not { } log || !log.IsSlow(elapsed))
+            return;
+
+        Explanation? explanation = null;
+        if (log.IncludeExplain && result.ScoreDocs.Length > 0)
+        {
+            int topDocId = result.ScoreDocs[0].DocId;
+            explanation = query switch
+            {
+                TermQuery term => Explain(term, topDocId),
+                VectorQuery vector => Explain(vector, topDocId),
+                _ => null
+            };
+        }
+        log.Log(query, elapsed, result.TotalHits, explanation?.ToString());
+    }
+
     /// <summary>
     /// Explains the score computation for a specific document and query.
     /// Returns null if the document does not match the query.

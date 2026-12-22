@@ -12,6 +12,8 @@ public sealed class IndexSearcherConfig
     private bool _ownsSlowQueryLog;
     private bool _diagnosticsOwnedByManager;
     private int _slowQueryLogDisposed;
+    private ISimilarity _similarity = Bm25Similarity.Instance;
+    private bool _similarityChosen;
 
     /// <summary>Initialises a configuration and captures the current process-wide defaults.</summary>
     public IndexSearcherConfig()
@@ -39,7 +41,7 @@ public sealed class IndexSearcherConfig
             return;
 
         if (snapshot.Scoring.SimilarityFactory.IsSet)
-            Similarity = Require(snapshot.Scoring.SimilarityFactory.Value(), nameof(snapshot.Scoring.SimilarityFactory));
+            _similarity = Require(snapshot.Scoring.SimilarityFactory.Value(), nameof(snapshot.Scoring.SimilarityFactory));
         if (snapshot.Scoring.PerFieldSimilarityFactories.Count > 0)
         {
             var similarities = new Dictionary<string, ISimilarity>(
@@ -109,8 +111,23 @@ public sealed class IndexSearcherConfig
     /// <summary>Gets or sets the immutable codec catalogue used for compatibility inspection.</summary>
     public CodecCatalog CodecCatalog { get; set; } = CodecCatalog.Default;
 
-    /// <summary>Scoring model. Default: BM25.</summary>
-    public ISimilarity Similarity { get; set; } = Bm25Similarity.Instance;
+    /// <summary>
+    /// Scoring model. Default: BM25. When a <see cref="LeanCorpusIndexHandle"/> opens the index for writing and
+    /// this is not set, searches use the scoring model set on <see cref="Index.Indexer.IndexWriterConfig.Similarity"/>.
+    /// </summary>
+    public ISimilarity Similarity
+    {
+        get => _similarity;
+        set
+        {
+            _similarity = value;
+            _similarityChosen = true;
+        }
+    }
+
+    /// <summary>The scoring model to search with: the one set here, else the writer's, else the default.</summary>
+    internal ISimilarity ResolveSimilarity(ISimilarity? writerSimilarity)
+        => _similarityChosen ? _similarity : writerSimilarity ?? _similarity;
 
     /// <summary>
     /// Optional field-specific scoring models. Fields not present use <see cref="Similarity"/>.

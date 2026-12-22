@@ -11,6 +11,7 @@ public sealed class SearcherManager : IDisposable
 {
     private readonly MMapDirectory _directory;
     private readonly SearcherManagerConfig _config;
+    private readonly ISimilarity? _writerSimilarity;
     private readonly QueryCache? _queryCache;
     private readonly ConditionalWeakTable<IndexSearcher, SearcherMetadata> _metadata = new();
     private readonly ReaderManager<IndexSearcher> _readerManager;
@@ -33,7 +34,13 @@ public sealed class SearcherManager : IDisposable
     /// <param name="directory">The index directory to manage.</param>
     /// <param name="config">Optional refresh and searcher configuration.</param>
     public SearcherManager(MMapDirectory directory, SearcherManagerConfig? config = null)
+        : this(directory, config, writerSimilarity: null)
     {
+    }
+
+    internal SearcherManager(MMapDirectory directory, SearcherManagerConfig? config, ISimilarity? writerSimilarity)
+    {
+        _writerSimilarity = writerSimilarity;
         _directory = directory ?? throw new ArgumentNullException(nameof(directory));
         _config = config ?? new SearcherManagerConfig();
         _config.Validate();
@@ -131,7 +138,7 @@ public sealed class SearcherManager : IDisposable
             _directory.DirectoryPath,
             cleanupOrphans: false,
             catalog: _config.SearcherConfig.CodecCatalog);
-        var searcher = new IndexSearcher(_directory, _config.SearcherConfig);
+        var searcher = new IndexSearcher(_directory, _config.SearcherConfig, _writerSimilarity);
         _metadata.Add(searcher, new SearcherMetadata(latestCommit?.Generation ?? 0, latestCommit?.ContentToken ?? 0)
         {
             CommitFile = CommitFileStamp.Of(latestCommit?.CommitFilePath),
@@ -180,7 +187,7 @@ public sealed class SearcherManager : IDisposable
             return null;
         }
 
-        var replacement = new IndexSearcher(_directory, _config.SearcherConfig);
+        var replacement = new IndexSearcher(_directory, _config.SearcherConfig, _writerSimilarity);
         _metadata.Add(replacement, new SearcherMetadata(latestCommit.Generation, latestCommit.ContentToken)
         {
             CommitFile = CommitFileStamp.Of(latestCommit.CommitFilePath),

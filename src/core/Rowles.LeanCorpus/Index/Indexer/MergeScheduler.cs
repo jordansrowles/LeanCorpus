@@ -149,7 +149,7 @@ internal static class MergeScheduler
             writer.NotifySyncPoint(WriterSyncPoint.MergeStarting);
             int nextOrdinal = outputOrdinal;
             merger = new SegmentMerger(writer.Directory, writer.Config.MergePolicy,
-                writer.Config.PostingsSkipInterval, writer.Config.SoftDeleteRetentionSeconds,
+                writer.Config.SoftDeleteRetentionSeconds,
                 writer.Config.HnswBuildConfig, useCompoundFile: writer.Config.UseCompoundFile,
                 destinationVectorQuantisation: writer.Config.VectorQuantisation,
                 hnswSeed: writer.Config.HnswSeed)

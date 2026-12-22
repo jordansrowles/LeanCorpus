@@ -59,8 +59,8 @@ public sealed class RemoveInBoundaryTests
             .SelectMany(member => member.GetCustomAttributesData().Where(attribute =>
                 attribute.AttributeType.FullName == "Rowles.LeanCorpus.Annotations.RemoveInAttribute"));
         var attributes = scheduled.ToArray();
-        // Six from #163, and seven sequence-range members deprecated by #166 (ADR061).
-        Assert.Equal(13, attributes.Length);
+        // Six from #163, seven sequence-range members deprecated by #166 (ADR061), and three for the postings skip interval.
+        Assert.Equal(16, attributes.Length);
         Assert.All(attributes, attribute => Assert.Equal("5.0.0", attribute.ConstructorArguments[0].Value));
     }
 }

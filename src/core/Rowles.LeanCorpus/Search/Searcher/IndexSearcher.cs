@@ -313,6 +313,11 @@ public sealed partial class IndexSearcher : IDisposable
     /// <param name="directory">The index directory to open.</param>
     /// <param name="config">Searcher configuration including similarity model, parallelism, and caching options.</param>
     public IndexSearcher(MMapDirectory directory, IndexSearcherConfig config)
+        : this(directory, config, writerSimilarity: null)
+    {
+    }
+
+    internal IndexSearcher(MMapDirectory directory, IndexSearcherConfig config, ISimilarity? writerSimilarity)
     {
         ArgumentNullException.ThrowIfNull(directory);
         ArgumentNullException.ThrowIfNull(config);
@@ -325,7 +330,7 @@ public sealed partial class IndexSearcher : IDisposable
             StringComparer.Ordinal,
             maxRetainedBytes: config.MaxCachedSegmentReaderBytes,
             resourceUsageSelector: static state => state.GetRetainedResourceUsage());
-        _similarity = config.Similarity;
+        _similarity = config.ResolveSimilarity(writerSimilarity);
         _useLmScoring = _similarity.RequiresCollectionStatistics;
         _useBm25Scoring = _similarity is Bm25Similarity;
 
@@ -579,7 +584,7 @@ public sealed partial class IndexSearcher : IDisposable
         activity?.SetTag("search.cache_hit", false);
         activity?.SetTag("search.total_hits", result.TotalHits);
 
-        _config.SlowQueryLog?.MaybeLog(query, sw.Elapsed, result.TotalHits);
+        LogSlowQuery(query, sw.Elapsed, result);
         _config.SearchAnalytics?.Record(query, sw.Elapsed, result.TotalHits, cacheHit: false);
 
         _queryCache?.Put(query, requestedTopN, result);
@@ -957,7 +962,7 @@ public sealed partial class IndexSearcher : IDisposable
         activity?.SetTag("search.cache_hit", false);
         activity?.SetTag("search.total_hits", result.TotalHits);
 
-        _config.SlowQueryLog?.MaybeLog(query, sw.Elapsed, result.TotalHits);
+        LogSlowQuery(query, sw.Elapsed, result);
         _config.SearchAnalytics?.Record(query, sw.Elapsed, result.TotalHits, cacheHit: false);
 
         _queryCache?.Put(query, requestedTopN, result);
@@ -1048,7 +1053,7 @@ public sealed partial class IndexSearcher : IDisposable
 
         var result = SearchCoreBudgeted(query, topN, options, deadlineTicks, sw);
 
-        _config.SlowQueryLog?.MaybeLog(query, sw.Elapsed, result.TotalHits);
+        LogSlowQuery(query, sw.Elapsed, result);
         _config.SearchAnalytics?.Record(query, sw.Elapsed, result.TotalHits, cacheHit: false);
 
         return result;

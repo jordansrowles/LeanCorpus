@@ -40,12 +40,18 @@ public sealed class IndexCheckOptions
     /// <summary>Gets or sets a value indicating whether HNSW graph files should be deeply validated.</summary>
     public bool VerifyHnsw { get; set; }
 
-    /// <summary>Gets or sets a value indicating whether live-doc files should be deeply validated.</summary>
+    /// <summary>
+    /// Has no extra effect. Every check already reads each live-doc file and compares its counts with the commit.
+    /// </summary>
     public bool VerifyLiveDocs { get; set; }
 
     /// <summary>Gets or sets a value indicating whether optional sidecar files should be checked when present.</summary>
     public bool IncludeOptionalSidecars { get; set; } = true;
 
-    /// <summary>Gets or sets a value indicating whether orphan files should be reported.</summary>
+    /// <summary>
+    /// Gets or sets a value indicating whether index files that no readable commit uses should be reported, as
+    /// <see cref="IndexCheckSeverity.Info"/> issues with code <see cref="IndexCheckIssueCodes.OrphanFile"/>.
+    /// Default: <see langword="false"/>. While a writer is open, its uncommitted files are reported too.
+    /// </summary>
     public bool IncludeOrphans { get; set; }
 }

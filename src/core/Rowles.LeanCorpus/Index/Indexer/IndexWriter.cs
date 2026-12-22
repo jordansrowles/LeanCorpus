@@ -366,7 +366,7 @@ public sealed partial class IndexWriter : IDisposable
                 {
                     // Admission may have registered a field during the flush barrier.
                     EnsureImportedVectorDimensionsMatch(incomingDimensions);
-                    var merger = new SegmentMerger(_directory, _config.MergePolicy, _config.PostingsSkipInterval,
+                    var merger = new SegmentMerger(_directory, _config.MergePolicy,
                         _config.SoftDeleteRetentionSeconds, _config.HnswBuildConfig,
                         useCompoundFile: _config.UseCompoundFile,
                         destinationVectorQuantisation: _config.VectorQuantisation,

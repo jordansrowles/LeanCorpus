@@ -44,7 +44,9 @@ public sealed class LeanCorpusDefaultsExpansionTests
             Assert.Equal(IndexOpenCompatibilityMode.Strict, writer.CompatibilityMode);
             Assert.Equal(FieldCompressionPolicy.Deflate, writer.CompressionPolicy);
             Assert.Equal(16, writer.StoredFieldBlockSize);
+#pragma warning disable CS0618 // The ignored setting must stay accepted until 5.0.
             Assert.Equal(128, writer.PostingsSkipInterval);
+#pragma warning restore CS0618
             Assert.Equal(10, writer.MergeThreshold);
             Assert.Equal(512, writer.BKDMaxLeafSize);
             Assert.Equal(4_096, writer.AnalyserInternCacheSize);
@@ -115,7 +117,9 @@ public sealed class LeanCorpusDefaultsExpansionTests
                 options.IndexWriter.DurableCommits = false;
                 options.IndexWriter.CompressionPolicy = FieldCompressionPolicy.None;
                 options.IndexWriter.StoredFieldBlockSize = 32;
+#pragma warning disable CS0618 // The ignored setting must stay accepted until 5.0.
                 options.IndexWriter.PostingsSkipInterval = 64;
+#pragma warning restore CS0618
                 options.IndexWriter.BKDMaxLeafSize = 1_024;
                 options.IndexWriter.AnalyserInternCacheSize = 128;
                 options.IndexWriter.MaxTokensPerDocument = 10;
@@ -153,7 +157,9 @@ public sealed class LeanCorpusDefaultsExpansionTests
             Assert.False(config.DurableCommits);
             Assert.Equal(FieldCompressionPolicy.None, config.CompressionPolicy);
             Assert.Equal(32, config.StoredFieldBlockSize);
+#pragma warning disable CS0618 // The ignored setting must stay accepted until 5.0.
             Assert.Equal(64, config.PostingsSkipInterval);
+#pragma warning restore CS0618
             Assert.Equal(1_024, config.BKDMaxLeafSize);
             Assert.Equal(128, config.AnalyserInternCacheSize);
             Assert.Equal(10, config.MaxTokensPerDocument);

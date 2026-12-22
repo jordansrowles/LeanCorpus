@@ -32,8 +32,7 @@ The default check is catalogue-driven. It verifies the newest readable `segments
 var result = IndexValidator.Check(dir, new IndexCheckOptions
 {
     VerifyDocValues = true,
-    VerifyStoredFields = true,
-    VerifyLiveDocs = true
+    VerifyStoredFields = true
 });
 ```
 
@@ -45,7 +44,9 @@ var result = IndexValidator.Check(dir, new IndexCheckOptions
 | `VerifyDocValues` | Reads numeric, sorted, sorted-set, sorted-numeric, and binary DocValues |
 | `VerifyVectors` | Opens vector files, checks count and dimensions |
 | `VerifyHnsw` | Reads HNSW graph files through the vector reader source |
-| `VerifyLiveDocs` | Deserialises live-doc bitsets, checks live counts |
+| `VerifyLiveDocs` | Has no extra effect: every check reads live-doc files and compares their counts |
+
+Set `IncludeOrphans = true` to list index files that no readable commit uses, as `Info` issues with code `LLIDX055`. They do not make the index unhealthy. Files kept for older commits are not listed. While a writer is open, its uncommitted files are.
 
 Deep validation also streams canonical bodies through their declared checksum algorithm. It reports a structured frame or checksum issue without materialising random-access files.
 

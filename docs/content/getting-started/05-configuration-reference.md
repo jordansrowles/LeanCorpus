@@ -46,10 +46,10 @@ Index-time and query-time analysis must agree for exact term matching. A schema 
 
 | Setting | Default | Guidance |
 |---|---:|---|
-| `Similarity` | BM25 | Index-time scoring metadata and default search scoring model. |
+| `Similarity` | BM25 | Scoring model for searches through the `LeanCorpusIndexHandle` that owns the writer, unless the searcher sets its own. Does not change what is written. |
 | `CompressionPolicy` | `Deflate` | Stored-field block compression. |
 | `StoredFieldBlockSize` | `16` | Maximum documents per block; a 1 MiB raw-byte target can flush sooner. |
-| `PostingsSkipInterval` | `128` | Skip-data interval for postings. |
+| `PostingsSkipInterval` | `128` | Has no effect: postings use fixed blocks of 128 documents. Obsolete, removed in 5.0. |
 | `StorePayloads` | `false` | Persists token payloads where analysis supplies them. |
 | `StoreTermVectors` | `false` | Persists per-document term vectors. |
 | `NormaliseVectors` | `true` | Normalises vectors at index time for cosine search. |
@@ -158,7 +158,7 @@ by the caller retain caller ownership.
 
 | Setting | Default | Guidance |
 |---|---:|---|
-| `Similarity` | BM25 | Search-time scoring model. Keep it compatible with indexed norms. |
+| `Similarity` | BM25 | Search-time scoring model. If not set, a `LeanCorpusIndexHandle` uses the one set on its writer. |
 | `CompatibilityMode` | `Strict` | Applies index-open format guardrails. |
 | `ParallelSearch` | `false` | Searches segments in parallel. Useful for expensive multi-segment workloads, but adds scheduling overhead. |
 | `MaxConcurrency` | `-1` | Automatic concurrency when parallel search is enabled. |

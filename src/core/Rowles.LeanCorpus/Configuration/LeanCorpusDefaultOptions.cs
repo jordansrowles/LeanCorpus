@@ -124,7 +124,9 @@ public sealed class IndexWriterDefaultOptions
         DurableCommits = Get(snapshot.DurableCommits);
         CompressionPolicy = Get(snapshot.CompressionPolicy);
         StoredFieldBlockSize = Get(snapshot.StoredFieldBlockSize);
+#pragma warning disable CS0618 // The ignored postings skip interval stays accepted until 5.0.
         PostingsSkipInterval = Get(snapshot.PostingsSkipInterval);
+#pragma warning restore CS0618
         BKDMaxLeafSize = Get(snapshot.BKDMaxLeafSize);
         AnalyserInternCacheSize = Get(snapshot.AnalyserInternCacheSize);
         MaxTokensPerDocument = Get(snapshot.MaxTokensPerDocument);
@@ -174,7 +176,9 @@ public sealed class IndexWriterDefaultOptions
     public FieldCompressionPolicy? CompressionPolicy { get; set; }
     /// <summary>Gets or sets the maximum documents per stored-field block; the byte target may flush earlier.</summary>
     public int? StoredFieldBlockSize { get; set; }
-    /// <summary>Gets or sets the postings skip interval.</summary>
+    /// <summary>Has no effect. Postings are written in fixed blocks of 128 documents.</summary>
+    [RemoveIn("5.0.0")]
+    [Obsolete("Postings are written in fixed blocks of 128 documents, so this setting has no effect. It will be removed in 5.0.")]
     public int? PostingsSkipInterval { get; set; }
     /// <summary>Gets or sets the BKD leaf size.</summary>
     public int? BKDMaxLeafSize { get; set; }
@@ -233,7 +237,9 @@ public sealed class IndexWriterDefaultOptions
             DurableCommits = ToOverride(DurableCommits),
             CompressionPolicy = ToOverride(CompressionPolicy),
             StoredFieldBlockSize = ToOverride(StoredFieldBlockSize),
+#pragma warning disable CS0618 // The ignored postings skip interval stays accepted until 5.0.
             PostingsSkipInterval = ToOverride(PostingsSkipInterval),
+#pragma warning restore CS0618
             BKDMaxLeafSize = ToOverride(BKDMaxLeafSize),
             AnalyserInternCacheSize = ToOverride(AnalyserInternCacheSize),
             MaxTokensPerDocument = ToOverride(MaxTokensPerDocument),

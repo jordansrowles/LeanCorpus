@@ -47,7 +47,9 @@ public sealed class IndexWriterConfig
         DurableCommits = Effective(defaults.DurableCommits, !OperatingSystem.IsBrowser() && BuiltInDurableCommits);
         CompressionPolicy = Effective(defaults.CompressionPolicy, FieldCompressionPolicy.Deflate);
         StoredFieldBlockSize = Effective(defaults.StoredFieldBlockSize, StoredFieldBlockSize);
+#pragma warning disable CS0618 // The ignored postings skip interval stays accepted until 5.0.
         PostingsSkipInterval = Effective(defaults.PostingsSkipInterval, PostingsSkipInterval);
+#pragma warning restore CS0618
         BKDMaxLeafSize = Effective(defaults.BKDMaxLeafSize, BKDMaxLeafSize);
         AnalyserInternCacheSize = Effective(defaults.AnalyserInternCacheSize, AnalyserInternCacheSize);
         MaxTokensPerDocument = Effective(defaults.MaxTokensPerDocument, MaxTokensPerDocument);
@@ -102,7 +104,7 @@ public sealed class IndexWriterConfig
         if (defaults.MergePolicyFactory.IsSet)
             MergePolicy = Require(defaults.MergePolicyFactory.Value(), nameof(defaults.MergePolicyFactory));
         if (snapshot.Scoring.SimilarityFactory.IsSet)
-            Similarity = Require(snapshot.Scoring.SimilarityFactory.Value(), nameof(snapshot.Scoring.SimilarityFactory));
+            _similarity = Require(snapshot.Scoring.SimilarityFactory.Value(), nameof(snapshot.Scoring.SimilarityFactory));
         if (snapshot.Diagnostics.MetricsCollectorFactory.IsSet)
             Metrics = Require(snapshot.Diagnostics.MetricsCollectorFactory.Value(), nameof(snapshot.Diagnostics.MetricsCollectorFactory));
     }
@@ -184,8 +186,25 @@ public sealed class IndexWriterConfig
     /// <summary>Deletion policy applied after each commit. Default: keep latest only.</summary>
     public IIndexDeletionPolicy DeletionPolicy { get; set; } = new KeepLatestCommitPolicy();
 
-    /// <summary>Scoring model used by IndexSearcher. Default: BM25.</summary>
-    public ISimilarity Similarity { get; set; } = Bm25Similarity.Instance;
+    private ISimilarity _similarity = Bm25Similarity.Instance;
+
+    /// <summary>
+    /// Scoring model for searches made through the <see cref="LeanCorpusIndexHandle"/> that owns this writer,
+    /// unless <see cref="IndexSearcherConfig.Similarity"/> is set too. Default: BM25. It does not
+    /// change what is written, and a searcher created on its own cannot see it: set the model there instead.
+    /// </summary>
+    public ISimilarity Similarity
+    {
+        get => _similarity;
+        set
+        {
+            _similarity = value;
+            ChosenSimilarity = value;
+        }
+    }
+
+    /// <summary>The scoring model set on this configuration, or null when it still has its default.</summary>
+    internal ISimilarity? ChosenSimilarity { get; private set; }
 
     /// <summary>Whether to store per-position payloads in the postings.</summary>
     public bool StorePayloads { get; set; }
@@ -235,9 +254,10 @@ public sealed class IndexWriterConfig
     public int StoredFieldBlockSize { get; set; } = 16;
 
     /// <summary>
-    /// Skip interval for postings lists. Every N-th doc ID gets a skip pointer for O(log N)
-    /// advance. Must be consistent between write and merge paths. Default: 128.
+    /// Has no effect. Postings are written in fixed blocks of 128 documents, each with its own skip data.
     /// </summary>
+    [RemoveIn("5.0.0")]
+    [Obsolete("Postings are written in fixed blocks of 128 documents, so this setting has no effect. It will be removed in 5.0.")]
     public int PostingsSkipInterval { get; set; } = 128;
 
     /// <summary>
@@ -456,8 +476,10 @@ public sealed class IndexWriterConfig
         StoredFieldsBlockPolicy.ValidateMaximumDocumentCount(
             StoredFieldBlockSize, nameof(StoredFieldBlockSize));
 
+#pragma warning disable CS0618 // The ignored postings skip interval stays accepted until 5.0.
         if (PostingsSkipInterval < 1)
             throw new ArgumentException("PostingsSkipInterval must be at least 1.", nameof(PostingsSkipInterval));
+#pragma warning restore CS0618
 
         if (BKDMaxLeafSize < 2)
             throw new ArgumentException("BKDMaxLeafSize must be at least 2.", nameof(BKDMaxLeafSize));

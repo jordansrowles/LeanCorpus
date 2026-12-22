@@ -171,4 +171,7 @@ public static class IndexCheckIssueCodes
     /// to exact search for that segment; rebuilding the segment through a merge restores the graph.
     /// </summary>
     public const string VectorGraphReadFailure = "LLIDX054";
+
+    /// <summary>An index file is not used by any readable commit.</summary>
+    public const string OrphanFile = "LLIDX055";
 }

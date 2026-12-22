@@ -135,7 +135,9 @@ public sealed class LeanCorpusOptionsTests
         Assert.False(writer.DurableCommits);
         Assert.Equal(FieldCompressionPolicy.None, writer.CompressionPolicy);
         Assert.Equal(8, writer.StoredFieldBlockSize);
+#pragma warning disable CS0618 // The ignored setting must stay accepted until 5.0.
         Assert.Equal(64, writer.PostingsSkipInterval);
+#pragma warning restore CS0618
         Assert.Equal(128, writer.BKDMaxLeafSize);
         Assert.Equal(77, writer.AnalyserInternCacheSize);
         Assert.Equal(1200, writer.MaxTokensPerDocument);
