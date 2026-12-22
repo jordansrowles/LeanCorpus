@@ -2,7 +2,7 @@
 adr: ADR061
 title: "Deletes apply in admission order, block admission is all-or-nothing, and flush sequence ranges are retired"
 date: 2026-12-12
-last-updated: 2026-12-12
+last-updated: 2026-12-22
 status: Accepted
 version-added: v4.2.0
 summary: "Documents and deletes share one in-memory admission sequence so a delete removes only documents admitted before it, document blocks are never partially admitted, update-by-query deletes exactly what the query matches, and the public flush-range TrackSequenceNumbers feature is deprecated in 4.2.0 and removed in 5.0.0."

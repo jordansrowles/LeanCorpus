@@ -2,7 +2,7 @@
 adr: ADR036
 title: "Commit-scoped state defines segment liveness at publication"
 date: 2026-09-26
-last-updated: 2026-10-13
+last-updated: 2026-12-22
 status: Accepted
 version-added: vNext
 summary: "Persist deletion generation and other mutable liveness state in each commit so commit publication is the only visibility boundary."
