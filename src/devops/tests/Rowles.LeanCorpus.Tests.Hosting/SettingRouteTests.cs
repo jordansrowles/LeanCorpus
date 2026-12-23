@@ -36,14 +36,12 @@ public sealed class SettingRouteTests
     [
         "Search.Hnsw.TopK", // Belongs to one query.
         "Search.StreamResults", // Belongs to one search.
-        "Searcher.MaxExactFacetBuckets",
         "Writer.AcceptAnalysisIdentityChanges", // A decision about one index, not a default.
         "Writer.StoreTraceLevel", // For investigating one writer.
     ];
 
     private static readonly string[] NoJsonRoute =
     [
-        "Search.Timeout",
         "Searcher.CompatibilityMode",
         "SearcherManager.CompatibilityMode",
         "Writer.CompatibilityMode",

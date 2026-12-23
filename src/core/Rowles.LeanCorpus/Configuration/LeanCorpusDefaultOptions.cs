@@ -404,6 +404,7 @@ public sealed class IndexSearcherDefaultOptions
         DamagedFilePolicy = snapshot.DamagedFilePolicy.IsSet ? snapshot.DamagedFilePolicy.Value : null;
         MaxCachedSegmentReaders = snapshot.MaxCachedSegmentReaders.IsSet ? snapshot.MaxCachedSegmentReaders.Value : null;
         MaxCachedSegmentReaderBytes = snapshot.MaxCachedSegmentReaderBytes.IsSet ? snapshot.MaxCachedSegmentReaderBytes.Value : null;
+        MaxExactFacetBuckets = snapshot.MaxExactFacetBuckets.IsSet ? snapshot.MaxExactFacetBuckets.Value : null;
         QueryCache = new(snapshot.QueryCache);
     }
 
@@ -423,6 +424,8 @@ public sealed class IndexSearcherDefaultOptions
     public int? MaxCachedSegmentReaders { get; set; }
     /// <summary>Gets or sets the retained-byte limit for heavy segment-reader states.</summary>
     public long? MaxCachedSegmentReaderBytes { get; set; }
+    /// <summary>Gets or sets the maximum distinct buckets permitted for an exact facet request.</summary>
+    public int? MaxExactFacetBuckets { get; set; }
     /// <summary>Gets query-cache defaults.</summary>
     public QueryCacheDefaultOptions QueryCache { get; }
 
@@ -437,6 +440,7 @@ public sealed class IndexSearcherDefaultOptions
             DamagedFilePolicy = ToOverride(DamagedFilePolicy),
             MaxCachedSegmentReaders = ToOverride(MaxCachedSegmentReaders),
             MaxCachedSegmentReaderBytes = ToOverride(MaxCachedSegmentReaderBytes),
+            MaxExactFacetBuckets = ToOverride(MaxExactFacetBuckets),
             QueryCache = QueryCache.ToSnapshot(),
         };
 

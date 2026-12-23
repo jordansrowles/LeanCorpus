@@ -166,6 +166,7 @@ by the caller retain caller ownership.
 | `QueryCacheMaxEntries` | `1,024` | Soft entry cap. The current cache generation is replaced when the cap is exceeded. |
 | `MaxCachedSegmentReaders` | `256` | Bound for lazily opened segment readers. |
 | `MaxCachedSegmentReaderBytes` | `268435456` (256 MiB) | Estimated budget for what heavy segment-reader states hold in memory. Memory-mapped files are not counted. Active operations and cursors may temporarily exceed it until their leases end. |
+| `MaxExactFacetBuckets` | `100,000` | Largest number of distinct values an exact facet request may count. |
 | `EnableBlockMaxWand` | `false` | Enables score-bound skipping for supported top-N queries. |
 | `FileCheckMode` | `Background` (`OnOpen` in a browser) | When file contents are checked against their checksums: in the background after opening, all when opening, or `Off`. See [Checking file contents](../index-management/03-validation-recovery.md#checking-file-contents). |
 | `FileCheckMegabytesPerSecond` | `100` | Speed limit of the background check. `0` means no limit. |

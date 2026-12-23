@@ -34,6 +34,7 @@ public sealed class IndexSearcherConfig
         EnableBlockMaxWand = Effective(defaults.EnableBlockMaxWand, EnableBlockMaxWand);
         MaxCachedSegmentReaders = Effective(defaults.MaxCachedSegmentReaders, MaxCachedSegmentReaders);
         MaxCachedSegmentReaderBytes = Effective(defaults.MaxCachedSegmentReaderBytes, MaxCachedSegmentReaderBytes);
+        MaxExactFacetBuckets = Effective(defaults.MaxExactFacetBuckets, MaxExactFacetBuckets);
         FileCheckMode = Effective(defaults.FileCheckMode, FileCheckMode);
         FileCheckMegabytesPerSecond = Effective(defaults.FileCheckMegabytesPerSecond, FileCheckMegabytesPerSecond);
         DamagedFilePolicy = Effective(defaults.DamagedFilePolicy, DamagedFilePolicy);

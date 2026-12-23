@@ -107,6 +107,7 @@ internal sealed record IndexSearcherDefaultsSnapshot
     internal DefaultOverride<DamagedFilePolicy> DamagedFilePolicy { get; init; } = DefaultOverride<DamagedFilePolicy>.Unset;
     internal DefaultOverride<int> MaxCachedSegmentReaders { get; init; } = DefaultOverride<int>.Unset;
     internal DefaultOverride<long> MaxCachedSegmentReaderBytes { get; init; } = DefaultOverride<long>.Unset;
+    internal DefaultOverride<int> MaxExactFacetBuckets { get; init; } = DefaultOverride<int>.Unset;
     internal QueryCacheDefaultsSnapshot QueryCache { get; init; } = QueryCacheDefaultsSnapshot.BuiltIn;
 
     internal static IndexSearcherDefaultsSnapshot BuiltIn { get; } = new();

@@ -30,6 +30,9 @@ public sealed class LeanCorpusIndexSearcherSettings
     /// <summary>Gets or sets <see cref="IndexSearcherConfig.MaxCachedSegmentReaderBytes"/>.</summary>
     public long? MaxCachedSegmentReaderBytes { get; set; }
 
+    /// <summary>Gets or sets <see cref="IndexSearcherConfig.MaxExactFacetBuckets"/>.</summary>
+    public int? MaxExactFacetBuckets { get; set; }
+
     /// <summary>Gets or sets whether the query cache is enabled.</summary>
     public bool? EnableQueryCache { get; set; }
 
@@ -46,6 +49,7 @@ public sealed class LeanCorpusIndexSearcherSettings
         target.DamagedFilePolicy = DamagedFilePolicy ?? target.DamagedFilePolicy;
         target.MaxCachedSegmentReaders = MaxCachedSegmentReaders ?? target.MaxCachedSegmentReaders;
         target.MaxCachedSegmentReaderBytes = MaxCachedSegmentReaderBytes ?? target.MaxCachedSegmentReaderBytes;
+        target.MaxExactFacetBuckets = MaxExactFacetBuckets ?? target.MaxExactFacetBuckets;
         target.QueryCache.Enabled = EnableQueryCache ?? target.QueryCache.Enabled;
         target.QueryCache.MaxEntries = QueryCacheMaxEntries ?? target.QueryCache.MaxEntries;
     }
