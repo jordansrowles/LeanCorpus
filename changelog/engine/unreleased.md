@@ -22,6 +22,7 @@
 - Fixed the result cache being able to return another query's results when two queries of a less common type had the same hash code. ([1dec7ca0a](https://github.com/jordansrowles/LeanCorpus/commit/1dec7ca0a))
 - Fixed searches with `EnableBlockMaxWand` on missing the best results, in every earlier release. The setting is off by default. It compared documents with the score limit of the wrong postings block, and did not allow for rounded lengths, field boosts or the negative scores of language models. No reindex is needed. ([fb0ee9c9a](https://github.com/jordansrowles/LeanCorpus/commit/fb0ee9c9a))
 - Fixed a custom `StandardAnalyser` losing its stop words when `AnalyserInternCacheSize` was changed. The setting itself has no effect and is now documented as such. ([ce1b5c618](https://github.com/jordansrowles/LeanCorpus/commit/ce1b5c618))
+- Fixed `SearcherManager` and index handles reading every index file twice when opening, and twice again on each refresh that finds new content. They now read them once, and the reported commit generation always matches the searcher. ([dd8568042](https://github.com/jordansrowles/LeanCorpus/commit/dd8568042))
 
 ### Removed
 
