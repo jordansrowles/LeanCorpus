@@ -1,4 +1,5 @@
-﻿using Rowles.LeanCorpus.Store;
+using Rowles.LeanCorpus.Index.Segment;
+using Rowles.LeanCorpus.Store;
 
 namespace Rowles.LeanCorpus.Diagnostics;
 
@@ -7,10 +8,6 @@ namespace Rowles.LeanCorpus.Diagnostics;
 /// </summary>
 public static class IndexSizeCalculator
 {
-    private static readonly string[] SegmentExtensions =
-        [".seg", ".cfs", ".dic", ".pos", ".fdt", ".fdx", ".nrm", ".fln", ".num", ".dvn", ".dvs",
-         ".bkd", ".del", ".tvd", ".tvx", ".vec"];
-
     /// <summary>
     /// Calculates the total index size and per-segment breakdown.
     /// </summary>
@@ -23,6 +20,7 @@ public static class IndexSizeCalculator
         long totalSize = 0;
         long commitFileSize = 0;
         long statsFileSize = 0;
+        var segmentIds = SegmentFileSet.FindSegmentIds(allFiles).ToHashSet(StringComparer.Ordinal);
         var segmentReports = new Dictionary<string, SegmentSizeReport>(StringComparer.Ordinal);
 
         foreach (var file in allFiles)
@@ -44,11 +42,13 @@ public static class IndexSizeCalculator
                 continue;
             }
 
-            // Extract segment name (e.g., "seg_0" from "seg_0.dic")
+            // Statistics, deletion and vector files carry more than an extension after the segment name.
             string ext = metadata.Extension;
-            if (string.IsNullOrEmpty(ext)) continue;
+            if (string.IsNullOrEmpty(ext)
+                || !SegmentFileSet.TryGetOwnerCandidate(name, out string? segName)
+                || !segmentIds.Contains(segName))
+                continue;
 
-            string segName = Path.GetFileNameWithoutExtension(name);
             if (!segmentReports.TryGetValue(segName, out var segReport))
             {
                 segReport = new SegmentSizeReport { SegmentName = segName };
