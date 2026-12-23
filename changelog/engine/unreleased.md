@@ -3,6 +3,7 @@
 ### Added
 
 - Added `FileCheckMode`, `FileCheckMegabytesPerSecond`, `DamagedFilePolicy` and `FileDamaged` to `IndexSearcherConfig`, which control when file contents are checked and what happens when one is damaged. The first three also have global defaults. See ADR066. ([ef6914ba9](https://github.com/jordansrowles/LeanCorpus/commit/ef6914ba9))
+- Added a global default for `MaxExactFacetBuckets`. ([44af1c492](https://github.com/jordansrowles/LeanCorpus/commit/44af1c492))
 
 ### Changed
 

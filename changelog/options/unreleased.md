@@ -3,6 +3,7 @@
 ### Added
 
 - Added the `FileCheckMode`, `FileCheckMegabytesPerSecond` and `DamagedFilePolicy` searcher settings. ([ef6914ba9](https://github.com/jordansrowles/LeanCorpus/commit/ef6914ba9))
+- Added the `Searcher:MaxExactFacetBuckets` and `Search:Timeout` settings. ([44af1c492](https://github.com/jordansrowles/LeanCorpus/commit/44af1c492))
 
 ### Deprecated
 
