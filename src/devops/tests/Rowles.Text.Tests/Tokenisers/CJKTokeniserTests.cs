@@ -483,7 +483,7 @@ public sealed class CJKTokeniserTests
         var tokeniser = new JapaneseTokeniser(dictionary);
         var enteredSink = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var releaseSink = new ManualResetEventSlim();
-        var disposeStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var disposeThread = new TaskCompletionSource<Thread>(TaskCreationOptions.RunContinuationsAsynchronously);
         var sink = new BlockingTokenSink(enteredSink, releaseSink);
         // The sink blocks its thread, so both operations get dedicated threads: on a loaded thread pool
         // a queued Dispose could otherwise wait past the sink's release timeout.
@@ -497,12 +497,13 @@ public sealed class CJKTokeniserTests
             await enteredSink.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
             dispose = Task.Factory.StartNew(() =>
             {
-                disposeStarted.TrySetResult();
+                disposeThread.TrySetResult(Thread.CurrentThread);
                 dictionary.Dispose();
             }, TestContext.Current.CancellationToken, TaskCreationOptions.LongRunning, TaskScheduler.Default);
-            await disposeStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-            Task completed = await Task.WhenAny(dispose, Task.Delay(100, TestContext.Current.CancellationToken));
-            Assert.True(!ReferenceEquals(dispose, completed), "Disposal must wait for the active tokenisation call.");
+            Thread disposing = await disposeThread.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            // The disposing thread is seen blocked, not merely slow to start.
+            Assert.True(SpinWait.SpinUntil(() => dispose.IsCompleted || disposing.ThreadState.HasFlag(ThreadState.WaitSleepJoin), TimeSpan.FromSeconds(4)));
+            Assert.False(dispose.IsCompleted, "Disposal must wait for the active tokenisation call.");
         }
         finally
         {

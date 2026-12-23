@@ -33,6 +33,8 @@ public sealed class ChaosReplaySmokeTests
         // Enums are written as names by the source-generated context, so trimming must keep them.
         Assert.Contains("\"Kind\":\"Storage\"", json);
         Assert.Equal(json, parsed.Serialise());
+        Assert.Equal(3, parsed.TargetVersion);
+        Assert.Equal(["Add(1)", "Commit()"], parsed.Commands);
         Assert.Equal(new byte[] { 1, 2 }, parsed.Replay(input, new()));
         Assert.Throws<InvalidDataException>(() => parsed.Replay([9, 9, 9, 9], new()));
         Assert.Throws<InvalidDataException>(() => ChaosReplayEnvelope.Parse(json.Replace("seg_0.pos", "../seg_0.pos")));

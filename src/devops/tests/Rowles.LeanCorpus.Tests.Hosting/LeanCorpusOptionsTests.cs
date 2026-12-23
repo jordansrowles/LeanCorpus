@@ -217,10 +217,13 @@ public sealed class LeanCorpusOptionsTests
         using ServiceProvider services = Build(new Dictionary<string, string?>
         {
             [$"LeanCorpus:Indices:one:{key}"] = value,
+            ["LeanCorpus:Indices:two:Writer:MaxQueuedDocs"] = "27",
         });
         var catalogue = services.GetRequiredService<ILeanCorpusIndexOptionsCatalogue>();
         var error = Assert.Throws<OptionsValidationException>(() => catalogue.Get("one"));
         Assert.Contains("LeanCorpus:Indices:one", error.Message, StringComparison.Ordinal);
+        // A valid index beside it is unaffected.
+        Assert.Equal(27, catalogue.Get("two").Writer.MaxQueuedDocs);
     }
 
     [Fact]

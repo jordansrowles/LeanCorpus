@@ -877,7 +877,7 @@ public sealed class CommandLineContractTests
     }
 
     [Fact]
-    public void TestListAndExplainAffectedAreSelectionOnlyModes()
+    public void TestListAndExplainAffectedSetOnlyTheirOwnFlag()
     {
         var listHandler = new RecordingCommandHandler();
 
@@ -897,7 +897,7 @@ public sealed class CommandLineContractTests
     }
 
     [Fact]
-    public void AotCommandUsesTheManagedNativeRunnerSelection()
+    public void AotCommandSelectsTheNativeRunnerSuite()
     {
         var handler = new RecordingCommandHandler();
 
@@ -911,6 +911,8 @@ public sealed class CommandLineContractTests
         Assert.Equal(0, exitCode);
         var actual = Assert.IsType<TestCommandOptions>(Assert.Single(handler.Calls));
         Assert.Equal(["aot"], actual.RunOptions.Selection.Suites);
+        var checkout = RepositoryPaths.Resolve(null, Directory.GetCurrentDirectory(), AppContext.BaseDirectory);
+        Assert.Equal("AotNative", new Rowles.LeanCorpus.DevOps.Configuration.ConfigurationLoader(checkout.RepositoryRoot).Load().TestSuites["aot"].Runner);
         Assert.Equal("net11.0", actual.RunOptions.Selection.Framework);
         Assert.True(actual.RunOptions.Selection.FrameworkExplicit);
         Assert.Equal("linux-x64", actual.RunOptions.Selection.RuntimeIdentifier);
@@ -977,7 +979,7 @@ public sealed class CommandLineContractTests
     }
 
     [Fact]
-    public void RootHelpDoesNotLoadConfiguration()
+    public void RootHelpDoesNotRunACommand()
     {
         var output = new StringWriter();
         var error = new StringWriter();
@@ -989,6 +991,7 @@ public sealed class CommandLineContractTests
         Assert.Equal(0, exitCode);
         Assert.Contains("config", output.ToString(), StringComparison.OrdinalIgnoreCase);
         Assert.Empty(error.ToString());
+        Assert.Empty(handler.Calls);
         Assert.Empty(handler.Calls);
     }
 

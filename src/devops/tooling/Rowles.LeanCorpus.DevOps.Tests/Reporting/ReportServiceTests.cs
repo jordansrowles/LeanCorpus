@@ -369,8 +369,11 @@ public sealed class ReportServiceTests
         Assert.Equal("timedOut", manifest.RootElement.GetProperty("state").GetString());
     }
 
-    [Fact]
-    public async Task InvalidRequestFailsBeforeStartingAnyChildProcess()
+    [Theory]
+    [InlineData("unknown", 10)]
+    [InlineData("all", 0)]
+    [InlineData("all", 1001)]
+    public async Task InvalidRequestFailsBeforeStartingAnyChildProcess(string group, int top)
     {
         var runner = new RecordingProcessRunner();
         using var directory = new TemporaryDirectory();
@@ -378,8 +381,8 @@ public sealed class ReportServiceTests
         var result = await new ReportService(runner).GenerateAsync(new ReportRequest
         {
             Checkout = new CheckoutIdentity(directory.Path, directory.Path, CheckoutGitMarkerKind.Directory),
-            Group = "unknown",
-            Top = 0
+            Group = group,
+            Top = top
         }, TestContext.Current.CancellationToken);
 
         Assert.Equal(OutcomeKind.ValidationFailure, result.CommandResult.Outcome);

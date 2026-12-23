@@ -106,6 +106,8 @@ public sealed class CommandContractTests
             Assert.Equal(0, inspected.ExitCode);
             Assert.Contains("Parameter.dimension: 64", inspected.Output, StringComparison.Ordinal);
             Assert.Contains("Parameter.vectorDistribution: Clustered", inspected.Output, StringComparison.Ordinal);
+            Assert.Contains("Parameter.clusterCount: 4", inspected.Output, StringComparison.Ordinal);
+            Assert.Contains("Parameter.queryCount: 2", inspected.Output, StringComparison.Ordinal);
             Assert.Equal(0, Run(root, "verify", outputPath).ExitCode);
             Assert.Equal(0, Run(root, "reproduce", outputPath).ExitCode);
         }

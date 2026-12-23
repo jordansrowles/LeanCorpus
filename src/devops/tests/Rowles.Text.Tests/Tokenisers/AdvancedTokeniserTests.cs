@@ -80,10 +80,10 @@ public sealed class AdvancedTokeniserTests
         Assert.Equal(
         [
             ("Mail", 0, 4, Token.DefaultType, 1, 1),
-            ("dev@example.com", 5, 20, UrlEmailTokeniser.EmailType, 1, 1),
-            ("https://example.com/docs", 21, 45, UrlEmailTokeniser.UrlType, 1, 1),
-            ("#LeanCorpus", 46, 57, UrlEmailTokeniser.HashtagType, 1, 1),
-            ("@jordansrowles", 58, 72, UrlEmailTokeniser.MentionType, 1, 1)
+            ("dev@example.com", 5, 20, "email", 1, 1),
+            ("https://example.com/docs", 21, 45, "url", 1, 1),
+            ("#LeanCorpus", 46, 57, "hashtag", 1, 1),
+            ("@jordansrowles", 58, 72, "mention", 1, 1)
         ],
             tokens.Select(static token =>
                 (token.Text, token.StartOffset, token.EndOffset, token.Type, token.PositionIncrement, token.PositionLength)));
@@ -105,11 +105,11 @@ public sealed class AdvancedTokeniserTests
         Assert.Equal(tag, tokens[0].Text);
         Assert.Equal(0, tokens[0].StartOffset);
         Assert.Equal(tag.Length, tokens[0].EndOffset);
-        Assert.Equal(UrlEmailTokeniser.HashtagType, tokens[0].Type);
+        Assert.Equal("hashtag", tokens[0].Type);
         Assert.Equal(email, tokens[1].Text);
         Assert.Equal(tag.Length + 1, tokens[1].StartOffset);
         Assert.Equal(input.Length, tokens[1].EndOffset);
-        Assert.Equal(UrlEmailTokeniser.EmailType, tokens[1].Type);
+        Assert.Equal("email", tokens[1].Type);
     }
 
     [Fact(DisplayName = "URL/email tokeniser: Legacy wrapper forwards equivalent tokens and thread-local instances")]
@@ -246,11 +246,11 @@ public sealed class AdvancedTokeniserTests
         tokeniser.Tokenise("[[Category:Search Engines]] [[Main Page|Lean Corpus]] '''Bold''' ''Italic'' <ref>Citation note</ref>", matSink);
         var tokens = matSink.Tokens;
 
-        Assert.Contains(tokens, static token => token.Text == "Search" && token.Type == MediaWikiTokeniser.CategoryType);
-        Assert.Contains(tokens, static token => token.Text == "Lean" && token.Type == MediaWikiTokeniser.InternalLinkType);
-        Assert.Contains(tokens, static token => token.Text == "Bold" && token.Type == MediaWikiTokeniser.BoldType);
-        Assert.Contains(tokens, static token => token.Text == "Italic" && token.Type == MediaWikiTokeniser.ItalicType);
-        Assert.Contains(tokens, static token => token.Text == "Citation" && token.Type == MediaWikiTokeniser.CitationType);
+        Assert.Contains(tokens, static token => token.Text == "Search" && token.Type == "mediawiki.category");
+        Assert.Contains(tokens, static token => token.Text == "Lean" && token.Type == "mediawiki.internal-link");
+        Assert.Contains(tokens, static token => token.Text == "Bold" && token.Type == "mediawiki.bold");
+        Assert.Contains(tokens, static token => token.Text == "Italic" && token.Type == "mediawiki.italic");
+        Assert.Contains(tokens, static token => token.Text == "Citation" && token.Type == "mediawiki.citation");
     }
 
     [Fact(DisplayName = "ICU Analyser: Lowercases And Removes Stop Words")]

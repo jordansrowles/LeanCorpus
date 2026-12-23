@@ -40,6 +40,7 @@ public sealed class ReleaseDistributionServiceTests
             Assert.True(File.Exists(result.Archive.ChecksumPath));
 
             var projectRoot = Path.Combine(repositoryRoot, "src", "devops", "tooling", "Rowles.LeanCorpus.DevOps");
+            Assert.Contains(Path.Combine(projectRoot, "Rowles.LeanCorpus.DevOps.csproj"), processRunner.Arguments);
             using var archive = ZipFile.OpenRead(result.Archive.ArchivePath);
             var entries = archive.Entries.Select(entry => entry.FullName).ToHashSet(StringComparer.Ordinal);
             Assert.Contains("README.md", entries);
@@ -112,9 +113,11 @@ public sealed class ReleaseDistributionServiceTests
     private sealed class PublishingProcessRunner : IProcessRunner
     {
         public string? BuildRunDirectory { get; private set; }
+        public IReadOnlyList<string> Arguments { get; private set; } = [];
 
         public async Task<ProcessResult> RunAsync(ProcessRequest request, CancellationToken cancellationToken = default)
         {
+            Arguments = request.Arguments;
             var outputIndex = request.Arguments.ToList().IndexOf("-o");
             if (outputIndex < 0 || outputIndex + 1 >= request.Arguments.Count)
             {

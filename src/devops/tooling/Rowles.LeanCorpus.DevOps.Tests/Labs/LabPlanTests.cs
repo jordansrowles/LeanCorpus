@@ -54,8 +54,10 @@ public sealed class LabPlanTests : IDisposable
     {
         var document = JsonNode.Parse(File.ReadAllText(definition))!.AsObject();
         document[key] = JsonNode.Parse(json);
+        Assert.NotNull(Resolve());
         File.WriteAllText(definition, document.ToJsonString());
-        Assert.ThrowsAny<Exception>(() => Resolve());
+        var exception = Assert.ThrowsAny<Exception>(() => Resolve());
+        Assert.True(exception is InvalidDataException or JsonException or FileNotFoundException, exception.ToString());
     }
 
     [Theory]

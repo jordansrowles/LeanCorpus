@@ -123,7 +123,7 @@ public class CommonGramsFilterTests
         var filter = new CommonGramsFilter(["the", "quick"]);
         var source = new MaterialisingTokenSink();
         filter.Apply("the", 0, 3, "term", 1, null, source);
-        filter.Apply("quick", 4, 9, "term", 1, null, source);
+        filter.Apply("quick", 4, 9, "word", 1, [7, 8], source);
         filter.Finish(source);
 
         var graph = MaterialiseGraph(source.Tokens);
@@ -132,6 +132,12 @@ public class CommonGramsFilterTests
         var replayedGraph = MaterialiseGraph(replay.Tokens);
 
         Assert.Equal(DescribeEdges(graph), DescribeEdges(replayedGraph));
+        foreach (var tokens in new[] { source.Tokens, replay.Tokens })
+        {
+            var quick = tokens.Single(static token => token.Text == "quick");
+            Assert.Equal("word", quick.Type);
+            Assert.Equal([7, 8], quick.Payload);
+        }
 
         var flattened = new MaterialisingTokenSink();
         var flattenFilter = new FlattenGraphFilter();

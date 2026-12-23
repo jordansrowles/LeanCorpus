@@ -13,6 +13,8 @@ public sealed class RepositoryTemporaryStorageTests
         var areaRoot = Path.Combine(RepositoryTemporaryStorage.ResolveTemporaryRoot(RepositoryTemporaryStorage.RepositoryRoot,
             Environment.GetEnvironmentVariable(RepositoryTemporaryStorage.RootOverrideVariable)), "devops-tests") + Path.DirectorySeparatorChar;
         Assert.StartsWith(areaRoot, first.Path, StringComparison.Ordinal);
+        Assert.StartsWith(RepositoryTemporaryStorage.RepositoryRoot + Path.DirectorySeparatorChar,
+            RepositoryTemporaryStorage.ResolveTemporaryRoot(RepositoryTemporaryStorage.RepositoryRoot, null), StringComparison.Ordinal);
         Assert.NotEqual(first.Path, second.Path);
         if (!OperatingSystem.IsWindows())
             Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(first.Path));

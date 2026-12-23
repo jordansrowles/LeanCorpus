@@ -99,8 +99,12 @@ public sealed class VectorProfileTests
         var secondSummary = DataForgeMaterialiser.GenerateToStream(profile, options, second);
         Assert.Equal(firstSummary.ContentSha256, secondSummary.ContentSha256);
         Assert.Equal(first.ToArray(), second.ToArray());
-        Assert.Throws<ArgumentOutOfRangeException>(() => profile.Generate(
-            new DataForgeGenerationOptions(42, 2, new Dictionary<string, string> { ["dimension"] = "1" })).ToArray());
+        Assert.StartsWith("9f1ee0298346789266d956a77d444896d6b0059f48df8238ab", firstSummary.ContentSha256, StringComparison.Ordinal);
+        foreach (var (name, value) in new[] { ("dimension", "1"), ("clusterCount", "0"), ("clusterCount", "3"), ("queryCount", "0") })
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => profile.Generate(
+                new DataForgeGenerationOptions(42, 2, new Dictionary<string, string> { [name] = value })).ToArray());
+        }
     }
 
     private static DataForgeGenerationOptions Options(int count, VectorDistribution distribution) =>

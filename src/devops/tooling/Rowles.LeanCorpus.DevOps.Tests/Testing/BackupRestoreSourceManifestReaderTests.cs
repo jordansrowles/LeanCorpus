@@ -40,9 +40,9 @@ public sealed class BackupRestoreSourceManifestReaderTests
     }
 
     [Theory]
-    [InlineData("../outside.txt", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")]
-    [InlineData("src/a.txt", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")]
-    public async Task RejectsUnsafePathsAndChangedSourceFiles(string path, string hash)
+    [InlineData("../outside.txt", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "Invalid source manifest entry: ../outside.txt")]
+    [InlineData("src/a.txt", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "Source manifest mismatch: src/a.txt")]
+    public async Task RejectsUnsafePathsAndChangedSourceFiles(string path, string hash, string message)
     {
         using var checkout = new TemporaryCheckout();
         Directory.CreateDirectory(Path.Combine(checkout.Root, "src"));
@@ -55,8 +55,9 @@ public sealed class BackupRestoreSourceManifestReaderTests
         }), TestContext.Current.CancellationToken);
 
         var reader = new BackupRestoreSourceManifestReader(new ProcessRunner());
-        await Assert.ThrowsAsync<InvalidOperationException>(() => reader.ReadAsync(checkout.Root,
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => reader.ReadAsync(checkout.Root,
             new string('a', 40), manifestPath, checkout.Root, TestContext.Current.CancellationToken));
+        Assert.Contains(message, exception.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -94,8 +95,9 @@ public sealed class BackupRestoreSourceManifestReaderTests
         }), TestContext.Current.CancellationToken);
 
         var reader = new BackupRestoreSourceManifestReader(new ProcessRunner());
-        await Assert.ThrowsAsync<InvalidOperationException>(() => reader.ReadAsync(checkout.Root,
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => reader.ReadAsync(checkout.Root,
             new string('a', 40), manifestPath, checkout.Root, TestContext.Current.CancellationToken));
+        Assert.Contains("Invalid source manifest entry: SOURCE.txt", exception.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -139,8 +141,9 @@ public sealed class BackupRestoreSourceManifestReaderTests
             }), TestContext.Current.CancellationToken);
 
             var reader = new BackupRestoreSourceManifestReader(new ProcessRunner());
-            await Assert.ThrowsAsync<InvalidOperationException>(() => reader.ReadAsync(checkout.Root,
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => reader.ReadAsync(checkout.Root,
                 new string('a', 40), manifestPath, checkout.Root, TestContext.Current.CancellationToken));
+            Assert.Contains("follows a symbolic link outside the repository", exception.Message, StringComparison.Ordinal);
         }
         finally
         {
@@ -151,11 +154,12 @@ public sealed class BackupRestoreSourceManifestReaderTests
         }
     }
 
-    [Fact(Explicit = true)]
+    [Fact]
     public async Task GitInventoryPreservesWhitespaceAndNewlinePaths()
     {
         using var checkout = new TemporaryCheckout();
-        var oddName = "source with space\tand\nnewline.txt";
+        // Windows does not allow a tab or a newline in a file name.
+        var oddName = OperatingSystem.IsWindows() ? "source with space.txt" : "source with space\tand\nnewline.txt";
         await File.WriteAllTextAsync(Path.Combine(checkout.Root, oddName), "tracked source",
             TestContext.Current.CancellationToken);
         var git = new ProcessRunner();
@@ -174,6 +178,9 @@ public sealed class BackupRestoreSourceManifestReaderTests
             }
         }
         Assert.Equal(0, init.RawExitCode);
+        // The reader logs its own Git call under artifacts, which the real checkout ignores.
+        await File.WriteAllTextAsync(Path.Combine(checkout.Root, ".git", "info", "exclude"), "artifacts/\n",
+            TestContext.Current.CancellationToken);
         var reader = new BackupRestoreSourceManifestReader(git);
 
         var result = await reader.ReadAsync(checkout.Root, new string('c', 40), null,

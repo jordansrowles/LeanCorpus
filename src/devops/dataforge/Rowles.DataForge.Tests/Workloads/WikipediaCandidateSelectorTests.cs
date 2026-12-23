@@ -22,6 +22,8 @@ public sealed class WikipediaCandidateSelectorTests
         var first = WikipediaCandidateSelector.Select(new StringReader(string.Join('\n', entries.Select(Format))), 37);
         var second = WikipediaCandidateSelector.Select(new StringReader(string.Join('\n', entries.Reverse().Select(Format))), 37);
 
+        // The first ten by SHA-256("leancorpus-wikipedia-en-v1" + big-endian page ID), worked out separately.
+        Assert.Equal([279, 215, 219, 122, 37, 189, 36, 128, 96, 278], expected.Take(10).Select(static id => (int)id));
         Assert.Equal(expected, first.Candidates.Select(static candidate => candidate.Entry.PageId));
         Assert.Equal(expected, second.Candidates.Select(static candidate => candidate.Entry.PageId));
         Assert.Equal(300, first.IndexEntriesScanned);

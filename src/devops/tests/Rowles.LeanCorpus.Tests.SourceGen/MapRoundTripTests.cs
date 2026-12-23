@@ -104,8 +104,8 @@ public sealed class MapRoundTripTests
             ["tag"] = (IReadOnlyList<string>)original.Tags!,
             ["price"] = new[] { original.Price.ToString(System.Globalization.CultureInfo.InvariantCulture) },
             ["count"] = new[] { original.Count!.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) },
-            ["at"] = new[] { LeanNumericEncoders.ToUnixMilliseconds(original.CreatedAt).ToString(System.Globalization.CultureInfo.InvariantCulture) },
-            ["amount"] = new[] { LeanNumericEncoders.ToDecimalString(original.Amount) }
+            ["at"] = new[] { "1704164645000" },
+            ["amount"] = new[] { "123.456" }
         };
         var bin = new Dictionary<string, IReadOnlyList<byte[]>>
         {
@@ -140,7 +140,8 @@ public sealed class MapRoundTripTests
             ["id"] = new[] { "p-1" }
         };
         var snapshot = StoredDocument.Create(stored, null);
-        Assert.Throws<InvalidOperationException>(() => CollectionProductIndex.FromStoredDocument(snapshot));
+        var exception = Assert.Throws<InvalidOperationException>(() => CollectionProductIndex.FromStoredDocument(snapshot));
+        Assert.Equal("Missing required stored field: tag", exception.Message.TrimEnd('.'));
     }
 
     [Fact]
@@ -209,8 +210,8 @@ public sealed class MapRoundTripTests
         var stored = new Dictionary<string, IReadOnlyList<string>>
         {
             ["id"] = new[] { "p-1" },
-            ["date"] = new[] { LeanNumericEncoders.ToDayNumber(date).ToString(System.Globalization.CultureInfo.InvariantCulture) },
-            ["time"] = new[] { LeanNumericEncoders.ToTimeOnlyTicks(time).ToString(System.Globalization.CultureInfo.InvariantCulture) }
+            ["date"] = new[] { "739755" },
+            ["time"] = new[] { "774450000000" }
         };
         var snapshot = StoredDocument.Create(stored, null);
 
