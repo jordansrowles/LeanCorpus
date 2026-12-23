@@ -30,6 +30,7 @@
 - Fixed `SearcherManager` and index handles reading every index file twice when opening, and twice again on each refresh that finds new content. They now read them once, and the reported commit generation always matches the searcher. ([dd8568042](https://github.com/jordansrowles/LeanCorpus/commit/dd8568042))
 - Fixed `IndexBackup.Backup` copying a damaged index file into a backup that then passed validation. It now refuses and names the file. ([ef6914ba9](https://github.com/jordansrowles/LeanCorpus/commit/ef6914ba9))
 - Fixed `IndexSizeReport` counting statistics, deletion, vector and lock files as extra segments, so `SegmentCount` was at least double. ([d382a8e0f](https://github.com/jordansrowles/LeanCorpus/commit/d382a8e0f))
+- Fixed damaged postings being accepted when their document numbers overflowed twice within one block. They are now refused with `InvalidDataException`. ([4cd39f5a3](https://github.com/jordansrowles/LeanCorpus/commit/4cd39f5a3))
 
 ### Removed
 
