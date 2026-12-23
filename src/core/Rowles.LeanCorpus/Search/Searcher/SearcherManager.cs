@@ -138,10 +138,18 @@ public sealed class SearcherManager : IDisposable
             _directory.DirectoryPath,
             cleanupOrphans: false,
             catalog: _config.SearcherConfig.CodecCatalog);
-        var searcher = new IndexSearcher(_directory, _config.SearcherConfig, _writerSimilarity);
-        _metadata.Add(searcher, new SearcherMetadata(latestCommit?.Generation ?? 0, latestCommit?.ContentToken ?? 0)
+        return OpenSearcher(latestCommit);
+    }
+
+    private IndexSearcher OpenSearcher(Index.IndexRecovery.RecoveryResult? validatedCommit)
+    {
+        var searcher = new IndexSearcher(_directory, _config.SearcherConfig, _writerSimilarity, validatedCommit);
+
+        // The searcher opens a newer commit when a merge removed the validated one's files in the meantime.
+        var commit = searcher.OpenedCommit;
+        _metadata.Add(searcher, new SearcherMetadata(commit?.Generation ?? 0, commit?.ContentToken ?? 0)
         {
-            CommitFile = CommitFileStamp.Of(latestCommit?.CommitFilePath),
+            CommitFile = CommitFileStamp.Of(commit?.CommitFilePath),
         });
         return searcher;
     }
@@ -187,11 +195,7 @@ public sealed class SearcherManager : IDisposable
             return null;
         }
 
-        var replacement = new IndexSearcher(_directory, _config.SearcherConfig, _writerSimilarity);
-        _metadata.Add(replacement, new SearcherMetadata(latestCommit.Generation, latestCommit.ContentToken)
-        {
-            CommitFile = CommitFileStamp.Of(latestCommit.CommitFilePath),
-        });
+        var replacement = OpenSearcher(latestCommit);
         _queryCache?.Invalidate();
         return replacement;
     }

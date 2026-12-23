@@ -318,6 +318,22 @@ public sealed partial class IndexSearcher : IDisposable
     }
 
     internal IndexSearcher(MMapDirectory directory, IndexSearcherConfig config, ISimilarity? writerSimilarity)
+        : this(directory, config, writerSimilarity, validatedCommit: null)
+    {
+    }
+
+    /// <param name="directory">The index directory to open.</param>
+    /// <param name="config">Searcher configuration.</param>
+    /// <param name="writerSimilarity">The scoring model of the writer sharing the index, if any.</param>
+    /// <param name="validatedCommit">
+    /// A commit the caller has just recovered, so its files are not validated a second time. When null, the
+    /// searcher recovers the latest commit itself.
+    /// </param>
+    internal IndexSearcher(
+        MMapDirectory directory,
+        IndexSearcherConfig config,
+        ISimilarity? writerSimilarity,
+        IndexRecovery.RecoveryResult? validatedCommit)
     {
         ArgumentNullException.ThrowIfNull(directory);
         ArgumentNullException.ThrowIfNull(config);
@@ -336,7 +352,7 @@ public sealed partial class IndexSearcher : IDisposable
 
         IndexOpenGuard.EnsureNoBlockingMigration(directory, config.CompatibilityMode);
 
-        var recovery = LoadLatestCommitWithGeneration();
+        var recovery = validatedCommit ?? LoadLatestCommitWithGeneration();
         var segmentIds = recovery?.SegmentIds ?? [];
         var segmentInfos = recovery?.SegmentInfos ?? [];
         int generation = recovery?.Generation ?? 0;
@@ -380,6 +396,7 @@ public sealed partial class IndexSearcher : IDisposable
             }
         }
 
+        OpenedCommit = recovery;
         try
         {
             _docBases = AssignDocBases();
@@ -1432,6 +1449,9 @@ public sealed partial class IndexSearcher : IDisposable
                 => Required |= query is SpanTermQuery;
         }
     }
+
+    /// <summary>The commit this searcher opened, or null for an empty directory or an explicit segment list.</summary>
+    internal IndexRecovery.RecoveryResult? OpenedCommit { get; }
 
     private IndexRecovery.RecoveryResult? LoadLatestCommitWithGeneration()
     {
