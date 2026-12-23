@@ -276,12 +276,16 @@ public sealed class PackedIntCodecTests
     /// <summary>
     /// Verifies corrupt delta data that overflows during prefix-sum integration is rejected.
     /// </summary>
-    [Fact(DisplayName = "Unpack Delta: Overflow Throws InvalidDataException")]
-    public void UnpackDelta_Overflow_ThrowsInvalidDataException()
+    [Theory(DisplayName = "Unpack Delta: Overflow Throws InvalidDataException")]
+    [InlineData(int.MaxValue, 1, 0)]
+    [InlineData(int.MaxValue, int.MaxValue, 5)]
+    public void UnpackDelta_Overflow_ThrowsInvalidDataException(int first, int second, int third)
     {
+        // The last row wraps past zero again, so the final sum looks valid and only the middle ones do not.
         var deltas = new int[PackedIntCodec.BlockSize];
-        deltas[0] = int.MaxValue;
-        deltas[1] = 1;
+        deltas[0] = first;
+        deltas[1] = second;
+        deltas[2] = third;
         var packed = new byte[1 + 32 * 16];
         int bytesWritten = PackedIntCodec.Pack(deltas, packed);
         int numBits = packed[0];
