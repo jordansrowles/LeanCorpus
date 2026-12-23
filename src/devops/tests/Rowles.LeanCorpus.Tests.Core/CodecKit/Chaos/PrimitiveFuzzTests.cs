@@ -116,25 +116,27 @@ public sealed class PrimitiveFuzzTests : IClassFixture<ChaosDirectoryFixture>
         Assert.Equal(value, decoded);
     }
 
-    [Property]
-    public void NonVarInt_Bytes_DecodeEitherThrowsOrProducesValue(byte[] randomBytes)
+    [Property(MaxTest = 500)]
+    public void VarInt32_ArbitraryBytes_MatchTheFormat(byte[] bytes)
     {
-        // Feed random bytes to VarInt32: either it decodes a value or it throws
-        try
+        // Work the answer out from the format: seven bits a byte, lowest first, at most 32 bits, zigzag signed,
+        // and no more bytes than the value needs.
+        uint raw = 0;
+        int length = 0;
+        bool complete = false;
+        while (!complete && length < bytes.Length && length < 5)
         {
-            int value = Codec.Decode(Codec.VarInt32, randomBytes);
-            // If it succeeds, re-encode should produce same bytes (or valid alternative)
-            byte[] reEncoded = Codec.EncodeToArray(Codec.VarInt32, value);
-            int reDecoded = Codec.Decode(Codec.VarInt32, reEncoded);
-            Assert.Equal(value, reDecoded);
+            raw |= (uint)(bytes[length] & 0x7F) << (7 * length);
+            complete = bytes[length++] < 0x80;
         }
-        catch (InsufficientDataException)
-        {
-            // Expected for truncated input
-        }
-        catch (Exception)
-        {
-            // Any other exception is acceptable for truly invalid input
-        }
+
+        if (length == 5 && bytes[4] > 0x0F)
+            Assert.Throws<CodecValidationException>(() => Codec.Decode(Codec.VarInt32, bytes));
+        else if (!complete)
+            Assert.Throws<InsufficientDataException>(() => Codec.Decode(Codec.VarInt32, bytes));
+        else if (length > 1 && bytes[length - 1] == 0)
+            Assert.Throws<CodecValidationException>(() => Codec.Decode(Codec.VarInt32, bytes));
+        else
+            Assert.Equal((raw & 1) == 0 ? (int)(raw >> 1) : -(int)(raw >> 1) - 1, Codec.Decode(Codec.VarInt32, bytes[..length]));
     }
 }

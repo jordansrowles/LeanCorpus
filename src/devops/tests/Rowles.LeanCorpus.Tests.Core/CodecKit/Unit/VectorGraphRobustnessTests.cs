@@ -168,17 +168,20 @@ public sealed class VectorGraphRobustnessTests
         var vectors = NormaliseAll(Clustered(3_000, 16, clusters: 12, spread: 0.2f, seed: 81));
         using var graph = Build(vectors, new HnswBuildConfig { M = 4, EfConstruction = 40 }, seed: 8, normalised: true);
         Assert.True(graph.MaxLevel >= 3, "The fixture needs several upper levels.");
-        var source = new ArrayVectorSource(vectors);
+        var source = new CountingVectorSource(vectors);
         float[] query = Normalise(vectors[17]);
         var results = new List<VectorGraphHit>();
         var unlimited = graph.Search(query, source, k: 10, ef: 32, null, long.MaxValue, results);
         Assert.False(unlimited.BudgetExceeded);
+        Assert.Equal(source.Reads, unlimited.DistanceEvaluations);
 
         // Small budgets end inside the upper-level descent; the rest end at level zero.
         for (long budget = 0; budget <= unlimited.DistanceEvaluations + 2; budget++)
         {
+            source.Reads = 0;
             var stats = graph.Search(query, source, k: 10, ef: 32, null, budget, results);
-            Assert.True(stats.DistanceEvaluations <= budget, $"Budget {budget} allowed {stats.DistanceEvaluations} evaluations.");
+            Assert.Equal(source.Reads, stats.DistanceEvaluations);
+            Assert.True(source.Reads <= budget, $"Budget {budget} allowed {source.Reads} evaluations.");
             Assert.Equal(budget < unlimited.DistanceEvaluations, stats.BudgetExceeded);
             if (stats.BudgetExceeded && stats.LayersDescended < graph.MaxLevel)
                 Assert.Empty(results);

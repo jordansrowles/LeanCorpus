@@ -566,9 +566,12 @@ public sealed class PrimitiveCodecTests
     [Fact(DisplayName = "SkipCodec advances reader by exact byte count")]
     public void Skip_AdvancesReader()
     {
-        var codec = Codec.Skip(3);
-        byte[] data = [0x01, 0x02, 0x03, 0x04, 0x05];
-        Codec.Decode(codec, data); // consumes first 3 bytes
+        var reader = new SequenceReader<byte>(new ReadOnlySequence<byte>([0x01, 0x02, 0x03, 0x04, 0x05]));
+
+        Codec.Skip(3).Decode(ref reader, new CodecContext(CodecOptions.Default, CodecRegistry.Default));
+
+        Assert.Equal(3, reader.Consumed);
+        Assert.Throws<InsufficientDataException>(() => Codec.Decode(Codec.Skip(3), new byte[] { 0x01, 0x02 }));
     }
 
     // ═══════════════════════════════════════════════════

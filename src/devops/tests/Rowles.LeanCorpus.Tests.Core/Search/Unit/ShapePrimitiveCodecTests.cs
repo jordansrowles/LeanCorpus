@@ -163,31 +163,27 @@ public sealed class ShapePrimitiveCodecTests
     [Fact(DisplayName = "Decoder rejects altered bounds, orientation, non-canonical flags and non-finite XY values")]
     public void Decode_RejectsCorruptPrimitiveValues()
     {
-        byte[] valid = new byte[ShapePrimitiveCodec.PackedValueLength];
+        var valid = new byte[ShapePrimitiveCodec.PackedValueLength];
         ShapePrimitiveCodec.EncodeTriangle(
-            valid,
-            SpatialFieldKind.XYShape,
-            new ShapeVertex(0, 0), false,
-            new ShapeVertex(10, 10), false,
-            new ShapeVertex(5, 7), false,
-            valueOrdinal: 0);
-
-        byte[] badBounds = (byte[])valid.Clone();
-        badBounds[0] = 0xFF;
-        Assert.Throws<InvalidDataException>(() => ShapePrimitiveCodec.Decode(badBounds, SpatialFieldKind.XYShape));
-
-        byte[] badOrientation = (byte[])valid.Clone();
-        BinaryPrimitives.WriteUInt32BigEndian(badOrientation.AsSpan(24), 1);
-        Assert.Throws<InvalidDataException>(() => ShapePrimitiveCodec.Decode(badOrientation, SpatialFieldKind.XYShape));
-
-        byte[] point = new byte[ShapePrimitiveCodec.PackedValueLength];
+            valid, SpatialFieldKind.XYShape,
+            new ShapeVertex(0, 0), false, new ShapeVertex(10, 10), false, new ShapeVertex(5, 7), false, valueOrdinal: 0);
+        var point = new byte[ShapePrimitiveCodec.PackedValueLength];
         ShapePrimitiveCodec.EncodePoint(point, SpatialFieldKind.XYShape, new ShapeVertex(2, 3), 0);
-        BinaryPrimitives.WriteUInt32BigEndian(point.AsSpan(24), 0x30);
-        Assert.Throws<InvalidDataException>(() => ShapePrimitiveCodec.Decode(point, SpatialFieldKind.XYShape));
+        ShapePrimitiveCodec.Decode(valid, SpatialFieldKind.XYShape);
+        ShapePrimitiveCodec.Decode(point, SpatialFieldKind.XYShape);
 
-        byte[] nonFinite = (byte[])valid.Clone();
-        BinaryPrimitives.WriteUInt32BigEndian(nonFinite.AsSpan(20), 0xFFC0_0000u);
-        Assert.Throws<InvalidDataException>(() => ShapePrimitiveCodec.Decode(nonFinite, SpatialFieldKind.XYShape));
+        AssertRejected(valid, 0, 0xFF000000u | BinaryPrimitives.ReadUInt32BigEndian(valid), "bounds");
+        AssertRejected(valid, 24, 1, "bounds", "vertices", "canonical");
+        AssertRejected(point, 24, 0x30, "flags are not canonical");
+        AssertRejected(valid, 20, 0xFFC0_0000u, "non-finite");
+
+        static void AssertRejected(byte[] source, int offset, uint value, params string[] reasons)
+        {
+            byte[] changed = [.. source];
+            BinaryPrimitives.WriteUInt32BigEndian(changed.AsSpan(offset), value);
+            var exception = Assert.Throws<InvalidDataException>(() => ShapePrimitiveCodec.Decode(changed, SpatialFieldKind.XYShape));
+            Assert.True(reasons.Any(reason => exception.Message.Contains(reason, StringComparison.Ordinal)), exception.Message);
+        }
     }
 
     [Fact(DisplayName = "Decoder rejects non-canonical point and line metadata")]

@@ -234,25 +234,26 @@ public class FieldLengthTests : IDisposable
         writer.Commit();
     }
 
-    /// <summary>
-    /// Verifies the Exact Lengths: More Accurate Than Quantised Norms scenario.
-    /// </summary>
-    [Fact(DisplayName = "Exact Lengths: More Accurate Than Quantised Norms")]
+    [Fact(DisplayName = "Exact Lengths: Scoring tells apart lengths that share a quantised norm")]
     public void ExactLengths_MoreAccurate_ThanQuantisedNorms()
     {
-        // Write a doc where norms quantisation would lose precision
-        var flnPath = Path.Combine(_dir, "precision.fln");
-        var data = new Dictionary<string, int[]>
+        // 1 / (1 + 400) and 1 / (1 + 480) both round to the same norm byte.
+        using var directory = new MMapDirectory(_dir);
+        using (var writer = new Rowles.LeanCorpus.Index.Indexer.IndexWriter(directory, new Rowles.LeanCorpus.Index.Indexer.IndexWriterConfig { DurableCommits = false }))
         {
-            // Token count 500 — norms = 1/(1+500) = 0.001996, quantised to byte 1/255 ≈ 0.00392
-            // Inverse: round(1/0.00392 - 1) = round(254.1) = 254, not 500
-            ["body"] = [500]
-        };
+            foreach (int length in new[] { 480, 400 })
+            {
+                var document = new LeanDocument();
+                document.Add(new TextField("body", "target " + string.Join(' ', Enumerable.Repeat("filler", length - 1))));
+                writer.AddDocument(document);
+            }
 
-        FieldLengthWriter.Write(flnPath, data);
-        var loaded = FieldLengthReader.TryRead(flnPath, 1);
+            writer.Commit();
+        }
 
-        Assert.NotNull(loaded);
-        Assert.Equal(500, loaded["body"][0]); // Exact, not 254
+        using var searcher = new Rowles.LeanCorpus.Search.Searcher.IndexSearcher(directory);
+        var hits = searcher.Search(new Rowles.LeanCorpus.Search.Queries.TermQuery("body", "target"), 2).ScoreDocs;
+        Assert.Equal([1, 0], hits.Select(static hit => hit.DocId));
+        Assert.True(hits[0].Score > hits[1].Score, $"{hits[0].Score} and {hits[1].Score}");
     }
 }

@@ -65,22 +65,10 @@ public class XxHashTests
     public void XxHash32_SingleByte() => Assert.Equal(0x550D7456u, XxHash32.Compute([(byte)'a']));
 
     [Fact(DisplayName = "XxHash32 stripe boundary (15 bytes)")]
-    public void XxHash32_StripeMinusOne()
-    {
-        // 15 bytes = stripe-1: uses the scalar-only path (no 4x4 accumulator loop)
-        byte[] d = Encoding.ASCII.GetBytes("123456789012345");
-        uint h = XxHash32.Compute(d);
-        // Just verify it's deterministic and doesn't crash
-        Assert.Equal(h, XxHash32.Compute(d));
-    }
+    public void XxHash32_StripeMinusOne() => Assert.Equal(0xDA7B17E8u, XxHash32.Compute("123456789012345"u8));
 
     [Fact(DisplayName = "XxHash32 stripe boundary (16 bytes)")]
-    public void XxHash32_StripeExact()
-    {
-        byte[] d = Encoding.ASCII.GetBytes("1234567890123456");
-        uint h = XxHash32.Compute(d);
-        Assert.Equal(h, XxHash32.Compute(d));
-    }
+    public void XxHash32_StripeExact() => Assert.Equal(0x03BF5152u, XxHash32.Compute("1234567890123456"u8));
 
     [Fact(DisplayName = "XxHash32 stripe boundary (17 bytes)")]
     public void XxHash32_StripePlusOne()
@@ -212,25 +200,15 @@ public class XxHashTests
         Assert.Equal(8, provider.ChecksumByteLength);
     }
 
-    [Fact(DisplayName = "XxHash32 provider matches direct Compute for known vector")]
-    public void XxHash32_Provider_MatchesDirect()
-    {
-        var provider = CodecRegistry.Default.GetChecksumProvider(ChecksumAlgorithms.XxHash32);
-        byte[] data = Encoding.ASCII.GetBytes("abc");
-        byte[] providerResult = provider.Compute(new ReadOnlySequence<byte>(data));
-        uint direct = XxHash32.Compute(data);
-        Assert.Equal(direct, BinaryPrimitives.ReadUInt32LittleEndian(providerResult));
-    }
+    [Fact(DisplayName = "XxHash32 provider writes the known value of abc, lowest byte first")]
+    public void XxHash32_Provider_MatchesKnownValue()
+        => Assert.Equal([0xFF, 0x53, 0xD1, 0x32],
+            CodecRegistry.Default.GetChecksumProvider(ChecksumAlgorithms.XxHash32).Compute(new ReadOnlySequence<byte>("abc"u8.ToArray())));
 
-    [Fact(DisplayName = "XxHash64 provider matches direct Compute for known vector")]
-    public void XxHash64_Provider_MatchesDirect()
-    {
-        var provider = CodecRegistry.Default.GetChecksumProvider(ChecksumAlgorithms.XxHash64);
-        byte[] data = Encoding.ASCII.GetBytes("abc");
-        byte[] providerResult = provider.Compute(new ReadOnlySequence<byte>(data));
-        ulong direct = XxHash64.Compute(data);
-        Assert.Equal(direct, BinaryPrimitives.ReadUInt64LittleEndian(providerResult));
-    }
+    [Fact(DisplayName = "XxHash64 provider writes the known value of abc, lowest byte first")]
+    public void XxHash64_Provider_MatchesKnownValue()
+        => Assert.Equal([0x99, 0x09, 0x77, 0xAD, 0xF5, 0x2C, 0xBC, 0x44],
+            CodecRegistry.Default.GetChecksumProvider(ChecksumAlgorithms.XxHash64).Compute(new ReadOnlySequence<byte>("abc"u8.ToArray())));
 
     // ─── Multi-segment (provider path) ──────────────────────────
 

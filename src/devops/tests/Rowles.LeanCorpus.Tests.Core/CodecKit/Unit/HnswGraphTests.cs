@@ -52,26 +52,28 @@ public sealed class HnswGraphTests
         Assert.True(graph.MaxLevel >= 0);
     }
 
-    /// <summary>
-    /// Verifies the Search: Finds Exact Nearest For Orthogonal Set scenario.
-    /// </summary>
-    [Fact(DisplayName = "Search: Finds Exact Nearest For Orthogonal Set")]
-    public void Search_FindsExactNearestForOrthogonalSet()
+    [Theory(DisplayName = "Search: Finds Exact Nearest For Orthogonal Set")]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void Search_FindsExactNearestForOrthogonalSet(int nearest)
     {
-        var vectors = new Dictionary<int, float[]>
+        var vectors = Enumerable.Range(0, 4).ToDictionary(static id => id, static id =>
         {
-            [0] = Normalise([1, 0, 0, 0]),
-            [1] = Normalise([0, 1, 0, 0]),
-            [2] = Normalise([0, 0, 1, 0]),
-            [3] = Normalise([0, 0, 0, 1]),
-        };
+            var vector = new float[4];
+            vector[id] = 1;
+            return vector;
+        });
         var source = MakeSource(vectors, dimension: 4);
         var graph = HnswGraphBuilder.Build(source, [0, 1, 2, 3], new HnswBuildConfig { M = 4, EfConstruction = 16 }, seed: 7);
+        var query = new float[4];
+        query[nearest] = 0.9f;
+        query[(nearest + 1) % 4] = 0.1f;
 
-        var results = graph.Search(Normalise([0.9f, 0.1f, 0, 0]), new HnswTraversalOptions { Ef = 16, TopK = 1 });
+        var results = graph.Search(Normalise(query), new HnswTraversalOptions { Ef = 16, TopK = 1 });
 
-        Assert.Single(results);
-        Assert.Equal(0, results[0].DocId);
+        Assert.Equal(nearest, Assert.Single(results).DocId);
     }
 
     /// <summary>

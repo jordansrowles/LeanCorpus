@@ -195,37 +195,34 @@ public sealed class DependentFieldDefinitionTests
                         : Codec.Utf8String(5).Map(v => (object)v, v => (string)v)))
             .Build((string t, object a, object b) => new MultiDependentRecord(t, a, b));
 
-        var original = new MultiDependentRecord("int", 0x01020304, 0x01020304);
-        byte[] encoded = Codec.EncodeToArray(codec, original);
-        var decoded = Codec.Decode(codec, encoded);
+        byte[] expected = [6, (byte)'i', (byte)'n', (byte)'t', 4, 3, 2, 1, 1, 2, 3, 4];
+        Assert.Equal(expected, Codec.EncodeToArray(codec, new MultiDependentRecord("int", 0x01020304, 0x01020304)));
 
-        Assert.Equal(original.PayloadA, decoded.PayloadA);
-        Assert.Equal(original.PayloadB, decoded.PayloadB);
+        var decoded = Codec.Decode(codec, expected);
+        Assert.Equal(0x01020304, decoded.PayloadA);
+        Assert.Equal(0x01020304, decoded.PayloadB);
     }
 
-    [Fact(DisplayName = "DependentFieldDefinition: Dependent field can depend on another dependent field")]
-    public void DependentField_DependsOnDependentField()
+    [Theory(DisplayName = "DependentFieldDefinition: Dependent field can depend on another dependent field")]
+    [InlineData("i32", 4)]
+    [InlineData("i64", 8)]
+    public void DependentField_DependsOnDependentField(string subType, int payloadLength)
     {
         var codec = Codec.Record<ChainedDependentRecord>()
             .Field("type", r => r.Type, StringCodec)
-            .Field("subType", r => r.SubType,
-                Codec.From<string, string>("type", type =>
-                    type == "int" ? StringCodec : StringCodec))
+            .Field("subType", r => r.SubType, Codec.From<string, string>("type", _ => StringCodec))
             .Field("payload", r => r.Payload,
-                Codec.From<string, object>("subType", subType =>
-                    subType == "i32"
+                Codec.From<string, object>("subType", value =>
+                    value == "i32"
                         ? Codec.Int32LE.Map(v => (object)v, v => (int)v)
                         : Codec.Int64LE.Map(v => (object)v, v => (long)v)))
             .Build((string t, string s, object p) => new ChainedDependentRecord(t, s, p));
 
-        var original = new ChainedDependentRecord("int", "i32", 42);
+        var original = new ChainedDependentRecord("int", subType, subType == "i32" ? (object)42 : 42L);
         byte[] encoded = Codec.EncodeToArray(codec, original);
-        Assert.True(encoded.Length >= 10);
 
-        var decoded = Codec.Decode(codec, encoded);
-        Assert.Equal(original.Type, decoded.Type);
-        Assert.Equal(original.SubType, decoded.SubType);
-        Assert.Equal(original.Payload, decoded.Payload);
+        Assert.Equal(4 + 4 + payloadLength, encoded.Length);
+        Assert.Equal(original, Codec.Decode(codec, encoded));
     }
 
     [Fact(DisplayName = "DependentFieldDefinition: Int payload with negative values round-trips")]
@@ -300,17 +297,24 @@ public sealed class DependentFieldDefinitionTests
     [Fact(DisplayName = "DependentFieldDefinition: Empty string dependency value works")]
     public void EmptyStringDependency()
     {
+        var seen = new List<string>();
         var codec = Codec.Record<TypedPayload>()
             .Field("type", r => r.Type, StringCodec)
             .Field("payload", r => r.Payload,
                 Codec.From<string, object>("type", type =>
-                    Codec.Int32LE.Map(v => (object)v, v => (int)v)))
+                {
+                    seen.Add(type);
+                    return Codec.Int32LE.Map(v => (object)v, v => (int)v);
+                }))
             .Build((string t, object p) => new TypedPayload(t, p));
 
         var original = new TypedPayload("", 42);
         byte[] encoded = Codec.EncodeToArray(codec, original);
-        var decoded = Codec.Decode(codec, encoded);
+        Assert.Equal([0, 42, 0, 0, 0], encoded);
+        int whileEncoding = seen.Count;
 
-        Assert.Equal(original, decoded);
+        Assert.Equal(original, Codec.Decode(codec, encoded));
+        Assert.True(whileEncoding > 0 && seen.Count > whileEncoding, "The payload codec was not chosen from the dependency.");
+        Assert.All(seen, static type => Assert.Equal("", type));
     }
 }

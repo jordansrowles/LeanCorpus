@@ -11,6 +11,20 @@ internal static class VectorGraphTestData
         public bool HasVector(int docId) => (uint)docId < (uint)vectors.Length && vectors[docId] is not null;
     }
 
+    /// <summary>Counts vector reads, so a test can compare them with the work a search says it did.</summary>
+    internal sealed class CountingVectorSource(float[][] vectors) : IVectorSource
+    {
+        internal long Reads { get; set; }
+        public int Dimension { get; } = vectors[0].Length;
+        public int Count => vectors.Length;
+        public bool HasVector(int docId) => true;
+        public ReadOnlySpan<float> GetVector(int docId)
+        {
+            Reads++;
+            return vectors[docId];
+        }
+    }
+
     /// <summary>Gaussian clusters around random unit centres.</summary>
     internal static float[][] Clustered(int count, int dimension, int clusters, float spread, int seed)
     {

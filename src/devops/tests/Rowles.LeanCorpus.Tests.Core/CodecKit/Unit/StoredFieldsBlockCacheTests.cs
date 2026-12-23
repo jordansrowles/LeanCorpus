@@ -19,7 +19,7 @@ public sealed class StoredFieldsBlockCacheTests : IClassFixture<TestDirectoryFix
     [Fact(DisplayName = "Stored Fields Cache: Cyclic Working Set Above Eight Blocks Is Served From Cache")]
     public void CyclicWorkingSetAboveEightBlocks_IsServedFromCache()
     {
-        const int Blocks = StoredFieldsReader.MaxCachedBlocks;
+        const int Blocks = 16;
         using var reader = Open("cyclic", documents: Blocks, payloadBytes: 64);
 
         for (int pass = 0; pass < 3; pass++)
@@ -94,21 +94,22 @@ public sealed class StoredFieldsBlockCacheTests : IClassFixture<TestDirectoryFix
     [Fact(DisplayName = "Stored Fields Cache: Concurrent Readers Under Eviction Return Exact Values")]
     public async Task ConcurrentReadersUnderEviction_ReturnExactValues()
     {
-        const int Documents = 600;
+        const int Documents = 64;
         const int Payload = 32 * 1024;
         using var reader = Open("eviction", documents: Documents, payloadBytes: Payload, blockSize: 2);
 
-        var reads = Enumerable.Range(0, Environment.ProcessorCount * 2).Select(worker => Task.Run(() =>
+        // Each worker reads every block, starting somewhere else. There are twice as many blocks as the cache holds.
+        await Task.WhenAll(Enumerable.Range(0, 4).Select(worker => Task.Run(() =>
         {
-            var random = new Random(worker); // NOSONAR S2245: deterministic test access pattern
-            for (int i = 0; i < 400; i++)
+            for (int i = 0; i < Documents * 4; i++)
             {
-                int docId = random.Next(Documents);
+                int docId = (i + worker * 16) % Documents;
                 Assert.Equal(Value(docId, Payload), reader.ReadDocumentValues(docId)["body"][0].StringValue);
             }
-        }, TestContext.Current.CancellationToken)).ToArray();
+        }, TestContext.Current.CancellationToken)));
 
-        await Task.WhenAll(reads);
+        Assert.True(reader.DecompressionCount > Documents / 2, $"Only {reader.DecompressionCount} blocks were read, so none was evicted.");
+        Assert.InRange(reader.CachedBlockCount, 1, 16);
         Assert.True(reader.CachedBytes <= StoredFieldsReader.MaxCachedBytes);
     }
 
