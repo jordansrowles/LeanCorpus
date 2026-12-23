@@ -29,6 +29,7 @@
 - Fixed a custom `StandardAnalyser` losing its stop words when `AnalyserInternCacheSize` was changed. The setting itself has no effect and is now documented as such. ([ce1b5c618](https://github.com/jordansrowles/LeanCorpus/commit/ce1b5c618))
 - Fixed `SearcherManager` and index handles reading every index file twice when opening, and twice again on each refresh that finds new content. They now read them once, and the reported commit generation always matches the searcher. ([dd8568042](https://github.com/jordansrowles/LeanCorpus/commit/dd8568042))
 - Fixed `IndexBackup.Backup` copying a damaged index file into a backup that then passed validation. It now refuses and names the file. ([ef6914ba9](https://github.com/jordansrowles/LeanCorpus/commit/ef6914ba9))
+- Fixed `IndexSizeReport` counting statistics, deletion, vector and lock files as extra segments, so `SegmentCount` was at least double. ([d382a8e0f](https://github.com/jordansrowles/LeanCorpus/commit/d382a8e0f))
 
 ### Removed
 
