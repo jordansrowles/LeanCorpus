@@ -142,8 +142,9 @@ public sealed class SettingRouteTests
 
         // Some settings must be a multiple of another number or stay within a range. The default can be no limit at all.
         double start = original is null ? 0 : Convert.ToDouble(original, CultureInfo.InvariantCulture);
-        return new[] { start + 3, start + 1, start * 2, 7, 64 }.Where(value => value != start && value < int.MaxValue)
-            .Select(value => Convert.ChangeType(value, type, CultureInfo.InvariantCulture));
+        return new[] { start + 3, start + 1, start * 2, 7, 64 }.Where(static value => value < int.MaxValue)
+            .Select(value => Convert.ChangeType(value, type, CultureInfo.InvariantCulture))
+            .Where(value => !Equals(value, original));
     }
 
     /// <summary>The nullable properties of a route's types, with the path that reaches each.</summary>
@@ -159,7 +160,8 @@ public sealed class SettingRouteTests
                     yield return (path, plain);
             }
             else if (property.PropertyType.Namespace?.StartsWith("Rowles.LeanCorpus", StringComparison.Ordinal) == true && !property.PropertyType.IsInterface
-                && property.PropertyType.Name.EndsWith("Options", StringComparison.Ordinal) | property.PropertyType.Name.EndsWith("Settings", StringComparison.Ordinal))
+                && (property.PropertyType.Name.EndsWith("Options", StringComparison.Ordinal)
+                    || property.PropertyType.Name.EndsWith("Settings", StringComparison.Ordinal)))
             {
                 foreach (var nested in Settings(property.PropertyType, path + "."))
                     yield return nested;
