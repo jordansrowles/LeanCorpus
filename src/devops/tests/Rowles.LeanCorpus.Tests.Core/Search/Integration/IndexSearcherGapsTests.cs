@@ -246,14 +246,34 @@ public sealed class IndexSearcherGapsTests : IDisposable
     [Fact(DisplayName = "IndexSearcher: Segment List Constructor Returns Same Results")]
     public void SegmentListConstructor_ReturnsSameResults()
     {
-        using var dir = BuildIndex("hello world");
+        using var dir = new MMapDirectory(_dir);
+        using (var writer = new IndexWriter(dir, new IndexWriterConfig { MaxBufferedDocs = 1, MergePolicy = NoMergePolicy.Instance }))
+        {
+            foreach (string body in new[] { "hello world", "goodbye world", "hello again" })
+            {
+                var document = new LeanDocument();
+                document.Add(new TextField("body", body));
+                writer.AddDocument(document);
+            }
+            writer.Commit();
+        }
+
         using var searcher1 = new IndexSearcher(dir);
         var segments = searcher1.GetSegmentReaders().Select(r => r.Info).ToList();
+        Assert.Equal(3, segments.Count);
+        var query = new TermQuery("body", "hello");
 
         using var searcher2 = new IndexSearcher(dir, segments);
-        var r1 = searcher1.Search(new TermQuery("body", "hello"), 10, TestContext.Current.CancellationToken);
-        var r2 = searcher2.Search(new TermQuery("body", "hello"), 10, TestContext.Current.CancellationToken);
-        Assert.Equal(r1.TotalHits, r2.TotalHits);
+        var r1 = searcher1.Search(query, 10, TestContext.Current.CancellationToken);
+        var r2 = searcher2.Search(query, 10, TestContext.Current.CancellationToken);
+        Assert.Equal([0, 2], r1.ScoreDocs.Select(static hit => hit.DocId).Order());
+        Assert.Equal(
+            r1.ScoreDocs.Select(static hit => (hit.DocId, hit.Score)),
+            r2.ScoreDocs.Select(static hit => (hit.DocId, hit.Score)));
+
+        // Only the segments passed in are searched.
+        using var partial = new IndexSearcher(dir, segments.Take(2).ToList());
+        Assert.Equal(1, partial.Search(query, 10, TestContext.Current.CancellationToken).TotalHits);
     }
 
     // Query cache

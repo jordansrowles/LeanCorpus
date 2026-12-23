@@ -125,8 +125,9 @@ public sealed class ShapePrimitiveCodecTests
             canonical ??= actual;
             Assert.Equal(canonical, actual);
             ShapePrimitive decoded = ShapePrimitiveCodec.Decode(actual, SpatialFieldKind.XYShape);
-            Assert.Equal(0, decoded.A.X);
-            Assert.Equal(0, decoded.A.Y);
+            Assert.Equal((0d, 0d), (decoded.A.X, decoded.A.Y));
+            Assert.Equal((1d, 0d), (decoded.B.X, decoded.B.Y));
+            Assert.Equal((0d, 1d), (decoded.C.X, decoded.C.Y));
         }
     }
 

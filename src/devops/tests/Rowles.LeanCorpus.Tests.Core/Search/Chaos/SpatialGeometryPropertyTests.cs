@@ -54,6 +54,7 @@ public sealed class SpatialGeometryPropertyTests
         var first = new GeoPolygon(counterClockwise);
         var second = new GeoPolygon(clockwiseWithClosure);
         Assert.Equal(first, second);
+        Assert.Equal([.. counterClockwise, counterClockwise[0]], first.Shell);
 
         Assert.Equal(first, new GeoPolygon(first.Shell));
     }

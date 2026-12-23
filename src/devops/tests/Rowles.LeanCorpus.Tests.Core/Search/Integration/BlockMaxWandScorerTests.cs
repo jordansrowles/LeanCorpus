@@ -478,7 +478,8 @@ public sealed class BlockMaxWandScorerTests
             var wandWithMN = searcherWand.Search(qWithMustNot, 10, TestContext.Current.CancellationToken);
             var scalarWithMN = searcherScalar.Search(qWithMustNot, 10, TestContext.Current.CancellationToken);
 
-            Assert.Equal(wandNoMN.TotalHits, wandWithMN.TotalHits);
+            Assert.Equal(2, wandNoMN.TotalHits);
+            Assert.Equal(2, wandWithMN.TotalHits);
             AssertEquivalentResults(scalarWithMN, wandWithMN);
         }
         finally { Directory.Delete(dir, true); }

@@ -76,17 +76,21 @@ public sealed class QueryFamilyChaosTests : IClassFixture<ChaosDirectoryFixture>
         {
             using (var directory = BuildPositionalIndex(path))
             {
+                var query = new MultiPhraseQuery("body", new[]
+                {
+                    new[] { "quick", "fast" },
+                    new[] { "brown" }
+                });
+                using (var healthy = new IndexSearcher(directory))
+                    Assert.True(healthy.Search(query, 10, TestContext.Current.CancellationToken).TotalHits > 0);
+
                 var posFile = Directory.GetFiles(path, "*.pos").Single();
                 FlipByte(posFile, 0);
 
-                Assert.ThrowsAny<Exception>(() =>
+                Assert.Throws<InvalidDataException>(() =>
                 {
                     using var searcher = new IndexSearcher(directory);
-                    _ = searcher.Search(new MultiPhraseQuery("body", new[]
-                    {
-                        new[] { "quick", "fast" },
-                        new[] { "brown" }
-                    }), 10, TestContext.Current.CancellationToken);
+                    _ = searcher.Search(query, 10, TestContext.Current.CancellationToken);
                 });
             }
         }

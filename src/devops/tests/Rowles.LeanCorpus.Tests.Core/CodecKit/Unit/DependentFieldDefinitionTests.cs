@@ -311,10 +311,12 @@ public sealed class DependentFieldDefinitionTests
         var original = new TypedPayload("", 42);
         byte[] encoded = Codec.EncodeToArray(codec, original);
         Assert.Equal([0, 42, 0, 0, 0], encoded);
-        int whileEncoding = seen.Count;
+        Assert.NotEmpty(seen);
+        Assert.All(seen, static type => Assert.Equal("", type));
 
+        seen.Clear();
         Assert.Equal(original, Codec.Decode(codec, encoded));
-        Assert.True(whileEncoding > 0 && seen.Count > whileEncoding, "The payload codec was not chosen from the dependency.");
+        Assert.NotEmpty(seen);
         Assert.All(seen, static type => Assert.Equal("", type));
     }
 }

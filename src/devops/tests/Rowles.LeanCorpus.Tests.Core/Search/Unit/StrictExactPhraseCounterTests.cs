@@ -46,6 +46,7 @@ public sealed class StrictExactPhraseCounterTests
                 ? IndexSearcher.CountStrictExactPhrase(lists[0], lists[1], queryPositions[1])
                 : IndexSearcher.CountStrictExactPhrase(lists[0], lists[1], lists[2], queryPositions[1], queryPositions[2]);
             Assert.Equal(expected, actual);
+            Assert.Equal(BruteForce(lists, queryPositions), actual);
         }
     }
 
@@ -63,6 +64,11 @@ public sealed class StrictExactPhraseCounterTests
 
         return positions;
     }
+
+    // Written without either production helper: a start counts once however often it is repeated.
+    private static int BruteForce(int[][] lists, int[] queryPositions)
+        => lists[0].Distinct().Count(start =>
+            Enumerable.Range(1, lists.Length - 1).All(i => lists[i].Contains(start + queryPositions[i])));
 
     // Exact frequencies are whole occurrence counts, so the conversion is lossless.
     private static int General(int[][] lists, int[] queryPositions)

@@ -234,7 +234,7 @@ public sealed class PostingsStorePropertyTests
 
         using var directory = new StateMachineTestDirectory();
         string reference = DescribeConcurrentIndex(directory.CreateChildPath("p1"), documents, 1);
-        Assert.Equal(DescribeExpectedIndex(wordsById), System.Text.RegularExpressions.Regex.Replace(reference, "@[^,\n]+", ""));
+        Assert.Equal(DescribeExpectedIndex(wordsById), System.Text.RegularExpressions.Regex.Replace(reference, "@[^,\n]+", "", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(10)));
         Assert.Equal(reference, DescribeConcurrentIndex(directory.CreateChildPath("p2"), documents, 2));
         Assert.Equal(reference, DescribeConcurrentIndex(directory.CreateChildPath("p4"), documents, 4));
     }

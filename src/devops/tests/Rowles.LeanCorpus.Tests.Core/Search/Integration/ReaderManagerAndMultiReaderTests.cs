@@ -50,16 +50,12 @@ public sealed class ReaderManagerAndMultiReaderTests : IDisposable
             () => new TestReader(0),
             _ => throw failure,
             TimeSpan.FromHours(1));
-        bool eventRaised = false;
-        manager.RefreshFailed += (_, args) =>
-        {
-            eventRaised = true;
-            Assert.Same(failure, args.Exception);
-        };
+        Exception? reported = null;
+        manager.RefreshFailed += (_, args) => reported = args.Exception;
 
         Assert.False(manager.MaybeRefresh());
         Assert.Same(failure, manager.LastRefreshError);
-        Assert.True(eventRaised);
+        Assert.Same(failure, reported);
         using var lease = manager.AcquireLease();
         Assert.Equal(0, lease.Reader.Generation);
     }

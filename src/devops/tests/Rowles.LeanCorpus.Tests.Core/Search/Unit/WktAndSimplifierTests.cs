@@ -66,20 +66,21 @@ public sealed class WktAndSimplifierTests
         GeoPolygon polygon = Assert.IsType<GeoPolygon>(WktReader.ParseGeo(
             "POLYGON ((0 0, 4 0, 4 4, 0 4, 0 0), (1 1, 1 2, 2 2, 2 1, 1 1))"));
         string polygonText = WktWriter.Write(polygon);
-        Assert.StartsWith("POLYGON ((", polygonText, StringComparison.Ordinal);
+        Assert.Equal("POLYGON ((0 0, 4 0, 4 4, 0 4, 0 0), (1 1, 1 2, 2 2, 2 1, 1 1))", polygonText);
         Assert.Equal(polygon, WktReader.ParseGeo(polygonText));
 
         GeoGeometryCollection collection = Assert.IsType<GeoGeometryCollection>(WktReader.ParseGeo(
             "GEOMETRYCOLLECTION (POINT (1.25 -2), LINESTRING (0 0, 1 1))"));
         string collectionText = WktWriter.Write(collection);
+        Assert.Equal("GEOMETRYCOLLECTION (POINT (1.25 -2), LINESTRING (0 0, 1 1))", collectionText);
         Assert.Equal(collection, WktReader.ParseGeo(collectionText));
 
         string rectangleText = WktWriter.Write(new GeoRectangle(-1, 179, 1, -179));
-        Assert.StartsWith("POLYGON (", rectangleText, StringComparison.Ordinal);
+        Assert.Equal("POLYGON ((179 -1, -179 -1, -179 1, 179 1, 179 -1))", rectangleText);
         Assert.IsType<GeoPolygon>(WktReader.ParseGeo(rectangleText));
 
         string xyRectangleText = WktWriter.Write(new XYRectangle(-2, -1, 3, 4));
-        Assert.StartsWith("POLYGON (", xyRectangleText, StringComparison.Ordinal);
+        Assert.Equal("POLYGON ((-2 -1, 3 -1, 3 4, -2 4, -2 -1))", xyRectangleText);
         Assert.IsType<XYPolygon>(WktReader.ParseXY(xyRectangleText));
     }
 

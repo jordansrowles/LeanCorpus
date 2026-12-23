@@ -322,7 +322,7 @@ public sealed class WorkbenchCommandsTests : IClassFixture<TestDirectoryFixture>
 
         static bool Matches(string body, string query)
         {
-            string text = " " + string.Join(' ', Regex.Matches(body.ToLowerInvariant(), "[a-z0-9]+").Select(static m => m.Value)) + " ";
+            string text = " " + string.Join(' ', Regex.Matches(body.ToLowerInvariant(), "[a-z0-9]+", RegexOptions.None, TimeSpan.FromSeconds(10)).Select(static m => m.Value)) + " ";
             return query switch
             {
                 "\"new york\"" => text.Contains(" new york ", StringComparison.Ordinal),

@@ -72,6 +72,17 @@ public sealed class ApproximateAggregationIntegrationTests : IClassFixture<TestD
         var singleCardinality = (CardinalityAggregationResult)singleResults[0];
         var multiCardinality = (CardinalityAggregationResult)multiResults[0];
         Assert.InRange(Math.Abs(singleCardinality.EstimatedCardinality - multiCardinality.EstimatedCardinality), 0, .01);
+        // Three live values; the deleted document held a fourth, 9,999.
+        foreach (var results in new[] { singleResults, multiResults, mergedResults })
+        {
+            Assert.InRange(((CardinalityAggregationResult)results[0]).EstimatedCardinality, 2.9, 3.1);
+            foreach (var percentiles in results.Skip(1).Cast<PercentileAggregationResult>())
+            {
+                Assert.Equal(3, percentiles.Count);
+                Assert.InRange(percentiles.Percentiles[0].Value, 10, 1_001);
+                Assert.InRange(percentiles.Percentiles[1].Value, percentiles.Percentiles[0].Value, 1_001);
+            }
+        }
         Assert.Equal(3, ((PercentileAggregationResult)singleResults[1]).Count);
         Assert.Equal(3, ((PercentileAggregationResult)multiResults[1]).Count);
         Assert.Equal(((PercentileAggregationResult)singleResults[1]).Percentiles, ((PercentileAggregationResult)multiResults[1]).Percentiles);

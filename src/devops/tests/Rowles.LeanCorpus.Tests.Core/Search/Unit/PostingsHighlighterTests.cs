@@ -148,5 +148,13 @@ public sealed class PostingsHighlighterTests
         string result = _highlighter.GetBestFragment("short", termVectors, queryTerms);
 
         Assert.Equal("short", result);
+
+        // Starts inside the text but ends one character past it.
+        termVectors[0] = new("hello", 1, [0], StartOffsets: [0], EndOffsets: [6]);
+        Assert.Equal("short", _highlighter.GetBestFragment("short", termVectors, queryTerms));
+
+        // Ends exactly at the end of the text, so it is highlighted.
+        termVectors[0] = new("hello", 1, [0], StartOffsets: [0], EndOffsets: [5]);
+        Assert.NotEqual("short", _highlighter.GetBestFragment("short", termVectors, queryTerms));
     }
 }

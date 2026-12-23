@@ -32,6 +32,7 @@ public sealed class TokenGraphQueryParserTests
         Assert.Equal(2, query.Clauses.Count);
         Assert.Contains(query.Clauses, static clause => clause.Query is PhraseQuery { Terms: ["new", "york"] });
         Assert.Contains(query.Clauses, static clause => clause.Query is PhraseQuery { Terms: ["new york"] });
+        Assert.All(query.Clauses, static clause => Assert.Equal(Occur.Should, clause.Occur));
     }
 
     [Fact(DisplayName = "QueryParser: quoted linear phrases preserve positional holes")]
@@ -65,6 +66,7 @@ public sealed class TokenGraphQueryParserTests
                 Assert.Equal(["nyc", "york"], phrase.Terms);
                 Assert.Equal([0, 3], phrase.Positions);
             });
+        Assert.All(query.Clauses, static clause => Assert.Equal(Occur.Should, clause.Occur));
     }
 
     [Fact(DisplayName = "QueryParser: long linear phrase preserves every term position")]

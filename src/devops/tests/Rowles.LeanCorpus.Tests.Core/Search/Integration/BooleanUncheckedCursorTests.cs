@@ -244,7 +244,9 @@ public sealed class BooleanUncheckedCursorTests : IClassFixture<TestDirectoryFix
         foreach (var clauses in Shapes())
         {
             var extended = clauses.Append(("neverpresent", Occur.Should)).ToArray();
-            Assert.Equal(Hits(searcher, clauses), Hits(searcher, extended));
+            var expected = Hits(searcher, clauses);
+            Assert.NotEmpty(expected);
+            Assert.Equal(expected, Hits(searcher, extended));
         }
     }
 
