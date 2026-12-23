@@ -150,23 +150,24 @@ public sealed class SimdVectorOpsTests
         Assert.Throws<ArgumentException>(() => SimdVectorOps.Normalise(new float[] { 0, 0, 0 }));
     }
 
-    /// <summary>
-    /// Verifies the Dot Product: Of Normalised Equals Cosine Similarity scenario.
-    /// </summary>
     [Fact(DisplayName = "Dot Product: Of Normalised Equals Cosine Similarity")]
     public void DotProduct_OfNormalised_EqualsCosineSimilarity()
     {
-        var rng = new Random(99);
-        var a = new float[64];
-        var b = new float[64];
-        for (int i = 0; i < a.Length; i++) { a[i] = (float)rng.NextDouble(); b[i] = (float)rng.NextDouble(); }
+        var rng = new Random(99); // NOSONAR: S2245, a seeded generator makes the vectors reproducible; nothing here is security-sensitive.
+        var a = new float[67];
+        var b = new float[67];
+        double dot = 0, lengthA = 0, lengthB = 0;
+        for (int i = 0; i < a.Length; i++)
+        {
+            a[i] = (float)rng.NextDouble() - 0.3f;
+            b[i] = (float)rng.NextDouble() - 0.3f;
+            dot += (double)a[i] * b[i];
+            lengthA += (double)a[i] * a[i];
+            lengthB += (double)b[i] * b[i];
+        }
 
-        var an = SimdVectorOps.Normalise(a);
-        var bn = SimdVectorOps.Normalise(b);
-
-        float dot = SimdVectorOps.DotProduct(an, bn);
-        float cos = SimdVectorOps.CosineSimilarity(a, b);
-
-        Assert.Equal(cos, dot, 4);
+        float expected = (float)(dot / Math.Sqrt(lengthA * lengthB));
+        Assert.Equal(expected, SimdVectorOps.CosineSimilarity(a, b), 5);
+        Assert.Equal(expected, SimdVectorOps.DotProduct(SimdVectorOps.Normalise(a), SimdVectorOps.Normalise(b)), 5);
     }
 }

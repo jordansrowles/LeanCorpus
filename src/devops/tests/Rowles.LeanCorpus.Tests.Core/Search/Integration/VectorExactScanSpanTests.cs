@@ -174,6 +174,14 @@ public sealed class VectorExactScanSpanTests(TestDirectoryFixture fixture) : ICl
             }
         }
 
+        // One step of the encoding is the largest value over 127, and rounding moves a value by half a step at most.
+        float halfStep = vectors.Max(static vector => vector.Max(MathF.Abs)) / 127f * 0.51f;
+        for (int doc = 0; doc < vectors.Length; doc++)
+        {
+            for (int i = 0; i < vectors[doc].Length; i++)
+                Assert.InRange(decoded[doc][i], vectors[doc][i] - halfStep, vectors[doc][i] + halfStep);
+        }
+
         // Historical Int8 decodes to approximate values, so the exact ranking uses decoded arrays.
         Assert.Contains(Enumerable.Range(0, vectors.Length), index => !decoded[index].SequenceEqual(vectors[index]));
         var results = searcher.Search(new VectorQuery(Field, query, topK: vectors.Length), vectors.Length);
@@ -236,8 +244,23 @@ public sealed class VectorExactScanSpanTests(TestDirectoryFixture fixture) : ICl
         for (int rank = 0; rank < expected.Length; rank++)
         {
             Assert.Equal(expected[rank].DocId, actual[rank].DocId);
+            Assert.Equal(Cosine(query, vectors[expected[rank].DocId]), expected[rank].Score, 5);
             Assert.Equal(BitConverter.SingleToInt32Bits(expected[rank].Score), BitConverter.SingleToInt32Bits(actual[rank].Score));
         }
+    }
+
+    // Written out in full rather than shared with the product.
+    private static double Cosine(float[] a, float[] b)
+    {
+        double dot = 0, lengthA = 0, lengthB = 0;
+        for (int i = 0; i < a.Length; i++)
+        {
+            dot += (double)a[i] * b[i];
+            lengthA += (double)a[i] * a[i];
+            lengthB += (double)b[i] * b[i];
+        }
+
+        return dot / Math.Sqrt(lengthA * lengthB);
     }
 
     private void BuildIndex(string path, float[][] vectors, string[]? groups)

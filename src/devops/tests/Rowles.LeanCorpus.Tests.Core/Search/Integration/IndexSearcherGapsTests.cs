@@ -265,10 +265,12 @@ public sealed class IndexSearcherGapsTests : IDisposable
         var cfg = new IndexSearcherConfig { EnableQueryCache = true, QueryCacheMaxEntries = 16 };
         using var searcher = new IndexSearcher(dir, cfg);
         var query = new TermQuery("body", "cache");
-        var r1 = searcher.Search(query, 10, TestContext.Current.CancellationToken);
-        var r2 = searcher.Search(query, 10, TestContext.Current.CancellationToken);
-        Assert.Equal(r1.TotalHits, r2.TotalHits);
-        Assert.NotNull(searcher.Cache);
+
+        Assert.Equal(1, searcher.Search(query, 10, TestContext.Current.CancellationToken).TotalHits);
+        Assert.Equal((0L, 1L, 1), (searcher.Cache!.Hits, searcher.Cache.Misses, searcher.Cache.Count));
+
+        Assert.Equal(1, searcher.Search(query, 10, TestContext.Current.CancellationToken).TotalHits);
+        Assert.Equal((1L, 1L, 1), (searcher.Cache.Hits, searcher.Cache.Misses, searcher.Cache.Count));
     }
 
     // GetIndexSize

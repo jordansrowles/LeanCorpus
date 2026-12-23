@@ -57,12 +57,12 @@ public sealed class FuzzySearcherCacheIntegrationTests : IClassFixture<TestDirec
         var positiveQuery = new FuzzyQuery("body", "goverment", maxEdits: 1, maxExpansions: 50);
         var expected = cachedSearcher.Search(positiveQuery, 10, TestContext.Current.CancellationToken)
             .ScoreDocs.Select(static hit => hit.DocId).ToArray();
-        Assert.NotEmpty(expected);
+        Assert.Equal([0], expected);
 
         var spanQuery = new SpanMultiTermQueryWrapper(positiveQuery);
         var expectedSpan = cachedSearcher.Search(spanQuery, 10, TestContext.Current.CancellationToken)
             .ScoreDocs.Select(static hit => hit.DocId).ToArray();
-        Assert.NotEmpty(expectedSpan);
+        Assert.Equal([0], expectedSpan);
         Assert.Equal(expectedSpan, bypassedSearcher.Search(spanQuery, 10, TestContext.Current.CancellationToken)
             .ScoreDocs.Select(static hit => hit.DocId));
 
@@ -79,6 +79,10 @@ public sealed class FuzzySearcherCacheIntegrationTests : IClassFixture<TestDirec
         });
 
         Assert.All(observed, ids => Assert.Equal(expected, ids));
+        Assert.All(cachedSearcher.GetSegmentReaders(), reader => Assert.True(IsCached(reader)));
+        Assert.All(bypassedSearcher.GetSegmentReaders(), reader => Assert.False(IsCached(reader)));
+
+        static bool IsCached(SegmentReader reader) => reader.TryGetCachedFuzzyMatches("body\0", "goverment", 1, 50, out _);
         Assert.Equal(0, bypassedSearcher.Search(noHitQuery, 10, TestContext.Current.CancellationToken).TotalHits);
     }
 

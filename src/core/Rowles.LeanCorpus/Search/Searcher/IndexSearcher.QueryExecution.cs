@@ -1262,7 +1262,18 @@ public sealed partial class IndexSearcher
 
         var wand = new BlockMaxWandScorer(scorers);
         wand.ScoreInto(ref collector, hasDeletions ? reader.IsLive : null, reader.DocBase);
+        Interlocked.Increment(ref _blockMaxWandSegmentSearches);
+        Interlocked.Add(ref _blockMaxWandBlocksSkipped, wand.BlocksSkipped);
     }
+
+    private long _blockMaxWandSegmentSearches;
+    private long _blockMaxWandBlocksSkipped;
+
+    /// <summary>How many segments this searcher has searched with block-max WAND, so that tests can tell which path ran.</summary>
+    internal long BlockMaxWandSegmentSearches => Interlocked.Read(ref _blockMaxWandSegmentSearches);
+
+    /// <summary>How many postings blocks block-max WAND has skipped for this searcher.</summary>
+    internal long BlockMaxWandBlocksSkipped => Interlocked.Read(ref _blockMaxWandBlocksSkipped);
 
     // --- Should-only heap merge for large clause counts (MoreLikeThis, etc.) ---
 

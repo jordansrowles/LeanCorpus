@@ -50,15 +50,16 @@ public sealed class QueryFamilyChaosTests : IClassFixture<ChaosDirectoryFixture>
         {
             using (var directory = BuildStoredOnlyIndex(path))
             {
-                var storedFile = Directory.GetFiles(path, "*.fdt").Single();
-                TruncateFile(storedFile, 1);
+                Assert.Equal("present", ReadNote());
+                TruncateFile(Directory.GetFiles(path, "*.fdt").Single(), 1);
+                Assert.Throws<InvalidDataException>(ReadNote);
 
-                Assert.ThrowsAny<Exception>(() =>
+                string ReadNote()
                 {
                     using var searcher = new IndexSearcher(directory);
                     var results = searcher.Search(new FieldExistsQuery("note"), 10, TestContext.Current.CancellationToken);
-                    _ = searcher.GetStoredFields(results.ScoreDocs[0].DocId);
-                });
+                    return searcher.GetStoredFields(Assert.Single(results.ScoreDocs).DocId)["note"][0];
+                }
             }
         }
         finally
@@ -137,7 +138,14 @@ public sealed class QueryFamilyChaosTests : IClassFixture<ChaosDirectoryFixture>
                 new PhraseQuery("body", 2, "aa", "bb"),
                 new PhraseQuery("body", 2, "aa", "bb", "cc")
             ];
+            string[][] expectedIds =
+            [
+                ["doc-0", "doc-2", "doc-5"],
+                ["doc-0", "doc-1", "doc-2", "doc-3", "doc-4", "doc-5"], // Swapping two words costs two.
+                ["doc-0", "doc-1", "doc-2", "doc-3"],
+            ];
             PhraseSearchSnapshot[] segmentedResults = queries.Select(query => SearchPhrase(directory, query)).ToArray();
+            Assert.Equal(expectedIds, segmentedResults.Select(static result => result.Hits.Select(static hit => hit.Id).ToArray()));
 
             using (var writer = new IndexWriter(directory, new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance }))
             {

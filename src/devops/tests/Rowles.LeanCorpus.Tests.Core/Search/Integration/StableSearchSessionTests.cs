@@ -241,13 +241,25 @@ public sealed class StableSearchSessionTests : IDisposable
     {
         using var directory = new MMapDirectory(_path); using var searchers = new SearcherManager(directory); using var sessions = new SearchSessionManager(searchers);
         using var session = sessions.OpenSession(); var query = new TermQuery("body", "common");
-        var searches = Enumerable.Range(0, 16).Select(index => Task.Run(() =>
+        int hits = session.Search(query, 2).Results.ScoreDocs.Length;
+        Assert.True(hits > 0);
+
+        // Close only once every task is searching, and let each one search until it is told the session has closed.
+        using var allSearching = new CountdownEvent(8);
+        var searches = Enumerable.Range(0, 8).Select(_ => Task.Factory.StartNew(() =>
         {
-            _ = index;
-            try { _ = session.Search(query, 2); }
-            catch (SearchSessionException ex) when (ex.Reason == SearchSessionFailureReason.Closed) { }
-        })).ToArray();
-        sessions.Close(session.Id); await Task.WhenAll(searches);
+            for (int count = 0; ; count++)
+            {
+                try { Assert.Equal(hits, session.Search(query, 2).Results.ScoreDocs.Length); }
+                catch (SearchSessionException ex) when (ex.Reason == SearchSessionFailureReason.Closed) { return count; }
+                if (count == 0)
+                    allSearching.Signal();
+            }
+        }, TestContext.Current.CancellationToken, TaskCreationOptions.LongRunning, TaskScheduler.Default)).ToArray();
+        Assert.True(allSearching.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+        sessions.Close(session.Id);
+
+        Assert.All(await Task.WhenAll(searches).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken), static count => Assert.True(count > 0));
         Assert.Equal(0, sessions.GetDiagnostics().ActiveSessions);
     }
 

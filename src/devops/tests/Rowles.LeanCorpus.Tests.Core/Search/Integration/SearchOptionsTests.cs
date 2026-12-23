@@ -284,6 +284,7 @@ public sealed class SearchOptionsTests : IClassFixture<TestDirectoryFixture>
 
         var query = new TermQuery("body", "term5");
         var plain = searcher.Search(query, topN: 10, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal([5, 15, 25, 35, 45], plain.ScoreDocs.Select(static hit => hit.DocId));
         var opts = new SearchOptions { StreamResults = false };
         var emitted = searcher.Search(query, opts).ToList();
 

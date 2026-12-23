@@ -188,6 +188,7 @@ public sealed class BooleanUncheckedCursorTests : IClassFixture<TestDirectoryFix
         int baseline;
         using (var searcher = new IndexSearcher(directory))
             baseline = Search(searcher, ("alpha", Occur.Must), ("beta", Occur.Must)).TotalHits;
+        Assert.Equal(Enumerable.Range(0, DocumentCount).Count(static i => Terms(i).Contains("alpha") && Terms(i).Contains("beta")), baseline);
 
         using var manager = new SearcherManager(directory);
         using var writer = new IndexWriter(directory, new IndexWriterConfig { MaxBufferedDocs = 16, MergePolicy = NoMergePolicy.Instance });

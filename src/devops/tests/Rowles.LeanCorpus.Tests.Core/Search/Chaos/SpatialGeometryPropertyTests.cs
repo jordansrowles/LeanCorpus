@@ -78,11 +78,21 @@ public sealed class SpatialGeometryPropertyTests
     {
         double width = 1 + input.Get[0] % 100;
         double height = 1 + input.Get[^1] % 40;
-        Assert.Throws<ArgumentException>(() => new GeoPolygon([
+
+        // The two halves differ in size, so the area is not zero and only the crossing makes it invalid.
+        var error = Assert.Throws<ArgumentException>(() => new GeoPolygon([
             new GeoPoint(0, 0),
             new GeoPoint(height, width),
             new GeoPoint(0, width),
-            new GeoPoint(height, 0)]));
+            new GeoPoint(height / 2, 0)]));
+        Assert.Contains("must not self-intersect", error.Message, StringComparison.Ordinal);
+
+        // The same corners in order round the edge are valid.
+        _ = new GeoPolygon([
+            new GeoPoint(0, 0),
+            new GeoPoint(0, width),
+            new GeoPoint(height, width),
+            new GeoPoint(height / 2, 0)]);
     }
 
     [Property(DisplayName = "Generated dateline polygons canonicalise deterministically", MaxTest = 200, StartSize = 1, EndSize = 128)]

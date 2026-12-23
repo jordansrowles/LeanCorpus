@@ -30,9 +30,6 @@ public sealed class Phase3SearchTests : IClassFixture<TestDirectoryFixture>
         return path;
     }
 
-    /// <summary>
-    /// Verifies the Range Query: With Boost Scores Reflect Boost Multiplier scenario.
-    /// </summary>
     [Fact(DisplayName = "Range Query: With Boost Scores Reflect Boost Multiplier")]
     public void RangeQuery_WithBoost_ScoresReflectBoostMultiplier()
     {
@@ -49,21 +46,13 @@ public sealed class Phase3SearchTests : IClassFixture<TestDirectoryFixture>
         writer.Commit();
 
         using var searcher = new IndexSearcher(dir);
+        var plain = searcher.Search(new RangeQuery("price", 10.0, 30.0), 10, TestContext.Current.CancellationToken);
+        var boosted = searcher.Search(new RangeQuery("price", 10.0, 30.0) { Boost = 2.0f }, 10, TestContext.Current.CancellationToken);
 
-        var noBoost = new RangeQuery("price", 10.0, 30.0);
-        var boosted = new RangeQuery("price", 10.0, 30.0) { Boost = 2.0f };
-
-        var noBoostResults = searcher.Search(noBoost, 10, TestContext.Current.CancellationToken);
-        var boostedResults = searcher.Search(boosted, 10, TestContext.Current.CancellationToken);
-
-        Assert.Equal(noBoostResults.TotalHits, boostedResults.TotalHits);
-
-        // Scores with 2x boost should be roughly 2x the unboosted scores
-        for (int i = 0; i < noBoostResults.TotalHits; i++)
-        {
-            float ratio = boostedResults.ScoreDocs[i].Score / noBoostResults.ScoreDocs[i].Score;
-            Assert.InRange(ratio, 1.9f, 2.1f);
-        }
+        Assert.Equal([1, 2, 3], plain.ScoreDocs.Select(static hit => hit.DocId));
+        Assert.Equal([1, 2, 3], boosted.ScoreDocs.Select(static hit => hit.DocId));
+        Assert.All(plain.ScoreDocs, static hit => Assert.Equal(1f, hit.Score, 5));
+        Assert.All(boosted.ScoreDocs, static hit => Assert.Equal(2f, hit.Score, 5));
     }
 
     /// <summary>
