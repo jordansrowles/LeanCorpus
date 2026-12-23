@@ -206,6 +206,13 @@ public sealed class WorkbenchCommandsTests : IClassFixture<TestDirectoryFixture>
         Assert.Empty(diffError.ToString());
         using JsonDocument diff = JsonDocument.Parse(diffOutput.ToString());
         Assert.True(diff.RootElement.GetProperty("LogicalEquivalent").GetBoolean());
+        using (var searcher = new IndexSearcher(new MMapDirectory(destination)))
+            Assert.Equal(8, searcher.Stats.LiveDocCount);
+
+        // The comparison has to be able to fail: another seed gives other documents.
+        string other = Path.Combine(_fixture.Path, "workbench-reproduce-other");
+        Assert.Equal(CliExitCodes.Success, IndexCheckerCli.Run(["create", "preset", "search-small", other, "--seed", "988", "--count", "8"], createOutput, createError));
+        Assert.NotEqual(IndexFingerprinter.Calculate(source).LogicalFingerprint, IndexFingerprinter.Calculate(other).LogicalFingerprint);
     }
 
     [Fact(DisplayName = "Workbench: corruption writes deterministic manifest without changing source")]
@@ -398,7 +405,7 @@ public sealed class WorkbenchCommandsTests : IClassFixture<TestDirectoryFixture>
         string destination = Path.Combine(_fixture.Path, "workbench-mutated-copy");
         string package = Path.Combine(_fixture.Path, "workbench-fixture.lcf");
         string unpacked = Path.Combine(_fixture.Path, "workbench-fixture-unpacked");
-        string fingerprint = IndexFingerprinter.Calculate(source).PhysicalFingerprint;
+        string[] before = DescribeFiles(source);
         using var mutateOutput = new StringWriter();
         using var mutateError = new StringWriter();
         using var packOutput = new StringWriter();
@@ -416,10 +423,15 @@ public sealed class WorkbenchCommandsTests : IClassFixture<TestDirectoryFixture>
         Assert.Empty(mutateError.ToString());
         Assert.Empty(packError.ToString());
         Assert.Empty(unpackError.ToString());
-        Assert.Equal(fingerprint, IndexFingerprinter.Calculate(source).PhysicalFingerprint);
+        Assert.Equal(before, DescribeFiles(source));
         Assert.True(File.Exists(Path.Combine(destination, ".leancorpus", "mutation.json")));
-        Assert.True(File.Exists(Path.Combine(unpacked, "segments_1")) || Directory.EnumerateFiles(unpacked).Any());
+        Assert.NotEqual(IndexFingerprinter.Calculate(source).PhysicalFingerprint, IndexFingerprinter.Calculate(destination).PhysicalFingerprint);
+        Assert.Equal(IndexFingerprinter.Calculate(destination).PhysicalFingerprint, IndexFingerprinter.Calculate(unpacked).PhysicalFingerprint);
     }
+
+    private static string[] DescribeFiles(string root)
+        => Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)
+            .Select(file => $"{Path.GetRelativePath(root, file)}={Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(file)))}").ToArray();
 
     [Fact(DisplayName = "Workbench: logical fingerprint includes per-document indexed terms")]
     public void Fingerprint_DistinguishesTermAssignmentsWithoutStoredFields()

@@ -82,7 +82,8 @@ public sealed class FileSystemMeasurementTests
         using (var measurement = new BackupRestoreMeasurement(reportPath, 1, 3))
         {
             var fileSystem = new TransientSyncFileSystem();
-            PlatformFileSystem.SyncFile(fileSystem, "injected-sync", static _ => { });
+            using (PlatformFileSystem.OverrideForTesting(fileSystem))
+                PlatformFileSystem.SyncFile("injected-sync");
             Assert.Equal(2, fileSystem.Attempts);
         }
         using var report = JsonDocument.Parse(File.ReadAllText(reportPath));

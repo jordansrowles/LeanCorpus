@@ -604,11 +604,21 @@ public sealed class LeanCorpusDefaultsExpansionTests
     {
         RunWithRestoredSnapshot(() =>
         {
-            var first = Task.Run(() => LeanCorpusDefaults.Configure(static options =>
-                options.IndexWriter.RamBufferSizeMB = 123));
-            var second = Task.Run(() => LeanCorpusDefaults.Configure(static options =>
-                options.IndexWriter.MaxBufferedDocs = 456));
-            Task.WaitAll(first, second);
+            using var entered = new ManualResetEventSlim();
+            using var release = new ManualResetEventSlim();
+            using var first = new DedicatedThreadOperation(() => LeanCorpusDefaults.Configure(options =>
+            {
+                options.IndexWriter.RamBufferSizeMB = 123;
+                entered.Set();
+                release.Wait();
+            }), "defaults-first");
+            entered.Wait(TestContext.Current.CancellationToken);
+            using var second = new DedicatedThreadOperation(() => LeanCorpusDefaults.Configure(static options =>
+                options.IndexWriter.MaxBufferedDocs = 456), "defaults-second");
+            try { second.WaitUntilBlocked("The second update did not wait for the first."); }
+            finally { release.Set(); }
+            first.Join();
+            second.Join();
 
             var config = new IndexWriterConfig();
             Assert.Equal(123, config.RamBufferSizeMB);
@@ -631,9 +641,11 @@ public sealed class LeanCorpusDefaultsExpansionTests
             }));
 
             entered.Wait();
-            var reset = Task.Run(LeanCorpusDefaults.Reset);
-            release.Set();
-            Task.WaitAll(configure, reset);
+            using var reset = new DedicatedThreadOperation(LeanCorpusDefaults.Reset, "defaults-reset");
+            try { reset.WaitUntilBlocked("Reset did not wait for the update in progress."); }
+            finally { release.Set(); }
+            configure.Wait();
+            reset.Join();
 
             Assert.Equal(10_000, new IndexWriterConfig().MaxBufferedDocs);
         });

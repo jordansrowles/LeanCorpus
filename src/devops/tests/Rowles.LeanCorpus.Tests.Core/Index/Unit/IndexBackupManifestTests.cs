@@ -212,6 +212,7 @@ public sealed class IndexBackupManifestTests : IClassFixture<TestDirectoryFixtur
         foreach (var chunk in data.Chunk(3))
             state = Crc32.Update(state, chunk);
 
+        Assert.Equal(0x1C613576u, oneShot);
         Assert.Equal(oneShot, Crc32.Finish(state));
     }
 

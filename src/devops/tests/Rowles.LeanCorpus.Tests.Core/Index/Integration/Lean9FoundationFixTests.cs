@@ -505,12 +505,13 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
             TestContext.Current.CancellationToken);
         Assert.True(firstSubmissionEntered.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
 
-        Task second = Task.Run(() => secondOrdinal = writer.FlushCoordinator.Submit(CreateBatch("second"), writer.CommitGeneration),
-            TestContext.Current.CancellationToken);
-        Assert.False(second.Wait(TimeSpan.FromMilliseconds(100)), "A later submitter passed the reserved-order boundary.");
+        using var second = new DedicatedThreadOperation(
+            () => secondOrdinal = writer.FlushCoordinator.Submit(CreateBatch("second"), writer.CommitGeneration), "second-submission");
+        second.WaitUntilBlocked("A later submitter passed the reserved-order boundary.");
 
         releaseFirstSubmission.Set();
-        await Task.WhenAll(first, second).WaitAsync(TestContext.Current.CancellationToken);
+        await first.WaitAsync(TestContext.Current.CancellationToken);
+        second.Join();
         Assert.Equal(0, firstOrdinal);
         Assert.Equal(1, secondOrdinal);
         writer.Commit();
@@ -665,7 +666,7 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
     }
 
     [Fact(Timeout = 30_000)]
-    public async Task RetainedMemoryPressure_WaitsForPhysicalFlushProgress()
+    public void RetainedMemoryPressure_WaitsForPhysicalFlushProgress()
     {
         using var firstFlushEntered = new ManualResetEventSlim();
         using var releaseFlush = new SemaphoreSlim(0);
@@ -698,18 +699,18 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
         long pendingBytes = Volatile.Read(ref writer.PendingFlushBytes);
         config.MaxQueuedBytes = activeBytes + (pendingBytes / 4);
 
-        Task add = Task.Run(() => writer.AddDocument(Document("four", "retained")), TestContext.Current.CancellationToken);
-        Assert.False(add.Wait(TimeSpan.FromMilliseconds(100)), "Producer advanced despite retained flush memory exceeding its budget.");
+        using var add = new DedicatedThreadOperation(() => writer.AddDocument(Document("four", "retained")), "fourth-add");
+        add.WaitUntilBlocked("Producer advanced despite retained flush memory exceeding its budget.");
 
         for (int i = 0; i < 3; i++)
         {
             releaseFlush.Release();
             Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref completed) == i + 1, TimeSpan.FromSeconds(10)));
-            Assert.False(add.Wait(TimeSpan.FromMilliseconds(100)), "Producer resumed before retained memory fell below its budget.");
+            add.WaitUntilBlocked("Producer resumed before retained memory fell below its budget.");
         }
 
         releaseFlush.Release();
-        await add.WaitAsync(TestContext.Current.CancellationToken);
+        add.Join();
         Assert.Equal(0, Volatile.Read(ref writer.PendingFlushBytes));
     }
 

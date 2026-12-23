@@ -203,12 +203,27 @@ public sealed class IndexSnapshotTests : IDisposable
         writer.AddDocument(CreateDocument("bravo anchor"));
         writer.Commit();
 
+        writer.AddDocument(CreateDocument("charlie anchor"));
+        writer.Commit();
+        writer.WaitForMerges(TestContext.Current.CancellationToken);
+        writer.Commit();
+
+        // The two later segments have been merged. The one the snapshot holds has not.
+        Assert.Equal(2, writer.CommittedSegments.Count);
+        Assert.Contains(writer.CommittedSegments, segment => segment.SegmentId == protectedSegmentId);
         Assert.True(File.Exists(Path.Combine(_dir, "segments_1")));
         Assert.True(File.Exists(Path.Combine(_dir, "stats_1.json")));
         Assert.True(File.Exists(Path.Combine(_dir, protectedSegmentId + ".dic")));
         Assert.True(File.Exists(Path.Combine(_dir, protectedSegmentId + ".pos")));
 
+        // Once released, the same writer merges that segment and removes its files.
         writer.ReleaseSnapshot(snapshot);
+        writer.AddDocument(CreateDocument("delta anchor"));
+        writer.Commit();
+        writer.WaitForMerges(TestContext.Current.CancellationToken);
+        writer.Commit();
+        Assert.False(File.Exists(Path.Combine(_dir, "segments_1")));
+        Assert.False(File.Exists(Path.Combine(_dir, protectedSegmentId + ".dic")));
     }
 
     /// <summary>

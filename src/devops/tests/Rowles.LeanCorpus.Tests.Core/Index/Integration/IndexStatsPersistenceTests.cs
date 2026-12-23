@@ -209,6 +209,7 @@ public sealed class IndexStatsPersistenceTests : IDisposable
         using var searcher = new IndexSearcher(dir);
         Assert.Equal(2, searcher.Stats.LiveDocCount);
         Assert.Equal(1, searcher.Stats.GetFieldDocCount("body"));
+        Assert.Equal((2, 1), (expectedBodyLength, expectedTitleLength));
         Assert.Equal(expectedBodyLength, searcher.Stats.GetFieldLengthSum("body"));
         Assert.Equal(1, searcher.Stats.GetFieldDocCount("title"));
         Assert.Equal(expectedTitleLength, searcher.Stats.GetFieldLengthSum("title"));

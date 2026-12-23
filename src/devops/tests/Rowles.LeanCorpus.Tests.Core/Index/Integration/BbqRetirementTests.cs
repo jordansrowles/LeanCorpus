@@ -293,7 +293,8 @@ public sealed class BbqRetirementTests : IClassFixture<TestDirectoryFixture>
         WritePending(path, committed.Generation + 1, [int8]);
         var before = Snapshot(path);
 
-        Assert.Throws<InvalidOperationException>(() => IndexRecovery.RecoverLatestCommit(path));
+        var refusal = Assert.Throws<InvalidOperationException>(() => IndexRecovery.RecoverLatestCommit(path));
+        Assert.StartsWith("CodecReadOnly: segment 'seg_0'", refusal.Message, StringComparison.Ordinal);
 
         Assert.Equal(before, Snapshot(path));
     }

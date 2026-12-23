@@ -469,6 +469,10 @@ public sealed class StorageFaultTests(ChaosDirectoryFixture fixture) : IClassFix
         var replay = StorageScenario.Create(profile, 37, ".data");
         Assert.Equal(scenario.Budget, replay.Budget);
         Assert.Equal(scenario.Rules, replay.Rules);
+        string Describe(int seed) => new ChaosReplayEnvelope(1, new("storage", name, "seed"), [], []) { Kind = ChaosReplayKind.Storage, Io = StorageScenario.Create(profile, seed, ".data").ToPlan(), Commands = ["x"] }.Serialise();
+        // The other profiles are one fixed fault each.
+        bool seeded = profile is StorageProfile.LowDisk or StorageProfile.SlowStorage or StorageProfile.Hostile;
+        Assert.Equal(seeded, Enumerable.Range(0, 20).Select(Describe).Distinct().Count() > 1);
         var envelope = new ChaosReplayEnvelope(1, new("storage", name, "37"), [], [])
         {
             Kind = ChaosReplayKind.Storage,

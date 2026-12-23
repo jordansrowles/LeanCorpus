@@ -249,7 +249,7 @@ public sealed class MaintenancePublicationTests : IClassFixture<TestDirectoryFix
         int before = LatestGeneration(path);
 
         policy.Throw = true;
-        Assert.Throws<IOException>(() => Maintain(writer, forceMerge));
+        Assert.Equal("injected cleanup failure", Assert.Throws<IOException>(() => Maintain(writer, forceMerge)).Message);
 
         Assert.True(LatestGeneration(path) > before);
         Assert.Equal(Expected(48), Ids(path));

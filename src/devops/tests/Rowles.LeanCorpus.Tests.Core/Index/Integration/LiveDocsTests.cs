@@ -66,6 +66,7 @@ public sealed class LiveDocsTests : IClassFixture<TestDirectoryFixture>
             writer.Write(0);
         }
 
+        Assert.False(LiveDocs.Deserialise(path, maxDoc: 4).IsLive(3));
         Assert.Throws<InvalidDataException>(() => LiveDocs.Deserialise(path, maxDoc: 3));
     }
 
@@ -81,6 +82,10 @@ public sealed class LiveDocsTests : IClassFixture<TestDirectoryFixture>
             deletedDocs.Serialise(writer);
             writer.Write(1); // One timestamp is declared, but no record follows.
         }
+        byte[] truncated = File.ReadAllBytes(path);
+        File.WriteAllBytes(path, [.. truncated, .. BitConverter.GetBytes(1), .. BitConverter.GetBytes(1234L)]);
+        Assert.False(LiveDocs.Deserialise(path, maxDoc: 3).IsLive(1));
+        File.WriteAllBytes(path, truncated);
 
         Assert.Throws<InvalidDataException>(() => LiveDocs.Deserialise(path, maxDoc: 3));
     }
@@ -99,6 +104,12 @@ public sealed class LiveDocsTests : IClassFixture<TestDirectoryFixture>
             writer.Write(2); // Document 2 is live in the bitmap.
             writer.Write(1234L);
         }
+        byte[] orphan = File.ReadAllBytes(path);
+        byte[] valid = (byte[])orphan.Clone();
+        valid[^12] = 1; // The same record for document 1, which is deleted.
+        File.WriteAllBytes(path, valid);
+        Assert.False(LiveDocs.Deserialise(path, maxDoc: 3).IsLive(1));
+        File.WriteAllBytes(path, orphan);
 
         Assert.Throws<InvalidDataException>(() => LiveDocs.Deserialise(path, maxDoc: 3));
     }
@@ -119,6 +130,9 @@ public sealed class LiveDocsTests : IClassFixture<TestDirectoryFixture>
             writer.SoftDeleteDocuments(new TermQuery("body", "mismatch"));
             writer.Commit();
         }
+
+        using (var valid = new IndexSearcher(new MMapDirectory(directoryPath)))
+            Assert.Equal(0, valid.Stats.LiveDocCount);
 
         string commitPath = Path.Combine(directoryPath, "segments_2");
         var commitData = System.Text.Json.JsonSerializer.Deserialize(

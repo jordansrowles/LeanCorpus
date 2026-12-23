@@ -135,7 +135,8 @@ public sealed class PhysicalIndexRuntimeResourceTests
             File.Delete(retired);
             Directory.CreateDirectory(retired);
             lease.Dispose();
-            await Assert.ThrowsAnyAsync<Exception>(() => runtime.CloseAsync().AsTask());
+            var failure = await Assert.ThrowsAnyAsync<Exception>(() => runtime.CloseAsync().AsTask());
+            Assert.Contains("retired.bin", failure.Message, StringComparison.Ordinal);
             Assert.Equal(PhysicalIndexRuntimeState.Faulted, runtime.GetDiagnostics().State);
             Assert.Equal(1, runtime.GetDiagnostics().PendingDeferredDeletes);
             Assert.False(runtime.GetDiagnostics().WriterLockOwned);

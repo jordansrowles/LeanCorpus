@@ -99,9 +99,8 @@ public sealed class LeanCorpusIndexHandleTests
         {
             index.Commit(refresh: true);
             LeanCorpusIndexOperation operation = index.EnterOperation();
-            ValueTask closing = index.CloseAsync(Ct);
-            await Task.Delay(50, Ct);
-            Assert.False(closing.IsCompleted);
+            Task closing = index.CloseAsync(Ct).AsTask();
+            Assert.False(await Finishes(closing));
             Assert.Equal(LeanCorpusIndexState.Quiescing, index.GetDiagnostics().State);
             Assert.Throws<ObjectDisposedException>(() => index.EnterOperation());
             Assert.Throws<ObjectDisposedException>(() => index.AcquireSearcher());
@@ -176,9 +175,8 @@ public sealed class LeanCorpusIndexHandleTests
             }
             Assert.Equal(2, inspector.Overview.DocumentCount);
 
-            ValueTask closing = index.CloseAsync(Ct);
-            await Task.Delay(50, Ct);
-            Assert.False(closing.IsCompleted);
+            Task closing = index.CloseAsync(Ct).AsTask();
+            Assert.False(await Finishes(closing));
             inspector.Dispose();
             await closing;
             Assert.Equal(LeanCorpusIndexState.Closed, index.GetDiagnostics().State);
@@ -189,6 +187,17 @@ public sealed class LeanCorpusIndexHandleTests
             Directory.Delete(path, recursive: true);
         }
     }
+
+    private static void AssertLocked(Action open)
+    {
+        var error = Assert.ThrowsAny<Exception>(open);
+        Assert.Contains("lock", error.ToString(), StringComparison.OrdinalIgnoreCase);
+        Assert.IsType<WriteLockException>(error);
+    }
+
+    /// <summary>A close that waits for nothing takes a few milliseconds, so this gives it far longer.</summary>
+    private static async Task<bool> Finishes(Task task)
+        => await Task.WhenAny(task, Task.Delay(500, Ct)) == task;
 
     [Fact]
     public async Task FailedCreationAfterLosingTheWriterLockKeepsTheWinnersIndex()
@@ -207,7 +216,7 @@ public sealed class LeanCorpusIndexHandleTests
                 operation.Commit(refresh: true);
             };
 
-            Assert.ThrowsAny<Exception>(() => Open(path, LeanCorpusIndexCreation.OpenOrCreate));
+            AssertLocked(() => Open(path, LeanCorpusIndexCreation.OpenOrCreate));
 
             Assert.NotNull(winner);
             Assert.True(LeanCorpusIndexHandle.Exists(path));
@@ -218,7 +227,7 @@ public sealed class LeanCorpusIndexHandleTests
                 using SearcherLease lease = operation.AcquireSearcher();
                 Assert.Equal(2, lease.Searcher.Search(new TermQuery("body", "winner"), 10, Ct).TotalHits);
             }
-            Assert.ThrowsAny<Exception>(() => Open(path, LeanCorpusIndexCreation.OpenExisting));
+            AssertLocked(() => Open(path, LeanCorpusIndexCreation.OpenExisting));
         }
         finally
         {

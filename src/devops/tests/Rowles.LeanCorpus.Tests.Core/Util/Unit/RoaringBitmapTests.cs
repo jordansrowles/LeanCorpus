@@ -510,9 +510,14 @@ public sealed class RoaringBitmapTests
         try
         {
             rb.Serialise(path);
+            byte[] written = File.ReadAllBytes(path);
             var loaded = RoaringBitmap.Deserialise(path);
             Assert.Equal(0, loaded.Cardinality);
             Assert.True(loaded.IsEmpty);
+
+            // An empty bitmap still has a body, so a file cut short is not one.
+            File.WriteAllBytes(path, written[..^1]);
+            Assert.Throws<InvalidDataException>(() => RoaringBitmap.Deserialise(path));
         }
         finally { File.Delete(path); }
     }

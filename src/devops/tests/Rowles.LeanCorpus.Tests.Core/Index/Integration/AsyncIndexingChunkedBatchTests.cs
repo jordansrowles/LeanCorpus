@@ -255,12 +255,16 @@ public sealed class AsyncIndexingChunkedBatchTests : IClassFixture<TestDirectory
         using var writer = new IndexWriter(dir, Config(maxQueuedDocs: 7));
         var docs = MakeDocs(140);
 
-        Task producerA = writer.AddDocumentsAsync(docs[..70], TestContext.Current.CancellationToken).AsTask();
-        Task producerB = writer.AddDocumentsAsync(docs[70..], TestContext.Current.CancellationToken).AsTask();
-        while (!producerA.IsCompleted || !producerB.IsCompleted)
-            await writer.CommitAsync(TestContext.Current.CancellationToken).WaitAsync(OperationTimeout, TestContext.Current.CancellationToken);
+        // Each round starts a commit between two batches without waiting for either.
+        for (int round = 0; round < 10; round++)
+        {
+            Task before = writer.AddDocumentsAsync(docs[(round * 14)..(round * 14 + 7)], TestContext.Current.CancellationToken).AsTask();
+            Task commit = writer.CommitAsync(TestContext.Current.CancellationToken);
+            Task after = writer.AddDocumentsAsync(docs[(round * 14 + 7)..(round * 14 + 14)], TestContext.Current.CancellationToken).AsTask();
+            await Task.WhenAll(before, commit, after).WaitAsync(OperationTimeout, TestContext.Current.CancellationToken);
+        }
 
-        await Task.WhenAll(producerA, producerB).WaitAsync(OperationTimeout, TestContext.Current.CancellationToken);
+        Assert.True(writer.CurrentCommitGeneration >= 9, $"Only {writer.CurrentCommitGeneration} commits were made.");
         await writer.CommitAsync(TestContext.Current.CancellationToken);
         writer.Dispose();
 
@@ -388,6 +392,8 @@ public sealed class AsyncIndexingChunkedBatchTests : IClassFixture<TestDirectory
         var chunkedBatch = await BuildAndDescribe("equal-batch", async writer =>
             await writer.AddDocumentsAsync(docs, TestContext.Current.CancellationToken));
 
+        Assert.StartsWith("live=257", sync, StringComparison.Ordinal);
+        Assert.Contains("common:257:", sync, StringComparison.Ordinal);
         Assert.Equal(sync, singleAsync);
         Assert.Equal(sync, chunkedBatch);
     }

@@ -212,6 +212,7 @@ public sealed class AsyncIndexingTests : IClassFixture<TestDirectoryFixture>
     {
         var dir = new MMapDirectory(SubDir(nameof(CommitAsync_AfterDispose_Throws)));
         var writer = new IndexWriter(dir, new IndexWriterConfig());
+        await writer.CommitAsync(TestContext.Current.CancellationToken);
         writer.Dispose();
         await Assert.ThrowsAsync<ObjectDisposedException>(() => writer.CommitAsync(TestContext.Current.CancellationToken));
     }
