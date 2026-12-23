@@ -113,7 +113,7 @@ internal sealed class IndexHarness : IDisposable
         else
             Assert.Empty(_checkedIds);
         Assert.Empty(_reportedDamage);
-        var results = _checkedSearcher.Search(new MatchAllDocsQuery(), _checkedIds.Length + 1);
+        var results = _checkedSearcher.Search(new MatchAllDocsQuery(), _checkedIds.Length + 1, CancellationToken.None);
         Assert.Equal(_checkedIds, results.ScoreDocs
             .Select(hit => ReadStoredValue(_checkedSearcher.GetStoredFields(hit.DocId), "id"))
             .Order(StringComparer.Ordinal));

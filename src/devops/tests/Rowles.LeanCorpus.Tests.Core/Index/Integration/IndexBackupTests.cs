@@ -417,8 +417,8 @@ public sealed class IndexBackupTests : IClassFixture<TestDirectoryFixture>
         using var writer = new IndexWriter(directory, new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance, UseCompoundFile = false });
         for (int i = 0; i < 4; i++)
         {
-            writer.AddDocument(CreateDocument("before", i));
-            writer.Commit();
+            await writer.AddDocumentAsync(CreateDocument("before", i), TestContext.Current.CancellationToken);
+            await writer.CommitAsync(TestContext.Current.CancellationToken);
         }
 
         // The backup reads each file to check it, then opens it again to copy it. Pause at that second open.
@@ -432,7 +432,7 @@ public sealed class IndexBackupTests : IClassFixture<TestDirectoryFixture>
             schedule.Track(backup);
             await schedule.WaitAsync(new(FileOperation.Open), TestContext.Current.CancellationToken);
 
-            writer.AddDocument(CreateDocument("during", 4));
+            await writer.AddDocumentAsync(CreateDocument("during", 4), TestContext.Current.CancellationToken);
             writer.ForceMerge(1);
             Assert.False(File.Exists(Path.Combine(indexPath, merged)));
             schedule.Resume(new(FileOperation.Open));
@@ -459,15 +459,15 @@ public sealed class IndexBackupTests : IClassFixture<TestDirectoryFixture>
         using var writer = new IndexWriter(directory, new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance, UseCompoundFile = false });
         for (int i = 0; i < 4; i++)
         {
-            writer.AddDocument(CreateDocument("before", i));
-            writer.Commit();
+            await writer.AddDocumentAsync(CreateDocument("before", i), TestContext.Current.CancellationToken);
+            await writer.CommitAsync(TestContext.Current.CancellationToken);
         }
 
         var snapshot = writer.CreateSnapshot();
         for (int i = 4; i < 6; i++)
         {
-            writer.AddDocument(CreateDocument("during", i));
-            writer.Commit();
+            await writer.AddDocumentAsync(CreateDocument("during", i), TestContext.Current.CancellationToken);
+            await writer.CommitAsync(TestContext.Current.CancellationToken);
         }
 
         // The merge leaves segments 0 to 3, which the snapshot holds, and joins 4 and 5 into 6. Pause it there.
