@@ -30,12 +30,14 @@ public sealed class BackgroundFileCheckTests(BackgroundFileCheckTests.IndexFixtu
 
         internal string Copy(bool compound = false)
         {
-            string target = Path.Combine(_root.Path, $"copy-{Interlocked.Increment(ref _copies)}");
+            string target = NewPath();
             Directory.CreateDirectory(target);
             foreach (string file in Directory.GetFiles(compound ? Compound : Loose))
                 File.Copy(file, Path.Combine(target, Path.GetFileName(file)));
             return target;
         }
+
+        internal string NewPath() => Path.Combine(_root.Path, $"copy-{Interlocked.Increment(ref _copies)}");
 
         public void Dispose() => _root.Dispose();
 
@@ -250,6 +252,55 @@ public sealed class BackgroundFileCheckTests(BackgroundFileCheckTests.IndexFixtu
         Assert.True(unlimited.FileChecker!.Wait(Patience));
         Assert.True(elapsed.Elapsed.TotalSeconds < megabytes, $"The unlimited check took {elapsed.Elapsed}.");
         Assert.All(CheckedFiles(path), name => Assert.True(IsRecorded(directory, name), name));
+    }
+
+    [Theory(DisplayName = "File check: Indexes written by older versions raise no false alarm")]
+    [InlineData(HistoricalIndexFixture.Version200Loose)]
+    [InlineData(HistoricalIndexFixture.Version230Loose)]
+    [InlineData(HistoricalIndexFixture.Version230Compound)]
+    [InlineData(HistoricalIndexFixture.Version300CurrentLoose)]
+    public void OlderIndexes_RaiseNoFalseAlarm(HistoricalIndexFixture fixture)
+    {
+        string path = HistoricalIndexFixtures.Extract(fixture, indices.NewPath());
+        using var directory = new MMapDirectory(path);
+
+        // Forgetting what opening read makes the background check read every file itself.
+        var record = directory.CheckedFiles;
+        var damaged = new ConcurrentQueue<DamagedFile>();
+        record.ReadGate.Wait();
+        using var searcher = new IndexSearcher(directory, new IndexSearcherConfig { FileDamaged = damaged.Enqueue });
+        record.Prune([]);
+        record.ReadGate.Release();
+
+        Assert.True(searcher.FileChecker!.Wait(Patience));
+        Assert.Empty(damaged);
+        Assert.Contains(Directory.GetFiles(path), file => IsRecorded(directory, Path.GetFileName(file)));
+    }
+
+    [Fact(DisplayName = "File check: A file that cannot be read is not called damaged and is tried again")]
+    public void UnreadableFile_IsTriedAgain()
+    {
+        string path = indices.Copy();
+        string file = LargeFile(path, ".pos");
+        string name = Path.GetFileName(file);
+        using var directory = new MMapDirectory(path);
+        var damaged = new ConcurrentQueue<DamagedFile>();
+        var config = new IndexSearcherConfig { FileDamaged = damaged.Enqueue };
+
+        directory.CheckedFiles.ReadGate.Wait();
+        using (var searcher = new IndexSearcher(directory, config))
+        {
+            File.Move(file, file + ".away");
+            directory.CheckedFiles.ReadGate.Release();
+            Assert.True(searcher.FileChecker!.Wait(Patience));
+        }
+
+        Assert.Empty(damaged);
+        File.Move(file + ".away", file);
+        Assert.False(IsRecorded(directory, name));
+        OpenAndWait(directory, config);
+        Assert.True(IsRecorded(directory, name));
+        Assert.Empty(damaged);
     }
 
     [Fact(DisplayName = "File check: Closing the directory first stops the check")]
