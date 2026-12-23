@@ -12,6 +12,7 @@ public sealed class IoBoundaryTests
         typeof(FileStream),
         typeof(MemoryMappedFile),
         typeof(Directory),
+        typeof(FileSystemInfo),
         typeof(FileInfo),
         typeof(DirectoryInfo),
         typeof(RandomAccess),

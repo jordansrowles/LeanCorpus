@@ -39,20 +39,6 @@ public sealed class PorterStemmerFilterTests
     }
 
     /// <summary>
-    /// Verifies the Apply: Empty List No Changes scenario.
-    /// </summary>
-    [Fact(DisplayName = "Apply: Empty List No Changes")]
-    public void Apply_EmptyList_NoChanges()
-    {
-        var tokens = new List<Token>();
-        var matSink = new MaterialisingTokenSink();
-        foreach (var t in tokens) _filter.Apply(t.Text.AsSpan(), t.StartOffset, t.EndOffset, t.Type, t.PositionIncrement, t.Payload, matSink);
-        tokens.Clear();
-        tokens.AddRange(matSink.Tokens);
-        Assert.Empty(tokens);
-    }
-
-    /// <summary>
     /// Verifies the Apply: Short Words Unchanged scenario.
     /// </summary>
     [Fact(DisplayName = "Apply: Short Words Unchanged")]

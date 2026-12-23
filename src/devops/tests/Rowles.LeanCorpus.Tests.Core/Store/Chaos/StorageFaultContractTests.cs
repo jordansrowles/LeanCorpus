@@ -217,9 +217,7 @@ public sealed class StorageFaultContractTests(ChaosDirectoryFixture fixture) : I
     [Fact]
     public void SymbolicLinksCannotCarryFaultsOrReconciliationOutsideTheRoot()
     {
-        // Creating links needs privileges on Windows; the traversal check itself is platform independent.
-        if (OperatingSystem.IsWindows())
-            return;
+        // Creating links on Windows needs administrator rights or developer mode, which the validation machines have.
         string root = Root();
         string outside = Root();
         File.WriteAllBytes(Path.Combine(outside, "target"), [7]);

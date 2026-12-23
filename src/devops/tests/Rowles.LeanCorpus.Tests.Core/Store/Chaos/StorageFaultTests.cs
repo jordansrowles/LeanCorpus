@@ -237,6 +237,7 @@ public sealed class StorageFaultTests(ChaosDirectoryFixture fixture) : IClassFix
             try
             {
                 Assert.ThrowsAny<IOException>(() => writer.Commit());
+                Assert.Equal(1, plan.HitCount(0));
                 Assert.Null(observer.Failure);
                 Assert.Equal(generation, writer.CurrentCommitGeneration);
                 Assert.Equal(token, writer.CurrentContentToken);

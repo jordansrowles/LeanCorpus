@@ -3,6 +3,8 @@ using Rowles.LeanCorpus.Document.Fields;
 using Rowles.LeanCorpus.Index.Backup;
 using Rowles.LeanCorpus.Search;
 using Rowles.LeanCorpus.Store;
+using Rowles.LeanCorpus.Tests.Core.Infrastructure.Chaos.Storage;
+using Rowles.LeanCorpus.Tests.Shared.Concurrency;
 using Rowles.LeanCorpus.Tests.Shared.Fixtures;
 
 namespace Rowles.LeanCorpus.Tests.Core.Index;
@@ -402,6 +404,106 @@ public sealed class IndexBackupTests : IClassFixture<TestDirectoryFixture>
 
         Assert.Matches("is rooted|is not a simple file name|is unsafe", error.Message);
         Assert.False(Directory.Exists(restorePath));
+    }
+
+    [Fact(DisplayName = "IndexBackup: A merge that removes files during the copy makes the backup start again")]
+    public async Task IndexBackup_MergeDuringCopy_BacksUpTheNewCommit()
+    {
+        var indexPath = RepositoryTemporaryStorage.NewPath("chaos", "merge_during_copy_");
+        var backupPath = Path.Combine(_fixture.Path, "merge_during_copy_backup");
+        var restorePath = Path.Combine(_fixture.Path, "merge_during_copy_restore");
+        Directory.CreateDirectory(indexPath);
+        using var directory = new MMapDirectory(indexPath);
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance, UseCompoundFile = false });
+        for (int i = 0; i < 4; i++)
+        {
+            writer.AddDocument(CreateDocument("before", i));
+            writer.Commit();
+        }
+
+        // The backup reads each file to check it, then opens it again to copy it. Pause at that second open.
+        string merged = writer.CommittedSegments[^1].SegmentId + ".fdt";
+        using (var plan = new StorageFaultPlan(indexPath, new StorageRule(FileOperation.Open, StorageEffect.Block, merged, Occurrence: 2)))
+        {
+            await using var schedule = new DeterministicSchedule<FileOperation>(plan, TimeSpan.FromSeconds(30));
+            plan.Schedule = schedule;
+            schedule.Pause(new(FileOperation.Open));
+            var backup = Task.Run(() => IndexBackup.Backup(indexPath, backupPath, TestContext.Current.CancellationToken), TestContext.Current.CancellationToken);
+            schedule.Track(backup);
+            await schedule.WaitAsync(new(FileOperation.Open), TestContext.Current.CancellationToken);
+
+            writer.AddDocument(CreateDocument("during", 4));
+            writer.ForceMerge(1);
+            Assert.False(File.Exists(Path.Combine(indexPath, merged)));
+            schedule.Resume(new(FileOperation.Open));
+
+            var manifest = (await backup).Manifest;
+            Assert.Equal(writer.CurrentCommitGeneration, manifest.CommitGeneration);
+            Assert.Equal(
+                manifest.Files.Select(static file => file.FileName).Append(IndexBackup.ManifestFileName).Order(StringComparer.Ordinal),
+                Directory.GetFiles(backupPath).Select(static file => Path.GetFileName(file)).Order(StringComparer.Ordinal));
+        }
+
+        IndexBackup.Restore(backupPath, restorePath, cancellationToken: TestContext.Current.CancellationToken);
+        AssertBodies(restorePath, before: 4, during: 1);
+    }
+
+    [Fact(DisplayName = "IndexWriter: A snapshot can be backed up while other segments are being merged")]
+    public async Task IndexWriter_BackupSnapshot_WhileOtherSegmentsAreMerged()
+    {
+        var indexPath = RepositoryTemporaryStorage.NewPath("chaos", "snapshot_during_merge_");
+        var duringPath = Path.Combine(_fixture.Path, "snapshot_during_merge_backup");
+        var afterPath = Path.Combine(_fixture.Path, "snapshot_after_merge_backup");
+        Directory.CreateDirectory(indexPath);
+        using var directory = new MMapDirectory(indexPath);
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance, UseCompoundFile = false });
+        for (int i = 0; i < 4; i++)
+        {
+            writer.AddDocument(CreateDocument("before", i));
+            writer.Commit();
+        }
+
+        var snapshot = writer.CreateSnapshot();
+        for (int i = 4; i < 6; i++)
+        {
+            writer.AddDocument(CreateDocument("during", i));
+            writer.Commit();
+        }
+
+        // The merge leaves segments 0 to 3, which the snapshot holds, and joins 4 and 5 into 6. Pause it there.
+        using (var plan = new StorageFaultPlan(indexPath, new StorageRule(FileOperation.Move, StorageEffect.Block, "seg_6.seg")))
+        {
+            await using var schedule = new DeterministicSchedule<FileOperation>(plan, TimeSpan.FromSeconds(30));
+            plan.Schedule = schedule;
+            schedule.Pause(new(FileOperation.Move));
+            var merge = Task.Run(() => writer.ForceMerge(1), TestContext.Current.CancellationToken);
+            schedule.Track(merge);
+            await schedule.WaitAsync(new(FileOperation.Move), TestContext.Current.CancellationToken);
+            writer.BackupSnapshot(snapshot, duringPath, cancellationToken: TestContext.Current.CancellationToken);
+            schedule.Resume(new(FileOperation.Move));
+            await merge;
+        }
+
+        Assert.Equal(["seg_0", "seg_1", "seg_2", "seg_3", "seg_6"], writer.CommittedSegments.Select(static segment => segment.SegmentId).Order(StringComparer.Ordinal));
+        writer.BackupSnapshot(snapshot, afterPath, cancellationToken: TestContext.Current.CancellationToken);
+        writer.ReleaseSnapshot(snapshot);
+
+        foreach (string backupPath in new[] { duringPath, afterPath })
+        {
+            string restorePath = backupPath + "_restore";
+            IndexBackup.Restore(backupPath, restorePath, cancellationToken: TestContext.Current.CancellationToken);
+            AssertBodies(restorePath, before: 4, during: 0);
+        }
+
+        AssertBodies(indexPath, before: 4, during: 2);
+    }
+
+    private static void AssertBodies(string path, int before, int during)
+    {
+        using var directory = new MMapDirectory(path);
+        using var searcher = new IndexSearcher(directory);
+        Assert.Equal(before, searcher.Search(new TermQuery("body", "before"), 10, TestContext.Current.CancellationToken).TotalHits);
+        Assert.Equal(during, searcher.Search(new TermQuery("body", "during"), 10, TestContext.Current.CancellationToken).TotalHits);
     }
 
     [Fact(DisplayName = "IndexWriter: Backup Snapshot Uses Snapshot Commit")]

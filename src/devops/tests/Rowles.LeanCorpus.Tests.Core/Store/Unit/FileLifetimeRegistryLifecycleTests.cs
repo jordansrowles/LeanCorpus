@@ -117,7 +117,16 @@ public sealed class FileLifetimeRegistryLifecycleTests
             disposing = Task.Run(first.Dispose, TestContext.Current.CancellationToken);
             schedule.Track(disposing);
             await schedule.WaitAsync(new(LifetimePoint.Eviction), TestContext.Current.CancellationToken);
-            Task<MMapDirectory> opening = Task.Run(() => new MMapDirectory(path), TestContext.Current.CancellationToken);
+            Thread? openingThread = null;
+            Task<MMapDirectory> opening = Task.Factory.StartNew(() =>
+            {
+                Volatile.Write(ref openingThread, Thread.CurrentThread);
+                return new MMapDirectory(path);
+            }, TestContext.Current.CancellationToken, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+            // Let the eviction go on only once the second open is waiting for it.
+            Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref openingThread)?.ThreadState.HasFlag(ThreadState.WaitSleepJoin) == true, TimeSpan.FromSeconds(10)));
+            Assert.False(opening.IsCompleted);
             schedule.Resume(new(LifetimePoint.Eviction));
             await disposing.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
             second = await opening.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);

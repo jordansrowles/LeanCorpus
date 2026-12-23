@@ -66,25 +66,18 @@ public class TokeniserOffsetsTests
         Assert.Equal((0, 5), offsets[0]);
     }
 
-    /// <summary>
-    /// Verifies the Tokenise Offsets: Matches Tokenise scenario.
-    /// </summary>
     [Fact(DisplayName = "Tokenise Offsets: Matches Tokenise")]
     public void TokeniseOffsets_MatchesTokenise()
     {
         const string input = "Hello, world! This is a test.";
+        (int Start, int End)[] expected = [(0, 5), (7, 12), (14, 18), (19, 21), (22, 23), (24, 28)];
         var matSink = new MaterialisingTokenSink();
         _tokeniser.Tokenise(input, matSink);
-        var tokens = matSink.Tokens;
         var offsets = new List<(int Start, int End)>();
         _tokeniser.TokeniseOffsets(input, offsets);
 
-        Assert.Equal(tokens.Count, offsets.Count);
-        for (int i = 0; i < tokens.Count; i++)
-        {
-            Assert.Equal(tokens[i].StartOffset, offsets[i].Start);
-            Assert.Equal(tokens[i].EndOffset, offsets[i].End);
-        }
+        Assert.Equal(expected, matSink.Tokens.Select(static token => (token.StartOffset, token.EndOffset)));
+        Assert.Equal(expected, offsets);
     }
 
     /// <summary>

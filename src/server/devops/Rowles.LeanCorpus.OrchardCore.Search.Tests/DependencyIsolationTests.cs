@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Reflection;
 using System.Xml.Linq;
 using Rowles.LeanCorpus.OrchardCore.Search;
@@ -25,6 +26,13 @@ public sealed class DependencyIsolationTests
         Assert.DoesNotContain(packageReferences, name => name.StartsWith("Lucene", StringComparison.Ordinal));
         Assert.DoesNotContain("OrchardCore.Lucene", packageReferences);
         Assert.DoesNotContain(packageReferences, name => name.StartsWith("Rowles.LeanCorpus.Server.", StringComparison.Ordinal));
+
+        // Packages that other packages bring with them count too.
+        string[] reached = ReachedFrom("Rowles.LeanCorpus.OrchardCore.Search.Tests");
+        Assert.Contains("LeanCorpus.OrchardCore.Search", reached);
+        Assert.Contains("OrchardCore.Indexing.Core", reached);
+        Assert.DoesNotContain(reached, static name => name.Contains("Lucene", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(reached, static name => name.Contains("LeanCorpus.Server", StringComparison.OrdinalIgnoreCase));
     }
 
     private static string FindRepositoryRoot()
@@ -38,5 +46,28 @@ public sealed class DependencyIsolationTests
         }
 
         throw new DirectoryNotFoundException("Could not find the LeanCorpus repository root from the test output directory.");
+    }
+
+    private static string[] ReachedFrom(string root)
+    {
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, root + ".deps.json")));
+        Dictionary<string, string[]> packages = document.RootElement.GetProperty("targets").EnumerateObject().First().Value.EnumerateObject()
+            .ToDictionary(
+                static package => package.Name.Split('/')[0],
+                static package => package.Value.TryGetProperty("dependencies", out JsonElement dependencies)
+                    ? dependencies.EnumerateObject().Select(static dependency => dependency.Name).ToArray()
+                    : [],
+                StringComparer.Ordinal);
+        HashSet<string> reached = new(StringComparer.Ordinal);
+        Queue<string> pending = new([root]);
+        while (pending.TryDequeue(out string? name))
+        {
+            if (!reached.Add(name) || !packages.TryGetValue(name, out string[]? next))
+                continue;
+            foreach (string dependency in next)
+                pending.Enqueue(dependency);
+        }
+
+        return [.. reached];
     }
 }

@@ -16,11 +16,13 @@ public sealed class LeanCorpusDefaultsCollection
 [Area(TestArea.Foundation)]
 public sealed class LeanCorpusDefaultsTests
 {
-    [Fact(DisplayName = "LeanCorpus Defaults: Built-In Durable Commits Default Is True")]
-    public void Reset_UsesBuiltInDurableCommitsDefault()
+    [Fact(DisplayName = "LeanCorpus Defaults: Reset Restores The Built-In Durable Commits Default")]
+    public void Reset_RestoresBuiltInDurableCommitsDefault()
     {
         RunWithRestoredTestPolicy(() =>
         {
+            LeanCorpusDefaults.Configure(static options => options.IndexWriter.DurableCommits = false);
+            Assert.False(new IndexWriterConfig().DurableCommits);
             LeanCorpusDefaults.Reset();
             Assert.True(new IndexWriterConfig().DurableCommits);
         });
@@ -92,16 +94,25 @@ public sealed class LeanCorpusDefaultsTests
     }
 
     [Fact(DisplayName = "LeanCorpus Defaults: Concurrent Publication Produces Complete Snapshots")]
-    public void Configure_ConcurrentPublicationProducesUsableSnapshots()
+    public void Configure_ConcurrentPublicationProducesCompleteSnapshots()
     {
         RunWithRestoredTestPolicy(() =>
         {
-            Parallel.For(0, 256, i =>
+            LeanCorpusDefaults.Configure(static options => Publish(options, 1));
+            Parallel.For(2, 2_000, static i =>
             {
-                LeanCorpusDefaults.Configure(options => options.IndexWriter.DurableCommits = i % 2 == 0);
-                _ = new IndexWriterConfig().DurableCommits;
+                LeanCorpusDefaults.Configure(options => Publish(options, i));
+                var config = new IndexWriterConfig();
+                Assert.InRange(config.MaxBufferedDocs, 1, 2_000);
+                Assert.Equal(config.MaxBufferedDocs * 3, config.MaxQueuedDocs);
             });
         });
+
+        static void Publish(LeanCorpusDefaultOptions options, int value)
+        {
+            options.IndexWriter.MaxBufferedDocs = value;
+            options.IndexWriter.MaxQueuedDocs = value * 3;
+        }
     }
 
     private static void RunWithRestoredTestPolicy(Action action)

@@ -44,7 +44,7 @@ public sealed class SnowballStemmerWordListTests
 
     public static TheoryData<string> LanguageNames() => new(Languages.Keys);
 
-    [Theory(DisplayName = "Snowball stemmers: word list output is unchanged")]
+    [Theory(DisplayName = "Suffix table engine: word list output is unchanged")]
     [MemberData(nameof(LanguageNames))]
     public void WordListOutput_IsUnchanged(string language)
     {

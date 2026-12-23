@@ -15,13 +15,14 @@ public sealed class RepositoryTemporaryStorageCollection
 public sealed class RepositoryTemporaryStorageTests
 {
     [Fact]
-    public void Directories_are_created_under_this_checkout_artifacts_tmp_area()
+    public void Directories_are_created_under_the_checkout_or_the_override()
     {
         using var directory = RepositoryTemporaryStorage.CreateDirectory("tests", "probe_");
 
-        string temporaryRoot = RepositoryTemporaryStorage.ResolveTemporaryRoot(
-            RepositoryTemporaryStorage.RepositoryRoot, Environment.GetEnvironmentVariable(RepositoryTemporaryStorage.RootOverrideVariable));
-        string expectedRoot = Path.Combine(temporaryRoot, "tests") + Path.DirectorySeparatorChar;
+        string checkoutRoot = Path.Combine(RepositoryTemporaryStorage.RepositoryRoot, "artifacts", "tmp");
+        string? overrideRoot = Environment.GetEnvironmentVariable(RepositoryTemporaryStorage.RootOverrideVariable);
+        string expectedRoot = Path.Combine(string.IsNullOrWhiteSpace(overrideRoot) ? checkoutRoot : Path.GetFullPath(overrideRoot), "tests") + Path.DirectorySeparatorChar;
+        Assert.Equal(checkoutRoot, RepositoryTemporaryStorage.ResolveTemporaryRoot(RepositoryTemporaryStorage.RepositoryRoot, null));
         Assert.StartsWith(expectedRoot, directory.Path, StringComparison.Ordinal);
         Assert.StartsWith("probe_", Path.GetFileName(directory.Path), StringComparison.Ordinal);
         Assert.True(Directory.Exists(directory.Path));
