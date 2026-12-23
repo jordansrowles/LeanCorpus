@@ -114,34 +114,43 @@ public sealed class IndexSnapshotTests : IDisposable
         writer.ReleaseSnapshot(snapshot);
     }
 
-    /// <summary>
-    /// Verifies the Snapshot: Preserves Old Segments After New Commit scenario.
-    /// </summary>
     [Fact(DisplayName = "Snapshot: Preserves Old Segments After New Commit")]
     public void Snapshot_PreservesOldSegmentsAfterNewCommit()
     {
         var directory = new MMapDirectory(_dir);
-        using var writer = new IndexWriter(directory, new IndexWriterConfig { MaxBufferedDocs = 100 });
-
-        var doc1 = new LeanDocument();
-        doc1.Add(new TextField("body", "first document"));
-        writer.AddDocument(doc1);
-        writer.Commit();
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance });
+        AddAndCommit("first document");
+        AddAndCommit("second document");
+        var before = SegmentFiles("seg_0", "seg_1");
+        Assert.NotEmpty(before);
 
         var snapshot = writer.CreateSnapshot();
-        var snappedIds = snapshot.Segments.Select(s => s.SegmentId).ToHashSet();
-
-        // Add more docs and commit again
-        var doc2 = new LeanDocument();
-        doc2.Add(new TextField("body", "second document"));
-        writer.AddDocument(doc2);
+        AddAndCommit("third document");
+        AddAndCommit("fourth document");
+        writer.DeleteDocuments(new TermQuery("body", "first"));
+        writer.ForceMerge(1);
         writer.Commit();
 
-        // Snapshot segments should still reference original segments
-        Assert.All(snappedIds, id => Assert.Contains(id, snappedIds));
-        Assert.True(snapshot.Segments.Count >= 1);
+        Assert.Equal(["seg_0", "seg_1"], snapshot.Segments.Select(static segment => segment.SegmentId));
+        Assert.Equal([1, 1], snapshot.Segments.Select(static segment => segment.LiveDocCount));
+        var held = SegmentFiles("seg_0", "seg_1");
+        Assert.All(before, file => Assert.Equal(file.Value, held[file.Key]));
 
+        // Once released, nothing keeps the old segments and the next merge replaces them.
         writer.ReleaseSnapshot(snapshot);
+        writer.ForceMerge(1);
+        writer.Commit();
+        Assert.Empty(SegmentFiles("seg_0", "seg_1"));
+
+        void AddAndCommit(string body)
+        {
+            writer.AddDocument(CreateDocument(body));
+            writer.Commit();
+        }
+
+        Dictionary<string, string> SegmentFiles(params string[] segmentIds) => Directory.GetFiles(_dir)
+            .Where(path => segmentIds.Contains(Path.GetFileName(path).Split('.', '_') is [var a, var b, ..] ? $"{a}_{b}" : ""))
+            .ToDictionary(static path => Path.GetFileName(path), static path => Convert.ToHexString(File.ReadAllBytes(path)));
     }
 
     /// <summary>

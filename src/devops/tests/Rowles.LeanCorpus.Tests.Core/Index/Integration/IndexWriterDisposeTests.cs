@@ -518,6 +518,7 @@ public sealed class IndexWriterDisposeTests : IClassFixture<TestDirectoryFixture
             var failure = Record.Exception(() => writer.Dispose());
             Assert.True(failure is IOException or UnauthorizedAccessException,
                 $"Expected a filesystem failure, got {failure?.GetType().FullName ?? "no exception"}.");
+            Assert.Contains("seg_0.seg", failure.Message, StringComparison.Ordinal);
         }
         finally
         {

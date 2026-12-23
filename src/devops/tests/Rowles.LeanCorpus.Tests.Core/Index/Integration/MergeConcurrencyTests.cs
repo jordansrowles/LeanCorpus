@@ -1,4 +1,5 @@
 using Rowles.LeanCorpus.Tests.Shared.Concurrency;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using Rowles.LeanCorpus.Document;
@@ -75,8 +76,24 @@ public sealed class MergeConcurrencyTests : IClassFixture<TestDirectoryFixture>
             .Select(static group => group.Sum(static segment => segment.LiveDocCount))
             .ToArray();
 
-        writer.ForceMerge(3);
+        // A merge that may run beside others waits for a second one to start.
+        var mergeThreads = new ConcurrentDictionary<int, bool>();
+        using var secondStarted = new ManualResetEventSlim();
+        using (var hooks = new WriterTestHooks(writer))
+        {
+            hooks.MergeCheckpoint = _ =>
+            {
+                if (!mergeThreads.TryAdd(Environment.CurrentManagedThreadId, true) || maxConcurrentMerges == 1)
+                    return;
+                if (mergeThreads.Count >= 2)
+                    secondStarted.Set();
+                secondStarted.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+            };
+            writer.ForceMerge(3);
+        }
 
+        Assert.Equal(maxConcurrentMerges > 1, secondStarted.IsSet);
+        Assert.Equal(maxConcurrentMerges > 1, mergeThreads.Count > 1);
         Assert.Equal(generation + 1, writer.CommitGeneration);
         Assert.Equal(expectedGroups, writer.CommittedSegments.Select(static segment => segment.LiveDocCount));
         Assert.Equal(before, IdsInDocOrder(path));

@@ -52,29 +52,32 @@ public sealed class IndexStatsPersistenceTests : IDisposable
         Assert.True(File.Exists(statsPath), "stats_1.json should exist after commit");
     }
 
-    /// <summary>
-    /// Verifies the Persisted Stats: Match Recomputed Stats scenario.
-    /// </summary>
     [Fact(DisplayName = "Persisted Stats: Match Recomputed Stats")]
     public void PersistedStats_MatchRecomputedStats()
     {
         var dir = new MMapDirectory(_dir);
         using (var writer = new IndexWriter(dir, new IndexWriterConfig()))
         {
-            writer.AddDocument(CreateDoc("the quick brown fox"));
-            writer.AddDocument(CreateDoc("jumped over the lazy dog"));
+            writer.AddDocument(CreateDoc("quick brown fox"));
+            writer.AddDocument(CreateDoc("jumped lazy dog twice"));
             writer.AddDocument(CreateDoc("hello"));
             writer.Commit();
         }
 
-        var persisted = IndexStats.TryLoadFrom(IndexStats.GetStatsPath(_dir, 1));
-        Assert.NotNull(persisted);
+        string statsPath = IndexStats.GetStatsPath(_dir, 1);
+        AssertStats(Assert.IsType<IndexStats>(IndexStats.TryLoadFrom(statsPath)));
 
+        // Without the file, the searcher has to work the same totals out from the segments.
+        File.Delete(statsPath);
         using var searcher = new IndexSearcher(dir);
-        var computed = searcher.Stats;
+        AssertStats(searcher.Stats);
 
-        Assert.Equal(computed.TotalDocCount, persisted.TotalDocCount);
-        Assert.Equal(computed.LiveDocCount, persisted.LiveDocCount);
+        static void AssertStats(IndexStats stats)
+        {
+            Assert.Equal((3, 3), (stats.TotalDocCount, stats.LiveDocCount));
+            Assert.Equal((3, 8L), (stats.GetFieldDocCount("body"), stats.GetFieldLengthSum("body")));
+            Assert.Equal(8f / 3f, stats.GetAvgFieldLength("body"), 5);
+        }
     }
 
     /// <summary>

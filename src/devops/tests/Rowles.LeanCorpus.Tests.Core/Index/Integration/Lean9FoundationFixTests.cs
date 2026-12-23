@@ -315,24 +315,36 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
     [Fact]
     public void MaintainedBuiltInAnalysers_SatisfyConcurrentOwnershipContract()
     {
-        IAnalyser[] analysers =
+        (IAnalyser Analyser, string Term)[] analysers =
         [
-            new StemmedAnalyser(),
-            StemmerAnalyser.Porter(),
-            new IcuAnalyser(),
-            AnalyserFactory.Create("de")
+            (new StemmedAnalyser(), "laufen"),
+            (StemmerAnalyser.Porter(), "laufen"),
+            (new IcuAnalyser(), "laufen"),
+            (AnalyserFactory.Create("de"), "lauf")
         ];
 
         for (int i = 0; i < analysers.Length; i++)
         {
-            using var writer = new IndexWriter(new MMapDirectory(SubDir($"built_in_{i}")), new IndexWriterConfig
+            var (analyser, term) = analysers[i];
+            var owner = Assert.IsAssignableFrom<IThreadLocalAnalyser>(analyser);
+            IAnalyser[] owned = [owner.CreateThreadLocalAnalyser(), owner.CreateThreadLocalAnalyser()];
+            Assert.NotSame(owned[0], owned[1]);
+            Assert.DoesNotContain(analyser, owned);
+
+            using var directory = new MMapDirectory(SubDir($"built_in_{i}"));
+            using (var writer = new IndexWriter(directory, new IndexWriterConfig
             {
                 IndexingConcurrency = 2,
-                DefaultAnalyser = analysers[i],
+                DefaultAnalyser = analyser,
                 MaxBufferedDocs = 100
-            });
-            writer.AddDocumentsConcurrent([Document("one", "laufen"), Document("two", "laufen")]);
-            writer.Commit();
+            }))
+            {
+                writer.AddDocumentsConcurrent([Document("one", "laufen"), Document("two", "laufen")]);
+                writer.Commit();
+            }
+
+            using var searcher = new IndexSearcher(directory);
+            Assert.Equal(2, searcher.Search(new TermQuery("body", term), 10, TestContext.Current.CancellationToken).TotalHits);
         }
     }
 

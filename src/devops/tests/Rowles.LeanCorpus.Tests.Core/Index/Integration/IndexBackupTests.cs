@@ -195,17 +195,9 @@ public sealed class IndexBackupTests : IClassFixture<TestDirectoryFixture>
         {
             Directory.CreateSymbolicLink(linkPath, indexPath);
         }
-        catch (IOException)
+        catch (Exception error) when (OperatingSystem.IsWindows() && error is IOException or UnauthorizedAccessException)
         {
-            return;
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return;
-        }
-        catch (PlatformNotSupportedException)
-        {
-            return;
+            return; // Windows only lets administrators and developer machines create links.
         }
 
         var backupPath = Path.Combine(indexPath, "backup");
@@ -389,20 +381,27 @@ public sealed class IndexBackupTests : IClassFixture<TestDirectoryFixture>
             : []);
     }
 
-    [Fact(DisplayName = "IndexBackup: Restore Rejects Unsafe Manifest File Name")]
-    public void IndexBackup_Restore_RejectsUnsafeManifestFileName()
+    [Theory(DisplayName = "IndexBackup: Restore Rejects Unsafe Manifest File Name")]
+    [InlineData("../")]
+    [InlineData("..\\")]
+    [InlineData("/")]
+    [InlineData("nested/")]
+    public void IndexBackup_Restore_RejectsUnsafeManifestFileName(string prefix)
     {
-        var indexPath = CreateIndex("unsafe_manifest");
-        var backupPath = Path.Combine(_fixture.Path, "unsafe_manifest_backup");
-        var restorePath = Path.Combine(_fixture.Path, "unsafe_manifest_restore");
+        string name = "unsafe_manifest_" + Convert.ToHexString(System.Text.Encoding.UTF8.GetBytes(prefix));
+        var indexPath = CreateIndex(name);
+        var backupPath = Path.Combine(_fixture.Path, name + "_backup");
+        var restorePath = Path.Combine(_fixture.Path, name + "_restore");
         var backup = IndexBackup.Backup(indexPath, backupPath, cancellationToken: TestContext.Current.CancellationToken);
-        var firstFileName = backup.Manifest.Files[0].FileName;
         var manifestPath = Path.Combine(backupPath, IndexBackup.ManifestFileName);
-        var json = File.ReadAllText(manifestPath)
-            .Replace($"\"FileName\":\"{firstFileName}\"", $"\"FileName\":\"..\\\\{firstFileName}\"", StringComparison.Ordinal);
-        File.WriteAllText(manifestPath, json);
+        var manifest = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(manifestPath))!;
+        manifest["Files"]![0]!["FileName"] = prefix + backup.Manifest.Files[0].FileName;
+        File.WriteAllText(manifestPath, manifest.ToJsonString());
 
-        Assert.Throws<InvalidDataException>(() => IndexBackup.Restore(backupPath, restorePath, cancellationToken: TestContext.Current.CancellationToken));
+        var error = Assert.Throws<InvalidDataException>(() => IndexBackup.Restore(backupPath, restorePath, cancellationToken: TestContext.Current.CancellationToken));
+
+        Assert.Matches("is rooted|is not a simple file name|is unsafe", error.Message);
+        Assert.False(Directory.Exists(restorePath));
     }
 
     [Fact(DisplayName = "IndexWriter: Backup Snapshot Uses Snapshot Commit")]

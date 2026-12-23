@@ -178,6 +178,7 @@ public sealed class DwptTests
             writer.Commit();
 
             using var searcher = new IndexSearcher(mmap);
+            Assert.Equal(64, searcher.GetSegmentReaders().Sum(static reader => reader.MaxDoc));
             foreach (var reader in searcher.GetSegmentReaders())
             {
                 for (int docId = 0; docId < reader.MaxDoc; docId++)
