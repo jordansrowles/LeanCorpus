@@ -1,4 +1,4 @@
-﻿using System.Buffers;
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Globalization;
 using System.Text;
@@ -658,19 +658,25 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
         Assert.Null(flnAction.ReasonCannotExecute);
     }
 
-    [Fact(DisplayName = "Migrate: Plan CanExecute is false when unsupported extension exists")]
-    public void Migrate_Plan_CanExecuteFalse_WhenUnsupportedExtension()
+    [Fact(DisplayName = "Migrate: A file with no migration writer blocks the plan and leaves the index alone")]
+    public void Migrate_FileWithoutMigrationWriter_BlocksPlan()
     {
-        var path = CreateIndexWithMultipleDocuments("migrate_unsupported_ext");
+        var path = CreateIndexWithMultipleDocuments("migrate_no_writer");
+        var options = AddCoordinatedFiles(path, coordinator: null);
+        DowngradeVersionByte(path, "*.fln", 0);
+        var filesBefore = ReadAllFiles(path);
 
-        var plan = IndexCodecMigrator.Plan(new MMapDirectory(path));
+        var plan = IndexCodecMigrator.Plan(new MMapDirectory(path), options);
 
-        var unactionable = plan.Actions.Where(action => !action.CanExecute).ToList();
-        if (unactionable.Count > 0)
-        {
-            Assert.False(plan.CanExecute);
-            Assert.All(unactionable, action => Assert.NotNull(action.ReasonCannotExecute));
-        }
+        Assert.False(plan.CanExecute);
+        var blocked = Assert.Single(plan.Actions, static action => !action.CanExecute);
+        Assert.Equal("example.coordinated-migration", blocked.FamilyId);
+        Assert.Equal(IndexCodecMigrationActionKind.Unsupported, blocked.Kind);
+        Assert.Contains("No migration writer is registered", blocked.ReasonCannotExecute, StringComparison.Ordinal);
+        Assert.Contains(plan.Actions, static action => action.CanExecute);
+
+        Assert.False(IndexCodecMigrator.Migrate(new MMapDirectory(path), options).Succeeded);
+        Assert.Equal(filesBefore, ReadAllFiles(path));
     }
 
     [Fact(DisplayName = "Migrate: Execute on current-version index succeeds with no actions")]
@@ -895,7 +901,6 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
     /// Runs a single-format rewrite test: downgrades the version byte of files
     /// matching <paramref name="pattern"/>, runs in-place migration, and verifies
     /// the version byte was restored to <paramref name="expectedVersion"/>.
-    /// Skips the test if the file pattern does not exist in the index.
     /// </summary>
     private void AssertRewriteRestoresVersion(
         string testName,
@@ -905,8 +910,7 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
         bool includeInt64DocValues = false)
     {
         var path = CreateCurrentVersionIndex(testName, includeInt64DocValues);
-        if (!FileExists(path, pattern))
-            return; // File type not produced by this index configuration — skip.
+        Assert.True(FileExists(path, pattern), $"The index has no {pattern} file to migrate.");
 
         DowngradeVersionByte(path, pattern, 0);
 
@@ -1643,29 +1647,20 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
     public void Migrate_ExceptionDuringRewrite_CaughtAndMarked()
     {
         var path = CreateCurrentVersionIndex("migrate_exception");
-        // Downgrade .pos to v0 — if the reader rejects it, the exception is caught.
-        if (!FileExists(path, "*.pos"))
-            return;
+        var options = AddCoordinatedFiles(path, new ThrowingCoordinator(new InvalidDataException("The rewrite failed.")));
+        var commit = IndexFileInspector.FindCommitFiles(path)[0];
 
-        DowngradeVersionByte(path, "*.pos", 0);
+        var result = IndexCodecMigrator.Migrate(new MMapDirectory(path), options);
 
-        var result = IndexCodecMigrator.Migrate(
-            new MMapDirectory(path),
-            new IndexCodecMigrationOptions
-            {
-                DryRun = false,
-                ValidateBeforeMigration = false,
-                ValidateAfterMigration = false,
-            });
-
-        // Either the rewrite succeeded (reader can handle v0 body)
-        // or it failed with a caught exception.
-        if (!result.Succeeded)
-        {
-            Assert.NotEmpty(result.Issues);
-            Assert.Contains(result.Issues, issue =>
-                issue.Code == IndexCheckIssueCodes.UnsupportedMigrationPath);
-        }
+        Assert.False(result.Succeeded);
+        var issue = Assert.Single(result.Issues, static issue => issue.Severity == IndexCheckSeverity.Error);
+        Assert.Equal(IndexCheckIssueCodes.UnsupportedMigrationPath, issue.Code);
+        Assert.Equal("The rewrite failed.", issue.Message);
+        Assert.Equal(IndexMigrationState.Failed, IndexMigrationRecovery.GetState(path).State);
+        Assert.Equal(commit.FilePath, IndexFileInspector.FindCommitFiles(path)[0].FilePath);
+        AssertRefusesToOpen(path);
+        IndexMigrationRecovery.Abandon(path);
+        AssertIndexReadable(path);
     }
 
     // ═══════════════════════════════════════════════════
@@ -2007,10 +2002,65 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
     [Fact(DisplayName = "Migrate: OutOfMemoryException bubbles up uncaught")]
     public void Migrate_OutOfMemoryException_BubblesUp()
     {
-        // IsMigrationFailure filters out OutOfMemoryException and AccessViolationException.
-        // Hard to trigger genuinely; this test documents the pattern exists.
-        var ex = new OutOfMemoryException();
-        Assert.True(ex is OutOfMemoryException);
+        var path = CreateCurrentVersionIndex("migrate_out_of_memory");
+        var thrown = new OutOfMemoryException("Thrown by the test.");
+        var options = AddCoordinatedFiles(path, new ThrowingCoordinator(thrown));
+
+        Assert.Same(thrown, Assert.Throws<OutOfMemoryException>(
+            () => IndexCodecMigrator.Migrate(new MMapDirectory(path), options)));
+
+        Assert.Equal(IndexMigrationState.InProgress, IndexMigrationRecovery.GetState(path).State);
+        AssertRefusesToOpen(path);
+        IndexMigrationRecovery.RollBack(path);
+        AssertIndexReadable(path);
+    }
+
+    /// <summary>A migration that stopped part way must be rolled back or abandoned before the index is used.</summary>
+    private static void AssertRefusesToOpen(string path)
+    {
+        using var directory = new MMapDirectory(path);
+        Assert.Throws<InvalidDataException>(() => new IndexSearcher(directory).Dispose());
+        Assert.Throws<InvalidDataException>(() => new IndexWriter(directory, new IndexWriterConfig()).Dispose());
+    }
+
+    /// <summary>Adds two old files of an example format, migrated by <paramref name="coordinator"/>.</summary>
+    private static IndexCodecMigrationOptions AddCoordinatedFiles(string path, ICodecFamilyMigrationCoordinator? coordinator)
+    {
+        const string familyId = "example.coordinated-migration";
+        string segmentId = Assert.Single(IndexRecovery.RecoverLatestCommit(path, cleanupOrphans: false)!.SegmentIds);
+        WriteLegacyEnvelope(Path.Combine(path, segmentId + ".coordinated-a"), version: 1, [10]);
+        WriteLegacyEnvelope(Path.Combine(path, segmentId + ".coordinated-b"), version: 1, [20]);
+        return new IndexCodecMigrationOptions
+        {
+            DryRun = false,
+            ValidateBeforeMigration = false,
+            ValidateAfterMigration = false,
+            Catalog = new CodecCatalogBuilder()
+                .AddBuiltIns()
+                .Add(new CodecFamilyDescriptor(
+                    familyId,
+                    "Coordinated migration",
+                    [
+                        CreateCoordinatedDescriptor(familyId + ".first", familyId, ".coordinated-a"),
+                        CreateCoordinatedDescriptor(familyId + ".second", familyId, ".coordinated-b"),
+                    ],
+                    migrationCoordinator: coordinator))
+                .Build(),
+        };
+    }
+
+    private static Dictionary<string, string> ReadAllFiles(string path)
+        => Directory.GetFiles(path).ToDictionary(
+            static file => Path.GetFileName(file)!,
+            static file => Convert.ToHexString(File.ReadAllBytes(file)),
+            StringComparer.Ordinal);
+
+    private sealed class ThrowingCoordinator(Exception exception) : ICodecFamilyMigrationCoordinator
+    {
+        public void Migrate(
+            IReadOnlyDictionary<string, IndexInput> sourceBodies,
+            IReadOnlyDictionary<string, IndexOutput> targetBodies)
+            => throw exception;
     }
 
     private static CodecFileDescriptor CreateCoordinatedDescriptor(

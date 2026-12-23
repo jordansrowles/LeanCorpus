@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Document.Fields;
@@ -32,119 +33,64 @@ public sealed class MergeEquivalenceTests : IClassFixture<TestDirectoryFixture>
         return path;
     }
 
-    // ---- term query ----
+    #region Queries
 
-    /// <summary>
-    /// Verifies the Term Query: Unmerged Vs Merged Same Hit Count scenario.
-    /// </summary>
-    [Fact(DisplayName = "Term Query: Unmerged Vs Merged Same Hit Count")]
-    public void TermQuery_UnmergedVsMerged_SameHitCount()
-    {
-        const int docCount = 24;
-        int unmerged = CountViaQuery(
-            BuildTextDocs(docCount),
-            new TermQuery("body", "fox"),
-            SubDir("tq-unmerged"), merged: false);
+    [Fact(DisplayName = "Term query: merging keeps the same documents")]
+    public void TermQuery_ReturnsSameDocumentsAfterMerge()
+        => CheckBeforeAndAfterMerge("term", BuildTextDocs(24), static searcher =>
+            AssertMatches(searcher, new TermQuery("body", "fox"), [0, 3, 6, 9, 12, 15, 18, 21]));
 
-        int merged = CountViaQuery(
-            BuildTextDocs(docCount),
-            new TermQuery("body", "fox"),
-            SubDir("tq-merged"), merged: true);
+    [Fact(DisplayName = "Numeric range query: merging keeps the same documents")]
+    public void NumericRangeQuery_ReturnsSameDocumentsAfterMerge()
+        => CheckBeforeAndAfterMerge("range", BuildNumericDocs(30), static searcher =>
+            AssertMatches(searcher, new RangeQuery("price", 5, 14), Enumerable.Range(5, 10)));
 
-        Assert.Equal(unmerged, merged);
-    }
+    [Fact(DisplayName = "Boolean AND query: merging keeps the same documents")]
+    public void BooleanAndQuery_ReturnsSameDocumentsAfterMerge()
+        => CheckBeforeAndAfterMerge("boolean", BuildTagDocs(20), static searcher =>
+            AssertMatches(
+                searcher,
+                new BooleanQuery.Builder()
+                    .Add(new TermQuery("tag", "alpha"), Occur.Must)
+                    .Add(new TermQuery("tag", "beta"), Occur.Must)
+                    .Build(),
+                [2, 6, 10, 14, 18]));
 
-    // ---- numeric range query ----
+    #endregion
 
-    /// <summary>
-    /// Verifies the Numeric Range Query: Unmerged Vs Merged Same Hit Count scenario.
-    /// </summary>
-    [Fact(DisplayName = "Numeric Range Query: Unmerged Vs Merged Same Hit Count")]
-    public void NumericRangeQuery_UnmergedVsMerged_SameHitCount()
-    {
-        const int docCount = 30;
-        var query = new RangeQuery("price", 5, 14);
+    #region Facets, aggregations and collapsing
 
-        int unmerged = CountViaQuery(BuildNumericDocs(docCount), query, SubDir("nrq-unmerged"), merged: false);
-        int merged   = CountViaQuery(BuildNumericDocs(docCount), query, SubDir("nrq-merged"),   merged: true);
+    [Fact(DisplayName = "Facets: merging keeps every bucket count")]
+    public void Facets_ReturnSameBucketsAfterMerge()
+        => CheckBeforeAndAfterMerge("facets", BuildCategoryDocs(17), static searcher =>
+        {
+            var (results, facets) = searcher.SearchWithFacets(new TermQuery("body", "item"), 200, "category");
+            Assert.Equal(17, results.TotalHits);
+            Assert.Equal(
+                ["alpha:6", "beta:6", "gamma:5"],
+                Assert.Single(facets).Buckets.Select(static b => $"{b.Value}:{b.Count}").Order(StringComparer.Ordinal));
+        });
 
-        Assert.Equal(unmerged, merged);
-    }
+    [Fact(DisplayName = "Aggregations: merging keeps the sum and count")]
+    public void Aggregations_ReturnSameTotalsAfterMerge()
+        => CheckBeforeAndAfterMerge("aggregations", BuildNumericBodyDocs(20), static searcher =>
+        {
+            var (_, aggregations) = searcher.SearchWithAggregations(
+                new TermQuery("body", "item"), 200, new AggregationRequest("price_sum", "price"));
+            var total = Assert.Single(aggregations);
+            Assert.Equal((190, 20L), ((int)total.Sum, (long)total.Count));
+        });
 
-    // ---- boolean query ----
+    [Fact(DisplayName = "Collapse: merging keeps one document for each category")]
+    public void Collapse_ReturnsOneDocumentPerCategoryAfterMerge()
+        => CheckBeforeAndAfterMerge("collapse", BuildCategoryDocs(15), static searcher =>
+        {
+            var results = searcher.SearchWithCollapse(new TermQuery("body", "item"), 200, new CollapseField("category"));
+            Assert.Equal(3, results.TotalHits);
+            Assert.Equal([0, 1, 2], Ids(searcher, results).Select(static id => int.Parse(id, CultureInfo.InvariantCulture) % 3).Order());
+        });
 
-    /// <summary>
-    /// Verifies the Boolean And Query: Unmerged Vs Merged Same Hit Count scenario.
-    /// </summary>
-    [Fact(DisplayName = "Boolean And Query: Unmerged Vs Merged Same Hit Count")]
-    public void BooleanAndQuery_UnmergedVsMerged_SameHitCount()
-    {
-        const int docCount = 20;
-        var query = new BooleanQuery.Builder()
-            .Add(new TermQuery("tag", "alpha"), Occur.Must)
-            .Add(new TermQuery("tag", "beta"),  Occur.Must)
-            .Build();
-
-        int unmerged = CountViaQuery(BuildTagDocs(docCount), query, SubDir("bq-unmerged"), merged: false);
-        int merged   = CountViaQuery(BuildTagDocs(docCount), query, SubDir("bq-merged"),   merged: true);
-
-        Assert.Equal(unmerged, merged);
-    }
-
-    // ---- facet correctness after merge ----
-
-    /// <summary>
-    /// Verifies the Facets: Unmerged Vs Merged Same Bucket Counts scenario.
-    /// </summary>
-    [Fact(DisplayName = "Facets: Unmerged Vs Merged Same Bucket Counts")]
-    public void Facets_UnmergedVsMerged_SameBucketCounts()
-    {
-        const int docCount = 18;
-        var docs = BuildCategoryDocs(docCount);
-
-        var (_, bucketsUnmerged) = FacetsViaQuery(docs, "category", SubDir("fac-unmerged"), merged: false);
-        var (_, bucketsMerged)   = FacetsViaQuery(docs, "category", SubDir("fac-merged"),   merged: true);
-
-        var uSorted = bucketsUnmerged.OrderBy(b => b.Value).Select(b => $"{b.Value}:{b.Count}").ToArray();
-        var mSorted = bucketsMerged .OrderBy(b => b.Value).Select(b => $"{b.Value}:{b.Count}").ToArray();
-
-        Assert.Equal(uSorted, mSorted);
-    }
-
-    // ---- aggregation correctness after merge ----
-
-    /// <summary>
-    /// Verifies the Aggregations: Unmerged Vs Merged Same Sum And Count scenario.
-    /// </summary>
-    [Fact(DisplayName = "Aggregations: Unmerged Vs Merged Same Sum And Count")]
-    public void Aggregations_UnmergedVsMerged_SameSumAndCount()
-    {
-        const int docCount = 20;
-        var docs = BuildNumericBodyDocs(docCount);
-
-        var (sumU, cntU) = AggregationViaQuery(docs, SubDir("agg-unmerged"), merged: false);
-        var (sumM, cntM) = AggregationViaQuery(docs, SubDir("agg-merged"),   merged: true);
-
-        Assert.Equal(sumU, sumM);
-        Assert.Equal(cntU, cntM);
-    }
-
-    // ---- collapse after merge ----
-
-    /// <summary>
-    /// Verifies the Collapse: Unmerged Vs Merged Same Group Count scenario.
-    /// </summary>
-    [Fact(DisplayName = "Collapse: Unmerged Vs Merged Same Group Count")]
-    public void Collapse_UnmergedVsMerged_SameGroupCount()
-    {
-        const int docCount = 15;
-        var docs = BuildCategoryDocs(docCount);
-
-        int unmerged = CollapseViaQuery(docs, "category", SubDir("col-unmerged"), merged: false);
-        int merged   = CollapseViaQuery(docs, "category", SubDir("col-merged"),   merged: true);
-
-        Assert.Equal(unmerged, merged);
-    }
+    #endregion
 
     // ---- deletions survive merge ----
 
@@ -206,111 +152,89 @@ public sealed class MergeEquivalenceTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(0, searcher.Search(new TermQuery("body", "victim"), 20, TestContext.Current.CancellationToken).TotalHits);
     }
 
-    // ---- helpers ----
-
-    private static int CountViaQuery(List<LeanDocument> docs, Query query, string path, bool merged)
-    {
-        IndexDocuments(docs, path, merged);
-        using var searcher = new IndexSearcher(new MMapDirectory(path));
-        return searcher.Search(query, 200).TotalHits;
-    }
-
-    private static (double sum, long count) AggregationViaQuery(List<LeanDocument> docs, string path, bool merged)
-    {
-        IndexDocuments(docs, path, merged);
-        using var searcher = new IndexSearcher(new MMapDirectory(path));
-        var (_, aggs) = searcher.SearchWithAggregations(
-            new TermQuery("body", "item"), 200,
-            new AggregationRequest("price_sum", "price"));
-        var agg = aggs[0];
-        return (agg.Sum, agg.Count);
-    }
-
-    private static (int total, IReadOnlyList<FacetBucket> buckets) FacetsViaQuery(
-        List<LeanDocument> docs, string field, string path, bool merged)
-    {
-        IndexDocuments(docs, path, merged);
-        using var searcher = new IndexSearcher(new MMapDirectory(path));
-        var (results, facets) = searcher.SearchWithFacets(new TermQuery("body", "item"), 200, field);
-        return (results.TotalHits, facets.FirstOrDefault()?.Buckets ?? []);
-    }
-
-    private static int CollapseViaQuery(List<LeanDocument> docs, string field, string path, bool merged)
-    {
-        IndexDocuments(docs, path, merged);
-        using var searcher = new IndexSearcher(new MMapDirectory(path));
-        return searcher.SearchWithCollapse(new TermQuery("body", "item"), 200, new CollapseField(field)).TotalHits;
-    }
+    #region Helpers
 
     /// <summary>
-    /// Indexes <paramref name="docs"/> into <paramref name="path"/>. When
-    /// <paramref name="merged"/> is <see langword="true"/>, each document is
-    /// flushed as a separate segment and then <see cref="SegmentMerger"/> is
-    /// called directly so the merge is synchronous and deterministic.
+    /// Writes each document to its own segment and runs <paramref name="check"/>, then merges
+    /// them all into one segment and runs it again.
     /// </summary>
-    private static void IndexDocuments(List<LeanDocument> docs, string path, bool merged)
+    private void CheckBeforeAndAfterMerge(string name, List<LeanDocument> docs, Action<IndexSearcher> check)
     {
-        var mmap = new MMapDirectory(path);
-
-        if (!merged)
+        string path = SubDir("merge-equivalence-" + name);
+        using (var writer = new IndexWriter(new MMapDirectory(path), new IndexWriterConfig
         {
-            using var writer = new IndexWriter(mmap, new IndexWriterConfig { MaxBufferedDocs = 500 });
+            MaxBufferedDocs = 1,
+            MergePolicy = NoMergePolicy.Instance,
+        }))
+        {
             foreach (var doc in docs)
                 writer.AddDocument(doc);
             writer.Commit();
-            return;
         }
 
-        // Write each document into its own segment.
-        using (var writer = new IndexWriter(mmap, new IndexWriterConfig { MaxBufferedDocs = 1, MergeThreshold = int.MaxValue }))
+        Check(docs.Count);
+        MergeAllSegments(path);
+        Check(1);
+
+        void Check(int segmentCount)
         {
-            foreach (var doc in docs)
-            {
-                writer.AddDocument(doc);
-                writer.Commit();
-            }
+            using var searcher = new IndexSearcher(new MMapDirectory(path));
+            Assert.Equal(segmentCount, searcher.GetSegmentReaders().Count);
+            check(searcher);
         }
-
-        // Merge all segments synchronously via SegmentMerger.
-        var segFiles = Directory.GetFiles(path, "seg_*.seg");
-        if (segFiles.Length < 2) return;
-
-        var sourceSegments = segFiles
-            .Select(SegmentInfo.ReadFrom)
-            .OrderBy(s => int.Parse(s.SegmentId.AsSpan("seg_".Length)))
-            .ToList();
-
-        int nextOrdinal = sourceSegments.Max(s => int.Parse(s.SegmentId.AsSpan("seg_".Length))) + 1;
-        // Use the segment count as the threshold so all segments are merged into one in a single pass.
-        var merger = new SegmentMerger(mmap, mergeThreshold: sourceSegments.Count);
-        var result = merger.MaybeMerge(sourceSegments, ref nextOrdinal);
-
-        var mergedSeg = result.FirstOrDefault(
-            candidate => sourceSegments.All(src => src.SegmentId != candidate.SegmentId));
-        if (mergedSeg is null) return;
-
-        int generation = Directory.GetFiles(path, "segments_*")
-            .Select(f => int.TryParse(Path.GetFileName(f).AsSpan("segments_".Length), out int g) ? g : 0)
-            .DefaultIfEmpty(0)
-            .Max() + 1;
-
-        File.WriteAllText(
-            Path.Combine(path, $"segments_{generation}"),
-            JsonSerializer.Serialize(new { Segments = new[] { mergedSeg.SegmentId }, Generation = generation }));
-
-        var activeIds = new HashSet<string>(result.Select(s => s.SegmentId), StringComparer.Ordinal);
-        foreach (var seg in sourceSegments.Where(s => !activeIds.Contains(s.SegmentId)))
-            merger.CleanupSegmentFiles(seg);
     }
 
-    // ---- document builders ----
+    /// <summary>Calls <see cref="SegmentMerger"/> directly, so the merge has finished when this returns.</summary>
+    private static void MergeAllSegments(string path)
+    {
+        var mmap = new MMapDirectory(path);
+        var sourceSegments = IndexRecovery.RecoverLatestCommit(path, cleanupOrphans: false)!.SegmentInfos;
+        int nextOrdinal = sourceSegments.Max(static s => int.Parse(s.SegmentId.AsSpan("seg_".Length), CultureInfo.InvariantCulture)) + 1;
+        var merger = new SegmentMerger(mmap, mergeThreshold: sourceSegments.Count);
+        var merged = Assert.Single(merger.MaybeMerge([.. sourceSegments], ref nextOrdinal));
+        Assert.DoesNotContain(sourceSegments, source => source.SegmentId == merged.SegmentId);
+
+        int generation = Directory.GetFiles(path, "segments_*")
+            .Select(static f => int.TryParse(Path.GetFileName(f).AsSpan("segments_".Length), out int g) ? g : 0)
+            .Max() + 1;
+        File.WriteAllText(
+            Path.Combine(path, $"segments_{generation}"),
+            JsonSerializer.Serialize(new { Segments = new[] { merged.SegmentId }, Generation = generation }));
+        foreach (var source in sourceSegments)
+            merger.CleanupSegmentFiles(source);
+    }
+
+    private static void AssertMatches(IndexSearcher searcher, Query query, IEnumerable<int> expected)
+    {
+        var results = searcher.Search(query, 200);
+        string[] names = Names(expected);
+        Assert.Equal(names, Ids(searcher, results));
+        Assert.Equal(names.Length, results.TotalHits);
+    }
+
+    private static string[] Ids(IndexSearcher searcher, TopDocs results) =>
+        [.. results.ScoreDocs.Select(hit => searcher.GetStoredFields(hit.DocId)["id"][0]).OrderBy(static id => id, StringComparer.Ordinal)];
+
+    private static string[] Names(IEnumerable<int> numbers) =>
+        [.. numbers.Select(static n => n.ToString("D2", CultureInfo.InvariantCulture))];
+
+    private static LeanDocument NewDocument(int number)
+    {
+        var document = new LeanDocument();
+        document.Add(new StringField("id", number.ToString("D2", CultureInfo.InvariantCulture), stored: true));
+        return document;
+    }
+
+    #endregion
+
+    #region Document builders
 
     private static List<LeanDocument> BuildTextDocs(int count)
     {
         var docs = new List<LeanDocument>(count);
         for (int i = 0; i < count; i++)
         {
-            var d = new LeanDocument();
+            var d = NewDocument(i);
             d.Add(new TextField("body", i % 3 == 0 ? "the quick brown fox" : "lazy dog content"));
             docs.Add(d);
         }
@@ -322,7 +246,7 @@ public sealed class MergeEquivalenceTests : IClassFixture<TestDirectoryFixture>
         var docs = new List<LeanDocument>(count);
         for (int i = 0; i < count; i++)
         {
-            var d = new LeanDocument();
+            var d = NewDocument(i);
             d.Add(new NumericField("price", i));
             docs.Add(d);
         }
@@ -334,7 +258,7 @@ public sealed class MergeEquivalenceTests : IClassFixture<TestDirectoryFixture>
         var docs = new List<LeanDocument>(count);
         for (int i = 0; i < count; i++)
         {
-            var d = new LeanDocument();
+            var d = NewDocument(i);
             d.Add(new TextField("body", "item"));
             d.Add(new NumericField("price", i));
             docs.Add(d);
@@ -348,7 +272,7 @@ public sealed class MergeEquivalenceTests : IClassFixture<TestDirectoryFixture>
         var docs = new List<LeanDocument>(count);
         for (int i = 0; i < count; i++)
         {
-            var d = new LeanDocument();
+            var d = NewDocument(i);
             d.Add(new TextField("tag", cats[i % cats.Length]));
             docs.Add(d);
         }
@@ -361,7 +285,7 @@ public sealed class MergeEquivalenceTests : IClassFixture<TestDirectoryFixture>
         var docs = new List<LeanDocument>(count);
         for (int i = 0; i < count; i++)
         {
-            var d = new LeanDocument();
+            var d = NewDocument(i);
             d.Add(new TextField("body", "item"));
             d.Add(new StringField("category", cats[i % cats.Length]));
             d.Add(new NumericField("price", i));
@@ -369,4 +293,6 @@ public sealed class MergeEquivalenceTests : IClassFixture<TestDirectoryFixture>
         }
         return docs;
     }
+
+    #endregion
 }
