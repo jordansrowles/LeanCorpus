@@ -2,9 +2,10 @@
 adr: ADR066
 title: "Searchers check file contents after opening"
 date: 2026-12-23
-status: Proposed
+status: Accepted
 version-added: v4.3.0
 summary: "Opening an index to search checks the structure of its files at once and their contents in the background, while opening a writer still checks everything first."
+last-updated: 2026-12-23
 areas: [index, recovery, search, store]
 relates-to: [ADR026, ADR036, ADR053, ADR054]
 ---
@@ -12,7 +13,7 @@ relates-to: [ADR026, ADR036, ADR053, ADR054]
 # ADR066: Searchers check file contents after opening
 
 - **Date:** 2026-12-23
-- **Status:** Proposed
+- **Status:** Accepted
 
 ## Context
 
@@ -81,3 +82,4 @@ Backup has the opposite problem. It works out a checksum of the file it copies, 
 | Date | Type | Change | Reference |
 | --- | --- | --- | --- |
 | 2026-12-23 | Proposed | Original proposal recorded. | 4.3.0 |
+| 2026-12-23 | Accepted | Accepted as proposed. Searches continue by default when damage is found, and a structural check is enough for a searcher after a crash. | 4.3.0 |
