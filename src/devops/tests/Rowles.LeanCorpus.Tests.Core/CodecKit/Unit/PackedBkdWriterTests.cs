@@ -301,10 +301,11 @@ public sealed class PackedBkdWriterTests
             File.WriteAllBytes(blockedPath, [1]);
             string path = Path.Combine(directory, "failed.pbkd");
             using var buffer = PackedBkdTestSupport.CreateBuffer(reverse: false);
-            Assert.ThrowsAny<IOException>(() => PackedBkdWriter.Write(
+            var error = Assert.ThrowsAny<IOException>(() => PackedBkdWriter.Write(
                 path,
                 new Dictionary<string, PackedBkdFieldBuffer> { ["location"] = buffer },
                 new PackedBkdBuildOptions(1024, blockedPath, ForceSpill: true)));
+            Assert.Contains(blockedPath, error.Message, StringComparison.Ordinal);
             Assert.False(File.Exists(path));
             Assert.Equal(10, buffer.Count);
             buffer.Append(buffer.Records[..8], 10);

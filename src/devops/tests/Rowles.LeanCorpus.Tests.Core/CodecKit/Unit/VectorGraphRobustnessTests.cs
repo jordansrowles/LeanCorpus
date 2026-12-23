@@ -151,7 +151,9 @@ public sealed class VectorGraphRobustnessTests
         using var single = Build(one, Default, seed: 1, normalised: true);
         var results = new List<VectorGraphHit>();
 
-        var zero = single.Search([1f, 0f], new ArrayVectorSource(one), k: 1, ef: 1, null, evaluationBudget: 0, results);
+        var source = new CountingVectorSource(one);
+        var zero = single.Search([1f, 0f], source, k: 1, ef: 1, null, evaluationBudget: 0, results);
+        Assert.Equal(0, source.Reads);
         Assert.True(zero.BudgetExceeded);
         Assert.Equal(0, zero.DistanceEvaluations);
         Assert.Empty(results);

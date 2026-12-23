@@ -168,8 +168,8 @@ public sealed class CodecMigrationIntegrationTests : IClassFixture<TestDirectory
     //  v1 reader supplies defaults for v2 fields
     // ═══════════════════════════════════════════════════
 
-    [Fact(DisplayName = "Old version reader supplies defaults for new fields")]
-    public void OldVersionReader_SuppliesDefaults()
+    [Fact(DisplayName = "A version envelope gives each body to the reader for its version")]
+    public void VersionEnvelope_ReadsEachBodyWithItsOwnReader()
     {
         // v1 stores only one byte. v2 stores two bytes.
         // v1 reader reads one byte and defaults the second to 0xFF.

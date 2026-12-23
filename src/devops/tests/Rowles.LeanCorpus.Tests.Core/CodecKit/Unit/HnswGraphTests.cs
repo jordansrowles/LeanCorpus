@@ -509,7 +509,7 @@ public sealed class HnswGraphTests
     private static List<int> BruteForceTopK(Dictionary<int, float[]> vectors, float[] query, int k)
     {
         return vectors
-            .Select(kv => (kv.Key, Score: SimdVectorOps.DotProduct(query, kv.Value)))
+            .Select(kv => (kv.Key, Score: query.Zip(kv.Value, static (left, right) => (double)left * right).Sum()))
             .OrderByDescending(x => x.Score)
             .Take(k)
             .Select(x => x.Key)

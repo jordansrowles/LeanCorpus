@@ -93,15 +93,14 @@ public sealed class CodecFileHeaderTrailerTests : IDisposable
         var original = new byte[] { 1, 2, 3, 4, 5 };
         var path = TempFile("envelope_fallback.dat");
 
-        // Write via old envelope path
-        using (var output = new IndexOutput(path, durable: false))
-            CodecFileHeader.Write(output, CodecFormats.BinaryDocValues, original);
+        // Version 1, a zigzag length of 5, then the body: what releases before the trailer format wrote.
+        File.WriteAllBytes(path, [1, 10, .. original]);
 
-        // Read via ReadBody — should detect envelope format
+        // ReadBody detects the envelope format
         using var input = new IndexInput(path);
         var result = CodecFileHeader.ReadBody(input);
 
-        Assert.Equal(CodecConstants.BinaryDocValuesVersion, result.Version);
+        Assert.Equal(1, result.Version);
         Assert.Equal(original, result.Body);
     }
 
@@ -163,7 +162,7 @@ public sealed class CodecFileHeaderTrailerTests : IDisposable
         // ReadBody should fail: trailer check fails (file too short),
         // envelope fallback fails because ReadVarInt64 can't read past EOF.
         using var input = new IndexInput(path);
-        Assert.ThrowsAny<Exception>(() => CodecFileHeader.ReadBody(input));
+        Assert.Throws<EndOfStreamException>(() => CodecFileHeader.ReadBody(input));
     }
 
     [Fact(DisplayName = "ReadBody rejects corrupt trailer length")]

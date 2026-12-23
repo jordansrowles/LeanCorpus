@@ -176,7 +176,7 @@ public sealed class QuantisationRoundTripTests : IClassFixture<TestDirectoryFixt
     [InlineData(127)]
     [InlineData(128)]
     [InlineData(129)]
-    public void BBQ_WriterOverloads_MatchMemorySourceAndMappedReader(int dimension)
+    public void BBQ_HistoricalFiles_MatchTheVectorsTheyWereWrittenFrom(int dimension)
     {
         const int docCount = 6;
         int[] vectorDocIds = [0, 2, 5];
@@ -200,16 +200,10 @@ public sealed class QuantisationRoundTripTests : IClassFixture<TestDirectoryFixt
             Assert.InRange(Math.Abs(centroid[index] - referenceCentroid), 0d, 1e-7d);
         }
 
-        string floatPath = TempFile($"bbq_parity_source_{dimension}.vec");
         string streamingPath = TempFile($"bbq_parity_stream_{dimension}.vq");
         string dictionaryPath = TempFile($"bbq_parity_dictionary_{dimension}.vq");
-        VectorWriter.WriteField(floatPath, docCount, dimension, vectors);
-        using (var vectorReader = VectorReader.Open(floatPath))
-        {
-            var source = new VectorReaderSource(vectorReader);
-            HistoricalBbqVectorFixtures.CopyLegacySource(streamingPath, docCount, dimension);
-        }
-        HistoricalBbqVectorFixtures.CopyLegacyDictionary(dictionaryPath, docCount, dimension);
+        HistoricalBbqVectorFixtures.CopyLegacySource(streamingPath, docCount, dimension, "BBQ_WriterOverloads_MatchMemorySourceAndMappedReader");
+        HistoricalBbqVectorFixtures.CopyLegacyDictionary(dictionaryPath, docCount, dimension, "BBQ_WriterOverloads_MatchMemorySourceAndMappedReader");
 
         Assert.Equal(File.ReadAllBytes(dictionaryPath), File.ReadAllBytes(streamingPath));
 

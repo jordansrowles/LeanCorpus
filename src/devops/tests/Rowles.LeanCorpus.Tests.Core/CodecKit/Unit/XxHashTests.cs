@@ -249,7 +249,8 @@ public class XxHashTests
     {
         var provider = CodecRegistry.Default.GetChecksumProvider(ChecksumAlgorithms.XxHash32);
         byte[] data = Encoding.ASCII.GetBytes("message digest");
-        byte[] checksum = provider.Compute(new ReadOnlySequence<byte>(data));
+        byte[] checksum = [0x94, 0x84, 0x94, 0x7C];
+        Assert.Equal(checksum, provider.Compute(new ReadOnlySequence<byte>(data)));
         Assert.True(provider.Verify(new ReadOnlySequence<byte>(data), checksum));
     }
 
@@ -273,7 +274,8 @@ public class XxHashTests
     {
         var provider = CodecRegistry.Default.GetChecksumProvider(ChecksumAlgorithms.XxHash64);
         byte[] data = Encoding.ASCII.GetBytes("message digest");
-        byte[] checksum = provider.Compute(new ReadOnlySequence<byte>(data));
+        byte[] checksum = [0xBE, 0xB3, 0xEE, 0xFC, 0x28, 0xD7, 0x6E, 0x06];
+        Assert.Equal(checksum, provider.Compute(new ReadOnlySequence<byte>(data)));
         Assert.True(provider.Verify(new ReadOnlySequence<byte>(data), checksum));
     }
 
@@ -307,42 +309,32 @@ public class XxHashTests
 
     // ─── All-zero and all-0xFF payloads ─────────────────────────
 
-    [Fact(DisplayName = "XxHash32 all-zero payload produces non-zero non-crashing result")]
+    [Fact(DisplayName = "XxHash32 all-zero payload matches the reference value")]
     public void XxHash32_AllZero()
     {
-        byte[] d = new byte[256];
-        uint h = XxHash32.Compute(d);
-        Assert.NotEqual(0u, h);
-        Assert.Equal(h, XxHash32.Compute(d));
+        Assert.Equal(0xCEA24005u, XxHash32.Compute(new byte[256]));
     }
 
-    [Fact(DisplayName = "XxHash64 all-zero payload produces non-zero non-crashing result")]
+    [Fact(DisplayName = "XxHash64 all-zero payload matches the reference value")]
     public void XxHash64_AllZero()
     {
-        byte[] d = new byte[256];
-        ulong h = XxHash64.Compute(d);
-        Assert.NotEqual(0ul, h);
-        Assert.Equal(h, XxHash64.Compute(d));
+        Assert.Equal(0x34C0D99CF5A71A60ul, XxHash64.Compute(new byte[256]));
     }
 
-    [Fact(DisplayName = "XxHash32 all-0xFF payload produces non-zero non-crashing result")]
+    [Fact(DisplayName = "XxHash32 all-0xFF payload matches the reference value")]
     public void XxHash32_AllFF()
     {
         byte[] d = new byte[256];
         Array.Fill(d, (byte)0xFF);
-        uint h = XxHash32.Compute(d);
-        Assert.NotEqual(0u, h);
-        Assert.Equal(h, XxHash32.Compute(d));
+        Assert.Equal(0x27767314u, XxHash32.Compute(d));
     }
 
-    [Fact(DisplayName = "XxHash64 all-0xFF payload produces non-zero non-crashing result")]
+    [Fact(DisplayName = "XxHash64 all-0xFF payload matches the reference value")]
     public void XxHash64_AllFF()
     {
         byte[] d = new byte[256];
         Array.Fill(d, (byte)0xFF);
-        ulong h = XxHash64.Compute(d);
-        Assert.NotEqual(0ul, h);
-        Assert.Equal(h, XxHash64.Compute(d));
+        Assert.Equal(0x07E978883FE453A5ul, XxHash64.Compute(d));
     }
 
     // ─── Thread safety for providers ────────────────────────────

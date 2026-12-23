@@ -79,20 +79,20 @@ public sealed class CodecContextTests
         Assert.Equal(2, secondAgain);
     }
 
-    public static TheoryData<string, byte[]> RejectedPrimitiveInputs => new()
+    public static TheoryData<string, byte[], CodecErrorCode> RejectedPrimitiveInputs => new()
     {
-        { "Bool", [0x02] },
-        { "Bool", [0xFF] },
-        { "Utf8String", [0x61, 0xFF, 0x62] },
-        { "Utf8BytesOwned", [0xC3, 0x28, 0x61] },
-        { "Magic", [0x01, 0x02, 0x04] },
-        { "Padding", [0xAA, 0xAA, 0x00] },
+        { "Bool", [0x02], CodecErrorCode.InvalidBoolean },
+        { "Bool", [0xFF], CodecErrorCode.InvalidBoolean },
+        { "Utf8String", [0x61, 0xFF, 0x62], CodecErrorCode.InvalidUtf8 },
+        { "Utf8BytesOwned", [0xC3, 0x28, 0x61], CodecErrorCode.InvalidUtf8 },
+        { "Magic", [0x01, 0x02, 0x04], CodecErrorCode.MagicMismatch },
+        { "Padding", [0xAA, 0xAA, 0x00], CodecErrorCode.InvalidPadding },
     };
 
     // Replays from #126, for example {"Kind":"Overwrite","Offset":1,"Length":1,"Payload":"/w=="} against Codec.Bool.
     [Theory(DisplayName = "A rejected primitive leaves the reader before the value")]
     [MemberData(nameof(RejectedPrimitiveInputs))]
-    public void RejectedPrimitive_LeavesReaderInPlace(string codec, byte[] value)
+    public void RejectedPrimitive_LeavesReaderInPlace(string codec, byte[] value, CodecErrorCode expected)
     {
         byte[] data = [0x42, .. value];
         var reader = new SequenceReader<byte>(new ReadOnlySequence<byte>(data));
@@ -113,7 +113,7 @@ public sealed class CodecContextTests
         }
         catch (CodecException error) { ex = error; }
 
-        Assert.NotNull(ex);
+        Assert.Equal(expected, ex?.ErrorCode);
         Assert.Equal(1L, reader.Consumed);
         Assert.Equal(value, reader.UnreadSequence.ToArray());
     }

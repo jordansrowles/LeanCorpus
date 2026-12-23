@@ -1,4 +1,5 @@
 using System.Buffers;
+using CodecUnit = Rowles.LeanCorpus.Codecs.CodecKit.Codecs.Unit;
 using Rowles.LeanCorpus.Codecs.CodecKit.Codecs;
 using Rowles.LeanCorpus.Codecs.CodecKit.Enums;
 using Rowles.LeanCorpus.Codecs.CodecKit.Exceptions;
@@ -140,13 +141,13 @@ public sealed class FrameScanResultTests
     [Fact(DisplayName = "FrameScanResult: Single valid frame offset is preserved")]
     public void SingleFrame_OffsetPreserved()
     {
-        var source = new ReadOnlySequence<byte>([0x05, 0x00, 0x00, 0x00]);
-        IReadOnlyList<FrameScanResult<int>> results = CodecRecovery.ScanFrames(source, Codec.Int32LE);
+        // Two bytes that are no frame come first, so the frame starts at 2.
+        var frame = Codec.Record<int>().Field("magic", static _ => CodecUnit.Value, Codec.Magic(0xCA, 0xFE)).Field("value", static value => value, Codec.Int32LE).Build(static (CodecUnit _, int value) => value);
+        var source = new ReadOnlySequence<byte>([0x01, 0x02, 0xCA, 0xFE, 0x05, 0x00, 0x00, 0x00]);
+        IReadOnlyList<FrameScanResult<int>> results = CodecRecovery.ScanFrames(source, frame);
 
-        Assert.Single(results);
-        Assert.True(results[0].Success);
-        Assert.Equal(0, results[0].Offset);
-        Assert.Equal(5, results[0].Value);
+        Assert.Equal([(0L, false), (1L, false), (2L, true)], results.Select(static result => (result.Offset, result.Success)));
+        Assert.Equal(5, results[2].Value);
     }
 
     [Fact(DisplayName = "FrameScanResult: Failure carries CodecErrorCode details")]

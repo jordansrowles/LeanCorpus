@@ -138,9 +138,12 @@ public sealed class DocValuesUntrustedCountTests : IDisposable
             _ => throw new ArgumentOutOfRangeException(nameof(kind)),
         };
 
-        Assert.Equal(CodecFileErrorCode.SemanticValidationFailure, Assert.Throws<CodecFileException>(read).ErrorCode);
-        Assert.Equal(CodecFileErrorCode.SemanticValidationFailure, Assert.Throws<CodecFileException>(readTerms).ErrorCode);
-        Assert.Equal(CodecFileErrorCode.SemanticValidationFailure, Assert.Throws<CodecFileException>(enumerate).ErrorCode);
+        foreach (Action action in new[] { read, readTerms, enumerate })
+        {
+            var error = Assert.Throws<CodecFileException>(action);
+            Assert.Equal(CodecFileErrorCode.SemanticValidationFailure, error.ErrorCode);
+            Assert.Contains("declares 3 documents, but its segment declares 1", error.Message, StringComparison.Ordinal);
+        }
     }
 
     private static byte[] CreateBitmapWithTruncatedChunkTable(int chunkCount)

@@ -65,6 +65,7 @@ public sealed class TermDictionaryFuzzTests : IClassFixture<ChaosDirectoryFixtur
 
         var lookup = TermDictionaryReader.Open(basePath + ".dic");
         bool ok = lookup.TryGetPostingsOffset(missingTerm, out long offset);
-        Assert.True(!ok || offset < 0, $"Missing term '{missingTerm}' unexpectedly found at offset {offset}");
+        Assert.False(ok, $"Missing term '{missingTerm}' was reported as found at offset {offset}");
+        Assert.All(distinct, term => Assert.True(lookup.TryGetPostingsOffset(term, out long found) && found == offsets[term], term));
     }
 }
