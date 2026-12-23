@@ -29,5 +29,6 @@
 ### Deprecated
 
 - Deprecated `PostingsSkipInterval`, which has no effect: skip points are always 128 documents apart. It will be removed in 5.0.0. ([11245956a](https://github.com/jordansrowles/LeanCorpus/commit/11245956a))
+- Deprecated `AnalyserInternCacheSize`, which has no effect: the analyser creates no strings to cache. It will be removed in 5.0.0. ([c810244ec](https://github.com/jordansrowles/LeanCorpus/commit/c810244ec))
 
 ### Security
