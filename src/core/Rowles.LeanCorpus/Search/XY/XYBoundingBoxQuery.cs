@@ -23,7 +23,7 @@ public sealed class XYBoundingBoxQuery : Query
         => obj is XYBoundingBoxQuery query
             && query.Field == Field
             && query.Bounds == Bounds
-            && Boost.Equals(query.Boost);
+            && HasSameBoost(query);
 
     /// <inheritdoc/>
     public override int GetHashCode()

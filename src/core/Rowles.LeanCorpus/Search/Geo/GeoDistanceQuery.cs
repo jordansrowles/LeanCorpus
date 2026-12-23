@@ -38,7 +38,7 @@ public sealed class GeoDistanceQuery : Query
         => obj is GeoDistanceQuery q &&
            q.Field == Field && q.CentreLat == CentreLat &&
            q.CentreLon == CentreLon && q.RadiusMetres == RadiusMetres &&
-           Boost.Equals(q.Boost);
+           HasSameBoost(q);
 
     /// <inheritdoc/>
     public override int GetHashCode()

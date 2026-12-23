@@ -32,7 +32,7 @@ public sealed class XYDistanceQuery : Query
             && query.Field == Field
             && query.Centre == Centre
             && query.Radius == Radius
-            && Boost.Equals(query.Boost);
+            && HasSameBoost(query);
 
     /// <inheritdoc/>
     public override int GetHashCode()

@@ -40,7 +40,8 @@ public sealed class GeoBoundingBoxQuery : Query
     public override bool Equals(object? obj)
         => obj is GeoBoundingBoxQuery q &&
            q.Field == Field && q.MinLat == MinLat && q.MaxLat == MaxLat &&
-           MinLon.Equals(q.MinLon) && MaxLon.Equals(q.MaxLon) && Boost.Equals(q.Boost);
+           HasSameBoost(q) &&
+           q.MinLon == MinLon && q.MaxLon == MaxLon; // NOSONAR S1244: equal queries have exactly the same bounds
 
     /// <inheritdoc/>
     public override int GetHashCode()
