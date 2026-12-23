@@ -139,7 +139,9 @@ public sealed class LeanCorpusOptionsTests
         Assert.Equal(64, writer.PostingsSkipInterval);
 #pragma warning restore CS0618
         Assert.Equal(128, writer.BKDMaxLeafSize);
+#pragma warning disable CS0618 // The ignored setting must stay accepted until 5.0.
         Assert.Equal(77, writer.AnalyserInternCacheSize);
+#pragma warning restore CS0618
         Assert.Equal(1200, writer.MaxTokensPerDocument);
         Assert.Equal(TokenBudgetPolicy.Reject, writer.TokenBudgetPolicy);
         Assert.Equal(7, writer.MergeThreshold);

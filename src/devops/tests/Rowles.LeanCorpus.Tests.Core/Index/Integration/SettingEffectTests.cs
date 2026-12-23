@@ -146,7 +146,9 @@ public sealed class SettingEffectTests : IClassFixture<TestDirectoryFixture>
         {
             DurableCommits = false,
             DefaultAnalyser = new StandardAnalyser(stopWords: ["fox"]),
+#pragma warning disable CS0618 // The ignored setting must stay accepted until 5.0.
             AnalyserInternCacheSize = 8192,
+#pragma warning restore CS0618
         }, theHits: 1, foxHits: 0);
 
     private static void AssertHits(string path, IndexWriterConfig config, int theHits, int foxHits)

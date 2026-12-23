@@ -49,7 +49,9 @@ public sealed class LeanCorpusDefaultsExpansionTests
 #pragma warning restore CS0618
             Assert.Equal(10, writer.MergeThreshold);
             Assert.Equal(512, writer.BKDMaxLeafSize);
+#pragma warning disable CS0618 // The ignored setting must stay accepted until 5.0.
             Assert.Equal(4_096, writer.AnalyserInternCacheSize);
+#pragma warning restore CS0618
             Assert.Equal(0, writer.MaxTokensPerDocument);
             Assert.Equal(TokenBudgetPolicy.Truncate, writer.TokenBudgetPolicy);
             Assert.Equal(0, writer.MergeThrottleSegments);
@@ -121,7 +123,9 @@ public sealed class LeanCorpusDefaultsExpansionTests
                 options.IndexWriter.PostingsSkipInterval = 64;
 #pragma warning restore CS0618
                 options.IndexWriter.BKDMaxLeafSize = 1_024;
+#pragma warning disable CS0618 // The ignored setting must stay accepted until 5.0.
                 options.IndexWriter.AnalyserInternCacheSize = 128;
+#pragma warning restore CS0618
                 options.IndexWriter.MaxTokensPerDocument = 10;
                 options.IndexWriter.TokenBudgetPolicy = TokenBudgetPolicy.Reject;
                 options.IndexWriter.MergeThreshold = 7;
@@ -161,7 +165,9 @@ public sealed class LeanCorpusDefaultsExpansionTests
             Assert.Equal(64, config.PostingsSkipInterval);
 #pragma warning restore CS0618
             Assert.Equal(1_024, config.BKDMaxLeafSize);
+#pragma warning disable CS0618 // The ignored setting must stay accepted until 5.0.
             Assert.Equal(128, config.AnalyserInternCacheSize);
+#pragma warning restore CS0618
             Assert.Equal(10, config.MaxTokensPerDocument);
             Assert.Equal(TokenBudgetPolicy.Reject, config.TokenBudgetPolicy);
             Assert.Equal(7, config.MergeThreshold);

@@ -51,7 +51,9 @@ public sealed class IndexWriterConfig
         PostingsSkipInterval = Effective(defaults.PostingsSkipInterval, PostingsSkipInterval);
 #pragma warning restore CS0618
         BKDMaxLeafSize = Effective(defaults.BKDMaxLeafSize, BKDMaxLeafSize);
+#pragma warning disable CS0618 // The ignored analyser cache size stays accepted until 5.0.
         AnalyserInternCacheSize = Effective(defaults.AnalyserInternCacheSize, AnalyserInternCacheSize);
+#pragma warning restore CS0618
         MaxTokensPerDocument = Effective(defaults.MaxTokensPerDocument, MaxTokensPerDocument);
         TokenBudgetPolicy = Effective(defaults.TokenBudgetPolicy, TokenBudgetPolicy.Truncate);
         MergeThreshold = Effective(defaults.MergeThreshold, MergeThreshold);
@@ -307,6 +309,8 @@ public sealed class IndexWriterConfig
     /// Has no effect. The analyser passes tokens on without creating strings, so there is no cache to size.
     /// Default: 4096.
     /// </summary>
+    [RemoveIn("5.0.0")]
+    [Obsolete("The analyser creates no strings to cache, so this setting has no effect. It will be removed in 5.0.")]
     public int AnalyserInternCacheSize { get; set; } = 4096;
 
     /// <summary>
@@ -484,8 +488,10 @@ public sealed class IndexWriterConfig
         if (BKDMaxLeafSize < 2)
             throw new ArgumentException("BKDMaxLeafSize must be at least 2.", nameof(BKDMaxLeafSize));
 
+#pragma warning disable CS0618 // The ignored analyser cache size stays accepted until 5.0.
         if (AnalyserInternCacheSize < 0)
             throw new ArgumentException("AnalyserInternCacheSize must not be negative.", nameof(AnalyserInternCacheSize));
+#pragma warning restore CS0618
 
         if (MaxTokensPerDocument < 0)
             throw new ArgumentException("MaxTokensPerDocument must not be negative.", nameof(MaxTokensPerDocument));

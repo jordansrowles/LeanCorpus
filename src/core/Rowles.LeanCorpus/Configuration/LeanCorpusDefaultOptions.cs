@@ -128,7 +128,9 @@ public sealed class IndexWriterDefaultOptions
         PostingsSkipInterval = Get(snapshot.PostingsSkipInterval);
 #pragma warning restore CS0618
         BKDMaxLeafSize = Get(snapshot.BKDMaxLeafSize);
+#pragma warning disable CS0618 // The ignored analyser cache size stays accepted until 5.0.
         AnalyserInternCacheSize = Get(snapshot.AnalyserInternCacheSize);
+#pragma warning restore CS0618
         MaxTokensPerDocument = Get(snapshot.MaxTokensPerDocument);
         TokenBudgetPolicy = Get(snapshot.TokenBudgetPolicy);
         MergeThreshold = Get(snapshot.MergeThreshold);
@@ -182,7 +184,9 @@ public sealed class IndexWriterDefaultOptions
     public int? PostingsSkipInterval { get; set; }
     /// <summary>Gets or sets the BKD leaf size.</summary>
     public int? BKDMaxLeafSize { get; set; }
-    /// <summary>Gets or sets the analyser intern-cache size.</summary>
+    /// <summary>Has no effect. The analyser creates no strings to cache.</summary>
+    [RemoveIn("5.0.0")]
+    [Obsolete("The analyser creates no strings to cache, so this setting has no effect. It will be removed in 5.0.")]
     public int? AnalyserInternCacheSize { get; set; }
     /// <summary>Gets or sets the maximum tokens per document.</summary>
     public int? MaxTokensPerDocument { get; set; }
@@ -241,7 +245,9 @@ public sealed class IndexWriterDefaultOptions
             PostingsSkipInterval = ToOverride(PostingsSkipInterval),
 #pragma warning restore CS0618
             BKDMaxLeafSize = ToOverride(BKDMaxLeafSize),
+#pragma warning disable CS0618 // The ignored analyser cache size stays accepted until 5.0.
             AnalyserInternCacheSize = ToOverride(AnalyserInternCacheSize),
+#pragma warning restore CS0618
             MaxTokensPerDocument = ToOverride(MaxTokensPerDocument),
             TokenBudgetPolicy = ToOverride(TokenBudgetPolicy),
             MergeThreshold = ToOverride(MergeThreshold),

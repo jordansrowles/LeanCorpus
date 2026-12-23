@@ -54,7 +54,8 @@ public sealed class LeanCorpusIndexWriterSettings
     /// <summary>Gets or sets <see cref="IndexWriterConfig.BKDMaxLeafSize"/>.</summary>
     public int? BKDMaxLeafSize { get; set; }
 
-    /// <summary>Gets or sets <see cref="IndexWriterConfig.AnalyserInternCacheSize"/>.</summary>
+    /// <summary>Has no effect. The analyser creates no strings to cache.</summary>
+    [Obsolete("The analyser creates no strings to cache, so this setting has no effect. It will be removed in 5.0.")]
     public int? AnalyserInternCacheSize { get; set; }
 
     /// <summary>Gets or sets <see cref="IndexWriterConfig.MaxTokensPerDocument"/>.</summary>
@@ -115,7 +116,9 @@ public sealed class LeanCorpusIndexWriterSettings
         target.PostingsSkipInterval = PostingsSkipInterval ?? target.PostingsSkipInterval;
 #pragma warning restore CS0618
         target.BKDMaxLeafSize = BKDMaxLeafSize ?? target.BKDMaxLeafSize;
+#pragma warning disable CS0618 // The ignored analyser cache size stays accepted until 5.0.
         target.AnalyserInternCacheSize = AnalyserInternCacheSize ?? target.AnalyserInternCacheSize;
+#pragma warning restore CS0618
         target.MaxTokensPerDocument = MaxTokensPerDocument ?? target.MaxTokensPerDocument;
         target.TokenBudgetPolicy = TokenBudgetPolicy ?? target.TokenBudgetPolicy;
         target.MergeThreshold = MergeThreshold ?? target.MergeThreshold;
