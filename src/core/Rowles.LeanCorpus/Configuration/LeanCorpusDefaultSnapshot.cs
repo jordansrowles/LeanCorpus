@@ -102,6 +102,9 @@ internal sealed record IndexSearcherDefaultsSnapshot
     internal DefaultOverride<bool> ParallelSearch { get; init; } = DefaultOverride<bool>.Unset;
     internal DefaultOverride<int> MaxConcurrency { get; init; } = DefaultOverride<int>.Unset;
     internal DefaultOverride<bool> EnableBlockMaxWand { get; init; } = DefaultOverride<bool>.Unset;
+    internal DefaultOverride<FileCheckMode> FileCheckMode { get; init; } = DefaultOverride<FileCheckMode>.Unset;
+    internal DefaultOverride<int> FileCheckMegabytesPerSecond { get; init; } = DefaultOverride<int>.Unset;
+    internal DefaultOverride<DamagedFilePolicy> DamagedFilePolicy { get; init; } = DefaultOverride<DamagedFilePolicy>.Unset;
     internal DefaultOverride<int> MaxCachedSegmentReaders { get; init; } = DefaultOverride<int>.Unset;
     internal DefaultOverride<long> MaxCachedSegmentReaderBytes { get; init; } = DefaultOverride<long>.Unset;
     internal QueryCacheDefaultsSnapshot QueryCache { get; init; } = QueryCacheDefaultsSnapshot.BuiltIn;

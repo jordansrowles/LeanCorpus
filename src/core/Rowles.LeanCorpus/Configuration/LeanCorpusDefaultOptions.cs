@@ -399,6 +399,9 @@ public sealed class IndexSearcherDefaultOptions
         ParallelSearch = snapshot.ParallelSearch.IsSet ? snapshot.ParallelSearch.Value : null;
         MaxConcurrency = snapshot.MaxConcurrency.IsSet ? snapshot.MaxConcurrency.Value : null;
         EnableBlockMaxWand = snapshot.EnableBlockMaxWand.IsSet ? snapshot.EnableBlockMaxWand.Value : null;
+        FileCheckMode = snapshot.FileCheckMode.IsSet ? snapshot.FileCheckMode.Value : null;
+        FileCheckMegabytesPerSecond = snapshot.FileCheckMegabytesPerSecond.IsSet ? snapshot.FileCheckMegabytesPerSecond.Value : null;
+        DamagedFilePolicy = snapshot.DamagedFilePolicy.IsSet ? snapshot.DamagedFilePolicy.Value : null;
         MaxCachedSegmentReaders = snapshot.MaxCachedSegmentReaders.IsSet ? snapshot.MaxCachedSegmentReaders.Value : null;
         MaxCachedSegmentReaderBytes = snapshot.MaxCachedSegmentReaderBytes.IsSet ? snapshot.MaxCachedSegmentReaderBytes.Value : null;
         QueryCache = new(snapshot.QueryCache);
@@ -410,6 +413,12 @@ public sealed class IndexSearcherDefaultOptions
     public int? MaxConcurrency { get; set; }
     /// <summary>Gets or sets whether Block-Max WAND is enabled.</summary>
     public bool? EnableBlockMaxWand { get; set; }
+    /// <summary>Gets or sets when file contents are checked against their checksums.</summary>
+    public FileCheckMode? FileCheckMode { get; set; }
+    /// <summary>Gets or sets the background check's speed limit, in megabytes a second.</summary>
+    public int? FileCheckMegabytesPerSecond { get; set; }
+    /// <summary>Gets or sets what happens when the background check finds a damaged file.</summary>
+    public DamagedFilePolicy? DamagedFilePolicy { get; set; }
     /// <summary>Gets or sets the bounded segment-reader cache size.</summary>
     public int? MaxCachedSegmentReaders { get; set; }
     /// <summary>Gets or sets the retained-byte limit for heavy segment-reader states.</summary>
@@ -423,6 +432,9 @@ public sealed class IndexSearcherDefaultOptions
             ParallelSearch = ToOverride(ParallelSearch),
             MaxConcurrency = ToOverride(MaxConcurrency),
             EnableBlockMaxWand = ToOverride(EnableBlockMaxWand),
+            FileCheckMode = ToOverride(FileCheckMode),
+            FileCheckMegabytesPerSecond = ToOverride(FileCheckMegabytesPerSecond),
+            DamagedFilePolicy = ToOverride(DamagedFilePolicy),
             MaxCachedSegmentReaders = ToOverride(MaxCachedSegmentReaders),
             MaxCachedSegmentReaderBytes = ToOverride(MaxCachedSegmentReaderBytes),
             QueryCache = QueryCache.ToSnapshot(),

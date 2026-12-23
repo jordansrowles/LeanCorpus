@@ -84,6 +84,7 @@ public static class IndexBackup
     private static IndexBackupManifest CreateManifestCore(
         string indexDirectoryPath,
         IndexBackupOptions options,
+        bool checkContents = false,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -105,6 +106,7 @@ public static class IndexBackup
         var entries = new Dictionary<string, IndexBackupFileEntry>(StringComparer.Ordinal);
         AddEntry(entries, sourceDirectory, Path.GetFileName(selectedCommit.FilePath), null, "commit", isRequired: true, isCommitFile: true);
 
+        using var checkedDirectory = checkContents ? new MMapDirectory(sourceDirectory) : null;
         for (int i = 0; i < commitData.Segments.Count; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -118,6 +120,10 @@ public static class IndexBackup
             var deletionState = DeletionStateValidator.Validate(Path.Combine(sourceDirectory, segmentId), segmentInfo);
             if (!deletionState.IsValid)
                 throw new InvalidDataException(deletionState.Message ?? $"Deletion state for segment '{segmentId}' is invalid.", deletionState.Exception);
+
+            // The manifest's own checksums describe the files as they are, so they would vouch for a damaged one.
+            if (checkedDirectory is not null)
+                FileContentChecker.EnsureUndamaged(checkedDirectory, new SegmentDescriptor(segmentInfo), CodecCatalog.Default, cancellationToken);
 
             var requiredExtensions = segmentInfo.IsCompoundFile
                 ? new[] { ".seg", ".cfs" }
@@ -278,7 +284,7 @@ public static class IndexBackup
             {
                 try
                 {
-                    manifest = CreateManifestCore(sourceDirectory, options, cancellationToken);
+                    manifest = CreateManifestCore(sourceDirectory, options, checkContents: true, cancellationToken);
                     if (!backupDirectoryPrepared)
                     {
                         PrepareDirectory(backupDirectory, options.OverwriteBackupDirectory, "Backup");

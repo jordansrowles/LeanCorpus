@@ -410,6 +410,7 @@ public sealed partial class IndexSearcher : IDisposable
 
             if (config.EnableQueryCache)
                 _queryCache = config.SharedCache ?? new QueryCache(config.QueryCacheMaxEntries);
+            StartFileCheck();
         }
         catch
         {
@@ -1455,10 +1456,45 @@ public sealed partial class IndexSearcher : IDisposable
 
     private IndexRecovery.RecoveryResult? LoadLatestCommitWithGeneration()
     {
-        return IndexRecovery.RecoverLatestCommit(
-            _directory.DirectoryPath,
-            cleanupOrphans: false,
-            catalog: _config.CodecCatalog);
+        return IndexRecovery.RecoverForSearch(_directory.DirectoryPath, _config.CodecCatalog, _config.FileCheckMode);
+    }
+
+    private FileContentChecker? _fileChecker;
+
+    /// <summary>The background check of this searcher's files, or null when there is none.</summary>
+    internal FileContentChecker? FileChecker => _fileChecker;
+
+    private void StartFileCheck()
+    {
+        if (_config.FileCheckMode != FileCheckMode.Background || _readers.Count == 0)
+            return;
+
+        _fileChecker = new FileContentChecker(
+            _directory,
+            _readers.Select(static reader => reader.Descriptor).ToArray(),
+            _config.CodecCatalog,
+            _config.FileCheckMegabytesPerSecond * 1_000_000L,
+            OnFileDamaged);
+        _fileChecker.Start();
+    }
+
+    private void OnFileDamaged(DamagedFile file, bool firstFound)
+    {
+        if (_config.DamagedFilePolicy == DamagedFilePolicy.FailSearches)
+        {
+            foreach (var reader in _readers)
+            {
+                if (reader.Descriptor.SegmentId.Equals(file.SegmentId, StringComparison.Ordinal))
+                    reader.FailReads($"index file '{file.FileName}' is damaged: {file.Reason}");
+            }
+        }
+
+        if (!firstFound)
+            return;
+
+        Diagnostics.LeanCorpusActivitySource.TraceFileDamaged(file);
+        try { _config.FileDamaged?.Invoke(file); }
+        catch (Exception exception) { Diagnostics.LeanCorpusActivitySource.TraceSwallowed(exception, "damaged file callback"); }
     }
 
     private List<string> LoadLatestCommit()
@@ -1471,6 +1507,9 @@ public sealed partial class IndexSearcher : IDisposable
     public void Dispose()
     {
         List<Exception>? failures = null;
+
+        // The check reads files that the snapshot lease below keeps on disk.
+        _fileChecker?.Dispose();
         foreach (var reader in _readers)
         {
             try { reader.Dispose(); }

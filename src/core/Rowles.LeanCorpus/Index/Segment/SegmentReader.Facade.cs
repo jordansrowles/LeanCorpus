@@ -148,6 +148,19 @@ public sealed partial class SegmentReader : IDisposable
     /// <summary>Gets process-wide entry and eviction metrics for qualified-term interning.</summary>
     public static CacheMetricsSnapshot QualifiedTermCacheMetrics => SegmentReaderState.QualifiedTermCacheMetrics;
 
+    private volatile string? _damage;
+
+    /// <summary>Makes every later read of this segment fail, because one of its files is damaged.</summary>
+    internal void FailReads(string damage) => _damage = damage;
+
+    private void ThrowIfDamaged()
+    {
+        if (_damage is { } damage)
+            throw new InvalidDataException($"Segment '{_info.SegmentId}' cannot be searched: {damage}");
+    }
+
+    internal SegmentDescriptor Descriptor => _info;
+
     /// <summary>Gets the directory this reader was opened from.</summary>
     internal MMapDirectory Directory => _directory;
 
@@ -236,6 +249,7 @@ public sealed partial class SegmentReader : IDisposable
         if (TryGetFastState(out var pinnedState))
             return new SegmentReaderLease(pinnedState);
 
+        ThrowIfDamaged();
         var operationLease = _operations.Acquire(this);
         LifetimeLease directoryLease = default;
         try
@@ -272,6 +286,7 @@ public sealed partial class SegmentReader : IDisposable
             return new SegmentQueryLease(queryPins, nestedToken);
         }
 
+        ThrowIfDamaged();
         var operationLease = _operations.Acquire(this);
         LifetimeLease directoryLease = default;
         BoundedLruCache<string, SegmentReaderState>.Lease cacheLease = default;

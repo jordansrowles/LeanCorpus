@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Index;
 using Rowles.LeanCorpus.Search.Searcher;
 
 namespace Rowles.LeanCorpus.Configuration.Settings;
@@ -13,6 +14,15 @@ public sealed class LeanCorpusIndexSearcherSettings
 
     /// <summary>Gets or sets <see cref="IndexSearcherConfig.EnableBlockMaxWand"/>.</summary>
     public bool? EnableBlockMaxWand { get; set; }
+
+    /// <summary>Gets or sets <see cref="IndexSearcherConfig.FileCheckMode"/>.</summary>
+    public FileCheckMode? FileCheckMode { get; set; }
+
+    /// <summary>Gets or sets <see cref="IndexSearcherConfig.FileCheckMegabytesPerSecond"/>.</summary>
+    public int? FileCheckMegabytesPerSecond { get; set; }
+
+    /// <summary>Gets or sets <see cref="IndexSearcherConfig.DamagedFilePolicy"/>.</summary>
+    public DamagedFilePolicy? DamagedFilePolicy { get; set; }
 
     /// <summary>Gets or sets <see cref="IndexSearcherConfig.MaxCachedSegmentReaders"/>.</summary>
     public int? MaxCachedSegmentReaders { get; set; }
@@ -31,6 +41,9 @@ public sealed class LeanCorpusIndexSearcherSettings
         target.ParallelSearch = ParallelSearch ?? target.ParallelSearch;
         target.MaxConcurrency = MaxConcurrency ?? target.MaxConcurrency;
         target.EnableBlockMaxWand = EnableBlockMaxWand ?? target.EnableBlockMaxWand;
+        target.FileCheckMode = FileCheckMode ?? target.FileCheckMode;
+        target.FileCheckMegabytesPerSecond = FileCheckMegabytesPerSecond ?? target.FileCheckMegabytesPerSecond;
+        target.DamagedFilePolicy = DamagedFilePolicy ?? target.DamagedFilePolicy;
         target.MaxCachedSegmentReaders = MaxCachedSegmentReaders ?? target.MaxCachedSegmentReaders;
         target.MaxCachedSegmentReaderBytes = MaxCachedSegmentReaderBytes ?? target.MaxCachedSegmentReaderBytes;
         target.QueryCache.Enabled = EnableQueryCache ?? target.QueryCache.Enabled;

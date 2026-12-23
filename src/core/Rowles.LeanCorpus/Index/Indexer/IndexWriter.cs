@@ -1242,6 +1242,8 @@ public sealed partial class IndexWriter : IDisposable
     internal ref long PreparedContentToken => ref _preparedContentToken;
     internal ref long PreparedRollbackContentToken => ref _preparedRollbackContentToken;
     internal ref List<SegmentInfo>? PreparedSegments => ref _preparedSegments;
+    /// <summary>Segments this writer opened, or whose files it has recorded as checked. Guarded by the write lock.</summary>
+    internal HashSet<string> CheckedSegmentIds { get; } = new(StringComparer.Ordinal);
     internal ref int FlushElection => ref _flushElection;
     internal ref int SemaphoreSlotsHeld => ref _semaphoreSlotsHeld;
     internal ref long ActiveDwptBytes => ref _activeDwptBytes;

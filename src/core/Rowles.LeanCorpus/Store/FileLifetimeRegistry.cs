@@ -143,6 +143,9 @@ internal static class FileLifetimeRegistry
         internal Action? AfterFinaliserDeleteCallbackForTesting { get; set; }
         internal string DirectoryPath => _directoryPath;
 
+        /// <summary>The files whose contents have been checked while this path was in use.</summary>
+        internal CheckedFileRecord CheckedFiles { get; }
+
         /// <summary>
         /// Enters the directory lock, timing the wait only when another holder made it wait, and
         /// timing the hold only during detailed measurement (ADR055).
@@ -175,6 +178,7 @@ internal static class FileLifetimeRegistry
         {
             _directoryPath = directoryPath;
             _files = new Dictionary<string, FileState>(comparer);
+            CheckedFiles = new CheckedFileRecord(comparer);
         }
 
         internal void AddOwner()
@@ -212,6 +216,7 @@ internal static class FileLifetimeRegistry
 
         internal void PrepareForWrite(string fileName)
         {
+            CheckedFiles.Forget(fileName);
             string filePath = GetPath(fileName);
             using (EnterLock())
             {
@@ -304,6 +309,7 @@ internal static class FileLifetimeRegistry
 
         internal void Delete(string fileName)
         {
+            CheckedFiles.Forget(fileName);
             var filePath = GetPath(fileName);
             bool evict;
             using (EnterLock())

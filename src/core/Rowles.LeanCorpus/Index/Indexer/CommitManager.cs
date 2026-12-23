@@ -249,6 +249,7 @@ internal static class CommitManager
             FieldAnalysisIdentities = writer.AnalysisIdentities.Snapshot()
         };
         var commitJson = JsonSerializer.Serialize(commitData, LeanCorpusJsonContext.Default.CommitData);
+        RecordWrittenFiles(writer, segmentIds);
 
         var fileContent = CommitFileFormat.Wrap(commitJson);
         context?.EndPhase(CommitPhase.MetadataPreparation);
@@ -278,6 +279,29 @@ internal static class CommitManager
         {
             writer.AnalysisIdentities.OnCommitted(hasSegments: writer.CommittedSegments.Count > 0);
             writer.UnpublishedMergeOutputs.Clear();
+        }
+    }
+
+    /// <summary>
+    /// Records the files of segments this writer produced as checked. Their checksums were worked out from
+    /// the bytes as they were written, so no searcher needs to read them again (ADR066).
+    /// </summary>
+    private static void RecordWrittenFiles(IndexWriter writer, List<string> segmentIds)
+    {
+        var added = segmentIds.Where(segmentId => !writer.CheckedSegmentIds.Contains(segmentId))
+            .ToHashSet(StringComparer.Ordinal);
+        writer.CheckedSegmentIds.IntersectWith(segmentIds);
+        if (added.Count == 0)
+            return;
+
+        writer.CheckedSegmentIds.UnionWith(added);
+        var directory = writer.Directory;
+        foreach (string fileName in directory.ListAll())
+        {
+            if (!BelongsToCommittedSegment(fileName, added))
+                continue;
+            try { directory.CheckedFiles.RecordValid(fileName, FileStamp.Of(Path.Combine(directory.DirectoryPath, fileName))); }
+            catch (IOException exception) { Diagnostics.LeanCorpusActivitySource.TraceSwallowed(exception, "checked file record"); }
         }
     }
 
@@ -505,6 +529,7 @@ internal static class CommitManager
 
         var dirPath = directory.DirectoryPath;
         writer.CommittedSegments.AddRange(recovery.SegmentInfos);
+        writer.CheckedSegmentIds.UnionWith(recovery.SegmentIds);
         writer.AnalysisIdentities = AnalysisIdentityTracker.Create(
             config, writer.DefaultAnalyser, recovery.FieldAnalysisIdentities, recovery.SegmentInfos.Count > 0);
 

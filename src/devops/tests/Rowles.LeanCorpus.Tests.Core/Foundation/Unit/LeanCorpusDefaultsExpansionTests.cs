@@ -84,6 +84,9 @@ public sealed class LeanCorpusDefaultsExpansionTests
             Assert.Equal(256, searcher.MaxCachedSegmentReaders);
             Assert.Equal(256L * 1024 * 1024, searcher.MaxCachedSegmentReaderBytes);
             Assert.False(searcher.EnableBlockMaxWand);
+            Assert.Equal(FileCheckMode.Background, searcher.FileCheckMode);
+            Assert.Equal(100, searcher.FileCheckMegabytesPerSecond);
+            Assert.Equal(DamagedFilePolicy.Report, searcher.DamagedFilePolicy);
             Assert.Null(searcher.SlowQueryLog);
             Assert.Null(searcher.SearchAnalytics);
 
@@ -201,6 +204,9 @@ public sealed class LeanCorpusDefaultsExpansionTests
                 options.IndexSearcher.ParallelSearch = true;
                 options.IndexSearcher.MaxConcurrency = 3;
                 options.IndexSearcher.EnableBlockMaxWand = true;
+                options.IndexSearcher.FileCheckMode = FileCheckMode.Off;
+                options.IndexSearcher.FileCheckMegabytesPerSecond = 7;
+                options.IndexSearcher.DamagedFilePolicy = DamagedFilePolicy.FailSearches;
                 options.IndexSearcher.MaxCachedSegmentReaders = 12;
                 options.IndexSearcher.MaxCachedSegmentReaderBytes = 12L * 1024 * 1024;
                 options.IndexSearcher.QueryCache.Enabled = true;
@@ -214,6 +220,9 @@ public sealed class LeanCorpusDefaultsExpansionTests
             Assert.True(config.SearcherConfig.ParallelSearch);
             Assert.Equal(3, config.SearcherConfig.MaxConcurrency);
             Assert.True(config.SearcherConfig.EnableBlockMaxWand);
+            Assert.Equal(FileCheckMode.Off, config.SearcherConfig.FileCheckMode);
+            Assert.Equal(7, config.SearcherConfig.FileCheckMegabytesPerSecond);
+            Assert.Equal(DamagedFilePolicy.FailSearches, config.SearcherConfig.DamagedFilePolicy);
             Assert.Equal(12, config.SearcherConfig.MaxCachedSegmentReaders);
             Assert.Equal(12L * 1024 * 1024, config.SearcherConfig.MaxCachedSegmentReaderBytes);
             Assert.True(config.SearcherConfig.EnableQueryCache);

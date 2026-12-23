@@ -26,7 +26,8 @@ public sealed class SettingCoverageTests
         ],
         [typeof(IndexSearcherConfig)] =
         [
-            "CodecCatalog", "CompatibilityMode", "EnableBlockMaxWand", "EnableQueryCache", "MaxCachedSegmentReaderBytes",
+            "CodecCatalog", "CompatibilityMode", "DamagedFilePolicy", "EnableBlockMaxWand", "EnableQueryCache",
+            "FileCheckMegabytesPerSecond", "FileCheckMode", "FileDamaged", "MaxCachedSegmentReaderBytes",
             "MaxCachedSegmentReaders", "MaxConcurrency", "MaxExactFacetBuckets", "Metrics", "ParallelSearch",
             "PerFieldSimilarities", "QueryCacheMaxEntries", "SearchAnalytics", "Similarity", "SlowQueryLog",
         ],

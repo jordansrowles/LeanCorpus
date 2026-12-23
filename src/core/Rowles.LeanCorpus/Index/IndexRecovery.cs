@@ -33,11 +33,23 @@ public static class IndexRecovery
         CodecCatalog? catalog = null)
         => RecoverLatestCommit(directoryPath, cleanupOrphans, catalog, beforeMutation: null);
 
+    /// <summary>
+    /// Selects the latest commit for a searcher. Unless the mode is <see cref="FileCheckMode.OnOpen"/>, only the
+    /// structure of files over <see cref="FullyReadBytes"/> is validated (ADR066).
+    /// </summary>
+    internal static RecoveryResult? RecoverForSearch(string directoryPath, CodecCatalog catalog, FileCheckMode mode)
+        => RecoverLatestCommit(directoryPath, cleanupOrphans: false, catalog, beforeMutation: null,
+            structureOnly: mode != FileCheckMode.OnOpen);
+
+    /// <summary>Files up to this size are always read in full.</summary>
+    internal const int FullyReadBytes = 64 * 1024;
+
     internal static RecoveryResult? RecoverLatestCommit(
         string directoryPath,
         bool cleanupOrphans,
         CodecCatalog? catalog,
-        Action<RecoveryResult>? beforeMutation)
+        Action<RecoveryResult>? beforeMutation,
+        bool structureOnly = false)
     {
         catalog ??= CodecCatalog.Default;
         using var activity = Diagnostics.LeanCorpusActivitySource.Source.StartActivity(
@@ -46,7 +58,7 @@ public static class IndexRecovery
         var trace = new RecoveryTrace(activity);
         try
         {
-            var result = RecoverLatestCommitCore(directoryPath, cleanupOrphans, catalog, beforeMutation, trace);
+            var result = RecoverLatestCommitCore(directoryPath, cleanupOrphans, catalog, beforeMutation, trace, structureOnly);
             activity?.SetTag("index.recovery.outcome", result is null ? "empty" : "selected");
             return result;
         }
@@ -63,7 +75,8 @@ public static class IndexRecovery
         bool cleanupOrphans,
         CodecCatalog catalog,
         Action<RecoveryResult>? beforeMutation,
-        RecoveryTrace trace)
+        RecoveryTrace trace,
+        bool structureOnly)
     {
         var activity = trace.Activity;
         RecoveryResult? committed = null;
@@ -130,7 +143,7 @@ public static class IndexRecovery
         for (int commitIndex = 0; commitIndex < commitFiles.Count; commitIndex++)
         {
             var (generation, filePath) = commitFiles[commitIndex];
-            var result = TryLoadCommit(directoryPath, filePath, generation, catalog, wasFallback: commitIndex > 0, out var rejection);
+            var result = TryLoadCommit(directoryPath, filePath, generation, catalog, wasFallback: commitIndex > 0, out var rejection, structureOnly);
             if (rejection is not null)
             {
                 RecordRejection(activity, rejection);
@@ -248,7 +261,8 @@ public static class IndexRecovery
         int generation,
         CodecCatalog catalog,
         bool wasFallback,
-        out CommitRejection? rejection)
+        out CommitRejection? rejection,
+        bool structureOnly = false)
     {
         string commitFileName = Path.GetFileName(commitFilePath);
         string currentFile = commitFileName;
@@ -284,7 +298,7 @@ public static class IndexRecovery
                         $"segment metadata names '{segmentInfo.SegmentId}'");
                 commitData.GetSegmentState(i)?.ApplyTo(segmentInfo);
 
-                var segmentRejection = ValidateSegment(directoryPath, segmentInfo, catalog);
+                var segmentRejection = ValidateSegment(directoryPath, segmentInfo, catalog, structureOnly);
                 if (segmentRejection is { } failed)
                     return Reject(out rejection, generation, failed.Reason, failed.FileName, failed.Detail, failed.Exception);
                 validSegments.Add(segId);
@@ -320,7 +334,11 @@ public static class IndexRecovery
         return null;
     }
 
-    private static SegmentRejection? ValidateSegment(string directoryPath, Segment.SegmentInfo segInfo, CodecCatalog catalog)
+    private static SegmentRejection? ValidateSegment(
+        string directoryPath,
+        Segment.SegmentInfo segInfo,
+        CodecCatalog catalog,
+        bool structureOnly)
     {
         string currentFile = segInfo.SegmentId + ".seg";
         try
@@ -338,6 +356,9 @@ public static class IndexRecovery
             Segment.SegmentStructureValidator.ValidateRequiredFiles(
                 new Segment.SegmentDescriptor(segInfo), source);
 
+            string? container = segInfo.IsCompoundFile ? segId + ".cfs" : null;
+            var containerStamp = container is null ? default : FileStamp.Of(Path.Combine(directoryPath, container));
+            bool containerChecked = container is not null;
             foreach (var fileName in source.EnumerateFiles())
             {
                 if (!catalog.TryMatchFile(fileName, out var descriptor) ||
@@ -354,11 +375,27 @@ public static class IndexRecovery
                 // BKD files and vector graphs are query accelerators backed by authoritative data.
                 // Their readers validate them and fall back to exact routes when corrupt.
                 if (IsRecoverableQueryAccelerator(descriptor))
+                {
+                    containerChecked = false;
                     continue;
+                }
 
                 currentFile = fileName;
-                ValidateCodecFile(source.OpenInput(fileName), descriptor, segInfo.DocCount);
+                if (directory.FileExists(fileName))
+                {
+                    var stamp = FileStamp.Of(Path.Combine(directoryPath, fileName));
+                    if (ValidateCodecFile(source.OpenInput(fileName), descriptor, segInfo.DocCount, structureOnly))
+                        directory.CheckedFiles.RecordValid(fileName, stamp);
+                }
+                else
+                {
+                    containerChecked &= ValidateCodecFile(
+                        source.OpenInput(fileName), descriptor, segInfo.DocCount, structureOnly);
+                }
             }
+
+            if (containerChecked)
+                directory.CheckedFiles.RecordValid(container!, containerStamp);
 
             return null;
         }
@@ -439,20 +476,46 @@ public static class IndexRecovery
             or "leancorpus.numeric-structures.int64-bkd"
             or "leancorpus.vectors.graph";
 
-    private static void ValidateCodecFile(IndexInput input, CodecFileDescriptor descriptor, int maxDoc)
+    /// <summary>Checks a file's contents in steps that the pacer controls, and disposes its input.</summary>
+    internal static void CheckContents(IndexInput input, CodecFileDescriptor descriptor, int maxDoc, FileReadPacer pacer)
+    {
+        using var inputLifetime = input;
+        if (HasCanonicalFrameMagic(input))
+        {
+            using var canonical = CodecFileReader.Open(input, descriptor);
+            canonical.ValidateChecksum(pacer);
+            return;
+        }
+
+        // Readers fall back to exact routes when a legacy accelerator does not validate, as recovery does.
+        if (!IsRecoverableQueryAccelerator(descriptor))
+            ValidateUnframedFile(input, descriptor, maxDoc);
+    }
+
+    /// <summary>Validates a file and returns whether its contents were read, rather than its structure only.</summary>
+    private static bool ValidateCodecFile(IndexInput input, CodecFileDescriptor descriptor, int maxDoc, bool structureOnly)
     {
         using var inputLifetime = input;
         if (descriptor.FormatId == "leancorpus.field-lengths.data")
         {
             Codecs.DocValues.FieldLengthReader.Validate(input, maxDoc);
-            return;
+            return true;
         }
         if (HasCanonicalFrameMagic(input))
         {
             using var canonical = CodecFileReader.Open(input, descriptor);
+            if (structureOnly && input.Length > FullyReadBytes)
+                return false;
             canonical.ValidateChecksum();
-            return;
+            return true;
         }
+
+        ValidateUnframedFile(input, descriptor, maxDoc);
+        return true;
+    }
+
+    private static void ValidateUnframedFile(IndexInput input, CodecFileDescriptor descriptor, int maxDoc)
+    {
 
         if (descriptor.SupportedVersions.Any(static version =>
                 version.IsReadable && (version.LegacyFraming & CodecLegacyFraming.Headerless) != 0))

@@ -167,6 +167,9 @@ public sealed class LeanCorpusOptionsTests
             ["LeanCorpus:Indices:one:Searcher:ParallelSearch"] = "true",
             ["LeanCorpus:Indices:one:Searcher:MaxConcurrency"] = "3",
             ["LeanCorpus:Indices:one:Searcher:EnableBlockMaxWand"] = "true",
+            ["LeanCorpus:Indices:one:Searcher:FileCheckMode"] = "OnOpen",
+            ["LeanCorpus:Indices:one:Searcher:FileCheckMegabytesPerSecond"] = "55",
+            ["LeanCorpus:Indices:one:Searcher:DamagedFilePolicy"] = "FailSearches",
             ["LeanCorpus:Indices:one:Searcher:MaxCachedSegmentReaders"] = "44",
             ["LeanCorpus:Indices:one:Searcher:MaxCachedSegmentReaderBytes"] = "7000000",
             ["LeanCorpus:Indices:one:Searcher:EnableQueryCache"] = "true",
@@ -187,6 +190,9 @@ public sealed class LeanCorpusOptionsTests
         Assert.True(searcher.ParallelSearch);
         Assert.Equal(3, searcher.MaxConcurrency);
         Assert.True(searcher.EnableBlockMaxWand);
+        Assert.Equal(Rowles.LeanCorpus.Index.FileCheckMode.OnOpen, searcher.FileCheckMode);
+        Assert.Equal(55, searcher.FileCheckMegabytesPerSecond);
+        Assert.Equal(Rowles.LeanCorpus.Index.DamagedFilePolicy.FailSearches, searcher.DamagedFilePolicy);
         Assert.Equal(44, searcher.MaxCachedSegmentReaders);
         Assert.Equal(7000000L, searcher.MaxCachedSegmentReaderBytes);
         Assert.True(searcher.EnableQueryCache);

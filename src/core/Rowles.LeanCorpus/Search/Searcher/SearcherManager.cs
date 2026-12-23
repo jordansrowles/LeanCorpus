@@ -134,10 +134,10 @@ public sealed class SearcherManager : IDisposable
     private IndexSearcher OpenInitialSearcher()
     {
         IndexOpenGuard.EnsureNoBlockingMigration(_directory, _config.CompatibilityMode);
-        var latestCommit = Index.IndexRecovery.RecoverLatestCommit(
+        var latestCommit = Index.IndexRecovery.RecoverForSearch(
             _directory.DirectoryPath,
-            cleanupOrphans: false,
-            catalog: _config.SearcherConfig.CodecCatalog);
+            _config.SearcherConfig.CodecCatalog,
+            _config.SearcherConfig.FileCheckMode);
         return OpenSearcher(latestCommit);
     }
 
@@ -169,10 +169,10 @@ public sealed class SearcherManager : IDisposable
             return null;
         }
 
-        var latestCommit = Index.IndexRecovery.RecoverLatestCommit(
+        var latestCommit = Index.IndexRecovery.RecoverForSearch(
             _directory.DirectoryPath,
-            cleanupOrphans: false,
-            catalog: _config.SearcherConfig.CodecCatalog);
+            _config.SearcherConfig.CodecCatalog,
+            _config.SearcherConfig.FileCheckMode);
         if (latestCommit is null)
             return null;
 
