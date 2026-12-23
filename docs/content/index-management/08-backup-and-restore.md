@@ -27,6 +27,8 @@ var options = new IndexBackupOptions
 };
 ```
 
+Every index file is checked against its checksum before anything is copied. A damaged file stops the backup with an `InvalidDataException` that names it.
+
 ## Incremental backups
 
 Pass the previous backup directory to reuse unchanged files. The new manifest records

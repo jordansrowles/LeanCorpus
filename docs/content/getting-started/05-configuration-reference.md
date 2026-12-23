@@ -167,6 +167,10 @@ by the caller retain caller ownership.
 | `MaxCachedSegmentReaders` | `256` | Bound for lazily opened segment readers. |
 | `MaxCachedSegmentReaderBytes` | `268435456` (256 MiB) | Estimated budget for what heavy segment-reader states hold in memory. Memory-mapped files are not counted. Active operations and cursors may temporarily exceed it until their leases end. |
 | `EnableBlockMaxWand` | `false` | Enables score-bound skipping for supported top-N queries. |
+| `FileCheckMode` | `Background` (`OnOpen` in a browser) | When file contents are checked against their checksums: in the background after opening, all when opening, or `Off`. See [Checking file contents](../index-management/03-validation-recovery.md#checking-file-contents). |
+| `FileCheckMegabytesPerSecond` | `100` | Speed limit of the background check. `0` means no limit. |
+| `DamagedFilePolicy` | `Report` | `FailSearches` makes searches fail once a file they need is found to be damaged. |
+| `FileDamaged` | `null` | Called once for each damaged file, on the checking thread. |
 | `Metrics` | null collector | Search metrics destination. |
 | `SlowQueryLog` | `null` | Optional structured slow-query logger. |
 | `SearchAnalytics` | `null` | Optional query analytics collector. |

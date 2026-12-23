@@ -90,6 +90,26 @@ A mapping failure says nothing about whether the data is valid, so recovery does
 
 Each rejection is also reported as an `index.recovery.commit_rejected` event on the `leancorpus.index.recovery` activity and counted by `leancorpus.index.recovery.commit_rejections`. See [OpenTelemetry](../observability/04-opentelemetry.md).
 
+## Checking file contents
+
+Opening an index to search checks the structure of every file: its header, footer and lengths. Files up to 64 KB are read in full. The contents of larger files are checked in the background, so opening time does not grow with the size of the index. Opening an `IndexWriter` always checks everything first.
+
+```csharp
+var searchers = new SearcherManager(directory, new SearcherManagerConfig
+{
+    SearcherConfig =
+    {
+        FileDamaged = file => logger.LogError("{File} is damaged: {Reason}", file.FileName, file.Reason),
+    },
+});
+```
+
+Each file is read once while the directory stays open, however many searchers use it. Files that a writer in the same process produced are not read again.
+
+By default searches continue after damage is found, because a damaged byte usually affects few documents, but results from that segment may be wrong. Restore a [backup](08-backup-and-restore.md), or index the documents again. To stop using the segment at once, set `DamagedFilePolicy` to `FailSearches`. To check everything before the first search, and fall back to an older commit when a file is damaged, set `FileCheckMode` to `OnOpen`.
+
+Damage is also reported as an `index.file_damaged` event on the `leancorpus.index.file_check` activity.
+
 ## Format inventory
 
 ```csharp

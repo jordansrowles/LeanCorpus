@@ -1,5 +1,9 @@
 # LeanCorpus.Options 1.0.0-preview.2
 
+### Added
+
+- Added the `FileCheckMode`, `FileCheckMegabytesPerSecond` and `DamagedFilePolicy` searcher settings. ([ef6914ba9](https://github.com/jordansrowles/LeanCorpus/commit/ef6914ba9))
+
 ### Deprecated
 
 - Deprecated the `PostingsSkipInterval` writer setting, which has no effect. ([11245956a](https://github.com/jordansrowles/LeanCorpus/commit/11245956a))

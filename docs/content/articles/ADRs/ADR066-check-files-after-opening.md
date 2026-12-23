@@ -17,7 +17,7 @@ relates-to: [ADR026, ADR036, ADR053, ADR054]
 
 ## Context
 
-Recovery validates every file of the commit it selects. For canonical files that includes the body checksum, so opening an index reads all of it. On the release benchmark, an index of 500,000 Wikipedia articles (about 2.2 GB) takes 4.9 seconds to open with its files in the page cache. The time grows with the index.
+Recovery validates every file of the commit it selects. For canonical files that includes the body checksum, so opening an index reads all of it. On the release benchmark, an index of 500,000 Wikipedia articles (about 2.2 GB) takes about 5 seconds to open when its files are not in the page cache, and about 2 seconds in a new process when they are. The time grows with the index.
 
 ADR026 already separates the two steps: `CodecFileReader.Open` checks the header, footer and lengths without reading the body, and checksum validation is explicit.
 
@@ -36,30 +36,30 @@ Backup has the opposite problem. It works out a checksum of the file it copies, 
 
 ### The background check
 
-- A directory remembers which files have been checked. An entry holds the name, length and last write time, so a replaced file is checked again. Files written through the directory are recorded when they are completed, because their checksum was worked out from the bytes as they were written. A full check by a writer records every file it read.
-- One thread per directory goes through the files that are not yet recorded, with the term dictionaries first. It runs at below normal priority, reads in 64 KB steps, pauses to stay under a speed limit, and ends when the list is empty.
-- The thread holds a snapshot lease while it reads a file. It stops at the next step when the last searcher closes or the file is no longer needed.
+- A directory remembers which files have been checked. An entry holds the name, length and last write time, so a replaced file is checked again. A writer records the files of a segment it produced when it first commits them, because their checksums were worked out from the bytes as they were written. A full check by a writer records every file it read.
+- Each searcher has one thread that goes through its files that are not yet recorded, with the term dictionaries first. Only one of them reads a directory at a time. The thread runs at below normal priority, reads in 64 KB steps, pauses to stay under a speed limit, and ends when the list is empty.
+- The searcher's snapshot lease keeps the files on disk. Closing the searcher stops the thread at its next step, before the lease ends.
 - A new commit adds only its new files.
-- A failure to read a file is not damage. It is recorded, and the file is tried again after the next refresh.
+- A failure to read a file is not damage. It is counted, and the next searcher tries the file again.
 - The browser has no threads to spare, so opening there keeps the full check.
 
 ### Damage found after opening
 
-- The damage is reported once per file through the activity source, a metric and an event on the owner that opened the index. Metric tags hold no file names, as in ADR054.
+- The damage is reported once per file through the activity source, a metric and a callback in the searcher settings. A callback, unlike an event, cannot be attached too late. Metric tags hold no file names, as in ADR054.
 - Searches continue by default. A setting makes searches that use the segment fail instead.
 - The commit in use does not change. Searches have already returned results from it, so falling back to an older commit would make documents disappear without an error.
 
 ### Merges and backups
 
 - A merge reads only files that its writer checked when it opened, or wrote itself, so it needs no further check.
-- A backup checks each file that is not yet recorded before it copies it, and refuses to copy a damaged file.
+- A backup checks every file before it copies anything, and refuses a damaged one. It reads each file for its own checksum anyway, so it does not rely on an earlier check.
 
 ### Settings
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | When to check | In the background | Or all at opening, as in 4.2, or not at all |
-| Speed limit | 100 MB a second | Zero means no limit. The default is confirmed by measurement before release |
+| Speed limit | 100 MB a second | Zero means no limit. Confirmed by the measurements below |
 | On damage | Report | Or fail searches that use the segment |
 
 ## Rationale
@@ -73,9 +73,22 @@ Backup has the opposite problem. It works out a checksum of the file it copies, 
 ## Consequences
 
 - A searcher can return results from a damaged file until the check reaches it. In 4.2 it would have refused to open or used an older commit. The setting restores that behaviour.
-- The check brings the whole index through the page cache, which can push out pages that searches need. The effect on search times is measured with memory limited before the default speed is fixed.
+- The check brings the whole index through the page cache, which can push out pages that searches need. With memory limited to 1 GB for a 2.2 GB index, searches were 1.5% slower on average during the check.
 - A directory keeps one small entry per file.
 - `IndexRecovery.RecoverLatestCommit` keeps its full check for callers outside the library.
+
+## Measurements
+
+One 8-core Linux server, 500,000 Wikipedia articles, 2.2 GB in 50 segments, 23 December 2026. Each figure comes from one to three runs.
+
+| Measurement | `OnOpen` | `Background` |
+|---|---:|---:|
+| Open, files not in the page cache | 4.8 to 5.2 s | 0.6 to 1.1 s |
+| Open in a new process, files in the page cache | 1.9 to 2.1 s | 0.6 s |
+
+- The check took 22 seconds at 100 MB a second and 1.9 seconds without a limit. Either way it used about 2 seconds of processor time.
+- Searches during the check were 2% to 3% slower on average than with the check off, and at most 5% slower at the 99th percentile.
+- 100 single-bit changes at random places in files with checksums were all found and attributed to the right file: 61 by the background check and 39 when opening.
 
 ## Changes
 
@@ -83,3 +96,4 @@ Backup has the opposite problem. It works out a checksum of the file it copies, 
 | --- | --- | --- | --- |
 | 2026-12-23 | Proposed | Original proposal recorded. | 4.3.0 |
 | 2026-12-23 | Accepted | Accepted as proposed. Searches continue by default when damage is found, and a structural check is enough for a searcher after a crash. | 4.3.0 |
+| 2026-12-23 | Clarified | Damage is reported through a callback, each searcher owns its check, written files are recorded at commit, and backups check every file. | 4.3.0 |

@@ -2,7 +2,11 @@
 
 ### Added
 
+- Added `FileCheckMode`, `FileCheckMegabytesPerSecond`, `DamagedFilePolicy` and `FileDamaged` to `IndexSearcherConfig`, which control when file contents are checked and what happens when one is damaged. The first three also have global defaults. See ADR066. ([ef6914ba9](https://github.com/jordansrowles/LeanCorpus/commit/ef6914ba9))
+
 ### Changed
+
+- Opening an index to search no longer reads all of it. The structure of every file is checked at once, and the contents of files over 64 KB in the background. Damage found that way is reported, and searches continue. Set `FileCheckMode` to `OnOpen` for the old behaviour, which falls back to an older commit. Opening a writer still checks everything. ([ef6914ba9](https://github.com/jordansrowles/LeanCorpus/commit/ef6914ba9))
 
 ### Fixed
 
@@ -23,6 +27,7 @@
 - Fixed searches with `EnableBlockMaxWand` on missing the best results, in every earlier release. The setting is off by default. It compared documents with the score limit of the wrong postings block, and did not allow for rounded lengths, field boosts or the negative scores of language models. No reindex is needed. ([fb0ee9c9a](https://github.com/jordansrowles/LeanCorpus/commit/fb0ee9c9a))
 - Fixed a custom `StandardAnalyser` losing its stop words when `AnalyserInternCacheSize` was changed. The setting itself has no effect and is now documented as such. ([ce1b5c618](https://github.com/jordansrowles/LeanCorpus/commit/ce1b5c618))
 - Fixed `SearcherManager` and index handles reading every index file twice when opening, and twice again on each refresh that finds new content. They now read them once, and the reported commit generation always matches the searcher. ([dd8568042](https://github.com/jordansrowles/LeanCorpus/commit/dd8568042))
+- Fixed `IndexBackup.Backup` copying a damaged index file into a backup that then passed validation. It now refuses and names the file. ([ef6914ba9](https://github.com/jordansrowles/LeanCorpus/commit/ef6914ba9))
 
 ### Removed
 
