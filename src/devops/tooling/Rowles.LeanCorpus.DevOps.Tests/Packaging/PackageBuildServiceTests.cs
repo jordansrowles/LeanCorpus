@@ -34,7 +34,11 @@ public sealed class PackageBuildServiceTests
         Assert.Equal(
             new[] { "Example.Package", "LeanCorpus", "LeanCorpus.Compression.LZ4", "LeanCorpus.Compression.Snappy", "LeanCorpus.Compression.Zstandard" },
             packages.Select(package => package.GetProperty("packageId").GetString()).Order(StringComparer.Ordinal));
-        Assert.All(packages, package => Assert.Equal(64, package.GetProperty("sha256").GetString()!.Length));
+        Assert.All(packages, package =>
+        {
+            string file = Path.Combine(Path.GetDirectoryName(packageManifest)!, package.GetProperty("path").GetString()!);
+            Assert.Equal(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(file))), package.GetProperty("sha256").GetString());
+        });
     }
 
     [Fact]

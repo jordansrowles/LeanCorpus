@@ -86,6 +86,10 @@ public sealed class CompressionBenchmarkTests
             Assert.Equal(1, root.GetProperty("operationsPerInvoke").GetInt32());
             Assert.Equal("Generated", root.GetProperty("dataset").GetProperty("sourceKind").GetString());
             Assert.Equal("utf8-prefix", root.GetProperty("payloadSelection").GetString());
+            string payloadHash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(CompressionFixture.BuildPayload(4096)));
+            Assert.Equal(payloadHash, root.GetProperty("payloadSha256").GetString());
+            Assert.Equal("rowles-text-multilingual", root.GetProperty("dataset").GetProperty("profileId").GetString());
+            Assert.Equal(42, root.GetProperty("dataset").GetProperty("seed").GetInt32());
             Assert.Equal(root.GetProperty("payloadSha256").GetString(), root.GetProperty("decodedSha256").GetString());
             Assert.Empty(Directory.GetFiles(directory, "*.tmp", SearchOption.AllDirectories));
         }

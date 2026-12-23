@@ -21,6 +21,9 @@ public sealed class BogusIsolationTests
     {
         var first = new DataForgeSystemRandom(42);
         var second = new DataForgeSystemRandom(42);
+        Assert.False(Draw(new DataForgeSystemRandom(42)).SequenceEqual(Draw(new DataForgeSystemRandom(43))));
+        Assert.All(Enumerable.Range(0, 8), method =>
+            Assert.NotEqual(Draw(new DataForgeSystemRandom(42))[method], Draw(new DataForgeSystemRandom(43))[method]));
 
         Assert.Equal(first.Next(), second.Next());
         Assert.Equal(first.Next(10_000), second.Next(10_000));
@@ -34,5 +37,21 @@ public sealed class BogusIsolationTests
         first.NextBytes(firstBytes);
         second.NextBytes(secondBytes);
         Assert.Equal(firstBytes, secondBytes);
+
+        static string[] Draw(DataForgeSystemRandom random)
+        {
+            var bytes = new byte[19];
+            var span = new byte[19];
+            random.NextBytes(bytes);
+            random.NextBytes(span.AsSpan());
+            return
+            [
+                Convert.ToHexString(bytes), Convert.ToHexString(span),
+                Text(random.Next()), Text(random.Next(1_000_000_000)), Text(random.Next(-1_000_000_000, 1_000_000_000)),
+                Text(random.NextInt64(long.MaxValue)), Text(random.NextDouble()), Text(random.NextSingle()),
+            ];
+        }
+
+        static string Text(IFormattable value) => value.ToString(null, System.Globalization.CultureInfo.InvariantCulture);
     }
 }

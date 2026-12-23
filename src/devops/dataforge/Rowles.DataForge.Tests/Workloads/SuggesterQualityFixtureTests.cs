@@ -76,6 +76,18 @@ public sealed class SuggesterQualityFixtureTests
         Assert.Equal(0.75, metrics.Coverage, precision: 10);
         Assert.Equal(5, metrics.CandidateCount);
         Assert.True(metrics.IntentionalNoSuggestionCaseCorrect);
+
+        SuggesterQualityMetrics wrong = SuggesterQualityScorer.ComputeMetrics(
+        [
+            new SuggesterQualityQueryResult { AcceptableCorrections = ["alpha"] },
+            new SuggesterQualityQueryResult
+            {
+                IsNoSuggestionCase = true,
+                ExpectNoSuggestion = true,
+                Suggestions = [new SuggesterQualityCandidate { Rank = 1 }]
+            }
+        ]);
+        Assert.False(wrong.IntentionalNoSuggestionCaseCorrect);
     }
 
     [Fact]

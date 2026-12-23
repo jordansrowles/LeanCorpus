@@ -23,6 +23,11 @@ public sealed class WikipediaReferenceToolTests
 
             WikipediaReferenceDownloader.ValidateDumpStatus(path);
         });
+
+        // Written out here because the status file above is built from the same constants.
+        Assert.Equal("enwiki-20260901-pages-articles-multistream.xml.bz2", WikipediaReferenceContract.PrimaryFilename);
+        Assert.Equal("enwiki-20260901-pages-articles-multistream-index.txt.bz2", WikipediaReferenceContract.IndexFilename);
+        Assert.Equal("https://dumps.wikimedia.org/enwiki/20260901/", WikipediaReferenceContract.DumpBaseUrl);
     }
 
     [Theory]
