@@ -278,6 +278,42 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(1, batMatch.Distance);
     }
 
+    [Fact(DisplayName = "Fuzzy Matches: Terms that can no longer match are not read to the end")]
+    public void FuzzyMatches_LargeTermSet_StopsAtDeadPrefixes()
+    {
+        var path = DicPath("fuzzy_steps");
+        var random = new Random(42); // NOSONAR: S2245, a seeded generator makes the terms reproducible; nothing here is security-sensitive.
+        var terms = new HashSet<string>(StringComparer.Ordinal) { "body\0search" };
+        while (terms.Count < 10_000)
+            terms.Add("body\0" + string.Concat(Enumerable.Range(0, 12).Select(_ => (char)('a' + random.Next(26)))));
+        var sorted = terms.Order(StringComparer.Ordinal).ToList();
+        WriteDictionary(path, sorted, sorted.Select(static (term, i) => (term, i)).ToDictionary(static pair => pair.term, static pair => (long)pair.i));
+        using var reader = TermDictionaryReader.Open(path);
+
+        var pruned = new CountingAutomaton(new LevenshteinAutomaton("search", 1), neverGivesUp: false);
+        var walked = new CountingAutomaton(new LevenshteinAutomaton("search", 1), neverGivesUp: true);
+        Assert.Equal("body\0search", Assert.Single(reader.IntersectAutomaton("body\0", pruned)).Term);
+        Assert.Equal("body\0search", Assert.Single(reader.IntersectAutomaton("body\0", walked)).Term);
+
+        // Reading every term takes over 60,000 steps; at one edit almost every term is dead by its third letter.
+        Assert.True(walked.Steps > 60_000, $"{walked.Steps} steps");
+        Assert.True(pruned.Steps < walked.Steps / 10, $"{pruned.Steps} of {walked.Steps} steps");
+    }
+
+    private sealed class CountingAutomaton(IAutomaton inner, bool neverGivesUp) : IAutomaton
+    {
+        public int Steps { get; private set; }
+        public int Start => inner.Start;
+        public bool IsAccept(int state) => inner.IsAccept(state);
+        public bool CanMatch(int state) => neverGivesUp || inner.CanMatch(state);
+
+        public int Step(int state, byte input)
+        {
+            Steps++;
+            return inner.Step(state, input);
+        }
+    }
+
     [Fact(DisplayName = "Fuzzy Matches: A large dictionary gives the same matches as comparing every term")]
     public void FuzzyMatches_LargeTermSet_MatchesEveryTermComparison()
     {

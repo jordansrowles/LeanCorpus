@@ -362,6 +362,39 @@ public sealed class BlockPostingsEnumTests : IDisposable
         Assert.Equal(BlockPostingsEnum.NoMoreDocs, pe.NextDoc());
     }
 
+    [Fact(DisplayName = "Advance: Skipped blocks are never read")]
+    public void Advance_SkippedBlocks_AreNeverRead()
+    {
+        int[] docIds = Enumerable.Range(0, 128 * 100).Select(static i => i * 3).ToArray();
+        var (docPath, meta) = WritePostings(docIds, Enumerable.Repeat(1, docIds.Length).ToArray());
+
+        // Ruin everything between the first and last tenths of the blocks. A cursor that walks
+        // through them cannot decode them, so only one that jumps over them reaches the target.
+        byte[] bytes = File.ReadAllBytes(docPath);
+        int length = (int)(meta.SkipOffset - meta.DocStartOffset);
+        bytes.AsSpan((int)meta.DocStartOffset + length / 10, length * 8 / 10).Fill(0xFF);
+        File.WriteAllBytes(docPath, bytes);
+
+        using var input = new IndexInput(docPath);
+        int target = docIds[128 * 97 + 5];
+        var skipping = BlockPostingsEnum.Create(input, meta.DocStartOffset, meta.SkipOffset, meta.DocFreq);
+        Assert.Equal(target, skipping.Advance(target));
+
+        var walking = BlockPostingsEnum.Create(input, meta.DocStartOffset, meta.SkipOffset, meta.DocFreq);
+        bool reachedTarget = false;
+        try
+        {
+            int doc;
+            while ((doc = walking.NextDoc()) < target) { }
+            reachedTarget = doc == target;
+        }
+        catch (InvalidDataException)
+        {
+            // Expected: the ruined blocks do not decode.
+        }
+        Assert.False(reachedTarget, "The damage must stop a cursor that reads every block.");
+    }
+
     /// <summary>
     /// Verifies the Advance: Binary Search Skip Correct At All Scales scenario.
     /// </summary>

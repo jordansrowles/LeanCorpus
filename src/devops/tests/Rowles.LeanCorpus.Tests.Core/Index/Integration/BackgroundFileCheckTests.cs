@@ -1,3 +1,5 @@
+using Rowles.LeanCorpus.Tests.Core.Index.Chaos.StateMachine;
+using Rowles.LeanCorpus.Tests.Core.Index.Chaos.StateMachine.Lifecycle;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 
@@ -106,6 +108,51 @@ public sealed class BackgroundFileCheckTests(BackgroundFileCheckTests.IndexFixtu
         }
 
         Assert.True(reported >= 5, $"Only {reported} files were large enough to be checked in the background.");
+    }
+
+    [Fact(DisplayName = "File check: A changed bit anywhere after a file's version number is found")]
+    public void ChangedBit_AnywhereAfterTheVersion_IsFound()
+    {
+        string path = indices.NewPath();
+        using (var directory = new MMapDirectory(path))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { UseCompoundFile = false }))
+        {
+            for (int i = 0; i < 3; i++)
+                writer.AddDocument(ModelDocument.Create(i).ToLeanDocument());
+            writer.Commit();
+        }
+
+        var missed = new List<string>();
+        int files = 0;
+        foreach (string file in Directory.GetFiles(path, "seg_0.*").Where(static file => Path.GetExtension(file) is not (".seg" or ".json")))
+        {
+            files++;
+            byte[] valid = File.ReadAllBytes(file);
+            for (int offset = IndexHarness.UncheckedHeaderBytes; offset < valid.Length; offset++)
+            {
+                byte[] damaged = (byte[])valid.Clone();
+                damaged[offset] ^= (byte)(1 << (offset % 8));
+                File.WriteAllBytes(file, damaged);
+                var reported = new ConcurrentQueue<DamagedFile>();
+                try
+                {
+                    OpenAndWait(path, new IndexSearcherConfig { FileDamaged = reported.Enqueue });
+                    if (reported.IsEmpty)
+                        missed.Add($"{Path.GetFileName(file)} at {offset}");
+                }
+                catch (InvalidDataException)
+                {
+                    // Small files are read, and refused, when the searcher opens.
+                }
+            }
+            File.WriteAllBytes(file, valid);
+        }
+
+        Assert.True(files > 10, $"Only {files} files were checked.");
+        Assert.Empty(missed);
+        var falseAlarms = new ConcurrentQueue<DamagedFile>();
+        OpenAndWait(path, new IndexSearcherConfig { FileDamaged = falseAlarms.Enqueue });
+        Assert.Empty(falseAlarms);
     }
 
     [Theory(DisplayName = "File check: Damage inside a compound file is reported with the member's name")]

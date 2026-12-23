@@ -23,6 +23,15 @@ public sealed class IndexLifecycleStateMachineTests
         FsCheckStateMachine.ToProperty(new IndexLifecycleMachine());
 
     [Property(
+        DisplayName = "Index lifecycle state machine with merges and background file checks",
+        MaxTest = 30,
+        StartSize = 1,
+        EndSize = 30,
+        Parallelism = 1)]
+    public Property Lifecycle_with_merges_and_file_checks_matches_the_model() =>
+        FsCheckStateMachine.ToProperty(new IndexLifecycleMachine(mergeAndCheckFiles: true));
+
+    [Property(
         DisplayName = "Retired BBQ lifecycle remains readable and rejects every mutation attempt",
         Replay = "14854304604442296793,3998140771831394483",
         MaxTest = 20,
