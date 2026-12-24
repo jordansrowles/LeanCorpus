@@ -207,4 +207,28 @@ public sealed class ApproximationPrimitiveTests
         Assert.InRange(histogram.ValueAtPercentile(99), 9_800, 10_100);
         Assert.InRange(histogram.ValueAtPercentile(100), 999_000, 1_000_000);
     }
+
+    [Fact(DisplayName = "t-digest: The median of a small group is exact")]
+    public void TDigest_SmallGroup_MedianIsExact()
+    {
+        var known = new TDigest();
+        foreach (double value in new double[] { 1000, 10, 100 }) known.Add(value);
+        Assert.Equal(100, known.Quantile(.5));
+        Assert.Equal((10, 1000), (known.Quantile(0), known.Quantile(1)));
+        Assert.Equal(10, known.Quantile(.1));
+
+        // Uneven gaps, so that a neighbour cannot stand in for the median.
+        for (int count = 1; count < 2 * TDigest.DefaultCompression; count++)
+        {
+            double[] values = Enumerable.Range(1, count).Select(static i => (double)i * i * i).ToArray();
+            var left = new TDigest();
+            var right = new TDigest();
+            for (int i = count - 1; i >= 0; i--)
+                (i % 2 == 0 ? left : right).Add(values[i]);
+            left.MergeFrom(right);
+
+            double expected = (values[(count - 1) / 2] + values[count / 2]) / 2;
+            Assert.Equal(expected, left.Quantile(.5), tolerance: expected * 1e-12);
+        }
+    }
 }

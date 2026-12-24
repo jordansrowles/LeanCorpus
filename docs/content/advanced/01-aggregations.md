@@ -49,7 +49,8 @@ accuracy. Results identify this implementation as `hll-style-sparse-dense`.
 
 Use `TDigestPercentiles` for finite double distributions and tail percentiles;
 set `Percentiles` as values from 0 to 100 and `TDigestCompression` from 20 to
-1,000. Use `HdrPercentiles` for non-negative Int64 measurements such as latency
+1,000. A group with fewer than twice `TDigestCompression` values (200 by default)
+keeps every value, so its median is exact. Use `HdrPercentiles` for non-negative Int64 measurements such as latency
 when an explicit `HdrHighestTrackableValue` and 1–5 significant digits are
 known. This HDR-style logarithmic histogram is identified as
 `hdr-style-logarithmic` and rejects values above the configured range rather
