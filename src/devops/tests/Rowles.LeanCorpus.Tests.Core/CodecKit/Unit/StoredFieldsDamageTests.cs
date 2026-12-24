@@ -92,6 +92,31 @@ public sealed class StoredFieldsDamageTests(TestDirectoryFixture fixture) : ICla
             Assert.Contains("must be zero", Assert.Throws<InvalidDataException>(() => reader.ReadDocumentValues(id)).Message, StringComparison.Ordinal);
     }
 
+    [Fact(DisplayName = "Stored Fields: Compression that cannot run here is not reported as damage")]
+    public void UnavailableCompression_IsNotDamage()
+    {
+        Exception[] unavailable = [new PlatformNotSupportedException(), new DllNotFoundException(), new TypeInitializationException("Codec", null), new BadImageFormatException(), new OutOfMemoryException()];
+        Assert.All(unavailable, exception => Assert.All(Reads(exception), read => Assert.Same(exception, Record.Exception(read))));
+
+        Exception[] damage = [new EndOfStreamException(), new ArgumentException("bad data"), new IndexOutOfRangeException()];
+        Assert.All(damage, exception => Assert.All(Reads(exception), read => Assert.Same(exception, Assert.Throws<InvalidDataException>(read).InnerException)));
+
+        static Action[] Reads(Exception exception) =>
+        [
+            () => StoredFieldCompression.Decompress([1], 1, 1, new FailingCodec(exception)),
+            () => StoredFieldCompression.Decompress(new ReadOnlySpan<byte>([1]), 1, new FailingCodec(exception)),
+        ];
+    }
+
+    private sealed class FailingCodec(Exception exception) : IFieldCompressionCodec
+    {
+        public byte PolicyByte => 200;
+
+        public byte[] Compress(ReadOnlySpan<byte> raw) => throw exception;
+
+        public byte[] Decompress(ReadOnlySpan<byte> compressed, int originalSize) => throw exception;
+    }
+
     /// <summary>Returns every document, with null for a refused one, or null when the files are refused as a whole.</summary>
     private static string[]? Read(string path, int count)
     {
