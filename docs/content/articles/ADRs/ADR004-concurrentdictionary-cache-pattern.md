@@ -42,11 +42,14 @@ instances from the library.
 ## Consequences
 
 - `QueryCache` uses `ConcurrentDictionary` with an approximate count
-  tracked via `Interlocked.Increment`. The `Put` path
-  writes through the indexer and triggers a generation swap when the
-  soft cap is exceeded. `TryGet` is lock-free: it reads the volatile
-  dictionary reference and does a single `TryGetValue` plus a
-  generation check. The `Lock` and `LinkedList` are removed.
+  tracked via `Interlocked.Increment`. The count belongs to the
+  dictionary that it counts, and both are swapped together when the
+  soft cap is exceeded or the cache is invalidated. `TryGet` is
+  lock-free: it reads the volatile reference and does a single lookup.
+  The `Lock` and `LinkedList` are removed.
+- The key of a `QueryCache` entry names the searcher that stored it. A
+  shared generation number is not enough, because a searcher can finish
+  a search after its replacement is published.
 - `TermDictionaryReader` automaton caches use `ConcurrentDictionary`
   with `Lazy<WildcardAutomaton>` and generation-swap eviction.
 - Any future read-heavy cache with a soft size cap should use this
@@ -57,3 +60,4 @@ instances from the library.
 | Date | Type | Change | Reference |
 | --- | --- | --- | --- |
 | 2026-06-16 | Accepted | Original decision accepted. | `b93a098e9` |
+| 2026-12-24 | Amended | Entries name their searcher, and the count is swapped with the dictionary. | |

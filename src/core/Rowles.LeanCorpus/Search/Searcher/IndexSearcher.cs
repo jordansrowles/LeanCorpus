@@ -8,6 +8,7 @@ using Rowles.LeanCorpus.Index.Segment;
 using Rowles.LeanCorpus.Store;
 using System.Collections.Concurrent;
 using Rowles.LeanCorpus.Search.Parsing;
+using Rowles.LeanCorpus.Search.Ranking;
 using Rowles.LeanCorpus.Search.Scoring;
 namespace Rowles.LeanCorpus.Search.Searcher;
 
@@ -38,6 +39,10 @@ public sealed partial class IndexSearcher : IDisposable
     private static readonly Dictionary<(string Field, string Term), int> EmptyGlobalDFs = new();
     private const string CombinedFieldsDocFreqKey = "\u0001combined-fields";
     private readonly QueryCache? _queryCache;
+
+    // Marks this searcher's results in a cache that it shares with the searchers before and after it.
+    private readonly long _queryCacheId = Interlocked.Increment(ref s_lastQueryCacheId);
+    private static long s_lastQueryCacheId;
     private int _commitGeneration;
     private const int CollectionFrequencyCacheMaximumEntries = 1024;
     private const int CollectionFrequencyCacheMaximumTermLength = 512;
@@ -329,11 +334,16 @@ public sealed partial class IndexSearcher : IDisposable
     /// A commit the caller has just recovered, so its files are not validated a second time. When null, the
     /// searcher recovers the latest commit itself.
     /// </param>
+    /// <param name="queryCache">
+    /// The result cache to use when caching is enabled, so that its counters outlive this searcher. When null, the
+    /// searcher creates its own.
+    /// </param>
     internal IndexSearcher(
         MMapDirectory directory,
         IndexSearcherConfig config,
         ISimilarity? writerSimilarity,
-        IndexRecovery.RecoveryResult? validatedCommit)
+        IndexRecovery.RecoveryResult? validatedCommit,
+        QueryCache? queryCache = null)
     {
         ArgumentNullException.ThrowIfNull(directory);
         ArgumentNullException.ThrowIfNull(config);
@@ -409,7 +419,7 @@ public sealed partial class IndexSearcher : IDisposable
             _stats = IndexStats.TryLoadFrom(statsPath);
 
             if (config.EnableQueryCache)
-                _queryCache = config.SharedCache ?? new QueryCache(config.QueryCacheMaxEntries);
+                _queryCache = queryCache ?? new QueryCache(config.QueryCacheMaxEntries);
             StartFileCheck();
         }
         catch
@@ -511,7 +521,7 @@ public sealed partial class IndexSearcher : IDisposable
             _stats = null;
 
             if (config.EnableQueryCache)
-                _queryCache = config.SharedCache ?? new QueryCache(config.QueryCacheMaxEntries);
+                _queryCache = new QueryCache(config.QueryCacheMaxEntries);
         }
         catch
         {
@@ -583,7 +593,7 @@ public sealed partial class IndexSearcher : IDisposable
         // Check query cache
         if (_queryCache is not null)
         {
-            var cached = _queryCache.TryGet(query, requestedTopN);
+            var cached = _queryCache.TryGet(query, requestedTopN, string.Empty, stages: null, _queryCacheId);
             if (cached is not null)
             {
                 _config.Metrics.RecordCacheHit();
@@ -605,8 +615,15 @@ public sealed partial class IndexSearcher : IDisposable
         LogSlowQuery(query, sw.Elapsed, result);
         _config.SearchAnalytics?.Record(query, sw.Elapsed, result.TotalHits, cacheHit: false);
 
-        _queryCache?.Put(query, requestedTopN, result);
+        CacheResult(query, requestedTopN, result);
         return result;
+    }
+
+    /// <summary>Keeps a complete result. One that ended early would be returned again to a search that has the time to finish.</summary>
+    private void CacheResult(Query query, int topN, TopDocs result, string resultIdentity = "", RankingStageComparison? stages = null)
+    {
+        if (!result.IsPartial)
+            _queryCache?.Put(query, topN, result, resultIdentity, stages, _queryCacheId);
     }
 
     /// <summary>Caps a request at the number of documents, so that a caller can ask for everything with <see cref="int.MaxValue"/>.</summary>
@@ -962,7 +979,7 @@ public sealed partial class IndexSearcher : IDisposable
 
         if (_queryCache is not null)
         {
-            var cached = _queryCache.TryGet(query, requestedTopN);
+            var cached = _queryCache.TryGet(query, requestedTopN, string.Empty, stages: null, _queryCacheId);
             if (cached is not null)
             {
                 _config.Metrics.RecordCacheHit();
@@ -984,7 +1001,7 @@ public sealed partial class IndexSearcher : IDisposable
         LogSlowQuery(query, sw.Elapsed, result);
         _config.SearchAnalytics?.Record(query, sw.Elapsed, result.TotalHits, cacheHit: false);
 
-        _queryCache?.Put(query, requestedTopN, result);
+        CacheResult(query, requestedTopN, result);
         return result;
     }
 

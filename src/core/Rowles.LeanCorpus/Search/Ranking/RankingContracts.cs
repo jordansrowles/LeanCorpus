@@ -1,7 +1,9 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Rowles.LeanCorpus.Search.Queries;
 using Rowles.LeanCorpus.Search.Scoring;
+using Rowles.LeanCorpus.Search.Searcher;
 
 namespace Rowles.LeanCorpus.Search.Ranking;
 
@@ -72,6 +74,53 @@ public abstract class RankingStage
     public int CandidateBudget { get; }
     public TimeSpan? Timeout { get; }
     internal abstract string CacheIdentity { get; }
+
+    /// <summary>Whether another stage with the same <see cref="CacheIdentity"/> also uses an equal source or rescorer.</summary>
+    internal abstract bool UsesTheSameAs(RankingStage other);
+}
+
+/// <summary>
+/// Compares the stages of two pipelines by the objects they use. Their descriptions alone cannot tell two custom value
+/// sources apart, nor every pair of queries.
+/// </summary>
+internal sealed class RankingStageComparison(RankingPipeline pipeline)
+{
+    private readonly RankingPipeline _pipeline = pipeline;
+
+    public override bool Equals(object? obj) => obj is RankingStageComparison other
+        && _pipeline.Fingerprint == other._pipeline.Fingerprint
+        && _pipeline.Stages.Zip(other._pipeline.Stages).All(static pair => pair.First.UsesTheSameAs(pair.Second));
+
+    public override int GetHashCode() => _pipeline.Fingerprint.GetHashCode(StringComparison.Ordinal);
+}
+
+/// <summary>Describes rankings for fingerprints: the same in every process and culture, and different for different content.</summary>
+internal static class RankingDescription
+{
+    /// <summary>Joins parts with their lengths, so that no separator inside a part can make two lists look the same.</summary>
+    internal static string Join(params IEnumerable<string?> parts)
+        => string.Concat(parts.Select(static part => part is null ? "-" : string.Create(CultureInfo.InvariantCulture, $"{part.Length}:{part}")));
+
+    internal static string Of(QueryRule rule) => Join(
+        [rule.Id, Of(rule.Priority), Of(rule.Enabled), Of(rule.StartsAt), Of(rule.EndsAt), Of(rule.Match), .. rule.Actions.Select(Of)]);
+
+    private static string Of(QueryRuleMatch match) => Join(
+        match.ExactQueryIdentity, match.ProfileName, match.Locale,
+        Join(match.RequiredTags.Order(StringComparer.Ordinal)),
+        Join(match.RequiredValues.OrderBy(static pair => pair.Key, StringComparer.Ordinal).SelectMany(static pair => new[] { pair.Key, pair.Value })));
+
+    private static string Of(QueryRuleAction action) => action switch
+    {
+        FilterQueryRuleAction filter => Join("filter", QueryCache.DescribeQuery(filter.Filter)),
+        ScoreQueryRuleAction score => Join(["score", Of(score.Factor), .. score.DocumentIds.Select(static id => Of(id))]),
+        // The order counts: the first of two documents pinned to one position gets it.
+        PinQueryRuleAction pin => Join(["pin", .. pin.Positions.SelectMany(static pair => new[] { Of(pair.Key), Of(pair.Value) })]),
+        _ => Join("other", action.ToString()),
+    };
+
+    internal static string? Of(IFormattable? value) => value?.ToString(value is DateTimeOffset ? "O" : null, CultureInfo.InvariantCulture);
+
+    private static string Of(bool value) => value ? "1" : "0";
 }
 
 /// <summary>Applies a numeric value source to a bounded candidate window.</summary>
@@ -81,6 +130,7 @@ public sealed class ScoreFunctionStage : RankingStage
     public DoubleValuesSource Source { get; }
     public RankingScoreCombination Combination { get; }
     internal override string CacheIdentity => $"function:{Identity}:{CandidateBudget}:{Timeout}:{Combination}:{Source}";
+    internal override bool UsesTheSameAs(RankingStage other) => other is ScoreFunctionStage stage && Source.Equals(stage.Source);
 }
 
 /// <summary>Uses the existing bounded query rescorer as a pipeline stage.</summary>
@@ -88,7 +138,12 @@ public sealed class QueryRescorerStage : RankingStage
 {
     public QueryRescorerStage(string identity, QueryRescorer rescorer, int candidateBudget, TimeSpan? timeout = null) : base(identity, candidateBudget, timeout) { Rescorer = rescorer ?? throw new ArgumentNullException(nameof(rescorer)); }
     public QueryRescorer Rescorer { get; }
-    internal override string CacheIdentity => $"rescore:{Identity}:{CandidateBudget}:{Timeout}:{Rescorer.Query}:{Rescorer.FirstPassWeight:R}:{Rescorer.SecondPassWeight:R}";
+    internal override string CacheIdentity => RankingDescription.Join(
+        "rescore", Identity, RankingDescription.Of(CandidateBudget), Timeout?.ToString(), Rescorer.GetType().FullName,
+        QueryCache.DescribeQuery(Rescorer.Query), RankingDescription.Of(Rescorer.FirstPassWeight), RankingDescription.Of(Rescorer.SecondPassWeight));
+    internal override bool UsesTheSameAs(RankingStage other) => other is QueryRescorerStage stage
+        && (Rescorer.Equals(stage.Rescorer)
+            || (Rescorer.GetType() == typeof(QueryRescorer) && stage.Rescorer.GetType() == typeof(QueryRescorer) && Rescorer.Query.Equals(stage.Rescorer.Query)));
 }
 
 /// <summary>How a numeric or reranker score combines with the current score.</summary>
@@ -98,8 +153,15 @@ public enum RankingScoreCombination { Replace, Add, Multiply, Interpolate, Order
 public sealed class QueryRule
 {
     public QueryRule(string id, int priority, QueryRuleMatch match, IEnumerable<QueryRuleAction> actions, bool enabled = true, DateTimeOffset? startsAt = null, DateTimeOffset? endsAt = null)
-    { if (string.IsNullOrWhiteSpace(id)) throw new ArgumentException("A rule identifier is required.", nameof(id)); if (endsAt is not null && startsAt is not null && endsAt < startsAt) throw new ArgumentException("The activation window is invalid.", nameof(endsAt)); Id = id; Priority = priority; Match = match ?? throw new ArgumentNullException(nameof(match)); Actions = actions?.ToArray() ?? throw new ArgumentNullException(nameof(actions)); Enabled = enabled; StartsAt = startsAt; EndsAt = endsAt; }
+    { if (string.IsNullOrWhiteSpace(id)) throw new ArgumentException("A rule identifier is required.", nameof(id)); if (endsAt is not null && startsAt is not null && endsAt < startsAt) throw new ArgumentException("The activation window is invalid.", nameof(endsAt)); Id = id; Priority = priority; Match = match ?? throw new ArgumentNullException(nameof(match)); Actions = actions?.Select(Snapshot).ToArray() ?? throw new ArgumentNullException(nameof(actions)); Enabled = enabled; StartsAt = startsAt; EndsAt = endsAt; }
     public string Id { get; } public int Priority { get; } public QueryRuleMatch Match { get; } public IReadOnlyList<QueryRuleAction> Actions { get; } public bool Enabled { get; } public DateTimeOffset? StartsAt { get; } public DateTimeOffset? EndsAt { get; }
+    /// <summary>Copies the documents of an action, as the rule must not change with the caller's list.</summary>
+    private static QueryRuleAction Snapshot(QueryRuleAction action) => action switch
+    {
+        ScoreQueryRuleAction score => score with { DocumentIds = score.DocumentIds.ToArray() },
+        PinQueryRuleAction pin => pin with { Positions = new Dictionary<int, int>(pin.Positions) },
+        _ => action,
+    };
     internal bool Matches(RankingRequestContext context, string profile, DateTimeOffset now) => Enabled && (StartsAt is null || StartsAt <= now) && (EndsAt is null || now < EndsAt) && Match.Matches(context, profile);
 }
 
@@ -107,7 +169,7 @@ public sealed class QueryRule
 public sealed class QueryRuleSet
 {
     public QueryRuleSet(IEnumerable<QueryRule> rules, int maximumRules = 256)
-    { ArgumentOutOfRangeException.ThrowIfLessThan(maximumRules, 1); Rules = rules?.OrderByDescending(static r => r.Priority).ThenBy(static r => r.Id, StringComparer.Ordinal).ToArray() ?? throw new ArgumentNullException(nameof(rules)); if (Rules.Count > maximumRules || Rules.Select(static r => r.Id).Distinct(StringComparer.Ordinal).Count() != Rules.Count) throw new ArgumentException("Rules must have unique identifiers and fit the configured bound.", nameof(rules)); Fingerprint = RankingProfile.FingerprintOf(string.Join("\n", Rules.Select(static r => $"{r.Id}:{r.Priority}:{r.Enabled}:{r.StartsAt}:{r.EndsAt}:{r.Match.ExactQueryIdentity}:{r.Match.ProfileName}:{r.Match.Locale}:{string.Join(',', r.Match.RequiredTags.OrderBy(static t => t, StringComparer.Ordinal))}:{string.Join(',', r.Actions)}"))); }
+    { ArgumentOutOfRangeException.ThrowIfLessThan(maximumRules, 1); Rules = rules?.OrderByDescending(static r => r.Priority).ThenBy(static r => r.Id, StringComparer.Ordinal).ToArray() ?? throw new ArgumentNullException(nameof(rules)); if (Rules.Count > maximumRules || Rules.Select(static r => r.Id).Distinct(StringComparer.Ordinal).Count() != Rules.Count) throw new ArgumentException("Rules must have unique identifiers and fit the configured bound.", nameof(rules)); Fingerprint = RankingProfile.FingerprintOf(RankingDescription.Join(Rules.Select(RankingDescription.Of))); }
     public IReadOnlyList<QueryRule> Rules { get; } public string Fingerprint { get; }
     public IReadOnlyList<QueryRule> Resolve(RankingRequestContext context, string profile, DateTimeOffset now) => Rules.Where(r => r.Matches(context, profile, now)).ToArray();
 }

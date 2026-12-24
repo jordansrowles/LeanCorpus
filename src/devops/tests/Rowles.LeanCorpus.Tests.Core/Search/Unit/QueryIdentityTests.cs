@@ -353,8 +353,8 @@ public sealed class QueryIdentityTests
         cache.Put(new CollidingQuery("first"), 10, result);
         cache.Put(Wrap("first"), 10, result);
 
-        Assert.Same(result, cache.TryGet(new CollidingQuery("first"), 10));
-        Assert.Same(result, cache.TryGet(Wrap("first"), 10));
+        Assert.Equal(result.ScoreDocs, cache.TryGet(new CollidingQuery("first"), 10)?.ScoreDocs);
+        Assert.Equal(result.ScoreDocs, cache.TryGet(Wrap("first"), 10)?.ScoreDocs);
         Assert.Null(cache.TryGet(new CollidingQuery("second"), 10));
         Assert.Null(cache.TryGet(Wrap("second"), 10));
 
