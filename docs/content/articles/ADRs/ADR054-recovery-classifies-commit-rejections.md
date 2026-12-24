@@ -2,9 +2,10 @@
 adr: ADR054
 title: "Recovery classifies commit rejections and reports them"
 date: 2026-11-28
+last-updated: 2026-12-25
 status: Accepted
 version-added: v4.1.0
-summary: "Recovery records a bounded reason for every commit it rejects, stops instead of falling back when a file could not be mapped, and reports rejections through the LeanCorpus activity source and meter."
+summary: "Recovery records a bounded reason for every commit it rejects, stops instead of falling back when a file could not be mapped or a writer could not read it, and reports rejections through the LeanCorpus activity source and meter."
 areas: [index, recovery, store, diagnostics]
 relates-to: [ADR025, ADR026, ADR029, ADR052]
 ---
@@ -38,20 +39,24 @@ Classify every rejected commit with one reason from a bounded vocabulary:
 
 `IndexInput` raises an internal `IndexInputMappingException` (an `IOException`) when creating the mapping or view fails after the file has opened. Opening the file itself keeps its existing exceptions.
 
-A `mapping_failed` rejection stops recovery before any fallback or file change. Recovery throws an `IOException` that names the index, the commit, the file and the reason, with the mapping failure as its inner exception. The other reasons keep the existing fallback behaviour. When every commit is rejected, recovery still throws `InvalidDataException` stating that the index is corrupt, and the message now lists each commit's reason and file.
+A `mapping_failed` rejection stops recovery before any fallback or file change. Recovery throws an `IOException` that names the index, the commit, the file and the reason, with the mapping failure as its inner exception.
+
+Recovery that may change files, which is what a writer runs when it opens an index, also stops this way for `access_denied` and `io_error`. Falling back there is not a read of older data: the writer would delete the newer commit's segments as orphans and publish its next commit under the newer one's number. Readers keep falling back, because they change nothing and look again on the next refresh. `missing_file` and `invalid_data` always fall back. When every commit is rejected, recovery still throws `InvalidDataException` stating that the index is corrupt, and the message now lists each commit's reason and file.
 
 Report recovery through the existing `Rowles.LeanCorpus` sources:
 
-- an activity, `leancorpus.index.recovery`, with tags for the outcome (`selected`, `empty`, `corrupt` or `mapping_failed`), the selected generation, whether recovery fell back, the number of commit files and the number rejected;
+- an activity, `leancorpus.index.recovery`, with tags for the outcome (`selected`, `empty`, `corrupt`, `mapping_failed`, `access_denied` or `io_error`), the selected generation, whether recovery fell back, the number of commit files and the number rejected;
 - an `index.recovery.commit_rejected` event per rejected commit, with the generation, reason, file name, exception type and message;
 - counters `leancorpus.index.recovery.commit_rejections` (tag `reason`), `leancorpus.index.recovery.fallbacks` and `leancorpus.index.recovery.refusals` (tag `outcome`).
 
-Metric tags take only the bounded values above, following the store telemetry cardinality policy: no paths, file names, generations or messages on metrics. Those belong on trace events. Writer-side recovery validates commits once before cleanup and once to select; only the selecting pass records rejections, so each rejection is counted once.
+Metric tags take only the bounded values above, following the store telemetry cardinality policy: no paths, file names, generations or messages on metrics. Those belong on trace events. Writer-side recovery validates commits once before cleanup and once to select; only the pass that selects or stops records rejections, so each rejection is counted once.
+
+`IndexRecovery.RecoverLatestCommit` holds the write lock while it cleans up. If a writer has the index open it cleans up nothing, because the writer's unpublished files cannot be told from orphans.
 
 ## Rationale
 
 - A mapping failure carries no information about data validity. Falling back on it could select stale data and, on the writer side, delete valid newer segments. Stopping preserves the files and lets the caller retry once resources are available.
-- The other reasons keep their established behaviour. Missing and invalid files are what generation fallback exists for. Access and other input or output failures are recorded now, so evidence can drive any later change without changing behaviour blindly. Windows delete-pending files, for example, surface as access failures during legitimate concurrent deletion.
+- Missing and invalid files are what generation fallback exists for. For a reader, access and other input or output failures are too: Windows delete-pending files, for example, surface as access failures during legitimate concurrent deletion. A writer holds the write lock, so nobody deletes the newest commit while it opens, and one failed read is enough to lose that commit.
 - An internal exception type keeps the public contract at `IOException` and avoids a new public API. Detection happens where the cause is known, rather than by matching platform-specific messages or error numbers.
 - Existing activity and meter sources need no new dependency and are free when no listener is attached.
 
@@ -60,7 +65,7 @@ Metric tags take only the bounded values above, following the store telemetry ca
 - Opening an index after a mapping failure now throws `IOException` instead of `InvalidDataException`, and never falls back for that reason. Callers that catch `InvalidDataException` to detect corruption are unaffected for genuine corruption.
 - Corruption messages are longer and name each rejected commit's reason and file.
 - Operators can tell a deleted segment from a bad checksum or an exhausted resource from traces and metrics, without reproducing the failure.
-- `access_denied` and `io_error` still fall back. Whether they should also stop is a later decision for this ADR, based on recorded evidence.
+- Since 4.3.0 a writer cannot open an index whose newest commit it is not allowed to read, even if an older one is readable. The message names the file.
 - Tests inject mapping failures through an internal, flow-scoped `IndexInput` hook.
 
 ## Changes
@@ -68,3 +73,4 @@ Metric tags take only the bounded values above, following the store telemetry ca
 | Date | Type | Change | Reference |
 | --- | --- | --- | --- |
 | 2026-11-28 | Accepted | Classified commit rejections, stop on mapping failure, and recovery telemetry. | `5.0/recovery-diagnostics` |
+| 2026-12-25 | Amended | A writer also stops when a file could not be read, and recovery cleans up only while it holds the write lock. | 4.3.0 |

@@ -22,7 +22,8 @@ public static class IndexRecovery
     /// </summary>
     /// <param name="directoryPath">The index directory.</param>
     /// <param name="cleanupOrphans">
-    /// When <c>true</c> (writer-side recovery), deletes orphan segment files and stale temp files.
+    /// When <c>true</c>, deletes orphan segment files and stale temp files, unless a writer has the index open: its
+    /// unpublished files look like orphans. The write lock is held meanwhile, so no writer can open the index.
     /// When <c>false</c> (reader-side polling), only inspects the directory and never mutates it —
     /// reader threads must not race the writer by deleting in-flight segment files.
     /// </param>
@@ -31,7 +32,30 @@ public static class IndexRecovery
         string directoryPath,
         bool cleanupOrphans = true,
         CodecCatalog? catalog = null)
-        => RecoverLatestCommit(directoryPath, cleanupOrphans, catalog, beforeMutation: null);
+    {
+        if (!cleanupOrphans || !FileOpenRetry.DirectoryExists(directoryPath))
+            return RecoverLatestCommit(directoryPath, cleanupOrphans: false, catalog, beforeMutation: null);
+
+        string lockPath = Path.Combine(directoryPath, "write.lock");
+        Stream writeLock;
+        try
+        {
+            writeLock = FileOpenRetry.OpenWriteLock(lockPath);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return RecoverLatestCommit(directoryPath, cleanupOrphans: false, catalog, beforeMutation: null);
+        }
+
+        try
+        {
+            return RecoverLatestCommit(directoryPath, cleanupOrphans: true, catalog, beforeMutation: null);
+        }
+        finally
+        {
+            FileOpenRetry.ReleaseWriteLock(writeLock, lockPath);
+        }
+    }
 
     /// <summary>
     /// Selects the latest commit for a searcher. Unless the mode is <see cref="FileCheckMode.OnOpen"/>, only the
@@ -92,9 +116,9 @@ public static class IndexRecovery
             {
                 var (generation, file) = existingCommits[index];
                 committed = TryLoadCommit(directoryPath, file, generation, catalog, wasFallback: index > 0, out var rejection);
-                StopIfUndecidable(directoryPath, rejection, trace);
                 if (rejection is not null)
                     (committedRejections ??= []).Add(rejection);
+                StopIfUndecidable(directoryPath, rejection, trace, forWriting: true, committedRejections);
                 if (committed is not null)
                     break;
             }
@@ -107,7 +131,7 @@ public static class IndexRecovery
                     && !FileOpenRetry.FileExists(Path.Combine(directoryPath, $"segments_{generation}")))
                 {
                     var candidate = TryLoadCommit(directoryPath, pending, generation, catalog, wasFallback: false, out var pendingRejection);
-                    StopIfUndecidable(directoryPath, pendingRejection, trace);
+                    StopIfUndecidable(directoryPath, pendingRejection, trace, forWriting: false, pendingRejection is null ? null : [pendingRejection]);
                     if (candidate is null)
                         continue;
                     using var directory = new MMapDirectory(directoryPath);
@@ -149,7 +173,7 @@ public static class IndexRecovery
             if (rejection is not null)
             {
                 RecordRejection(activity, rejection);
-                StopIfUndecidable(directoryPath, rejection, trace);
+                StopIfUndecidable(directoryPath, rejection, trace, forWriting: cleanupOrphans);
                 (rejections ??= []).Add(rejection);
             }
             if (result is not null)
@@ -185,15 +209,24 @@ public static class IndexRecovery
 
     // A mapping failure means the file was never examined. Falling back would select an older commit
     // on a resource limit and, on the writer side, delete the newer commit's segments as orphans.
-    private static void StopIfUndecidable(string directoryPath, CommitRejection? rejection, RecoveryTrace trace)
+    // A writer also stops when a file could not be read. It would publish its next commit over the
+    // newer one, which may be readable again by then.
+    private static void StopIfUndecidable(string directoryPath, CommitRejection? rejection, RecoveryTrace trace, bool forWriting,
+        List<CommitRejection>? unrecorded = null)
     {
-        if (rejection is not { Reason: RecoveryRejectionReason.MappingFailed })
+        if (rejection is null || (rejection.Reason is not RecoveryRejectionReason.MappingFailed
+                && !(forWriting && rejection.Reason is RecoveryRejectionReason.AccessDenied or RecoveryRejectionReason.IoError)))
             return;
 
-        trace.RefusalOutcome = "mapping_failed";
+        trace.RefusalOutcome = rejection.ReasonTag;
+        foreach (CommitRejection rejected in unrecorded ?? [])
+            RecordRejection(trace.Activity, rejected);
         throw new IOException(
             $"Index at '{directoryPath}' could not be validated: {rejection.Describe()}. No commit was selected and no "
-            + "files were changed. Release other searchers or free memory and retry.",
+            + "files were changed. "
+            + (rejection.Reason is RecoveryRejectionReason.MappingFailed
+                ? "Release other searchers or free memory and retry."
+                : "Check that the file can be read and retry."),
             rejection.Exception);
     }
 
