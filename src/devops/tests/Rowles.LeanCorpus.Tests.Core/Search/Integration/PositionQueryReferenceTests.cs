@@ -302,7 +302,7 @@ public sealed class PositionQueryReferenceTests : IClassFixture<TestDirectoryFix
             }
 
             if (length <= slop)
-                frequency += 1d / (length + 1);
+                frequency += 1 / (length + 1d);
         }
 
         return frequency;
