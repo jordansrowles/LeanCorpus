@@ -1557,11 +1557,9 @@ public sealed partial class IndexSearcher : IDisposable
             childResults[i] = SearchCore(rrf.Queries[i], childTopN);
 
         var combined = RrfQuery.Combine(childResults, childTopN, rrf.K);
-        if (!rrf.Boost.Equals(1f))
-        {
-            for (int i = 0; i < combined.ScoreDocs.Length; i++)
-                combined.ScoreDocs[i] = combined.ScoreDocs[i] with { Score = combined.ScoreDocs[i].Score * rrf.Boost };
-        }
+        for (int i = 0; i < combined.ScoreDocs.Length; i++)
+            combined.ScoreDocs[i] = combined.ScoreDocs[i] with { Score = combined.ScoreDocs[i].Score * rrf.Boost };
+
         if (sideCollector is not null)
         {
             foreach (var scoreDoc in combined.ScoreDocs)

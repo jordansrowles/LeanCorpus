@@ -919,7 +919,7 @@ internal static class SegmentFlusher
             for (int start = 0, end; start < n; start = end)
             {
                 end = start + 1;
-                while (end < n && numericKeys[0][end].Equals(numericKeys[0][start]))
+                while (end < n && numericKeys[0][end].CompareTo(numericKeys[0][start]) == 0)
                     end++;
                 Array.Sort(perm, start, end - start);
             }

@@ -86,7 +86,7 @@ public sealed class SearchRouteAgreementTests : IClassFixture<SearchRouteAgreeme
         for (int i = 1; i < full.ScoreDocs.Length; i++)
         {
             var (first, second) = (full.ScoreDocs[i - 1], full.ScoreDocs[i]);
-            Assert.True(first.Score > second.Score || (first.Score.Equals(second.Score) && first.DocId < second.DocId), $"{first} is before {second}");
+            Assert.True(first.Score > second.Score || (first.Score.CompareTo(second.Score) == 0 && first.DocId < second.DocId), $"{first} is before {second}");
         }
         var scores = full.ScoreDocs.ToDictionary(static hit => hit.DocId, static hit => hit.Score);
 

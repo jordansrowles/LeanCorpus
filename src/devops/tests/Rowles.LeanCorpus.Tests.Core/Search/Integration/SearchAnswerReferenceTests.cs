@@ -150,7 +150,7 @@ public sealed class SearchAnswerReferenceTests : IClassFixture<TestDirectoryFixt
                     index.Check(new BinaryRangeQuery("bytes", new[] { (byte)(100 + minimum) }, new[] { (byte)(100 + maximum) }, includeMinimum, includeMaximum) { Boost = boost }, doc => doc.Bytes.Any(WithinBytes) ? boost : null);
                 }
 
-                index.Check(new PointInSetQuery("number", minimum, maximum + 0.5) { Boost = boost }, doc => doc.Numbers.Any(value => value.Equals(minimum) || value.Equals(maximum + 0.5)) ? boost * doc.FieldBoost : null);
+                index.Check(new PointInSetQuery("number", minimum, maximum + 0.5) { Boost = boost }, doc => doc.Numbers.Any(value => value.CompareTo(minimum) == 0 || value.CompareTo(maximum + 0.5) == 0) ? boost * doc.FieldBoost : null);
                 index.Check(new Int64PointInSetQuery("whole", minimum, maximum) { Boost = boost }, doc => doc.Wholes.Any(value => value == minimum || value == maximum) ? boost * doc.FieldBoost : null);
                 index.Check(new BinaryPointInSetQuery("bytes", [(byte)(100 + minimum)], [(byte)(100 + maximum)]) { Boost = boost }, doc => doc.Bytes.Any(value => value[0] == (byte)(100 + minimum) || value[0] == (byte)(100 + maximum)) ? boost : null);
             }
