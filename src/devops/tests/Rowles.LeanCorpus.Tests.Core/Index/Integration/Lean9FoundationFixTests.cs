@@ -172,11 +172,13 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
     [Fact]
     public void ConcurrentFatalFailure_IsUnwrappedAndPoisonsBeforeReconciliation()
     {
+        // The first failure closes the writer to documents that have not started, so both must be under way before either fails.
+        using var lowEntered = new ManualResetEventSlim();
         using var writer = new IndexWriter(new MMapDirectory(SubDir(nameof(ConcurrentFatalFailure_IsUnwrappedAndPoisonsBeforeReconciliation))),
             new IndexWriterConfig
             {
                 IndexingConcurrency = 4,
-                DefaultAnalyser = new ThrowingAnalyser(),
+                DefaultAnalyser = new ThrowingAnalyser(lowEntered),
                 MaxBufferedDocs = 100
             });
 
@@ -1107,16 +1109,20 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
         }
     }
 
-    private sealed class ThrowingAnalyser : IThreadLocalAnalyser
+    private sealed class ThrowingAnalyser(ManualResetEventSlim lowEntered) : IThreadLocalAnalyser
     {
         public void Analyse(ReadOnlySpan<char> input, ISpanTokenSink sink)
         {
+            if (input.SequenceEqual("fatal-low"))
+                lowEntered.Set();
+            else if (input.SequenceEqual("fatal-high") && !lowEntered.Wait(TimeSpan.FromSeconds(10)))
+                throw new TimeoutException("The lower document did not start.");
             if (input.StartsWith("fatal"))
                 throw new InvalidOperationException(input.ToString());
             sink.Add(input, 0, input.Length);
         }
 
-        public IAnalyser CreateThreadLocalAnalyser() => new ThrowingAnalyser();
+        public IAnalyser CreateThreadLocalAnalyser() => new ThrowingAnalyser(lowEntered);
     }
 
     private sealed class BlockingFailureAnalyser : IThreadLocalAnalyser

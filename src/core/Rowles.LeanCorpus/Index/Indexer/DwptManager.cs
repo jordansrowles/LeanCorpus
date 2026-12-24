@@ -269,12 +269,12 @@ internal static class DwptManager
                         if (fatalFailure is null || i < fatalFailure.Value.Index)
                             fatalFailure = (i, ex);
 
-                        // Close admission before the parallel loop unwinds. The lowest-index
-                        // failure remains selected below once every lower iteration has settled.
+                        // Close admission before the parallel loop unwinds. Of the documents already
+                        // started, the lowest-index failure is selected below once each has settled.
                         writer.MarkIndexingFailed();
                     }
-                    // Break preserves completion of every lower document index, allowing
-                    // the public primary failure to be selected deterministically.
+                    // Break lets lower document indexes that have started complete. One that had not
+                    // started is turned away, so it cannot become the reported failure.
                     loopState.Break();
                 }
             });
