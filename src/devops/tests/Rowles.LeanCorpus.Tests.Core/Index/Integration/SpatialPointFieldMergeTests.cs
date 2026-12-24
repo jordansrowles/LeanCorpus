@@ -107,6 +107,7 @@ public sealed class SpatialPointFieldMergeTests : IDisposable
             writer.Commit();
         }
 
+        OldIndexFormat.RemoveFileRecords(path);
         string xyMetadataPath = Directory.GetFiles(path, "seg_*.seg")
             .Single(file => SegmentInfo.ReadFrom(file).SpatialFields.Any(static field => field.Kind == SpatialFieldKind.XYPoint));
         JsonObject segmentJson = JsonNode.Parse(File.ReadAllText(xyMetadataPath))!.AsObject();

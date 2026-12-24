@@ -542,6 +542,8 @@ internal static class SegmentFlusher
 
         segment.TotalBytes = totalBytes;
         segment.CodecBytes = codecBytes;
+        segment.FormatVersions = SegmentFormatVersions.Read(
+            directoryPath, segment.SegmentId, segment.IsCompoundFile, catalog ?? CodecCatalog.Default);
         segment.WriteTo(Path.Combine(directoryPath, segment.SegmentId + ".seg"));
     }
 

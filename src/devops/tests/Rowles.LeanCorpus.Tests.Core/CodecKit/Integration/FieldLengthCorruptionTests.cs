@@ -166,6 +166,7 @@ public sealed class FieldLengthCorruptionTests : IDisposable
             }
             writer.Commit();
         }
+        OldIndexFormat.RemoveFileRecords(_path);
         string file = Directory.GetFiles(_path, "*.fln").Single();
         CodecFileWriter.WriteAtomically(file, "leancorpus.field-lengths.data", version, false, output =>
         {

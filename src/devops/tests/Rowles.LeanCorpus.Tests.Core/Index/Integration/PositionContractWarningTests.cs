@@ -30,6 +30,8 @@ public sealed class PositionContractWarningTests : IDisposable
             writer.Commit();
         }
         if (legacy)
+            OldIndexFormat.RemoveFileRecords(_path);
+        if (legacy)
             foreach (string file in Directory.GetFiles(_path, "*.seg"))
             {
                 var json = JsonNode.Parse(File.ReadAllText(file))!.AsObject();

@@ -274,6 +274,7 @@ public sealed class IndexCompatibilityTests : IClassFixture<TestDirectoryFixture
 
     private static void WriteCodecVersion(MMapDirectory directory, string pattern, int version)
     {
+        OldIndexFormat.RemoveFileRecords(directory.DirectoryPath);
         var path = Directory.GetFiles(directory.DirectoryPath, pattern).Single();
         byte[] body;
         using (var input = new IndexInput(path))

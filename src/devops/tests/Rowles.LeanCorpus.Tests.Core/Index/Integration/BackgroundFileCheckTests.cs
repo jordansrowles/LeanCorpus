@@ -110,8 +110,8 @@ public sealed class BackgroundFileCheckTests(BackgroundFileCheckTests.IndexFixtu
         Assert.True(reported >= 5, $"Only {reported} files were large enough to be checked in the background.");
     }
 
-    [Fact(DisplayName = "File check: A changed bit anywhere after a file's version number is found")]
-    public void ChangedBit_AnywhereAfterTheVersion_IsFound()
+    [Fact(DisplayName = "File check: A changed bit anywhere in a segment's files is found")]
+    public void ChangedBit_Anywhere_IsFound()
     {
         string path = indices.NewPath();
         using (var directory = new MMapDirectory(path))
@@ -124,14 +124,19 @@ public sealed class BackgroundFileCheckTests(BackgroundFileCheckTests.IndexFixtu
 
         var missed = new List<string>();
         int files = 0;
-        foreach (string file in Directory.GetFiles(path, "seg_0.*").Where(static file => Path.GetExtension(file) is not (".seg" or ".json")))
+        foreach (string file in Directory.GetFiles(path, "seg_0.*").Where(static file => Path.GetExtension(file) != ".json"))
         {
             files++;
             byte[] valid = File.ReadAllBytes(file);
-            for (int offset = IndexHarness.UncheckedHeaderBytes; offset < valid.Length; offset++)
+            // Every bit of the header, which holds the version number, and one bit of each later byte.
+            const int headerBits = 10 * 8;
+            var bits = Enumerable.Range(0, headerBits)
+                .Concat(Enumerable.Range(headerBits / 8, valid.Length - headerBits / 8).Select(static offset => offset * 8 + offset % 8));
+            foreach (int bit in bits.Where(bit => bit / 8 >= IndexHarness.UncheckedBytes(file)))
             {
+                int offset = bit / 8;
                 byte[] damaged = (byte[])valid.Clone();
-                damaged[offset] ^= (byte)(1 << (offset % 8));
+                damaged[offset] ^= (byte)(1 << (bit % 8));
                 File.WriteAllBytes(file, damaged);
                 var reported = new ConcurrentQueue<DamagedFile>();
                 try

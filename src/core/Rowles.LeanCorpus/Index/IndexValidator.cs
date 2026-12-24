@@ -214,6 +214,8 @@ public static class IndexValidator
                 false);
         }
 
+        CheckFormatVersions(dirPath, info, options.Catalog, result);
+
         if (info.IsCompoundFile)
         {
             result.DocumentsChecked += Math.Max(info.DocCount, 0);
@@ -249,6 +251,32 @@ public static class IndexValidator
             {
                 result.AddIssue(issue);
             }
+        }
+    }
+
+    private static void CheckFormatVersions(string dirPath, SegmentInfo info, CodecCatalog catalog, IndexCheckResult result)
+    {
+        if (info.FormatVersions is null)
+            return;
+        string container = info.SegmentId + ".cfs";
+        try
+        {
+            using var directory = new MMapDirectory(dirPath);
+            using ISegmentFileSource files = info.IsCompoundFile
+                ? new CompoundSegmentFileSource(directory, info.SegmentId)
+                : new LooseSegmentFileSource(directory, info.SegmentId);
+            foreach (string fileName in files.EnumerateFiles().Where(name => info.FormatVersions.ContainsKey(name[info.SegmentId.Length..])))
+            {
+                using var input = files.OpenInput(fileName);
+                if (SegmentFormatVersions.FindMismatch(info, fileName, input) is { } mismatch)
+                    result.AddIssue(IndexCheckSeverity.Error, IndexCheckIssueCodes.CodecSemanticValidationFailure,
+                        $"Index file '{fileName}' is damaged: {mismatch}.", info.IsCompoundFile ? container : fileName, info.SegmentId, false);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException)
+        {
+            // The checks that follow report files that are missing, empty or unreadable.
+            Diagnostics.LeanCorpusActivitySource.TraceSwallowed(exception, "format version check");
         }
     }
 

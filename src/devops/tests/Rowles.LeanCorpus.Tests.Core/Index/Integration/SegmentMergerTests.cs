@@ -1131,6 +1131,7 @@ public sealed class SegmentMergerTests : IClassFixture<TestDirectoryFixture>
 
     private static void SetLegacySortMetadata(string segmentPath, string serialisedSortField)
     {
+        OldIndexFormat.RemoveFileRecords(Path.GetDirectoryName(segmentPath)!);
         var metadata = JsonNode.Parse(File.ReadAllText(segmentPath))?.AsObject()
             ?? throw new InvalidDataException($"Could not read segment metadata from '{segmentPath}'.");
         metadata["IndexSortFields"] = JsonSerializer.SerializeToNode(new[] { serialisedSortField });

@@ -48,6 +48,7 @@ public sealed class PositionContractTests : IClassFixture<TestDirectoryFixture>
     /// <summary>Rewrites a segment's metadata as a pre-contract writer produced it: without the property.</summary>
     private static void MakeLegacy(string path, string segmentId)
     {
+        OldIndexFormat.RemoveFileRecords(path);
         string file = Path.Combine(path, segmentId + ".seg");
         var node = JsonNode.Parse(File.ReadAllText(file))!.AsObject();
         node.Remove("PositionContract");

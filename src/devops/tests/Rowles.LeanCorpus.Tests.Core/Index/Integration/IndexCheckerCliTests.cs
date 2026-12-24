@@ -270,6 +270,7 @@ public sealed class IndexCheckerCliTests : IClassFixture<TestDirectoryFixture>
 
     private static void WriteCodecVersion(string indexPath, string pattern, int version)
     {
+        OldIndexFormat.RemoveFileRecords(indexPath);
         var path = Directory.GetFiles(indexPath, pattern).Single();
         using var stream = File.Open(path, FileMode.Open, FileAccess.Write, FileShare.None);
         stream.Position = 6;

@@ -381,16 +381,19 @@ public static class IndexRecovery
                 }
 
                 currentFile = fileName;
+                using var input = source.OpenInput(fileName);
+                if (Segment.SegmentFormatVersions.FindMismatch(segInfo, fileName, input) is { } mismatch)
+                    return new SegmentRejection(RecoveryRejectionReason.InvalidData, fileName, mismatch, null);
                 if (directory.FileExists(fileName))
                 {
                     var stamp = FileStamp.Of(Path.Combine(directoryPath, fileName));
-                    if (ValidateCodecFile(source.OpenInput(fileName), descriptor, segInfo.DocCount, structureOnly))
+                    if (ValidateCodecFile(input, descriptor, segInfo.DocCount, structureOnly))
                         directory.CheckedFiles.RecordValid(fileName, stamp);
                 }
                 else
                 {
                     containerChecked &= ValidateCodecFile(
-                        source.OpenInput(fileName), descriptor, segInfo.DocCount, structureOnly);
+                        input, descriptor, segInfo.DocCount, structureOnly);
                 }
             }
 

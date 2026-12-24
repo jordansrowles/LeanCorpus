@@ -259,6 +259,7 @@ public sealed class VectorFieldCaseTests(TestDirectoryFixture fixture) : IClassF
     // which is what a 4.2.1 writer on a case-sensitive file system produced.
     private static void RewriteAsLegacyLayout(string path, SegmentInfo segment)
     {
+        OldIndexFormat.RemoveFileRecords(path);
         foreach (VectorFieldInfo field in segment.VectorFields)
         {
             foreach (string extension in new[] { "vec", "vq", "hnsw", "vgr" })

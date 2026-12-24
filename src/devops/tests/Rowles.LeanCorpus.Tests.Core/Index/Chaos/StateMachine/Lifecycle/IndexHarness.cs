@@ -6,8 +6,11 @@ namespace Rowles.LeanCorpus.Tests.Core.Index.Chaos.StateMachine.Lifecycle;
 
 internal sealed class IndexHarness : IDisposable
 {
-    /// <summary>The marker, frame version, name length and format version at the start of every codec file.</summary>
-    internal const int UncheckedHeaderBytes = 10;
+    /// <summary>
+    /// A numeric range file whose marker is damaged is ignored, and searches use the exact route instead.
+    /// Every other byte of every codec file is checked.
+    /// </summary>
+    internal static int UncheckedBytes(string file) => Path.GetExtension(file) is ".bkd" or ".bkdl" ? sizeof(uint) : 0;
 
     private readonly StateMachineTestDirectory _testDirectory = new();
     private readonly string _indexPath;
@@ -133,11 +136,10 @@ internal sealed class IndexHarness : IDisposable
                 File.Copy(file, Path.Combine(copy, Path.GetFileName(file)));
         }
 
-        // Segment metadata (.seg) and statistics (.json) are plain JSON without a checksum, and a
-        // file's checksum does not cover its marker and version number, so changes there can go unseen.
+        // Statistics (.json) are plain JSON without a checksum: they are worked out again when unreadable.
         string[] candidates = Directory.GetFiles(copy)
             .Where(file => Path.GetFileName(file) != Path.GetFileName(commit)
-                && Path.GetExtension(file) is not (".seg" or ".json") && new FileInfo(file).Length > UncheckedHeaderBytes)
+                && Path.GetExtension(file) != ".json" && new FileInfo(file).Length > UncheckedBytes(file))
             .Order(StringComparer.Ordinal)
             .ToArray();
         if (candidates.Length == 0)
@@ -145,7 +147,8 @@ internal sealed class IndexHarness : IDisposable
 
         string damaged = candidates[choice % candidates.Length];
         byte[] bytes = File.ReadAllBytes(damaged);
-        bytes[UncheckedHeaderBytes + choice % (bytes.Length - UncheckedHeaderBytes)] ^= (byte)(1 << (choice % 8));
+        int skipped = UncheckedBytes(damaged);
+        bytes[skipped + choice % (bytes.Length - skipped)] ^= (byte)(1 << (choice % 8));
         File.WriteAllBytes(damaged, bytes);
 
         var reported = new System.Collections.Concurrent.ConcurrentQueue<string>();

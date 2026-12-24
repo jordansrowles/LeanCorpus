@@ -567,6 +567,7 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
 
     private static void DowngradeVersionByte(string indexPath, string pattern, byte version)
     {
+        OldIndexFormat.RemoveFileRecords(indexPath);
         foreach (var filePath in Directory.GetFiles(indexPath, pattern))
         {
             if (CodecCatalog.Default.TryMatchFile(Path.GetFileName(filePath), out var descriptor) &&
@@ -697,6 +698,7 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
 
     private static void WriteLegacyEnvelope(string path, byte version, byte[] body)
     {
+        OldIndexFormat.RemoveFileRecords(Path.GetDirectoryName(path)!);
         using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
         stream.WriteByte(version);
         WriteLegacyEnvelopeLength(stream, body.Length);

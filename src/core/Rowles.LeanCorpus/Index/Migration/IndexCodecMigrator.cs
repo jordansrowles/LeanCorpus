@@ -421,6 +421,11 @@ public static class IndexCodecMigrator
 
                 MigrateSegmentSidecars(targetDirectory, segmentIdMap, rewrittenTargetPaths, options.Catalog);
                 RepackMigratedCompoundSegments(targetDirectory, plan.Actions, segmentIdMap, options.Catalog);
+                foreach (string segmentId in segmentIdMap.Values)
+                {
+                    var segment = SegmentInfo.ReadFrom(Path.Combine(targetDirectory, segmentId + ".seg"));
+                    Indexer.SegmentFlusher.RefreshSegmentSize(segment, targetDirectory, options.Catalog);
+                }
 
                 WriteMigratedCommit(targetDirectory, plan, segmentIdMap, newCommitGeneration);
                 CopyMigratedStats(sourceDirectory, targetDirectory, sourceCommitGeneration, newCommitGeneration);
@@ -1032,7 +1037,8 @@ public static class IndexCodecMigrator
                 SegmentId = segmentIds[^1],
                 DelGeneration = sourceState.DelGeneration,
                 LiveDocCount = sourceState.LiveDocCount,
-                EarliestSoftDeleteTimestamp = sourceState.EarliestSoftDeleteTimestamp
+                EarliestSoftDeleteTimestamp = sourceState.EarliestSoftDeleteTimestamp,
+                MetadataChecksum = SegmentInfo.ReadFrom(Path.Combine(targetDirectory, segmentIds[^1] + ".seg")).MetadataChecksum
             });
         }
 

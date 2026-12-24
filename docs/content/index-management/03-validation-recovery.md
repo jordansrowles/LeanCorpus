@@ -106,6 +106,8 @@ var searchers = new SearcherManager(directory, new SearcherManagerConfig
 
 Each file is read once while the directory stays open, however many searchers use it. Files that a writer in the same process produced are not read again.
 
+Damage outside a file's own checksum is found when the index opens. Each commit records a checksum of every segment's `.seg` file, and that file records the format version of the segment's other files. Indexes written before 4.3.0 gain the checksums at their next commit, and the versions when a merge or a migration rewrites the segment.
+
 By default searches continue after damage is found, because a damaged byte usually affects few documents, but results from that segment may be wrong. Restore a [backup](08-backup-and-restore.md), or index the documents again. To stop using the segment at once, set `DamagedFilePolicy` to `FailSearches`. To check everything before the first search, and fall back to an older commit when a file is damaged, set `FileCheckMode` to `OnOpen`.
 
 Damage is also reported as an `index.file_damaged` event on the `leancorpus.index.file_check` activity.

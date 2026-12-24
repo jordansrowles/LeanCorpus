@@ -102,6 +102,7 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
 
     private static void WriteLegacyV2SortedDocValuesWithMissingValue(string path)
     {
+        OldIndexFormat.RemoveFileRecords(Path.GetDirectoryName(path)!);
         var presence = new RoaringBitmap();
         presence.Add(1);
         using var bitmapStream = new MemoryStream();
@@ -173,6 +174,7 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
     /// </summary>
     private static void DowngradeVersionByte(string indexPath, string pattern, byte version)
     {
+        OldIndexFormat.RemoveFileRecords(indexPath);
         foreach (var filePath in Directory.GetFiles(indexPath, pattern))
         {
             if (CodecCatalog.Default.TryMatchFile(Path.GetFileName(filePath), out var descriptor) &&
@@ -488,6 +490,7 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
 
     private static void WriteLegacyEnvelope(string path, byte version, byte[] body)
     {
+        OldIndexFormat.RemoveFileRecords(Path.GetDirectoryName(path)!);
         using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
         stream.WriteByte(version);
         WriteLegacyEnvelopeLength(stream, body.Length);
@@ -1068,6 +1071,7 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
     /// <summary>Leaves only the body, as releases before the common frame wrote these files.</summary>
     private static void RemoveFrame(string filePath)
     {
+        OldIndexFormat.RemoveFileRecords(Path.GetDirectoryName(filePath)!);
         Assert.True(CodecCatalog.Default.TryMatchFile(Path.GetFileName(filePath), out var descriptor));
         byte[] body;
         using (var input = new IndexInput(filePath))
