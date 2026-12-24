@@ -182,6 +182,8 @@ public sealed class CommandLineContractTests
         Assert.Equal(new StrykerCommandOptions(null, All: true), handler.Calls[2]);
         Assert.Equal(0, Invoke(["stryker", "run", "--area", "Index", "--file", "Index/Indexer", "--concurrency", "4"], handler));
         Assert.Equal(new StrykerCommandOptions(null, File: "Index/Indexer", Area: "Index", Concurrency: 4), handler.Calls[3]);
+        Assert.Equal(0, Invoke(["stryker", "run", "--area", "Index", "--chaos"], handler));
+        Assert.Equal(new StrykerCommandOptions(null, Area: "Index", Chaos: true), handler.Calls[4]);
     }
 
     [Fact]

@@ -133,6 +133,25 @@ public sealed class StrykerServiceTests
     }
 
     [Fact]
+    public async Task ChaosAddsTheChaosTestsOfACoreAreaOnly()
+    {
+        var (_, without) = await RunAreaAsync(new(null, File: "Index/Backup", Area: "Index"));
+        var (_, with) = await RunAreaAsync(new(null, File: "Index/Backup", Area: "Index", Chaos: true));
+
+        string filter = without["test-case-filter"]!.GetValue<string>();
+        Assert.Contains("&Category!=Chaos", filter, StringComparison.Ordinal);
+        Assert.Equal(filter.Replace("&Category!=Chaos", "", StringComparison.Ordinal), with["test-case-filter"]!.GetValue<string>());
+
+        foreach (var options in new StrykerCommandOptions[] { new(null, Area: "Text", Chaos: true), new(null, All: true, Chaos: true) })
+        {
+            var runner = new RecordingRunner();
+            var result = await new StrykerService(runner, TextWriter.Null).ExecuteAsync(Root, options, TestContext.Current.CancellationToken);
+            Assert.Equal(OutcomeKind.ValidationFailure, result.Outcome);
+            Assert.Null(runner.Request);
+        }
+    }
+
+    [Fact]
     public async Task TextAreaMutatesTheAnalysisLibraryWithItsOwnTests()
     {
         var (request, settings) = await RunAreaAsync(new(null, File: "Analysis/Filters/CommonGramsFilter.cs", Area: "Text"));

@@ -8,4 +8,5 @@ internal sealed record StrykerCommandOptions(
     bool Serial = false,
     bool DryRun = false,
     string? Area = null,
-    int? Concurrency = null);
+    int? Concurrency = null,
+    bool Chaos = false);
