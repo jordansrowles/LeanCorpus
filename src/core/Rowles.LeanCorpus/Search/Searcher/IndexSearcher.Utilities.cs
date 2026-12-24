@@ -377,7 +377,7 @@ public sealed partial class IndexSearcher
         bool startsNewTerm = input.Length > 0 && char.IsWhiteSpace(input[^1]);
         string prefix = startsNewTerm ? string.Empty : tokens[^1];
         int contextCount = startsNewTerm ? tokens.Count : tokens.Count - 1;
-        var candidates = SuggestCore(prefix, field, Math.Max(64, topN * 8), allowedDocIds: null);
+        var candidates = SuggestCore(prefix, field, (int)Math.Clamp(topN * 8L, 64, int.MaxValue), allowedDocIds: null);
         if (contextCount == 0)
         {
             if (candidates.Count <= topN)
@@ -678,6 +678,7 @@ public sealed partial class IndexSearcher
         }
 
         var query = BuildMoreLikeThisQuery(terms, p.BoostByScore);
+        query.Boost = mlt.Boost;
         return SearchMoreLikeThis(query, mlt.DocId, topN, sideCollector);
     }
 
@@ -701,7 +702,7 @@ public sealed partial class IndexSearcher
         // Bounded min-heap (priority = score). We keep the smallest score at the
         // top so we can evict the weakest candidate when the heap exceeds MaxQueryTerms.
         int capacity = p.MaxQueryTerms;
-        var heap = new PriorityQueue<(float Score, string Field, string Term), float>(capacity);
+        var heap = new PriorityQueue<(float Score, string Field, string Term), float>(Math.Min(capacity, 256));
 
         // Reusable buffer for stack-like qualified term construction (avoids per-term string alloc).
         char[]? qtRented = null;

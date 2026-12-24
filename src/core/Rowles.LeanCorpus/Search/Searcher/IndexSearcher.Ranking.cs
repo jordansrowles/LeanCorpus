@@ -125,7 +125,9 @@ public sealed partial class IndexSearcher
             foreach (var pair in action.Positions)
                 if (pair.Key >= 0 && pair.Value > 0 && !pins.ContainsKey(pair.Key)) pins.Add(pair.Key, pair.Value);
         var byId = candidates.ToDictionary(static d => d.DocId);
-        var output = new ScoreDoc?[topN];
+        // No more slots than there are candidates, or than the furthest pinned position needs.
+        int slots = Math.Min(topN, Math.Max(candidates.Length, pins.Where(pin => pin.Value <= topN && byId.ContainsKey(pin.Key)).Select(static pin => pin.Value).DefaultIfEmpty().Max()));
+        var output = new ScoreDoc?[slots];
         foreach (var (docId, position) in pins)
             if (position <= topN && byId.TryGetValue(docId, out var doc) && output[position - 1] is null) output[position - 1] = doc;
         var consumed = new HashSet<int>(output.Where(static d => d.HasValue).Select(static d => d!.Value.DocId));

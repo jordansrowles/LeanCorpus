@@ -30,13 +30,16 @@ public sealed class SearchAnswerReferenceTests : IClassFixture<TestDirectoryFixt
 
     public SearchAnswerReferenceTests(TestDirectoryFixture fixture) => _fixture = fixture;
 
-    public static TheoryData<int, bool> Layouts => new() { { 1, false }, { 5, false }, { 1, true }, { 5, true } };
+    public static TheoryData<int, Model> Layouts => new() { { 1, Model.WordFrequency }, { 5, Model.WordFrequency }, { 1, Model.Language }, { 5, Model.Language }, { 1, Model.OnePerField }, { 5, Model.OnePerField } };
+
+    /// <summary>How words are scored: one of two ways for every field, or the first for titles and the second for everything else.</summary>
+    public enum Model { WordFrequency, Language, OnePerField }
 
     [Theory(DisplayName = "Search answers: Queries for words match the reference")]
     [MemberData(nameof(Layouts))]
-    public void WordQueries_MatchTheReference(int segments, bool languageModel)
+    public void WordQueries_MatchTheReference(int segments, Model model)
     {
-        using var index = new ReferenceIndex(_fixture, segments, languageModel);
+        using var index = new ReferenceIndex(_fixture, segments, model);
         foreach (float boost in new[] { 1f, 0.25f, 3f })
         {
             foreach (string field in new[] { "title", "body" })
@@ -69,15 +72,15 @@ public sealed class SearchAnswerReferenceTests : IClassFixture<TestDirectoryFixt
 
     [Theory(DisplayName = "Search answers: Queries made of other queries match the reference")]
     [MemberData(nameof(Layouts))]
-    public void CompoundQueries_MatchTheReference(int segments, bool languageModel)
+    public void CompoundQueries_MatchTheReference(int segments, Model model)
     {
-        using var index = new ReferenceIndex(_fixture, segments, languageModel);
+        using var index = new ReferenceIndex(_fixture, segments, model);
         foreach (float boost in new[] { 1f, 0.25f, 3f })
         {
             foreach (string[] words in new string[][] { ["gable"], ["gable", "market"], ["stone", "zebra", "absent"], ["absent"] })
             {
                 index.Check(new SynonymQuery("body", words) { Boost = boost }, doc => index.SynonymScore(doc, "body", words, boost));
-                if (!languageModel)
+                if (model == Model.WordFrequency)
                 {
                     foreach (int minimum in new[] { 0, 1, 2 })
                     {
@@ -128,7 +131,7 @@ public sealed class SearchAnswerReferenceTests : IClassFixture<TestDirectoryFixt
     [InlineData(5)]
     public void ValueQueries_MatchTheReference(int segments)
     {
-        using var index = new ReferenceIndex(_fixture, segments, languageModel: false);
+        using var index = new ReferenceIndex(_fixture, segments, Model.WordFrequency);
         foreach (float boost in new[] { 1f, 0.25f, 3f })
         {
             foreach (string field in new[] { "title", "body", "number", "whole", "bytes", "rank", "absent" })
@@ -160,7 +163,7 @@ public sealed class SearchAnswerReferenceTests : IClassFixture<TestDirectoryFixt
     [Fact(DisplayName = "Search answers: Stored numbers are read the same way in every language")]
     public void StoredNumbers_DoNotDependOnTheLanguage()
     {
-        using var index = new ReferenceIndex(_fixture, 2, languageModel: false);
+        using var index = new ReferenceIndex(_fixture, 2, Model.WordFrequency);
         CultureInfo before = CultureInfo.CurrentCulture;
         try
         {
@@ -225,11 +228,12 @@ public sealed class SearchAnswerReferenceTests : IClassFixture<TestDirectoryFixt
     {
         private readonly List<ReferenceDocument> _documents = [];
         private readonly Dictionary<(string Kind, string Field, string Word), double> _remembered = [];
-        private readonly ISimilarity? _languageModel;
+        private readonly DirichletSimilarity _languageModel = new();
+        private readonly Model _model;
         private readonly MMapDirectory _directory;
         private readonly IndexSearcher _searcher;
 
-        public ReferenceIndex(TestDirectoryFixture fixture, int segments, bool languageModel)
+        public ReferenceIndex(TestDirectoryFixture fixture, int segments, Model model)
         {
             var random = new Random(20 + segments); // NOSONAR: S2245, repeatable test documents.
             string path = Path.Combine(fixture.Path, $"answers_{Guid.NewGuid():N}");
@@ -257,10 +261,12 @@ public sealed class SearchAnswerReferenceTests : IClassFixture<TestDirectoryFixt
                 writer.Commit();
             }
 
-            _languageModel = languageModel ? new DirichletSimilarity() : null;
+            _model = model;
             var config = new IndexSearcherConfig();
-            if (_languageModel is not null)
+            if (model != Model.WordFrequency)
                 config.Similarity = _languageModel;
+            if (model == Model.OnePerField)
+                config.PerFieldSimilarities = new Dictionary<string, ISimilarity> { ["title"] = Bm25Similarity.Instance };
             _searcher = new IndexSearcher(_directory, config);
             Assert.Equal(segments, _searcher.GetSegmentReaders().Count);
         }
@@ -337,7 +343,7 @@ public sealed class SearchAnswerReferenceTests : IClassFixture<TestDirectoryFixt
         private double Score(string field, int frequency, int length, int documentFrequency, long collectionFrequency)
         {
             double average = AverageLength(field);
-            if (_languageModel is null)
+            if (_model == Model.WordFrequency || (_model == Model.OnePerField && field == "title"))
                 return InverseFrequency(documentFrequency) * frequency * 2.2 / (frequency + 1.2 * (0.25 + 0.75 * length / average));
             long allWords = (long)Remember("words", field, "", () => _documents.Where(static document => !document.Deleted).Sum(document => document.Words(field).Length));
             var (first, second, third) = _languageModel.PrecomputeLmFactors(DocumentCount, documentFrequency, (float)average, collectionFrequency, allWords);

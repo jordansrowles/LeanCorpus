@@ -80,6 +80,7 @@ public sealed partial class IndexSearcher
 
         ArgumentNullException.ThrowIfNull(options);
         ValidateSortedTopNBudget(topN, options);
+        topN = NormaliseTopN(topN);
         ResetSortedSearchPeakCandidateCountForTesting();
 
         var budget = new SearchExecutionBudget(this, options);
@@ -114,6 +115,7 @@ public sealed partial class IndexSearcher
                 "The search-after document is outside this searcher snapshot.");
         if (sorts.Length == 0)
             sorts = [SortField.Score];
+        topN = NormaliseTopN(topN);
 
         ITopNCollectorStrategy strategy = sorts.Length == 1
             && sorts[0].Type == SortFieldType.Score
@@ -162,7 +164,7 @@ public sealed partial class IndexSearcher
                 throw new ArgumentException("Search-after string values cannot be null.", nameof(afterValues));
         }
 
-        var strategy = new FieldAfterCollectorStrategy(this, afterValues, topN, sorts);
+        var strategy = new FieldAfterCollectorStrategy(this, afterValues, NormaliseTopN(topN), sorts);
         return SearchWithCollectorStrategy(query, strategy);
     }
 
@@ -214,6 +216,7 @@ public sealed partial class IndexSearcher
             return TopDocs.Empty;
 
         ValidateSortedTopNBudget(topN, options);
+        topN = NormaliseTopN(topN);
         ResetSortedSearchPeakCandidateCountForTesting();
 
         var budget = new SearchExecutionBudget(this, options);

@@ -609,8 +609,9 @@ public sealed partial class IndexSearcher : IDisposable
         return result;
     }
 
+    /// <summary>Caps a request at the number of documents, so that a caller can ask for everything with <see cref="int.MaxValue"/>.</summary>
     private int NormaliseTopN(int topN)
-        => _totalDocCount > 0 && topN > _totalDocCount ? _totalDocCount : topN;
+        => Math.Min(topN, Math.Max(_totalDocCount, 1));
 
     private TopDocs SearchCore(Query query, int topN, ISideCollector? sideCollector = null)
     {
@@ -856,9 +857,9 @@ public sealed partial class IndexSearcher : IDisposable
         if (query is MoreLikeThisQuery mlt)
             return SearchCore(mlt, 1).TotalHits;
 
-        // RRF: execute each child, return max.
+        // RRF: a document counts when any child matches it, so every child result is needed.
         if (query is RrfQuery rrf)
-            return SearchCore(rrf, 1).TotalHits;
+            return SearchCore(rrf, _totalDocCount).TotalHits;
 
         // Block join: delegate to SearchCore.
         if (query is BlockJoinQuery bjq)
@@ -1057,6 +1058,7 @@ public sealed partial class IndexSearcher : IDisposable
             throw new ArgumentException(
                 $"MaxResultBytes ({options.MaxResultBytes}) is smaller than the requested top-N heap ({topNBytes} bytes).",
                 nameof(options));
+        topN = NormaliseTopN(topN);
 
         using var activity = Diagnostics.LeanCorpusActivitySource.Source
             .StartActivity(Diagnostics.LeanCorpusActivitySource.Search);
@@ -1152,16 +1154,16 @@ public sealed partial class IndexSearcher : IDisposable
 
         var globalDFs = PrecomputeWithResourceChecks(query, options, sw, deadlineTicks);
         if (globalDFs is null) yield break;
-        long perSegmentBytes = (long)perSegmentTopN * Scoring.ScoreDoc.EstimatedBytes;
         long emittedBytes = 0;
 
         foreach (var reader in _readers)
         {
             if (options.CancellationToken.IsCancellationRequested) yield break;
             if (deadlineTicks.HasValue && sw.ElapsedTicks > deadlineTicks.Value) yield break;
-            if (emittedBytes + perSegmentBytes > options.MaxResultBytes) yield break;
+            int segmentTopN = Math.Min(perSegmentTopN, reader.MaxDoc);
+            if (emittedBytes + ((long)segmentTopN * Scoring.ScoreDoc.EstimatedBytes) > options.MaxResultBytes) yield break;
 
-            var segmentCollector = new TopNCollector(perSegmentTopN);
+            var segmentCollector = new TopNCollector(segmentTopN);
             ExecuteQuery(query, reader, globalDFs, ref segmentCollector);
             var segmentDocs = segmentCollector.ToTopDocs();
             emittedBytes += (long)segmentDocs.ScoreDocs.Length * Scoring.ScoreDoc.EstimatedBytes;
@@ -1243,7 +1245,6 @@ public sealed partial class IndexSearcher : IDisposable
         using (EnterFuzzyQueryExecutionContext(executionContext))
             globalDFs = PrecomputeWithResourceChecks(query, options, sw, deadlineTicks, ct);
         if (globalDFs is null) yield break;
-        long perSegmentBytes = (long)perSegment * Scoring.ScoreDoc.EstimatedBytes;
         long emittedBytes = 0;
 
         foreach (var reader in _readers)
@@ -1251,13 +1252,14 @@ public sealed partial class IndexSearcher : IDisposable
             ct.ThrowIfCancellationRequested();
             if (deadlineTicks.HasValue && sw.ElapsedTicks > deadlineTicks.Value)
                 yield break;
-            if (emittedBytes + perSegmentBytes > options.MaxResultBytes)
+            int segmentTopN = Math.Min(perSegment, reader.MaxDoc);
+            if (emittedBytes + ((long)segmentTopN * Scoring.ScoreDoc.EstimatedBytes) > options.MaxResultBytes)
                 yield break;
 
             TopDocs segmentDocs;
             using (EnterFuzzyQueryExecutionContext(executionContext))
             {
-                var segmentCollector = new TopNCollector(perSegment);
+                var segmentCollector = new TopNCollector(segmentTopN);
                 ExecuteQuery(query, reader, globalDFs, ref segmentCollector);
                 segmentDocs = segmentCollector.ToTopDocs();
             }
@@ -1555,6 +1557,11 @@ public sealed partial class IndexSearcher : IDisposable
             childResults[i] = SearchCore(rrf.Queries[i], childTopN);
 
         var combined = RrfQuery.Combine(childResults, childTopN, rrf.K);
+        if (!rrf.Boost.Equals(1f))
+        {
+            for (int i = 0; i < combined.ScoreDocs.Length; i++)
+                combined.ScoreDocs[i] = combined.ScoreDocs[i] with { Score = combined.ScoreDocs[i].Score * rrf.Boost };
+        }
         if (sideCollector is not null)
         {
             foreach (var scoreDoc in combined.ScoreDocs)
