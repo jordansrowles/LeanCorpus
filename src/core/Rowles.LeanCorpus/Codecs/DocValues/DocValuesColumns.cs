@@ -178,11 +178,10 @@ internal sealed class SortedDocValuesColumn
         if (_bitsPerOrdinal == 0)
             return 0;
 
-        int ordinal = checked((int)_input.ReadPackedUnsigned(
-            _packedDataOffset, documentId, _bitsPerOrdinal));
-        if ((uint)ordinal >= (uint)_terms.Length)
+        ulong ordinal = _input.ReadPackedUnsigned(_packedDataOffset, documentId, _bitsPerOrdinal);
+        if (ordinal >= (ulong)_terms.Length)
             throw new InvalidDataException($"Sorted DocValues ordinal {ordinal} is outside its {_terms.Length}-term dictionary.");
-        return ordinal;
+        return (int)ordinal;
     }
 
     internal string GetValue(int documentId)
