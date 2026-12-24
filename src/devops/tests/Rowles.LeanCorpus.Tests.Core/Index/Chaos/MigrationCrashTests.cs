@@ -50,7 +50,12 @@ public sealed class MigrationCrashTests(ChaosDirectoryFixture fixture) : IClassF
                 Directory.Delete(staging, recursive: true);
             string stagedNorms = Path.Combine(staging, "seg_0_migrated_1.nrm");
             if (stagingAfter == Staging.Damaged && File.Exists(stagedNorms))
-                File.WriteAllBytes(stagedNorms, File.ReadAllBytes(stagedNorms)[..^1]);
+            {
+                // Just before the footer: only a checksum notices it.
+                byte[] norms = File.ReadAllBytes(stagedNorms);
+                norms[^(CodecFileWriter.FooterLength + 1)] ^= 1;
+                File.WriteAllBytes(stagedNorms, norms);
+            }
 
             string label = $"{powerLoss?.ToString() ?? "Process stopped"}, staging {stagingAfter}, stopped at operation {operation}";
             int found = Generation(index);

@@ -33,6 +33,9 @@
 - Fixed damaged postings being accepted when their document numbers overflowed twice within one block. They are now refused with `InvalidDataException`. ([4cd39f5a3](https://github.com/jordansrowles/LeanCorpus/commit/4cd39f5a3))
 - Fixed damage to a segment's `.seg` file, or to the version number of a codec file, going unnoticed when the changed value was still valid. Commits now record a checksum of each `.seg` file, and segments record the version of each of their files. Existing indexes open as before, and 4.2 can still read new ones. ([9d54466ec](https://github.com/jordansrowles/LeanCorpus/commit/9d54466ec))
 - Fixed `TDigestPercentiles` being inaccurate for small groups: the median of 10, 100 and 1,000 was 302.5 and is now 100. Percentiles of larger groups can change slightly. ([66bddd736](https://github.com/jordansrowles/LeanCorpus/commit/66bddd736))
+- Fixed `IndexCodecMigrator.Migrate` doing nothing, but reporting success, on an index that had been migrated before. With a deletion policy that keeps older commits it could throw instead. ([284de44bd](https://github.com/jordansrowles/LeanCorpus/commit/284de44bd))
+- Fixed an interrupted migration not resuming when `Migrate` is run again with default options, or when a temporary file was left behind. ([284de44bd](https://github.com/jordansrowles/LeanCorpus/commit/284de44bd))
+- Fixed `IndexValidator` reporting a leftover temporary file as an error. It is a warning, because the index does not use it. ([284de44bd](https://github.com/jordansrowles/LeanCorpus/commit/284de44bd))
 
 ### Removed
 
