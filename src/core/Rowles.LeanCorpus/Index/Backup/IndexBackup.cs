@@ -376,8 +376,10 @@ public static class IndexBackup
 
         byte[] content = FileOpenRetry.ReadAllBytes(manifestPath);
         string sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(content)).ToLowerInvariant();
-        using var reader = new StreamReader(new MemoryStream(content), System.Text.Encoding.UTF8);
-        var manifest = JsonSerializer.Deserialize(reader.ReadToEnd(), LeanCorpusJsonContext.Default.IndexBackupManifest)
+        ReadOnlySpan<byte> json = content;
+        if (json.StartsWith(System.Text.Encoding.UTF8.Preamble))
+            json = json[System.Text.Encoding.UTF8.Preamble.Length..];
+        var manifest = JsonSerializer.Deserialize(json, LeanCorpusJsonContext.Default.IndexBackupManifest)
             ?? throw new InvalidDataException($"Backup manifest '{ManifestFileName}' cannot be deserialised.");
 
         if (!string.Equals(manifest.FormatVersion, CurrentManifestFormatVersion, StringComparison.Ordinal)

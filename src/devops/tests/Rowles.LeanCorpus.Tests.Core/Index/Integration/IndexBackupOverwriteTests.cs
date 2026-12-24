@@ -303,6 +303,17 @@ public sealed class IndexBackupOverwriteTests : IDisposable
         Assert.Equal(1, plan.HitCount(0));
     }
 
+    [Fact(DisplayName = "Backup manifest: A manifest saved with a byte order mark can still be read")]
+    public void Manifest_WithByteOrderMark_IsRead()
+    {
+        var (_, backup) = CreateIndexAndBackup();
+        string path = Path.Combine(backup, IndexBackup.ManifestFileName);
+        File.WriteAllText(path, File.ReadAllText(path), new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+
+        Assert.Equal(1, IndexBackup.ReadManifest(backup).CommitGeneration);
+        Assert.Equal(1, CountRestored("with_mark", backup));
+    }
+
     [Theory(DisplayName = "Backup manifest: Both ways of checking a backup refuse the same faults")]
     [InlineData("no files", "does not list its commit file")]
     [InlineData("no commit", "does not list its commit file")]
