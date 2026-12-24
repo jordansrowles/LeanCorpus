@@ -60,4 +60,4 @@ instances from the library.
 | Date | Type | Change | Reference |
 | --- | --- | --- | --- |
 | 2026-06-16 | Accepted | Original decision accepted. | `b93a098e9` |
-| 2026-12-24 | Amended | Entries name their searcher, and the count is swapped with the dictionary. | |
+| 2026-12-24 | Amended | Entries name their searcher, and the count is swapped with the dictionary. | `9610a53c4` |
