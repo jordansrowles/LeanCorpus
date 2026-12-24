@@ -58,15 +58,26 @@ public static class GeoEncodingUtils
     private static int EncodeFloor(double value, double min, double max, double factor, string parameterName)
     {
         Validate(value, min, max, parameterName);
-        double scaled = Math.Floor((value - min) * factor);
-        return unchecked((int)((long)Math.Clamp(scaled, 0, uint.MaxValue) + int.MinValue));
+        double scaled = Math.Clamp(Math.Floor((value - min) * factor), 0, uint.MaxValue);
+
+        // The multiplication can land just beside a step, so compare with what the steps decode to. Without this, encoding a
+        // decoded coordinate again could move it by a step.
+        if (scaled < uint.MaxValue && ((scaled + 1) / factor) + min <= value)
+            scaled++;
+        else if (scaled > 0 && (scaled / factor) + min > value)
+            scaled--;
+        return unchecked((int)((long)scaled + int.MinValue));
     }
 
     private static int EncodeCeil(double value, double min, double max, double factor, string parameterName)
     {
         Validate(value, min, max, parameterName);
-        double scaled = Math.Ceiling((value - min) * factor);
-        return unchecked((int)((long)Math.Clamp(scaled, 0, uint.MaxValue) + int.MinValue));
+        double scaled = Math.Clamp(Math.Ceiling((value - min) * factor), 0, uint.MaxValue);
+        if (scaled > 0 && ((scaled - 1) / factor) + min >= value)
+            scaled--;
+        else if (scaled < uint.MaxValue && (scaled / factor) + min < value)
+            scaled++;
+        return unchecked((int)((long)scaled + int.MinValue));
     }
 
     private static void Validate(double value, double min, double max, string parameterName)

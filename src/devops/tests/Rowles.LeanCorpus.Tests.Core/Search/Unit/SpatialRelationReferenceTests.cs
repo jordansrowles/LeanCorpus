@@ -175,6 +175,40 @@ public sealed class SpatialRelationReferenceTests
 
     #endregion
 
+    [Fact(DisplayName = "Spatial relations: Storing a stored coordinate again does not move it")]
+    public void StoredCoordinates_StayWhereTheyAre()
+    {
+        var random = new Random(10); // NOSONAR: S2245, repeatable test coordinates.
+        foreach (int stored in Enumerable.Range(0, 100_000).Select(_ => random.Next(int.MinValue, int.MaxValue)).Append(int.MinValue).Append(int.MaxValue))
+        {
+            Assert.Equal(stored, GeoEncodingUtils.EncodeLat(GeoEncodingUtils.DecodeLat(stored)));
+            Assert.Equal(stored, GeoEncodingUtils.EncodeLon(GeoEncodingUtils.DecodeLon(stored)));
+            Assert.Equal(stored, GeoEncodingUtils.EncodeLatCeil(GeoEncodingUtils.DecodeLat(stored)));
+            Assert.Equal(stored, GeoEncodingUtils.EncodeLonCeil(GeoEncodingUtils.DecodeLon(stored)));
+        }
+    }
+
+    [Fact(DisplayName = "Spatial relations: Boxes with any coordinates hold their own corners and edges")]
+    public void AnyBox_HoldsItsOwnCorners()
+    {
+        var random = new Random(11); // NOSONAR: S2245, repeatable test shapes.
+        for (int round = 0; round < 5000; round++)
+        {
+            double west = random.NextDouble() * 300 - 180, south = random.NextDouble() * 150 - 90, east = west + random.NextDouble() * (180 - west), north = south + random.NextDouble() * (90 - south);
+            var box = new GeoRectangle(south, west, north, east);
+            var polygon = new GeoPolygon([new(south, west), new(south, east), new(north, east), new(north, west)]);
+            string text = $"S{south} W{west} N{north} E{east}";
+            // A polygon side always goes the short way round, so a wider box has no polygon with the same four corners.
+            foreach (IGeoGeometry shape in east - west < 180 ? new IGeoGeometry[] { box, polygon } : [box])
+            {
+                var query = PreparedShapeQuery.Prepare(new GeoShapeQuery("field", SpatialRelation.Intersects, shape));
+                foreach (var corner in new GeoPoint[] { new(south, west), new(south, east), new(north, east), new(north, west) })
+                    Assert.True(ShapeTessellator.PrepareGeo(corner, 0).All(query.Covers), $"{corner} is on the edge of {text}");
+                Assert.True(ShapeTessellator.PrepareGeo(box, 0).All(query.Covers), $"The box is inside its own outline: {text}");
+            }
+        }
+    }
+
     #region Circles
 
     [Fact(DisplayName = "Spatial relations: Flat circles match a fine grid of points")]
