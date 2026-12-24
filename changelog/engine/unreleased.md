@@ -31,6 +31,8 @@
 - Fixed `IndexBackup.Backup` copying a damaged index file into a backup that then passed validation. It now refuses and names the file. ([ef6914ba9](https://github.com/jordansrowles/LeanCorpus/commit/ef6914ba9))
 - Fixed `IndexSizeReport` counting statistics, deletion, vector and lock files as extra segments, so `SegmentCount` was at least double. ([d382a8e0f](https://github.com/jordansrowles/LeanCorpus/commit/d382a8e0f))
 - Fixed damaged postings being accepted when their document numbers overflowed twice within one block. They are now refused with `InvalidDataException`. ([4cd39f5a3](https://github.com/jordansrowles/LeanCorpus/commit/4cd39f5a3))
+- Fixed damage to a segment's `.seg` file, or to the version number of a codec file, going unnoticed when the changed value was still valid. Commits now record a checksum of each `.seg` file, and segments record the version of each of their files. Existing indexes open as before, and 4.2 can still read new ones. ([9d54466ec](https://github.com/jordansrowles/LeanCorpus/commit/9d54466ec))
+- Fixed `TDigestPercentiles` being inaccurate for small groups: the median of 10, 100 and 1,000 was 302.5 and is now 100. Percentiles of larger groups can change slightly. ([66bddd736](https://github.com/jordansrowles/LeanCorpus/commit/66bddd736))
 
 ### Removed
 
