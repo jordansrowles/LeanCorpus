@@ -1318,7 +1318,7 @@ public sealed partial class IndexSearcher : IDisposable
     }
 
     /// <summary>
-    /// Collects global document frequencies for prefix, wildcard, regexp and fuzzy expansions and for
+    /// Collects global document frequencies for prefix, wildcard, regexp, range and fuzzy expansions and for
     /// span terms, by visiting each segment's matching terms once (ADR048).
     /// </summary>
     private sealed class ExpansionDocFreqVisitor(
@@ -1360,6 +1360,11 @@ public sealed partial class IndexSearcher : IDisposable
                                       TryGetRegexLiteralPrefix(regexp.Pattern, out var regexPrefix) ? regexPrefix : null;
                     AddMatching(regexp.Field, reader => Shared(regexp, reader,
                         () => Visit(reader, regexp.Field, literal, null, regexp.CompiledRegex)));
+                    break;
+                case TermRangeQuery range:
+                    AddMatching(range.Field, reader => Shared(range, reader,
+                        () => reader.GetTermsInRange(string.Concat(range.Field, "\0"), range.LowerTerm, range.UpperTerm,
+                            range.IncludeLower, range.IncludeUpper)));
                     break;
                 case FuzzyQuery fuzzy when searcher.CurrentFuzzyQueryExecutionContext is { } fuzzyContext:
                     // Build the search's execution plan now: one shared automaton and one walk per reader,
@@ -1444,7 +1449,7 @@ public sealed partial class IndexSearcher : IDisposable
             public bool Required { get; private set; }
 
             public override void VisitLeaf(Query query)
-                => Required |= query is PrefixQuery or WildcardQuery or RegexpQuery or FuzzyQuery;
+                => Required |= query is PrefixQuery or WildcardQuery or RegexpQuery or FuzzyQuery or TermRangeQuery;
 
             public override void ConsumeTerm(Query query, string field, string term)
                 => Required |= query is SpanTermQuery;

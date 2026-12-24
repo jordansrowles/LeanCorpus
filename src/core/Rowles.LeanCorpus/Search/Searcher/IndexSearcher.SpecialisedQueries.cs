@@ -450,22 +450,16 @@ public sealed partial class IndexSearcher
             return;
         }
 
+        // A field that is only stored. Its numbers were written the same way whatever the machine's language.
         var fieldSet = new HashSet<string> { query.Field };
         for (int docId = 0; docId < reader.MaxDoc; docId++)
         {
             if (!reader.IsLive(docId))
                 continue;
 
-            if (reader.TryGetNumericValue(query.Field, docId, out var numericValue))
-            {
-                if (IsWithinRange(
-                        numericValue, query.Min, query.Max, query.IncludeMin, query.IncludeMax))
-                    collector.Collect(docBase + docId, ApplyFieldBoost(fieldBoosts, docId, score));
-                continue;
-            }
-
             var stored = reader.GetStoredFields(docId, fieldSet);
-            if (stored.TryGetValue(query.Field, out var values) && values.Count > 0 && double.TryParse(values[0], out var val))
+            if (stored.TryGetValue(query.Field, out var values) && values.Count > 0 && double.TryParse(
+                values[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var val))
             {
                 if (IsWithinRange(val, query.Min, query.Max, query.IncludeMin, query.IncludeMax))
                     localCollector.Collect(docBase + docId, ApplyFieldBoost(fieldBoosts, docId, score));
@@ -498,16 +492,9 @@ public sealed partial class IndexSearcher
             if (!reader.IsLive(docId))
                 continue;
 
-            if (reader.TryGetInt64Value(query.Field, docId, out var int64Value))
-            {
-                if (IsWithinRange(
-                        int64Value, query.Min, query.Max, query.IncludeMin, query.IncludeMax))
-                    collector.Collect(docBase + docId, ApplyFieldBoost(reader, docId, query.Field, score));
-                continue;
-            }
-
             var stored = reader.GetStoredFields(docId, intFieldSet);
-            if (stored.TryGetValue(query.Field, out var values) && values.Count > 0 && long.TryParse(values[0], out var val))
+            if (stored.TryGetValue(query.Field, out var values) && values.Count > 0 && long.TryParse(
+                values[0], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var val))
             {
                 if (IsWithinRange(val, query.Min, query.Max, query.IncludeMin, query.IncludeMax))
                     localCollector.Collect(docBase + docId, ApplyFieldBoost(reader, docId, query.Field, score));
@@ -907,40 +894,44 @@ public sealed partial class IndexSearcher
     private void ExecuteTermRangeQuery(TermRangeQuery query, SegmentReader reader,
         Dictionary<(string Field, string Term), int> globalDFs, ref TopNCollector collector)
     {
-        var fieldPrefix = $"{query.Field}\x00";
-        var matchingTerms = reader.GetTermsInRange(fieldPrefix, query.LowerTerm, query.UpperTerm,
-            query.IncludeLower, query.IncludeUpper);
+        if (!TryGetSharedExpansion(query, reader, out var matchingTerms))
+        {
+            matchingTerms = reader.GetTermsInRange($"{query.Field}\x00", query.LowerTerm, query.UpperTerm,
+                query.IncludeLower, query.IncludeUpper);
+        }
         if (matchingTerms.Count == 0) return;
 
         float boost = query.Boost;
         float avgDocLength = Stats.GetAvgFieldLength(query.Field);
-        int docBase = reader.DocBase;
         var fieldLengths = reader.GetFieldLengthsForQuery(query.Field);
         reader.TryGetFieldBoosts(query.Field, out var fieldBoosts);
+        // Collect a document with several terms in the range once, with its scores summed (ADR048).
+        var scores = EnsureScratch(ref t_patternScores, reader.MaxDoc);
+        var seen = EnsureScratch(ref t_patternSeen, reader.MaxDoc);
+        var docIds = EnsureScratch(ref t_patternDocIds, reader.MaxDoc);
+        int docCount = 0;
 
-        foreach (var (qualifiedTerm, postingsOffset) in matchingTerms)
+        try
         {
-            using var postings = reader.GetPostingsEnumAtOffset(postingsOffset);
-            if (postings.IsExhausted) continue;
-
-            var termPart = qualifiedTerm.AsSpan(query.Field.Length + 1).ToString();
-            int docFreq = globalDFs.GetValueOrDefault((query.Field, termPart), postings.DocFreq);
-            long collectionFreq = RequiresCollectionStatistics(query.Field)
-                ? GetGlobalCollectionFreq(qualifiedTerm)
-                : 0;
-            var (f1, f2, f3) = ComputeTermFactors(docFreq, avgDocLength, collectionFreq, query.Field);
-
-            while (postings.MoveNextUnchecked(out int docId, out int tf))
+            foreach (var (qualifiedTerm, postingsOffset) in matchingTerms)
             {
-                if (!reader.IsLive(docId)) continue;
+                using var postings = reader.GetPostingsEnumAtOffset(postingsOffset);
+                if (postings.IsExhausted) continue;
 
-                int docLength = fieldLengths is not null && (uint)docId < (uint)fieldLengths.Value.Length
-                    ? fieldLengths.Value.Span[docId] : 1;
-                float score = ScoreTerm(f1, f2, f3, tf, docLength, query.Field);
-                score *= boost;
-                score = ApplyFieldBoost(fieldBoosts, docId, score);
-                collector.Collect(docBase + docId, score);
+                int docFreq = GlobalDocFreq(globalDFs, query.Field, qualifiedTerm, postings.DocFreq);
+                long collectionFreq = RequiresCollectionStatistics(query.Field)
+                    ? GetGlobalCollectionFreq(qualifiedTerm)
+                    : 0;
+                var (f1, f2, f3) = ComputeTermFactors(docFreq, avgDocLength, collectionFreq, query.Field);
+                AccumulatePostingsScores(reader, postings, f1, f2, f3, query.Field,
+                    fieldLengths, fieldBoosts, boost, scores, seen, docIds, ref docCount);
             }
+
+            CollectAccumulatedScores(scores, docIds, docCount, reader.DocBase, ref collector);
+        }
+        finally
+        {
+            ClearAccumulatedScores(scores, seen, docIds, docCount);
         }
     }
 
