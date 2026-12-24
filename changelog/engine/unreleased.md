@@ -44,6 +44,7 @@
 - Fixed damaged stored fields being reported with whatever exception the compression library threw. They are now reported with `InvalidDataException`, as other damage is. Compression that is not available, such as Brotli in a browser, is still reported as unavailable. ([6cc3713cc](https://github.com/jordansrowles/LeanCorpus/commit/6cc3713cc))
 - Fixed a damaged stored document that lists a field twice being read with the first copy's values missing. It is now refused. ([6cc3713cc](https://github.com/jordansrowles/LeanCorpus/commit/6cc3713cc))
 - Fixed a vector file with an impossible document count failing with an overflow instead of `InvalidDataException`. ([e8c56f4cd](https://github.com/jordansrowles/LeanCorpus/commit/e8c56f4cd))
+- Fixed a damaged sorted DocValues file with an impossible term number failing with an overflow instead of being reported as damaged. ([52418b945](https://github.com/jordansrowles/LeanCorpus/commit/52418b945))
 - Fixed a damaged term dictionary being able to use up all memory or end the process. A node that leads back to itself is now refused with `InvalidDataException`. ([b0ce86183](https://github.com/jordansrowles/LeanCorpus/commit/b0ce86183))
 - Fixed a deep index check stopping with an exception on some damaged postings instead of reporting them. ([b0ce86183](https://github.com/jordansrowles/LeanCorpus/commit/b0ce86183))
 
