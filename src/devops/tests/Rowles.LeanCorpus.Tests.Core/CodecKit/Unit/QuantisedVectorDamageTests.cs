@@ -53,7 +53,12 @@ public sealed class QuantisedVectorDamageTests(TestDirectoryFixture fixture) : I
 
                 int different = Enumerable.Range(0, documents).Count(id => read[id] != original[id]);
                 if (offset >= sharedStart && offset < sharedEnd)
+                {
+                    // The shared centre is stored with its squared length, which must agree. Its last two bytes are the largest part of it.
+                    Assert.False(kind == Kind.BinaryWithInt8 && offset >= sharedEnd - 2, $"{change} was accepted.");
                     continue;
+                }
+
                 Assert.True(offset >= sharedEnd || version > 1 && offset >= 9, $"{change} was accepted.");
                 // A byte of document flags covers eight documents, and only those whose flag changed may differ.
                 int expected = offset < sharedStart ? BitOperations.PopCount((uint)(kept ^ value)) : 1;
