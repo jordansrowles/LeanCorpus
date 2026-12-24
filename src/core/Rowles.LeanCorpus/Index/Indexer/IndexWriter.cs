@@ -145,7 +145,7 @@ public sealed partial class IndexWriter : IDisposable
         Stream writeLockFile;
         try
         {
-            writeLockFile = FileOpenRetry.Open(lockPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+            writeLockFile = FileOpenRetry.OpenWriteLock(lockPath);
         }
         catch (IOException)
         {
@@ -175,9 +175,7 @@ public sealed partial class IndexWriter : IDisposable
         {
             _backpressureSemaphore?.Dispose();
             _blockAdmissionGate?.Dispose();
-            writeLockFile.Dispose();
-            try { FileOpenRetry.Delete(lockPath); }
-            catch (Exception ex) { Diagnostics.LeanCorpusActivitySource.TraceSwallowed(ex, "constructor write-lock file delete"); }
+            FileOpenRetry.ReleaseWriteLock(writeLockFile, lockPath);
             throw;
         }
 
@@ -668,13 +666,9 @@ public sealed partial class IndexWriter : IDisposable
         CaptureDisposeFailure(ref failure, _shutdownCts.Dispose, "dispose-shutdown-cancellation");
         CaptureDisposeFailure(ref failure, () =>
         {
-            _writeLockFile.Dispose();
+            FileOpenRetry.ReleaseWriteLock(_writeLockFile, Path.Combine(_directory.DirectoryPath, "write.lock"));
             Volatile.Write(ref _writeLockReleased, 1);
         }, "dispose-write-lock-handle");
-
-        var lockPath = Path.Combine(_directory.DirectoryPath, "write.lock");
-        try { FileOpenRetry.Delete(lockPath); }
-        catch (Exception ex) { Diagnostics.LeanCorpusActivitySource.TraceSwallowed(ex, "write-lock file delete"); }
     }
 
     private Exception? WaitForAsyncWriteConsumer()

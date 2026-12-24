@@ -223,15 +223,14 @@ public static class IndexCodecMigrator
         try
         {
             string lockPath = Path.Combine(directory.DirectoryPath, "write.lock");
-            var migrationLock = FileOpenRetry.Open(lockPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+            var migrationLock = FileOpenRetry.OpenWriteLock(lockPath);
             try
             {
                 result = MigrateCore(directory, options, out usesStaging);
             }
             finally
             {
-                migrationLock.Dispose();
-                FileOpenRetry.Delete(lockPath);
+                FileOpenRetry.ReleaseWriteLock(migrationLock, lockPath);
             }
             return result;
         }
