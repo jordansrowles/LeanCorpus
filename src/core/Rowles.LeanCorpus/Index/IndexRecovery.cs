@@ -41,6 +41,8 @@ public static class IndexRecovery
         => RecoverLatestCommit(directoryPath, cleanupOrphans: false, catalog, beforeMutation: null,
             structureOnly: mode != FileCheckMode.OnOpen);
 
+    private const string PreparedSuffix = ".pending";
+
     /// <summary>Files up to this size are always read in full.</summary>
     internal const int FullyReadBytes = 64 * 1024;
 
@@ -226,7 +228,7 @@ public static class IndexRecovery
         return newest;
     }
 
-    private static List<(int Generation, string FilePath)> FindCommitFiles(string directoryPath)
+    private static List<(int Generation, string FilePath)> FindCommitFiles(string directoryPath, bool includePrepared = false)
     {
         var result = new List<(int, string)>();
         if (!FileOpenRetry.DirectoryExists(directoryPath))
@@ -235,9 +237,11 @@ public static class IndexRecovery
         foreach (var file in FileOpenRetry.GetFiles(directoryPath, "segments_*"))
         {
             var fileName = Path.GetFileName(file);
+            if (includePrepared && fileName.EndsWith(PreparedSuffix, StringComparison.Ordinal))
+                fileName = fileName[..^PreparedSuffix.Length];
             // Skip temp files and pending commit files
             if (fileName.EndsWith(".tmp", StringComparison.Ordinal) ||
-                fileName.EndsWith(".pending", StringComparison.Ordinal))
+                fileName.EndsWith(PreparedSuffix, StringComparison.Ordinal))
                 continue;
             var genStr = fileName.AsSpan("segments_".Length);
             if (int.TryParse(genStr, out int gen))
@@ -696,7 +700,7 @@ public static class IndexRecovery
         Segment.SegmentInfo segmentInfo)
     {
         var generations = new HashSet<int?>();
-        foreach (var (generation, commitPath) in FindCommitFiles(directoryPath))
+        foreach (var (generation, commitPath) in FindCommitFiles(directoryPath, includePrepared: true))
         {
             try
             {

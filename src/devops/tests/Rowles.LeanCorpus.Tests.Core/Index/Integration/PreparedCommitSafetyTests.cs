@@ -1,0 +1,217 @@
+using Rowles.LeanCorpus.Document;
+using Rowles.LeanCorpus.Document.Fields;
+using Rowles.LeanCorpus.Index.Backup;
+using Rowles.LeanCorpus.Search.Queries;
+using Rowles.LeanCorpus.Search.Searcher;
+using Rowles.LeanCorpus.Store;
+using Rowles.LeanCorpus.Tests.Shared.Fixtures;
+
+namespace Rowles.LeanCorpus.Tests.Core.Index;
+
+/// <summary>
+/// A commit is only published when every file it names is there, and nothing removes those files between
+/// <see cref="IndexWriter.PrepareCommit"/> and <see cref="IndexWriter.Commit"/>.
+/// </summary>
+[Category(TestCategory.Integration)]
+[Area(TestArea.Index)]
+[Scope(TestScope.Mutation)]
+public sealed class PreparedCommitSafetyTests : IDisposable
+{
+    private readonly TestDirectoryFixture _fixture = new();
+    private int _indexes;
+
+    public void Dispose() => _fixture.Dispose();
+
+    #region Files of a prepared commit
+
+    [Theory(DisplayName = "Prepared commits: Releasing a snapshot keeps the deletions that the prepared commit names")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReleasingASnapshot_KeepsThePreparedDeletions(bool compound)
+    {
+        string path = NewPath();
+        using var directory = new MMapDirectory(path);
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { UseCompoundFile = compound }))
+        {
+            foreach (string id in new[] { "a", "b", "c" })
+                writer.AddDocument(Book(id));
+            writer.Commit();
+
+            var snapshot = writer.CreateSnapshot();
+            writer.DeleteDocuments(new TermQuery("id", "a"));
+            writer.PrepareCommit();
+            writer.DeleteDocuments(new TermQuery("id", "b"));
+            _ = writer.GetNrtSegments();
+            writer.ReleaseSnapshot(snapshot);
+            writer.Commit();
+            Assert.Equal("b c", Visible(path));
+
+            writer.Commit();
+            Assert.Equal("c", Visible(path));
+        }
+
+        Assert.Equal("c", Visible(path));
+    }
+
+    [Fact(DisplayName = "Prepared commits: Whatever happens after preparing, the published commit holds what was prepared")]
+    public void AnythingAfterPreparing_LeavesThePreparedCommitWhole()
+    {
+        for (int seed = 0; seed < 60; seed++)
+        {
+            var random = new Random(seed); // NOSONAR: S2245, repeatable test data, not security.
+            string path = NewPath();
+            using var directory = new MMapDirectory(path);
+            using var writer = new IndexWriter(directory, new IndexWriterConfig { DurableCommits = seed % 4 == 0, UseCompoundFile = seed % 2 == 0, MaxBufferedDocs = 4 });
+            var live = new SortedSet<int>();
+            var snapshots = new List<IndexSnapshot>();
+            string published = "", log = $"seed {seed}:";
+            string? prepared = null;
+            int next = 0;
+
+            for (int step = 0; step < 40; step++)
+            {
+                int choice = random.Next(12);
+                log += $" {choice}";
+                switch (choice)
+                {
+                    case < 3:
+                        live.Add(next);
+                        writer.AddDocument(Book($"{next++:D3}"));
+                        break;
+                    case < 6 when live.Count > 0:
+                        int gone = live.ElementAt(random.Next(live.Count));
+                        live.Remove(gone);
+                        writer.DeleteDocuments(new TermQuery("id", $"{gone:D3}"));
+                        break;
+                    case 6 or 7:
+                        _ = writer.GetNrtSegments();
+                        break;
+                    case 8:
+                        snapshots.Add(writer.CreateSnapshot());
+                        break;
+                    case 9 when snapshots.Count > 0:
+                        int held = random.Next(snapshots.Count);
+                        writer.ReleaseSnapshot(snapshots[held]);
+                        snapshots.RemoveAt(held);
+                        break;
+                    case 10:
+                        writer.PrepareCommit();
+                        prepared = Names(live);
+                        break;
+                    case 11:
+                        writer.Commit();
+                        published = prepared ?? Names(live);
+                        prepared = null;
+                        break;
+                }
+
+                Assert.True(published == Visible(path), $"{log}: expected {published}, found {Visible(path)}");
+            }
+        }
+
+        static string Names(IEnumerable<int> live) => string.Join(' ', live.Select(id => $"{id:D3}"));
+    }
+
+    #endregion
+
+    #region Missing files
+
+    [Theory(DisplayName = "Commits: A commit is refused when one of its files has gone, and the last one stays")]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, true)]
+    public void MissingFiles_StopTheCommit(bool durable, bool compound, bool prepare)
+    {
+        // The files are the same every time, so the first index only tells which there are.
+        string[] files = Run(null, late: false);
+        Assert.Contains("seg_1.seg", files);
+        Assert.Contains(compound ? "seg_1.cfs" : "seg_1.pos", files);
+        foreach (string file in files.Where(file => !file.EndsWith(".stats.json", StringComparison.Ordinal)))
+        {
+            Run(file, late: false);
+            if (durable)
+                Run(file, late: true);
+        }
+
+        string[] Run(string? missing, bool late)
+        {
+            string path = NewPath();
+            string[] files;
+            using (var directory = new MMapDirectory(path))
+            using (var writer = new IndexWriter(directory, new IndexWriterConfig { DurableCommits = durable, UseCompoundFile = compound, MergePolicy = NoMergePolicy.Instance }))
+            {
+                writer.AddDocument(Book("kept"));
+                writer.Commit();
+                writer.AddDocument(Book("new"));
+                writer.AddDocument(Book("gone"));
+                _ = writer.GetNrtSegments();
+                writer.DeleteDocuments(new TermQuery("id", "gone"));
+                _ = writer.GetNrtSegments();
+                files = [.. Directory.GetFiles(path, "seg_1*").Select(file => Path.GetFileName(file))];
+                if (missing is null)
+                {
+                    Assert.Contains(files, file => file.EndsWith(".del", StringComparison.Ordinal));
+                    writer.Commit();
+                    Assert.Equal("kept new", Visible(path));
+                    return files;
+                }
+
+                using var hooks = new WriterTestHooks(writer);
+                if (late)
+                    hooks.CommitBeforePublication = _ => File.Delete(Path.Combine(path, missing));
+                else
+                    File.Delete(Path.Combine(path, missing));
+
+                // Trying again must not get past the check either.
+                for (int attempt = 0; attempt < 2; attempt++)
+                {
+                    var refusal = Record.Exception(prepare ? () => writer.PrepareCommit() : writer.Commit);
+                    Assert.True(refusal is FileNotFoundException or InvalidDataException, $"{missing}, late {late}, attempt {attempt}: {refusal}");
+                    Assert.Equal("kept", Visible(path));
+                    Assert.Empty(Directory.GetFiles(path, "*.pending"));
+                }
+            }
+
+            Assert.Equal("kept", Visible(path));
+            using (var directory = new MMapDirectory(path))
+            using (var writer = new IndexWriter(directory, new IndexWriterConfig { DurableCommits = durable }))
+            {
+                writer.AddDocument(Book("later"));
+                writer.Commit();
+            }
+
+            Assert.Equal("kept later", Visible(path));
+            return files;
+        }
+    }
+
+    #endregion
+
+    #region Helpers
+
+    private string NewPath() => Path.Combine(_fixture.Path, $"index-{_indexes++}");
+
+    private static LeanDocument Book(string id)
+    {
+        var document = new LeanDocument();
+        document.Add(new StringField("id", id));
+        document.Add(new TextField("text", "some words to find"));
+        document.Add(new NumericField("price", id.Length));
+        document.Add(new Int64Field("stock", id.Length));
+        document.Add(new VectorField("vector", new float[] { 1, id.Length }));
+        return document;
+    }
+
+    private static string Visible(string path)
+    {
+        using var directory = new MMapDirectory(path);
+        using var searcher = new IndexSearcher(directory);
+        return string.Join(' ', searcher.Search(new MatchAllDocsQuery(), 1_000, TestContext.Current.CancellationToken).ScoreDocs
+            .Select(hit => searcher.GetStoredFields(hit.DocId)["id"][0]).Order(StringComparer.Ordinal));
+    }
+
+    #endregion
+}

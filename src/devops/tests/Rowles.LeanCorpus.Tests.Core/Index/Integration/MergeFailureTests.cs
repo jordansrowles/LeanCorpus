@@ -26,19 +26,19 @@ public sealed class MergeFailureTests : IClassFixture<TestDirectoryFixture>
         var dir = new MMapDirectory(dirPath);
 
         // TieredMergePolicy(2) ensures 2+ segments trigger a merge.
-        var config = new IndexWriterConfig { MaxBufferedDocs = 1, MergePolicy = new TieredMergePolicy(2) };
+        var config = new IndexWriterConfig { MaxBufferedDocs = 1, MergePolicy = new TieredMergePolicy(2), DurableCommits = false };
 
         using (var writer = new IndexWriter(dir, config))
         {
             // Detachment is asynchronous, so commit the first physical segment
-            // before deliberately corrupting it.
+            // before deliberately removing one of its files.
             writer.AddDocument(MakeDoc("doc-0", "hello world first"));
             writer.Commit();
 
-            // Corrupt the first segment before the next commit schedules a merge.
+            // The file goes after the next commit has checked that it is there, and before the merge.
             var seg0Dic = Path.Combine(dirPath, "seg_0.dic");
-            Assert.True(File.Exists(seg0Dic), "Expected seg_0.dic to exist before corruption.");
-            File.Delete(seg0Dic);
+            Assert.True(File.Exists(seg0Dic), "Expected seg_0.dic to exist before it is removed.");
+            using var hooks = new WriterTestHooks(writer) { CommitBeforePublication = _ => File.Delete(seg0Dic) };
 
             writer.AddDocument(MakeDoc("doc-1", "hello world second"));
 

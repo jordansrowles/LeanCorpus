@@ -249,7 +249,7 @@ internal static class CommitManager
             FieldAnalysisIdentities = writer.AnalysisIdentities.Snapshot()
         };
         var commitJson = JsonSerializer.Serialize(commitData, LeanCorpusJsonContext.Default.CommitData);
-        RecordWrittenFiles(writer, segmentIds);
+        RecordWrittenFiles(writer, segmentIds, RequireCommittedFiles(writer));
 
         var fileContent = CommitFileFormat.Wrap(commitJson);
         context?.EndPhase(CommitPhase.MetadataPreparation);
@@ -283,10 +283,22 @@ internal static class CommitManager
     }
 
     /// <summary>
+    /// Refuses to publish a commit that could not be opened because one of its files has gone. The last commit stays.
+    /// Returns the names of the files in the directory.
+    /// </summary>
+    private static HashSet<string> RequireCommittedFiles(IndexWriter writer)
+    {
+        var fileNames = writer.Directory.ListAll().ToHashSet(StringComparer.Ordinal);
+        foreach (var segment in writer.CommittedSegments)
+            SegmentStructureValidator.RequireFiles(segment, fileNames);
+        return fileNames;
+    }
+
+    /// <summary>
     /// Records the files of segments this writer produced as checked. Their checksums were worked out from
     /// the bytes as they were written, so no searcher needs to read them again (ADR066).
     /// </summary>
-    private static void RecordWrittenFiles(IndexWriter writer, List<string> segmentIds)
+    private static void RecordWrittenFiles(IndexWriter writer, List<string> segmentIds, HashSet<string> fileNames)
     {
         var added = segmentIds.Where(segmentId => !writer.CheckedSegmentIds.Contains(segmentId))
             .ToHashSet(StringComparer.Ordinal);
@@ -296,7 +308,7 @@ internal static class CommitManager
 
         writer.CheckedSegmentIds.UnionWith(added);
         var directory = writer.Directory;
-        foreach (string fileName in directory.ListAll())
+        foreach (string fileName in fileNames)
         {
             if (!BelongsToCommittedSegment(fileName, added))
                 continue;
@@ -390,9 +402,7 @@ internal static class CommitManager
         {
             if (length < 0)
             {
-                // The file was removed after the dirty snapshot; see the catch below.
-                DirtyFileTracker.MarkSynced(dirtyFile);
-                context?.RecordMissing(requested: false);
+                SkipMissing(dirtyFile, requested: false);
                 continue;
             }
 
@@ -412,12 +422,18 @@ internal static class CommitManager
             }
             catch (IOException) when (!FileOpenRetry.FileExists(dirtyFile.Path))
             {
-                // Failed merge cleanup and external fault-injection tests can remove
-                // a process-written file after the dirty snapshot was taken. It is no
-                // longer publishable data, so discard only the observed dirty version.
-                DirtyFileTracker.MarkSynced(dirtyFile);
-                context?.RecordMissing(requested: true);
+                SkipMissing(dirtyFile, requested: true);
             }
+        }
+
+        // Failed merge cleanup and external fault-injection tests can remove a process-written
+        // file after the dirty snapshot was taken. Unless the commit needs it, discard only the
+        // observed dirty version.
+        void SkipMissing(DirtyFileTracker.DirtyFile dirtyFile, bool requested)
+        {
+            RequireCommittedFiles(writer);
+            DirtyFileTracker.MarkSynced(dirtyFile);
+            context?.RecordMissing(requested);
         }
 
         context?.EndPhase(CommitPhase.DataFilePersistence);
