@@ -8,6 +8,7 @@
 ### Changed
 
 - Opening an index to search no longer reads all of it. The structure of every file is checked at once, and the contents of files over 64 KB in the background. Damage found that way is reported, and searches continue. Set `FileCheckMode` to `OnOpen` for the old behaviour, which falls back to an older commit. Opening a writer still checks everything. ([ef6914ba9](https://github.com/jordansrowles/LeanCorpus/commit/ef6914ba9))
+- A deep index check now also reads norms, numeric range and spatial files, and counts the terms in the term dictionary, so a wrongly written file is found even when its checksum is valid. It uses the new codes `LLIDX056` to `LLIDX058`. Index migration checks its output this way. ([b0ce86183](https://github.com/jordansrowles/LeanCorpus/commit/b0ce86183))
 
 ### Fixed
 
@@ -36,6 +37,8 @@
 - Fixed `IndexCodecMigrator.Migrate` doing nothing, but reporting success, on an index that had been migrated before. With a deletion policy that keeps older commits it could throw instead. ([284de44bd](https://github.com/jordansrowles/LeanCorpus/commit/284de44bd))
 - Fixed an interrupted migration not resuming when `Migrate` is run again with default options, or when a temporary file was left behind. ([284de44bd](https://github.com/jordansrowles/LeanCorpus/commit/284de44bd))
 - Fixed `IndexValidator` reporting a leftover temporary file as an error. It is a warning, because the index does not use it. ([284de44bd](https://github.com/jordansrowles/LeanCorpus/commit/284de44bd))
+- Fixed a damaged term dictionary being able to use up all memory or end the process. A node that leads back to itself is now refused with `InvalidDataException`. ([b0ce86183](https://github.com/jordansrowles/LeanCorpus/commit/b0ce86183))
+- Fixed a deep index check stopping with an exception on some damaged postings instead of reporting them. ([b0ce86183](https://github.com/jordansrowles/LeanCorpus/commit/b0ce86183))
 
 ### Removed
 
