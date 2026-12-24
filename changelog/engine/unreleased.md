@@ -38,6 +38,9 @@
 - Fixed `IndexCodecMigrator.Migrate` doing nothing, but reporting success, on an index that had been migrated before. With a deletion policy that keeps older commits it could throw instead. ([284de44bd](https://github.com/jordansrowles/LeanCorpus/commit/284de44bd))
 - Fixed an interrupted migration not resuming when `Migrate` is run again with default options, or when a temporary file was left behind. ([284de44bd](https://github.com/jordansrowles/LeanCorpus/commit/284de44bd))
 - Fixed `IndexValidator` reporting a leftover temporary file as an error. It is a warning, because the index does not use it. ([284de44bd](https://github.com/jordansrowles/LeanCorpus/commit/284de44bd))
+- Fixed merging with `StorePayloads` on. When a word occurred more than once in a document, or only some of the merged segments held payloads for it, the merge failed or wrote positions that could not be read. An index already merged this way has to be rebuilt from its source documents. ([7de51aac6](https://github.com/jordansrowles/LeanCorpus/commit/7de51aac6))
+- Fixed merging a segment that stored positions for a field with one that did not. Positions for the field's words could no longer be read afterwards. ([7de51aac6](https://github.com/jordansrowles/LeanCorpus/commit/7de51aac6))
+- Fixed `PostingsEnum.GetPayload` returning nothing for words in more than 65,536 documents. Migrating an index dropped those payloads. ([7de51aac6](https://github.com/jordansrowles/LeanCorpus/commit/7de51aac6))
 - Fixed a damaged term dictionary being able to use up all memory or end the process. A node that leads back to itself is now refused with `InvalidDataException`. ([b0ce86183](https://github.com/jordansrowles/LeanCorpus/commit/b0ce86183))
 - Fixed a deep index check stopping with an exception on some damaged postings instead of reporting them. ([b0ce86183](https://github.com/jordansrowles/LeanCorpus/commit/b0ce86183))
 
