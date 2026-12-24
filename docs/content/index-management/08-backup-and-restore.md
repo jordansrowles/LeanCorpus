@@ -135,6 +135,8 @@ var restore = IndexBackup.Restore(
 Console.WriteLine($"Restored {restore.RestoredFiles.Count} files.");
 ```
 
+The restored copy is checked before it is moved into place. If the check finds an error, restore throws an `InvalidDataException` that describes it and leaves the target as it was. Set `ValidateAfterRestore = false` only to recover what is left of a damaged backup, into an empty directory.
+
 Avoid restoring over a directory in use by a writer or searcher. Restoring to a fresh sibling directory gives you a clear rollback path and avoids mixed generations.
 
 With `OverwriteTargetDirectory = true`, restore stages the backup in a sibling `<target>.restore.<id>.tmp` directory, moves the existing target aside to `<target>.retired.<id>.tmp`, then moves the staged copy into place and persists the parent directory. If that move or the directory barrier fails, restore attempts to put the previous target back and persist the parent directory. If rollback also fails, the exception reports both failures and identifies the target and retired paths. Stop writers and verify both locations before retrying or deleting either copy. The retired copy is deleted after a successful swap; if that clean-up fails, the retired directory stays beside the target and can be removed by hand.

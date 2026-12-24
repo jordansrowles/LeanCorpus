@@ -94,11 +94,7 @@ public static class IndexBackup
             throw new ArgumentException($"Index directory '{sourceDirectory}' does not exist.", nameof(indexDirectoryPath));
 
         var selectedCommit = SelectCommit(sourceDirectory, options.CommitGeneration);
-        var commitJson = CommitFileFormat.ReadJson(selectedCommit.FilePath);
-        var commitData = JsonSerializer.Deserialize(commitJson, LeanCorpusJsonContext.Default.CommitData)
-            ?? throw new InvalidDataException($"Commit file '{Path.GetFileName(selectedCommit.FilePath)}' cannot be deserialised.");
-
-        commitData.Validate();
+        var commitData = ReadCommitData(selectedCommit.FilePath);
 
         if (commitData.Generation != selectedCommit.Generation)
             throw new InvalidDataException($"Commit file '{Path.GetFileName(selectedCommit.FilePath)}' records generation {commitData.Generation}, expected {selectedCommit.Generation}.");
@@ -419,6 +415,7 @@ public static class IndexBackup
     {
         var backupDirectory = CanonicaliseDirectoryPath(backupDirectoryPath, nameof(backupDirectoryPath));
         var manifest = ReadManifest(backupDirectory);
+        EnsureListsCommitOnce(manifest);
         foreach (var entry in manifest.Files.Where(static entry => entry.PresentInBackup))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -439,11 +436,11 @@ public static class IndexBackup
             }
         }
 
-        if (manifest.Kind == IndexBackupKind.Incremental
-            && manifest.Files.Any(static entry => !entry.PresentInBackup))
+        if (manifest.Files.Any(static entry => !entry.PresentInBackup))
         {
-            throw new InvalidDataException(
-                "This incremental backup is not self-contained; validate it with its full parent chain.");
+            throw new InvalidDataException(manifest.Kind == IndexBackupKind.Incremental
+                ? "This incremental backup is not self-contained; validate it with its full parent chain."
+                : "This full backup lists files that it does not contain.");
         }
 
         return manifest;
@@ -543,12 +540,8 @@ public static class IndexBackup
             DirectoryFsync.Sync(stagingDirectory, strict: true);
             cancellationToken.ThrowIfCancellationRequested();
 
-            IndexCheckResult? validation = null;
-            if (options.ValidateAfterRestore)
-            {
-                using var directory = new MMapDirectory(stagingDirectory);
-                validation = IndexValidator.Check(directory);
-            }
+            IndexCheckResult? validation = options.ValidateAfterRestore ? CheckRestoredIndex(stagingDirectory, manifest, cancellationToken) : null;
+            cancellationToken.ThrowIfCancellationRequested();
 
             // Publication is the final cancellation boundary. Once the target
             // swap begins, cancellation cannot leave a half-published root.
@@ -675,12 +668,8 @@ public static class IndexBackup
             DirectoryFsync.Sync(stagingDirectory, strict: true);
             cancellationToken.ThrowIfCancellationRequested();
 
-            IndexCheckResult? validation = null;
-            if (options.ValidateAfterRestore)
-            {
-                using var directory = new MMapDirectory(stagingDirectory);
-                validation = IndexValidator.Check(directory);
-            }
+            IndexCheckResult? validation = options.ValidateAfterRestore ? CheckRestoredIndex(stagingDirectory, newest, cancellationToken) : null;
+            cancellationToken.ThrowIfCancellationRequested();
 
             // Cancellation ends before the irreversible publication sequence.
             PublishRestoreDirectory(
@@ -715,6 +704,53 @@ public static class IndexBackup
         }
     }
 
+    /// <summary>Refuses a restored copy that fails its check, before it can replace the target.</summary>
+    private static IndexCheckResult CheckRestoredIndex(string stagingDirectory, IndexBackupManifest manifest, CancellationToken cancellationToken)
+    {
+        using var directory = new MMapDirectory(stagingDirectory);
+        var result = IndexValidator.Check(directory);
+        if (result.IsHealthy)
+            CheckRestoredContents(directory, manifest, result, cancellationToken);
+        if (result.IsHealthy)
+            return result;
+
+        var errors = result.DetailedIssues.Where(static issue => issue.Severity == IndexCheckSeverity.Error).ToList();
+        string more = errors.Count > 3 ? $" and {errors.Count - 3} more" : string.Empty;
+        throw new InvalidDataException(
+            $"The backup holds a damaged or incomplete index, so it was not restored and the target was not changed. " +
+            $"{string.Join(" ", errors.Take(3).Select(static issue => $"{issue.Code}: {issue.Message}"))}{more}")
+        {
+            Data = { [nameof(IndexCheckResult)] = result },
+        };
+    }
+
+    /// <summary>
+    /// Checks each file against its own checksum. The manifest's checksums describe the files as they were copied,
+    /// and versions before 4.3 could copy a file that was damaged already.
+    /// </summary>
+    private static void CheckRestoredContents(
+        MMapDirectory directory,
+        IndexBackupManifest manifest,
+        IndexCheckResult result,
+        CancellationToken cancellationToken)
+    {
+        var commit = ReadCommitData(Path.Combine(directory.DirectoryPath, manifest.CommitFileName));
+        for (int i = 0; i < commit.Segments.Count; i++)
+        {
+            string segmentId = commit.Segments[i];
+            var segment = SegmentInfo.ReadFrom(Path.Combine(directory.DirectoryPath, segmentId + ".seg"));
+            commit.GetSegmentState(i)?.ApplyTo(segment);
+            try
+            {
+                FileContentChecker.EnsureUndamaged(directory, new SegmentDescriptor(segment), CodecCatalog.Default, cancellationToken);
+            }
+            catch (InvalidDataException damage)
+            {
+                result.AddIssue(IndexCheckSeverity.Error, IndexCheckIssueCodes.CodecChecksumMismatch, damage.Message, null, segmentId, false);
+            }
+        }
+    }
+
     private static List<(string Directory, IndexBackupManifest Manifest)> ReadBackupChain(IReadOnlyList<string> backupDirectoryPaths)
     {
         if (backupDirectoryPaths.Count == 0)
@@ -729,6 +765,7 @@ public static class IndexBackup
         {
             var directory = canonicalDirectories[i];
             var manifest = ReadManifest(directory);
+            EnsureListsCommitOnce(manifest);
             if (i == 0)
             {
                 if (manifest.Kind != IndexBackupKind.Full || manifest.ParentManifestSha256 is not null || manifest.ChainDepth != 1)
@@ -746,10 +783,21 @@ public static class IndexBackup
             previousFingerprint = ComputeManifestSha256(directory);
         }
 
-        var finalFiles = chain[^1].Manifest.Files;
-        if (finalFiles.Count == 0)
-            throw new InvalidDataException("The newest backup manifest contains no files.");
         return chain;
+    }
+
+    /// <summary>Refuses a manifest without its commit file, as that can never be opened as an index, or with a file listed twice.</summary>
+    private static void EnsureListsCommitOnce(IndexBackupManifest manifest)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in manifest.Files ?? [])
+        {
+            if (!names.Add(entry.FileName))
+                throw new InvalidDataException($"Backup manifest '{ManifestFileName}' lists '{entry.FileName}' more than once.");
+        }
+
+        if (!names.Contains(manifest.CommitFileName))
+            throw new InvalidDataException($"Backup manifest '{ManifestFileName}' does not list its commit file '{manifest.CommitFileName}'.");
     }
 
     private static void ValidateManifestFiles(
@@ -820,6 +868,14 @@ public static class IndexBackup
             ManifestFileName);
         using var stream = FileOpenRetry.OpenReadDelete(manifestPath);
         return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream)).ToLowerInvariant();
+    }
+
+    private static CommitData ReadCommitData(string path)
+    {
+        var commitData = JsonSerializer.Deserialize(CommitFileFormat.ReadJson(path), LeanCorpusJsonContext.Default.CommitData)
+            ?? throw new InvalidDataException($"Commit file '{Path.GetFileName(path)}' cannot be deserialised.");
+        commitData.Validate();
+        return commitData;
     }
 
     private static (int Generation, string FilePath) SelectCommit(string directoryPath, int? generation)

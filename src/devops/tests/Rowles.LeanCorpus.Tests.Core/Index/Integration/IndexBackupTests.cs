@@ -383,6 +383,68 @@ public sealed class IndexBackupTests : IClassFixture<TestDirectoryFixture>
             : []);
     }
 
+    /// <summary>
+    /// A backup can hold a damaged index and still match its own checksums, for example when an earlier version
+    /// copied an index that was already damaged.
+    /// </summary>
+    [Theory(DisplayName = "IndexBackup: A backup of a damaged index does not replace a working one")]
+    [InlineData("no files", false)]
+    [InlineData("no commit", false)]
+    [InlineData("no commit", true)]
+    [InlineData("missing segment file", false)]
+    [InlineData("missing segment file", true)]
+    [InlineData("damaged commit", false)]
+    [InlineData("damaged commit", true)]
+    [InlineData("damaged segment file", false)]
+    [InlineData("damaged segment file", true)]
+    public void IndexBackup_RestoreOfDamagedIndex_KeepsTheWorkingTarget(string damage, bool chain)
+    {
+        string name = $"damaged_{damage.Replace(' ', '_')}_{chain}";
+        string backupPath = Path.Combine(_fixture.Path, name + "_backup");
+        var backup = IndexBackup.Backup(CreateIndex(name), backupPath, cancellationToken: TestContext.Current.CancellationToken);
+        string targetPath = CreateIndexWithTwoCommits(name + "_target");
+        var before = Directory.GetFiles(targetPath).ToDictionary(static file => file, File.ReadAllBytes);
+
+        string manifestPath = Path.Combine(backupPath, IndexBackup.ManifestFileName);
+        var manifest = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(manifestPath))!;
+        var files = manifest["Files"]!.AsArray();
+        var segmentFile = files.First(static file => ((string)file!["FileName"]!).EndsWith(".dic", StringComparison.Ordinal))!;
+        var commitFile = files.First(static file => (bool)file!["IsCommitFile"]!)!;
+        switch (damage)
+        {
+            case "no files": files.Clear(); break;
+            case "no commit": files.Remove(commitFile); break;
+            case "missing segment file": files.Remove(segmentFile); break;
+            case "damaged commit": Damage(commitFile); break;
+            default: Damage(segmentFile); break;
+        }
+        File.WriteAllText(manifestPath, manifest.ToJsonString());
+
+        var options = new IndexRestoreOptions { OverwriteTargetDirectory = true };
+        var error = Record.Exception(() => chain
+            ? IndexBackup.Restore([backupPath], targetPath, options, TestContext.Current.CancellationToken)
+            : IndexBackup.Restore(backupPath, targetPath, options, TestContext.Current.CancellationToken));
+
+        Assert.True(Directory.GetFiles(targetPath).Order().SequenceEqual(before.Keys.Order()), $"The working index was replaced by [{string.Join(' ', Directory.GetFiles(targetPath).Select(Path.GetFileName))}]");
+        Assert.All(before, static file => Assert.Equal(file.Value, File.ReadAllBytes(file.Key)));
+        Assert.IsType<InvalidDataException>(error);
+        Assert.Equal(damage is not ("no files" or "no commit"), error.Data[nameof(IndexCheckResult)] is IndexCheckResult { IsHealthy: false });
+        Assert.Empty(Directory.GetDirectories(_fixture.Path, name + "_target.*.tmp"));
+        using var directory = new MMapDirectory(targetPath);
+        using var searcher = new IndexSearcher(directory);
+        Assert.Equal(2, searcher.Search(new TermQuery("body", "generation"), 10, TestContext.Current.CancellationToken).TotalHits);
+        Assert.Equal(1, backup.Manifest.CommitGeneration);
+
+        void Damage(System.Text.Json.Nodes.JsonNode entry)
+        {
+            string path = Path.Combine(backupPath, (string)entry["FileName"]!);
+            byte[] bytes = File.ReadAllBytes(path);
+            bytes[bytes.Length / 2] ^= 0x10;
+            File.WriteAllBytes(path, bytes);
+            entry["Crc32"] = Crc32.Compute(bytes);
+        }
+    }
+
     [Theory(DisplayName = "IndexBackup: Restore Rejects Unsafe Manifest File Name")]
     [InlineData("../")]
     [InlineData("..\\")]
