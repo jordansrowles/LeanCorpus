@@ -41,7 +41,14 @@ internal static class StoredFieldCompression
             return [];
         }
 
-        return codec.Decompress(compressed, originalSize);
+        try
+        {
+            return codec.Decompress(compressed, originalSize);
+        }
+        catch (Exception exception) when (IsDamage(exception))
+        {
+            throw Damaged(exception);
+        }
     }
 
     /// <summary>Decompresses block data from an array-backed buffer using the specified policy.</summary>
@@ -72,13 +79,23 @@ internal static class StoredFieldCompression
             return [];
         }
 
-        if (codec is IBufferedFieldCompressionCodec bufferedCodec)
+        try
         {
-            return bufferedCodec.Decompress(compressed, compressedLength, originalSize);
+            return codec is IBufferedFieldCompressionCodec bufferedCodec
+                ? bufferedCodec.Decompress(compressed, compressedLength, originalSize)
+                : codec.Decompress(compressed.AsSpan(0, compressedLength), originalSize);
         }
-
-        return codec.Decompress(compressed.AsSpan(0, compressedLength), originalSize);
+        catch (Exception exception) when (IsDamage(exception))
+        {
+            throw Damaged(exception);
+        }
     }
+
+    // Each compression library reports damaged data with an exception of its own.
+    private static bool IsDamage(Exception exception) => exception is not (InvalidDataException or OutOfMemoryException);
+
+    private static InvalidDataException Damaged(Exception exception)
+        => new($"Stored fields compressed data cannot be read: {exception.Message}", exception);
 }
 
 internal interface IBufferedFieldCompressionCodec : IFieldCompressionCodec
