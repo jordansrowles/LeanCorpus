@@ -24,6 +24,8 @@ internal static class CommitManager
         lock (writer.MergeIoLock)
         lock (writer.WriteLock)
         {
+            // The writer may have failed while this waited, with only part of a change left in it.
+            writer.ThrowIfIndexingFailedWithCause();
             if (writer.PreparedGeneration >= 0)
             {
                 var publishContext = StartDiagnostics(writer, CommitOperation.PublishPreparedCommit, writer.PreparedGeneration);
@@ -136,9 +138,12 @@ internal static class CommitManager
         // back over the commit file that readers can already observe.
         writer.CommitGeneration = writer.PreparedGeneration;
         writer.ContentToken = writer.PreparedContentToken;
-        writer.ContentChangedSinceCommit = false;
+        // ContentChangedSinceCommit already tells whether anything changed after preparing. The next commit needs it,
+        // or readers would take that commit for this one.
         writer.PreparedGeneration = -1;
         writer.PreparedSegments = null;
+        writer.StagedSegmentIds.Clear();
+        writer.ForgetDeletesSincePrepare();
 
         try
         {
@@ -214,7 +219,7 @@ internal static class CommitManager
     {
         if (writer.DeleteQueue.Count == 0)
         {
-            writer.SegmentDeleteFilters.Clear();
+            writer.ApplyAllPendingDeletes();
             return;
         }
 
@@ -649,6 +654,7 @@ internal static class CommitManager
         lock (writer.MergeIoLock)
         lock (writer.WriteLock)
         {
+            writer.ThrowIfIndexingFailedWithCause();
             if (writer.PreparedGeneration >= 0)
                 throw new InvalidOperationException(
                     "Cannot compact while a prepared commit is pending. Call Commit() or Rollback() first.");
@@ -751,6 +757,7 @@ internal static class CommitManager
         lock (writer.MergeIoLock)
         lock (writer.WriteLock)
         {
+            writer.ThrowIfIndexingFailedWithCause();
             if (writer.PreparedGeneration >= 0)
                 throw new InvalidOperationException(
                     "Cannot force-merge while a prepared commit is pending. Call Commit() or Rollback() first.");
@@ -1020,6 +1027,7 @@ internal static class CommitManager
         lock (writer.MergeIoLock)
         lock (writer.WriteLock)
         {
+            writer.ThrowIfIndexingFailedWithCause();
             var (rollbackSegments, rollbackContentToken) = CapturePublishedState(writer);
             return RunWithDiagnostics(writer, CommitOperation.PrepareCommit, (w, context) =>
             {
@@ -1046,6 +1054,9 @@ internal static class CommitManager
                 w.PreparedSegments = rollbackSegments;
                 w.PreparedContentToken = w.ContentToken;
                 w.PreparedRollbackContentToken = rollbackContentToken;
+                w.StagedSegmentIds.Clear();
+                w.StagedSegmentIds.UnionWith(w.CommittedSegments.Select(static segment => segment.SegmentId));
+                w.KeepDeletesSincePrepare();
 
                 return gen;
             });
@@ -1081,6 +1092,10 @@ internal static class CommitManager
         }
     }
 
+    /// <summary>
+    /// Returns to the last published commit, keeping every change made after the abandoned one was prepared. An update
+    /// is a delete and a document, so keeping only one of them would lose data.
+    /// </summary>
     public static void RollbackPrepared(IndexWriter writer)
     {
         var directoryPath = writer.Directory.DirectoryPath;
@@ -1108,21 +1123,32 @@ internal static class CommitManager
             var rollbackIds = new HashSet<string>(
                 rollbackSegments.Select(static s => s.SegmentId),
                 StringComparer.Ordinal);
-            foreach (var seg in writer.CommittedSegments)
-            {
-                if (pendingRemoved && !rollbackIds.Contains(seg.SegmentId))
-                    DeleteSegmentFiles(seg.SegmentId, writer.Directory, writer.Config.CodecCatalog);
-            }
+            var addedSincePrepare = writer.CommittedSegments
+                .Where(segment => !writer.StagedSegmentIds.Contains(segment.SegmentId))
+                .ToList();
+            if (pendingRemoved)
+                writer.ObsoleteMergeSegments.UnionWith(writer.StagedSegmentIds.Except(rollbackIds, StringComparer.Ordinal));
 
             writer.CommittedSegments.Clear();
             writer.CommittedSegments.AddRange(rollbackSegments);
+            writer.CommittedSegments.AddRange(addedSincePrepare);
+            writer.ContentChangedSinceCommit = writer.RequeueDeletesSincePrepare() || addedSincePrepare.Count > 0;
         }
 
         writer.ContentToken = writer.PreparedRollbackContentToken;
-        writer.ContentChangedSinceCommit = false;
         writer.PreparedGeneration = -1;
         writer.PreparedSegments = null;
-        PruneDeletionGenerations(writer);
+        writer.StagedSegmentIds.Clear();
+        try
+        {
+            CleanupObsoleteMergeSegments(writer);
+            PruneDeletionGenerations(writer);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // The rollback is complete. The next commit removes what is left.
+            Diagnostics.LeanCorpusActivitySource.TraceSwallowed(exception, "rollback file cleanup");
+        }
     }
 
     private static SegmentInfo CloneSegmentInfo(SegmentInfo segment) => segment.DeepCopy();
@@ -1133,6 +1159,10 @@ internal static class CommitManager
             writer.Directory.DirectoryPath,
             cleanupOrphans: false,
             writer.Config.CodecCatalog);
+        // Recovery falls back to an older commit when the newest cannot be read. Rolling back to that would drop the
+        // changes of the newest.
+        if ((recovery?.Generation ?? 0) < writer.CurrentCommitGeneration)
+            throw new IOException($"The published commit segments_{writer.CurrentCommitGeneration} could not be read, so no commit was prepared. Try again.");
         if (recovery is null)
             return ([], 0);
 

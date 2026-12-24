@@ -21,7 +21,9 @@ public sealed partial class IndexWriter
         byte[] prefixUtf8 = _deleteQueue.GetPrefix(ordinal)
             ?? System.Text.Encoding.UTF8.GetBytes(field + '\0');
 
-        if (_deleteQueue.Queue(ordinal, termUtf8, prefixUtf8, isSoftDelete, _admissionSequence.Next()))
+        long sequence = _admissionSequence.Next();
+        _deletesSincePrepare?.Queue(ordinal, termUtf8, prefixUtf8, isSoftDelete, sequence);
+        if (_deleteQueue.Queue(ordinal, termUtf8, prefixUtf8, isSoftDelete, sequence))
             _contentChangedSinceCommit = true;
     }
 
@@ -38,7 +40,9 @@ public sealed partial class IndexWriter
         }
 
         Debug.Assert(_writeLock.IsHeldByCurrentThread, "QueueQueryDelete requires the caller to hold the write lock.");
-        _deleteQueue.QueueQuery(query, isSoftDelete, _admissionSequence.Next());
+        long sequence = _admissionSequence.Next();
+        _deletesSincePrepare?.QueueQuery(query, isSoftDelete, sequence);
+        _deleteQueue.QueueQuery(query, isSoftDelete, sequence);
         _contentChangedSinceCommit = true;
     }
 
@@ -51,6 +55,7 @@ public sealed partial class IndexWriter
     public void DeleteDocuments(TermQuery query)
     {
         ArgumentNullException.ThrowIfNull(query);
+        ValidateDeleteTerm(query.Field, query.Term);
         using var activity = Diagnostics.LeanCorpusActivitySource.Source
             .StartActivity(Diagnostics.LeanCorpusActivitySource.DeleteQueue);
         ThrowIfClosingOrDisposed();
@@ -90,6 +95,7 @@ public sealed partial class IndexWriter
     public void SoftDeleteDocuments(TermQuery query)
     {
         ArgumentNullException.ThrowIfNull(query);
+        ValidateDeleteTerm(query.Field, query.Term);
         ThrowIfClosingOrDisposed();
         ThrowIfIndexingFailed();
         ThrowIfSoftDeletesDisabled();
@@ -124,13 +130,26 @@ public sealed partial class IndexWriter
     }
 
     /// <summary>
+    /// Rejects a field that no document can have. Deletes find a term by its field and text joined with a separator,
+    /// so a field name containing it could name the term of another field.
+    /// </summary>
+    private static void ValidateDeleteTerm(string field, string term)
+    {
+        FieldNameValidator.Validate(field, nameof(field));
+        ArgumentNullException.ThrowIfNull(term);
+    }
+
+    /// <summary>
     /// Rejects a query that search cannot execute or that ranks across the whole index, so it
     /// fails at the call, with nothing queued, rather than at every later commit.
     /// </summary>
     internal void ValidateDeleteQuery(Query query)
     {
-        if (query is TermQuery)
+        if (query is TermQuery term)
+        {
+            ValidateDeleteTerm(term.Field, term.Term);
             return;
+        }
 
         // An empty searcher applies the same composition and rewrite rules as a search (ADR049)
         // without opening any segment.
@@ -170,8 +189,41 @@ public sealed partial class IndexWriter
             _deleteQueue.Clear();
         }
 
-        // With the queue empty, every later delete follows every segment document.
+        // With no delete left to apply, every later one follows every segment document.
+        if (!HasOrderedDeletes)
+            _segmentDeleteFilters.Clear();
+    }
+
+    /// <summary>
+    /// Whether a delete is queued, or was made since a commit was prepared and must be applied again if that commit is
+    /// rolled back.
+    /// </summary>
+    private bool HasOrderedDeletes => _deleteQueue.Count > 0 || _deletesSincePrepare is { Count: > 0 };
+
+    /// <summary>
+    /// Starts keeping the deletes made after a commit was prepared. Every earlier one has been applied to it.
+    /// Caller holds <see cref="WriteLock"/>.
+    /// </summary>
+    internal void KeepDeletesSincePrepare()
+    {
+        _deletesSincePrepare = new PendingDeleteQueue();
         _segmentDeleteFilters.Clear();
+    }
+
+    /// <summary>Stops keeping deletes once the prepared commit is published. Caller holds <see cref="WriteLock"/>.</summary>
+    internal void ForgetDeletesSincePrepare() => _deletesSincePrepare = null;
+
+    /// <summary>
+    /// Queues every delete made since the commit was prepared again, because rolling back returns to segments without
+    /// them. Admission numbers keep them from reaching documents added later. Caller holds <see cref="WriteLock"/>.
+    /// </summary>
+    /// <returns>Whether there are any.</returns>
+    internal bool RequeueDeletesSincePrepare()
+    {
+        if (_deletesSincePrepare is { } deletes)
+            _deleteQueue = deletes;
+        _deletesSincePrepare = null;
+        return _deleteQueue.Count > 0;
     }
 
     /// <summary>
@@ -215,14 +267,14 @@ public sealed partial class IndexWriter
     }
 
     /// <summary>
-    /// Retains a newly published segment's admission numbers while deletes are queued. Without
-    /// queued deletes every later delete follows its documents, so nothing is retained.
+    /// Retains a newly published segment's admission numbers while deletes are queued or kept. Without
+    /// any, every later delete follows its documents, so nothing is retained.
     /// Caller holds <see cref="WriteLock"/>.
     /// </summary>
     internal void RetainAdmissionSequences(SegmentInfo segment, long[]? docSequences)
     {
         Debug.Assert(_writeLock.IsHeldByCurrentThread, "RetainAdmissionSequences requires the caller to hold the write lock.");
-        if (docSequences is not null && _deleteQueue.Count > 0)
+        if (docSequences is not null && HasOrderedDeletes)
             _segmentDeleteFilters.Retain(segment.SegmentId, docSequences);
     }
 

@@ -2,7 +2,7 @@
 adr: ADR061
 title: "Deletes apply in admission order, block admission is all-or-nothing, and flush sequence ranges are retired"
 date: 2026-12-12
-last-updated: 2026-12-22
+last-updated: 2026-12-25
 status: Accepted
 version-added: v4.2.0
 summary: "Documents and deletes share one in-memory admission sequence so a delete removes only documents admitted before it, document blocks are never partially admitted, update-by-query deletes exactly what the query matches, and the public flush-range TrackSequenceNumbers feature is deprecated in 4.2.0 and removed in 5.0.0."
@@ -87,7 +87,18 @@ Resolution:
 `UpdateDocument` and both `UpdateDocuments` overloads stop flushing the pool. An update is a delete
 at `S` followed by an add above `S`, both under the write lock, so concurrent updates of the same term
 keep the last replacement. Their documented guarantee is kept: the delete and add publish in the same
-commit.
+commit. The delete is queued only once nothing can refuse the document, and a failure after that is
+recorded before the write lock is released, so no waiting commit can publish the delete alone.
+
+A prepared commit is a cut in the same order. Everything admitted after `PrepareCommit` belongs to the
+next commit, whether the prepared one is published or rolled back:
+
+- The writer keeps the deletes queued after the cut until the prepared commit is resolved, even when
+  a snapshot or a refresh has already applied them, and keeps admission numbers for as long.
+- `Rollback` returns to the published segments, keeps every segment added after the cut and queues
+  the kept deletes again. Their numbers stop them from reaching documents admitted later.
+- Rolled-back segments are removed like merged ones: not while a snapshot or a retained commit uses
+  them.
 
 `GetNrtSegments` already flushed and published every buffered document. It now also applies the
 queued deletes, so a near-real-time reader never shows a replaced document beside its replacement.
@@ -159,6 +170,8 @@ feature, to be proposed in its own issue if it is wanted.
 
 - A delete never removes a document admitted after it, for hard and soft deletes, term and query
   deletes, and document blocks.
+- `Rollback` never separates the two halves of an update. Before 4.3.0 it could drop the new version and
+  keep the delete.
 - Updates no longer flush every DWPT. Sequential updates no longer create a segment each, and
   updates no longer block other producers for a physical flush.
 - Update-by-query removes exactly the documents the query matches, for any query type.
@@ -187,3 +200,4 @@ feature, to be proposed in its own issue if it is wanted.
 | 2026-12-12 | Accepted | Original decision accepted. | #166 |
 | 2026-12-12 | Amended | PR review: queries are evaluated over the whole index, merges carry admission numbers instead of applying deletes to their sources, ranked queries are rejected after rewriting, and hard deletes precede soft deletes across term and query deletes. | #167 |
 | 2026-12-22 | Amended | Adoption carries deletes applied to the sources during a merge instead of rejecting it (ADR036). | 4.3.0 |
+| 2026-12-25 | Amended | An update queues its delete once its document is accepted, and changes made after preparing a commit survive its rollback. | 4.3.0 |

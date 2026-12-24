@@ -34,6 +34,18 @@ internal static class DwptManager
         finally { writer.ExitIndexingOperation(); }
     }
 
+    /// <summary>
+    /// Adds a document that replaces others. <paramref name="queueDelete"/> runs once nothing can refuse the document
+    /// any more, so a refused one deletes nothing and leaves the writer usable. The caller holds
+    /// <see cref="IndexWriter.WriteLock"/>, so no commit can come between the delete and the document, and a later
+    /// failure is recorded before a waiting commit can go on.
+    /// </summary>
+    internal static void ReplaceDocument(IndexWriter writer, LeanDocument doc, Action queueDelete)
+    {
+        Debug.Assert(writer.WriteLock.IsHeldByCurrentThread, "ReplaceDocument requires the caller to hold writer.WriteLock.");
+        AddDocumentCore(writer, doc, abortOnFatalFailure: true, out _, queueDelete);
+    }
+
     internal static void ValidateDocumentBatch(IndexWriter writer, IReadOnlyList<LeanDocument> documents)
     {
         ArgumentNullException.ThrowIfNull(documents);
@@ -56,7 +68,8 @@ internal static class DwptManager
         IndexWriter writer,
         LeanDocument doc,
         bool abortOnFatalFailure,
-        out bool mutationStarted)
+        out bool mutationStarted,
+        Action? beforeAdmission = null)
     {
         bool acquired = false;
         mutationStarted = false;
@@ -90,6 +103,7 @@ internal static class DwptManager
                         writer.DeleteQueue.Count * 96L);
                     writer.ValidateVectorDimensions(doc);
                     mutationStarted = true;
+                    beforeAdmission?.Invoke();
                     dwpt.AddPrevalidatedDocument(doc, preparedSpatialShapes);
                 }
                 finally

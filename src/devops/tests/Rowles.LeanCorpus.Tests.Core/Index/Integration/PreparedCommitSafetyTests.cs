@@ -1,9 +1,12 @@
+using Rowles.LeanCorpus.Diagnostics;
 using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Document.Fields;
 using Rowles.LeanCorpus.Index.Backup;
 using Rowles.LeanCorpus.Search.Queries;
 using Rowles.LeanCorpus.Search.Searcher;
 using Rowles.LeanCorpus.Store;
+using Rowles.LeanCorpus.Tests.Core.Infrastructure;
+using Rowles.LeanCorpus.Tests.Core.Infrastructure.Chaos.Storage;
 using Rowles.LeanCorpus.Tests.Shared.Fixtures;
 
 namespace Rowles.LeanCorpus.Tests.Core.Index;
@@ -110,6 +113,136 @@ public sealed class PreparedCommitSafetyTests : IDisposable
         }
 
         static string Names(IEnumerable<int> live) => string.Join(' ', live.Select(id => $"{id:D3}"));
+    }
+
+    [Theory(DisplayName = "Prepared commits: Preparing fails when the published commit cannot be read, and rolls back nothing else")]
+    [InlineData(StorageEffect.Fail, true)]
+    [InlineData(StorageEffect.Fail, false)]
+    [InlineData(StorageEffect.Deny, true)]
+    [InlineData(StorageEffect.Deny, false)]
+    internal void UnreadablePublishedCommit_StopsPreparing(StorageEffect effect, bool commitAfterwards)
+    {
+        using var chaos = new ChaosDirectoryFixture();
+        string path = Directory.CreateDirectory(Path.Combine(chaos.Path, "index")).FullName;
+        using (var directory = new MMapDirectory(path))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { DeletionPolicy = new KeepLastNCommitsPolicy(2), MergePolicy = NoMergePolicy.Instance }))
+        {
+            foreach (string id in new[] { "a", "b" })
+            {
+                writer.AddDocument(Book(id));
+                writer.Commit();
+            }
+            writer.AddDocument(Book("c"));
+
+            using (new StorageFaultPlan(path, new StorageRule(FileOperation.Open, effect, "segments_2")))
+                Assert.Contains("segments_2", Assert.Throws<IOException>(writer.PrepareCommit).Message, StringComparison.Ordinal);
+            writer.Rollback();
+            Assert.Equal("a b", Visible(path));
+            if (commitAfterwards)
+                writer.Commit();
+        }
+
+        Assert.Equal(commitAfterwards ? "a b c" : "a b", Visible(path));
+    }
+
+    [Theory(DisplayName = "Prepared commits: Rolling back keeps the files of a held snapshot until it is released")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RollingBack_KeepsTheFilesOfASnapshot(bool compound)
+    {
+        string path = NewPath();
+        using var directory = new MMapDirectory(path);
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { UseCompoundFile = compound, MergePolicy = NoMergePolicy.Instance });
+        writer.AddDocument(Book("a"));
+        writer.Commit();
+        writer.AddDocument(Book("b"));
+        writer.PrepareCommit();
+
+        var snapshot = writer.CreateSnapshot();
+        string[] files = Directory.GetFiles(path, "seg_1*");
+        Assert.NotEmpty(files);
+        writer.Rollback();
+        Assert.All(files, static file => Assert.True(File.Exists(file), file));
+        writer.Commit();
+        Assert.All(files, static file => Assert.True(File.Exists(file), file));
+
+        writer.ReleaseSnapshot(snapshot);
+        writer.Commit();
+        Assert.Empty(Directory.GetFiles(path, "seg_1*"));
+        Assert.Equal("a", Visible(path));
+    }
+
+    [Fact(DisplayName = "Prepared commits: A rollback that cannot remove files is still complete")]
+    public void RollingBack_SurvivesAFailedCleanup()
+    {
+        using var chaos = new ChaosDirectoryFixture();
+        string path = Directory.CreateDirectory(Path.Combine(chaos.Path, "index")).FullName;
+        using var directory = new MMapDirectory(path);
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance });
+        writer.AddDocument(Book("a"));
+        writer.Commit();
+        writer.AddDocument(Book("b"));
+        writer.PrepareCommit();
+        writer.AddDocument(Book("c"));
+
+        using (var plan = new StorageFaultPlan(path, new StorageRule(FileOperation.Open, StorageEffect.Fail, "segments_1")))
+        {
+            writer.Rollback();
+            Assert.True(plan.HitCount(0) > 0);
+        }
+        Assert.NotEmpty(Directory.GetFiles(path, "seg_1*"));
+        writer.Commit();
+        Assert.Equal("a c", Visible(path));
+        Assert.Empty(Directory.GetFiles(path, "seg_1*"));
+    }
+
+    #endregion
+
+    #region Recovery beside a writer
+
+    [Theory(DisplayName = "Recovery: Cleaning up beside an open writer removes none of its files")]
+    [InlineData("flushed")]
+    [InlineData("prepared")]
+    [InlineData("publishing")]
+    public void RecoveryBesideAWriter_ChangesNothing(string stage)
+    {
+        string path = NewPath();
+        using (var directory = new MMapDirectory(path))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        {
+            writer.AddDocument(Book("a"));
+            writer.Commit();
+            writer.AddDocument(Book("b"));
+            using var hooks = new WriterTestHooks(writer);
+            bool recovered = false;
+            switch (stage)
+            {
+                case "flushed": _ = writer.GetNrtSegments(); Recover(); break;
+                case "prepared": writer.PrepareCommit(); Recover(); break;
+                default: hooks.CommitBeforePublication = _ => Recover(); break;
+            }
+
+            writer.Commit();
+            Assert.True(recovered);
+            Assert.Equal("a b", Visible(path));
+
+            void Recover()
+            {
+                string[] before = [.. Directory.GetFiles(path).Order(StringComparer.Ordinal)];
+                Assert.Equal(1, IndexRecovery.RecoverLatestCommit(path)!.Generation);
+                Assert.Equal(before, Directory.GetFiles(path).Order(StringComparer.Ordinal));
+                recovered = true;
+            }
+        }
+
+        // With no writer it does clean up, and leaves no lock behind.
+        string orphan = Path.Combine(path, "seg_9.seg"), staleLock = Path.Combine(path, "write.lock");
+        File.WriteAllText(orphan, "{}");
+        File.WriteAllText(staleLock, "stale");
+        Assert.Equal(2, IndexRecovery.RecoverLatestCommit(path)!.Generation);
+        Assert.False(File.Exists(orphan));
+        Assert.False(File.Exists(staleLock));
+        Assert.Equal("a b", Visible(path));
     }
 
     #endregion

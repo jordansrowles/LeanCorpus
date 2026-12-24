@@ -24,6 +24,7 @@ internal static class SnapshotManager
     {
         lock (writer.WriteLock)
         {
+            writer.ThrowIfIndexingFailedWithCause();
             DwptManager.FlushDwptPool(writer);
             DwptManager.WaitForPendingFlushes(writer);
             // Every buffered document is now published, so the whole queue can be applied and a
@@ -37,6 +38,7 @@ internal static class SnapshotManager
     {
         lock (writer.WriteLock)
         {
+            writer.ThrowIfIndexingFailedWithCause();
             DwptManager.FlushDwptPool(writer);
             DwptManager.WaitForPendingFlushes(writer);
 

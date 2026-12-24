@@ -47,7 +47,8 @@ public sealed partial class IndexWriter : IDisposable
     private long _preparedContentToken;
     private long _preparedRollbackContentToken;
     private readonly List<SegmentInfo> _committedSegments = [];
-    private readonly PendingDeleteQueue _deleteQueue = new();
+    private PendingDeleteQueue _deleteQueue = new();
+    private PendingDeleteQueue? _deletesSincePrepare;
     private readonly AdmissionSequence _admissionSequence = new();
     private readonly SegmentDeleteFilters _segmentDeleteFilters = new();
     private readonly Dictionary<string, int> _fieldOrdinals = new(StringComparer.Ordinal);
@@ -231,28 +232,15 @@ public sealed partial class IndexWriter : IDisposable
     /// </remarks>
     public void UpdateDocument(string field, string term, LeanDocument replacement)
     {
+        ValidateDeleteTerm(field, term);
         EnterIndexingOperation();
         try
         {
             ValidateDocument(replacement);
-            bool enteredCore = false;
-            try
-            {
-                // The write lock orders concurrent updates of the same term: the later
-                // update's delete always follows the earlier update's replacement.
-                lock (_writeLock)
-                {
-                    QueueDelete(field, term, isSoftDelete: false);
-                    enteredCore = true;
-                    DwptManager.AddDocument(this, replacement);
-                }
-            }
-            catch
-            {
-                if (enteredCore)
-                    MarkIndexingFailed();
-                throw;
-            }
+            // The write lock orders concurrent updates of the same term: the later
+            // update's delete always follows the earlier update's replacement.
+            lock (_writeLock)
+                DwptManager.ReplaceDocument(this, replacement, () => QueueDelete(field, term, isSoftDelete: false));
         }
         finally
         {
@@ -282,22 +270,8 @@ public sealed partial class IndexWriter : IDisposable
         {
             ValidateDocument(replacement);
             ValidateDeleteQuery(query);
-            bool enteredCore = false;
-            try
-            {
-                lock (_writeLock)
-                {
-                    QueueQueryDelete(query, isSoftDelete: false);
-                    enteredCore = true;
-                    DwptManager.AddDocument(this, replacement);
-                }
-            }
-            catch
-            {
-                if (enteredCore)
-                    MarkIndexingFailed();
-                throw;
-            }
+            lock (_writeLock)
+                DwptManager.ReplaceDocument(this, replacement, () => QueueQueryDelete(query, isSoftDelete: false));
         }
         finally
         {
@@ -382,7 +356,7 @@ public sealed partial class IndexWriter : IDisposable
                     {
                         _committedSegments.Add(merged);
                         // Imported documents are admitted now: earlier queued deletes do not apply.
-                        if (_deleteQueue.Count > 0)
+                        if (HasOrderedDeletes)
                             _segmentDeleteFilters.MarkResolved(merged.SegmentId, _admissionSequence.Current);
                         foreach (var (fieldName, dimension) in incomingDimensions)
                             _vectorDimensions.TryAdd(fieldName, dimension);
@@ -432,6 +406,10 @@ public sealed partial class IndexWriter : IDisposable
         }
     }
 
+    /// <summary>
+    /// Writes a commit with every change so far, without publishing it. <see cref="Commit"/> publishes it and
+    /// <see cref="Rollback"/> abandons it. Changes made after this call belong to the next commit either way.
+    /// </summary>
     public void PrepareCommit()
     {
         ThrowIfIndexingFailedWithCause();
@@ -446,6 +424,10 @@ public sealed partial class IndexWriter : IDisposable
         }
     }
 
+    /// <summary>
+    /// Abandons the commit written by <see cref="PrepareCommit"/>. Changes made after that call are kept for the next
+    /// commit. Does nothing when no commit is prepared.
+    /// </summary>
     public void Rollback()
     {
         EnterIndexingOperation();
@@ -1235,7 +1217,10 @@ public sealed partial class IndexWriter : IDisposable
     internal ref int PreparedGeneration => ref _preparedGeneration;
     internal ref long PreparedContentToken => ref _preparedContentToken;
     internal ref long PreparedRollbackContentToken => ref _preparedRollbackContentToken;
+    /// <summary>The published segments to return to when the prepared commit is rolled back.</summary>
     internal ref List<SegmentInfo>? PreparedSegments => ref _preparedSegments;
+    /// <summary>IDs of the segments in the prepared commit. Any other segment was added after preparing.</summary>
+    internal HashSet<string> StagedSegmentIds { get; } = new(StringComparer.Ordinal);
     /// <summary>Segments this writer opened, or whose files it has recorded as checked. Guarded by the write lock.</summary>
     internal HashSet<string> CheckedSegmentIds { get; } = new(StringComparer.Ordinal);
     internal ref int FlushElection => ref _flushElection;

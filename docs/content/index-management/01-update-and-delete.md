@@ -127,6 +127,8 @@ writer.Commit(); // Makes the staged changes visible
 
 Use `PrepareCommit()` when you need atomic visibility: add several documents, stage the commit, then either publish or roll back as a unit. Readers never see a partial batch.
 
+Changes made after `PrepareCommit()` belong to the next commit, whichever way this one ends. `Rollback()` keeps them, including both halves of an update: the old version stays visible until the next `Commit()` publishes the new one. Before 4.3, a rollback could drop those changes.
+
 A prepared commit that is never committed is rolled back. Disposing the writer rolls it back, and after a crash the next writer to open the index discards it, so the index stays at the last commit. Before 4.2.2, the next writer published it.
 
 ## ForceMerge
