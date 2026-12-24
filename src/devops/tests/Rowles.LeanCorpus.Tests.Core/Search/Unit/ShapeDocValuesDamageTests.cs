@@ -47,19 +47,13 @@ public sealed class ShapeDocValuesDamageTests
                 {
                     file.Use(changed, reader =>
                     {
-                        bool accepted = false;
-                        try
-                        {
-                            reader.DeepValidate();
-                            accepted = true;
-                        }
-                        catch (InvalidDataException)
-                        {
+                        var refusal = Record.Exception(() => reader.DeepValidate());
+                        Assert.True(refusal is null or InvalidDataException, $"{change}: {refusal}");
+                        if (refusal is not null)
                             refused++;
-                        }
 
                         var failure = Record.Exception(() => RequireConsistent(reader));
-                        Assert.True(failure is null || !accepted && failure is InvalidDataException or Xunit.Sdk.XunitException, $"{change}, accepted {accepted}: {failure}");
+                        Assert.True(failure is null || refusal is not null && failure is InvalidDataException or Xunit.Sdk.XunitException, $"{change}, accepted {refusal is null}: {failure}");
                     });
                 }
                 catch (InvalidDataException)
