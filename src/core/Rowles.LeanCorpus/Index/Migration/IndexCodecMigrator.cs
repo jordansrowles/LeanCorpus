@@ -620,7 +620,8 @@ public static class IndexCodecMigrator
                     TryDeleteDirectory(marker.StagingDirectory);
                 }
 
-                recoveredPublication = true;
+                // The marker stays after a finished migration, so files that are old now need a new one.
+                recoveredPublication = plan.Actions.Count == 0;
                 return null;
             }
 
@@ -639,8 +640,10 @@ public static class IndexCodecMigrator
                 return marker.StagingDirectory;
             }
 
+            // Once published, the intended commit is an ordinary one that a deletion policy may keep behind newer ones.
             var intendedCommitPath = Path.Combine(sourceDirectory, $"segments_{expectedGeneration}");
-            if (FileOpenRetry.FileExists(intendedCommitPath) || FileOpenRetry.DirectoryExists(intendedCommitPath))
+            if (marker.State is not IndexMigrationState.Published &&
+                (FileOpenRetry.FileExists(intendedCommitPath) || FileOpenRetry.DirectoryExists(intendedCommitPath)))
             {
                 throw new InvalidDataException(
                     $"Migration cannot resume because '{intendedCommitPath}' exists but is not the validated published migration commit. The previous commit and staging data have been preserved.");
@@ -821,6 +824,8 @@ public static class IndexCodecMigrator
     private static bool HasErrors(IndexCheckResult result, HashSet<string> segmentsAwaitingTermDictionaryMigration)
         => result.DetailedIssues.Any(issue =>
             issue.Severity == IndexCheckSeverity.Error &&
+            // The marker belongs to the interrupted migration being resumed.
+            issue.Code != IndexCheckIssueCodes.MigrationInProgress &&
             !(IsLegacyTermDictionaryReadFailure(issue) && segmentsAwaitingTermDictionaryMigration.Contains(issue.SegmentId ?? string.Empty)));
 
     private static bool IsLegacyTermDictionaryReadFailure(IndexCheckIssue issue)

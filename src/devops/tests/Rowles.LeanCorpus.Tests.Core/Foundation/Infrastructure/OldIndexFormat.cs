@@ -27,4 +27,13 @@ internal static class OldIndexFormat
                 File.WriteAllText(segmentPath, segment.ToJsonString());
         }
     }
+
+    /// <summary>Changes the format version in a codec file's header, which its checksum does not cover.</summary>
+    internal static void SetFormatVersion(string filePath, int version)
+    {
+        byte[] bytes = File.ReadAllBytes(filePath);
+        Assert.Equal(CodecFileWriter.Magic, BitConverter.ToUInt32(bytes));
+        BitConverter.GetBytes(version).CopyTo(bytes, 6);
+        File.WriteAllBytes(filePath, bytes);
+    }
 }

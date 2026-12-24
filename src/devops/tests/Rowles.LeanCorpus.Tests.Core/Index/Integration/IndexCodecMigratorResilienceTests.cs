@@ -337,6 +337,37 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
         Assert.Equal(CodecConstants.FieldLengthVersion, ReadVersionByte(path, "*.fln"));
     }
 
+    [Theory(DisplayName = "Migrate: A finished migration does not stop a later one")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Migrate_AfterAnEarlierMigration_RewritesAgain(bool commitBetween)
+    {
+        string path = CreateCurrentVersionIndex($"migrate_twice_{commitBetween}");
+        using var directory = new MMapDirectory(path);
+        for (int round = 0; round < 2; round++)
+        {
+            // What a later release with a newer format would find.
+            OldIndexFormat.RemoveFileRecords(path);
+            foreach (string segmentId in IndexRecovery.RecoverLatestCommit(path, cleanupOrphans: false)!.SegmentIds)
+                OldIndexFormat.SetFormatVersion(Path.Combine(path, segmentId + ".nrm"), CodecConstants.NormsVersion - 1);
+
+            var result = IndexCodecMigrator.Migrate(directory, new IndexCodecMigrationOptions { DryRun = false });
+
+            Assert.True(result.Succeeded, string.Join("; ", result.Issues.Select(static issue => issue.Message)));
+            Assert.NotEmpty(result.ExecutedActions);
+            Assert.Empty(IndexCodecMigrator.Plan(directory).Actions);
+            AssertIndexReadable(path);
+            if (commitBetween && round == 0)
+            {
+                using var writer = new IndexWriter(directory, new IndexWriterConfig { DeletionPolicy = new KeepLastNCommitsPolicy(5) });
+                var document = new LeanDocument();
+                document.Add(new TextField("body", "hello again"));
+                writer.AddDocument(document);
+                writer.Commit();
+            }
+        }
+    }
+
     [Fact(DisplayName = "Migrate: Resume without a commit generation deletes staging and proceeds")]
     public void Migrate_Resume_MarkerWithoutCommitGeneration_DeletesStagingAndProceeds()
     {
