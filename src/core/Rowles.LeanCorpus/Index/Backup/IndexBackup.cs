@@ -165,8 +165,8 @@ public static class IndexBackup
                 "The previous backup directory must not be the same as, inside, or contain the source index directory.",
                 nameof(options));
 
-            parent = ReadManifest(previousDirectory);
-            parentFingerprint = ComputeManifestSha256(previousDirectory);
+            (parent, parentFingerprint) = ReadManifestWithSha256(previousDirectory);
+            EnsureListsCommitOnce(parent);
             kind = IndexBackupKind.Incremental;
             chainDepth = checked(parent.ChainDepth + 1);
             var previousByName = parent.Files.ToDictionary(static entry => entry.FileName, StringComparer.Ordinal);
@@ -244,7 +244,7 @@ public static class IndexBackup
         var sw = Stopwatch.StartNew();
         using var activity = LeanCorpusActivitySource.Source.StartActivity(LeanCorpusActivitySource.BackupCopy);
         IndexBackupManifest? manifest = null;
-        IndexBackupResult? result = null;
+        string? stagingDirectory = null;
         var succeeded = false;
         try
         {
@@ -269,31 +269,34 @@ public static class IndexBackup
                     previousDirectory,
                     "Backup directory must not be the same as, inside, or contain the previous backup directory.",
                     nameof(backupDirectoryPath));
+                if (options.OverwriteBackupDirectory)
+                    EnsureNotAnEarlierLink(backupDirectory, previousDirectory);
             }
 
             // Retry when a concurrent background merge deletes or changes a
             // segment file between manifest creation and file copy.
             const int maxAttempts = 3;
             int attempt = 1;
-            bool backupDirectoryPrepared = false;
+            string? writtenDirectory = null;
+            List<string> copiedFiles;
             while (true)
             {
                 try
                 {
                     manifest = CreateManifestCore(sourceDirectory, options, checkContents: true, cancellationToken);
-                    if (!backupDirectoryPrepared)
+                    if (writtenDirectory is null)
                     {
-                        PrepareDirectory(backupDirectory, options.OverwriteBackupDirectory, "Backup");
-                        backupDirectoryPrepared = true;
+                        stagingDirectory = PrepareBackupDirectory(backupDirectory, options.OverwriteBackupDirectory);
+                        writtenDirectory = stagingDirectory ?? backupDirectory;
                     }
 
-                    var copiedFiles = new List<string>(manifest.Files.Count);
+                    copiedFiles = new List<string>(manifest.Files.Count);
                     foreach (var entry in OrderForPublication(manifest.Files.Where(static entry => entry.PresentInBackup)))
                     {
                         cancellationToken.ThrowIfCancellationRequested();
                         ValidateManifestFileName(entry.FileName);
                         var sourcePath = Path.Combine(sourceDirectory, entry.FileName);
-                        var targetPath = Path.Combine(backupDirectory, entry.FileName);
+                        var targetPath = Path.Combine(writtenDirectory, entry.FileName);
                         CopyFileAtomically(
                             sourcePath, targetPath, entry.Length, entry.Crc32,
                             $"Source file '{entry.FileName}' changed while the backup was being copied.",
@@ -304,35 +307,45 @@ public static class IndexBackup
 
                     var manifestJson = JsonSerializer.Serialize(manifest, LeanCorpusJsonContext.Default.IndexBackupManifest);
                     IndexAtomicFileWriter.WriteText(
-                        Path.Combine(backupDirectory, ManifestFileName),
+                        Path.Combine(writtenDirectory, ManifestFileName),
                         manifestJson,
                         durable: true,
                         syncDirectory: false);
-                    DirectoryFsync.Sync(backupDirectory, strict: true);
-
-                    result = new IndexBackupResult
-                    {
-                        Manifest = manifest,
-                        BackupDirectoryPath = backupDirectory,
-                        CopiedFiles = copiedFiles
-                    };
-                    succeeded = true;
-                    return result;
+                    DirectoryFsync.Sync(writtenDirectory, strict: true);
+                    break;
                 }
                 catch (Exception ex) when (ex is FileNotFoundException
                     or DirectoryNotFoundException
                     or InvalidDataException)
                 {
                     if (attempt >= maxAttempts) throw;
-                    if (backupDirectoryPrepared)
-                        ClearDirectory(backupDirectory);
+                    if (writtenDirectory is not null)
+                        ClearDirectory(writtenDirectory);
                     WaitForRetry(cancellationToken, 20 * attempt);
                 }
                 attempt++;
             }
+
+            if (stagingDirectory is not null)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                // From here the staged files are either in place, or named by the exception if they could not be put back.
+                string finished = stagingDirectory;
+                stagingDirectory = null;
+                ReplaceBackup(backupDirectory, finished);
+            }
+
+            succeeded = true;
+            return new IndexBackupResult
+            {
+                Manifest = manifest,
+                BackupDirectoryPath = backupDirectory,
+                CopiedFiles = copiedFiles
+            };
         }
         finally
         {
+            DeleteLeftoverDirectory(stagingDirectory, "backup staging directory cleanup");
             sw.Stop();
             activity?.SetTag("operation.succeeded", succeeded);
             ApplyManifestActivityTags(activity, manifest);
@@ -351,13 +364,20 @@ public static class IndexBackup
     public static IndexBackupManifest ReadManifest(string backupDirectoryPath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(backupDirectoryPath);
-        var backupDirectory = CanonicaliseDirectoryPath(backupDirectoryPath, nameof(backupDirectoryPath));
+        return ReadManifestWithSha256(CanonicaliseDirectoryPath(backupDirectoryPath, nameof(backupDirectoryPath))).Manifest;
+    }
+
+    /// <summary>Reads a manifest and the checksum of the same bytes, so the two cannot describe different versions of the file.</summary>
+    private static (IndexBackupManifest Manifest, string Sha256) ReadManifestWithSha256(string backupDirectory)
+    {
         var manifestPath = Path.Combine(backupDirectory, ManifestFileName);
         if (!FileOpenRetry.FileExists(manifestPath))
             throw new InvalidDataException($"Backup manifest '{ManifestFileName}' was not found.");
 
-        var json = FileOpenRetry.ReadAllText(manifestPath);
-        var manifest = JsonSerializer.Deserialize(json, LeanCorpusJsonContext.Default.IndexBackupManifest)
+        byte[] content = FileOpenRetry.ReadAllBytes(manifestPath);
+        string sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(content)).ToLowerInvariant();
+        using var reader = new StreamReader(new MemoryStream(content), System.Text.Encoding.UTF8);
+        var manifest = JsonSerializer.Deserialize(reader.ReadToEnd(), LeanCorpusJsonContext.Default.IndexBackupManifest)
             ?? throw new InvalidDataException($"Backup manifest '{ManifestFileName}' cannot be deserialised.");
 
         if (!string.Equals(manifest.FormatVersion, CurrentManifestFormatVersion, StringComparison.Ordinal)
@@ -365,7 +385,7 @@ public static class IndexBackup
             throw new InvalidDataException($"Backup manifest format '{manifest.FormatVersion}' is not supported.");
 
         if (manifest.FormatVersion == LegacyManifestFormatVersion)
-            return new IndexBackupManifest
+            return (new IndexBackupManifest
             {
                 FormatVersion = manifest.FormatVersion,
                 Kind = IndexBackupKind.Full,
@@ -375,9 +395,9 @@ public static class IndexBackup
                 CreatedAtUtc = manifest.CreatedAtUtc,
                 CommitFileName = manifest.CommitFileName,
                 Files = manifest.Files
-            };
+            }, sha256);
 
-        return manifest;
+        return (manifest, sha256);
     }
 
     /// <summary>
@@ -455,7 +475,8 @@ public static class IndexBackup
     {
         var chain = ReadBackupChain(backupDirectoryPaths);
         foreach (var (directory, manifest) in chain)
-            ValidateManifestFiles(directory, manifest, chain, validateChecksums: true);
+            ValidateManifestFiles(directory, manifest, validateChecksums: true);
+        LocateFiles(chain);
         return chain[^1].Manifest;
     }
 
@@ -561,7 +582,7 @@ public static class IndexBackup
         }
         catch
         {
-            DeleteRestoreStagingDirectory(stagingDirectory);
+            DeleteLeftoverDirectory(stagingDirectory, "restore staging directory cleanup");
             throw;
         }
         finally
@@ -641,9 +662,10 @@ public static class IndexBackup
         {
             for (int i = 0; i < chain.Count; i++)
                 ValidateManifestFiles(
-                    chain[i].Directory, chain[i].Manifest, chain,
+                    chain[i].Directory, chain[i].Manifest,
                     validateChecksums: false,
                     cancellationToken);
+            var locations = LocateFiles(chain);
 
             ValidateDirectoryForRestore(targetDirectory, options.OverwriteTargetDirectory);
             stagingDirectory = CreateRestoreStagingDirectory(targetDirectory);
@@ -654,8 +676,7 @@ public static class IndexBackup
                 if (!options.RestoreCommitStats && string.Equals(entry.Role, "commit-stats", StringComparison.Ordinal))
                     continue;
 
-                var sourceDirectory = FindFileDirectory(chain, entry);
-                var sourcePath = Path.Combine(sourceDirectory, entry.FileName);
+                var sourcePath = Path.Combine(locations[entry.FileName], entry.FileName);
                 var targetPath = Path.Combine(stagingDirectory, entry.FileName);
                 CopyFileAtomically(
                     sourcePath, targetPath, entry.Length, entry.Crc32,
@@ -687,7 +708,7 @@ public static class IndexBackup
         }
         catch
         {
-            DeleteRestoreStagingDirectory(stagingDirectory);
+            DeleteLeftoverDirectory(stagingDirectory, "restore staging directory cleanup");
             throw;
         }
         finally
@@ -764,7 +785,7 @@ public static class IndexBackup
         for (int i = 0; i < canonicalDirectories.Length; i++)
         {
             var directory = canonicalDirectories[i];
-            var manifest = ReadManifest(directory);
+            var (manifest, fingerprint) = ReadManifestWithSha256(directory);
             EnsureListsCommitOnce(manifest);
             if (i == 0)
             {
@@ -780,7 +801,7 @@ public static class IndexBackup
             }
 
             chain.Add((directory, manifest));
-            previousFingerprint = ComputeManifestSha256(directory);
+            previousFingerprint = fingerprint;
         }
 
         return chain;
@@ -803,7 +824,6 @@ public static class IndexBackup
     private static void ValidateManifestFiles(
         string directory,
         IndexBackupManifest manifest,
-        IReadOnlyList<(string Directory, IndexBackupManifest Manifest)> chain,
         bool validateChecksums,
         CancellationToken cancellationToken = default)
     {
@@ -826,48 +846,27 @@ public static class IndexBackup
                     throw new InvalidDataException($"Backup file '{entry.FileName}' has CRC-32 {checksum:x8}, expected {entry.Crc32:x8}.");
             }
         }
-
-        if (!ReferenceEquals(manifest, chain[^1].Manifest))
-            return;
-
-        foreach (var entry in manifest.Files)
-        {
-            if (FindFileDirectoryOrNull(chain, entry) is null)
-                throw new InvalidDataException($"Backup chain does not contain file '{entry.FileName}'.");
-        }
     }
 
-    private static string FindFileDirectory(
-        IReadOnlyList<(string Directory, IndexBackupManifest Manifest)> chain,
-        IndexBackupFileEntry entry)
-        => FindFileDirectoryOrNull(chain, entry)
-            ?? throw new InvalidDataException($"Backup chain does not contain file '{entry.FileName}'.");
-
-    private static string? FindFileDirectoryOrNull(
-        IReadOnlyList<(string Directory, IndexBackupManifest Manifest)> chain,
-        IndexBackupFileEntry entry)
+    /// <summary>Finds the backup that holds the newest copy of each file the last backup lists.</summary>
+    private static Dictionary<string, string> LocateFiles(List<(string Directory, IndexBackupManifest Manifest)> chain)
     {
+        var copies = new Dictionary<(string Name, long Length, uint Crc32), string>();
         for (int i = chain.Count - 1; i >= 0; i--)
         {
-            var candidate = chain[i].Manifest.Files.FirstOrDefault(file =>
-                file.PresentInBackup
-                && string.Equals(file.FileName, entry.FileName, StringComparison.Ordinal)
-                && file.Length == entry.Length
-                && file.Crc32 == entry.Crc32);
-            if (candidate is not null)
-                return chain[i].Directory;
+            foreach (var entry in chain[i].Manifest.Files.Where(static entry => entry.PresentInBackup))
+                copies.TryAdd((entry.FileName, entry.Length, entry.Crc32), chain[i].Directory);
         }
 
-        return null;
-    }
+        var located = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var entry in chain[^1].Manifest.Files)
+        {
+            located[entry.FileName] = copies.TryGetValue((entry.FileName, entry.Length, entry.Crc32), out string? directory)
+                ? directory
+                : throw new InvalidDataException($"Backup chain does not contain file '{entry.FileName}'.");
+        }
 
-    private static string ComputeManifestSha256(string backupDirectoryPath)
-    {
-        var manifestPath = Path.Combine(
-            CanonicaliseDirectoryPath(backupDirectoryPath, nameof(backupDirectoryPath)),
-            ManifestFileName);
-        using var stream = FileOpenRetry.OpenReadDelete(manifestPath);
-        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream)).ToLowerInvariant();
+        return located;
     }
 
     private static CommitData ReadCommitData(string path)
@@ -960,22 +959,112 @@ public static class IndexBackup
         return Crc32.Compute(stream);
     }
 
-    private static void PrepareDirectory(string directoryPath, bool overwrite, string description)
+    /// <summary>
+    /// Makes a backup directory ready to write to. An existing backup stays as it is until the new one is complete,
+    /// so for that the result is a new directory inside it to write to instead.
+    /// </summary>
+    private static string? PrepareBackupDirectory(string directoryPath, bool overwrite)
     {
-        if (FileOpenRetry.DirectoryExists(directoryPath))
-        {
-            if (FileOpenRetry.EnumerateFileSystemEntries(directoryPath).Any())
-            {
-                if (!overwrite)
-                    throw new InvalidOperationException($"{description} directory '{directoryPath}' is not empty.");
+        FileOpenRetry.CreateDirectory(directoryPath);
+        if (!FileOpenRetry.EnumerateFileSystemEntries(directoryPath).Any())
+            return null;
+        if (!overwrite)
+            throw new InvalidOperationException($"Backup directory '{directoryPath}' is not empty.");
 
-                ClearDirectory(directoryPath);
-            }
-        }
-        else
+        string staging = Path.Combine(directoryPath, $".new.{Guid.NewGuid():N}.tmp");
+        FileOpenRetry.CreateDirectory(staging);
+        return staging;
+    }
+
+    /// <summary>
+    /// Swaps a finished backup, held in a directory inside the old one, for the old one. The files are moved one by one,
+    /// as the directory itself may be a mounted volume that cannot be renamed. The old manifest leaves first and the new one
+    /// arrives last, so a directory left part way through is never read as a backup.
+    /// </summary>
+    private static void ReplaceBackup(string backupDirectory, string finished)
+    {
+        string retired = Path.Combine(backupDirectory, $".retired.{Guid.NewGuid():N}.tmp");
+        var moved = new Stack<(string From, string To)>();
+        try
         {
-            FileOpenRetry.CreateDirectory(directoryPath);
+            var previous = FileOpenRetry.EnumerateFileSystemEntries(backupDirectory).Where(path => path != finished).ToList();
+            FileOpenRetry.CreateDirectory(retired);
+            foreach (string path in previous.OrderBy(static path => Path.GetFileName(path) == ManifestFileName ? 0 : 1))
+                MoveEntry(path, retired, moved);
+            foreach (string path in FileOpenRetry.EnumerateFiles(finished).ToList().OrderBy(static path => Path.GetFileName(path) == ManifestFileName ? 1 : 0))
+                MoveEntry(path, backupDirectory, moved);
+            DirectoryFsync.Sync(backupDirectory, strict: true);
         }
+        catch (Exception failure)
+        {
+            try
+            {
+                while (moved.TryPeek(out var move))
+                {
+                    MoveEntry(move.To, move.From);
+                    moved.Pop();
+                }
+                DirectoryFsync.Sync(backupDirectory, strict: true);
+            }
+            catch (Exception rollbackFailure)
+            {
+                throw new IOException(
+                    $"The new backup could not be moved into '{backupDirectory}', and the previous one could not be put back. " +
+                    $"The previous files are in '{retired}' and the new ones in '{finished}'.",
+                    new AggregateException(failure, rollbackFailure));
+            }
+
+            DeleteLeftoverDirectory(finished, "unpublished backup cleanup");
+            DeleteLeftoverDirectory(retired, "retired backup cleanup");
+            throw;
+        }
+
+        DeleteLeftoverDirectory(finished, "backup staging directory cleanup");
+        DeleteLeftoverDirectory(retired, "retired backup cleanup");
+    }
+
+    private static void MoveEntry(string path, string directory, Stack<(string From, string To)> moved)
+    {
+        string target = Path.Combine(directory, Path.GetFileName(path));
+        MoveEntry(path, target);
+        moved.Push((path, target));
+    }
+
+    private static void MoveEntry(string source, string target)
+    {
+        if (FileOpenRetry.DirectoryExists(source))
+            FileOpenRetry.MoveDirectory(source, target);
+        else
+            FileOpenRetry.Move(source, target);
+    }
+
+    /// <summary>
+    /// Refuses to overwrite a backup that the new incremental one needs. Only the parent's own parent is known by checksum,
+    /// so any other backup that is early enough in a chain to be one of its ancestors is refused as well.
+    /// </summary>
+    private static void EnsureNotAnEarlierLink(string backupDirectory, string previousDirectory)
+    {
+        if (!FileOpenRetry.FileExists(Path.Combine(backupDirectory, ManifestFileName)))
+            return;
+
+        var parent = ReadManifestWithSha256(previousDirectory).Manifest;
+        IndexBackupManifest existing;
+        string fingerprint;
+        try
+        {
+            (existing, fingerprint) = ReadManifestWithSha256(backupDirectory);
+        }
+        catch (Exception unreadable) when (unreadable is InvalidDataException or JsonException)
+        {
+            LeanCorpusActivitySource.TraceSwallowed(unreadable, "existing backup manifest read");
+            return;
+        }
+
+        if (existing.ChainDepth >= parent.ChainDepth
+            || existing.ChainDepth == parent.ChainDepth - 1 && !string.Equals(fingerprint, parent.ParentManifestSha256, StringComparison.OrdinalIgnoreCase))
+            return;
+        throw new InvalidOperationException(
+            $"Backup directory '{backupDirectory}' holds a backup that the new incremental backup may depend on. Use another directory, or delete that backup first if it is not needed.");
     }
 
     private static void ClearDirectory(string directoryPath)
@@ -1124,25 +1213,21 @@ public static class IndexBackup
             throw;
         }
 
-        if (retired is not null)
-        {
-            try { FileOpenRetry.DeleteDirectory(retired, recursive: true); }
-            catch (Exception ex) { LeanCorpusActivitySource.TraceSwallowed(ex, "retired restore target cleanup"); }
-        }
+        DeleteLeftoverDirectory(retired, "retired restore target cleanup");
     }
 
-    private static void DeleteRestoreStagingDirectory(string? stagingDirectory)
+    private static void DeleteLeftoverDirectory(string? directory, string purpose)
     {
-        if (stagingDirectory is null || !FileOpenRetry.DirectoryExists(stagingDirectory))
+        if (directory is null || !FileOpenRetry.DirectoryExists(directory))
             return;
 
         try
         {
-            FileOpenRetry.DeleteDirectory(stagingDirectory, recursive: true);
+            FileOpenRetry.DeleteDirectory(directory, recursive: true);
         }
         catch (Exception ex)
         {
-            LeanCorpusActivitySource.TraceSwallowed(ex, "restore staging directory cleanup");
+            LeanCorpusActivitySource.TraceSwallowed(ex, purpose);
         }
     }
 

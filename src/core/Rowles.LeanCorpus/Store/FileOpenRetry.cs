@@ -95,6 +95,22 @@ internal static class FileOpenRetry
         }
     }
 
+    /// <summary>Reads a whole file as bytes, with the sharing and access denial rules of <see cref="ReadAllText"/>.</summary>
+    internal static byte[] ReadAllBytes(string path)
+    {
+        try
+        {
+            using var stream = OpenReadDelete(path);
+            using var content = new MemoryStream();
+            stream.CopyTo(content);
+            return content.ToArray();
+        }
+        catch (UnauthorizedAccessException exception)
+        {
+            throw new IOException($"Access to the file '{path}' was denied.", exception);
+        }
+    }
+
     /// <summary>
     /// Opens a file with the specified mode, access, and share.
     /// Does NOT retry — retry is appropriate only for read, move, delete,
