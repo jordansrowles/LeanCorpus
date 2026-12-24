@@ -77,7 +77,7 @@ internal sealed class PreparedShapeQuery
             return SpatialGeometryRelations.ContainsPoint(indexedValue, queryPrimitive.A);
         if (queryPrimitive.Kind == ShapePrimitiveKind.Line)
             return SpatialGeometryRelations.LineCoveredByPrimitives(queryPrimitive.A, queryPrimitive.B, indexedValue, IsGeo);
-        return SpatialGeometryRelations.TriangleCoveredByPrimitives(queryPrimitive, indexedValue, IsGeo);
+        return SpatialGeometryRelations.TriangleCoveredByPrimitives(queryPrimitive, indexedValue);
     }
 
     internal bool CircleCoveredByValue(GeoCircle circle, IReadOnlyList<ShapePrimitive> indexedValue)

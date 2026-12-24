@@ -1007,6 +1007,13 @@ internal static class ShapeTessellator
             output[0] = output[0] with { IncomingSource = output[^1].IncomingSource };
             output.RemoveAt(output.Count - 1);
         }
+
+        // The next clip and the triangles read whether a side is part of the outline from the vertex it starts at.
+        for (int i = 0; i < output.Count; i++)
+            output[i] = output[i] with
+            {
+                Vertex = output[i].Vertex with { SourceToNext = output[(i + 1) % output.Count].IncomingSource },
+            };
         return output;
     }
 
