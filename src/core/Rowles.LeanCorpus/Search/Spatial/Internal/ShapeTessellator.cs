@@ -409,6 +409,7 @@ internal static class ShapeTessellator
                 merged = BridgeHole(merged, hole, shell, holes);
             triangles = EarClip(merged);
         }
+        SwapThinTriangles(triangles);
 
         double expectedArea = Math.Abs(Area(shell));
         foreach (List<WorkVertex> hole in holes)
@@ -570,7 +571,8 @@ internal static class ShapeTessellator
         });
         foreach (BridgeCandidate candidate in candidates)
         {
-            if (BridgeIsVisible(holeVertex, outer[candidate.Index], outer, hole, originalShell, allHoles))
+            if (FacesInterior(outer, candidate.Index, holeVertex)
+                && BridgeIsVisible(holeVertex, outer[candidate.Index], outer, hole, originalShell, allHoles))
             {
                 outerIndex = candidate.Index;
                 break;
@@ -599,6 +601,22 @@ internal static class ShapeTessellator
         for (int i = outerIndex + 1; i < outer.Count; i++)
             merged.Add(outer[i]);
         return merged;
+    }
+
+    /// <summary>
+    /// Whether a point lies between the two sides that meet at a corner, on the inner side. A corner that already carries a
+    /// bridge is listed more than once, and each copy faces a different part of the interior.
+    /// </summary>
+    private static bool FacesInterior(IReadOnlyList<WorkVertex> ring, int index, WorkVertex point)
+    {
+        WorkVertex before = ring[(index + ring.Count - 1) % ring.Count];
+        WorkVertex corner = ring[index];
+        WorkVertex after = ring[(index + 1) % ring.Count];
+        bool insideFirst = SignedArea(before.X, before.Y, corner.X, corner.Y, point.X, point.Y) > 0;
+        bool insideSecond = SignedArea(corner.X, corner.Y, after.X, after.Y, point.X, point.Y) > 0;
+        return SignedArea(before.X, before.Y, corner.X, corner.Y, after.X, after.Y) > 0
+            ? insideFirst && insideSecond
+            : insideFirst || insideSecond;
     }
 
     private static bool BridgeIsVisible(
@@ -670,10 +688,13 @@ internal static class ShapeTessellator
         }
         var triangles = new List<WorkTriangle>(Math.Max(1, polygon.Count - 2));
         EarZOrderIndex? zOrder = polygon.Count >= 64 ? new EarZOrderIndex(polygon) : null;
-        long maximumIterations = (long)polygon.Count * polygon.Count + polygon.Count;
+        long maximumIterations = 2 * ((long)polygon.Count * polygon.Count + polygon.Count);
         long iterations = 0;
         int activeCount = polygon.Count;
         int head = 0;
+
+        // Joining two sides of which only one is outline marks too much, so that waits until nothing else can be removed.
+        bool lastResort = false;
         while (activeCount > 3)
         {
             bool removed = false;
@@ -690,7 +711,12 @@ internal static class ShapeTessellator
                 double area = SignedArea(a.X, a.Y, b.X, b.Y, c.X, c.Y);
                 if (area == 0 && OnSegment(a, c, b))
                 {
-                    polygon[previousIndex] = a with { SourceToNext = a.SourceToNext && b.SourceToNext };
+                    if (a.SourceToNext != b.SourceToNext && !lastResort)
+                    {
+                        currentIndex = nextIndex;
+                        continue;
+                    }
+                    polygon[previousIndex] = a with { SourceToNext = a.SourceToNext || b.SourceToNext };
                     RemoveEarVertex(currentIndex, previousIndex, nextIndex, previous, next, active);
                     activeCount--;
                     if (currentIndex == head)
@@ -716,8 +742,9 @@ internal static class ShapeTessellator
                 break;
             }
 
-            if (!removed)
+            if (!removed && lastResort)
                 throw new ArgumentException("Shape tessellation could not find a valid ear in the polygon.");
+            lastResort = !removed;
         }
 
         int finalIndexA = head;
@@ -733,6 +760,90 @@ internal static class ShapeTessellator
             finalA.SourceToNext, finalB.SourceToNext, finalC.SourceToNext));
         return triangles;
     }
+
+    /// <summary>
+    /// Replaces triangles too thin to survive rounding, which would lose the marks of their sides. Such a triangle and its
+    /// neighbour along its longest side cover the same area when they are divided the other way.
+    /// </summary>
+    private static void SwapThinTriangles(List<WorkTriangle> triangles)
+    {
+        var thinIndexes = new Queue<int>();
+        for (int i = 0; i < triangles.Count; i++)
+            if (IsThin(triangles[i]))
+                thinIndexes.Enqueue(i);
+        if (thinIndexes.Count == 0)
+            return;
+
+        var bySide = new Dictionary<(double FromX, double FromY, double ToX, double ToY), int>(triangles.Count * 3);
+        for (int i = 0; i < triangles.Count; i++)
+            Index(i);
+
+        // A thin triangle beside another has to wait for that one, so go round again for as long as any can be replaced.
+        for (int waiting = 0; waiting < thinIndexes.Count;)
+        {
+            int i = thinIndexes.Dequeue();
+            if (!IsThin(triangles[i]) || TrySwap(i))
+                waiting = 0;
+            else
+            {
+                thinIndexes.Enqueue(i);
+                waiting++;
+            }
+        }
+
+        bool TrySwap(int i)
+        {
+            WorkTriangle thin = StartingAtLongestSide(triangles[i]);
+            if (!bySide.TryGetValue((thin.B.X, thin.B.Y, thin.A.X, thin.A.Y), out int neighbourIndex))
+                return false;
+            WorkTriangle neighbour = triangles[neighbourIndex];
+            while (!SamePosition(neighbour.A, thin.B.X, thin.B.Y))
+                neighbour = Turn(neighbour);
+
+            var first = new WorkTriangle(thin.A, neighbour.C, thin.C, neighbour.EdgeBC, false, thin.EdgeCA);
+            var second = new WorkTriangle(neighbour.C, thin.B, thin.C, neighbour.EdgeCA, thin.EdgeBC, false);
+            if (IsThin(first) || IsThin(second))
+                return false;
+            triangles[i] = first;
+            triangles[neighbourIndex] = second;
+            Index(i);
+            Index(neighbourIndex);
+            return true;
+        }
+
+        void Index(int index)
+        {
+            WorkTriangle triangle = triangles[index];
+            bySide[(triangle.A.X, triangle.A.Y, triangle.B.X, triangle.B.Y)] = index;
+            bySide[(triangle.B.X, triangle.B.Y, triangle.C.X, triangle.C.Y)] = index;
+            bySide[(triangle.C.X, triangle.C.Y, triangle.A.X, triangle.A.Y)] = index;
+        }
+    }
+
+    private static WorkTriangle Turn(WorkTriangle triangle)
+        => new(triangle.B, triangle.C, triangle.A, triangle.EdgeBC, triangle.EdgeCA, triangle.EdgeAB);
+
+    private static WorkTriangle StartingAtLongestSide(WorkTriangle triangle)
+    {
+        double ab = LengthSquared(triangle.A, triangle.B);
+        double bc = LengthSquared(triangle.B, triangle.C);
+        double ca = LengthSquared(triangle.C, triangle.A);
+        if (ab >= bc && ab >= ca)
+            return triangle;
+        return bc >= ca ? Turn(triangle) : Turn(Turn(triangle));
+    }
+
+    /// <summary>Whether a triangle is so much longer than it is wide that rounding its corners could flatten it.</summary>
+    private static bool IsThin(WorkTriangle triangle)
+    {
+        double longest = Math.Max(
+            LengthSquared(triangle.A, triangle.B),
+            Math.Max(LengthSquared(triangle.B, triangle.C), LengthSquared(triangle.C, triangle.A)));
+        return SignedArea(triangle.A.X, triangle.A.Y, triangle.B.X, triangle.B.Y, triangle.C.X, triangle.C.Y) <= 1e-7 * longest;
+    }
+
+    private static double LengthSquared(WorkVertex from, WorkVertex to)
+        => ((to.X - from.X) * (to.X - from.X)) + ((to.Y - from.Y) * (to.Y - from.Y));
 
     private static void RemoveEarVertex(
         int current,
@@ -1026,12 +1137,9 @@ internal static class ShapeTessellator
 
     private static void AppendClipVertex(List<ClipVertex> output, ClipVertex vertex)
     {
-        if (output.Count > 0 && SamePosition(output[^1].Vertex, vertex.Vertex.X, vertex.Vertex.Y))
-        {
-            output[^1] = output[^1] with { IncomingSource = output[^1].IncomingSource || vertex.IncomingSource };
-            return;
-        }
-        output.Add(vertex);
+        // The side between two copies of a place has no length, so only the side that reaches the first copy counts.
+        if (output.Count == 0 || !SamePosition(output[^1].Vertex, vertex.Vertex.X, vertex.Vertex.Y))
+            output.Add(vertex);
     }
 
     private static bool OnSegment(WorkVertex a, WorkVertex b, WorkVertex point)
@@ -1041,7 +1149,8 @@ internal static class ShapeTessellator
         => OnSegment(a.X, a.Y, b.X, b.Y, x, y);
 
     private static bool OnSegment(double ax, double ay, double bx, double by, double x, double y)
-        => x >= Math.Min(ax, bx) && x <= Math.Max(ax, bx)
+        => SignedArea(ax, ay, bx, by, x, y).Equals(0d)
+            && x >= Math.Min(ax, bx) && x <= Math.Max(ax, bx)
             && y >= Math.Min(ay, by) && y <= Math.Max(ay, by);
 
     private static double Area(IReadOnlyList<WorkVertex> ring)

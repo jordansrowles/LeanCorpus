@@ -16,7 +16,7 @@ internal static class SpatialGeometryRelations
         if (ContainsPointUnwrapped(primitive, point))
             return true;
         return IsGeo(primitive.A)
-            && Math.Abs(point.X) == 180
+            && Math.Abs(point.X) >= 180
             && ContainsPointUnwrapped(primitive, Shift(point, -2 * point.X));
     }
 
@@ -718,14 +718,14 @@ internal static class SpatialGeometryRelations
                 GetEdge(primitive, i, out ShapeVertex a, out ShapeVertex b);
 
                 // A side along a pole is a single place, and the sides that meet there decide what surrounds it.
-                if ((isGeo && a.Y == b.Y && Math.Abs(a.Y) == 90) || !reaches(a, b))
+                if ((isGeo && IsAlongPole(a, b)) || !reaches(a, b))
                     continue;
 
                 covered.Clear();
                 foreach (ShapePrimitive other in primitives)
                 {
                     AddFarSideInterval(a, b, other, covered);
-                    if (isGeo && a.X == b.X && Math.Abs(a.X) == 180)
+                    if (isGeo && IsAlongDateLine(a, b))
                         AddFarSideInterval(a, b, Shift(other, 2 * a.X), covered);
                 }
                 covered.Sort(static (first, second) => first.Minimum.CompareTo(second.Minimum));
@@ -824,12 +824,18 @@ internal static class SpatialGeometryRelations
     internal static bool ContainsPoint(GeoCircle circle, double latitude, double longitude)
         => GeoEncodingUtils.HaversineDistance(circle.Latitude, circle.Longitude, latitude, longitude) <= circle.RadiusMetres;
 
+    private static bool IsAlongPole(ShapeVertex a, ShapeVertex b)
+        => (a.Y >= 90 && b.Y >= 90) || (a.Y <= -90 && b.Y <= -90);
+
+    private static bool IsAlongDateLine(ShapeVertex a, ShapeVertex b)
+        => (a.X >= 180 && b.X >= 180) || (a.X <= -180 && b.X <= -180);
+
     private static void AddCoverageIntervals(ShapeVertex a, ShapeVertex b, ShapePrimitive cover, bool isGeo, List<ParameterInterval> intervals)
     {
         AddCoverageInterval(a, b, cover, intervals);
 
         // A line along the Date Line can be covered from its other side.
-        if (isGeo && a.X == b.X && Math.Abs(a.X) == 180)
+        if (isGeo && IsAlongDateLine(a, b))
             AddCoverageInterval(a, b, Shift(cover, 2 * a.X), intervals);
     }
 
