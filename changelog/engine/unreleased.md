@@ -9,6 +9,7 @@
 
 - Opening an index to search no longer reads all of it. The structure of every file is checked at once, and the contents of files over 64 KB in the background. Damage found that way is reported, and searches continue. Set `FileCheckMode` to `OnOpen` for the old behaviour, which falls back to an older commit. Opening a writer still checks everything. ([ef6914ba9](https://github.com/jordansrowles/LeanCorpus/commit/ef6914ba9))
 - A deep index check now also reads norms, numeric range and spatial files, and counts the terms in the term dictionary, so a wrongly written file is found even when its checksum is valid. It uses the new codes `LLIDX056` to `LLIDX058`. Index migration checks its output this way. ([b0ce86183](https://github.com/jordansrowles/LeanCorpus/commit/b0ce86183))
+- A deep index check now also compares each shape record's stored bounds, dimension and centroid with its shapes. Spatial searches and aggregations use these values without reading the shapes. ([8bc77ff73](https://github.com/jordansrowles/LeanCorpus/commit/8bc77ff73))
 
 ### Fixed
 
