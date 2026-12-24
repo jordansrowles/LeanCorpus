@@ -41,6 +41,8 @@
 - Fixed merging with `StorePayloads` on. When a word occurred more than once in a document, or only some of the merged segments held payloads for it, the merge failed or wrote positions that could not be read. An index already merged this way has to be rebuilt from its source documents. ([7de51aac6](https://github.com/jordansrowles/LeanCorpus/commit/7de51aac6))
 - Fixed merging a segment that stored positions for a field with one that did not. Positions for the field's words could no longer be read afterwards. ([7de51aac6](https://github.com/jordansrowles/LeanCorpus/commit/7de51aac6))
 - Fixed `PostingsEnum.GetPayload` returning nothing for words in more than 65,536 documents. Migrating an index dropped those payloads. ([7de51aac6](https://github.com/jordansrowles/LeanCorpus/commit/7de51aac6))
+- Fixed damaged stored fields being reported with whatever exception the compression library threw. They are now reported with `InvalidDataException`, as other damage is. ([6cc3713cc](https://github.com/jordansrowles/LeanCorpus/commit/6cc3713cc))
+- Fixed a damaged stored document that lists a field twice being read with the first copy's values missing. It is now refused. ([6cc3713cc](https://github.com/jordansrowles/LeanCorpus/commit/6cc3713cc))
 - Fixed a damaged term dictionary being able to use up all memory or end the process. A node that leads back to itself is now refused with `InvalidDataException`. ([b0ce86183](https://github.com/jordansrowles/LeanCorpus/commit/b0ce86183))
 - Fixed a deep index check stopping with an exception on some damaged postings instead of reporting them. ([b0ce86183](https://github.com/jordansrowles/LeanCorpus/commit/b0ce86183))
 
