@@ -315,6 +315,7 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
         var staging = Path.Combine(_fixture.Path, "resume_" + state + "_staging");
         Directory.CreateDirectory(staging);
         File.WriteAllText(Path.Combine(staging, "sentinel"), "stale");
+        MigrationStaging.Claim(staging, StagingOwner);
         IndexMigrationRecovery.WriteMarker(
             path,
             CreateMarker(state, path, staging, originalCommit.Generation),
@@ -377,6 +378,7 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
         var staging = Path.Combine(_fixture.Path, "resume_no_gen_staging");
         Directory.CreateDirectory(staging);
         File.WriteAllText(Path.Combine(staging, "sentinel"), "stale");
+        MigrationStaging.Claim(staging, StagingOwner);
         IndexMigrationRecovery.WriteMarker(
             path,
             CreateMarker(IndexMigrationState.InProgress, path, staging, null),
@@ -866,6 +868,8 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
             .Build();
     }
 
+    private const string StagingOwner = "this-migration";
+
     private static IndexMigrationMarker CreateMarker(
         IndexMigrationState state, string sourcePath, string stagingPath, int? commitGeneration)
     {
@@ -875,6 +879,7 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
             State = state,
             SourceDirectory = sourcePath,
             StagingDirectory = stagingPath,
+            StagingOwner = StagingOwner,
             SourceCommitGeneration = commitGeneration,
             CreatedAtUtc = now,
             UpdatedAtUtc = now,

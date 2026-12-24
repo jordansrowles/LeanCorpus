@@ -76,7 +76,7 @@ if (commit is null)
     Console.WriteLine("No valid commit; index is empty or unrecoverable.");
 ```
 
-Finds the newest valid commit, falling back to older generations. Cleans up orphaned segment files and stale temp files. `IndexWriter` runs recovery on open; `SearcherManager` calls it with `cleanupOrphans: false`.
+Finds the newest valid commit, falling back to older generations. Cleans up orphaned segment files and stale temp files, unless a writer has the index open: its unpublished files look like orphans. `IndexWriter` runs recovery on open; `SearcherManager` calls it with `cleanupOrphans: false`.
 
 Recovery records why it rejects each commit:
 
@@ -84,11 +84,11 @@ Recovery records why it rejects each commit:
 |---|---|---|
 | `missing_file` | A referenced file does not exist | Falls back to an older commit |
 | `invalid_data` | A file is invalid, truncated or unsupported | Falls back to an older commit |
-| `access_denied` | The process was denied access to a file | Falls back to an older commit |
-| `io_error` | Any other input or output failure | Falls back to an older commit |
+| `access_denied` | The process was denied access to a file | A searcher falls back to an older commit. A writer, or recovery with `cleanupOrphans: true`, stops and throws `IOException` |
+| `io_error` | Any other input or output failure | As for `access_denied` |
 | `mapping_failed` | A file opened but could not be memory-mapped, for example because memory or address space is exhausted | Stops and throws `IOException`; no commit is selected and no files change |
 
-A mapping failure says nothing about whether the data is valid, so recovery does not fall back or delete newer segments. Release other searchers or free memory, then retry. When every commit is rejected for another reason, recovery throws `InvalidDataException`; its message lists each commit's reason and file.
+A mapping failure says nothing about whether the data is valid, so recovery does not fall back or delete newer segments. Release other searchers or free memory, then retry. A writer also stops when a file could not be read, because its next commit would replace a newer one that may be intact. Make the file readable, then open the writer again. When every commit is rejected for another reason, recovery throws `InvalidDataException`; its message lists each commit's reason and file.
 
 Each rejection is also reported as an `index.recovery.commit_rejected` event on the `leancorpus.index.recovery` activity and counted by `leancorpus.index.recovery.commit_rejections`. See [OpenTelemetry](../observability/04-opentelemetry.md).
 
@@ -164,6 +164,8 @@ var result = IndexCodecMigrator.Migrate(dir, new IndexCodecMigrationOptions
     StagingDirectory = "./index.migration"
 });
 ```
+
+The staging directory must not exist yet. The migrator refuses one that does without changing anything, and later removes only a directory that it created itself. A directory that a version before 4.3 left at a path you chose is kept, so delete it yourself.
 
 ## Commit CRC
 

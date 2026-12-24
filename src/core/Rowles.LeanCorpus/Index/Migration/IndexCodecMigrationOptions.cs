@@ -25,7 +25,10 @@ public sealed class IndexCodecMigrationOptions
     /// <summary>Gets or sets whether migration should only report actions. Defaults to <c>true</c>.</summary>
     public bool DryRun { get; set; } = true;
 
-    /// <summary>Gets or sets an explicit staging directory path.</summary>
+    /// <summary>
+    /// Gets or sets an explicit staging directory path. The directory must not exist yet: the migration creates it and
+    /// removes it afterwards.
+    /// </summary>
     public string? StagingDirectory { get; set; }
 
     /// <summary>Gets or sets whether the source index is validated before migration. Defaults to <c>true</c>.</summary>

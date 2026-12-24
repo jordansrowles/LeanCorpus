@@ -145,6 +145,184 @@ public sealed class MigrationCrashTests(ChaosDirectoryFixture fixture) : IClassF
         Assert.True(File.Exists(Path.Combine(index, "segments_1")));
     }
 
+    #region Staging directories of somebody else
+
+    [Theory(DisplayName = "Migration staging: An existing directory is refused, however often the migration is tried")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ExistingDirectory_IsRefusedAndLeftAlone(bool occupied)
+    {
+        string index = Path.Combine(fixture.Path, $"occupied-{occupied}", "index");
+        BuildOldIndex(index);
+        string staging = Path.Combine(fixture.Path, $"occupied-{occupied}", "mine");
+        string? mine = Occupy(staging, occupied);
+        string[] before = [.. Directory.GetFiles(index).Order(StringComparer.Ordinal)];
+
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            using var directory = new MMapDirectory(index);
+            var refused = IndexCodecMigrator.Migrate(directory, new IndexCodecMigrationOptions { DryRun = false, StagingDirectory = staging });
+            Assert.False(refused.Succeeded);
+            Assert.Contains(refused.Issues, static issue => issue.Message.Contains("already exists", StringComparison.Ordinal));
+            // Nothing was started, so nothing stops the index from being used or migrated another way.
+            Assert.Equal(IndexMigrationState.None, IndexMigrationRecovery.GetState(index).State);
+            Assert.Equal(before, Directory.GetFiles(index).Order(StringComparer.Ordinal));
+            AssertKept(staging, mine);
+        }
+
+        Migrate(index);
+        AssertKept(staging, mine);
+    }
+
+    [Theory(DisplayName = "Migration staging: A path used again after a migration belongs to its new owner")]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void PathUsedAgainAfterAMigration_IsLeftAlone(bool occupied, bool olderFiles)
+    {
+        string index = Path.Combine(fixture.Path, $"again-{occupied}-{olderFiles}", "index");
+        BuildOldIndex(index);
+        string staging = Path.Combine(fixture.Path, $"again-{occupied}-{olderFiles}", "staging");
+        Migrate(index, staging);
+        Assert.False(Directory.Exists(staging));
+        string? mine = Occupy(staging, occupied);
+
+        if (olderFiles)
+        {
+            OldIndexFormat.RemoveFileRecords(index);
+            string segment = Assert.Single(IndexRecovery.RecoverLatestCommit(index, cleanupOrphans: false)!.SegmentIds);
+            OldIndexFormat.SetFormatVersion(Path.Combine(index, segment + ".nrm"), CodecConstants.NormsVersion - 1);
+        }
+
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            Migrate(index);
+            AssertKept(staging, mine);
+        }
+    }
+
+    [Theory(DisplayName = "Migration staging: A path taken over during an interrupted migration belongs to its new owner")]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void PathTakenOverAfterAnInterruption_IsLeftAlone(bool published, bool rollBack)
+    {
+        string index = Interrupt($"taken-{published}-{rollBack}", published ? FileOperation.SyncDirectory : FileOperation.Move, published, out string staging);
+        Directory.Delete(staging, recursive: true);
+        string? mine = Occupy(staging, occupied: true);
+        if (rollBack)
+        {
+            IndexMigrationRecovery.WriteMarker(index, IndexMigrationRecovery.GetState(index) with { State = IndexMigrationState.InProgress }, durable: false);
+            IndexMigrationRecovery.RollBack(index);
+            Assert.Equal(IndexMigrationState.None, IndexMigrationRecovery.GetState(index).State);
+            AssertKept(staging, mine);
+        }
+
+        Migrate(index);
+        AssertKept(staging, mine);
+    }
+
+    [Fact(DisplayName = "Migration staging: From an older version, only a directory with a generated name is removed")]
+    public void UnclaimedDirectory_IsRemovedOnlyWithAGeneratedName()
+    {
+        string index = Interrupt("older", FileOperation.Move, afterPublication: false, out string generated);
+        foreach (string owner in Directory.GetFiles(generated, "migration_owner_*"))
+            File.Delete(owner);
+        File.WriteAllText(Path.Combine(generated, "segments_2"), "damaged");
+        string chosen = Path.Combine(fixture.Path, "older", "chosen");
+        foreach (var (staging, removed) in new[] { (chosen, false), (generated, true), (generated + "0", false), (Path.Combine(fixture.Path, "older", $"other.migration-{Guid.NewGuid():N}"), false) })
+        {
+            if (staging != generated)
+                Occupy(staging, occupied: true);
+            IndexMigrationRecovery.WriteMarker(index, IndexMigrationRecovery.GetState(index) with
+            {
+                State = IndexMigrationState.InProgress,
+                SourceDirectory = index,
+                StagingDirectory = staging,
+                StagingOwner = null,
+                SourceCommitGeneration = 1,
+            }, durable: false);
+            IndexMigrationRecovery.RollBack(index);
+            Assert.Equal(!removed, Directory.Exists(staging));
+        }
+
+        Migrate(index);
+    }
+
+    [Fact(DisplayName = "Migration staging: A resumed migration owns its directory too")]
+    public void ResumedMigration_OwnsItsDirectory()
+    {
+        string index = Interrupt("resumed-twice", FileOperation.Move, afterPublication: false, out string staging);
+        Assert.Equal(staging, FailAtCommit(index));
+        // Too damaged to resume from again, so it has to be removed.
+        File.WriteAllText(Path.Combine(staging, "segments_2"), "damaged");
+        Assert.NotEqual(staging, Migrate(index).StagingDirectory);
+        Assert.False(Directory.Exists(staging));
+    }
+
+    [Fact(DisplayName = "Migration staging: Rolling back never removes the index itself")]
+    public void RollBack_KeepsTheIndex()
+    {
+        // As if somebody had opened a leftover staging directory as the index.
+        string source = Path.Combine(fixture.Path, "itself", "index"), index = $"{source}.migration-{Guid.NewGuid():N}";
+        BuildOldIndex(index);
+        var now = DateTimeOffset.UtcNow;
+        IndexMigrationRecovery.WriteMarker(index, new IndexMigrationMarker
+        {
+            State = IndexMigrationState.InProgress,
+            SourceDirectory = source,
+            StagingDirectory = index,
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now,
+            PlannedActions = [],
+        }, durable: false);
+        IndexMigrationRecovery.RollBack(index);
+        Migrate(index);
+    }
+
+    [Fact(DisplayName = "Migration staging: A migration interrupted by an older version is still resumed")]
+    public void UnclaimedStagedMigration_IsResumed()
+    {
+        string index = Interrupt("older-resumed", FileOperation.Move, afterPublication: false, out string staging);
+        File.Delete(Assert.Single(Directory.GetFiles(staging, "migration_owner_*")));
+        IndexMigrationRecovery.WriteMarker(index, IndexMigrationRecovery.GetState(index) with { StagingOwner = null }, durable: false);
+
+        Assert.Equal(staging, Migrate(index).StagingDirectory);
+        Assert.False(Directory.Exists(staging));
+    }
+
+    private static IndexCodecMigrationResult Migrate(string index, string? staging = null)
+    {
+        using var directory = new MMapDirectory(index);
+        var result = IndexCodecMigrator.Migrate(directory, new IndexCodecMigrationOptions { DryRun = false, StagingDirectory = staging });
+        Assert.True(result.Succeeded, string.Join("; ", result.Issues.Select(static issue => issue.Message)));
+        AssertIndex(index, "migrated");
+        return result;
+    }
+
+    /// <summary>Makes a directory that no migration created, and returns the file in it if there is one.</summary>
+    private static string? Occupy(string path, bool occupied)
+    {
+        string inner = Directory.CreateDirectory(Path.Combine(path, occupied ? "inner" : "")).FullName;
+        if (!occupied)
+            return null;
+        string file = Path.Combine(inner, "mine.txt");
+        File.WriteAllText(file, "mine");
+        return file;
+    }
+
+    private static void AssertKept(string directory, string? file)
+    {
+        Assert.True(Directory.Exists(directory), "The directory was removed.");
+        Assert.Equal(file is null ? 0 : 1, Directory.GetFileSystemEntries(directory).Length);
+        if (file is not null)
+            Assert.Equal("mine", File.ReadAllText(file));
+    }
+
+    #endregion
+
     #region Helpers
 
     public enum Staging { Kept, Damaged, Lost }
@@ -169,6 +347,15 @@ public sealed class MigrationCrashTests(ChaosDirectoryFixture fixture) : IClassF
     {
         string index = Path.Combine(fixture.Path, name, "index");
         BuildOldIndex(index);
+        staging = FailAt(index, operation, afterPublication);
+        return index;
+    }
+
+    private static string FailAtCommit(string index) => FailAt(index, FileOperation.Move, afterPublication: false);
+
+    /// <summary>Starts a migration that fails, and returns the staging directory it leaves.</summary>
+    private static string FailAt(string index, FileOperation operation, bool afterPublication)
+    {
         var faults = new OperationLog
         {
             // The commit's rename, or the directory flush that follows it.
@@ -181,9 +368,9 @@ public sealed class MigrationCrashTests(ChaosDirectoryFixture fixture) : IClassF
             try { Assert.False(IndexCodecMigrator.Migrate(directory, new IndexCodecMigrationOptions { DryRun = false }).Succeeded); }
             catch (IOException) when (afterPublication) { }
         }
-        staging = IndexMigrationRecovery.GetState(index).StagingDirectory;
+        string staging = IndexMigrationRecovery.GetState(index).StagingDirectory;
         Assert.True(Directory.Exists(staging));
-        return index;
+        return staging;
     }
 
     private sealed class OperationLog : IFileOperationObserver
@@ -233,6 +420,7 @@ public sealed class MigrationCrashTests(ChaosDirectoryFixture fixture) : IClassF
         var errors = IndexValidator.Check(directory, new IndexCheckOptions { Deep = true }).DetailedIssues
             .Where(static issue => issue.Severity == IndexCheckSeverity.Error).Select(static issue => issue.Message).ToList();
         Assert.True(errors.Count == 0, $"{label}: {string.Join("; ", errors)}");
+        Assert.Empty(Directory.GetFiles(path, "migration_owner_*"));
         using var searcher = new IndexSearcher(directory);
         Assert.Equal(Documents, searcher.Search(new TermQuery("body", "shared"), 10).TotalHits);
         for (int id = 0; id < Documents; id++)
