@@ -28,10 +28,10 @@ internal static class VectorPresence
 
     internal static byte[] Read(IndexInput input, int docCount, ref long position, long bodyEnd)
     {
-        int length = ByteCount(docCount);
-        if (checked(position + length) > bodyEnd)
+        long length = (docCount + 7L) / 8;
+        if (docCount < 0 || length > bodyEnd - position)
             throw new InvalidDataException("Truncated vector presence bitmap.");
-        var bits = input.BorrowSpan(length, ref position).ToArray();
+        var bits = input.BorrowSpan((int)length, ref position).ToArray();
         int remainder = docCount & 7;
         if (remainder != 0 && (bits[^1] & (0xff << remainder)) != 0)
             throw new InvalidDataException("Vector presence bitmap has non-zero unused bits.");
