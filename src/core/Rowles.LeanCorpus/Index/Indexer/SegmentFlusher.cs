@@ -914,6 +914,16 @@ internal static class SegmentFlusher
         if (fieldCount == 1 && sortTypes[0] == SortFieldType.Numeric && !descFlags[0])
         {
             Array.Sort(numericKeys[0], perm);
+
+            // Equal numbers stay in the order they were added, as in the general sort below.
+            for (int start = 0, end; start < n; start = end)
+            {
+                end = start + 1;
+                while (end < n && numericKeys[0][end].Equals(numericKeys[0][start]))
+                    end++;
+                Array.Sort(perm, start, end - start);
+            }
+
             return perm;
         }
         Array.Sort(perm, (a, b) =>
@@ -977,10 +987,6 @@ internal static class SegmentFlusher
             return SelectNumericValue(multiValues, field.Selector);
         }
 
-        if (source.NumericDocValues.TryGetValue(field.FieldName, out var values)
-            && docId < values.Count)
-            return values[docId];
-
         if (source.NumericIndex.TryGetValue(field.FieldName, out var indexedValues)
             && indexedValues.TryGetValue(docId, out var indexedValue))
             return indexedValue;
@@ -997,10 +1003,6 @@ internal static class SegmentFlusher
             return SelectInt64Value(multiValues, field.Selector);
         }
 
-        if (source.Int64DocValues.TryGetValue(field.FieldName, out var values)
-            && docId < values.Count)
-            return values[docId];
-
         if (source.Int64Index.TryGetValue(field.FieldName, out var indexedValues)
             && indexedValues.TryGetValue(docId, out var indexedValue))
             return indexedValue;
@@ -1010,10 +1012,6 @@ internal static class SegmentFlusher
 
     private static string? ResolveStringSortValue(DwptFlushSnapshot source, SortField field, int docId)
     {
-        if (source.SortedDocValues.TryGetValue(field.FieldName, out var values)
-            && docId < values.Count)
-            return values[docId];
-
         if (source.SortedSetDocValues.TryGetValue(field.FieldName, out var sortedValues)
             && sortedValues.TryGetValue(docId, out var multiValues)
             && multiValues.Count > 0)
@@ -1022,6 +1020,11 @@ internal static class SegmentFlusher
                 ? multiValues.Max(StringComparer.Ordinal)
                 : multiValues.Min(StringComparer.Ordinal);
         }
+
+        if (source.SortedDocValues.TryGetValue(field.FieldName, out var values)
+            && docId < values.Count
+            && values[docId] is { } single)
+            return single;
 
         if (source.BinaryDocValues.TryGetValue(field.FieldName, out var binaryValues)
             && binaryValues.TryGetValue(docId, out var binaryValuesForDoc)

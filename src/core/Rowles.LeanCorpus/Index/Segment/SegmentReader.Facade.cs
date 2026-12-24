@@ -542,6 +542,20 @@ public sealed partial class SegmentReader : IDisposable
         return state.TryGetSortedSetDocOrdinalSpan(field, docId, out ordinals);
     }
 
+    internal bool TryGetSortedSetBoundaryValue(string field, int docId, bool last, out string value)
+    {
+        if (TryGetFastState(out var state))
+            return state.TryGetSortedSetBoundaryValue(field, docId, last, out value);
+        using var lease = AcquireReadLease();
+        return lease.State.TryGetSortedSetBoundaryValue(field, docId, last, out value);
+    }
+    internal bool IsOrderedAsSearched(Search.Scoring.SortField sort)
+    {
+        if (TryGetFastState(out var state))
+            return state.IsOrderedAsSearched(sort);
+        using var lease = AcquireReadLease();
+        return lease.State.IsOrderedAsSearched(sort);
+    }
     public bool TryGetSortedSetDocOrdinals(string field, int docId, out IReadOnlyList<int> ordinals)
     {
         using var lease = AcquireReadLease();

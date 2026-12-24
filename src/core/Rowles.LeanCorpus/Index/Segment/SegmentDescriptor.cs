@@ -25,6 +25,7 @@ public sealed class SegmentDescriptor
         HasPositionContract = snapshot.HasPositionContract;
         FieldNames = snapshot.FieldNames.AsReadOnly();
         IndexSortFields = snapshot.IndexSortFields?.AsReadOnly();
+        HasFormatVersions = snapshot.FormatVersions is not null;
         VectorFields = snapshot.VectorFields.AsReadOnly();
         SpatialFields = snapshot.SpatialFields.AsReadOnly();
         DelGeneration = snapshot.DelGeneration;
@@ -36,6 +37,9 @@ public sealed class SegmentDescriptor
     }
 
     internal bool HasPositionContract { get; }
+
+    /// <summary>Whether 4.3 or later wrote this segment, and so recorded the version of each of its files (ADR067).</summary>
+    internal bool HasFormatVersions { get; }
 
     /// <summary>Gets the unique segment identifier.</summary>
     public string SegmentId { get; }

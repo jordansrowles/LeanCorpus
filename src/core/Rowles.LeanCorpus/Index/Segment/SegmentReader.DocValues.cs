@@ -335,6 +335,44 @@ internal sealed partial class SegmentReaderState
         return !ordinals.IsEmpty;
     }
 
+    /// <summary>Gets the first or last of a document's sorted-set values without copying the others.</summary>
+    internal bool TryGetSortedSetBoundaryValue(string field, int docId, bool last, out string value)
+    {
+        value = string.Empty;
+        if (!EnsureSortedSetDocValueColumns().TryGetValue(field, out var column) || !column.HasValues(docId))
+            return false;
+        value = column.GetBoundaryValue(docId, last);
+        return true;
+    }
+
+    /// <summary>
+    /// Whether an index sort from before 4.3 placed every document by the value that a search sorts it by. It used the
+    /// last of several text values, and ignored a value without doc values when the field has some.
+    /// </summary>
+    internal bool IsOrderedAsSearched(Search.Scoring.SortField sort)
+    {
+        string field = sort.FieldName;
+        switch (sort.Type)
+        {
+            case Search.Scoring.SortFieldType.Numeric:
+                if (!EnsureSortedNumericDocValueColumns().TryGetValue(field, out var numbers))
+                    return !HasNumericDocValues(field);
+                return numbers.DocumentsWithValues == numbers.DocumentCount
+                    || (EnsureNumericIndex().TryGetValue(field, out var indexedNumbers) && indexedNumbers.Count == numbers.DocumentsWithValues);
+            case Search.Scoring.SortFieldType.Int64:
+                if (!EnsureInt64SortedDocValueColumns().TryGetValue(field, out var integers))
+                    return !HasInt64DocValues(field);
+                return integers.DocumentsWithValues == integers.DocumentCount
+                    || (EnsureInt64Index().TryGetValue(field, out var indexedIntegers) && indexedIntegers.Count == integers.DocumentsWithValues);
+            case Search.Scoring.SortFieldType.String:
+                return !EnsureSortedDocValueColumns().TryGetValue(field, out var texts)
+                    || (texts.Presence is null
+                        && (!EnsureSortedSetDocValueColumns().TryGetValue(field, out var several) || !several.HasRepeatedValues));
+            default:
+                return false;
+        }
+    }
+
     public bool TryGetSortedSetDocOrdinals(string field, int docId, out IReadOnlyList<int> ordinals)
     {
         if (!EnsureSortedSetDocValueColumns().TryGetValue(field, out var column)
