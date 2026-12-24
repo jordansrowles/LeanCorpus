@@ -176,7 +176,7 @@ public unsafe struct PostingsEnum : IDisposable
     /// <summary>Gets the total number of documents in this postings list.</summary>
     public int DocFreq => _lazyMode ? _blockEnum.DocFreqCount : _count;
 
-    /// <summary>Gets the current document ID, or -1 if the cursor has not been advanced or is exhausted.</summary>
+    /// <summary>Gets the current document ID. Before the first document and after the last it is -1 or <see cref="int.MaxValue"/>.</summary>
     public int DocId
     {
         get
@@ -567,6 +567,8 @@ public unsafe struct PostingsEnum : IDisposable
         if ((ulong)pos >= (ulong)_posDataEnd)
             return ReadOnlySpan<int>.Empty;
 
+        // The buffers are about to be overwritten, and damaged data can stop that part way.
+        _lastDecodedPosIndex = -1;
         int previousPosition = 0;
         for (int i = 0; i < posCount; i++)
         {
@@ -635,7 +637,8 @@ public unsafe struct PostingsEnum : IDisposable
             if (!_hasPayloads || _payloadByteOffsets is null || _payloadLengths is null || _posBasePtr == null)
                 return ReadOnlySpan<byte>.Empty;
 
-        if (_index < 0 || _index >= _count)
+        // Reading a document's positions finds its payloads, so before that they belong to another document.
+        if (_index < 0 || _index != _lastDecodedPosIndex || (_lazyMode ? _blockEnum.IsExhausted : _index >= _count))
             return ReadOnlySpan<byte>.Empty;
 
         int posCount = _positionCounts is not null ? _positionCounts[_index] : 0;
@@ -864,6 +867,7 @@ public unsafe struct PostingsEnum : IDisposable
                 ReturnLazyPosBuffer(_lazyPosBuffer);
                 _lazyPosBuffer = null;
             }
+            ReturnPayloadBuffers();
             _guard?.ReleaseReaderLease();
             return;
         }
@@ -903,6 +907,12 @@ public unsafe struct PostingsEnum : IDisposable
             ReturnLazyPosBuffer(_lazyPosBuffer);
             _lazyPosBuffer = null;
         }
+        ReturnPayloadBuffers();
+        _guard?.ReleaseReaderLease();
+    }
+
+    private void ReturnPayloadBuffers()
+    {
         if (_payloadByteOffsets is not null)
         {
             ArrayPool<long>.Shared.Return(_payloadByteOffsets);
@@ -913,7 +923,6 @@ public unsafe struct PostingsEnum : IDisposable
             ArrayPool<int>.Shared.Return(_payloadLengths);
             _payloadLengths = null;
         }
-        _guard?.ReleaseReaderLease();
     }
 
     /// <summary>A pre-built empty postings enum that is immediately exhausted.</summary>
