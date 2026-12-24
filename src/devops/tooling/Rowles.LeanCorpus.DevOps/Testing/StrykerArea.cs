@@ -97,9 +97,12 @@ internal sealed record StrykerArea(string Name, string TestProject, string Proje
 
     private const string WithoutChaos = "&Category!=Chaos";
 
-    /// <summary>The same area with its chaos tests, or null when it has none to add.</summary>
+    /// <summary>
+    /// The same area with its chaos tests, or null when it has none to add. Store also takes the Index tests,
+    /// because the crash and power loss tests that judge its file code are there.
+    /// </summary>
     internal StrykerArea? WithChaos() => TestFilter.Contains(WithoutChaos, StringComparison.Ordinal)
-        ? this with { TestFilter = TestFilter.Replace(WithoutChaos, "", StringComparison.Ordinal) }
+        ? this with { TestFilter = TestFilter.Replace(WithoutChaos, "", StringComparison.Ordinal).Replace("(Area=Store|", "(Area=Index|Area=Store|", StringComparison.Ordinal) }
         : null;
 
     internal static IEnumerable<string> Names => All.Select(static area => area.Name);

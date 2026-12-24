@@ -142,6 +142,9 @@ public sealed class StrykerServiceTests
         Assert.Contains("&Category!=Chaos", filter, StringComparison.Ordinal);
         Assert.Equal(filter.Replace("&Category!=Chaos", "", StringComparison.Ordinal), with["test-case-filter"]!.GetValue<string>());
 
+        var (_, store) = await RunAreaAsync(new(null, Area: "Store", Chaos: true));
+        Assert.StartsWith("(Area=Index|Area=Store|Area=CodecKit)&FullyQualifiedName!~", store["test-case-filter"]!.GetValue<string>(), StringComparison.Ordinal);
+
         foreach (var options in new StrykerCommandOptions[] { new(null, Area: "Text", Chaos: true), new(null, All: true, Chaos: true) })
         {
             var runner = new RecordingRunner();

@@ -35,7 +35,7 @@ The critical profile covers a short list of files. Use `--area` to mutate everyt
 | `Other` | The rest of Core | Every other area |
 | `Text` | `Rowles.Text` | Its own tests |
 
-Add `--file` with files or folders, separated by commas, to narrow the run. Generated code, Core's chaos tests and tests too slow for Stryker are left out. Add `--chaos` to run the chaos tests of a Core area too, which gives a fairer answer for commit, recovery and file code. The slow ones are listed in `StrykerArea.cs`. If the log says a test timed out while capturing coverage, add it there. Analysis code is mutated through `Text` only. All other settings come from the critical profile, and the configuration used is saved beside the reports.
+Add `--file` with files or folders, separated by commas, to narrow the run. Generated code, Core's chaos tests and tests too slow for Stryker are left out. Add `--chaos` to run the chaos tests of a Core area too, which gives a fairer answer for commit, recovery and file code. `Store` then runs the Index tests as well, because the crash and power loss tests are there. The slow ones are listed in `StrykerArea.cs`. If the log says a test timed out while capturing coverage, add it there. Analysis code is mutated through `Text` only. All other settings come from the critical profile, and the configuration used is saved beside the reports.
 
 Large areas take many hours, and reports appear only when a run finishes, so split `Index`, `Codecs` and `Search` by folder. A test outside the chosen areas may still catch a surviving change. Check the whole suite before calling a survivor a gap.
 
