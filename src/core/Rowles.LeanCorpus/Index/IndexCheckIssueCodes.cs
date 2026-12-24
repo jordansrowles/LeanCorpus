@@ -174,4 +174,7 @@ public static class IndexCheckIssueCodes
 
     /// <summary>An index file is not used by any readable commit.</summary>
     public const string OrphanFile = "LLIDX055";
+    public const string NormsReadFailure = "LLIDX056";
+    public const string NumericIndexReadFailure = "LLIDX057";
+    public const string SpatialIndexReadFailure = "LLIDX058";
 }

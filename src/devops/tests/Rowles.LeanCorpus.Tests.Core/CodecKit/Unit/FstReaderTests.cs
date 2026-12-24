@@ -692,4 +692,58 @@ public sealed class FstReaderTests
         Buffer.BlockCopy(nodes, 0, blob, headerSize, nodes.Length);
         return blob;
     }
+
+    /// <summary>
+    /// A changed target once led back to its own node: listing terms then used all memory, and the recursive walks
+    /// ended the process with a stack overflow. This tries every single changed bit, and values near each
+    /// byte's own position, which are the ones that lead back.
+    /// </summary>
+    [Fact(DisplayName = "FST: No changed byte makes a lookup run for ever or fail with an unexpected error")]
+    public void ChangedByte_EveryLookupEnds()
+    {
+        string[] terms = ["body\0alpha", "body\0alphabet", "body\0beta", "body\0bet", "body\0zeta", "id\01", "id\012", "id\02"];
+        var builder = new FstBuilder();
+        long next = 300;
+        foreach (string term in terms.Order(StringComparer.Ordinal))
+            builder.Add(System.Text.Encoding.UTF8.GetBytes(term), next += 1000);
+        byte[] valid = builder.Finish();
+
+        byte[] body = "body\0"u8.ToArray();
+        var lookups = new (string Name, Action<FstReader> Run)[]
+        {
+            ("exact", static reader => { foreach (byte[] key in new[] { "body\0alpha"u8.ToArray(), "id\02"u8.ToArray() }) reader.TryGetOutput(key, out _); }),
+            ("all", static reader => Consume(reader.EnumerateAll())),
+            ("prefix", reader => Consume(reader.EnumerateWithPrefix(body))),
+            ("prefix outputs", reader => Consume(reader.EnumerateOutputsWithPrefix(body))),
+            ("collected prefix", reader => reader.CollectOutputsWithPrefix(body, [])),
+            ("contains", reader => Consume(reader.EnumerateContainsOutputs(body, "et"u8))),
+            ("collected contains", reader => reader.CollectContainsOutputs(body, "et"u8, [])),
+            ("contains keys", reader => reader.CollectContainsKeys(body, "et"u8, [])),
+            ("wildcard", reader => Consume(reader.IntersectAutomaton(new WildcardAutomaton("*et*"), body))),
+            ("wildcard outputs", reader => Consume(reader.IntersectAutomatonOutputs(new WildcardAutomaton("*et*"), body))),
+            ("collected wildcard", reader => reader.CollectIntersectOutputs(new WildcardAutomaton("*et*"), body, [])),
+        };
+
+        int refused = 0;
+        for (int offset = 0; offset < valid.Length; offset++)
+        {
+            var values = Enumerable.Range(0, 8).Select(bit => valid[offset] ^ 1 << bit)
+                .Concat(Enumerable.Range(offset - 6, 8).Select(static value => value & 0xFF));
+            foreach (int value in values)
+            {
+                byte[] damaged = (byte[])valid.Clone();
+                damaged[offset] = (byte)value;
+                foreach (var (name, run) in lookups)
+                {
+                    try { run(FstReader.Open(damaged)); }
+                    catch (InvalidDataException) { refused++; }
+                    catch (Exception exception) { Assert.Fail($"Byte {offset} = {value}, {name}: {exception}"); }
+                }
+            }
+        }
+
+        Assert.True(refused > lookups.Length, "No damage was refused.");
+
+        static void Consume<TItem>(IEnumerable<TItem> items) { foreach (var _ in items) { } }
+    }
 }

@@ -5,6 +5,8 @@ namespace Rowles.LeanCorpus.Tests.Core.Index.Integration;
 [Area(TestArea.Index)]
 public sealed class IndexCheckDamageTests(TestDirectoryFixture fixture) : IClassFixture<TestDirectoryFixture>
 {
+    private const int Documents = 40;
+
     // What reports each kind of file, and the option that checks only that kind.
     private static readonly (string Suffix, string Code, Action<IndexCheckOptions> Verify)[] Kinds =
     [
@@ -19,7 +21,13 @@ public sealed class IndexCheckDamageTests(TestDirectoryFixture fixture) : IClass
         (".pos", IndexCheckIssueCodes.PostingsReadFailure, static options => options.VerifyPostings = true),
         ("_v_vector.vec", IndexCheckIssueCodes.VectorReadFailure, static options => options.VerifyVectors = true),
         ("_v_vector.vgr", IndexCheckIssueCodes.VectorGraphReadFailure, static options => options.VerifyHnsw = true),
-        // Term vectors have no option of their own: only a deep check reads them.
+        // These have no option of their own: only a deep check reads them.
+        (".nrm", IndexCheckIssueCodes.NormsReadFailure, static options => options.Deep = true),
+        (".num", IndexCheckIssueCodes.NumericIndexReadFailure, static options => options.Deep = true),
+        (".numl", IndexCheckIssueCodes.NumericIndexReadFailure, static options => options.Deep = true),
+        (".bkd", IndexCheckIssueCodes.NumericIndexReadFailure, static options => options.Deep = true),
+        (".bkdl", IndexCheckIssueCodes.NumericIndexReadFailure, static options => options.Deep = true),
+        (".pbkd", IndexCheckIssueCodes.SpatialIndexReadFailure, static options => options.Deep = true),
         (".tvd", IndexCheckIssueCodes.TermVectorsReadFailure, static options => options.Deep = true),
         (".tvx", IndexCheckIssueCodes.TermVectorsReadFailure, static options => options.Deep = true),
     ];
@@ -47,7 +55,7 @@ public sealed class IndexCheckDamageTests(TestDirectoryFixture fixture) : IClass
                 Assert.Equal(compound && suffix is not (".pos" or ".tvd" or ".tvx") ? "seg_0.cfs" : expected, issue.FileName);
             }
 
-            foreach (var other in Kinds.Where(kind => kind.Code != code && kind.Suffix is not (".tvd" or ".tvx")))
+            foreach (var other in Kinds.Where(kind => kind.Code != code && !IsDeepOnly(kind.Verify)))
             {
                 var unrelated = new IndexCheckOptions();
                 other.Verify(unrelated);
@@ -56,10 +64,10 @@ public sealed class IndexCheckDamageTests(TestDirectoryFixture fixture) : IClass
         }
     }
 
-    [Theory(DisplayName = "Index check: Every other file cut short is reported, except the kinds listed here")]
+    [Theory(DisplayName = "Index check: Every file cut short under a valid checksum is reported")]
     [InlineData(false)]
     [InlineData(true)]
-    public void EveryShortenedFile_IsReportedUnlessKnown(bool compound)
+    public void EveryShortenedFile_IsReported(bool compound)
     {
         string template = Path.Combine(fixture.Path, $"every-{compound}");
         Build(template);
@@ -71,8 +79,112 @@ public sealed class IndexCheckDamageTests(TestDirectoryFixture fixture) : IClass
         Assert.Equal(23, files.Length);
         var unreported = files.Where(file => Check(Damage(template, file, compound), new IndexCheckOptions { Deep = true }).Count == 0);
 
-        // Only their checksums are checked, not what they hold.
-        Assert.Equal(["seg_0.bkd", "seg_0.bkdl", "seg_0.dic", "seg_0.nrm", "seg_0.num", "seg_0.numl", "seg_0.pbkd"], unreported);
+        Assert.Empty(unreported);
+    }
+
+    [Theory(DisplayName = "Index check: Random contents under a valid checksum never break the check")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RandomContents_NeverBreakTheCheck(bool compound)
+    {
+        const int changesPerFile = 12;
+        string template = Path.Combine(fixture.Path, $"random-{compound}");
+        Build(template);
+        string[] files = [.. Directory.GetFiles(template, "seg_0*").Select(Path.GetFileName).OfType<string>()
+            .Where(static file => Path.GetExtension(file) is not (".seg" or ".json")).Order(StringComparer.Ordinal)];
+
+        var failures = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        Parallel.For(0, files.Length * changesPerFile, new ParallelOptions { MaxDegreeOfParallelism = 4 }, test =>
+        {
+            string file = files[test / changesPerFile];
+            var random = new Random(test); // NOSONAR: S2245, a seeded generator makes a failure repeatable; nothing here is security-sensitive.
+            string path = Damage(template, file, compound, body =>
+            {
+                // Values that make lengths, counts and addresses too large, negative or slightly wrong.
+                byte[] interesting = [0, 1, 0x7F, 0x80, 0xFF, (byte)random.Next(256)];
+                int start = random.Next(body.Length);
+                for (int i = start; i < Math.Min(body.Length, start + random.Next(1, 5)); i++)
+                    body[i] = interesting[random.Next(interesting.Length)];
+                return body;
+            });
+
+            var check = Task.Run(() => Check(path, new IndexCheckOptions { Deep = true }));
+            try
+            {
+                if (!check.Wait(TimeSpan.FromSeconds(20)))
+                    failures.Enqueue($"{file} seed {test}: did not finish");
+            }
+            catch (AggregateException exception)
+            {
+                failures.Enqueue($"{file} seed {test}: {exception.InnerException!.GetType().Name}: {exception.InnerException.Message}{exception.InnerException.StackTrace!.Split('\n')[0]}");
+            }
+        });
+        Assert.True(failures.IsEmpty, $"{failures.Count} failures:{Environment.NewLine}{string.Join(Environment.NewLine, failures.Order())}");
+    }
+
+    [Theory(DisplayName = "Index check: A readable file that belongs to a larger segment is reported")]
+    [InlineData(".nrm", IndexCheckIssueCodes.NormsReadFailure)]
+    [InlineData(".num", IndexCheckIssueCodes.NumericIndexReadFailure)]
+    [InlineData(".numl", IndexCheckIssueCodes.NumericIndexReadFailure)]
+    [InlineData(".bkd", IndexCheckIssueCodes.NumericIndexReadFailure)]
+    [InlineData(".bkdl", IndexCheckIssueCodes.NumericIndexReadFailure)]
+    [InlineData(".pbkd", IndexCheckIssueCodes.SpatialIndexReadFailure)]
+    public void FileOfALargerSegment_IsReported(string extension, string code)
+    {
+        string path = Path.Combine(fixture.Path, "smaller" + extension);
+        string larger = Path.Combine(fixture.Path, "larger" + extension);
+        Build(path);
+        Build(larger, Documents + 1);
+        File.Copy(Path.Combine(larger, "seg_0" + extension), Path.Combine(path, "seg_0" + extension), overwrite: true);
+
+        Assert.Equal(code, Assert.Single(Check(path, new IndexCheckOptions { Deep = true })).Code);
+    }
+
+    [Theory(DisplayName = "Index check: Numeric values out of order are reported")]
+    [InlineData(".bkd")]
+    [InlineData(".bkdl")]
+    public void ValuesOutOfOrder_AreReported(string extension)
+    {
+        string template = Path.Combine(fixture.Path, "order" + extension);
+        Build(template);
+        string path = Damage(template, "seg_0" + extension, compound: false, static body =>
+        {
+            // Swap the last two entries: an 8-byte value and a 4-byte document number each.
+            byte[] last = body[^12..];
+            body.AsSpan(body.Length - 24, 12).CopyTo(body.AsSpan(body.Length - 12));
+            last.CopyTo(body, body.Length - 24);
+            return body;
+        });
+
+        var issue = Assert.Single(Check(path, new IndexCheckOptions { Deep = true }));
+        Assert.Equal((IndexCheckIssueCodes.NumericIndexReadFailure, "seg_0" + extension), (issue.Code, issue.FileName));
+        Assert.Contains("out of order", issue.Message, StringComparison.Ordinal);
+    }
+
+    [Fact(DisplayName = "Index check: A term dictionary with fewer terms than it records is reported")]
+    public void MissingTerm_IsReported()
+    {
+        string template = Path.Combine(fixture.Path, "terms");
+        Build(template);
+        string path = Damage(template, "seg_0.dic", compound: false, static body =>
+        {
+            // Marker, root address, then the number of terms, both in seven-bit groups.
+            int count = 4;
+            while (body[count++] >= 0x80) { }
+            Assert.InRange(body[count], 1, 0x7E);
+            body[count]++;
+            return body;
+        });
+
+        var issue = Assert.Single(Check(path, new IndexCheckOptions { VerifyPostings = true }));
+        Assert.Equal((IndexCheckIssueCodes.PostingsReadFailure, "seg_0.dic"), (issue.Code, issue.FileName));
+    }
+
+    private static bool IsDeepOnly(Action<IndexCheckOptions> verify)
+    {
+        var options = new IndexCheckOptions();
+        verify(options);
+        return options.Deep;
     }
 
     private static List<IndexCheckIssue> Check(string path, IndexCheckOptions options)
@@ -81,19 +193,19 @@ public sealed class IndexCheckDamageTests(TestDirectoryFixture fixture) : IClass
         return [.. IndexValidator.Check(directory, options).DetailedIssues.Where(static issue => issue.Severity == IndexCheckSeverity.Error)];
     }
 
-    /// <summary>Copies an index with one file's contents cut in half, then packs it if asked.</summary>
-    private string Damage(string template, string fileName, bool compound)
+    /// <summary>Copies an index with one file's contents cut in half, or changed as given, then packs it if asked.</summary>
+    private string Damage(string template, string fileName, bool compound, Func<byte[], byte[]>? change = null)
     {
         string path = Directory.CreateDirectory(Path.Combine(fixture.Path, Guid.NewGuid().ToString("N"))).FullName;
         foreach (string file in Directory.GetFiles(template))
             File.Copy(file, Path.Combine(path, Path.GetFileName(file)));
-        CutInHalf(Path.Combine(path, fileName));
+        Rewrite(Path.Combine(path, fileName), change ?? (static body => body[..(body.Length / 2)]));
         if (compound)
             Pack(path);
         return path;
     }
 
-    private static void CutInHalf(string path)
+    private static void Rewrite(string path, Func<byte[], byte[]> change)
     {
         byte[] body; string format; int version; CodecFrameFlags flags;
         using (var input = new IndexInput(path))
@@ -103,7 +215,7 @@ public sealed class IndexCheckDamageTests(TestDirectoryFixture fixture) : IClass
             (format, version, flags) = (frame.Metadata.FormatId, frame.Metadata.FormatVersion, frame.Metadata.Flags);
         }
         File.Delete(path);
-        CodecFileWriter.WriteAtomically(path, format, version, durable: false, output => output.WriteBytes(body.AsSpan(0, body.Length / 2)), flags);
+        CodecFileWriter.WriteAtomically(path, format, version, durable: false, output => output.WriteBytes(change(body)), flags);
     }
 
     private static void Pack(string path)
@@ -115,12 +227,12 @@ public sealed class IndexCheckDamageTests(TestDirectoryFixture fixture) : IClass
         info.WriteTo(metadata);
     }
 
-    private static void Build(string path)
+    private static void Build(string path, int documents = Documents)
     {
         using (var directory = new MMapDirectory(path))
         using (var writer = new IndexWriter(directory, new IndexWriterConfig { StoreTermVectors = true, BuildHnswOnFlush = true }))
         {
-            for (int id = 0; id < 40; id++)
+            for (int id = 0; id < documents; id++)
             {
                 var document = new LeanDocument();
                 document.Add(new StringField("id", $"{id}", stored: true));
