@@ -92,7 +92,7 @@ public sealed class IndexerColumnsAndFlushSourceTests
     {
         var dwpt = CreateDwpt();
         dwpt.AddDocument(CreateFullDocument());
-        dwpt.ParentDocIds = [0];
+        dwpt.Blocks = [(0, 0)];
 
         DwptFlushSnapshot batch;
         lock (dwpt)
@@ -137,7 +137,7 @@ public sealed class IndexerColumnsAndFlushSourceTests
         Assert.NotEmpty(batch.SortedNumericDocValues);
         Assert.NotEmpty(batch.Int64SortedDocValues);
         Assert.NotEmpty(batch.BinaryDocValues);
-        Assert.NotNull(batch.ParentDocIds);
+        Assert.NotNull(batch.Blocks);
         Assert.True(batch.Postings.TermCount > 0);
     }
 

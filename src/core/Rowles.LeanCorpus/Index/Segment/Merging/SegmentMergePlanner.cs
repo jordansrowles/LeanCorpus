@@ -331,8 +331,9 @@ internal static class SegmentMergePlanner
         SegmentInfo segment,
         long softDeleteCutoff)
     {
+        // Without a mark on every block, a live document in front of the parent may not be its child, so it stays.
         ParentBitSet? parentBitSet = reader.GetParentBitSet();
-        if (parentBitSet is null)
+        if (parentBitSet is null || !segment.MarksEveryBlock)
             return [];
 
         var droppedBlocks = new List<DocIdRange>();

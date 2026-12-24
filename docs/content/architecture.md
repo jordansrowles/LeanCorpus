@@ -112,7 +112,7 @@ A segment uses a common identifier such as `seg_0` across its files. Required an
 | `.dvb` | Binary DocValues |
 | `.vec`, `.vq`, `.hnsw` | Exact Float32 vectors, historical quantised vectors, and historical HNSW graphs |
 | `.tvd`, `.tvx` | Term-vector data and index |
-| `.pbs` | Parent markers for block join |
+| `.pbs` | Block markers for block join: every document except children |
 | `.del` | Roaring bitmap of deleted documents |
 | `segments_N` | Commit manifest and commit checksum |
 | `stats_N.json` | Recoverable collection-statistics sidecar |

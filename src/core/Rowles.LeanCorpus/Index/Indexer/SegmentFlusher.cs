@@ -66,6 +66,7 @@ internal static class SegmentFlusher
             LiveDocCount = docCount,
             CommitGeneration = commitGeneration,
             PositionContract = SegmentInfo.CurrentPositionContract,
+            MarksEveryBlock = true,
             FieldNames = fieldNames,
             SpatialFields = source.SpatialFieldKinds
                 .OrderBy(static pair => pair.Key, StringComparer.Ordinal)
@@ -505,12 +506,21 @@ internal static class SegmentFlusher
 
         var basePath = Path.Combine(directoryPath, segId);
 
-        // Parent bitset
-        if (snapshot.ParentDocIds is { Count: > 0 })
+        // Every document is marked except the children, so one added on its own is a block of its own.
+        if (snapshot.Blocks is { Count: > 0 } blocks)
         {
             var pbs = new ParentBitSet(snapshot.DocCount);
-            foreach (var pid in snapshot.ParentDocIds)
-                pbs.Set(pid);
+            int next = 0;
+            foreach (var (first, parent) in blocks)
+            {
+                for (; next < first; next++)
+                    pbs.Set(next);
+                pbs.Set(parent);
+                next = parent + 1;
+            }
+
+            for (; next < snapshot.DocCount; next++)
+                pbs.Set(next);
             pbs.WriteTo(basePath + ".pbs");
         }
 
@@ -1229,19 +1239,6 @@ internal static class SegmentFlusher
             buffer.Vectors.Clear();
             foreach (var (fieldName, docMap) in newOuter)
                 buffer.Vectors[fieldName] = docMap;
-        }
-
-        if (buffer.ParentDocIds is { Count: > 0 } parentDocIds)
-        {
-            var remapped = new HashSet<int>(parentDocIds.Count);
-            foreach (var oldDocId in parentDocIds)
-            {
-                if ((uint)oldDocId < (uint)inversePerm.Length)
-                    remapped.Add(inversePerm[oldDocId]);
-            }
-            parentDocIds.Clear();
-            foreach (var newDocId in remapped)
-                parentDocIds.Add(newDocId);
         }
     }
 

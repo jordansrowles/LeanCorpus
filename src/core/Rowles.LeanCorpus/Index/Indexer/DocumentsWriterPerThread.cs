@@ -32,7 +32,8 @@ internal sealed class DocumentsWriterPerThread : IDisposable
     /// <summary>Stored-field name-to-ID mapping transferred to a detached flush snapshot.</summary>
     internal Dictionary<string, int> StoredFieldNameToId => _storedFieldNameToId;
 
-    internal HashSet<int>? ParentDocIds;
+    /// <summary>The first child and the parent of each document block, in document order.</summary>
+    internal List<(int First, int Parent)>? Blocks;
 
     // Stored fields as a flat struct-of-arrays buffer (mirrors the main writer).
     // StoredDocStarts[d] = start index into StoredFieldIds/StoredValues for doc d.
@@ -168,7 +169,7 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         FieldNames = new(StringComparer.Ordinal);
         DocTokenCounts = new(StringComparer.Ordinal);
         FieldBoosts = new(StringComparer.Ordinal);
-        ParentDocIds = null;
+        Blocks = null;
         DocCount = 0;
         DocSequences = [];
         _estimatedRamBytes = 0;
@@ -663,15 +664,10 @@ internal sealed class DocumentsWriterPerThread : IDisposable
                 throw new ArgumentException("Prepared spatial document count does not match the document block.", nameof(preparedSpatialShapes));
             // A block takes contiguous numbers, so a delete precedes or follows all of it.
             _nextBlockSequence = SequenceSource?.Reserve(block.Count) ?? 0;
+            int first = DocCount;
             for (int i = 0; i < block.Count; i++)
-            {
                 AddDocumentCore(block[i], preparedSpatialShapes[i]);
-                if (i == block.Count - 1)
-                {
-                    ParentDocIds ??= [];
-                    ParentDocIds.Add(DocCount - 1);
-                }
-            }
+            (Blocks ??= []).Add((first, DocCount - 1));
         }
         finally
         {

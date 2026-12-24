@@ -918,6 +918,7 @@ public static class IndexCodecMigrator
                     CommitGeneration = info.CommitGeneration,
                     IsCompoundFile = info.IsCompoundFile,
                     PositionContract = info.PositionContract,
+                    MarksEveryBlock = info.MarksEveryBlock,
                     FieldNames = info.FieldNames,
                     IndexSortFields = info.IndexSortFields,
                     VectorFields = info.VectorFields,

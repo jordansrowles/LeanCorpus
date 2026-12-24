@@ -21,6 +21,7 @@ internal sealed class SegmentMergePlan(
 {
     internal IReadOnlyList<SegmentInfo> Segments { get; } = segments.AsReadOnly();
     internal IReadOnlyDictionary<string, SegmentReader> Readers { get; } = readers;
+    internal bool HasBlocks { get; } = segments.Exists(segment => readers[segment.SegmentId].GetParentBitSet() is not null);
     internal string SegmentId { get; } = segmentId;
     internal string BasePath { get; } = basePath;
     internal int CommitGeneration { get; } = commitGeneration;

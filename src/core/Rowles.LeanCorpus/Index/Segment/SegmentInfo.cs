@@ -119,6 +119,13 @@ public sealed class SegmentInfo
     [System.Text.Json.Serialization.JsonInclude]
     internal Dictionary<string, int>? FormatVersions { get; set; }
 
+    /// <summary>
+    /// Whether the parent marks also cover documents added on their own, as blocks of one, so every block's start is
+    /// known (ADR037). False for segments written before that, where such a document looks like a child.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonInclude]
+    internal bool MarksEveryBlock { get; init; }
+
     /// <summary>The CRC-32 of the metadata file this was read from or last written to.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     internal uint? MetadataChecksum { get; private set; }
@@ -164,6 +171,7 @@ public sealed class SegmentInfo
         TotalBytes = TotalBytes,
         CodecBytes = new Dictionary<string, long>(CodecBytes, StringComparer.Ordinal),
         FormatVersions = FormatVersions is null ? null : new Dictionary<string, int>(FormatVersions, StringComparer.Ordinal),
+        MarksEveryBlock = MarksEveryBlock,
         MetadataChecksum = MetadataChecksum,
         CommitGeneration = CommitGeneration,
         IsCompoundFile = IsCompoundFile,

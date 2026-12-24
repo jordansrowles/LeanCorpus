@@ -328,7 +328,7 @@ public sealed class SegmentMerger
         {
             Checkpoint("postings");
             SegmentMergePostingsWriter.Write(plan, FileCatalog, () => Checkpoint("postings"));
-            var columns = new SegmentMergeDocValuesWriter.State(plan.TotalDocs);
+            var columns = new SegmentMergeDocValuesWriter.State(plan.TotalDocs, plan.HasBlocks);
             var vectors = new SegmentMergeVectorWriter.State(plan.TotalDocs);
             using var spatial = new SegmentMergeSpatialWriter.State(plan.TotalDocs);
             Checkpoint("stored");

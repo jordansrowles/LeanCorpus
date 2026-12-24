@@ -188,4 +188,50 @@ public sealed class SegmentInfoTests : IDisposable
 
         Assert.Throws<InvalidDataException>(() => SegmentInfo.ReadFrom(path));
     }
+
+    [Fact(DisplayName = "SegmentInfo: Copies and written files keep every property")]
+    public void EveryPropertyIsCopiedAndWritten()
+    {
+#pragma warning disable CS0618 // Covers the deprecated sequence ranges until their 5.0 removal (ADR061).
+        var info = new SegmentInfo
+        {
+            SegmentId = "seg_7",
+            DocCount = 5,
+            LiveDocCount = 4,
+            TotalBytes = 100,
+            CodecBytes = new Dictionary<string, long> { [".cfs"] = 90 },
+            CommitGeneration = 3,
+            IsCompoundFile = true,
+            PositionContract = 1,
+            FieldNames = ["title"],
+            IndexSortFields = IndexSortFieldNames(),
+            VectorFields = [new() { FieldName = "embedding", Dimension = 3, Normalised = true, HasHnsw = true, HasGraph = true, FileStem = "1" }],
+            SpatialFields = [new() { FieldName = "place", Kind = SpatialFieldKind.GeoPoint }],
+            DelGeneration = 2,
+            MinSequenceNumber = 1,
+            MaxSequenceNumber = 9,
+            EarliestSoftDeleteTimestamp = 11,
+            FormatVersions = new Dictionary<string, int> { [".dic"] = 3 },
+            MarksEveryBlock = true,
+        };
+#pragma warning restore CS0618
+        string expected = Write(info, "original");
+        using var json = System.Text.Json.JsonDocument.Parse(expected);
+        var unset = Write(new SegmentInfo { SegmentId = "seg" }, "unset");
+        using var unsetJson = System.Text.Json.JsonDocument.Parse(unset);
+        foreach (var property in json.RootElement.EnumerateObject())
+            Assert.True(property.Value.GetRawText() != unsetJson.RootElement.GetProperty(property.Name).GetRawText(), $"Give {property.Name} a value here.");
+
+        Assert.Equal(expected, Write(info.DeepCopy(), "copy"));
+        Assert.Equal(expected, Write(SegmentInfo.ReadFrom(Path.Combine(_dir, "original.seg")), "read"));
+
+        static List<string> IndexSortFieldNames() => [.. new IndexSort(SortField.Numeric("rank")).SerialisedFields];
+
+        string Write(SegmentInfo segment, string name)
+        {
+            string path = Path.Combine(_dir, name + ".seg");
+            segment.WriteTo(path);
+            return File.ReadAllText(path);
+        }
+    }
 }

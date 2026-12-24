@@ -31,6 +31,8 @@ internal static class SegmentMergeFinaliser
             PositionContract = plan.Segments.All(static segment => segment.HasPositionContract)
                 ? SegmentInfo.CurrentPositionContract
                 : null,
+            // Children in an older segment may be documents added on their own, and still may be after merging.
+            MarksEveryBlock = plan.Segments.All(segment => segment.MarksEveryBlock || plan.Readers[segment.SegmentId].GetParentBitSet() is null),
             FieldNames = plan.FieldNames.ToList(),
             IndexSortFields = plan.IndexSortFields?.ToList(),
             VectorFields = mergedVectorFields,
