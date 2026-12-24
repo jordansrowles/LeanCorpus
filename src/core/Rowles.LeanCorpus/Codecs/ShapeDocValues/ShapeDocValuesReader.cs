@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Text;
 using Rowles.LeanCorpus.Codecs.CodecKit;
@@ -193,12 +194,16 @@ internal sealed class ShapeDocValuesReader : IDisposable
             }
 
             using IndexInput section = OpenFieldInput(field);
+            var primitives = new ArrayBufferWriter<byte>();
+            var ordinals = new HashSet<uint>();
             for (int i = 0; i < field.RecordCount; i++)
             {
                 RecordDirectoryEntry directoryEntry = ReadRecordDirectoryEntry(section, field, i);
                 ShapeDocValuesRecordMetadata record = ReadRecordMetadata(section, field, directoryEntry);
                 long treeStart = checked(record.RecordOffset + RecordHeaderLength);
                 long treeEnd = checked(treeStart + record.TreeLength);
+                primitives.ResetWrittenCount();
+                ordinals.Clear();
                 NodeValidationSummary summary = TraverseNode(
                     section,
                     treeStart,
@@ -206,11 +211,46 @@ internal sealed class ShapeDocValuesReader : IDisposable
                     depth: 0,
                     field.Kind,
                     record.ValueCount,
-                    static _ => { });
+                    primitive => ordinals.Add(primitive.ValueOrdinal),
+                    primitives);
                 if (summary.NodeLength != record.TreeLength || summary.PrimitiveCount != record.PrimitiveCount)
                     throw new InvalidDataException("Shape DocValues tree does not match its record metadata.");
+                if (ordinals.Count != record.ValueCount)
+                    throw new InvalidDataException("Shape DocValues record counts values that it does not hold.");
+                ValidateSummary(field.Kind, record, primitives.WrittenMemory);
             }
         }
+    }
+
+    /// <summary>
+    /// Requires a record's stored bounds, dimension and centroid sums to be those of its primitives, because searches
+    /// and aggregations use them without reading the primitives.
+    /// </summary>
+    private static void ValidateSummary(SpatialFieldKind kind, in ShapeDocValuesRecordMetadata record, ReadOnlyMemory<byte> primitives)
+    {
+        ShapeRecordMetadata expected = ShapeDocValuesMetadata.Compute(kind, record.ValueCount, primitives);
+        Span<byte> bounds = stackalloc byte[6 * sizeof(uint)];
+        BinaryPrimitives.WriteUInt32BigEndian(bounds, record.Bound0);
+        BinaryPrimitives.WriteUInt32BigEndian(bounds[4..], record.Bound1);
+        BinaryPrimitives.WriteUInt32BigEndian(bounds[8..], record.Bound2);
+        BinaryPrimitives.WriteUInt32BigEndian(bounds[12..], record.Bound3);
+        BinaryPrimitives.WriteUInt32BigEndian(bounds[16..], record.Bound4);
+        BinaryPrimitives.WriteUInt32BigEndian(bounds[20..], record.Bound5);
+        if (record.HighestDimension != expected.HighestDimension || record.Flags != expected.Flags || !bounds.SequenceEqual(expected.Bounds))
+            throw new InvalidDataException("Shape DocValues record bounds or dimension do not match its primitives.");
+
+        // The sums were taken in the order the shapes were given, so they can differ here by rounding.
+        double largestCoordinate = kind == SpatialFieldKind.GeoShape
+            ? 180
+            : Math.Max(
+                Math.Max(Math.Abs(ShapePrimitiveCodec.DecodeXKey(record.Bound0, kind)), Math.Abs(ShapePrimitiveCodec.DecodeXKey(record.Bound1, kind))),
+                Math.Max(Math.Abs(ShapePrimitiveCodec.DecodeYKey(record.Bound2, kind)), Math.Abs(ShapePrimitiveCodec.DecodeYKey(record.Bound3, kind))));
+        double tolerance = expected.Weight * 1e-9;
+        if (Math.Abs(record.Weight - expected.Weight) > tolerance
+            || Math.Abs(record.Accumulator0 - expected.Accumulator0) > tolerance * largestCoordinate
+            || Math.Abs(record.Accumulator1 - expected.Accumulator1) > tolerance * largestCoordinate
+            || Math.Abs(record.Accumulator2 - expected.Accumulator2) > tolerance * largestCoordinate)
+            throw new InvalidDataException("Shape DocValues record centroid does not match its primitives.");
     }
 
     /// <summary>Verifies the source checksum once before a merge copies any record bytes.</summary>
@@ -502,7 +542,8 @@ internal sealed class ShapeDocValuesReader : IDisposable
         int depth,
         SpatialFieldKind fieldKind,
         uint valueCount,
-        Action<ShapePrimitive> visitor)
+        Action<ShapePrimitive> visitor,
+        IBufferWriter<byte>? encoded = null)
     {
         if (depth > MaximumTreeDepth)
             throw new InvalidDataException("Shape DocValues component tree exceeds its maximum depth.");
@@ -559,6 +600,7 @@ internal sealed class ShapeDocValuesReader : IDisposable
                 if (primitive.ValueOrdinal >= valueCount)
                     throw new InvalidDataException("Shape DocValues primitive value ordinal is outside its record.");
                 visitor(primitive);
+                encoded?.Write(primitiveBytes);
                 primitiveBytes.CopyTo(previousPrimitive);
                 hasPreviousPrimitive = true;
             }
@@ -577,10 +619,10 @@ internal sealed class ShapeDocValuesReader : IDisposable
         if (leftLength < NodeHeaderLength || leftLength >= childrenLength)
             throw new InvalidDataException("Shape DocValues internal node has an invalid left-subtree length.");
         long rightStart = checked(leftStart + leftLength);
-        NodeValidationSummary left = TraverseNode(section, leftStart, rightStart, depth + 1, fieldKind, valueCount, visitor);
+        NodeValidationSummary left = TraverseNode(section, leftStart, rightStart, depth + 1, fieldKind, valueCount, visitor, encoded);
         if (left.NodeLength != leftLength)
             throw new InvalidDataException("Shape DocValues left subtree does not match its declared length.");
-        NodeValidationSummary right = TraverseNode(section, rightStart, nodeEnd, depth + 1, fieldKind, valueCount, visitor);
+        NodeValidationSummary right = TraverseNode(section, rightStart, nodeEnd, depth + 1, fieldKind, valueCount, visitor, encoded);
         if (checked(leftStart + leftLength + right.NodeLength) != nodeEnd)
             throw new InvalidDataException("Shape DocValues right subtree does not fill its parent node.");
 
