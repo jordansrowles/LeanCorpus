@@ -121,8 +121,9 @@ internal static class DwptManager
 
             EvaluateAutomaticFlush(writer, dwpt, observedDwptBytes, observedDocCount);
 
-            if (writer.ShouldThrottleForMerge())
-                writer.ThrottleMerge();
+            // A merge needs the write lock to finish, so a caller that holds the lock waits after releasing it.
+            if (!writer.WriteLock.IsHeldByCurrentThread)
+                writer.ThrottleForMerge();
         }
         catch (Exception ex)
         {

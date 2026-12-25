@@ -54,6 +54,8 @@ public sealed partial class IndexWriter
                     throw;
                 }
             }
+
+            ThrottleForMerge();
         }
         finally
         {

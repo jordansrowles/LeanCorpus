@@ -234,6 +234,51 @@ public sealed class MergeConcurrencyTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(Enumerable.Range(0, 21), IdsInDocOrder(path).Order());
     }
 
+    [Theory(DisplayName = "Merge Throttle: An Update That Waits For A Merge Does Not Hold It Up")]
+    [InlineData("by term")]
+    [InlineData("by query")]
+    [InlineData("in a batch")]
+    public async Task ThrottledUpdate_LetsTheMergeFinish(string update)
+    {
+        string path = SubDir("throttled-update-" + update);
+        // Any running merge reaches the limit.
+        var config = new IndexWriterConfig { MergePolicy = new TieredMergePolicy(2), MaxPendingMergeBytes = 1 };
+        using var directory = new MMapDirectory(path);
+        using var writer = new IndexWriter(directory, config);
+        await using var schedule = new DeterministicSchedule<WriterSyncPoint>(writer, TimeSpan.FromSeconds(30));
+        schedule.Pause(new(WriterSyncPoint.MergeCheckpoint));
+        using var registration = writer.RegisterSyncSink((in WriterSyncContext context) =>
+        {
+            if (context.Point == WriterSyncPoint.MergeCheckpoint && context.Detail == "stored")
+                schedule.Hit(context.Owner, context.Point);
+        });
+        for (int id = 0; id < 2; id++)
+        {
+            writer.AddDocument(Doc(id));
+            writer.Commit();
+        }
+        await schedule.WaitAsync(new(WriterSyncPoint.MergeCheckpoint), TestContext.Current.CancellationToken);
+
+        var updating = Task.Run(() =>
+        {
+            if (update == "by term")
+                writer.UpdateDocument("id", "0", Doc(5));
+            else if (update == "by query")
+                writer.UpdateDocuments(new TermQuery("id", "0"), Doc(5));
+            else
+                writer.UpdateDocuments("id", [("0", Doc(5))]);
+        }, TestContext.Current.CancellationToken);
+        await Assert.ThrowsAsync<TimeoutException>(() => updating.WaitAsync(TimeSpan.FromMilliseconds(500), TestContext.Current.CancellationToken));
+
+        // The merge and other writes need the lock that the update used to hold while it waited.
+        await Task.Run(writer.Commit, TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+        schedule.Resume(new(WriterSyncPoint.MergeCheckpoint));
+        await updating.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+        writer.WaitForMerges(TestContext.Current.CancellationToken);
+        writer.Commit();
+        Assert.Equal([1, 5], IdsInDocOrder(path).Order());
+    }
+
     private static LeanDocument Doc(int id)
     {
         var document = new LeanDocument();

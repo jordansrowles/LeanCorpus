@@ -62,8 +62,8 @@ system operated without it for the entire development cycle.
   is deleted.
 - `CommitCore` calls `ScheduleBackgroundMerge` (async).
 - `IndexWriter.ThrottleMerge` schedules a background merge and blocks until it
-  completes, used by `AddDocument`/`AddDocumentAsync` when
-  `MergeThrottleSegments` is configured.
+  completes. Every write that adds a document uses it when `MergeThrottleSegments` or
+  `MaxPendingMergeBytes` is reached, after releasing the write lock: the merge needs that lock to finish.
 - A reader can open an index while a background merge deletes segment files. File leases keep the files a
   reader has selected, on every platform ([ADR011](ADR011-lazy-segment-reader-lifetimes.md)), and a reader that
   meets a newer commit starts again from it ([ADR054](ADR054-recovery-classifies-commit-rejections.md)). At the time of this
@@ -81,3 +81,4 @@ system operated without it for the entire development cycle.
 | 2026-06-18 | Accepted | Original decision accepted. | `52ec050f3` |
 | 2026-07-09 | Clarified | Commit remains asynchronous with respect to merges; merge throttling waits only on the explicit ingestion path. | `1b7a7b3a8` |
 | 2026-12-25 | Clarified | File leases now protect a reader that opens during a merge. | 4.3.0 |
+| 2026-12-25 | Corrected | Updates wait for a merge only after releasing the write lock. | 4.3.0 |
