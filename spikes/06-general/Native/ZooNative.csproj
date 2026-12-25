@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>zoonative</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DisableRuntimeMarshalling>true</DisableRuntimeMarshalling>
+    <NoWarn>$(NoWarn);CS0649</NoWarn>
+    <PublishAot>true</PublishAot>
+    <NativeLib>Shared</NativeLib>
+    <RuntimeIdentifiers>linux-x64</RuntimeIdentifiers>
+    <CppCompilerAndLinker>gcc</CppCompilerAndLinker>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../04-native/Support/*.cs" LinkBase="Support" />
+    <ProjectReference Include="../Model/Zoo.csproj" />
+    <ProjectReference Include="../../04-native/Generator/NativeAbi.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <AdditionalFiles Include="native-abi.lock" Condition="Exists('native-abi.lock')" />
+  </ItemGroup>
+</Project>

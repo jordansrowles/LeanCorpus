@@ -1,0 +1,303 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using Microsoft.CodeAnalysis;
+
+namespace NativeAbi.Generator
+{
+    /// <summary>Decides how managed types cross the C boundary. Returns a reason instead of guessing when they cannot.</summary>
+    internal sealed class TypeMapper
+    {
+        public static readonly SymbolDisplayFormat Full = SymbolDisplayFormat.FullyQualifiedFormat;
+        private readonly Dictionary<ITypeSymbol, string> _handles;
+        private readonly Dictionary<ITypeSymbol, (string Name, bool Sized)> _structs;
+        public readonly SortedDictionary<string, INamedTypeSymbol> UsedEnums = new SortedDictionary<string, INamedTypeSymbol>(StringComparer.Ordinal);
+        public readonly string Prefix;
+        public readonly SortedSet<string> UsedHandles = new SortedSet<string>(StringComparer.Ordinal);
+
+        public TypeMapper(string prefix, Dictionary<ITypeSymbol, string> handles, Dictionary<ITypeSymbol, (string, bool)> structs)
+        {
+            Prefix = prefix + "_";
+            _handles = handles;
+            _structs = structs;
+        }
+
+        public static string Cs(ITypeSymbol t) => t.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString(Full);
+
+        public static string Snake(string name)
+        {
+            var sb = new StringBuilder();
+            for (int i = 0; i < name.Length; i++)
+            {
+                char c = name[i];
+                if (c == '_' || c == '.' || c == '`' || c == '<' || c == '>') { if (sb.Length > 0 && sb[sb.Length - 1] != '_') sb.Append('_'); continue; }
+                bool boundary = i > 0 && char.IsUpper(c) && (!char.IsUpper(name[i - 1]) || (i + 1 < name.Length && char.IsLower(name[i + 1])));
+                if (boundary && sb.Length > 0 && sb[sb.Length - 1] != '_') sb.Append('_');
+                sb.Append(char.ToLowerInvariant(c));
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>Plain values that are the same bits on both sides.</summary>
+        public bool TryPlain(ITypeSymbol t, out string c, out string cs)
+        {
+            c = null; cs = null;
+            switch (t.SpecialType)
+            {
+                case SpecialType.System_Boolean: c = "bool"; cs = "byte"; return true;
+                case SpecialType.System_SByte: c = "int8_t"; cs = "sbyte"; return true;
+                case SpecialType.System_Byte: c = "uint8_t"; cs = "byte"; return true;
+                case SpecialType.System_Int16: c = "int16_t"; cs = "short"; return true;
+                case SpecialType.System_UInt16: c = "uint16_t"; cs = "ushort"; return true;
+                case SpecialType.System_Char: c = "uint16_t"; cs = "ushort"; return true;
+                case SpecialType.System_Int32: c = "int32_t"; cs = "int"; return true;
+                case SpecialType.System_UInt32: c = "uint32_t"; cs = "uint"; return true;
+                case SpecialType.System_Int64: c = "int64_t"; cs = "long"; return true;
+                case SpecialType.System_UInt64: c = "uint64_t"; cs = "ulong"; return true;
+                case SpecialType.System_Single: c = "float"; cs = "float"; return true;
+                case SpecialType.System_Double: c = "double"; cs = "double"; return true;
+                case SpecialType.System_IntPtr: c = "void*"; cs = "nint"; return true;
+            }
+            if (t.TypeKind == TypeKind.Enum)
+            {
+                var e = (INamedTypeSymbol)t;
+                if (!TryPlain(e.EnumUnderlyingType, out _, out cs)) return false;
+                c = EnumName(e);
+                UsedEnums[c] = e;
+                return true;
+            }
+            return false;
+        }
+
+        public string EnumName(INamedTypeSymbol e)
+        {
+            // The support code's own enums are Native* in C#; C does not need the word.
+            var plain = Nested(e);
+            var name = Prefix + Snake(e.ContainingNamespace?.Name == "NativeAbi" && plain.StartsWith("Native", StringComparison.Ordinal) ? plain.Substring(6) : plain);
+            return UsedEnums.TryGetValue(name, out var other) && !SymbolEqualityComparer.Default.Equals(other, e) ? Prefix + Snake(e.ContainingNamespace.Name + "_" + plain) : name;
+        }
+        public static string Nested(INamedTypeSymbol t) => t.ContainingType is null ? t.Name : Nested(t.ContainingType) + "_" + t.Name;
+
+        private string ToManaged(ITypeSymbol t, string expression)
+        {
+            if (t.SpecialType == SpecialType.System_Boolean) return "(" + expression + " != 0)";
+            if (t.SpecialType == SpecialType.System_Char) return "(char)" + expression;
+            return t.TypeKind == TypeKind.Enum ? "global::NativeAbi.NativeEnums.From_" + EnumName((INamedTypeSymbol)t) + "(" + expression + ")" : expression;
+        }
+
+        private string FromManaged(ITypeSymbol t, string expression)
+        {
+            if (t.SpecialType == SpecialType.System_Boolean) return "(byte)(" + expression + " ? 1 : 0)";
+            if (t.SpecialType == SpecialType.System_Char) return "(ushort)" + expression;
+            return t.TypeKind == TypeKind.Enum ? "global::NativeAbi.NativeEnums.To_" + EnumName((INamedTypeSymbol)t) + "(" + expression + ")" : expression;
+        }
+
+        private bool TryHandle(ITypeSymbol t, out string c)
+        {
+            c = null;
+            if (t.SpecialType == SpecialType.System_Object) { c = Prefix + "object"; UsedHandles.Add(c); return true; }
+            if (!_handles.TryGetValue(t.WithNullableAnnotation(NullableAnnotation.None), out c)) return false;
+            UsedHandles.Add(c);
+            return true;
+        }
+
+        private static bool TryElement(ITypeSymbol t, out ITypeSymbol element, out string shape)
+        {
+            element = null; shape = null;
+            if (t is IArrayTypeSymbol a && a.Rank == 1) { element = a.ElementType; shape = "array"; return true; }
+            if (t is INamedTypeSymbol n && n.IsGenericType && n.TypeArguments.Length == 1)
+            {
+                switch (n.ConstructedFrom.ToDisplayString())
+                {
+                    case "System.ReadOnlySpan<T>": shape = "rospan"; break;
+                    case "System.Span<T>": shape = "span"; break;
+                    case "System.ReadOnlyMemory<T>": case "System.Memory<T>": shape = "array"; break;
+                    case "System.Collections.Generic.IReadOnlyList<T>": case "System.Collections.Generic.IEnumerable<T>":
+                    case "System.Collections.Generic.IReadOnlyCollection<T>": case "System.Collections.Generic.IList<T>":
+                    case "System.Collections.Generic.ICollection<T>": shape = "array"; break;
+                    case "System.Collections.Generic.List<T>": shape = "list"; break;
+                    case "System.Collections.Generic.ISet<T>": case "System.Collections.Generic.IReadOnlySet<T>":
+                    case "System.Collections.Generic.HashSet<T>": shape = "set"; break;
+                    default: return false;
+                }
+                element = n.TypeArguments[0];
+                return true;
+            }
+            return false;
+        }
+
+        public string TryParameter(IParameterSymbol p, out Marshalled m)
+        {
+            m = null;
+            if (p.RefKind == RefKind.In && _structs.TryGetValue(p.Type, out var st))
+            {
+                var n0 = Snake(p.Name);
+                m = new Marshalled { Argument = "v_" + n0 };
+                m.Parameters.Add(new NativeParameter { CType = "const " + st.Name + "*", CsType = Cs(p.Type) + "*", Name = n0 });
+                // Sized structs start with their own size, so old callers keep working when fields are appended.
+                m.Before = st.Sized
+                    ? "var v_" + n0 + " = global::NativeAbi.NativeMarshal.ReadSized<" + Cs(p.Type) + ">(" + n0 + ");"
+                    : "if (" + n0 + " == null) throw new global::System.ArgumentNullException(\"" + n0 + "\"); var v_" + n0 + " = *" + n0 + ";";
+                return null;
+            }
+            if (p.RefKind != RefKind.None) return "passed by reference";
+            return TryParameter(p.Type, p.Name, p.NullableAnnotation == NullableAnnotation.Annotated, out m);
+        }
+
+        public string TryParameter(ITypeSymbol t, string rawName, bool nullable, out Marshalled m)
+        {
+            var name = Snake(rawName);
+            if (name.Length == 0) name = "unused";
+            if (IsKeyword(name)) name += "_";
+            m = new Marshalled();
+            if (TryPlain(t, out var c, out var cs))
+            {
+                m.Parameters.Add(new NativeParameter { CType = c, CsType = cs, Name = name });
+                m.Argument = ToManaged(t, name);
+                return null;
+            }
+            if (t.SpecialType == SpecialType.System_String)
+            {
+                m.Parameters.Add(new NativeParameter { CType = "const char*", CsType = "byte*", Name = name });
+                m.Parameters.Add(new NativeParameter { CType = "size_t", CsType = "nuint", Name = name + "_len" });
+                m.Argument = "global::NativeAbi.NativeMarshal." + (nullable ? "OptionalString" : "String") + "(" + name + ", " + name + "_len, \"" + name + "\")";
+                return null;
+            }
+            var display = t.ToDisplayString();
+            if (display == "System.TimeSpan")
+            {
+                m.Parameters.Add(new NativeParameter { CType = "int64_t", CsType = "long", Name = name + "_us" });
+                m.Argument = "global::System.TimeSpan.FromMicroseconds((double)" + name + "_us)";
+                return null;
+            }
+            if (display == "System.Threading.CancellationToken")
+            {
+                m.Parameters.Add(new NativeParameter { CType = Prefix + "cancel*", CsType = "nint", Name = name });
+                m.Argument = "global::NativeAbi.NativeMarshal.Token(" + name + ")";
+                UsedHandles.Add(Prefix + "cancel");
+                return null;
+            }
+            if (t is INamedTypeSymbol nt && nt.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T)
+            {
+                var inner = nt.TypeArguments[0];
+                if (inner.ToDisplayString() == "System.TimeSpan")
+                {
+                    m.Parameters.Add(new NativeParameter { CType = "const int64_t*", CsType = "long*", Name = name + "_us" });
+                    m.Argument = "(" + name + "_us == null ? null : global::System.TimeSpan.FromMicroseconds((double)*" + name + "_us))";
+                    return null;
+                }
+                if (!TryPlain(inner, out c, out cs)) return "optional " + inner.ToDisplayString();
+                m.Parameters.Add(new NativeParameter { CType = "const " + c + "*", CsType = cs + "*", Name = name });
+                m.Argument = "(" + name + " == null ? default(" + Cs(inner) + "?) : " + ToManaged(inner, "(*" + name + ")") + ")";
+                return null;
+            }
+            if (TryElement(t, out var element, out var shape))
+            {
+                string elementCs, elementC, helper;
+                if (_structs.TryGetValue(element, out var es)) { if (es.Sized) return "array of a sized struct, which could never grow"; elementC = es.Name; elementCs = Cs(element); helper = "Values"; }
+                else if (element.TypeKind == TypeKind.Enum) return "collection of enum";
+                else if (TryPlain(element, out elementC, out elementCs) && element.SpecialType != SpecialType.System_Boolean && element.SpecialType != SpecialType.System_Char) { elementCs = Cs(element); helper = "Values"; }
+                else if (element.SpecialType == SpecialType.System_String) { elementC = Prefix + "str"; elementCs = "global::NativeAbi.NativeString"; helper = "Strings"; }
+                else if (TryHandle(element, out elementC)) { elementC += "* const"; elementCs = "nint"; helper = "Handles"; }
+                else return "collection of " + element.ToDisplayString();
+                bool writable = shape == "span";
+                m.Parameters.Add(new NativeParameter { CType = (writable || helper == "Handles" ? "" : "const ") + elementC + "*", CsType = elementCs + "*", Name = name });
+                m.Parameters.Add(new NativeParameter { CType = "size_t", CsType = "nuint", Name = name + "_count" });
+                var arguments = "(" + name + ", " + name + "_count, \"" + name + "\")";
+                if (helper == "Values" && (shape == "span" || shape == "rospan"))
+                    m.Argument = "global::NativeAbi.NativeMarshal.Span<" + Cs(element) + ">" + arguments;
+                else if (writable) return "writable span of " + element.ToDisplayString();
+                else
+                {
+                    var array = "global::NativeAbi.NativeMarshal." + helper + (helper == "Strings" ? "" : "<" + Cs(element) + ">") + arguments;
+                    m.Argument = shape == "list" ? "new global::System.Collections.Generic.List<" + Cs(element) + ">(" + array + ")"
+                        : shape == "set" ? "new global::System.Collections.Generic.HashSet<" + Cs(element) + ">(" + array + ")" : array;
+                    if (nullable) m.Argument = "(" + name + " == null ? null : " + m.Argument + ")";
+                }
+                return null;
+            }
+            if (TryHandle(t, out c))
+            {
+                m.Parameters.Add(new NativeParameter { CType = c + "*", CsType = "nint", Name = name });
+                m.Argument = "global::NativeAbi.NativeHandles." + (nullable && t.IsReferenceType ? "GetOptional" : "Get") + "<" + Cs(t) + ">(" + name + ", \"" + name + "\")";
+                return null;
+            }
+            return Unsupported(t);
+        }
+
+        public string TryReturn(ITypeSymbol t, bool owns, ICollection<string> taken, out MarshalledReturn r)
+        {
+            string Free(string name) => taken.Contains(name) ? "result_" + name : name;
+            r = new MarshalledReturn();
+            if (t.SpecialType == SpecialType.System_Void) return null;
+            if (t.IsTupleType && t is INamedTypeSymbol tuple)
+            {
+                // Each part of a tuple becomes a result of its own, under its own name.
+                foreach (var part in tuple.TupleElements)
+                {
+                    var reason = TryOut(part.Type, owns, Free(Snake(part.Name)), "returned_." + part.Name, r);
+                    if (reason != null) return "tuple with " + reason;
+                }
+                return null;
+            }
+            return TryOut(t, owns, taken.Contains("result") ? "result_value" : "result", "returned_", r);
+        }
+
+        private string TryOut(ITypeSymbol t, bool owns, string name, string value, MarshalledReturn made)
+        {
+            void Out(string cType, string csType, string n, string store)
+            {
+                made.Parameters.Add(new NativeParameter { CType = cType + "*", CsType = csType + "*", Name = n });
+                made.Check += "if (" + n + " == null) throw new global::System.ArgumentNullException(\"" + n + "\"); ";
+                made.Store += "*" + n + " = " + store + "; ";
+            }
+            if (TryPlain(t, out var c, out var cs)) { Out(c, cs, name, FromManaged(t, value)); return null; }
+            if (_structs.TryGetValue(t, out var st))
+            {
+                if (!st.Sized) { Out(st.Name, Cs(t), name, value); return null; }
+                made.Parameters.Add(new NativeParameter { CType = st.Name + "*", CsType = Cs(t) + "*", Name = name });
+                made.Check += "global::NativeAbi.NativeMarshal.CheckSized(" + name + ", \"" + name + "\"); ";
+                made.Store += "global::NativeAbi.NativeMarshal.WriteSized(" + name + ", " + value + "); ";
+                return null;
+            }
+            if (t.SpecialType == SpecialType.System_String || t is IArrayTypeSymbol bytes && bytes.ElementType.SpecialType == SpecialType.System_Byte)
+            {
+                Out(Prefix + "buffer", "global::NativeAbi.NativeBuffer", name, "global::NativeAbi.NativeBuffer.From(" + value + ")");
+                return null;
+            }
+            if (t.ToDisplayString() == "System.TimeSpan") { Out("int64_t", "long", name + "_us", value + ".Ticks / 10"); return null; }
+            if (t is INamedTypeSymbol nt && nt.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T)
+            {
+                if (!TryPlain(nt.TypeArguments[0], out c, out cs)) return "optional " + nt.TypeArguments[0].ToDisplayString();
+                Out(c, cs, name, value + ".HasValue ? " + FromManaged(nt.TypeArguments[0], value + ".Value") + " : default");
+                Out("bool", "byte", "has_" + name, "(byte)(" + value + ".HasValue ? 1 : 0)");
+                return null;
+            }
+            if (TryElement(t, out var element, out var shape) && shape != "span" && shape != "rospan" && !(t is INamedTypeSymbol mem && mem.Name.EndsWith("Memory", StringComparison.Ordinal)))
+            {
+                if (!(TryPlain(element, out _, out _) || element.SpecialType == SpecialType.System_String || TryHandle(element, out _)))
+                    return "collection of " + element.ToDisplayString();
+                Out(Prefix + "list*", "nint", name, "global::NativeAbi.NativeHandles.AddList(" + value + ")"); UsedHandles.Add(Prefix + "list");
+                return null;
+            }
+            if (TryHandle(t, out c)) { Out(c + "*", "nint", name, "global::NativeAbi.NativeHandles.Add(" + value + ", " + (owns ? "true" : "false") + ")"); return null; }
+            return Unsupported(t);
+        }
+
+        private static string Unsupported(ITypeSymbol t)
+        {
+            var d = t.ToDisplayString();
+            if (t.TypeKind == TypeKind.TypeParameter) return "generic";
+            if (t.TypeKind == TypeKind.Delegate) return "callback";
+            if (d.StartsWith("System.Threading.Tasks.", StringComparison.Ordinal) || d.StartsWith("System.Collections.Generic.IAsync", StringComparison.Ordinal)) return "async";
+            if (d.StartsWith("System.Collections.", StringComparison.Ordinal)) return "dictionary or other collection";
+            if (d.StartsWith("(", StringComparison.Ordinal)) return "tuple";
+            if (t.IsRefLikeType) return "ref struct or span";
+            if (t is INamedTypeSymbol n && n.IsGenericType) return "generic";
+            return "type outside the ABI: " + d;
+        }
+
+        private static bool IsKeyword(string n) => Microsoft.CodeAnalysis.CSharp.SyntaxFacts.GetKeywordKind(n) != Microsoft.CodeAnalysis.CSharp.SyntaxKind.None || Array.IndexOf(new[] { "auto", "break", "case", "char", "const", "continue", "default", "do", "double", "else", "enum", "extern", "float", "for", "goto", "if", "inline", "int", "long", "register", "restrict", "return", "short", "signed", "sizeof", "static", "struct", "switch", "typedef", "union", "unsigned", "void", "volatile", "while", "result", "error", "self", "checked", "ref", "out", "in", "is", "as", "params", "object", "string", "operator", "event", "lock", "base", "this", "null", "namespace", "new", "class", "bool", "true", "false", "template", "internal", "private", "public", "explicit", "implicit", "fixed", "byte" }, n) >= 0;
+    }
+}

@@ -1,0 +1,64 @@
+"""Changes the unrelated library in one way at a time and checks what the lock file says about it.
+
+Each case: name, file, text to replace, replacement, expected diagnostics (empty means a silent, clean build)."""
+import concurrent.futures as cf, os, pathlib, re, shutil, subprocess, sys
+
+here = pathlib.Path(__file__).resolve().parent; spikes = here.parent; work = spikes / "out/cases"
+M, X = "Model/Zoo.cs", "Native/Exports.cs"
+ENUM, FLAGS = "enum Diet { Plants, Meat, Both }", "Flies = 1, Swims = 2, Bites = 4"
+FIXED, SIZED = "public int X; public int Y;", "public uint StructSize; public int Count; public long Food;"
+CASES = [
+    ("nothing changed", M, ENUM, ENUM, ""),
+    ("enum: value added at the end", M, ENUM, "enum Diet { Plants, Meat, Both, Fish }", "LCN009"),
+    ("enum: value inserted in the middle", M, ENUM, "enum Diet { Plants, Fish, Meat, Both }", "LCN009 LCN010"),
+    ("enum: values reordered", M, ENUM, "enum Diet { Meat, Both, Plants }", "LCN010"),
+    ("enum: value removed", M, ENUM, "enum Diet { Plants, Meat, Everything = 2 }", "LCN008 LCN009 LCN010"),  # the old number is not reused
+    ("enum: stored as a byte", M, ENUM, "enum Diet : byte { Plants, Meat, Both }", "LCN008"),  # functions name the typedef, so only the enum entry sees it
+    ("flags: new bit", M, FLAGS, FLAGS + ", Climbs = 8", "LCN009"),
+    ("flags: bits renumbered", M, FLAGS, "Flies = 2, Swims = 1, Bites = 4", "LCN008"),
+    ("fixed struct: field added", X, FIXED, FIXED + " public int Z;", "LCN008"),
+    ("fixed struct: fields swapped", X, FIXED, "public int Y; public int X;", "LCN008"),
+    ("sized struct: field added at the end", X, SIZED, SIZED + " public long Water;", "LCN009"),
+    ("sized struct: field added, leaving padding", X, SIZED, SIZED + " public int Water;", "LCN007 LCN009"),
+    ("sized struct: field inserted", X, SIZED, "public uint StructSize; public int Water; public int Count; public int Pad; public long Food;", "LCN008"),
+    ("sized struct: field removed", X, SIZED + " }", "public uint StructSize; public int Count; } file static class Gone { public static long Food; }", "LCN008"),
+    ("sized struct: field changes type", X, SIZED, SIZED.replace("int Count", "uint Count"), "LCN008"),
+    ("struct: enum or bool field", X, FIXED, "public int X; public bool Y;", "LCN002 LCN008"),
+    ("array of a sized struct", X, "ReadOnlySpan<Point> path", "ReadOnlySpan<Stats> path", "LCN001 LCN003"),
+    ("library status removed", X, ', "cage_locked")', ")", "LCN008"),
+]
+env = os.environ | {"DOTNET_ROOT": os.path.expanduser("~/.dotnet"), "MSBUILDDISABLENODEREUSE": "1"}
+
+def make(number, edits):
+    folder = work / str(number); shutil.rmtree(folder, ignore_errors=True)
+    for part in ("Model", "Native"): shutil.copytree(here / part, folder / part)
+    shutil.copy(spikes / "out/abi-zoo/native-abi.lock", folder / "Native")
+    project = folder / "Native/ZooNative.csproj"
+    text = project.read_text().replace("../../04-native", str(spikes / "04-native"))
+    text = re.sub(r"<ProjectReference Include=\"[^\"]*Generator[^>]*/>", f'<Analyzer Include="{spikes}/artifacts/bin/NativeAbi.Generator/release/NativeAbi.Generator.dll" />', text)
+    project.write_text(text)
+    for file, old, new in edits:
+        path = folder / file; source = path.read_text(); assert source.count(old) == 1, (number, old); path.write_text(source.replace(old, new))
+    return folder
+
+def dotnet(folder, *arguments):
+    return subprocess.run([env["DOTNET_ROOT"] + "/dotnet", *arguments, str(folder / "Native"), "-c", "Release", "-m:1", "-nologo", "-v:q", f"-p:ArtifactsPath={folder}/artifacts"], env=env, capture_output=True, text=True).stdout
+
+def run(item):
+    number, (name, file, old, new, expected) = item
+    output = dotnet(make(number, [(file, old, new)]), "build")
+    codes = " ".join(sorted(set(re.findall(r"LCN\d+", output)))); other = set(re.findall(r"error (?!LCN)(\w+)", output))
+    first = re.search(r"(?:error|warning) LCN\d+: (.*?) \[/", output)
+    # A break must fail the build, and anything else must not.
+    failed = "error" in output; right = codes == expected and failed == any(c not in ("LCN009", "LCN010") for c in codes.split()) and not (other and not codes)
+    return right, f"{'ok  ' if right else 'BAD '} {'stops' if failed else 'builds'} {name:44} {codes or '-':16} {first[1][:110] if first else ''}{'' if right else ' expected ' + expected + ' other ' + str(other)}"
+
+with cf.ThreadPoolExecutor(2) as pool: results = list(pool.map(run, enumerate(CASES)))
+print("\n".join(line for _, line in results))
+
+# A client built before the change must still work with a library that was renumbered and grew.
+folder = make("grown", [CASES[2][1:4], CASES[10][1:4]])
+dotnet(folder, "publish", "-r", "linux-x64", "-o", str(folder / "lib"))
+old = subprocess.run([sys.executable, str(here / "test.py"), str(folder / "lib/zoonative.so"), "24"], capture_output=True, text=True)
+print("old client, renumbered and grown library:", old.stdout.strip() or old.stderr.strip()[-300:])
+sys.exit(not (all(r for r, _ in results) and old.returncode == 0))

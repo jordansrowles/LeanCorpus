@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Compiles the Beyond.NET output for the whole engine. Generate it first: see ../out/beyond/config.json. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <PublishAot>true</PublishAot>
+    <NativeLib>Shared</NativeLib>
+    <CppCompilerAndLinker>gcc</CppCompilerAndLinker>
+    <StripSymbols>true</StripSymbols>
+    <Nullable>annotations</Nullable>
+    <NoWarn>$(NoWarn);CS0612;CS0618;CS8500;CS8981;CS0108;CS0114;SYSLIB0050;SYSLIB5006;IL2026;IL3050;IL2075;IL2070;IL2072;IL2067</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../out/beyond/Output_CS.cs" />
+    <ProjectReference Include="../../src/core/Rowles.LeanCorpus/Rowles.LeanCorpus.csproj" />
+  </ItemGroup>
+</Project>

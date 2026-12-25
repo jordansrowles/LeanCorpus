@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <AssemblyName>leancorpus</AssemblyName>
+    <!-- "leancorpus" alone collides with the engine package: NuGet ignores case. -->
+    <PackageId>LeanCorpus.Native</PackageId>
+    <RootNamespace>NativeAbi</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DisableRuntimeMarshalling>true</DisableRuntimeMarshalling>
+    <NoWarn>$(NoWarn);CS1591;CS0649</NoWarn>
+    <PublishAot>true</PublishAot>
+    <NativeLib>Shared</NativeLib>
+    <RuntimeIdentifiers>linux-x64</RuntimeIdentifiers>
+    <StripSymbols>true</StripSymbols>
+    <CppCompilerAndLinker Condition="$([MSBuild]::IsOSPlatform('Linux'))">gcc</CppCompilerAndLinker>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <!-- Without this a host that has no ICU libraries is aborted. The engine gave the same results either way. -->
+    <InvariantGlobalization>true</InvariantGlobalization>
+    
+    <!-- Project every public engine type instead of the chosen ones. -->
+    <DefineConstants Condition="'$(LcWholeEngine)' == 'true'">$(DefineConstants);LC_WHOLE_ENGINE</DefineConstants>
+    <DefineConstants Condition="'$(LcPublicEngine)' == 'true'">$(DefineConstants);LC_PUBLIC_ENGINE</DefineConstants>
+    <!-- .NET 11 names the file libleancorpus.so and .NET 10 leancorpus.so. Use the usual Unix name on both. -->
+    <_UseNativeLibPrefix>true</_UseNativeLibPrefix>
+    <ArtifactsPivots Condition="'$(LcVariant)' != ''">$(LcVariant)</ArtifactsPivots>
+  </PropertyGroup>
+  <ItemGroup Condition="$([MSBuild]::IsOSPlatform('Linux'))">
+    <!-- .NET 10 lets dlclose unmap a running runtime; .NET 11 already prevents it. -->
+    <LinkerArg Include="-Wl,-z,nodelete" />
+    <LinkerArg Include="-Wl,-soname,libleancorpus.so" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Support/*.cs" LinkBase="Support" />
+    <ProjectReference Include="../../../src/core/Rowles.LeanCorpus/Rowles.LeanCorpus.csproj" />
+    <ProjectReference Include="../Generator/NativeAbi.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <AdditionalFiles Include="../../../artifacts/bin/Rowles.LeanCorpus/release_net10.0/Rowles.LeanCorpus.xml" />
+    <AdditionalFiles Include="native-abi.lock" Condition="Exists('native-abi.lock') And '$(LcWholeEngine)$(LcPublicEngine)' == ''" />
+  </ItemGroup>
+</Project>
