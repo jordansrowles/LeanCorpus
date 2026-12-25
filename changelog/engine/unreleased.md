@@ -7,7 +7,7 @@
 - **Rowles.Text Support:** 2.1.2
 - **Compression Package Support:** 2.0.0
 - **Language Pack Support:** 1.0.0
-- **LeanCorpus.SourceGen Support:** 1.1.0
+- **LeanCorpus.SourceGen Support:** 1.2.0
 
 ### Changed
 
@@ -17,6 +17,11 @@
 - Closing a writer stops a `ForceMerge`, `Compact` or `AddIndexes` that another thread is waiting for, which then throws `ObjectDisposedException`. Before, closing waited for it to finish. ([d175ed6d8](https://github.com/jordansrowles/LeanCorpus/commit/d175ed6d8))
 - Deletes and updates refuse a term with half a surrogate pair, which cannot be stored. Before, they removed the documents that hold the replacement character instead. ([d175ed6d8](https://github.com/jordansrowles/LeanCorpus/commit/d175ed6d8))
 - `WildcardAutomaton` refuses a pattern that needs more than 65,536 states. Wildcard searches still accept any pattern. ([5cc443144](https://github.com/jordansrowles/LeanCorpus/commit/5cc443144))
+- LINQ queries give the answer that the same query gives in memory, or throw `NotSupportedException`. Before, unsupported operators such as `Distinct` were left out or lost the filter, and comparisons with another `StringComparison`, with `null` or through a changing cast gave wrong results. ([355f7f820](https://github.com/jordansrowles/LeanCorpus/commit/355f7f820))
+- A LINQ query that is cancelled throws `OperationCanceledException`, and one that runs out of time throws `TimeoutException`. Before, both returned part of the results. ([355f7f820](https://github.com/jordansrowles/LeanCorpus/commit/355f7f820))
+- LINQ queries return every match. Before, they stopped at 10,000 without `Take`. ([355f7f820](https://github.com/jordansrowles/LeanCorpus/commit/355f7f820))
+- Generated mappings do not require a collection to have values unless the attribute says `Required = true`, so an empty one can be indexed and read. ([e111229c3](https://github.com/jordansrowles/LeanCorpus/commit/e111229c3))
+- The source generator reports a decimal with a date encoding (LCGEN014), a file-local type, and a number field that uses the `_lat` or `_lon` name of a geo point. ([e111229c3](https://github.com/jordansrowles/LeanCorpus/commit/e111229c3))
 
 ### Fixed
 
@@ -37,3 +42,8 @@
 - Fixed a merge being lost when the metrics collector throws, a rolled-back import keeping its vector dimensions, and a segment being merged twice when a merge policy lists it twice. ([d175ed6d8](https://github.com/jordansrowles/LeanCorpus/commit/d175ed6d8))
 - Fixed closing an index from finishing while an operation that was already running still used a searcher. ([d175ed6d8](https://github.com/jordansrowles/LeanCorpus/commit/d175ed6d8))
 - Fixed very long words stopping the process in the Porter, light English and KStem stemmers, and `PathTreeTokeniser` failing on paths with more than 64 parts. The same fixes are in `Rowles.Text`. ([cf66c224b](https://github.com/jordansrowles/LeanCorpus/commit/cf66c224b))
+- Fixed LINQ queries with `!=`, `!`, `<` and `>` on fractions, a value on the left, `List<double>.Contains`, wildcard characters in text, several `Skip` and `Take` calls, a second `OrderBy`, missing numbers in an order, and `First`, `Last`, `Single` and `Count` with a predicate. ([355f7f820](https://github.com/jordansrowles/LeanCorpus/commit/355f7f820))
+- LINQ queries load binary fields, order by whole numbers, and search dates. For a `DateTimeOffset`, set `NumericEncoding` on the field descriptor. The source generator does so. ([355f7f820](https://github.com/jordansrowles/LeanCorpus/commit/355f7f820), [e111229c3](https://github.com/jordansrowles/LeanCorpus/commit/e111229c3))
+- Geo points are stored in the same way in every culture. Before, a culture with decimal commas stored points that could not be read back. Generated mappings now read those too. ([e111229c3](https://github.com/jordansrowles/LeanCorpus/commit/e111229c3))
+- Generated mappings refuse a `ulong` above `long.MaxValue`, which was stored as a negative number, and can read back `DateTimeOffset.MaxValue` stored as ticks. ([e111229c3](https://github.com/jordansrowles/LeanCorpus/commit/e111229c3))
+- Fixed generated code that did not compile for field names with quotes, similar property names, arrays with several dimensions, and required members that are not mapped. Generated schemas check vector dimensions, and an unrelated edit no longer runs the generator again. ([e111229c3](https://github.com/jordansrowles/LeanCorpus/commit/e111229c3))
