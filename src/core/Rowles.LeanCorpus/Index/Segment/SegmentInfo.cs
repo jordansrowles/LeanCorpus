@@ -104,12 +104,31 @@ public sealed class SegmentInfo
     /// <summary>Gets the smallest soft-delete timestamp (Unix milliseconds) among live soft-deleted docs, or null if none exist.</summary>
     public long? EarliestSoftDeleteTimestamp { get; set; }
 
+    /// <summary>
+    /// The format version of each codec file of the segment, by file name after the segment ID (ADR067).
+    /// Null for segments written before it was recorded.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonInclude]
+    internal Dictionary<string, int>? FormatVersions { get; set; }
+
+    /// <summary>
+    /// Whether the parent marks also cover documents added on their own, as blocks of one, so every block's start is
+    /// known (ADR037). False for segments written before that, where such a document looks like a child.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonInclude]
+    internal bool MarksEveryBlock { get; init; }
+
+    /// <summary>The CRC-32 of the metadata file this was read from or last written to.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal uint? MetadataChecksum { get; private set; }
+
     /// <summary>Writes this segment metadata to a JSON file at the specified path.</summary>
     /// <param name="filePath">The path of the <c>.seg</c> file to write.</param>
     public void WriteTo(string filePath)
     {
         var json = JsonSerializer.Serialize(this, LeanCorpusJsonContext.Default.SegmentInfo);
         IndexAtomicFileWriter.WriteText(filePath, json, durable: false);
+        MetadataChecksum = Util.Crc32.Compute(json);
     }
 
     /// <summary>Reads and deserialises segment metadata from the specified JSON file.</summary>
@@ -131,6 +150,7 @@ public sealed class SegmentInfo
         }
 
         info.Validate();
+        info.MetadataChecksum = Util.Crc32.Compute(json);
         return info;
     }
 
@@ -142,6 +162,9 @@ public sealed class SegmentInfo
         LiveDocCount = LiveDocCount,
         TotalBytes = TotalBytes,
         CodecBytes = new Dictionary<string, long>(CodecBytes, StringComparer.Ordinal),
+        FormatVersions = FormatVersions is null ? null : new Dictionary<string, int>(FormatVersions, StringComparer.Ordinal),
+        MarksEveryBlock = MarksEveryBlock,
+        MetadataChecksum = MetadataChecksum,
         CommitGeneration = CommitGeneration,
         IsCompoundFile = IsCompoundFile,
         PositionContract = PositionContract,

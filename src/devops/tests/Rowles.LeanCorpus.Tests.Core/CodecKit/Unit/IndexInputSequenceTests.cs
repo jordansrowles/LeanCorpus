@@ -191,13 +191,14 @@ public sealed class IndexInputSequenceTests : IDisposable
     {
         byte[] data = [0x01, 0x02, 0x03];
         using var input = WriteAndOpen("test_sync0.bin", data);
+        input.Seek(2);
         var seq = new IndexInputSequence(input);
 
         var reader = new SequenceReader<byte>(seq.Sequence);
         Assert.Equal(0, reader.Consumed);
 
         seq.SyncPositionBack(ref reader);
-        Assert.Equal(0, input.Position);
+        Assert.Equal(2, input.Position);
     }
 
     [Fact(DisplayName = "IndexInputSequence: SyncPositionBack with non-zero start position advances correctly")]

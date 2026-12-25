@@ -308,24 +308,19 @@ public sealed class ServerQueryTranslatorTests
     [Fact]
     public void RegexpDefinitionWithAnUnbalancedPatternIsRejected()
     {
-        bool translated;
-        try
-        {
-            translated = ServerQueryTranslator.TryTranslate(
-                new RegexpQueryDefinition("title", "a)|(b"),
-                CreateSchema(),
-                new ServerCoreOptions(),
-                defaultField: "title",
-                maximumBooleanClauses: null,
-                out _,
-                out _);
-        }
-        catch (ArgumentException)
-        {
-            translated = false;
-        }
+        Assert.True(Translate("(a)|(b)", out _));
+        Assert.False(Translate("a)|(b", out var failure));
+        Assert.Equal("invalid_query", failure!.Code);
+        Assert.Contains("Too many )'s", failure.Message, StringComparison.Ordinal);
 
-        Assert.False(translated);
+        static bool Translate(string pattern, out Rowles.LeanCorpus.Server.Abstractions.Contracts.Common.ApiFailure? failure) => ServerQueryTranslator.TryTranslate(
+            new RegexpQueryDefinition("title", pattern),
+            CreateSchema(),
+            new ServerCoreOptions(),
+            defaultField: "title",
+            maximumBooleanClauses: null,
+            out _,
+            out failure);
     }
 
     private static Rowles.LeanCorpus.Search.Query TranslateQueryString(string text)

@@ -340,6 +340,44 @@ internal sealed partial class SegmentReaderState
         return !ordinals.IsEmpty;
     }
 
+    /// <summary>Gets the first or last of a document's sorted-set values without copying the others.</summary>
+    internal bool TryGetSortedSetBoundaryValue(string field, int docId, bool last, out string value)
+    {
+        value = string.Empty;
+        if (!EnsureSortedSetDocValueColumns().TryGetValue(field, out var column) || !column.HasValues(docId))
+            return false;
+        value = column.GetBoundaryValue(docId, last);
+        return true;
+    }
+
+    /// <summary>
+    /// Whether an index sort from before 4.3 placed every document by the value that a search sorts it by. It used the
+    /// last of several text values, and ignored a value without doc values when the field has some.
+    /// </summary>
+    internal bool IsOrderedAsSearched(Search.Scoring.SortField sort)
+    {
+        string field = sort.FieldName;
+        switch (sort.Type)
+        {
+            case Search.Scoring.SortFieldType.Numeric:
+                if (!EnsureSortedNumericDocValueColumns().TryGetValue(field, out var numbers))
+                    return !HasNumericDocValues(field);
+                return numbers.DocumentsWithValues == numbers.DocumentCount
+                    || (EnsureNumericIndex().TryGetValue(field, out var indexedNumbers) && indexedNumbers.Count == numbers.DocumentsWithValues);
+            case Search.Scoring.SortFieldType.Int64:
+                if (!EnsureInt64SortedDocValueColumns().TryGetValue(field, out var integers))
+                    return !HasInt64DocValues(field);
+                return integers.DocumentsWithValues == integers.DocumentCount
+                    || (EnsureInt64Index().TryGetValue(field, out var indexedIntegers) && indexedIntegers.Count == integers.DocumentsWithValues);
+            case Search.Scoring.SortFieldType.String:
+                return !EnsureSortedDocValueColumns().TryGetValue(field, out var texts)
+                    || (texts.Presence is null
+                        && (!EnsureSortedSetDocValueColumns().TryGetValue(field, out var several) || !several.HasRepeatedValues));
+            default:
+                return false;
+        }
+    }
+
     public bool TryGetSortedSetDocOrdinals(string field, int docId, out IReadOnlyList<int> ordinals)
     {
         if (!EnsureSortedSetDocValueColumns().TryGetValue(field, out var column)
@@ -610,11 +648,16 @@ internal sealed partial class SegmentReaderState
         var bkd = EnsureBkdReader();
         if (bkd is not null && bkd.HasField(field))
         {
-            bkd.VisitRange(field, min, max, (docId, value) =>
+            void Live(int docId, double value)
             {
                 if (LiveDocuments is null || IsLive(docId))
                     visitor(docId, value);
-            });
+            }
+
+            bkd.VisitRange(field, min, max, Live);
+            string companion = NumericPointFields.Companion(field);
+            if (bkd.HasField(companion))
+                bkd.VisitRange(companion, min, max, Live);
             return true;
         }
 
@@ -666,6 +709,9 @@ internal sealed partial class SegmentReaderState
             try
             {
                 var raw = bkd.ExactSetQuery(field, values);
+                string companion = NumericPointFields.Companion(field);
+                if (bkd.HasField(companion))
+                    raw = OncePerDocument(raw, bkd.ExactSetQuery(companion, values));
                 if (LiveDocuments is null)
                     return raw;
 
@@ -713,11 +759,16 @@ internal sealed partial class SegmentReaderState
         var bkd = EnsureInt64BkdReader();
         if (bkd is not null && bkd.HasField(field))
         {
-            bkd.VisitRange(field, min, max, (docId, value) =>
+            void Live(int docId, long value)
             {
                 if (LiveDocuments is null || IsLive(docId))
                     visitor(docId, value);
-            });
+            }
+
+            bkd.VisitRange(field, min, max, Live);
+            string companion = NumericPointFields.Companion(field);
+            if (bkd.HasField(companion))
+                bkd.VisitRange(companion, min, max, Live);
             return true;
         }
 
@@ -769,6 +820,9 @@ internal sealed partial class SegmentReaderState
             try
             {
                 var raw = bkd.ExactSetQuery(field, values);
+                string companion = NumericPointFields.Companion(field);
+                if (bkd.HasField(companion))
+                    raw = OncePerDocument(raw, bkd.ExactSetQuery(companion, values));
                 if (LiveDocuments is null)
                     return raw;
 
@@ -797,6 +851,54 @@ internal sealed partial class SegmentReaderState
         }
 
         return results;
+    }
+
+    /// <summary>
+    /// Whether the segment holds earlier values of a repeated numeric field as companion points (ADR065). Range
+    /// visits can then return one document more than once, once per matching value.
+    /// </summary>
+    internal bool HasNumericCompanionPoints(string field) =>
+        EnsureBkdReader()?.HasField(NumericPointFields.Companion(field)) == true;
+
+    /// <inheritdoc cref="HasNumericCompanionPoints"/>
+    internal bool HasInt64CompanionPoints(string field) =>
+        EnsureInt64BkdReader()?.HasField(NumericPointFields.Companion(field)) == true;
+
+    /// <summary>Visits every companion point of <paramref name="field"/>, live or not. Used by merges.</summary>
+    internal void VisitNumericCompanionPoints(string field, Action<int, double> visitor)
+    {
+        var bkd = EnsureBkdReader();
+        string companion = NumericPointFields.Companion(field);
+        if (bkd is not null && bkd.HasField(companion))
+            bkd.VisitRange(companion, double.NegativeInfinity, double.PositiveInfinity, visitor);
+    }
+
+    /// <inheritdoc cref="VisitNumericCompanionPoints"/>
+    internal void VisitInt64CompanionPoints(string field, Action<int, long> visitor)
+    {
+        var bkd = EnsureInt64BkdReader();
+        string companion = NumericPointFields.Companion(field);
+        if (bkd is not null && bkd.HasField(companion))
+            bkd.VisitRange(companion, long.MinValue, long.MaxValue, visitor);
+    }
+
+    private static List<(int DocId, T Value)> OncePerDocument<T>(List<(int DocId, T Value)> first, List<(int DocId, T Value)> second)
+    {
+        if (second.Count == 0)
+            return first;
+        var seen = new HashSet<int>(first.Count + second.Count);
+        var merged = new List<(int DocId, T Value)>(first.Count + second.Count);
+        foreach (var hit in first)
+        {
+            if (seen.Add(hit.DocId))
+                merged.Add(hit);
+        }
+        foreach (var hit in second)
+        {
+            if (seen.Add(hit.DocId))
+                merged.Add(hit);
+        }
+        return merged;
     }
 
     /// <summary>Returns <see langword="true"/> when the document contains at least one value for the named field.</summary>

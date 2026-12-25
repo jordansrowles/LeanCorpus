@@ -138,6 +138,12 @@ public sealed class BlockJoinDeletionTests : IClassFixture<TestDirectoryFixture>
         }
 
         using var searcher = new IndexSearcher(new MMapDirectory(path));
+        var reader = Assert.Single(searcher.GetSegmentReaders());
+        Assert.Equal(4, reader.MaxDoc);
+        Assert.Equal("soft-child", searcher.GetStoredFields(0)["id"][0]);
+        Assert.Equal("soft-parent", searcher.GetStoredFields(1)["id"][0]);
+        Assert.True(reader.IsSoftDeleted(1, out _));
+        Assert.False(reader.IsLive(1));
         Assert.Equal(0, Search(searcher, new TermQuery("body", "softterm")).TotalHits);
 
         var retained = Search(searcher, new TermQuery("body", "liveterm"));

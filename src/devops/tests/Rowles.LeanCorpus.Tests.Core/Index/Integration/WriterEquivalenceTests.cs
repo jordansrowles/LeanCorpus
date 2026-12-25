@@ -1,3 +1,4 @@
+using System.Globalization;
 using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Document.Fields;
 using Rowles.LeanCorpus.Tests.Shared.Fixtures;
@@ -26,149 +27,102 @@ public sealed class WriterEquivalenceTests : IDisposable
         TestDirectoryFixture.TryDeleteDirectory(_root);
     }
 
-    /// <summary>
-    /// Verifies the Text Field: Single Vs Concurrent Same Term Query Results scenario.
-    /// </summary>
-    [Fact(DisplayName = "Text Field: Single Vs Concurrent Same Term Query Results")]
-    public void TextField_SingleVsConcurrent_SameTermQueryResults()
-    {
-        var docs = BuildTextDocs(50);
-        int single   = IndexAndCount(Sequential(docs), new TermQuery("body", "fox"), "single-text");
-        int concurrent = IndexAndCount(Concurrent(docs),  new TermQuery("body", "fox"), "conc-text");
-        Assert.Equal(single, concurrent);
-    }
+    [Fact(DisplayName = "Text field: both writer paths find the same documents")]
+    public void TextField_BothPathsFindSameDocuments()
+        => CheckBothPaths("text", BuildTextDocs(50), static searcher =>
+            AssertMatches(searcher, new TermQuery("body", "fox"), Enumerable.Range(0, 17).Select(static n => n * 3)));
 
-    /// <summary>
-    /// Verifies the String Field: Single Vs Concurrent Same Term Query Results scenario.
-    /// </summary>
-    [Fact(DisplayName = "String Field: Single Vs Concurrent Same Term Query Results")]
-    public void StringField_SingleVsConcurrent_SameTermQueryResults()
-    {
-        var docs = BuildStringDocs(40);
-        int single     = IndexAndCount(Sequential(docs), new TermQuery("category", "alpha"), "single-str");
-        int concurrent = IndexAndCount(Concurrent(docs),  new TermQuery("category", "alpha"), "conc-str");
-        Assert.Equal(single, concurrent);
-    }
+    [Fact(DisplayName = "String field: both writer paths find the same documents")]
+    public void StringField_BothPathsFindSameDocuments()
+        => CheckBothPaths("string", BuildStringDocs(40), static searcher =>
+            AssertMatches(searcher, new TermQuery("category", "alpha"), Enumerable.Range(0, 20).Select(static n => n * 2)));
 
-    /// <summary>
-    /// Verifies the Numeric Field: Single Vs Concurrent Same Range Query Results scenario.
-    /// </summary>
-    [Fact(DisplayName = "Numeric Field: Single Vs Concurrent Same Range Query Results")]
-    public void NumericField_SingleVsConcurrent_SameRangeQueryResults()
-    {
-        var docs = BuildNumericDocs(60);
-        var query = new RangeQuery("price", 10, 30);
-        int single     = IndexAndCount(Sequential(docs), query, "single-num");
-        int concurrent = IndexAndCount(Concurrent(docs),  query, "conc-num");
-        Assert.Equal(single, concurrent);
-    }
+    [Fact(DisplayName = "Numeric field: both writer paths find the same documents")]
+    public void NumericField_BothPathsFindSameDocuments()
+        => CheckBothPaths("numeric", BuildNumericDocs(60), static searcher =>
+            AssertMatches(searcher, new RangeQuery("price", 10, 30), Enumerable.Range(10, 21)));
 
-    /// <summary>
-    /// Verifies the Vector Field: Single Vs Concurrent Same Top K Results scenario.
-    /// </summary>
-    [Fact(DisplayName = "Vector Field: Single Vs Concurrent Same Top K Results")]
-    public void VectorField_SingleVsConcurrent_SameTopKResults()
-    {
-        // VectorQuery returns topK results per segment, so hit counts differ when the two
-        // paths produce different segment structures. Use topK > docCount so every segment
-        // returns all its docs -- both paths then return exactly docCount total hits.
-        var docs = BuildVectorDocs(32);
-        var probe = new float[] { 0f, 1f, 0.5f, 0.25f };
-        int single     = IndexAndCount(Sequential(docs), new VectorQuery("emb", probe, topK: 200), "single-vec");
-        int concurrent = IndexAndCount(Concurrent(docs),  new VectorQuery("emb", probe, topK: 200), "conc-vec");
-        Assert.Equal(32, single);
-        Assert.Equal(32, concurrent);
-    }
-
-    /// <summary>
-    /// Verifies the Geo Field: Single Vs Concurrent Same Bounding Box Results scenario.
-    /// </summary>
-    [Fact(DisplayName = "Geo Field: Single Vs Concurrent Same Bounding Box Results")]
-    public void GeoField_SingleVsConcurrent_SameBoundingBoxResults()
-    {
-        var docs = BuildGeoDocs();
-        var query = new GeoBoundingBoxQuery("location", 47.0, 53.0, -2.0, 4.0);
-        int single     = IndexAndCount(Sequential(docs), query, "single-geo");
-        int concurrent = IndexAndCount(Concurrent(docs),  query, "conc-geo");
-        Assert.Equal(single, concurrent);
-    }
-
-    /// <summary>
-    /// Verifies the Sorted Doc Values: Single Vs Concurrent Same Collapse scenario.
-    /// </summary>
-    [Fact(DisplayName = "Sorted Doc Values: Single Vs Concurrent Same Collapse")]
-    public void SortedDocValues_SingleVsConcurrent_SameCollapse()
-    {
-        var docs = BuildCategoryDocs(30);
-        int single     = IndexAndCollapseCount(Sequential(docs), "category", "single-sdv");
-        int concurrent = IndexAndCollapseCount(Concurrent(docs),  "category", "conc-sdv");
-        Assert.Equal(single, concurrent);
-    }
-
-    /// <summary>
-    /// Verifies the All Field Types: Single Vs Concurrent Same Facet Counts scenario.
-    /// </summary>
-    [Fact(DisplayName = "All Field Types: Single Vs Concurrent Same Facet Counts")]
-    public void AllFieldTypes_SingleVsConcurrent_SameFacetCounts()
-    {
-        var docs = BuildMixedDocs(24);
-        var (sHits, facetsSingle)     = IndexAndFacets(Sequential(docs), "category", "single-mix");
-        var (cHits, facetsConcurrent) = IndexAndFacets(Concurrent(docs),  "category", "conc-mix");
-
-        Assert.Equal(sHits, cHits);
-        Assert.Equal(
-            facetsSingle.OrderBy(b => b.Value).Select(b => $"{b.Value}:{b.Count}"),
-            facetsConcurrent.OrderBy(b => b.Value).Select(b => $"{b.Value}:{b.Count}"));
-    }
-
-    // ---- helpers ----
-
-    private int IndexAndCount(Action<IndexWriter> index, Query query, string subDir)
-    {
-        string path = Path.Combine(_root, subDir);
-        Directory.CreateDirectory(path);
-        var dir = new MMapDirectory(path);
-        using (var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MaxBufferedDocs = 8 }))
+    [Fact(DisplayName = "Vector field: both writer paths find every document and the same nearest one")]
+    public void VectorField_BothPathsFindSameDocuments()
+        => CheckBothPaths("vector", BuildVectorDocs(32), static searcher =>
         {
-            index(writer);
-            writer.Commit();
+            // Each segment returns its own nearest documents, so ask for more than there are.
+            var query = new VectorQuery("emb", new float[] { 0f, 1f, 0.5f, 0.25f }, topK: 200);
+            AssertMatches(searcher, query, Enumerable.Range(0, 32));
+            Assert.Equal(["00"], Ids(searcher, searcher.Search(query, 1)));
+        });
+
+    [Fact(DisplayName = "Geo field: both writer paths find the same cities")]
+    public void GeoField_BothPathsFindSameDocuments()
+        => CheckBothPaths("geo", BuildGeoDocs(), static searcher =>
+            AssertMatches(searcher, new GeoBoundingBoxQuery("location", 47.0, 53.0, -2.0, 4.0), [0, 1]));
+
+    [Fact(DisplayName = "Sorted column: both writer paths collapse to one document per category")]
+    public void SortedDocValues_BothPathsCollapseToOneDocumentPerCategory()
+        => CheckBothPaths("collapse", BuildCategoryDocs(30), static searcher =>
+        {
+            var results = searcher.SearchWithCollapse(new TermQuery("body", "item"), 200, new CollapseField("category"));
+            Assert.Equal(3, results.TotalHits);
+            Assert.Equal([0, 1, 2], Ids(searcher, results).Select(static id => int.Parse(id, CultureInfo.InvariantCulture) % 3).Order());
+        });
+
+    [Fact(DisplayName = "Mixed fields: both writer paths keep each field with its own document")]
+    public void MixedFields_BothPathsKeepFieldsTogether()
+        => CheckBothPaths("mixed", BuildMixedDocs(25), static searcher =>
+        {
+            var (results, facets) = searcher.SearchWithFacets(new TermQuery("body", "item"), 200, "category");
+            Assert.Equal(25, results.TotalHits);
+            Assert.Equal(
+                ["alpha:13", "beta:12"],
+                Assert.Single(facets).Buckets.Select(static b => $"{b.Value}:{b.Count}").Order(StringComparer.Ordinal));
+            AssertMatches(
+                searcher,
+                new BooleanQuery.Builder()
+                    .Add(new TermQuery("category", "beta"), Occur.Must)
+                    .Add(new RangeQuery("price", 4, 9), Occur.Must)
+                    .Build(),
+                [5, 7, 9]);
+        });
+
+    #region Helpers
+
+    /// <summary>Runs <paramref name="check"/> on an index written one document at a time, then on one written concurrently.</summary>
+    private void CheckBothPaths(string name, List<LeanDocument> docs, Action<IndexSearcher> check)
+    {
+        foreach (var (path, index) in new[] { ("single", Sequential(docs)), ("concurrent", Concurrent(docs)) })
+        {
+            using var directory = new MMapDirectory(Directory.CreateDirectory(Path.Combine(_root, $"{name}-{path}")).FullName);
+            using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MaxBufferedDocs = 8 }))
+            {
+                index(writer);
+                writer.Commit();
+            }
+
+            using var searcher = new IndexSearcher(directory);
+            Assert.Equal(docs.Count, searcher.Search(new MatchAllDocsQuery(), 1).TotalHits);
+            check(searcher);
         }
-        using var searcher = new IndexSearcher(new MMapDirectory(path));
-        return searcher.Search(query, 200).TotalHits;
     }
 
-    private int IndexAndCollapseCount(Action<IndexWriter> index, string collapseField, string subDir)
+    private static void AssertMatches(IndexSearcher searcher, Query query, IEnumerable<int> expected)
     {
-        string path = Path.Combine(_root, subDir);
-        Directory.CreateDirectory(path);
-        var dir = new MMapDirectory(path);
-        using (var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MaxBufferedDocs = 8 }))
-        {
-            index(writer);
-            writer.Commit();
-        }
-        using var searcher = new IndexSearcher(new MMapDirectory(path));
-        var result = searcher.SearchWithCollapse(
-            new TermQuery("body", "item"), 200, new CollapseField(collapseField));
-        return result.TotalHits;
+        var results = searcher.Search(query, 200);
+        string[] names = Names(expected);
+        Assert.Equal(names, Ids(searcher, results));
+        Assert.Equal(names.Length, results.TotalHits);
     }
 
-    private (int, IReadOnlyList<FacetBucket>) IndexAndFacets(
-        Action<IndexWriter> index, string facetField, string subDir)
+    private static string[] Ids(IndexSearcher searcher, TopDocs results) =>
+        [.. results.ScoreDocs.Select(hit => searcher.GetStoredFields(hit.DocId)["id"][0]).OrderBy(static id => id, StringComparer.Ordinal)];
+
+    private static string[] Names(IEnumerable<int> numbers) =>
+        [.. numbers.Select(static n => n.ToString("D2", CultureInfo.InvariantCulture))];
+
+    private static LeanDocument NewDocument(int number)
     {
-        string path = Path.Combine(_root, subDir);
-        Directory.CreateDirectory(path);
-        var dir = new MMapDirectory(path);
-        using (var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MaxBufferedDocs = 8 }))
-        {
-            index(writer);
-            writer.Commit();
-        }
-        using var searcher = new IndexSearcher(new MMapDirectory(path));
-        var (results, facets) = searcher.SearchWithFacets(
-            new TermQuery("body", "item"), 200, facetField);
-        var buckets = facets.FirstOrDefault()?.Buckets ?? [];
-        return (results.TotalHits, buckets);
+        var document = new LeanDocument();
+        document.Add(new StringField("id", number.ToString("D2", CultureInfo.InvariantCulture), stored: true));
+        return document;
     }
 
     private static Action<IndexWriter> Sequential(List<LeanDocument> docs) =>
@@ -186,7 +140,7 @@ public sealed class WriterEquivalenceTests : IDisposable
         var docs = new List<LeanDocument>(count);
         for (int i = 0; i < count; i++)
         {
-            var d = new LeanDocument();
+            var d = NewDocument(i);
             d.Add(new TextField("body", i % 3 == 0 ? "the quick brown fox" : "lazy dog jumps"));
             docs.Add(d);
         }
@@ -198,7 +152,7 @@ public sealed class WriterEquivalenceTests : IDisposable
         var docs = new List<LeanDocument>(count);
         for (int i = 0; i < count; i++)
         {
-            var d = new LeanDocument();
+            var d = NewDocument(i);
             d.Add(new StringField("category", i % 2 == 0 ? "alpha" : "beta"));
             docs.Add(d);
         }
@@ -210,7 +164,7 @@ public sealed class WriterEquivalenceTests : IDisposable
         var docs = new List<LeanDocument>(count);
         for (int i = 0; i < count; i++)
         {
-            var d = new LeanDocument();
+            var d = NewDocument(i);
             d.Add(new NumericField("price", i));
             docs.Add(d);
         }
@@ -222,7 +176,7 @@ public sealed class WriterEquivalenceTests : IDisposable
         var docs = new List<LeanDocument>(count);
         for (int i = 0; i < count; i++)
         {
-            var d = new LeanDocument();
+            var d = NewDocument(i);
             var v = new float[] { i / (float)count, 1f - i / (float)count, 0.5f, 0.25f };
             d.Add(new VectorField("emb", new ReadOnlyMemory<float>(v)));
             docs.Add(d);
@@ -241,9 +195,10 @@ public sealed class WriterEquivalenceTests : IDisposable
             ("Sydney",  -33.8688, 151.2093),
         };
         var docs = new List<LeanDocument>();
-        foreach (var (name, lat, lon) in cities)
+        for (int i = 0; i < cities.Length; i++)
         {
-            var d = new LeanDocument();
+            var (name, lat, lon) = cities[i];
+            var d = NewDocument(i);
             d.Add(new StringField("city", name));
             d.Add(new GeoPointField("location", lat, lon));
             docs.Add(d);
@@ -257,7 +212,7 @@ public sealed class WriterEquivalenceTests : IDisposable
         var docs = new List<LeanDocument>(count);
         for (int i = 0; i < count; i++)
         {
-            var d = new LeanDocument();
+            var d = NewDocument(i);
             d.Add(new TextField("body", "item"));
             d.Add(new StringField("category", cats[i % cats.Length]));
             docs.Add(d);
@@ -271,7 +226,7 @@ public sealed class WriterEquivalenceTests : IDisposable
         var docs = new List<LeanDocument>(count);
         for (int i = 0; i < count; i++)
         {
-            var d = new LeanDocument();
+            var d = NewDocument(i);
             d.Add(new TextField("body", "item"));
             d.Add(new StringField("category", cats[i % cats.Length]));
             d.Add(new NumericField("price", i));
@@ -279,4 +234,6 @@ public sealed class WriterEquivalenceTests : IDisposable
         }
         return docs;
     }
+
+    #endregion
 }

@@ -57,7 +57,7 @@ public sealed class CompoundFileCorruptionTests : IDisposable
     }
 
     [Fact]
-    public async Task Dispose_WithOpenMember_WaitsForMemberLifetime()
+    public void Dispose_WithOpenMember_WaitsForMemberLifetime()
     {
         const string fileName = "shared-lifetime.cfs";
         WriteCompound(fileName, [0x10, 0x11], ("seg_test.dic", 0, 2));
@@ -65,11 +65,10 @@ public sealed class CompoundFileCorruptionTests : IDisposable
         using var directory = new MMapDirectory(_path);
         var compound = CompoundFileReader.Open(directory, fileName);
         var member = compound.OpenInput(directory, "seg_test.dic");
-        var dispose = Task.Run(compound.Dispose, TestContext.Current.CancellationToken);
+        using var dispose = new DedicatedThreadOperation(compound.Dispose, "compound-dispose");
         try
         {
-            await Task.Delay(25, TestContext.Current.CancellationToken);
-            Assert.False(dispose.IsCompleted);
+            dispose.WaitUntilBlocked();
             Assert.Equal(0x10, member.ReadByte());
         }
         finally
@@ -77,11 +76,11 @@ public sealed class CompoundFileCorruptionTests : IDisposable
             member.Dispose();
         }
 
-        await dispose.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        dispose.Join();
     }
 
     [Fact]
-    public async Task NestedSlice_RetainsContainerWithoutBlockingMemberDisposal()
+    public void NestedSlice_RetainsContainerWithoutBlockingMemberDisposal()
     {
         const string fileName = "nested-lifetime.cfs";
         WriteCompound(fileName, [0x10, 0x11], ("seg_test.dic", 0, 2));
@@ -92,11 +91,10 @@ public sealed class CompoundFileCorruptionTests : IDisposable
         var nested = member.OpenSlice(1, 1);
         member.Dispose();
 
-        var dispose = Task.Run(compound.Dispose, TestContext.Current.CancellationToken);
+        using var dispose = new DedicatedThreadOperation(compound.Dispose, "compound-dispose");
         try
         {
-            await Task.Delay(25, TestContext.Current.CancellationToken);
-            Assert.False(dispose.IsCompleted);
+            dispose.WaitUntilBlocked();
             Assert.Same(member.MappingIdentity, nested.MappingIdentity);
             Assert.Equal(0x11, nested.ReadByte());
         }
@@ -105,7 +103,7 @@ public sealed class CompoundFileCorruptionTests : IDisposable
             nested.Dispose();
         }
 
-        await dispose.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        dispose.Join();
     }
 
     [Fact]

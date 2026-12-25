@@ -65,6 +65,7 @@ internal static class SegmentFlusher
             LiveDocCount = docCount,
             CommitGeneration = commitGeneration,
             PositionContract = SegmentInfo.CurrentPositionContract,
+            MarksEveryBlock = true,
             FieldNames = fieldNames,
             FieldUsages = source.FieldUsages,
             SpatialFields = source.SpatialFieldKinds
@@ -405,12 +406,21 @@ internal static class SegmentFlusher
 
         var basePath = Path.Combine(directoryPath, segId);
 
-        // Parent bitset
-        if (snapshot.ParentDocIds is { Count: > 0 })
+        // Every document is marked except the children, so one added on its own is a block of its own.
+        if (snapshot.Blocks is { Count: > 0 } blocks)
         {
             var pbs = new ParentBitSet(snapshot.DocCount);
-            foreach (var pid in snapshot.ParentDocIds)
-                pbs.Set(pid);
+            int next = 0;
+            foreach (var (first, parent) in blocks)
+            {
+                for (; next < first; next++)
+                    pbs.Set(next);
+                pbs.Set(parent);
+                next = parent + 1;
+            }
+
+            for (; next < snapshot.DocCount; next++)
+                pbs.Set(next);
             pbs.WriteTo(basePath + ".pbs");
         }
 
@@ -442,6 +452,8 @@ internal static class SegmentFlusher
 
         segment.TotalBytes = totalBytes;
         segment.CodecBytes = codecBytes;
+        segment.FormatVersions = SegmentFormatVersions.Read(
+            directoryPath, segment.SegmentId, segment.IsCompoundFile, catalog ?? CodecCatalog.Default);
         segment.WriteTo(Path.Combine(directoryPath, segment.SegmentId + ".seg"));
     }
 
@@ -807,6 +819,16 @@ internal static class SegmentFlusher
         if (fieldCount == 1 && sortTypes[0] == SortFieldType.Numeric && !descFlags[0])
         {
             Array.Sort(numericKeys[0], perm);
+
+            // Equal numbers stay in the order they were added, as in the general sort below.
+            for (int start = 0, end; start < n; start = end)
+            {
+                end = start + 1;
+                while (end < n && numericKeys[0][end].CompareTo(numericKeys[0][start]) == 0)
+                    end++;
+                Array.Sort(perm, start, end - start);
+            }
+
             return perm;
         }
         Array.Sort(perm, (a, b) =>
@@ -830,6 +852,37 @@ internal static class SegmentFlusher
         return perm;
     }
 
+    /// <summary>Writes the earlier values of repeated numeric fields under their companion entries (ADR065).</summary>
+    internal static void AddCompanionPoints<T>(
+        Dictionary<string, List<(int DocId, T Value)>> extras,
+        Dictionary<string, List<(T Value, int DocId)>> bkdData,
+        int docCount)
+    {
+        foreach (var (field, extraPoints) in extras)
+        {
+            var points = new List<(T Value, int DocId)>(extraPoints.Count);
+            foreach (var (docId, value) in extraPoints)
+            {
+                if (docId < docCount)
+                    points.Add((value, docId));
+            }
+            if (points.Count > 0)
+                bkdData[Index.Segment.NumericPointFields.Companion(field)] = points;
+        }
+    }
+
+    private static void RemapExtraPoints<T>(Dictionary<string, List<(int DocId, T Value)>> extras, int[] inversePerm)
+    {
+        foreach (var points in extras.Values)
+        {
+            for (int i = 0; i < points.Count; i++)
+            {
+                var (oldDoc, value) = points[i];
+                points[i] = (oldDoc < inversePerm.Length ? inversePerm[oldDoc] : oldDoc, value);
+            }
+        }
+    }
+
     private static double ResolveNumericSortValue(DwptFlushSnapshot source, SortField field, int docId)
     {
         if (source.NumericColumns.TryGetValue(field.FieldName, out var column)
@@ -850,10 +903,6 @@ internal static class SegmentFlusher
 
     private static string? ResolveStringSortValue(DwptFlushSnapshot source, SortField field, int docId)
     {
-        if (source.SortedDocValues.TryGetValue(field.FieldName, out var values)
-            && docId < values.Count)
-            return values[docId];
-
         if (source.SortedSetDocValues.TryGetValue(field.FieldName, out var sortedValues)
             && sortedValues.TryGetValue(docId, out var multiValues)
             && multiValues.Count > 0)
@@ -862,6 +911,11 @@ internal static class SegmentFlusher
                 ? multiValues.Max(StringComparer.Ordinal)
                 : multiValues.Min(StringComparer.Ordinal);
         }
+
+        if (source.SortedDocValues.TryGetValue(field.FieldName, out var values)
+            && docId < values.Count
+            && values[docId] is { } single)
+            return single;
 
         if (source.BinaryDocValues.TryGetValue(field.FieldName, out var binaryValues)
             && binaryValues.TryGetValue(docId, out var binaryValuesForDoc)
@@ -995,6 +1049,9 @@ internal static class SegmentFlusher
         RemapMultiValuedDocValues(buffer.SortedSetDocValues, sortPerm, n);
         RemapMultiValuedDocValues(buffer.BinaryDocValues, sortPerm, n);
 
+        RemapExtraPoints(buffer.NumericExtraPoints, inversePerm);
+        RemapExtraPoints(buffer.Int64ExtraPoints, inversePerm);
+
         foreach (var packedField in buffer.PackedBkdFields.Values)
             packedField.RemapDocumentIds(inversePerm);
 
@@ -1018,19 +1075,6 @@ internal static class SegmentFlusher
             buffer.Vectors.Clear();
             foreach (var (fieldName, docMap) in newOuter)
                 buffer.Vectors[fieldName] = docMap;
-        }
-
-        if (buffer.ParentDocIds is { Count: > 0 } parentDocIds)
-        {
-            var remapped = new HashSet<int>(parentDocIds.Count);
-            foreach (var oldDocId in parentDocIds)
-            {
-                if ((uint)oldDocId < (uint)inversePerm.Length)
-                    remapped.Add(inversePerm[oldDocId]);
-            }
-            parentDocIds.Clear();
-            foreach (var newDocId in remapped)
-                parentDocIds.Add(newDocId);
         }
     }
 

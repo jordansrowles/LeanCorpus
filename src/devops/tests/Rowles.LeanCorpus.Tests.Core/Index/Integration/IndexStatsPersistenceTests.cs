@@ -52,29 +52,32 @@ public sealed class IndexStatsPersistenceTests : IDisposable
         Assert.True(File.Exists(statsPath), "stats_1.json should exist after commit");
     }
 
-    /// <summary>
-    /// Verifies the Persisted Stats: Match Recomputed Stats scenario.
-    /// </summary>
     [Fact(DisplayName = "Persisted Stats: Match Recomputed Stats")]
     public void PersistedStats_MatchRecomputedStats()
     {
         var dir = new MMapDirectory(_dir);
         using (var writer = new IndexWriter(dir, new IndexWriterConfig()))
         {
-            writer.AddDocument(CreateDoc("the quick brown fox"));
-            writer.AddDocument(CreateDoc("jumped over the lazy dog"));
+            writer.AddDocument(CreateDoc("quick brown fox"));
+            writer.AddDocument(CreateDoc("jumped lazy dog twice"));
             writer.AddDocument(CreateDoc("hello"));
             writer.Commit();
         }
 
-        var persisted = IndexStats.TryLoadFrom(IndexStats.GetStatsPath(_dir, 1));
-        Assert.NotNull(persisted);
+        string statsPath = IndexStats.GetStatsPath(_dir, 1);
+        AssertStats(Assert.IsType<IndexStats>(IndexStats.TryLoadFrom(statsPath)));
 
+        // Without the file, the searcher has to work the same totals out from the segments.
+        File.Delete(statsPath);
         using var searcher = new IndexSearcher(dir);
-        var computed = searcher.Stats;
+        AssertStats(searcher.Stats);
 
-        Assert.Equal(computed.TotalDocCount, persisted.TotalDocCount);
-        Assert.Equal(computed.LiveDocCount, persisted.LiveDocCount);
+        static void AssertStats(IndexStats stats)
+        {
+            Assert.Equal((3, 3), (stats.TotalDocCount, stats.LiveDocCount));
+            Assert.Equal((3, 8L), (stats.GetFieldDocCount("body"), stats.GetFieldLengthSum("body")));
+            Assert.Equal(8f / 3f, stats.GetAvgFieldLength("body"), 5);
+        }
     }
 
     /// <summary>
@@ -206,9 +209,43 @@ public sealed class IndexStatsPersistenceTests : IDisposable
         using var searcher = new IndexSearcher(dir);
         Assert.Equal(2, searcher.Stats.LiveDocCount);
         Assert.Equal(1, searcher.Stats.GetFieldDocCount("body"));
+        Assert.Equal((2, 1), (expectedBodyLength, expectedTitleLength));
         Assert.Equal(expectedBodyLength, searcher.Stats.GetFieldLengthSum("body"));
         Assert.Equal(1, searcher.Stats.GetFieldDocCount("title"));
         Assert.Equal(expectedTitleLength, searcher.Stats.GetFieldLengthSum("title"));
+    }
+
+    [Fact(DisplayName = "Ranking: An old index without exact field lengths ranks by the lengths in its norms")]
+    public void Ranking_WithoutExactLengths_UsesTheLengthsInTheNorms()
+    {
+        // Each of these lengths survives the one-byte norm, round(255 / (length + 1)), unchanged.
+        int[] lengths = [15, 3, 10, 6];
+        var dir = new MMapDirectory(_dir);
+        using (var writer = new IndexWriter(dir, new IndexWriterConfig { UseCompoundFile = false }))
+        {
+            foreach (int length in lengths)
+                writer.AddDocument(CreateDoc("alpha " + string.Join(' ', Enumerable.Range(0, length - 1).Select(static i => $"filler{i}"))));
+            writer.Commit();
+        }
+
+        var exact = Rank();
+        Assert.Equal([1, 3, 2, 0], exact.Select(static hit => hit.DocId));
+
+        File.Delete(Path.Combine(_dir, "seg_0.fln"));
+        File.Delete(IndexStats.GetStatsPath(_dir, 1));
+        foreach (string stats in Directory.GetFiles(_dir, "seg_0*stats*"))
+            File.Delete(stats);
+
+        Assert.Equal(exact, Rank());
+        using var reader = new SegmentReader(dir, SegmentInfo.ReadFrom(Path.Combine(_dir, "seg_0.seg")));
+        Assert.Equal(lengths, Enumerable.Range(0, 4).Select(docId => reader.GetFieldLength(docId, "body")));
+
+        (int DocId, float Score)[] Rank()
+        {
+            using var searcher = new IndexSearcher(dir);
+            return searcher.Search(new TermQuery("body", "alpha"), 10).ScoreDocs
+                .Select(static hit => (hit.DocId, hit.Score)).ToArray();
+        }
     }
 
     [Fact(DisplayName = "Merge Stats: Retained Soft Deletes Keep Exact Field Presence")]
@@ -278,8 +315,9 @@ public sealed class IndexStatsPersistenceTests : IDisposable
         var firstSegmentStatsPath = SegmentStats.GetStatsPath(_dir, "seg_0");
         Assert.True(File.Exists(firstSegmentStatsPath));
 
-        File.Delete(Path.Combine(_dir, "seg_0.dic"));
-        File.Delete(Path.Combine(_dir, "seg_0.pos"));
+        // The files have to exist for the commit, and reading them would fail.
+        File.WriteAllBytes(Path.Combine(_dir, "seg_0.dic"), [0]);
+        File.WriteAllBytes(Path.Combine(_dir, "seg_0.pos"), [0]);
 
         writer.AddDocument(CreateDoc("beta"));
         writer.Commit();

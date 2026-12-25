@@ -36,6 +36,7 @@ public sealed partial class RecoveryCommandTests
     public void ReplayRecoveryCase()
     {
         var external = ChaosReplayFile.TryRead(ChaosReplayKind.Recovery);
+        Assert.True(external is null || external.Commands.Length > 0, "The replay file holds no commands.");
         int fired = Run(external ?? ChaosReplayEnvelope.Parse(SavedReplay));
         // The saved case fails two commits: the partial marker and the failed rename.
         if (external is null)

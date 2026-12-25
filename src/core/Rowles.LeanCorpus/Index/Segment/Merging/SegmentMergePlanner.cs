@@ -331,8 +331,9 @@ internal static class SegmentMergePlanner
         SegmentInfo segment,
         long softDeleteCutoff)
     {
+        // Without a mark on every block, a live document in front of the parent may not be its child, so it stays.
         ParentBitSet? parentBitSet = reader.GetParentBitSet();
-        if (parentBitSet is null)
+        if (parentBitSet is null || !segment.MarksEveryBlock)
             return [];
 
         var droppedBlocks = new List<DocIdRange>();
@@ -348,6 +349,21 @@ internal static class SegmentMergePlanner
         }
 
         return droppedBlocks;
+    }
+
+    /// <summary>
+    /// Whether merging the segment now would drop at least one document. Soft deletes still inside
+    /// their retention time are kept by a merge, so they do not count.
+    /// </summary>
+    internal static bool DropsAnyDocument(SegmentReader reader, SegmentInfo segment, double softDeleteRetentionSeconds)
+    {
+        long softDeleteCutoff = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - (long)(softDeleteRetentionSeconds * 1000);
+        for (int docId = 0; docId < segment.DocCount; docId++)
+        {
+            if (!IsRetainedDuringMerge(reader, segment, docId, softDeleteCutoff))
+                return true;
+        }
+        return false;
     }
 
     private static bool IsRetainedDuringMerge(
@@ -451,18 +467,11 @@ internal static class SegmentMergePlanner
                     return MergeSortValue.Int64(0);
 
                 case SortFieldType.String:
+                    if (_reader.TryGetSortedSetBoundaryValue(_field.FieldName, oldDocId, _field.Selector == SortValueSelector.Max, out string text)
+                        || _reader.TryGetSortedDocValue(_field.FieldName, oldDocId, out text))
+                        return MergeSortValue.String(text);
                     if (_reader.HasSortedDocValues(_field.FieldName))
-                    {
-                        return MergeSortValue.String(
-                            _reader.TryGetSortedDocValue(_field.FieldName, oldDocId, out var value)
-                                ? value
-                                : null);
-                    }
-                    if (_reader.TryGetSortedSetView(_field.FieldName, oldDocId, out var sortedSetValues)
-                        && sortedSetValues.Count > 0)
-                        return MergeSortValue.String(_field.Selector == SortValueSelector.Max
-                            ? sortedSetValues[^1]
-                            : sortedSetValues[0]);
+                        return MergeSortValue.String(null);
                     if (_reader.TryGetBinaryView(_field.FieldName, oldDocId, out var binaryValues)
                         && binaryValues.Count > 0)
                         return MergeSortValue.String(System.Text.Encoding.UTF8.GetString(binaryValues[0]));

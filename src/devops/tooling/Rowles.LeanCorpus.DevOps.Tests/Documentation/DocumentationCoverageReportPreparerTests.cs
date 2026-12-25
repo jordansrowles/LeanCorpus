@@ -106,7 +106,10 @@ public sealed class DocumentationCoverageReportPreparerTests
         {
             ["techniques"] = "StateMachine", ["technique.StateMachine"] = Guid.NewGuid().ToString("D")
         } });
-        await Assert.ThrowsAsync<InvalidDataException>(() => fixture.Prepare());
+        var exception = await Assert.ThrowsAsync<InvalidDataException>(() => fixture.Prepare());
+        Assert.StartsWith("StateMachine coverage evidence is missing", exception.Message, StringComparison.Ordinal);
+        Assert.Empty(fixture.Process.Requests);
+        Assert.False(Directory.Exists(fixture.Output) && Directory.EnumerateFiles(fixture.Output, "*", SearchOption.AllDirectories).Any());
     }
 
     [Fact]

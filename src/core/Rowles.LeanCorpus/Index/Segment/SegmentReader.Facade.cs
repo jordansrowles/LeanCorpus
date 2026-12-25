@@ -148,6 +148,19 @@ public sealed partial class SegmentReader : IDisposable
     /// <summary>Gets process-wide entry and eviction metrics for qualified-term interning.</summary>
     public static CacheMetricsSnapshot QualifiedTermCacheMetrics => SegmentReaderState.QualifiedTermCacheMetrics;
 
+    private volatile string? _damage;
+
+    /// <summary>Makes every later read of this segment fail, because one of its files is damaged.</summary>
+    internal void FailReads(string damage) => _damage = damage;
+
+    private void ThrowIfDamaged()
+    {
+        if (_damage is { } damage)
+            throw new InvalidDataException($"Segment '{_info.SegmentId}' cannot be searched: {damage}");
+    }
+
+    internal SegmentDescriptor Descriptor => _info;
+
     /// <summary>Gets the directory this reader was opened from.</summary>
     internal MMapDirectory Directory => _directory;
 
@@ -236,6 +249,7 @@ public sealed partial class SegmentReader : IDisposable
         if (TryGetFastState(out var pinnedState))
             return new SegmentReaderLease(pinnedState);
 
+        ThrowIfDamaged();
         var operationLease = _operations.Acquire(this);
         LifetimeLease directoryLease = default;
         try
@@ -272,6 +286,7 @@ public sealed partial class SegmentReader : IDisposable
             return new SegmentQueryLease(queryPins, nestedToken);
         }
 
+        ThrowIfDamaged();
         var operationLease = _operations.Acquire(this);
         LifetimeLease directoryLease = default;
         BoundedLruCache<string, SegmentReaderState>.Lease cacheLease = default;
@@ -539,6 +554,20 @@ public sealed partial class SegmentReader : IDisposable
         return state.TryGetSortedSetDocOrdinalSpan(field, docId, out ordinals);
     }
 
+    internal bool TryGetSortedSetBoundaryValue(string field, int docId, bool last, out string value)
+    {
+        if (TryGetFastState(out var state))
+            return state.TryGetSortedSetBoundaryValue(field, docId, last, out value);
+        using var lease = AcquireReadLease();
+        return lease.State.TryGetSortedSetBoundaryValue(field, docId, last, out value);
+    }
+    internal bool IsOrderedAsSearched(Search.Scoring.SortField sort)
+    {
+        if (TryGetFastState(out var state))
+            return state.IsOrderedAsSearched(sort);
+        using var lease = AcquireReadLease();
+        return lease.State.IsOrderedAsSearched(sort);
+    }
     public bool TryGetSortedSetDocOrdinals(string field, int docId, out IReadOnlyList<int> ordinals)
     {
         using var lease = AcquireReadLease();
@@ -738,6 +767,10 @@ public sealed partial class SegmentReader : IDisposable
     public List<(int DocId, double Value)> GetNumericPointsInSet(string field, IReadOnlySet<double> values) { using var lease = AcquireReadLease(); return lease.State.GetNumericPointsInSet(field, values); }
     public List<(int DocId, long Value)> GetInt64Range(string field, long min, long max) { using var lease = AcquireReadLease(); return lease.State.GetInt64Range(field, min, max); }
     internal bool VisitInt64Range(string field, long min, long max, Action<int, long> visitor) { using var lease = AcquireReadLease(); return lease.State.VisitInt64Range(field, min, max, visitor); }
+    internal bool HasNumericCompanionPoints(string field) { using var lease = AcquireReadLease(); return lease.State.HasNumericCompanionPoints(field); }
+    internal bool HasInt64CompanionPoints(string field) { using var lease = AcquireReadLease(); return lease.State.HasInt64CompanionPoints(field); }
+    internal void VisitNumericCompanionPoints(string field, Action<int, double> visitor) { using var lease = AcquireReadLease(); lease.State.VisitNumericCompanionPoints(field, visitor); }
+    internal void VisitInt64CompanionPoints(string field, Action<int, long> visitor) { using var lease = AcquireReadLease(); lease.State.VisitInt64CompanionPoints(field, visitor); }
     public List<(int DocId, long Value)> GetInt64PointsInSet(string field, IReadOnlySet<long> values) { using var lease = AcquireReadLease(); return lease.State.GetInt64PointsInSet(field, values); }
     public bool HasFieldValue(string field, int docId) { using var lease = AcquireReadLease(); return lease.State.HasFieldValue(field, docId); }
     public bool HasVectors { get { using var lease = AcquireReadLease(); return lease.State.HasVectors; } }

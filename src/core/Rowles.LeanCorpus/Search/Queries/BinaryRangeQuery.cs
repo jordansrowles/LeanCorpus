@@ -9,11 +9,11 @@ public sealed class BinaryRangeQuery : Query
     /// <inheritdoc/>
     public override string Field { get; }
 
-    /// <summary>Gets the lower bound, or an empty value when unbounded.</summary>
-    public ReadOnlyMemory<byte>? Lower => _lower;
+    /// <summary>Gets the lower bound, or <see langword="null"/> when unbounded.</summary>
+    public ReadOnlyMemory<byte>? Lower => ToBound(_lower);
 
-    /// <summary>Gets the upper bound, or an empty value when unbounded.</summary>
-    public ReadOnlyMemory<byte>? Upper => _upper;
+    /// <summary>Gets the upper bound, or <see langword="null"/> when unbounded.</summary>
+    public ReadOnlyMemory<byte>? Upper => ToBound(_upper);
 
     /// <summary>Gets whether the lower bound is inclusive.</summary>
     public bool IncludeLower { get; }
@@ -63,6 +63,10 @@ public sealed class BinaryRangeQuery : Query
             hash.AddBytes(_upper);
         return CombineBoost(hash.ToHashCode());
     }
+
+    // A null array converts to empty memory, which is a bound of its own, so "no bound" has to be spelled out.
+    private static ReadOnlyMemory<byte>? ToBound(byte[]? value)
+        => value is null ? default(ReadOnlyMemory<byte>?) : value.AsMemory();
 
     private static bool NullableSequenceEqual(byte[]? left, byte[]? right)
         => left is null ? right is null : right is not null && left.AsSpan().SequenceEqual(right);

@@ -33,11 +33,42 @@ public sealed class IntervalsSourceTests
             [alpha, new IntervalsTermSource("title", "alpha")]));
     }
 
-    [Fact(DisplayName = "IntervalsTermSource: stores term, cache, and equality values")]
-    public void IntervalsTermSource_StoresTermCacheAndEqualityValues()
+    [Fact(DisplayName = "IntervalsTermSource: a search builds the qualified term once and later searches reuse it")]
+    public void IntervalsTermSource_SearchBuildsAndReusesTheQualifiedTerm()
+    {
+        string path = RepositoryTemporaryStorage.NewPath("tests", "intervals-cache-");
+        Directory.CreateDirectory(path);
+        try
+        {
+            using var directory = new Rowles.LeanCorpus.Store.MMapDirectory(path);
+            using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+            {
+                var document = new LeanDocument();
+                document.Add(new TextField("body", "alpha beta"));
+                writer.AddDocument(document);
+                writer.Commit();
+            }
+
+            using var searcher = new IndexSearcher(directory, new IndexSearcherConfig { EnableQueryCache = false });
+            var source = new IntervalsTermSource("body", "alpha");
+            Assert.Equal(1, searcher.Search(new IntervalsQuery(source), 10, TestContext.Current.CancellationToken).TotalHits);
+
+            string? cached = source.CachedQualifiedTerm;
+            Assert.Equal("body\0alpha", cached);
+            Assert.Equal(1, searcher.Search(new IntervalsQuery(source), 10, TestContext.Current.CancellationToken).TotalHits);
+            Assert.Same(cached, source.CachedQualifiedTerm);
+        }
+        finally
+        {
+            Directory.Delete(path, recursive: true);
+        }
+    }
+
+    [Fact(DisplayName = "IntervalsTermSource: stores term and equality values")]
+    public void IntervalsTermSource_StoresTermAndEqualityValues()
     {
         var source = new IntervalsTermSource("body", "alpha");
-        source.CachedQualifiedTerm = "body\0alpha";
+        Assert.Null(source.CachedQualifiedTerm);
 
         var equivalent = new IntervalsTermSource("body", "alpha");
         var differentTerm = new IntervalsTermSource("body", "beta");
@@ -45,7 +76,6 @@ public sealed class IntervalsSourceTests
 
         Assert.Equal("body", source.Field);
         Assert.Equal("alpha", source.Term);
-        Assert.Equal("body\0alpha", source.CachedQualifiedTerm);
         Assert.Equal(source, equivalent);
         Assert.True(source.Equals((IntervalsSource)equivalent));
         Assert.False(source.Equals((IntervalsSource?)null));

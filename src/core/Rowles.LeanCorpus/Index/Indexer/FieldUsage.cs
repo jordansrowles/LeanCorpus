@@ -20,7 +20,7 @@ public enum FieldUsage
     None = 0,
 
     /// <summary>
-    /// Sorting, collapsing and grouping. A string field writes one sortable value per document; a
+    /// Sorting, collapsing and grouping. A string field writes its sortable values; a
     /// numeric field writes numeric doc values.
     /// </summary>
     Sort = 1,

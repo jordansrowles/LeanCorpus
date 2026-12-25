@@ -33,6 +33,7 @@ public sealed class ManifestTests
             var bytes = DataForgeManifestCodec.ToCanonicalBytes(CreateManifest());
             File.WriteAllBytes(path, bytes);
             var manifest = DataForgeManifestCodec.Read(path);
+            Assert.Equivalent(CreateManifest(), manifest, strict: true);
             Assert.Equal(bytes, DataForgeManifestCodec.ToCanonicalBytes(manifest));
         }
         finally
@@ -125,6 +126,7 @@ public sealed class ManifestTests
             var manifest = DataForgeManifestCodec.Read(path);
 
             Assert.Equal(DataForgeSourceKind.Imported, manifest.SourceKind);
+            Assert.Equivalent(CreateImportedManifest(), manifest, strict: true);
             Assert.Equal(bytes, DataForgeManifestCodec.ToCanonicalBytes(manifest));
         }
         finally

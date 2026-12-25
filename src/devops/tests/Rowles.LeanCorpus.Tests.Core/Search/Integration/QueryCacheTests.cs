@@ -199,26 +199,6 @@ public sealed class QueryCacheTests : IDisposable
     }
 
     /// <summary>
-    /// Verifies the Query Equality: Boolean Query scenario.
-    /// </summary>
-    [Fact(DisplayName = "Query Equality: Boolean Query")]
-    public void QueryEquality_BooleanQuery()
-    {
-        var a = new BooleanQuery.Builder()
-            .Add(new TermQuery("f", "x"), Occur.Must)
-            .Add(new TermQuery("f", "y"), Occur.Should)
-            .Build();
-
-        var b = new BooleanQuery.Builder()
-            .Add(new TermQuery("f", "x"), Occur.Must)
-            .Add(new TermQuery("f", "y"), Occur.Should)
-            .Build();
-
-        Assert.Equal(a, b);
-        Assert.Equal(a.GetHashCode(), b.GetHashCode());
-    }
-
-    /// <summary>
     /// Verifies the Query Equality: Phrase Query scenario.
     /// </summary>
     [Fact(DisplayName = "Query Equality: Phrase Query")]

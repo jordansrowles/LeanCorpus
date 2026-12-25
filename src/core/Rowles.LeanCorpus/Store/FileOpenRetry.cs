@@ -95,6 +95,22 @@ internal static class FileOpenRetry
         }
     }
 
+    /// <summary>Reads a whole file as bytes, with the sharing and access denial rules of <see cref="ReadAllText"/>.</summary>
+    internal static byte[] ReadAllBytes(string path)
+    {
+        try
+        {
+            using var stream = OpenReadDelete(path);
+            using var content = new MemoryStream();
+            stream.CopyTo(content);
+            return content.ToArray();
+        }
+        catch (UnauthorizedAccessException exception)
+        {
+            throw new IOException($"Access to the file '{path}' was denied.", exception);
+        }
+    }
+
     /// <summary>
     /// Opens a file with the specified mode, access, and share.
     /// Does NOT retry — retry is appropriate only for read, move, delete,
@@ -126,6 +142,66 @@ internal static class FileOpenRetry
             : new FileStream(path, mode, access, share, bufferSize, options);
         RecordCreation(mode);
         return FileOperationInterception.Wrap(observer, path, stream);
+    }
+
+    /// <summary>
+    /// Opens the file whose exclusive lock belongs to the one writer of an index, creating it if needed. Release it
+    /// with <see cref="ReleaseWriteLock"/>.
+    /// </summary>
+    /// <exception cref="IOException">Another writer holds the lock.</exception>
+    internal static Stream OpenWriteLock(string path)
+    {
+        // Each stale file means that a writer closed in the meantime, so this ends as soon as writers stop closing.
+        for (int attempt = 0; attempt < 100; attempt++)
+        {
+            var observer = FileOperationInterception.Resolve(path);
+            observer?.Before(FileOperation.Open, path);
+            FileStream stream = OperatingSystem.IsBrowser()
+                ? BrowserExclusiveFileStream.Open(path, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None, 4096, FileOptions.None)
+                : new FileStream(path, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+            if (OperatingSystem.IsWindows() || OperatingSystem.IsBrowser() || IsStillAt(path, stream))
+                return FileOperationInterception.Wrap(observer, path, stream);
+            stream.Dispose();
+        }
+
+        throw new IOException($"The lock file '{path}' was replaced each time it was opened.");
+    }
+
+    /// <summary>
+    /// Releases a lock from <see cref="OpenWriteLock"/> and removes its file. A file that cannot be removed is left: it
+    /// locks nothing by itself.
+    /// </summary>
+    internal static void ReleaseWriteLock(Stream writeLock, string path)
+    {
+        // Windows removes only a closed file, and only while nobody else has it open. Elsewhere the file goes first:
+        // once the lock is released, the file at this path may be the lock of the next writer.
+        if (OperatingSystem.IsWindows())
+            writeLock.Dispose();
+        try { Delete(path); }
+        catch (Exception exception)
+        {
+            Diagnostics.LeanCorpusActivitySource.TraceSwallowed(exception, "write-lock file delete");
+        }
+        finally { writeLock.Dispose(); }
+    }
+
+    /// <summary>
+    /// Whether an open file is still the one at its path. Outside Windows an open file can be removed, and locking it
+    /// then locks nothing that another process would see. Two files are told apart by their modification time, which
+    /// is set to one that no other file has.
+    /// </summary>
+    private static bool IsStillAt(string path, FileStream stream)
+    {
+        try
+        {
+            File.SetLastWriteTimeUtc(stream.SafeFileHandle, DateTime.UtcNow.AddTicks(-Random.Shared.NextInt64(TimeSpan.TicksPerHour))); // NOSONAR: S2245, tells files apart, not security.
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // Only the owner may set the time. A file left by another user still has its own.
+        }
+
+        return File.Exists(path) && File.GetLastWriteTimeUtc(path) == File.GetLastWriteTimeUtc(stream.SafeFileHandle);
     }
 
     /// <summary>
@@ -321,6 +397,9 @@ internal static class FileOpenRetry
     /// <summary>Thin wrapper around Directory.Exists for centralised I/O.</summary>
     internal static bool DirectoryExists(string path) => Directory.Exists(path);
 
+    /// <summary>Whether a directory has no files or directories in it.</summary>
+    internal static bool DirectoryIsEmpty(string path) => !Directory.EnumerateFileSystemEntries(path).Any();
+
     /// <summary>Returns the full path of a directory's parent, or null for a root.</summary>
     internal static string? GetParentDirectory(string path) => Directory.GetParent(path)?.FullName;
 
@@ -366,10 +445,13 @@ internal static class FileOpenRetry
         Directory.EnumerateFileSystemEntries(path);
 
     /// <summary>Thin wrapper around Directory.GetFiles for centralised I/O.</summary>
-    internal static string[] GetFiles(string path, string pattern) => Directory.GetFiles(path, pattern);
+    internal static string[] GetFiles(string path, string pattern) => Observed(path, Directory.GetFiles(path, pattern));
 
     /// <summary>Returns every file in a directory.</summary>
-    internal static string[] GetFiles(string path) => Directory.GetFiles(path);
+    internal static string[] GetFiles(string path) => Observed(path, Directory.GetFiles(path));
+
+    private static string[] Observed(string path, string[] files)
+        => FileOperationInterception.Resolve(path) is { } observer ? [.. observer.Enumerate(path, files)] : files;
 
     /// <summary>
     /// Reads lines from a text file with retry on open, using

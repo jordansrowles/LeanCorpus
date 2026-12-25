@@ -45,11 +45,16 @@ public sealed class HistoricalFixtureGenerationServiceTests
         using var input = new MemoryStream(first);
         using var gzip = new GZipStream(input, CompressionMode.Decompress);
         using var tar = new TarReader(gzip);
-        var firstEntry = tar.GetNextEntry();
-        var secondEntry = tar.GetNextEntry();
-        Assert.Equal("a.seg", firstEntry?.Name);
-        Assert.Equal("b.seg", secondEntry?.Name);
+        Assert.Equal(("a.seg", "segment a"), ReadNext());
+        Assert.Equal(("b.seg", "segment b"), ReadNext());
         Assert.Null(tar.GetNextEntry());
+
+        (string, string) ReadNext()
+        {
+            var entry = tar.GetNextEntry()!;
+            using var reader = new StreamReader(entry.DataStream!);
+            return (entry.Name, reader.ReadToEnd());
+        }
     }
 
     [Fact]
@@ -67,6 +72,7 @@ public sealed class HistoricalFixtureGenerationServiceTests
         File.WriteAllText(manifestPath, CreateManifest(layoutDirectory, "a.seg"));
         var generated = HistoricalFixtureGenerationService.CreateArchive(layoutDirectory, manifestPath).Archive;
 
+        Assert.NotEqual(canonical, generated);
         Assert.Equal(generated, HistoricalFixtureGenerationService.PreferCanonicalEncoding(generated, canonical));
     }
 
@@ -79,10 +85,11 @@ public sealed class HistoricalFixtureGenerationServiceTests
         File.WriteAllText(Path.Combine(layoutDirectory, "a.seg"), "actual content");
         var manifestPath = Path.Combine(directory.Path, "manifest.json");
         File.WriteAllText(manifestPath, """
-            {"Files":[{"Name":"a.seg","Length":7,"Sha256":"0000000000000000000000000000000000000000000000000000000000000000"}]}
+            {"Files":[{"Name":"a.seg","Length":14,"Sha256":"0000000000000000000000000000000000000000000000000000000000000000"}]}
             """);
 
-        Assert.Throws<InvalidDataException>(() => HistoricalFixtureGenerationService.CreateArchive(layoutDirectory, manifestPath));
+        var error = Assert.Throws<InvalidDataException>(() => HistoricalFixtureGenerationService.CreateArchive(layoutDirectory, manifestPath));
+        Assert.Contains("does not match its manifest length and SHA-256", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]

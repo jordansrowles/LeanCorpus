@@ -11,10 +11,10 @@ public sealed partial class IndexWriter
     /// </summary>
     /// <param name="field">The indexed field used to identify existing documents.</param>
     /// <param name="updates">The distinct delete terms and their replacement documents, in input order.</param>
-    /// <exception cref="ArgumentException">The field is empty or a delete term is repeated in the batch.</exception>
+    /// <exception cref="ArgumentException">The field name is not valid or a delete term is repeated in the batch.</exception>
     public void UpdateDocuments(string field, IReadOnlyList<(string Term, LeanDocument Replacement)> updates)
     {
-        ArgumentException.ThrowIfNullOrEmpty(field);
+        FieldNameValidator.Validate(field, nameof(field));
         ArgumentNullException.ThrowIfNull(updates);
         if (updates.Count == 0)
             return;
@@ -23,37 +23,36 @@ public sealed partial class IndexWriter
         try
         {
             HashSet<string> terms = new(StringComparer.Ordinal);
-            LeanDocument[] replacements = new LeanDocument[updates.Count];
-            for (int i = 0; i < updates.Count; i++)
+            // The caller's list is read once: a second reading could fail or differ after deletes are queued.
+            string[] deletes = new string[updates.Count];
+            LeanDocument[] replacements = new LeanDocument[deletes.Length];
+            for (int i = 0; i < deletes.Length; i++)
             {
                 (string term, LeanDocument replacement) = updates[i];
                 ArgumentNullException.ThrowIfNull(term);
                 if (!terms.Add(term))
                     throw new ArgumentException("A replacement batch requires distinct delete terms.", nameof(updates));
                 ValidateDocument(replacement);
+                deletes[i] = term;
                 replacements[i] = replacement;
             }
 
-            bool enteredCore = false;
-            try
+            lock (_writeLock)
             {
-                lock (_writeLock)
+                DwptManager.ValidateDocumentBatch(this, replacements);
+                ValidateVectorDimensions(replacements);
+                try
                 {
-                    DwptManager.ValidateDocumentBatch(this, replacements);
-                    ValidateVectorDimensions(replacements);
-
-                    foreach ((string term, _) in updates)
+                    foreach (string term in deletes)
                         QueueDelete(field, term, isSoftDelete: false);
-
-                    enteredCore = true;
                     AddDocuments(replacements);
                 }
-            }
-            catch
-            {
-                if (enteredCore)
-                    MarkIndexingFailed();
-                throw;
+                catch (Exception exception)
+                {
+                    // Recorded before the lock is released, so a waiting commit cannot publish the deletes alone.
+                    MarkIndexingFailed(exception);
+                    throw;
+                }
             }
         }
         finally

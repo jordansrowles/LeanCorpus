@@ -295,10 +295,11 @@ public sealed class LinqEndToEndTests : IClassFixture<TestDirectoryFixture>, IDi
     [Fact(DisplayName = "Single: on multiple results throws")]
     public void Single_MultipleResults_Throws()
     {
-        Assert.Throws<InvalidOperationException>(() =>
-            BuildQueryable(nameof(Single_MultipleResults_Throws))
-                .Where(a => a.Status == "active")
-                .Single());
+        var active = BuildQueryable(nameof(Single_MultipleResults_Throws))
+            .Where(a => a.Status == "active");
+
+        Assert.Equal(7, active.ToList().Count);
+        Assert.Throws<InvalidOperationException>(() => active.Single());
     }
 
     [Fact(DisplayName = "Count: returns correct total hits")]
@@ -710,7 +711,7 @@ public sealed class LinqEndToEndTests : IClassFixture<TestDirectoryFixture>, IDi
         var ids = Enumerable.Range(1, 10_000).ToArray();
         // Should not throw — 10_000 is exactly at the limit.
         var results = q.Where(a => ids.Contains(a.Year)).ToList();
-        Assert.NotNull(results);
+        Assert.Equal(10, results.Count);
     }
 
     private static IEnumerable<int> InfiniteInts()

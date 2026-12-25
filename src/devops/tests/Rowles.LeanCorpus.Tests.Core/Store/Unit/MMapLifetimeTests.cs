@@ -118,8 +118,8 @@ public sealed class MMapLifetimeTests : IDisposable
             WaitUntilRejected(() => directory.AcquireOperationLease());
             secondDisposal = new DedicatedThreadOperation(directory.Dispose, "mmap-directory-dispose-two");
 
-            Assert.False(SpinWait.SpinUntil(() => firstDisposal.IsCompleted, TimeSpan.FromSeconds(1)));
-            Assert.False(SpinWait.SpinUntil(() => secondDisposal.IsCompleted, TimeSpan.FromMilliseconds(100)));
+            firstDisposal.WaitUntilBlocked();
+            secondDisposal.WaitUntilBlocked();
 
             lease.Dispose();
             firstDisposal.Join();
@@ -329,7 +329,6 @@ public sealed class MMapLifetimeTests : IDisposable
         var lease = input.AcquireLifetimeLease();
         using var cleanupEntered = new ManualResetEventSlim();
         using var continueCleanup = new ManualResetEventSlim();
-        using var disposeStarted = new ManualResetEventSlim();
         int blockOnce = 1;
         input.CleanupStageTestHook = stage =>
         {
@@ -348,26 +347,15 @@ public sealed class MMapLifetimeTests : IDisposable
             try { finaliser.Invoke(input, null); }
             catch (Exception exception) { finaliserFailure = exception; }
         }) { IsBackground = true, Name = "index-input-finaliser-test" };
-        Task? explicitDisposal = null;
+        DedicatedThreadOperation? explicitDisposal = null;
         try
         {
             finaliserThread.Start();
             WaitUntilRejected(() => input.AcquireLifetimeLease());
             Assert.False(finaliserThread.Join(TimeSpan.FromMilliseconds(100)),
                 "The finaliser returned while an admitted mapping lease was still active.");
-            explicitDisposal = Task.Factory.StartNew(
-                () =>
-                {
-                    disposeStarted.Set();
-                    input.Dispose();
-                },
-                TestContext.Current.CancellationToken,
-                TaskCreationOptions.LongRunning,
-                TaskScheduler.Default);
-            Assert.True(disposeStarted.Wait(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken),
-                "Explicit disposal did not start.");
-            await Assert.ThrowsAsync<TimeoutException>(async () =>
-                await explicitDisposal.WaitAsync(TimeSpan.FromMilliseconds(100), TestContext.Current.CancellationToken));
+            explicitDisposal = new DedicatedThreadOperation(input.Dispose, "index-input-explicit-dispose");
+            explicitDisposal.WaitUntilBlocked();
 
             lease.Dispose();
             Assert.True(cleanupEntered.Wait(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken),
@@ -376,7 +364,7 @@ public sealed class MMapLifetimeTests : IDisposable
                 "Explicit disposal returned while finaliser cleanup was incomplete.");
             continueCleanup.Set();
             Assert.True(finaliserThread.Join(TimeSpan.FromSeconds(5)), "The finaliser cleanup thread did not finish.");
-            await explicitDisposal.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+            explicitDisposal.Join();
             Assert.Null(finaliserFailure);
             Assert.True(input.ResourcesReleased);
         }
@@ -388,8 +376,7 @@ public sealed class MMapLifetimeTests : IDisposable
                 finaliserThread.Join(TimeSpan.FromSeconds(10));
             if (finaliserThread.IsAlive)
                 throw new TimeoutException("The finaliser cleanup thread did not terminate during cleanup.");
-            if (explicitDisposal is not null)
-                await explicitDisposal.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+            explicitDisposal?.Dispose();
             input.CleanupStageTestHook = null;
             input.Dispose();
         }

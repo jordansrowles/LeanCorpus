@@ -181,26 +181,15 @@ public class FieldLengthTests : IDisposable
     [Fact(DisplayName = "Segment Reader: Uses Exact Lengths When Fln Exists")]
     public void SegmentReader_UsesExactLengths_WhenFlnExists()
     {
-        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig());
-
-        // Doc with 5 tokens
-        var d0 = new LeanDocument();
-        d0.Add(new TextField("body", "one two three four five"));
-        writer.AddDocument(d0);
-
-        // Doc with 3 tokens
-        var d1 = new LeanDocument();
-        d1.Add(new TextField("body", "alpha beta gamma"));
-        writer.AddDocument(d1);
-
-        writer.Commit();
-        writer.Dispose();
+        // One byte cannot hold a length of 500 or 600 exactly, so only the .fln file can give these answers.
+        IndexRepeatedWord(500, 600, 3);
 
         using var searcher = new IndexSearcher(new MMapDirectory(_dir));
-        var results = searcher.Search(new TermQuery("body", "one"), 10, TestContext.Current.CancellationToken);
+        var reader = Assert.Single(searcher.GetSegmentReaders());
 
-        // The exact field length for doc 0 should be 5 (not quantised approximation)
-        Assert.True(results.TotalHits >= 1);
+        Assert.Equal(500, reader.GetFieldLength(0, "body"));
+        Assert.Equal(600, reader.GetFieldLength(1, "body"));
+        Assert.Equal(3, reader.GetFieldLength(2, "body"));
     }
 
     /// <summary>
@@ -210,42 +199,61 @@ public class FieldLengthTests : IDisposable
     public void BackwardCompat_NoFlnFile_FallsBackToNorms()
     {
         // Index, then delete .fln files to simulate old index format
-        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig());
-        var doc = new LeanDocument();
-        doc.Add(new TextField("body", "hello world test"));
-        writer.AddDocument(doc);
-        writer.Commit();
-        writer.Dispose();
-
-        // Remove .fln files
-        foreach (var f in Directory.GetFiles(_dir, "*.fln"))
+        IndexRepeatedWord(20, 3, 9);
+        string[] lengthFiles = Directory.GetFiles(_dir, "*.fln");
+        Assert.NotEmpty(lengthFiles);
+        foreach (var f in lengthFiles)
             File.Delete(f);
 
-        // Should still open and search without error
         using var searcher = new IndexSearcher(new MMapDirectory(_dir));
-        var results = searcher.Search(new TermQuery("body", "hello"), 10, TestContext.Current.CancellationToken);
-        Assert.True(results.TotalHits >= 1);
+        var reader = Assert.Single(searcher.GetSegmentReaders());
+
+        // Short lengths survive the one-byte norm to within one token.
+        Assert.InRange(reader.GetFieldLength(0, "body"), 19, 21);
+        Assert.InRange(reader.GetFieldLength(1, "body"), 2, 4);
+        Assert.InRange(reader.GetFieldLength(2, "body"), 8, 10);
+
+        // One match each, so only the field length can order them: shortest first.
+        var results = searcher.Search(new TermQuery("body", "needle"), 10, TestContext.Current.CancellationToken);
+        Assert.Equal([1, 2, 0], results.ScoreDocs.Select(static hit => hit.DocId));
+        Assert.True(results.ScoreDocs[0].Score > results.ScoreDocs[1].Score);
+        Assert.True(results.ScoreDocs[1].Score > results.ScoreDocs[2].Score);
     }
 
-    /// <summary>
-    /// Verifies the Exact Lengths: More Accurate Than Quantised Norms scenario.
-    /// </summary>
-    [Fact(DisplayName = "Exact Lengths: More Accurate Than Quantised Norms")]
+    /// <summary>Indexes one document per length, each with the word "needle" once and filler for the rest.</summary>
+    private void IndexRepeatedWord(params int[] lengths)
+    {
+        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig());
+        foreach (int length in lengths)
+        {
+            var doc = new LeanDocument();
+            doc.Add(new TextField("body", string.Join(' ', Enumerable.Repeat("filler", length - 1).Append("needle"))));
+            writer.AddDocument(doc);
+        }
+
+        writer.Commit();
+    }
+
+    [Fact(DisplayName = "Exact Lengths: Scoring tells apart lengths that share a quantised norm")]
     public void ExactLengths_MoreAccurate_ThanQuantisedNorms()
     {
-        // Write a doc where norms quantisation would lose precision
-        var flnPath = Path.Combine(_dir, "precision.fln");
-        var data = new Dictionary<string, int[]>
+        // 1 / (1 + 400) and 1 / (1 + 480) both round to the same norm byte.
+        using var directory = new MMapDirectory(_dir);
+        using (var writer = new Rowles.LeanCorpus.Index.Indexer.IndexWriter(directory, new Rowles.LeanCorpus.Index.Indexer.IndexWriterConfig { DurableCommits = false }))
         {
-            // Token count 500 — norms = 1/(1+500) = 0.001996, quantised to byte 1/255 ≈ 0.00392
-            // Inverse: round(1/0.00392 - 1) = round(254.1) = 254, not 500
-            ["body"] = [500]
-        };
+            foreach (int length in new[] { 480, 400 })
+            {
+                var document = new LeanDocument();
+                document.Add(new TextField("body", "target " + string.Join(' ', Enumerable.Repeat("filler", length - 1))));
+                writer.AddDocument(document);
+            }
 
-        FieldLengthWriter.Write(flnPath, data);
-        var loaded = FieldLengthReader.TryRead(flnPath, 1);
+            writer.Commit();
+        }
 
-        Assert.NotNull(loaded);
-        Assert.Equal(500, loaded["body"][0]); // Exact, not 254
+        using var searcher = new Rowles.LeanCorpus.Search.Searcher.IndexSearcher(directory);
+        var hits = searcher.Search(new Rowles.LeanCorpus.Search.Queries.TermQuery("body", "target"), 2).ScoreDocs;
+        Assert.Equal([1, 0], hits.Select(static hit => hit.DocId));
+        Assert.True(hits[0].Score > hits[1].Score, $"{hits[0].Score} and {hits[1].Score}");
     }
 }

@@ -59,6 +59,8 @@ public sealed class BbqOsqHnswTests : IClassFixture<TestDirectoryFixture>
             TopK = vectors.Count,
         });
 
+        Assert.Equal(12, actual.Count);
+        Assert.True(expected.Select(static candidate => candidate.Score).Distinct().Count() > 6, "The scores do not tell the documents apart.");
         Assert.Equal(expected.Select(static candidate => candidate.DocId),
             actual.Select(static candidate => candidate.DocId));
         for (int index = 0; index < expected.Length; index++)
@@ -108,6 +110,8 @@ public sealed class BbqOsqHnswTests : IClassFixture<TestDirectoryFixture>
         using HnswGraph first = HnswGraphBuilder.Build(source, docIds, config, seed: 77123);
         using HnswGraph second = HnswGraphBuilder.Build(source, docIds, config, seed: 77123);
 
+        Assert.Equal(docIds, first.GetNodesAtLevel(0).Order());
+        Assert.All(docIds, docId => Assert.NotEmpty(first.GetNeighbours(docId, 0).ToArray()));
         Assert.Equal(first.LevelCount, second.LevelCount);
         Assert.Equal(first.EntryPoint, second.EntryPoint);
         Assert.Equal(first.MaxLevel, second.MaxLevel);

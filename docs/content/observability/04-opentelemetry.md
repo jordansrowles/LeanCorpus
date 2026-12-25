@@ -24,20 +24,27 @@ conventions and how sampling applies.
 | `leancorpus.index.flush` | `index.segment_id`, `index.doc_count` |
 | `leancorpus.index.merge` | `index.segment_id`, `index.segments_merged`, `index.doc_count`, `index.merge.succeeded` |
 | `leancorpus.index.recovery` | `index.recovery.outcome`, `index.recovery.cleanup_orphans`, `index.recovery.commit_count`, `index.recovery.rejected_commits`, `index.recovery.fallback`, `index.commit_generation` |
+| `leancorpus.index.file_check` | none |
 
-Recovery adds an `index.recovery.commit_rejected` event for each commit it does not select, with `index.commit_generation`, `index.recovery.reason`, `index.file_name`, `exception.type` and `exception.message`. The outcome is `selected`, `empty`, `corrupt` or `mapping_failed`.
+A file check adds an `index.file_damaged` event for each damaged file, with `index.segment_id`, `index.file_name` and `exception.message`.
+
+Recovery adds an `index.recovery.commit_rejected` event for each commit it does not select, with `index.commit_generation`, `index.recovery.reason`, `index.file_name`, `exception.type` and `exception.message`. The outcome is `selected`, `empty`, `corrupt`, `mapping_failed`, `access_denied` or `io_error`.
 
 Activities are only allocated when a listener samples them. The table lists the main spans; the
 activity inventory lists all of them.
 
 ## Metrics
 
-`leancorpus.search.duration`, `leancorpus.search.count`, `leancorpus.cache.hits`, `leancorpus.cache.misses`, `leancorpus.index.flush.duration`, `leancorpus.index.merge.duration`, `leancorpus.index.merge.segments`, `leancorpus.index.commit.duration`, `leancorpus.store.sync.duration`, `leancorpus.store.sync.bytes`, `leancorpus.store.sync.files`, `leancorpus.vector.search.exact_scans`, `leancorpus.vector.search.exact_scanned_vectors`, `leancorpus.vector.search.retired_hnsw_exact_scans`, `leancorpus.vector.search.routes`, `leancorpus.vector.graph.wasted_evaluations`, `leancorpus.vector.graph.wasted_duration`, `leancorpus.vector.graph.builds_skipped`, `leancorpus.hnsw.search.duration`, `leancorpus.hnsw.search.nodes_visited`, `leancorpus.hnsw.search.scanned_vectors`, `leancorpus.hnsw.search.exhaustive_fallbacks`, `leancorpus.hnsw.search.selective_filter_scans`, `leancorpus.hnsw.search.selective_filter_vectors_scanned`, `leancorpus.hnsw.build.duration`, `leancorpus.hnsw.build.nodes`, `leancorpus.index.recovery.commit_rejections`, `leancorpus.index.recovery.fallbacks`, `leancorpus.index.recovery.refusals`, and the Store and commit instruments listed in [Store and commit diagnostics](07-store-and-commit-diagnostics.md#metrics).
+`leancorpus.search.duration`, `leancorpus.search.count`, `leancorpus.cache.hits`, `leancorpus.cache.misses`, `leancorpus.index.flush.duration`, `leancorpus.index.merge.duration`, `leancorpus.index.merge.segments`, `leancorpus.index.commit.duration`, `leancorpus.store.sync.duration`, `leancorpus.store.sync.bytes`, `leancorpus.store.sync.files`, `leancorpus.vector.search.exact_scans`, `leancorpus.vector.search.exact_scanned_vectors`, `leancorpus.vector.search.retired_hnsw_exact_scans`, `leancorpus.vector.search.routes`, `leancorpus.vector.graph.wasted_evaluations`, `leancorpus.vector.graph.wasted_duration`, `leancorpus.vector.graph.builds_skipped`, `leancorpus.hnsw.search.duration`, `leancorpus.hnsw.search.nodes_visited`, `leancorpus.hnsw.search.scanned_vectors`, `leancorpus.hnsw.search.exhaustive_fallbacks`, `leancorpus.hnsw.search.selective_filter_scans`, `leancorpus.hnsw.search.selective_filter_vectors_scanned`, `leancorpus.hnsw.build.duration`, `leancorpus.hnsw.build.nodes`, `leancorpus.index.recovery.commit_rejections`, `leancorpus.index.recovery.fallbacks`, `leancorpus.index.recovery.refusals`, `leancorpus.index.file_check.files`, and the Store and commit instruments listed in [Store and commit diagnostics](07-store-and-commit-diagnostics.md#metrics).
 
 The `index.recovery` counters report commits that recovery rejected (tag
 `reason`: `missing_file`, `invalid_data`, `mapping_failed`, `access_denied` or
 `io_error`), recoveries that selected an older commit, and recoveries that
-refused to open the index (tag `outcome`: `corrupt` or `mapping_failed`).
+refused to open the index (tag `outcome`: `corrupt`, `mapping_failed`,
+`access_denied` or `io_error`).
+
+`leancorpus.index.file_check.files` counts files the background check examined
+(tag `outcome`: `valid`, `damaged` or `unreadable`).
 Paths, file names and messages appear only on the trace events.
 
 The `store.sync` instruments time and count the data files each durable commit

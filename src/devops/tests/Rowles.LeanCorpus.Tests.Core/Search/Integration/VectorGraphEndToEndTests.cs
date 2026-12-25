@@ -59,19 +59,23 @@ public sealed class VectorGraphEndToEndTests(TestDirectoryFixture fixture) : ICl
         exactConfig.BuildHnswOnFlush = false;
         Write(exactDirectory, vectors, exactConfig, commitEvery: vectors.Length);
 
-        using var graphSearcher = new IndexSearcher(graphDirectory, SearcherConfig());
-        using var exactSearcher = new IndexSearcher(exactDirectory, SearcherConfig());
+        var graphRoutes = new RouteMetrics();
+        var exactRoutes = new RouteMetrics();
+        using var graphSearcher = new IndexSearcher(graphDirectory, SearcherConfig(graphRoutes));
+        using var exactSearcher = new IndexSearcher(exactDirectory, SearcherConfig(exactRoutes));
         foreach (var query in QueriesNear(vectors, 20, seed: 112))
         {
-            var exact = exactSearcher.Search(new VectorQuery(Field, query, topK: 50), 50)
+            var exact = exactSearcher.Search(new VectorQuery(Field, query, topK: vectors.Length), vectors.Length)
                 .ScoreDocs.ToDictionary(hit => Ordinal(exactSearcher, hit.DocId), hit => hit.Score);
-            foreach (var hit in graphSearcher.Search(new VectorQuery(Field, query, topK: 10), 10).ScoreDocs)
-            {
-                int ordinal = Ordinal(graphSearcher, hit.DocId);
-                if (exact.TryGetValue(ordinal, out float score))
-                    Assert.Equal(score, hit.Score);
-            }
+            Assert.Equal(vectors.Length, exact.Count);
+            var found = graphSearcher.Search(new VectorQuery(Field, query, topK: 10), 10).ScoreDocs;
+            Assert.Equal(10, found.Length);
+            Assert.All(found, hit => Assert.Equal(exact[Ordinal(graphSearcher, hit.DocId)], hit.Score));
         }
+
+        Assert.All(graphRoutes.Routes, static route => Assert.Equal(VectorSearchRoute.Graph, route));
+        Assert.Equal((20, 0), (graphRoutes.Routes.Count, graphRoutes.FallbackSearches));
+        Assert.DoesNotContain(VectorSearchRoute.Graph, exactRoutes.Routes);
     }
 
     [Fact(DisplayName = "Graph: Multiple Segments Select One Global TopK")]

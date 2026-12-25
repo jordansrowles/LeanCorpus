@@ -222,21 +222,28 @@ public sealed class SegmentReaderVectorTests: IDisposable
         }
     }
 
-    [Fact(DisplayName = "SegmentReader: EnsureVectorReaderNoLock Missing Path Returns Null")]
-    public void EnsureVectorReaderNoLock_MissingPath_ReturnsNull()
+    [Fact(DisplayName = "SegmentReader: A missing vector file is reported, not read as an absent field")]
+    public void MissingVectorFile_IsReported()
     {
         var (dir, searcher) = BuildAndOpen(w =>
         {
             var doc = new LeanDocument();
-            doc.Add(new TextField("title", "test", stored: false));
-            doc.Add(new VectorField("embed", new float[] { 1f, 2f, 3f }));
+            doc.Add(new VectorField("embed", new float[] { 0f, 1f, 0f }));
             w.AddDocument(doc);
         });
-        using (dir) using (searcher)
+        using (dir)
         {
-            var reader = searcher.GetSegmentReaders()[0];
-            // "other" was never registered in _vectorPaths, so EnsureVectorReaderNoLock returns null.
-            Assert.Null(reader.GetVector("other", 0));
+            using (searcher)
+                Assert.Equal([0f, 1f, 0f], searcher.GetSegmentReaders()[0].GetVector("embed", 0)!);
+            string file = Assert.Single(Directory.GetFiles(dir.DirectoryPath, "*.vec"));
+            File.Delete(file);
+
+            var error = Assert.Throws<InvalidDataException>(() =>
+            {
+                using var reopened = new IndexSearcher(dir);
+                _ = reopened.GetSegmentReaders()[0].GetVector("embed", 0);
+            });
+            Assert.Contains(Path.GetFileName(file), error.Message, StringComparison.Ordinal);
         }
     }
 }

@@ -259,22 +259,25 @@ public static class PackedIntCodec
             // then the carry from the previous block is broadcast-added.
             ref int outRef = ref MemoryMarshal.GetReference(output);
             int carry = offset;
+            var signs = Vector128<int>.Zero;
 
             for (int i = 0; i < BlockSize; i += Vector128<int>.Count)
             {
                 var v = Vector128.LoadUnsafe(ref outRef, (nuint)i);
+                signs |= v;
 
                 v += Vector128.Shuffle(v, Vector128.Create(4, 0, 1, 2));
                 v += Vector128.Shuffle(v, Vector128.Create(4, 4, 0, 1));
 
                 v += Vector128.Create(carry);
+                signs |= v;
                 Vector128.StoreUnsafe(v, ref outRef, (nuint)i);
                 carry = v.GetElement(3);
             }
 
-            // Lightweight overflow guard: since all deltas are non-negative,
-            // the final sum must be >= offset. A wrap indicates corrupt postings.
-            if (output[BlockSize - 1] < offset)
+            // Adding a non-negative delta to a non-negative sum can only wrap to a negative one,
+            // so a sign bit anywhere means corrupt postings, even if later sums wrap back.
+            if (signs.ExtractMostSignificantBits() != 0)
                 throw new InvalidDataException(
                     "Postings data is corrupt: doc ID delta overflow during prefix-sum integration.");
         }

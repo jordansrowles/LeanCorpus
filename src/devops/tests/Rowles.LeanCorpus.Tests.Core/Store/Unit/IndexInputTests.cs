@@ -131,7 +131,7 @@ public sealed class IndexInputTests : IDisposable
     [Fact(DisplayName = "IndexInput: ReadInt32 Decodes Little-Endian")]
     public void ReadInt32_DecodesLittleEndian()
     {
-        var path = WriteFile("i32.bin", LittleEndianInt32(0x12345678));
+        var path = WriteFile("i32.bin", [0x78, 0x56, 0x34, 0x12]);
         using var input = new IndexInput(path);
         Assert.Equal(0x12345678, input.ReadInt32());
     }
@@ -178,9 +178,9 @@ public sealed class IndexInputTests : IDisposable
     [Fact(DisplayName = "IndexInput: ReadInt64 Decodes Little-Endian")]
     public void ReadInt64_DecodesLittleEndian()
     {
-        var path = WriteFile("i64.bin", LittleEndianInt64(long.MaxValue));
+        var path = WriteFile("i64.bin", [0xEF, 0xCD, 0xAB, 0x90, 0x78, 0x56, 0x34, 0x12]);
         using var input = new IndexInput(path);
-        Assert.Equal(long.MaxValue, input.ReadInt64());
+        Assert.Equal(0x1234567890ABCDEFL, input.ReadInt64());
     }
 
     [Fact(DisplayName = "IndexInput: ReadInt64 Ref-Position Leaves Cursor Unchanged")]
@@ -279,14 +279,21 @@ public sealed class IndexInputTests : IDisposable
     [Fact(DisplayName = "IndexInput: ReadVarIntFast Matches ReadVarInt")]
     public void ReadVarIntFast_MatchesReadVarInt()
     {
-        // Write a 5-byte LEB128 value so the fast path is exercised.
-        var path = WriteFile("varint_fast.bin", [0x80, 0x80, 0x80, 0x80, 0x01]);
+        // One value of each encoded length, then the largest.
+        int[] expected = [5, 300, 1 << 14, 1 << 21, 1 << 28, int.MaxValue];
+        var path = WriteFile("varint_fast.bin",
+        [
+            0x05, 0xAC, 0x02, 0x80, 0x80, 0x01, 0x80, 0x80, 0x80, 0x01,
+            0x80, 0x80, 0x80, 0x80, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0x07,
+        ]);
         using var input = new IndexInput(path);
-        long pos = 0L;
-        var fastResult = input.ReadVarIntFast(ref pos);
-        input.Seek(0);
-        var safeResult = input.ReadVarInt();
-        Assert.Equal(safeResult, fastResult);
+        long position = 0;
+        foreach (int value in expected)
+        {
+            Assert.Equal(value, input.ReadVarIntFast(ref position));
+            Assert.Equal(value, input.ReadVarInt());
+            Assert.Equal(input.Position, position);
+        }
     }
 
     // ── ReadLengthPrefixedString ──────────────────────────────────────────────

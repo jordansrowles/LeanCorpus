@@ -117,17 +117,20 @@ public sealed class MMapDirectoryTests : IClassFixture<TestDirectoryFixture>
         var output = new IndexOutput(filePath);
         output.Dispose();
 
-        var rentedBuffer = ArrayPool<byte>.Shared.Rent(65536);
+        // Rent enough buffers that the one the output gave back is among them.
+        byte[][] rented = Enumerable.Range(0, 64).Select(static _ => ArrayPool<byte>.Shared.Rent(65536)).ToArray();
         try
         {
-            Array.Fill(rentedBuffer, (byte)0x5A);
+            foreach (byte[] buffer in rented)
+                Array.Fill(buffer, (byte)0x5A);
 
             Assert.Throws<ObjectDisposedException>(() => output.WriteByte(0xFF));
-            Assert.Equal((byte)0x5A, rentedBuffer[0]);
+            Assert.All(rented, static buffer => Assert.Equal((byte)0x5A, buffer[0]));
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rentedBuffer);
+            foreach (byte[] buffer in rented)
+                ArrayPool<byte>.Shared.Return(buffer);
         }
     }
 

@@ -59,7 +59,13 @@ public sealed class DataForgeQualificationPlanTests
 
         var failures = plan.Validate(configuration, checkout.RepositoryRoot);
 
+        Assert.Contains(plan.Steps, static step => step.Kind == DataForgeQualificationStepKind.Test);
+        Assert.Contains(plan.Steps, static step => step.Kind == DataForgeQualificationStepKind.Benchmark);
         Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
+
+        // The same plan with one unknown suite is refused.
+        var broken = plan with { Steps = plan.Steps.Select(static step => step.Kind == DataForgeQualificationStepKind.Test ? step with { Suite = "no-such-suite" } : step).ToArray() };
+        Assert.Contains(broken.Validate(configuration, checkout.RepositoryRoot), static failure => failure.Contains("unknown test suite 'no-such-suite'", StringComparison.Ordinal));
     }
 
     [Fact]

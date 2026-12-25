@@ -178,11 +178,10 @@ internal sealed class SortedDocValuesColumn
         if (_bitsPerOrdinal == 0)
             return 0;
 
-        int ordinal = checked((int)_input.ReadPackedUnsigned(
-            _packedDataOffset, documentId, _bitsPerOrdinal));
-        if ((uint)ordinal >= (uint)_terms.Length)
+        ulong ordinal = _input.ReadPackedUnsigned(_packedDataOffset, documentId, _bitsPerOrdinal);
+        if (ordinal >= (ulong)_terms.Length)
             throw new InvalidDataException($"Sorted DocValues ordinal {ordinal} is outside its {_terms.Length}-term dictionary.");
-        return ordinal;
+        return (int)ordinal;
     }
 
     internal string GetValue(int documentId)
@@ -252,6 +251,14 @@ internal sealed class SortedSetDocValuesColumn : IFlatDocValues<string>
 
     public string GetFlatValue(int index) => _terms[_ordinals[index]];
 
+    /// <summary>Whether any document has more than one value.</summary>
+    internal bool HasRepeatedValues => _ordinals.Length > DocumentStarts.CountNonEmpty(_documentStarts, ref _documentsWithValues);
+    private int _documentsWithValues = -1;
+
+    /// <summary>Gets the first or last value of a document that has at least one.</summary>
+    internal string GetBoundaryValue(int documentId, bool last)
+        => _terms[_ordinals[last ? _documentStarts[documentId + 1] - 1 : _documentStarts[documentId]]];
+
     internal IReadOnlyList<int> GetOrdinals(int documentId)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(documentId);
@@ -283,6 +290,26 @@ internal sealed class SortedSetDocValuesColumn : IFlatDocValues<string>
     }
 }
 
+/// <summary>Reads the array that says where each document's values start.</summary>
+internal static class DocumentStarts
+{
+    /// <summary>Counts the documents that have at least one value, once for each column.</summary>
+    internal static int CountNonEmpty(int[] starts, ref int known)
+    {
+        if (known >= 0)
+            return known;
+
+        int count = 0;
+        for (int i = 1; i < starts.Length; i++)
+        {
+            if (starts[i] > starts[i - 1])
+                count++;
+        }
+
+        return known = count;
+    }
+}
+
 /// <summary>Immutable sorted-numeric column backed by packed values and document offsets.</summary>
 internal sealed class SortedNumericDocValuesColumn : IFlatDocValues<double>
 {
@@ -310,6 +337,8 @@ internal sealed class SortedNumericDocValuesColumn : IFlatDocValues<double>
     internal long HeldBytes => RetainedSize.OfArray(_documentStarts.LongLength, sizeof(int));
 
     internal int DocumentCount => _documentStarts.Length - 1;
+    internal int DocumentsWithValues => DocumentStarts.CountNonEmpty(_documentStarts, ref _documentsWithValues);
+    private int _documentsWithValues = -1;
     internal bool HasValues(int documentId)
         => (uint)documentId < (uint)DocumentCount
             && _documentStarts[documentId] < _documentStarts[documentId + 1];
@@ -380,6 +409,8 @@ internal sealed class Int64SortedNumericDocValuesColumn : IFlatDocValues<long>
     internal long HeldBytes => RetainedSize.OfArray(_documentStarts.LongLength, sizeof(int));
 
     internal int DocumentCount => _documentStarts.Length - 1;
+    internal int DocumentsWithValues => DocumentStarts.CountNonEmpty(_documentStarts, ref _documentsWithValues);
+    private int _documentsWithValues = -1;
     internal bool HasValues(int documentId)
         => (uint)documentId < (uint)DocumentCount
             && _documentStarts[documentId] < _documentStarts[documentId + 1];

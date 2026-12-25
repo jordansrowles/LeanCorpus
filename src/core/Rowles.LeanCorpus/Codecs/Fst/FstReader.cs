@@ -251,7 +251,7 @@ public sealed class FstReader
 
             if (arc.HasTarget)
             {
-                long childAddr = arc.Target;
+                long childAddr = EarlierNode(arc.Target, frame.NodeAddr);
                 if (TryGetFinalOutput(childAddr, out long childFinal))
                 {
                     Span<byte> kBuf = childKeyLen <= MaxStackKey ? stackalloc byte[childKeyLen] : new byte[childKeyLen];
@@ -322,7 +322,7 @@ public sealed class FstReader
 
             if (arc.HasTarget)
             {
-                long childAddr = arc.Target;
+                long childAddr = EarlierNode(arc.Target, frame.NodeAddr);
                 if (TryGetFinalOutput(childAddr, out long childFinal) && automaton.IsAccept(nextState))
                 {
                     Span<byte> kBuf = childKeyLen <= MaxStackKey ? stackalloc byte[childKeyLen] : new byte[childKeyLen];
@@ -406,7 +406,7 @@ public sealed class FstReader
                 long childOutput = accumulatedOutput + arc.Output;
                 if (arc.HasTarget)
                 {
-                    long childAddr = arc.Target;
+                    long childAddr = EarlierNode(arc.Target, nodeAddr);
                     if (TryGetFinalOutput(childAddr, out long childFinal) && automaton.IsAccept(nextState))
                         sink.Add(childOutput + childFinal);
                     CollectIntersectRecursive(childAddr, nextState, childOutput, automaton, sink);
@@ -472,7 +472,7 @@ public sealed class FstReader
             long childOutput = accumulatedOutput + arc.Output;
             if (arc.HasTarget)
             {
-                long childAddr = arc.Target;
+                long childAddr = EarlierNode(arc.Target, nodeAddr);
                 if (TryGetFinalOutput(childAddr, out long childFinal))
                     sink.Add(childOutput + childFinal);
                 CollectOutputsRecursive(childAddr, childOutput, sink, skipLineFeed);
@@ -567,7 +567,7 @@ public sealed class FstReader
 
             if (arc.HasTarget)
             {
-                long childAddr = arc.Target;
+                long childAddr = EarlierNode(arc.Target, nodeAddr);
                 if (contains)
                 {
                     if (TryGetFinalOutput(childAddr, out long matchedFinal))
@@ -638,7 +638,7 @@ public sealed class FstReader
 
             if (arc.HasTarget)
             {
-                long childAddr = arc.Target;
+                long childAddr = EarlierNode(arc.Target, nodeAddr);
                 if (contains && TryGetFinalOutput(childAddr, out long childFinal))
                     sink.Add((keyBuf[..childKeyLen].ToArray(), childOutput + childFinal));
                 CollectContainsKeysRecursive(childAddr, childOutput, ref keyBuf, ref rented, childKeyLen, needle, contains, sink);
@@ -716,7 +716,7 @@ public sealed class FstReader
 
             if (arc.HasTarget)
             {
-                long childAddr = arc.Target;
+                long childAddr = EarlierNode(arc.Target, frame.NodeAddr);
                 if (TryGetFinalOutput(childAddr, out long childFinal) && automaton.IsAccept(nextState))
                     yield return (childOutput + childFinal, nextState);
 
@@ -777,7 +777,7 @@ public sealed class FstReader
 
             if (arc.HasTarget)
             {
-                long childAddr = arc.Target;
+                long childAddr = EarlierNode(arc.Target, frame.NodeAddr);
                 if (TryGetFinalOutput(childAddr, out long childFinal))
                     yield return childOutput + childFinal;
 
@@ -848,7 +848,7 @@ public sealed class FstReader
 
             if (arc.HasTarget)
             {
-                long childAddr = arc.Target;
+                long childAddr = EarlierNode(arc.Target, frame.NodeAddr);
                 if (TryGetFinalOutput(childAddr, out long childFinal))
                 {
                     if (ContainsBytes(keyBuf.AsSpan(0, childKeyLen), needle))
@@ -982,6 +982,13 @@ public sealed class FstReader
         }
         return false;
     }
+
+    /// <summary>
+    /// Returns an arc's target. A node is written after every node it leads to, so any other target is damage,
+    /// and following it could go round for ever.
+    /// </summary>
+    private static long EarlierNode(long target, long nodeAddr)
+        => target < nodeAddr ? target : throw new InvalidDataException("The term dictionary is damaged: a node leads to itself or to a later one.");
 
     private Arc DecodeArc(ref int pos)
     {

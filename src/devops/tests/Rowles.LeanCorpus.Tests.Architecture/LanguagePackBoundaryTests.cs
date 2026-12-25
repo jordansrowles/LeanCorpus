@@ -38,6 +38,8 @@ public sealed class LanguagePackBoundaryTests
                 Assert.NotNull(property);
                 Assert.True(property.GetMethod!.IsStatic);
                 Assert.Null(property.SetMethod);
+                // The data's name and version, then the start of its SHA-256.
+                Assert.Matches("^[a-z-]+/[0-9a-z.-]+\\+sha256:[0-9a-f]{16}$", (string)property.GetValue(null)!);
             }
         }
     }

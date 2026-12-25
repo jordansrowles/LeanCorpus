@@ -17,6 +17,25 @@ public sealed class SnowballWorkspaceTests
     }
 
     [Fact]
+    public void Verify_ReportsEditedMissingAndUnexpectedFiles()
+    {
+        var copy = CopyWorkspace();
+        copy.Write(copy.Plan(AnalysisVersionRequests.None));
+        Assert.Empty(copy.Verify());
+        string[] files = Directory.GetFiles(copy.GeneratedRoot, "*.cs").Order(StringComparer.Ordinal).ToArray();
+
+        File.AppendAllText(files[0], "// edited\n");
+        File.Delete(files[1]);
+        File.WriteAllText(Path.Combine(copy.GeneratedRoot, "Unexpected.cs"), "");
+
+        var problems = copy.Verify();
+        Assert.Equal(3, problems.Count);
+        Assert.Contains(problems, problem => problem.StartsWith(Path.GetFileName(files[0]) + " differs", StringComparison.Ordinal));
+        Assert.Contains(problems, problem => problem == Path.GetFileName(files[1]) + " is missing.");
+        Assert.Contains(problems, static problem => problem == "Unexpected.cs is not produced by the generator.");
+    }
+
+    [Fact]
     public void FingerprintCorpusChange_FailsWithoutRecordedFingerprints()
     {
         var copy = CopyWorkspace();

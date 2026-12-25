@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Text.Json;
 using Rowles.LeanCorpus.Index.Backup;
 using Rowles.LeanCorpus.Search;
@@ -43,8 +43,8 @@ public sealed class TwoCopyAcceptanceTests
             Assert.Equal(sourceView.ContentToken, targetView.ContentToken);
             Assert.Equal(sourceView.CommitGeneration, targetView.CommitGeneration);
 
-            await AssertEquivalentAsync(executor, source, target, new TermQueryDefinition("content", "searchable"));
-            await AssertEquivalentAsync(executor, source, target, new TermQueryDefinition("group", "even"));
+            await AssertEquivalentAsync(executor, source, target, new TermQueryDefinition("content", "searchable"), 10_000);
+            await AssertEquivalentAsync(executor, source, target, new TermQueryDefinition("group", "even"), 5_000);
         }
         finally
         {
@@ -317,11 +317,13 @@ public sealed class TwoCopyAcceptanceTests
         LocalIndexExecutor executor,
         LocalIndexHandle source,
         LocalIndexHandle target,
-        QueryDefinition query)
+        QueryDefinition query,
+        int expectedTotal)
     {
         SearchResponse sourceResponse = await SearchAsync(executor, source, query);
         SearchResponse targetResponse = await SearchAsync(executor, target, query);
-        Assert.Equal(sourceResponse.TotalHits, targetResponse.TotalHits);
+        Assert.Equal((expectedTotal, expectedTotal), ((int)sourceResponse.TotalHits, (int)targetResponse.TotalHits));
+        Assert.Equal(20, sourceResponse.Hits.Count);
         Assert.Equal(
             sourceResponse.Hits.Select(static hit => hit.DocumentId),
             targetResponse.Hits.Select(static hit => hit.DocumentId));

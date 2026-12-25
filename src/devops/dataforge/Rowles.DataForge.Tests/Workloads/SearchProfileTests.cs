@@ -117,7 +117,10 @@ public sealed class SearchProfileTests
     {
         var profile = new LeanCorpusSearchProfile();
         var options = new DataForgeGenerationOptions(42, 1_000);
-        Assert.Equal(WritePrefix(profile, options, 1_000), WritePrefix(profile, options, 1_000));
+        string hash = WritePrefix(profile, options, 1_000);
+        Assert.Equal(hash, WritePrefix(profile, options, 1_000));
+        Assert.NotEqual(hash, WritePrefix(profile, options, 999));
+        Assert.NotEqual(hash, WritePrefix(profile, new DataForgeGenerationOptions(43, 1_000), 1_000));
     }
 
     private static string WritePrefix(LeanCorpusSearchProfile profile, DataForgeGenerationOptions options, int count)

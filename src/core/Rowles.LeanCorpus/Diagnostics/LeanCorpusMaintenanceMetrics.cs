@@ -40,6 +40,14 @@ internal static class LeanCorpusMaintenanceMetrics
     internal static void RecordRecoveryRefusal(string outcome)
         => RecoveryRefusals.Add(1, new TagList { { "outcome", outcome } });
 
+    private static readonly Counter<long> FileChecks = Meter.CreateCounter<long>(
+        "leancorpus.index.file_check.files",
+        unit: "{file}",
+        description: "Index files whose contents the background check examined, by bounded outcome.");
+
+    internal static void RecordFileCheck(string outcome)
+        => FileChecks.Add(1, new TagList { { "outcome", outcome } });
+
     private static readonly Counter<long> FormatInspectCount = Meter.CreateCounter<long>(
         "leancorpus.index.format.inspect.count",
         unit: "{operation}",

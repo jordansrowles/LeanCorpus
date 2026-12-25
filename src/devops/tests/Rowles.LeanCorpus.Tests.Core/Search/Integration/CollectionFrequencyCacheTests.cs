@@ -43,6 +43,9 @@ public sealed class CollectionFrequencyCacheTests
 
             var first = searcher.Search(new TermQuery("body", terms[0]), 1, TestContext.Current.CancellationToken);
             Assert.Equal(1, first.TotalHits);
+            // Every term occurs once in the only document, so its collection probability is 1 / 1,026.
+            const double mu = 2_000, length = maximumEntries + 2;
+            Assert.Equal(Math.Log((1 + mu / length) / (length + mu)), first.ScoreDocs[0].Score, 1e-4);
             for (int i = 1; i < terms.Length; i++)
             {
                 var result = searcher.Search(new TermQuery("body", terms[i]), 1, TestContext.Current.CancellationToken);

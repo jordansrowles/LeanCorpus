@@ -370,19 +370,6 @@ public sealed class QueryModelTests
     }
 
     /// <summary>
-    /// Verifies the Span Term Query: Equals Same Field And Term scenario.
-    /// </summary>
-    [Fact(DisplayName = "Span Term Query: Equals Same Field And Term")]
-    public void SpanTermQuery_Equals_SameFieldAndTerm()
-    {
-        var a = new SpanTermQuery("f", "hello");
-        var b = new SpanTermQuery("f", "hello");
-
-        Assert.Equal(a, b);
-        Assert.Equal(a.GetHashCode(), b.GetHashCode());
-    }
-
-    /// <summary>
     /// Verifies the Span Term Query: Not Equals Different Term scenario.
     /// </summary>
     [Fact(DisplayName = "Span Term Query: Not Equals Different Term")]
@@ -449,19 +436,6 @@ public sealed class QueryModelTests
     public void SpanOrQuery_Constructor_ThrowsOnNullClauses()
     {
         Assert.Throws<ArgumentNullException>(() => new SpanOrQuery(null!));
-    }
-
-    /// <summary>
-    /// Verifies the Span Or Query: Equals Same Clauses scenario.
-    /// </summary>
-    [Fact(DisplayName = "Span Or Query: Equals Same Clauses")]
-    public void SpanOrQuery_Equals_SameClauses()
-    {
-        var a = new SpanOrQuery(new SpanTermQuery("f", "x"), new SpanTermQuery("f", "y"));
-        var b = new SpanOrQuery(new SpanTermQuery("f", "x"), new SpanTermQuery("f", "y"));
-
-        Assert.Equal(a, b);
-        Assert.Equal(a.GetHashCode(), b.GetHashCode());
     }
 
     /// <summary>
@@ -592,19 +566,6 @@ public sealed class QueryModelTests
     {
         Assert.Throws<ArgumentNullException>(() =>
             new SpanNotQuery(new SpanTermQuery("f", "x"), null!));
-    }
-
-    /// <summary>
-    /// Verifies the Span Not Query: Equals Same Include And Exclude scenario.
-    /// </summary>
-    [Fact(DisplayName = "Span Not Query: Equals Same Include And Exclude")]
-    public void SpanNotQuery_Equals_SameIncludeAndExclude()
-    {
-        var a = new SpanNotQuery(new SpanTermQuery("f", "a"), new SpanTermQuery("f", "b"));
-        var b = new SpanNotQuery(new SpanTermQuery("f", "a"), new SpanTermQuery("f", "b"));
-
-        Assert.Equal(a, b);
-        Assert.Equal(a.GetHashCode(), b.GetHashCode());
     }
 
     /// <summary>

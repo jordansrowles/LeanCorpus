@@ -38,15 +38,22 @@ public sealed class CompressionFuzzTests : IClassFixture<ChaosDirectoryFixture>
         Assert.Empty(decompressed);
     }
 
-    [Property(MaxTest = 30)]
-    public void IncompressibleRandomData_DecompressesCorrectly(byte[] data)
+    [Theory(DisplayName = "Compression shrinks repetitive data and restores data it cannot shrink")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RandomAndRepetitiveData_AreRestored(bool random)
     {
-        var codec = Codec.WithCompression(
-            Codec.BytesOwned(data.Length));
+        var data = new byte[4096];
+        if (random)
+            new Random(17).NextBytes(data); // NOSONAR: S2245, a seeded generator makes the data reproducible; nothing here is security-sensitive.
+        var codec = Codec.WithCompression(Codec.BytesOwned(data.Length));
 
         byte[] compressed = Codec.EncodeToArray(codec, data);
-        byte[] decompressed = Codec.Decode(codec, compressed);
 
-        Assert.Equal(data, decompressed);
+        if (random)
+            Assert.True(compressed.Length >= data.Length, $"{compressed.Length} bytes");
+        else
+            Assert.True(compressed.Length < data.Length / 10, $"{compressed.Length} bytes");
+        Assert.Equal(data, Codec.Decode(codec, compressed));
     }
 }

@@ -37,7 +37,8 @@ internal sealed class DocumentsWriterPerThread : IDisposable
     /// <summary>Stored-field name-to-ID mapping transferred to a detached flush snapshot.</summary>
     internal Dictionary<string, int> StoredFieldNameToId => _storedFieldNameToId;
 
-    internal HashSet<int>? ParentDocIds;
+    /// <summary>The first child and the parent of each document block, in document order.</summary>
+    internal List<(int First, int Parent)>? Blocks;
 
     // Stored fields as a flat struct-of-arrays buffer (mirrors the main writer).
     // StoredDocStarts[d] = start index into StoredFieldIds/StoredValues for doc d.
@@ -49,6 +50,9 @@ internal sealed class DocumentsWriterPerThread : IDisposable
 
     internal Dictionary<string, NumericColumn<double>> NumericColumns = new();
     internal Dictionary<string, NumericColumn<long>> Int64Columns = new();
+    // Earlier values of a repeated numeric field, written as companion points (ADR065).
+    internal Dictionary<string, List<(int DocId, double Value)>> NumericExtraPoints = new(StringComparer.Ordinal);
+    internal Dictionary<string, List<(int DocId, long Value)>> Int64ExtraPoints = new(StringComparer.Ordinal);
     internal Dictionary<string, List<string?>> SortedDocValues = new(StringComparer.Ordinal);
     internal Dictionary<string, Dictionary<int, List<string>>> SortedSetDocValues = new(StringComparer.Ordinal);
     internal Dictionary<string, Dictionary<int, List<byte[]>>> BinaryDocValues = new(StringComparer.Ordinal);
@@ -163,6 +167,8 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         _bufferUsages = new(StringComparer.Ordinal);
         NumericColumns = new();
         Int64Columns = new();
+        NumericExtraPoints = new(StringComparer.Ordinal);
+        Int64ExtraPoints = new(StringComparer.Ordinal);
         SortedDocValues = new(StringComparer.Ordinal);
         SortedSetDocValues = new(StringComparer.Ordinal);
         BinaryDocValues = new(StringComparer.Ordinal);
@@ -173,7 +179,7 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         FieldNames = new(StringComparer.Ordinal);
         DocTokenCounts = new(StringComparer.Ordinal);
         FieldBoosts = new(StringComparer.Ordinal);
-        ParentDocIds = null;
+        Blocks = null;
         DocCount = 0;
         DocSequences = [];
         _estimatedRamBytes = 0;
@@ -568,8 +574,9 @@ internal sealed class DocumentsWriterPerThread : IDisposable
                         GeoPointDocValues.GetFieldName(gf.Name),
                         localDocId,
                         geoPointDocValue);
-                    IndexNumericField(gf.LatFieldName, gf.Latitude, localDocId, gf.StoreDocValues);
-                    IndexNumericField(gf.LonFieldName, gf.Longitude, localDocId, gf.StoreDocValues);
+                    // Latitude and longitude points cannot be paired across repeats, so a repeated point keeps only the last.
+                    IndexNumericField(gf.LatFieldName, gf.Latitude, localDocId, gf.StoreDocValues, keepEarlierValues: false);
+                    IndexNumericField(gf.LonFieldName, gf.Longitude, localDocId, gf.StoreDocValues, keepEarlierValues: false);
                     if (gf.IsStored)
                     {
                         AppendStored(gf.Name, StoredFieldValue.FromString(gf.Value), storeDocValues: false);
@@ -668,15 +675,10 @@ internal sealed class DocumentsWriterPerThread : IDisposable
                 throw new ArgumentException("Prepared spatial document count does not match the document block.", nameof(preparedSpatialShapes));
             // A block takes contiguous numbers, so a delete precedes or follows all of it.
             _nextBlockSequence = SequenceSource?.Reserve(block.Count) ?? 0;
+            int first = DocCount;
             for (int i = 0; i < block.Count; i++)
-            {
                 AddDocumentCore(block[i], preparedSpatialShapes[i]);
-                if (i == block.Count - 1)
-                {
-                    ParentDocIds ??= [];
-                    ParentDocIds.Add(DocCount - 1);
-                }
-            }
+            (Blocks ??= []).Add((first, DocCount - 1));
         }
         finally
         {
@@ -850,17 +852,28 @@ internal sealed class DocumentsWriterPerThread : IDisposable
                 SortedDocValues[fieldName] = dvList;
             }
             while (dvList.Count <= docId) dvList.Add(null);
+
+            // The sorted column holds one value per document. A sort by the lowest or highest needs them all, so a
+            // document with several also keeps them in the sorted-set column, which faceting fills for every document.
+            if ((usage & FieldUsage.Facet) == 0 && dvList[docId] is { } earlier)
+            {
+                if (!SortedSetDocValues.TryGetValue(fieldName, out var sets) || !sets.ContainsKey(docId))
+                    AddSortedSetDocValue(fieldName, docId, earlier);
+                AddSortedSetDocValue(fieldName, docId, value);
+            }
             dvList[docId] = value;
         }
         if ((usage & FieldUsage.Facet) != 0)
             AddSortedSetDocValue(fieldName, docId, value);
     }
 
-    private void IndexNumericField(string fieldName, double value, int docId, bool storeDocValues)
+    private void IndexNumericField(string fieldName, double value, int docId, bool storeDocValues, bool keepEarlierValues = true)
     {
         FieldNames.Add(fieldName);
         if (!NumericColumns.TryGetValue(fieldName, out var column))
             NumericColumns[fieldName] = column = new NumericColumn<double>(storeDocValues);
+        if (keepEarlierValues && column.TryGetLatest(docId, out double earlier))
+            AddExtraPoint(NumericExtraPoints, fieldName, docId, earlier);
         column.Add(docId, value, storeDocValues);
         _estimatedRamBytes += 24;
     }
@@ -882,11 +895,21 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         values.Add(value);
     }
 
+    private void AddExtraPoint<T>(Dictionary<string, List<(int DocId, T Value)>> extras, string fieldName, int docId, T value)
+    {
+        if (!extras.TryGetValue(fieldName, out var points))
+            extras[fieldName] = points = [];
+        points.Add((docId, value));
+        _estimatedRamBytes += 16;
+    }
+
     private void IndexInt64Field(string fieldName, long value, int docId, bool storeDocValues)
     {
         FieldNames.Add(fieldName);
         if (!Int64Columns.TryGetValue(fieldName, out var column))
             Int64Columns[fieldName] = column = new NumericColumn<long>(storeDocValues);
+        if (column.TryGetLatest(docId, out long earlier))
+            AddExtraPoint(Int64ExtraPoints, fieldName, docId, earlier);
         column.Add(docId, value, storeDocValues);
         _estimatedRamBytes += 24;
     }

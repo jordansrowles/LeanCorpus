@@ -24,6 +24,7 @@ public sealed class CanonicalInt8VectorTests : IClassFixture<TestDirectoryFixtur
         Assert.Equal(QuantisedVectorStorageKind.BbqOsqCanonicalInt8, reader.StorageKind);
         Span<float> decoded = stackalloc float[dimension];
         Span<byte> record = stackalloc byte[CanonicalInt8VectorMetadata.Size + dimension];
+        var rows = new HashSet<string>();
         for (int docId = 0; docId < docCount; docId++)
         {
             CanonicalInt8VectorMetadata metadata = reader.GetCanonicalMetadata(docId);
@@ -32,10 +33,16 @@ public sealed class CanonicalInt8VectorTests : IClassFixture<TestDirectoryFixtur
             reader.ReadVector(docId, decoded);
 
             Assert.Equal(codes.ToArray(), record[CanonicalInt8VectorMetadata.Size..].ToArray());
+            if (reader.HasVector(docId))
+                Assert.True(rows.Add(Convert.ToHexString(record)), $"Document {docId} has another document's row.");
+            else
+                Assert.All(record.ToArray(), static value => Assert.Equal(0, value));
             Assert.Equal(codes.ToArray().Sum(static code => (int)code), metadata.SumOfCodes);
             for (int index = 0; index < dimension; index++)
                 Assert.Equal((float)((double)metadata.Offset + (double)metadata.Scale * codes[index]), decoded[index]);
         }
+
+        Assert.True(rows.Count > 1);
 
         // Warm the exact measured path, including the allocation counter, on the
         // same dedicated thread. Keep the runner and task setup outside the sample.

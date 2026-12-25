@@ -14,7 +14,9 @@ public sealed class TestInfrastructureBoundaryTests
     {
         string root = RepositoryPaths.FromRoot("src", "devops", "tests", "Rowles.LeanCorpus.Tests.Shared", component);
         var failures = new List<string>();
-        foreach (string path in Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
+        string[] files = Directory.GetFiles(root, "*.cs", SearchOption.AllDirectories);
+        Assert.NotEmpty(files);
+        foreach (string path in files)
         {
             foreach (string name in ForbiddenReferences(File.ReadAllText(path), component))
                 failures.Add($"{Path.GetFileName(path)} references {name}");

@@ -105,6 +105,7 @@ internal static class SegmentMergeSpatialWriter
                     points.Add((value, docId));
                 bkdData[field] = points;
             }
+            AddCompanionPoints(ctx.NumericFields, ctx.SortedNumericDocValues, ctx.NumericCompanionPoints, ctx.GeoCoordinateFields, bkdData);
             BKDWriter.Write(basePath + ".bkd", bkdData, maxLeafSize);
         }
 
@@ -118,7 +119,64 @@ internal static class SegmentMergeSpatialWriter
                     points.Add((value, docId));
                 int64BkdData[field] = points;
             }
+            AddCompanionPoints(ctx.Int64Fields, ctx.Int64SortedDocValues, ctx.Int64CompanionPoints, ctx.GeoCoordinateFields, int64BkdData);
             Int64BKDWriter.Write(basePath + ".bkdl", int64BkdData, maxLeafSize);
+        }
+    }
+
+    /// <summary>
+    /// Writes the earlier values of repeated numeric fields as companion points (ADR065). A document with several
+    /// multi-valued doc values takes them from there, less one occurrence of its scalar value, which repairs
+    /// segments written before companion points existed. Other documents keep the companion points copied from
+    /// their source segment, which covers fields indexed without doc values.
+    /// </summary>
+    private static void AddCompanionPoints<T>(
+        Dictionary<string, Dictionary<int, T>> scalarFields,
+        Dictionary<string, IReadOnlyList<T>?[]> multiValued,
+        Dictionary<string, List<(int DocId, T Value)>> copied,
+        HashSet<string> geoCoordinateFields,
+        Dictionary<string, List<(T Value, int DocId)>> bkdData)
+        where T : struct
+    {
+        var comparer = EqualityComparer<T>.Default;
+        foreach (var (field, scalarValues) in scalarFields)
+        {
+            if (geoCoordinateFields.Contains(field))
+                continue;
+
+            var points = new List<(T Value, int DocId)>();
+            HashSet<int>? fromDocValues = null;
+            if (multiValued.TryGetValue(field, out var columns))
+            {
+                for (int docId = 0; docId < columns.Length; docId++)
+                {
+                    if (columns[docId] is not { Count: > 1 } values || !scalarValues.TryGetValue(docId, out T last))
+                        continue;
+                    bool skippedLast = false;
+                    foreach (T value in values)
+                    {
+                        if (!skippedLast && comparer.Equals(value, last))
+                        {
+                            skippedLast = true;
+                            continue;
+                        }
+                        points.Add((value, docId));
+                    }
+                    (fromDocValues ??= []).Add(docId);
+                }
+            }
+
+            if (copied.TryGetValue(field, out var copiedPoints))
+            {
+                foreach (var (docId, value) in copiedPoints)
+                {
+                    if (fromDocValues is null || !fromDocValues.Contains(docId))
+                        points.Add((value, docId));
+                }
+            }
+
+            if (points.Count > 0)
+                bkdData[NumericPointFields.Companion(field)] = points;
         }
     }
 

@@ -165,7 +165,12 @@ public static partial class IndexCheckerCli
                 });
             var dto = CliRestoreResultDto.FromResult(result);
             WriteCliResult(outputPath, json, output, dto, writer => WriteRestoreText(writer, dto));
-            return dto.IsHealthy ? CliExitCodes.Success : CliExitCodes.ValidationErrors;
+            return CliExitCodes.Success;
+        }
+        catch (InvalidDataException ex) when (ex.Data.Contains(nameof(IndexCheckResult)))
+        {
+            error.WriteLine(ex.Message);
+            return CliExitCodes.ValidationErrors;
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
         {

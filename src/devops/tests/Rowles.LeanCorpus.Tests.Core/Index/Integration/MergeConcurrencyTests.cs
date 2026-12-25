@@ -1,4 +1,5 @@
 using Rowles.LeanCorpus.Tests.Shared.Concurrency;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using Rowles.LeanCorpus.Document;
@@ -75,12 +76,68 @@ public sealed class MergeConcurrencyTests : IClassFixture<TestDirectoryFixture>
             .Select(static group => group.Sum(static segment => segment.LiveDocCount))
             .ToArray();
 
-        writer.ForceMerge(3);
+        // A merge that may run beside others waits for a second one to start.
+        var mergeThreads = new ConcurrentDictionary<int, bool>();
+        using var secondStarted = new ManualResetEventSlim();
+        using (var hooks = new WriterTestHooks(writer))
+        {
+            hooks.MergeCheckpoint = _ =>
+            {
+                if (!mergeThreads.TryAdd(Environment.CurrentManagedThreadId, true) || maxConcurrentMerges == 1)
+                    return;
+                if (mergeThreads.Count >= 2)
+                    secondStarted.Set();
+                secondStarted.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+            };
+            writer.ForceMerge(3);
+        }
 
+        Assert.Equal(maxConcurrentMerges > 1, secondStarted.IsSet);
+        Assert.Equal(maxConcurrentMerges > 1, mergeThreads.Count > 1);
         Assert.Equal(generation + 1, writer.CommitGeneration);
         Assert.Equal(expectedGroups, writer.CommittedSegments.Select(static segment => segment.LiveDocCount));
         Assert.Equal(before, IdsInDocOrder(path));
         Assert.DoesNotContain(3, before);
+    }
+
+    [Theory(DisplayName = "Background Merge: MaxConcurrentMerges Limits How Many Start Together")]
+    [InlineData(1, 0)]
+    [InlineData(2, 2)]
+    [InlineData(3, 4)]
+    public void MaxConcurrentMerges_LimitsMergesStartedTogether(int limit, int mostReserved)
+    {
+        using var directory = new MMapDirectory(SubDir($"limit-{limit}"));
+        var policy = new ReservationPolicy();
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { MergePolicy = policy, MaxConcurrentMerges = limit });
+        for (int batch = 0; batch < 8; batch++)
+        {
+            writer.AddDocument(Doc(batch));
+            writer.Commit();
+        }
+
+        // The policy is asked once for every merge that may start, and is told which segments the others reserved.
+        policy.Enabled = true;
+        lock (writer.WriteLock)
+        {
+            MergeScheduler.ScheduleBackgroundMerge(writer);
+            Assert.Equal(mostReserved, policy.MostReserved);
+        }
+        writer.WaitForMerges(TestContext.Current.CancellationToken);
+    }
+
+    private sealed class ReservationPolicy : IMergePolicy
+    {
+        public bool Enabled { get; set; }
+
+        public int MostReserved { get; private set; }
+
+        public IReadOnlyList<SegmentInfo> FindMerges(IReadOnlyList<SegmentInfo> segments, IReadOnlySet<string> protectedSegmentIds)
+        {
+            if (!Enabled)
+                return [];
+            MostReserved = Math.Max(MostReserved, protectedSegmentIds.Count);
+            return [.. segments.Where(segment => !protectedSegmentIds.Contains(segment.SegmentId)).Take(2)];
+        }
     }
 
     [Fact(DisplayName = "Merge Cascade: Adoption Schedules The Next Merge Without A Commit")]

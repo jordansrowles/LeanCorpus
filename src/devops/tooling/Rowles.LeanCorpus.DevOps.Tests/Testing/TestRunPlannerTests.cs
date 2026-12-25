@@ -38,20 +38,21 @@ public sealed class TestRunPlannerTests
     }
 
     [Theory]
-    [InlineData(0, "integration", "off", "100s", "")]
-    [InlineData(1, "missing", "off", "100s", "")]
-    [InlineData(1, "integration", "forever", "100s", "")]
-    [InlineData(1, "integration", "off", "", "")]
-    [InlineData(1, "integration", "off", "100s", "HEAD")]
-    public async Task RejectsInvalidOptionsBeforeAnyChildRuns(int count, string profile, string timeout, string hangTimeout, string commit)
+    [InlineData(0, "integration", "off", "100s", "", "must be a positive integer")]
+    [InlineData(1, "missing", "off", "100s", "", "Unknown test profile 'missing'")]
+    [InlineData(1, "integration", "forever", "100s", "", "must be a duration")]
+    [InlineData(1, "integration", "off", "", "", "must be a duration")]
+    [InlineData(1, "integration", "off", "100s", "HEAD", "valid only for the affected suite")]
+    public async Task RejectsInvalidOptionsBeforeAnyChildRuns(int count, string profile, string timeout, string hangTimeout, string commit, string expected)
     {
         var (checkout, configuration) = Load();
         var planner = new TestRunPlanner(configuration, new AffectedSelectionService(new RejectProcessRunner()));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => planner.PlanAsync(checkout, new TestRunOptions
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => planner.PlanAsync(checkout, new TestRunOptions
         {
             Selection = new TestTargetRequest { Suites = ["core"] }, Count = count, Profile = profile,
             ProcessTimeout = timeout, HangTimeout = hangTimeout, Commit = commit
         }, TestContext.Current.CancellationToken));
+        Assert.Contains(expected, error.Message, StringComparison.Ordinal);
     }
 
     [Fact]

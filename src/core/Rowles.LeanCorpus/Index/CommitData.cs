@@ -84,19 +84,27 @@ internal sealed class SegmentCommitState
 
     public long? EarliestSoftDeleteTimestamp { get; set; }
 
+    /// <summary>
+    /// The CRC-32 of the segment's <c>.seg</c> file (ADR067). Null for commits written before it was recorded.
+    /// </summary>
+    public uint? MetadataChecksum { get; set; }
+
     internal static SegmentCommitState FromSegmentInfo(Segment.SegmentInfo segment)
         => new()
         {
             SegmentId = segment.SegmentId,
             DelGeneration = segment.DelGeneration,
             LiveDocCount = segment.LiveDocCount,
-            EarliestSoftDeleteTimestamp = segment.EarliestSoftDeleteTimestamp
+            EarliestSoftDeleteTimestamp = segment.EarliestSoftDeleteTimestamp,
+            MetadataChecksum = segment.MetadataChecksum
         };
 
     internal void ApplyTo(Segment.SegmentInfo segment)
     {
         if (!string.Equals(SegmentId, segment.SegmentId, StringComparison.Ordinal))
             throw new InvalidDataException($"Commit state names segment '{SegmentId}', but metadata names '{segment.SegmentId}'.");
+        if (MetadataChecksum is { } expected && segment.MetadataChecksum is { } actual && actual != expected)
+            throw new InvalidDataException($"Segment metadata file '{SegmentId}.seg' is damaged: its checksum is {actual:x8}, but the commit records {expected:x8}.");
         if (LiveDocCount > segment.DocCount)
             throw new InvalidDataException($"Commit state for segment '{SegmentId}' has LiveDocCount={LiveDocCount}, greater than DocCount={segment.DocCount}.");
 

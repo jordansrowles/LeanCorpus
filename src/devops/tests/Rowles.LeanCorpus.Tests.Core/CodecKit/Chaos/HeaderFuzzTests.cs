@@ -68,7 +68,8 @@ public sealed class HeaderFuzzTests : IClassFixture<ChaosDirectoryFixture>
         using var input = new IndexInput(path);
         var result = CodecFileHeader.Read(input, CodecFormats.TermDictionary);
 
-        Assert.Equal(CodecFormats_decode_version(CodecFormats.TermDictionary), result.Version);
+        Assert.Equal(1, result.Version);
+        Assert.Equal(1, File.ReadAllBytes(path)[0]);
         Assert.Equal(body, result.Body);
     }
 

@@ -33,7 +33,7 @@ internal sealed class PhysicalIndexRuntime : IDisposable, IAsyncDisposable, ILif
         {
             if (writerConfig is not null)
                 _writer = new IndexWriter(_directory, writerConfig);
-            _searchers = new SearcherManager(_directory, searcherConfig);
+            _searchers = new SearcherManager(_directory, searcherConfig, writerConfig?.ChosenSimilarity);
             _searchers.RefreshFailed += (_, failure) => RecordFailure("refresh", failure.Error);
             _state = PhysicalIndexRuntimeState.Open;
         }

@@ -209,14 +209,15 @@ public sealed class VectorGraphTests
     {
         var vectors = NormaliseAll(Clustered(2_000, 16, clusters: 10, spread: 0.2f, seed: 61));
         using var graph = Build(vectors, Default, seed: 6, normalised: true);
+        var source = new CountingVectorSource(vectors);
         var none = new HashSetBitSet([]);
         var results = new List<VectorGraphHit>();
 
-        var stats = graph.Search(Normalise(vectors[0]), new ArrayVectorSource(vectors), k: 10, ef: 64, none,
-            evaluationBudget: 300, results);
+        var stats = graph.Search(Normalise(vectors[0]), source, k: 10, ef: 64, none, evaluationBudget: 300, results);
 
         Assert.True(stats.BudgetExceeded);
-        Assert.True(stats.DistanceEvaluations <= 300);
+        Assert.InRange(source.Reads, 1, 300);
+        Assert.Equal(source.Reads, stats.DistanceEvaluations);
         Assert.Empty(results);
     }
 

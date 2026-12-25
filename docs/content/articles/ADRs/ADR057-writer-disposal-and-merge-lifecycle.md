@@ -52,6 +52,13 @@ Issue #139 and its follow-up #145 found four lifecycle faults in `IndexWriter`:
 5. **`IndexWriter.WaitForMerges(CancellationToken)`** blocks until no background merge is running,
    including merges scheduled while it waits. Cancelling the wait does not cancel the merges.
    Merged output is still unpublished until the next commit, `ForceMerge` or `Compact`.
+6. **Maintenance reclaims every document it can.** `ForceMerge(1)` and `Compact` rewrite an index that is
+   already one segment when that drops at least one document. Any merge whose sources hold no live or
+   retained document removes the sources without a replacement.
+7. **A merge that cannot write its output does not stop the writer.** An ordinary I/O error or denied
+   access costs only that merge: its partial output is deleted, the sources stay, and the next commit
+   schedules a merge again. A missing source file, damaged contents or any other error still stops the
+   writer, because it means the index or the merge code is at fault.
 
 ## Rationale
 
@@ -78,3 +85,4 @@ for an unspecified time.
 | --- | --- | --- | --- |
 | 2026-12-02 | Accepted | Original decision recorded. | #145 |
 | 2026-12-22 | Amended | Decision 4: with a prepared commit pending, `Dispose` rolls it back first, then removes unpublished merge output as usual. Reopen recovery discards a leftover pending marker instead of publishing it. | 4.2.2 |
+| 2026-12-22 | Amended | Reclaim deletes from a lone segment, drop segments with nothing left to keep, and keep the writer usable when a merge cannot write its output. | 4.3.0 |

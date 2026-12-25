@@ -65,22 +65,10 @@ public class XxHashTests
     public void XxHash32_SingleByte() => Assert.Equal(0x550D7456u, XxHash32.Compute([(byte)'a']));
 
     [Fact(DisplayName = "XxHash32 stripe boundary (15 bytes)")]
-    public void XxHash32_StripeMinusOne()
-    {
-        // 15 bytes = stripe-1: uses the scalar-only path (no 4x4 accumulator loop)
-        byte[] d = Encoding.ASCII.GetBytes("123456789012345");
-        uint h = XxHash32.Compute(d);
-        // Just verify it's deterministic and doesn't crash
-        Assert.Equal(h, XxHash32.Compute(d));
-    }
+    public void XxHash32_StripeMinusOne() => Assert.Equal(0xDA7B17E8u, XxHash32.Compute("123456789012345"u8));
 
     [Fact(DisplayName = "XxHash32 stripe boundary (16 bytes)")]
-    public void XxHash32_StripeExact()
-    {
-        byte[] d = Encoding.ASCII.GetBytes("1234567890123456");
-        uint h = XxHash32.Compute(d);
-        Assert.Equal(h, XxHash32.Compute(d));
-    }
+    public void XxHash32_StripeExact() => Assert.Equal(0x03BF5152u, XxHash32.Compute("1234567890123456"u8));
 
     [Fact(DisplayName = "XxHash32 stripe boundary (17 bytes)")]
     public void XxHash32_StripePlusOne()
@@ -212,25 +200,15 @@ public class XxHashTests
         Assert.Equal(8, provider.ChecksumByteLength);
     }
 
-    [Fact(DisplayName = "XxHash32 provider matches direct Compute for known vector")]
-    public void XxHash32_Provider_MatchesDirect()
-    {
-        var provider = CodecRegistry.Default.GetChecksumProvider(ChecksumAlgorithms.XxHash32);
-        byte[] data = Encoding.ASCII.GetBytes("abc");
-        byte[] providerResult = provider.Compute(new ReadOnlySequence<byte>(data));
-        uint direct = XxHash32.Compute(data);
-        Assert.Equal(direct, BinaryPrimitives.ReadUInt32LittleEndian(providerResult));
-    }
+    [Fact(DisplayName = "XxHash32 provider writes the known value of abc, lowest byte first")]
+    public void XxHash32_Provider_MatchesKnownValue()
+        => Assert.Equal([0xFF, 0x53, 0xD1, 0x32],
+            CodecRegistry.Default.GetChecksumProvider(ChecksumAlgorithms.XxHash32).Compute(new ReadOnlySequence<byte>("abc"u8.ToArray())));
 
-    [Fact(DisplayName = "XxHash64 provider matches direct Compute for known vector")]
-    public void XxHash64_Provider_MatchesDirect()
-    {
-        var provider = CodecRegistry.Default.GetChecksumProvider(ChecksumAlgorithms.XxHash64);
-        byte[] data = Encoding.ASCII.GetBytes("abc");
-        byte[] providerResult = provider.Compute(new ReadOnlySequence<byte>(data));
-        ulong direct = XxHash64.Compute(data);
-        Assert.Equal(direct, BinaryPrimitives.ReadUInt64LittleEndian(providerResult));
-    }
+    [Fact(DisplayName = "XxHash64 provider writes the known value of abc, lowest byte first")]
+    public void XxHash64_Provider_MatchesKnownValue()
+        => Assert.Equal([0x99, 0x09, 0x77, 0xAD, 0xF5, 0x2C, 0xBC, 0x44],
+            CodecRegistry.Default.GetChecksumProvider(ChecksumAlgorithms.XxHash64).Compute(new ReadOnlySequence<byte>("abc"u8.ToArray())));
 
     // ─── Multi-segment (provider path) ──────────────────────────
 
@@ -271,7 +249,8 @@ public class XxHashTests
     {
         var provider = CodecRegistry.Default.GetChecksumProvider(ChecksumAlgorithms.XxHash32);
         byte[] data = Encoding.ASCII.GetBytes("message digest");
-        byte[] checksum = provider.Compute(new ReadOnlySequence<byte>(data));
+        byte[] checksum = [0x94, 0x84, 0x94, 0x7C];
+        Assert.Equal(checksum, provider.Compute(new ReadOnlySequence<byte>(data)));
         Assert.True(provider.Verify(new ReadOnlySequence<byte>(data), checksum));
     }
 
@@ -295,7 +274,8 @@ public class XxHashTests
     {
         var provider = CodecRegistry.Default.GetChecksumProvider(ChecksumAlgorithms.XxHash64);
         byte[] data = Encoding.ASCII.GetBytes("message digest");
-        byte[] checksum = provider.Compute(new ReadOnlySequence<byte>(data));
+        byte[] checksum = [0xBE, 0xB3, 0xEE, 0xFC, 0x28, 0xD7, 0x6E, 0x06];
+        Assert.Equal(checksum, provider.Compute(new ReadOnlySequence<byte>(data)));
         Assert.True(provider.Verify(new ReadOnlySequence<byte>(data), checksum));
     }
 
@@ -329,42 +309,32 @@ public class XxHashTests
 
     // ─── All-zero and all-0xFF payloads ─────────────────────────
 
-    [Fact(DisplayName = "XxHash32 all-zero payload produces non-zero non-crashing result")]
+    [Fact(DisplayName = "XxHash32 all-zero payload matches the reference value")]
     public void XxHash32_AllZero()
     {
-        byte[] d = new byte[256];
-        uint h = XxHash32.Compute(d);
-        Assert.NotEqual(0u, h);
-        Assert.Equal(h, XxHash32.Compute(d));
+        Assert.Equal(0xCEA24005u, XxHash32.Compute(new byte[256]));
     }
 
-    [Fact(DisplayName = "XxHash64 all-zero payload produces non-zero non-crashing result")]
+    [Fact(DisplayName = "XxHash64 all-zero payload matches the reference value")]
     public void XxHash64_AllZero()
     {
-        byte[] d = new byte[256];
-        ulong h = XxHash64.Compute(d);
-        Assert.NotEqual(0ul, h);
-        Assert.Equal(h, XxHash64.Compute(d));
+        Assert.Equal(0x34C0D99CF5A71A60ul, XxHash64.Compute(new byte[256]));
     }
 
-    [Fact(DisplayName = "XxHash32 all-0xFF payload produces non-zero non-crashing result")]
+    [Fact(DisplayName = "XxHash32 all-0xFF payload matches the reference value")]
     public void XxHash32_AllFF()
     {
         byte[] d = new byte[256];
         Array.Fill(d, (byte)0xFF);
-        uint h = XxHash32.Compute(d);
-        Assert.NotEqual(0u, h);
-        Assert.Equal(h, XxHash32.Compute(d));
+        Assert.Equal(0x27767314u, XxHash32.Compute(d));
     }
 
-    [Fact(DisplayName = "XxHash64 all-0xFF payload produces non-zero non-crashing result")]
+    [Fact(DisplayName = "XxHash64 all-0xFF payload matches the reference value")]
     public void XxHash64_AllFF()
     {
         byte[] d = new byte[256];
         Array.Fill(d, (byte)0xFF);
-        ulong h = XxHash64.Compute(d);
-        Assert.NotEqual(0ul, h);
-        Assert.Equal(h, XxHash64.Compute(d));
+        Assert.Equal(0x07E978883FE453A5ul, XxHash64.Compute(d));
     }
 
     // ─── Thread safety for providers ────────────────────────────

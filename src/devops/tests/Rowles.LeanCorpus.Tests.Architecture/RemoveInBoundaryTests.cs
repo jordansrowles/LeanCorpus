@@ -74,5 +74,14 @@ public sealed class RemoveInBoundaryTests
             Assert.Null(segment.GetProperty("MinSequenceNumber"));
             Assert.Null(segment.GetProperty("MaxSequenceNumber"));
         }
+
+        // Settings without any effect, deprecated in 4.3.
+        foreach (string typeName in new[] { "Rowles.LeanCorpus.Index.Indexer.IndexWriterConfig", "Rowles.LeanCorpus.IndexWriterDefaultOptions" })
+        {
+            var settings = assembly.GetType(typeName, throwOnError: true)!;
+            Assert.Null(settings.GetProperty("PostingsSkipInterval"));
+            Assert.Null(settings.GetProperty("AnalyserInternCacheSize"));
+        }
+        Assert.Null(assembly.GetType("Rowles.LeanCorpus.Index.Segment.SegmentMerger", throwOnError: true)!.GetField("DefaultSkipInterval"));
     }
 }

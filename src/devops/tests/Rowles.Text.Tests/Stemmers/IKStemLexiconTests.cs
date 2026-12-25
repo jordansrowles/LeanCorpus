@@ -1,71 +1,50 @@
 namespace Rowles.Text.Tests.Stemmers;
 
-/// <summary>
-/// Unit tests for <see cref="IKStemLexicon"/> interface contract.
-/// </summary>
+/// <summary>Unit tests for <see cref="KStemLexicon"/> and the default member of <see cref="IKStemLexicon"/>.</summary>
 [Category(TestCategory.Unit)]
 [Area(TestArea.Stemmers)]
 public sealed class IKStemLexiconTests
 {
-    private sealed class TestLexicon : IKStemLexicon
+    [Theory(DisplayName = "KStemLexicon: finds stored words in any case")]
+    [InlineData("house", true, true)]
+    [InlineData("HOUSE", true, false)]
+    [InlineData("Running", true, false)]
+    [InlineData("running", true, true)]
+    [InlineData("houses", false, false)]
+    [InlineData("hous", false, false)]
+    [InlineData("", false, false)]
+    public void Contains_FindsStoredWords(string word, bool found, bool foundPreLowered)
     {
-        private readonly HashSet<string> _words = new(StringComparer.Ordinal);
-        public TestLexicon(params string[] words) { foreach (var w in words) _words.Add(w); }
-        public bool Contains(string word) => _words.Contains(word);
-        public bool Contains(ReadOnlySpan<char> word) => _words.Contains(word.ToString());
-        public bool ContainsPreLowered(ReadOnlySpan<char> word) => _words.Contains(word.ToString());
+        var lexicon = KStemLexicon.From(["house", " RUNNING ", "", "house"]);
+
+        Assert.Equal(found, lexicon.Contains(word));
+        Assert.Equal(found, lexicon.Contains(word.AsSpan()));
+        Assert.Equal(foundPreLowered, lexicon.ContainsPreLowered(word));
     }
 
-    [Fact(DisplayName = "IKStemLexicon: Contains returns true for known word")]
-    public void Contains_KnownWord_ReturnsTrue()
-    {
-        var lexicon = new TestLexicon("house", "dog");
-        Assert.True(lexicon.Contains("house"));
-    }
-
-    [Fact(DisplayName = "IKStemLexicon: Contains returns false for unknown word")]
-    public void Contains_UnknownWord_ReturnsFalse()
-    {
-        var lexicon = new TestLexicon("house");
-        Assert.False(lexicon.Contains("cat"));
-    }
-
-    [Fact(DisplayName = "IKStemLexicon: Contains with ReadOnlySpan returns true")]
-    public void ContainsSpan_KnownWord_ReturnsTrue()
-    {
-        var lexicon = new TestLexicon("running");
-        Assert.True(lexicon.Contains("running".AsSpan()));
-    }
-
-    [Fact(DisplayName = "IKStemLexicon: Contains with ReadOnlySpan returns false")]
-    public void ContainsSpan_UnknownWord_ReturnsFalse()
-    {
-        var lexicon = new TestLexicon("walking");
-        Assert.False(lexicon.Contains("jogging".AsSpan()));
-    }
-
-    [Fact(DisplayName = "IKStemLexicon: ContainsPreLowered default delegates to Contains")]
-    public void ContainsPreLowered_DefaultDelegatesToContainsSpan()
-    {
-        var lexicon = new TestLexicon("word");
-        Assert.True(lexicon.ContainsPreLowered("word".AsSpan()));
-        Assert.False(lexicon.ContainsPreLowered("WORD".AsSpan()));
-    }
-
-    [Fact(DisplayName = "IKStemLexicon: Empty lexicon contains nothing")]
+    [Fact(DisplayName = "KStemLexicon: an empty lexicon contains nothing")]
     public void EmptyLexicon_ContainsNothing()
     {
-        var lexicon = new TestLexicon();
-        Assert.False(lexicon.Contains("anything"));
-        Assert.False(lexicon.Contains("".AsSpan()));
+        var lexicon = KStemLexicon.From([]);
+
+        Assert.False(lexicon.Contains("house"));
+        Assert.False(lexicon.Contains("house".AsSpan()));
+        Assert.False(lexicon.ContainsPreLowered("house"));
     }
 
-    [Fact(DisplayName = "IKStemLexicon: Multiple words all containable")]
-    public void MultipleWords_AllContainable()
+    [Fact(DisplayName = "IKStemLexicon: ContainsPreLowered uses Contains unless overridden")]
+    public void ContainsPreLowered_DefaultUsesContains()
     {
-        var lexicon = new TestLexicon("alpha", "beta", "gamma");
-        Assert.True(lexicon.Contains("alpha"));
-        Assert.True(lexicon.Contains("beta".AsSpan()));
-        Assert.True(lexicon.ContainsPreLowered("gamma".AsSpan()));
+        IKStemLexicon lexicon = new OneWordLexicon();
+
+        Assert.True(lexicon.ContainsPreLowered("word"));
+        Assert.False(lexicon.ContainsPreLowered("other"));
+    }
+
+    private sealed class OneWordLexicon : IKStemLexicon
+    {
+        public bool Contains(string word) => word == "word";
+
+        public bool Contains(ReadOnlySpan<char> word) => word.SequenceEqual("word");
     }
 }

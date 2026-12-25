@@ -124,9 +124,7 @@ public sealed class IndexWriterDefaultOptions
         DurableCommits = Get(snapshot.DurableCommits);
         CompressionPolicy = Get(snapshot.CompressionPolicy);
         StoredFieldBlockSize = Get(snapshot.StoredFieldBlockSize);
-        PostingsSkipInterval = Get(snapshot.PostingsSkipInterval);
         BKDMaxLeafSize = Get(snapshot.BKDMaxLeafSize);
-        AnalyserInternCacheSize = Get(snapshot.AnalyserInternCacheSize);
         MaxTokensPerDocument = Get(snapshot.MaxTokensPerDocument);
         TokenBudgetPolicy = Get(snapshot.TokenBudgetPolicy);
         MergeThreshold = Get(snapshot.MergeThreshold);
@@ -171,12 +169,8 @@ public sealed class IndexWriterDefaultOptions
     public FieldCompressionPolicy? CompressionPolicy { get; set; }
     /// <summary>Gets or sets the maximum documents per stored-field block; the byte target may flush earlier.</summary>
     public int? StoredFieldBlockSize { get; set; }
-    /// <summary>Gets or sets the postings skip interval.</summary>
-    public int? PostingsSkipInterval { get; set; }
     /// <summary>Gets or sets the BKD leaf size.</summary>
     public int? BKDMaxLeafSize { get; set; }
-    /// <summary>Gets or sets the analyser intern-cache size.</summary>
-    public int? AnalyserInternCacheSize { get; set; }
     /// <summary>Gets or sets the maximum tokens per document.</summary>
     public int? MaxTokensPerDocument { get; set; }
     /// <summary>Gets or sets the token-budget policy.</summary>
@@ -226,9 +220,7 @@ public sealed class IndexWriterDefaultOptions
             DurableCommits = ToOverride(DurableCommits),
             CompressionPolicy = ToOverride(CompressionPolicy),
             StoredFieldBlockSize = ToOverride(StoredFieldBlockSize),
-            PostingsSkipInterval = ToOverride(PostingsSkipInterval),
             BKDMaxLeafSize = ToOverride(BKDMaxLeafSize),
-            AnalyserInternCacheSize = ToOverride(AnalyserInternCacheSize),
             MaxTokensPerDocument = ToOverride(MaxTokensPerDocument),
             TokenBudgetPolicy = ToOverride(TokenBudgetPolicy),
             MergeThreshold = ToOverride(MergeThreshold),
@@ -377,8 +369,12 @@ public sealed class IndexSearcherDefaultOptions
         ParallelSearch = snapshot.ParallelSearch.IsSet ? snapshot.ParallelSearch.Value : null;
         MaxConcurrency = snapshot.MaxConcurrency.IsSet ? snapshot.MaxConcurrency.Value : null;
         EnableBlockMaxWand = snapshot.EnableBlockMaxWand.IsSet ? snapshot.EnableBlockMaxWand.Value : null;
+        FileCheckMode = snapshot.FileCheckMode.IsSet ? snapshot.FileCheckMode.Value : null;
+        FileCheckMegabytesPerSecond = snapshot.FileCheckMegabytesPerSecond.IsSet ? snapshot.FileCheckMegabytesPerSecond.Value : null;
+        DamagedFilePolicy = snapshot.DamagedFilePolicy.IsSet ? snapshot.DamagedFilePolicy.Value : null;
         MaxCachedSegmentReaders = snapshot.MaxCachedSegmentReaders.IsSet ? snapshot.MaxCachedSegmentReaders.Value : null;
         MaxCachedSegmentReaderBytes = snapshot.MaxCachedSegmentReaderBytes.IsSet ? snapshot.MaxCachedSegmentReaderBytes.Value : null;
+        MaxExactFacetBuckets = snapshot.MaxExactFacetBuckets.IsSet ? snapshot.MaxExactFacetBuckets.Value : null;
         QueryCache = new(snapshot.QueryCache);
     }
 
@@ -388,10 +384,18 @@ public sealed class IndexSearcherDefaultOptions
     public int? MaxConcurrency { get; set; }
     /// <summary>Gets or sets whether Block-Max WAND is enabled.</summary>
     public bool? EnableBlockMaxWand { get; set; }
+    /// <summary>Gets or sets when file contents are checked against their checksums.</summary>
+    public FileCheckMode? FileCheckMode { get; set; }
+    /// <summary>Gets or sets the background check's speed limit, in megabytes a second.</summary>
+    public int? FileCheckMegabytesPerSecond { get; set; }
+    /// <summary>Gets or sets what happens when the background check finds a damaged file.</summary>
+    public DamagedFilePolicy? DamagedFilePolicy { get; set; }
     /// <summary>Gets or sets the bounded segment-reader cache size.</summary>
     public int? MaxCachedSegmentReaders { get; set; }
     /// <summary>Gets or sets the retained-byte limit for heavy segment-reader states.</summary>
     public long? MaxCachedSegmentReaderBytes { get; set; }
+    /// <summary>Gets or sets the maximum distinct buckets permitted for an exact facet request.</summary>
+    public int? MaxExactFacetBuckets { get; set; }
     /// <summary>Gets query-cache defaults.</summary>
     public QueryCacheDefaultOptions QueryCache { get; }
 
@@ -401,8 +405,12 @@ public sealed class IndexSearcherDefaultOptions
             ParallelSearch = ToOverride(ParallelSearch),
             MaxConcurrency = ToOverride(MaxConcurrency),
             EnableBlockMaxWand = ToOverride(EnableBlockMaxWand),
+            FileCheckMode = ToOverride(FileCheckMode),
+            FileCheckMegabytesPerSecond = ToOverride(FileCheckMegabytesPerSecond),
+            DamagedFilePolicy = ToOverride(DamagedFilePolicy),
             MaxCachedSegmentReaders = ToOverride(MaxCachedSegmentReaders),
             MaxCachedSegmentReaderBytes = ToOverride(MaxCachedSegmentReaderBytes),
+            MaxExactFacetBuckets = ToOverride(MaxExactFacetBuckets),
             QueryCache = QueryCache.ToSnapshot(),
         };
 

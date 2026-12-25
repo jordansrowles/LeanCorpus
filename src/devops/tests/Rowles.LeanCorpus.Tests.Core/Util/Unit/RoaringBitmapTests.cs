@@ -325,35 +325,35 @@ public sealed class RoaringBitmapTests
             Assert.False(result.Contains(i));
     }
 
-    /// <summary>
-    /// Verifies the And: Commutativity scenario.
-    /// </summary>
     [Fact(DisplayName = "And: Commutativity")]
     public void And_Commutativity()
     {
-        var a = new RoaringBitmap();
-        var b = new RoaringBitmap();
         var rng = new Random(123);
-        for (int i = 0; i < 500; i++) a.Add(rng.Next(0, 10000));
-        for (int i = 0; i < 500; i++) b.Add(rng.Next(0, 10000));
+        var a = Enumerable.Range(0, 500).Select(_ => rng.Next(0, 3000)).ToHashSet();
+        var b = Enumerable.Range(0, 500).Select(_ => rng.Next(0, 3000)).ToHashSet();
+        int[] expected = [.. a.Intersect(b).Order()];
+        Assert.NotEmpty(expected);
 
-        var ab = RoaringBitmap.And(a, b);
-        var ba = RoaringBitmap.And(b, a);
-        Assert.Equal(ab.Cardinality, ba.Cardinality);
+        Assert.Equal(expected, Members(RoaringBitmap.And(Bitmap(a), Bitmap(b))));
+        Assert.Equal(expected, Members(RoaringBitmap.And(Bitmap(b), Bitmap(a))));
+
+        static RoaringBitmap Bitmap(IEnumerable<int> values)
+        {
+            var bitmap = new RoaringBitmap();
+            foreach (int value in values) bitmap.Add(value);
+            return bitmap;
+        }
     }
 
-    /// <summary>
-    /// Verifies the Or: With Empty Returns Original scenario.
-    /// </summary>
     [Fact(DisplayName = "Or: With Empty Returns Original")]
     public void Or_WithEmpty_ReturnsOriginal()
     {
+        int[] expected = [.. Enumerable.Range(0, 100).Select(static i => i * 3)];
         var a = new RoaringBitmap();
-        for (int i = 0; i < 100; i++) a.Add(i * 3);
-        var empty = new RoaringBitmap();
+        foreach (int value in expected) a.Add(value);
 
-        var result = RoaringBitmap.Or(a, empty);
-        Assert.Equal(a.Cardinality, result.Cardinality);
+        Assert.Equal(expected, Members(RoaringBitmap.Or(a, new RoaringBitmap())));
+        Assert.Equal(expected, Members(RoaringBitmap.Or(new RoaringBitmap(), a)));
     }
 
     /// <summary>
@@ -510,9 +510,14 @@ public sealed class RoaringBitmapTests
         try
         {
             rb.Serialise(path);
+            byte[] written = File.ReadAllBytes(path);
             var loaded = RoaringBitmap.Deserialise(path);
             Assert.Equal(0, loaded.Cardinality);
             Assert.True(loaded.IsEmpty);
+
+            // An empty bitmap still has a body, so a file cut short is not one.
+            File.WriteAllBytes(path, written[..^1]);
+            Assert.Throws<InvalidDataException>(() => RoaringBitmap.Deserialise(path));
         }
         finally { File.Delete(path); }
     }
@@ -562,18 +567,38 @@ public sealed class RoaringBitmapTests
         finally { File.Delete(path); }
     }
 
-    /// <summary>
-    /// Verifies the Deserialise: Rejects Bad Magic scenario.
-    /// </summary>
-    [Fact(DisplayName = "Deserialise: Rejects Bad Magic")]
-    public void Deserialise_RejectsBadMagic()
+    [Fact(DisplayName = "Deserialise: Rejects damage to any length, value or checksum byte")]
+    public void Deserialise_RejectsDamage()
     {
-        var path = Path.Combine(RepositoryTemporaryStorage.GetAreaRoot("tests"), $"roaring_test_{Guid.NewGuid():N}.bin");
-        try
+        var bitmap = new RoaringBitmap();
+        bitmap.Add(5);
+        bitmap.Add(70_000);
+        using var stream = new MemoryStream();
+        using (var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, leaveOpen: true))
+            bitmap.Serialise(writer);
+        byte[] bytes = stream.ToArray();
+        Assert.Equal([5, 70_000], Members(Read(bytes)));
+
+        // The first byte is the version. The file that holds the bitmap has its own version and checksum.
+        for (int i = 1; i < bytes.Length; i++)
         {
-            File.WriteAllBytes(path, new byte[] { 0xDE, 0xAD, 0xBE, 0xEF, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 });
-            Assert.Throws<InvalidDataException>(() => RoaringBitmap.Deserialise(path));
+            byte[] damaged = [.. bytes];
+            damaged[i] ^= 0x01;
+            Assert.Throws<InvalidDataException>(() => Read(damaged));
         }
-        finally { File.Delete(path); }
+
+        static RoaringBitmap Read(byte[] source)
+        {
+            using var reader = new BinaryReader(new MemoryStream(source));
+            return RoaringBitmap.Deserialise(reader);
+        }
+    }
+
+    private static List<int> Members(RoaringBitmap bitmap)
+    {
+        var members = new List<int>();
+        foreach (int value in bitmap)
+            members.Add(value);
+        return members;
     }
 }

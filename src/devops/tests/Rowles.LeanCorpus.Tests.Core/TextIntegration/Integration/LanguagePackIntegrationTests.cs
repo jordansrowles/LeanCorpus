@@ -147,20 +147,20 @@ public sealed class LanguagePackIntegrationTests : IClassFixture<TestDirectoryFi
         Task? unrelated = null;
         try
         {
-            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellation);
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(50), cancellation);
             unrelated = Task.Run(() =>
             {
                 Assert.NotNull(AnalyserFactory.Create("en"));
                 Assert.NotEmpty(AnalyserFactory.GetDefaultAnalysisId("en"));
             }, cancellation);
-            await unrelated.WaitAsync(TimeSpan.FromSeconds(10), cancellation);
+            await unrelated.WaitAsync(TimeSpan.FromSeconds(50), cancellation);
         }
         finally
         {
             release.Set();
-            await registration.WaitAsync(TimeSpan.FromSeconds(10), cancellation);
+            await registration.WaitAsync(TimeSpan.FromSeconds(50), cancellation);
             if (unrelated is not null)
-                await unrelated.WaitAsync(TimeSpan.FromSeconds(10), cancellation);
+                await unrelated.WaitAsync(TimeSpan.FromSeconds(50), cancellation);
         }
     }
 

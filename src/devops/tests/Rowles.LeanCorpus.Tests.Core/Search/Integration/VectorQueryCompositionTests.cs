@@ -352,7 +352,8 @@ public sealed class VectorQueryCompositionTests(TestDirectoryFixture fixture) : 
 
         Assert.Equal(["v0", "v1"], IdsOf(asyncIndex.Searcher, streamed));
         long expectedScans = syncMetrics.GetSnapshot().VectorExactScanCount;
-        Assert.True(expectedScans > 1);
+        // Six vectors are committed two at a time, so one preparation scans three segments.
+        Assert.Equal(3, expectedScans);
         Assert.Equal(expectedScans, asyncMetrics.GetSnapshot().VectorExactScanCount);
     }
 

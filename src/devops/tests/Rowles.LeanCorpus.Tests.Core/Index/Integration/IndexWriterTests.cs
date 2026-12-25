@@ -615,15 +615,15 @@ public sealed class IndexWriterTests : IClassFixture<TestDirectoryFixture>
 
 
     /// <summary>
-    /// Verifies that ForceMerge preserves source segments when MergeAll returns null.
+    /// Verifies that ForceMerge drops segments holding only deleted documents and the index stays usable.
     /// Segments are created by explicit commit after each batch, which ensures the
     /// term dictionary is fully written before deletes are applied.
     /// </summary>
-    [Fact(DisplayName = "ForceMerge preserves source segments when all docs are dead")]
-    public void ForceMerge_PreservesSourceSegments_WhenAllDocsDead()
+    [Fact(DisplayName = "ForceMerge drops segments when all docs are dead")]
+    public void ForceMerge_DropsSegments_WhenAllDocsDead()
     {
         var dir = new MMapDirectory(SubDir("fm_preserve"));
-        var config = new IndexWriterConfig { MaxBufferedDocs = 100, MergeThreshold = 10 };
+        var config = new IndexWriterConfig { MaxBufferedDocs = 100, MergePolicy = NoMergePolicy.Instance };
 
         using var writer = new IndexWriter(dir, config);
 
@@ -651,24 +651,26 @@ public sealed class IndexWriterTests : IClassFixture<TestDirectoryFixture>
         // Verify deletes took effect
         Assert.All(writer.CommittedSegments, s => Assert.Equal(0, s.LiveDocCount));
 
-        // ForceMerge to 1 segment. All docs are dead so merge returns null.
-        // Source segments must be preserved, not dropped.
-        int merged = writer.ForceMerge(1);
-        Assert.Equal(0, merged);
+        Assert.Equal(3, writer.ForceMerge(1));
+        Assert.Empty(writer.CommittedSegments);
+        Assert.Empty(System.IO.Directory.GetFiles(SubDir("fm_preserve"), "*.seg"));
 
-        var finalSegs = System.IO.Directory.GetFiles(SubDir("fm_preserve"), "*.seg");
-        Assert.True(finalSegs.Length >= 3, $"Expected source segments preserved, got {finalSegs.Length}");
+        var replacement = new LeanDocument();
+        replacement.Add(new StringField("id", "after"));
+        writer.AddDocument(replacement);
+        writer.Commit();
+        using var searcher = new IndexSearcher(new MMapDirectory(SubDir("fm_preserve")));
+        Assert.Equal(1, searcher.Search(new Rowles.LeanCorpus.Search.Queries.MatchAllDocsQuery(), 10, TestContext.Current.CancellationToken).TotalHits);
     }
 
     /// <summary>
-    /// Verifies that Compact preserves source segments when all documents
-    /// in those segments are dead.
+    /// Verifies that Compact drops segments holding only deleted documents and the index stays usable.
     /// </summary>
-    [Fact(DisplayName = "Compact preserves source segments when all docs are dead")]
-    public void Compact_PreservesSourceSegments_WhenAllDocsDead()
+    [Fact(DisplayName = "Compact drops segments when all docs are dead")]
+    public void Compact_DropsSegments_WhenAllDocsDead()
     {
         var dir = new MMapDirectory(SubDir("compact_preserve"));
-        var config = new IndexWriterConfig { MaxBufferedDocs = 100, MergeThreshold = 10 };
+        var config = new IndexWriterConfig { MaxBufferedDocs = 100, MergePolicy = NoMergePolicy.Instance };
 
         using var writer = new IndexWriter(dir, config);
 
@@ -696,11 +698,16 @@ public sealed class IndexWriterTests : IClassFixture<TestDirectoryFixture>
 
         Assert.All(writer.CommittedSegments, s => Assert.Equal(0, s.LiveDocCount));
 
-        int merged = writer.Compact();
-        Assert.Equal(0, merged);
+        Assert.Equal(3, writer.Compact());
+        Assert.Empty(writer.CommittedSegments);
+        Assert.Empty(System.IO.Directory.GetFiles(SubDir("compact_preserve"), "*.seg"));
 
-        var finalSegs = System.IO.Directory.GetFiles(SubDir("compact_preserve"), "*.seg");
-        Assert.True(finalSegs.Length >= 3, $"Expected source segments preserved, got {finalSegs.Length}");
+        var replacement = new LeanDocument();
+        replacement.Add(new StringField("id", "after"));
+        writer.AddDocument(replacement);
+        writer.Commit();
+        using var searcher = new IndexSearcher(new MMapDirectory(SubDir("compact_preserve")));
+        Assert.Equal(1, searcher.Search(new Rowles.LeanCorpus.Search.Queries.MatchAllDocsQuery(), 10, TestContext.Current.CancellationToken).TotalHits);
     }
 
     /// <summary>

@@ -40,7 +40,7 @@ public sealed class UserCodeExceptionTests
     {
         var inner = new InvalidOperationException("bad data");
         var ex = new UserCodeException(77, "path", inner);
-        Assert.Contains("77", ex.Message);
+        Assert.Contains("offset 77:", ex.Message, StringComparison.Ordinal);
     }
 
     [Fact(DisplayName = "UserCodeException: Message contains the inner exception message")]

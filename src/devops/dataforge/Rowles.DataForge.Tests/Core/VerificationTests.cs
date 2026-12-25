@@ -5,10 +5,10 @@ namespace Rowles.DataForge.Tests.Core;
 public sealed class VerificationTests
 {
     [Theory]
-    [InlineData("tampered")]
-    [InlineData("truncated")]
-    [InlineData("extra-record")]
-    public void Materialised_file_mutations_are_rejected(string mutation)
+    [InlineData("tampered", "contentSha256 mismatch")]
+    [InlineData("truncated", "logicalByteCount mismatch")]
+    [InlineData("extra-record", "logicalByteCount mismatch")]
+    public void Materialised_file_mutations_are_rejected(string mutation, string expected)
     {
         var directory = RepositoryTemporaryStorage.NewPath("dataforge", "dataforge-verify-");
         try
@@ -19,10 +19,13 @@ public sealed class VerificationTests
                 directory);
             var path = Path.Combine(directory, "records.ndjson");
             var bytes = File.ReadAllBytes(path);
+            _ = DataForgeVerifier.VerifyMaterialised(directory);
             switch (mutation)
             {
                 case "tampered":
-                    bytes[10] ^= 1;
+                    // Swap one letter for another, so the file stays valid JSON of the same length.
+                    int letter = bytes.AsSpan().IndexOf("record-"u8);
+                    bytes[letter] = (byte)'R';
                     File.WriteAllBytes(path, bytes);
                     break;
                 case "truncated":
@@ -34,7 +37,8 @@ public sealed class VerificationTests
                     break;
             }
 
-            Assert.Throws<InvalidDataException>(() => DataForgeVerifier.VerifyMaterialised(directory));
+            var error = Assert.Throws<InvalidDataException>(() => DataForgeVerifier.VerifyMaterialised(directory));
+            Assert.StartsWith(expected, error.Message, StringComparison.Ordinal);
         }
         finally
         {
@@ -53,7 +57,8 @@ public sealed class VerificationTests
                 new GoldenProfileTests.GoldenProfile(),
                 new DataForgeGenerationOptions(42, 3),
                 directory);
-            Assert.Throws<InvalidDataException>(() => DataForgeVerifier.Reproduce(directory, new AlternateProfile()));
+            var error = Assert.Throws<InvalidDataException>(() => DataForgeVerifier.Reproduce(directory, new AlternateProfile()));
+            Assert.Contains("does not match other v1", error.Message, StringComparison.Ordinal);
         }
         finally
         {

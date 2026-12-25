@@ -153,22 +153,24 @@ public sealed class LinqChaosTests
             Assert.Equal(first[i].Name, second[i].Name);
     }
 
-    [Fact(DisplayName = "LINQ Chaos: chained Where produces deterministic intersection")]
-    public void ChainedWhere_Deterministic()
+    [Fact(DisplayName = "LINQ Chaos: chained Where returns the intersection")]
+    public void ChainedWhere_ReturnsIntersection()
     {
-        var queryable = BuildIndex(nameof(ChainedWhere_Deterministic), 40);
+        var queryable = BuildIndex(nameof(ChainedWhere_ReturnsIntersection), 200);
+        string[] expected = Describe(queryable.Take(1_000).ToList().Where(w => w.Colour == "green" && w.Quantity > 30));
+        Assert.InRange(expected.Length, 10, 100);
 
-        var first = queryable
+        Assert.Equal(expected, Search());
+        Assert.Equal(expected, Search());
+
+        string[] Search() => Describe(queryable
             .Where(w => w.Colour == "green")
             .Where(w => w.Quantity > 30)
-            .ToList();
+            .Take(1_000)
+            .ToList());
 
-        var second = queryable
-            .Where(w => w.Colour == "green")
-            .Where(w => w.Quantity > 30)
-            .ToList();
-
-        Assert.Equal(first.Count, second.Count);
+        static string[] Describe(IEnumerable<Widget> widgets) =>
+            [.. widgets.Select(static w => $"{w.Name}/{w.Colour}/{w.Quantity}").Order(StringComparer.Ordinal)];
     }
 
     // ---- Edge cases ----

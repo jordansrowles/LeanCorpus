@@ -39,9 +39,6 @@ internal static class IndexDirectoryProbe
     /// <summary>Gets whether <paramref name="fullPath"/> is an existing directory.</summary>
     internal static bool Exists(string fullPath) => Directory.Exists(fullPath);
 
-    /// <summary>Gets whether <paramref name="fullPath"/> contains a commit point.</summary>
-    internal static bool HasCommit(string fullPath) => Directory.EnumerateFiles(fullPath, "segments_*").Any();
-
     /// <summary>Creates <paramref name="fullPath"/> and any missing parents.</summary>
     internal static void Create(string fullPath)
     {
@@ -72,17 +69,17 @@ internal static class IndexDirectoryProbe
         if (!Directory.Exists(fullPath))
             return false;
         string lockPath = Path.Combine(fullPath, WriteLockFileName);
-        FileStream writeLock;
+        Stream writeLock;
         try
         {
-            writeLock = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+            writeLock = FileOpenRetry.OpenWriteLock(lockPath);
         }
         catch (IOException)
         {
             // Another writer holds the lock, so the directory is in use.
             return false;
         }
-        using (writeLock)
+        try
         {
             Dictionary<string, (long Length, DateTime LastWriteUtc)> current = Snapshot(fullPath);
             bool unchanged = current.Count == owned.Count
@@ -93,7 +90,10 @@ internal static class IndexDirectoryProbe
             foreach (string name in current.Keys)
                 File.Delete(Path.Combine(fullPath, name));
         }
-        File.Delete(lockPath);
+        finally
+        {
+            FileOpenRetry.ReleaseWriteLock(writeLock, lockPath);
+        }
         return DeleteIfEmpty(fullPath);
     }
 

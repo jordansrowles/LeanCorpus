@@ -1,17 +1,28 @@
 using Rowles.LeanCorpus.Search.Geo;
+using Rowles.LeanCorpus.Search.Geo.Internal;
 using Rowles.LeanCorpus.Search.XY;
 
 namespace Rowles.LeanCorpus.Search.Spatial.Internal;
 
-/// <summary>Exact predicates over quantised point, line and triangle primitives.</summary>
+/// <summary>
+/// Exact predicates over quantised point, line and triangle primitives. Geographic primitives all lie between -180 and 180
+/// degrees of longitude, so two of them can meet at a whole turn apart only on the Date Line.
+/// </summary>
 internal static class SpatialGeometryRelations
 {
     private const double CoverageTolerance = 1e-10;
 
     internal static bool ContainsPoint(ShapePrimitive primitive, ShapeVertex point)
     {
-        if (IsGeo(primitive.A))
-            point = Shift(point, 360d * Math.Round((PrimitiveCentreX(primitive) - point.X) / 360d));
+        if (ContainsPointUnwrapped(primitive, point))
+            return true;
+        return IsGeo(primitive.A)
+            && Math.Abs(point.X) >= 180
+            && ContainsPointUnwrapped(primitive, Shift(point, -2 * point.X));
+    }
+
+    private static bool ContainsPointUnwrapped(ShapePrimitive primitive, ShapeVertex point)
+    {
         if (primitive.Kind == ShapePrimitiveKind.Point)
             return Same(primitive.A, point);
         if (primitive.Kind == ShapePrimitiveKind.Line)
@@ -41,9 +52,8 @@ internal static class SpatialGeometryRelations
     {
         if (isGeo)
         {
-            double alignment = 360d * Math.Round((PrimitiveCentreX(first) - PrimitiveCentreX(second)) / 360d);
-            for (int offset = -1; offset <= 1; offset++)
-                if (IntersectsUnwrapped(first, Shift(second, alignment + (offset * 360d))))
+            for (int turn = -1; turn <= 1; turn++)
+                if (IntersectsUnwrapped(first, Shift(second, turn * 360d)))
                     return true;
             return false;
         }
@@ -53,9 +63,9 @@ internal static class SpatialGeometryRelations
     private static bool IntersectsUnwrapped(ShapePrimitive first, ShapePrimitive second)
     {
         if (first.Kind == ShapePrimitiveKind.Point)
-            return ContainsPoint(second, first.A);
+            return ContainsPointUnwrapped(second, first.A);
         if (second.Kind == ShapePrimitiveKind.Point)
-            return ContainsPoint(first, second.A);
+            return ContainsPointUnwrapped(first, second.A);
 
         int firstEdges = EdgeCount(first);
         int secondEdges = EdgeCount(second);
@@ -70,14 +80,14 @@ internal static class SpatialGeometryRelations
             }
         }
 
-        if (first.Kind == ShapePrimitiveKind.Triangle && ContainsPoint(second, first.A))
+        if (first.Kind == ShapePrimitiveKind.Triangle && ContainsPointUnwrapped(second, first.A))
             return true;
-        if (second.Kind == ShapePrimitiveKind.Triangle && ContainsPoint(first, second.A))
+        if (second.Kind == ShapePrimitiveKind.Triangle && ContainsPointUnwrapped(first, second.A))
             return true;
         if (first.Kind == ShapePrimitiveKind.Line && second.Kind == ShapePrimitiveKind.Triangle)
-            return ContainsPoint(second, first.A) || ContainsPoint(second, first.B);
+            return ContainsPointUnwrapped(second, first.A) || ContainsPointUnwrapped(second, first.B);
         if (second.Kind == ShapePrimitiveKind.Line && first.Kind == ShapePrimitiveKind.Triangle)
-            return ContainsPoint(first, second.A) || ContainsPoint(first, second.B);
+            return ContainsPointUnwrapped(first, second.A) || ContainsPointUnwrapped(first, second.B);
         return false;
     }
 
@@ -106,9 +116,8 @@ internal static class SpatialGeometryRelations
         if (primitive.Kind == ShapePrimitiveKind.Point)
             return ContainsPoint(circle, primitive.A);
 
-        double centreLongitude = UnwrapNear((primitive.A.X + primitive.B.X + primitive.C.X) / 3, circle.Longitude);
         if (primitive.Kind == ShapePrimitiveKind.Triangle
-            && PointInTriangle(centreLongitude, circle.Latitude, primitive.A, primitive.B, primitive.C))
+            && ContainsPoint(primitive, new ShapeVertex(circle.Longitude, circle.Latitude)))
             return true;
 
         for (int i = 0; i < EdgeCount(primitive); i++)
@@ -124,7 +133,7 @@ internal static class SpatialGeometryRelations
     {
         var intervals = new List<ParameterInterval>();
         foreach (ShapePrimitive primitive in query.Primitives)
-            AddCoverageInterval(a, b, query.IsGeo ? Align(primitive, (a.X + b.X) / 2) : primitive, intervals);
+            AddCoverageIntervals(a, b, primitive, query.IsGeo, intervals);
         foreach (XYCircle circle in query.XYCircles)
             AddCircleInterval(a, b, circle, intervals);
         foreach (GeoCircle circle in query.GeoCircles)
@@ -140,13 +149,13 @@ internal static class SpatialGeometryRelations
     {
         var intervals = new List<ParameterInterval>();
         foreach (ShapePrimitive primitive in primitives)
-            AddCoverageInterval(a, b, isGeo ? Align(primitive, (a.X + b.X) / 2) : primitive, intervals);
+            AddCoverageIntervals(a, b, primitive, isGeo, intervals);
         return IntervalsCoverUnit(intervals);
     }
 
     internal static bool TriangleCoveredByQuery(ShapePrimitive triangle, PreparedShapeQuery query)
     {
-        List<List<ShapeVertex>> remaining = UncoveredTriangleParts(triangle, query.Primitives, query.IsGeo);
+        List<List<ShapeVertex>> remaining = UncoveredTriangleParts(triangle, query.Primitives);
         if (remaining.Count == 0)
             return true;
         if (query.IsGeo)
@@ -156,18 +165,12 @@ internal static class SpatialGeometryRelations
             && remaining.All(polygon => XYCircleUnionCoversPolygon(polygon, query.XYCircles));
     }
 
-    internal static bool TriangleCoveredByPrimitives(
-        ShapePrimitive triangle,
-        IReadOnlyList<ShapePrimitive> primitives,
-        bool isGeo)
-    {
-        return UncoveredTriangleParts(triangle, primitives, isGeo).Count == 0;
-    }
+    internal static bool TriangleCoveredByPrimitives(ShapePrimitive triangle, IReadOnlyList<ShapePrimitive> primitives)
+        => UncoveredTriangleParts(triangle, primitives).Count == 0;
 
     private static List<List<ShapeVertex>> UncoveredTriangleParts(
         ShapePrimitive triangle,
-        IReadOnlyList<ShapePrimitive> primitives,
-        bool isGeo)
+        IReadOnlyList<ShapePrimitive> primitives)
     {
         double targetArea = Math.Abs(Area(triangle.A, triangle.B, triangle.C));
         if (targetArea == 0)
@@ -183,9 +186,8 @@ internal static class SpatialGeometryRelations
         {
             if (cover.Kind != ShapePrimitiveKind.Triangle)
                 continue;
-            ShapePrimitive alignedCover = isGeo ? Align(cover, PrimitiveCentreX(triangle)) : cover;
-            double minX = Math.Min(alignedCover.A.X, Math.Min(alignedCover.B.X, alignedCover.C.X));
-            double maxX = Math.Max(alignedCover.A.X, Math.Max(alignedCover.B.X, alignedCover.C.X));
+            double minX = Math.Min(cover.A.X, Math.Min(cover.B.X, cover.C.X));
+            double maxX = Math.Max(cover.A.X, Math.Max(cover.B.X, cover.C.X));
             double targetMinX = Math.Min(triangle.A.X, Math.Min(triangle.B.X, triangle.C.X));
             double targetMaxX = Math.Max(triangle.A.X, Math.Max(triangle.B.X, triangle.C.X));
             if (maxX < targetMinX || minX > targetMaxX)
@@ -193,7 +195,7 @@ internal static class SpatialGeometryRelations
 
             var uncovered = new List<List<ShapeVertex>>();
             foreach (List<ShapeVertex> polygon in remaining)
-                SubtractTriangle(polygon, alignedCover, uncovered);
+                SubtractTriangle(polygon, cover, uncovered);
             remaining = uncovered;
             if (remaining.Count == 0)
                 return remaining;
@@ -321,26 +323,16 @@ internal static class SpatialGeometryRelations
         GeoCircle circle,
         IReadOnlyList<ShapeVertex> polygon)
     {
-        const double earthRadiusMetres = 6_371_000d;
-        const double radiansToDegrees = 180d / Math.PI;
-        const double degreesToRadians = Math.PI / 180d;
-
         double minX = polygon.Min(static vertex => vertex.X);
         double maxX = polygon.Max(static vertex => vertex.X);
         double minY = polygon.Min(static vertex => vertex.Y);
         double maxY = polygon.Max(static vertex => vertex.Y);
-        double angularRadius = circle.RadiusMetres / earthRadiusMetres;
-        double angularRadiusDegrees = angularRadius * radiansToDegrees;
-        if (circle.Latitude + angularRadiusDegrees < minY
-            || circle.Latitude - angularRadiusDegrees > maxY)
+        var (latitudeRadius, longitudeRadius) = GeoCircleBounds.Reach(circle.Latitude, circle.RadiusMetres);
+        if (circle.Latitude + latitudeRadius < minY || circle.Latitude - latitudeRadius > maxY)
             return false;
-
-        if (circle.Latitude + angularRadiusDegrees >= 90
-            || circle.Latitude - angularRadiusDegrees <= -90)
+        if (longitudeRadius >= 180)
             return true;
 
-        double longitudeRatio = Math.Sin(angularRadius) / Math.Cos(circle.Latitude * degreesToRadians);
-        double longitudeRadius = Math.Asin(Math.Clamp(longitudeRatio, -1, 1)) * radiansToDegrees;
         for (int world = -1; world <= 1; world++)
         {
             double centre = circle.Longitude + (world * 360d);
@@ -673,23 +665,9 @@ internal static class SpatialGeometryRelations
         if (circle.Radius == 0)
             return true;
 
-        bool hasSurface = false;
         double radiusSquared = (double)circle.Radius * circle.Radius;
-        foreach (ShapePrimitive primitive in primitives)
-        {
-            if (primitive.Kind != ShapePrimitiveKind.Triangle)
-                continue;
-            hasSurface = true;
-            for (int i = 0; i < 3; i++)
-            {
-                if (!IsSourceEdge(primitive, i))
-                    continue;
-                GetEdge(primitive, i, out ShapeVertex a, out ShapeVertex b);
-                if (DistanceSquaredToSegment(circle.X, circle.Y, a.X, a.Y, b.X, b.Y) < radiusSquared)
-                    return false;
-            }
-        }
-        return hasSurface;
+        return IsInsideOutline(primitives, centre, isGeo: false,
+            (a, b) => DistanceSquaredToSegment(circle.X, circle.Y, a.X, a.Y, b.X, b.Y) < radiusSquared);
     }
 
     internal static bool GeoCircleCoveredByPrimitives(GeoCircle circle, IReadOnlyList<ShapePrimitive> primitives)
@@ -703,23 +681,70 @@ internal static class SpatialGeometryRelations
         if (circle.RadiusMetres >= Math.PI * 6_371_000d)
             return false;
 
-        bool hasSurface = false;
+        return IsInsideOutline(primitives, centre, isGeo: true,
+            (a, b) => MinimumGeoDistanceToSegment(circle, a, b) < circle.RadiusMetres);
+    }
+
+    /// <summary>
+    /// Whether the triangles together contain a circle's centre and their outline stays clear of the circle. A side of one
+    /// triangle is part of that outline only where no other triangle covers its far side.
+    /// </summary>
+    private static bool IsInsideOutline(
+        IReadOnlyList<ShapePrimitive> primitives,
+        ShapeVertex centre,
+        bool isGeo,
+        Func<ShapeVertex, ShapeVertex, bool> reaches)
+    {
+        bool containsCentre = false;
+        var covered = new List<ParameterInterval>();
         foreach (ShapePrimitive primitive in primitives)
         {
             if (primitive.Kind != ShapePrimitiveKind.Triangle)
                 continue;
-            hasSurface = true;
+            containsCentre |= ContainsPoint(primitive, centre);
             for (int i = 0; i < 3; i++)
             {
                 if (!IsSourceEdge(primitive, i))
                     continue;
                 GetEdge(primitive, i, out ShapeVertex a, out ShapeVertex b);
-                if (MinimumGeoDistanceToSegment(circle, a, b) < circle.RadiusMetres)
+
+                // A side along a pole is a single place, and the sides that meet there decide what surrounds it.
+                if ((isGeo && IsAlongPole(a, b)) || !reaches(a, b))
+                    continue;
+
+                covered.Clear();
+                foreach (ShapePrimitive other in primitives)
+                {
+                    AddFarSideInterval(a, b, other, covered);
+                    if (isGeo && IsAlongDateLine(a, b))
+                        AddFarSideInterval(a, b, Shift(other, 2 * a.X), covered);
+                }
+                covered.Sort(static (first, second) => first.Minimum.CompareTo(second.Minimum));
+                double coveredUntil = 0;
+                foreach (ParameterInterval interval in covered)
+                {
+                    if (interval.Minimum > coveredUntil + CoverageTolerance
+                        && reaches(PointAt(a, b, coveredUntil), PointAt(a, b, interval.Minimum)))
+                        return false;
+                    coveredUntil = Math.Max(coveredUntil, interval.Maximum);
+                }
+                if (coveredUntil < 1 - CoverageTolerance && reaches(PointAt(a, b, coveredUntil), b))
                     return false;
             }
         }
-        return hasSurface;
+        return containsCentre;
     }
+
+    /// <summary>Adds the part of a triangle's side whose far side another triangle covers. Triangles lie to the left of their sides.</summary>
+    private static void AddFarSideInterval(ShapeVertex a, ShapeVertex b, ShapePrimitive other, List<ParameterInterval> intervals)
+    {
+        if (other.Kind == ShapePrimitiveKind.Triangle
+            && (Cross(a, b, other.A) < 0 || Cross(a, b, other.B) < 0 || Cross(a, b, other.C) < 0))
+            AddCoverageInterval(a, b, other, intervals);
+    }
+
+    private static ShapeVertex PointAt(ShapeVertex a, ShapeVertex b, double t)
+        => new(a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t);
 
     private static void SubtractTriangle(
         List<ShapeVertex> subject,
@@ -789,6 +814,21 @@ internal static class SpatialGeometryRelations
 
     internal static bool ContainsPoint(GeoCircle circle, double latitude, double longitude)
         => GeoEncodingUtils.HaversineDistance(circle.Latitude, circle.Longitude, latitude, longitude) <= circle.RadiusMetres;
+
+    private static bool IsAlongPole(ShapeVertex a, ShapeVertex b)
+        => (a.Y >= 90 && b.Y >= 90) || (a.Y <= -90 && b.Y <= -90);
+
+    private static bool IsAlongDateLine(ShapeVertex a, ShapeVertex b)
+        => (a.X >= 180 && b.X >= 180) || (a.X <= -180 && b.X <= -180);
+
+    private static void AddCoverageIntervals(ShapeVertex a, ShapeVertex b, ShapePrimitive cover, bool isGeo, List<ParameterInterval> intervals)
+    {
+        AddCoverageInterval(a, b, cover, intervals);
+
+        // A line along the Date Line can be covered from its other side.
+        if (isGeo && IsAlongDateLine(a, b))
+            AddCoverageInterval(a, b, Shift(cover, 2 * a.X), intervals);
+    }
 
     private static void AddCoverageInterval(ShapeVertex a, ShapeVertex b, ShapePrimitive cover, List<ParameterInterval> intervals)
     {
@@ -963,44 +1003,6 @@ internal static class SpatialGeometryRelations
             intervals.Add(new ParameterInterval(minimum, maximum));
     }
 
-    private static double IntersectionArea(ShapePrimitive subject, ShapePrimitive clip)
-    {
-        var polygon = new List<ShapeVertex>(6) { subject.A, subject.B, subject.C };
-        ShapeVertex[] clipVertices = [clip.A, clip.B, clip.C];
-        for (int edge = 0; edge < 3 && polygon.Count > 0; edge++)
-        {
-            ShapeVertex a = clipVertices[edge];
-            ShapeVertex b = clipVertices[(edge + 1) % 3];
-            var output = new List<ShapeVertex>(polygon.Count + 1);
-            ShapeVertex previous = polygon[^1];
-            double previousSide = Cross(a, b, previous);
-            foreach (ShapeVertex current in polygon)
-            {
-                double currentSide = Cross(a, b, current);
-                if (currentSide >= 0)
-                {
-                    if (previousSide < 0)
-                        output.Add(IntersectLines(previous, current, a, b));
-                    output.Add(current);
-                }
-                else if (previousSide >= 0)
-                    output.Add(IntersectLines(previous, current, a, b));
-                previous = current;
-                previousSide = currentSide;
-            }
-            polygon = output;
-        }
-
-        double area = 0;
-        for (int i = 0; i < polygon.Count; i++)
-        {
-            ShapeVertex a = polygon[i];
-            ShapeVertex b = polygon[(i + 1) % polygon.Count];
-            area += a.X * b.Y - b.X * a.Y;
-        }
-        return Math.Abs(area) / 2;
-    }
-
     private static ShapeVertex IntersectLines(ShapeVertex a, ShapeVertex b, ShapeVertex c, ShapeVertex d)
     {
         double abX = b.X - a.X;
@@ -1096,9 +1098,6 @@ internal static class SpatialGeometryRelations
     private static bool IsGeo(ShapeVertex vertex)
         => vertex.HasPreparedKeys && vertex.PreparedKind == SpatialFieldKind.GeoShape;
 
-    private static ShapePrimitive Align(ShapePrimitive primitive, double referenceLongitude)
-        => Shift(primitive, 360d * Math.Round((referenceLongitude - PrimitiveCentreX(primitive)) / 360d));
-
     private static ShapePrimitive Shift(ShapePrimitive primitive, double longitudeOffset)
         => longitudeOffset == 0
             ? primitive
@@ -1118,14 +1117,6 @@ internal static class SpatialGeometryRelations
             : vertex.HasPreparedKeys
                 ? new ShapeVertex(vertex.X + longitudeOffset, vertex.Y, vertex.XKey, vertex.YKey, vertex.PreparedKind)
                 : new ShapeVertex(vertex.X + longitudeOffset, vertex.Y);
-
-    private static double PrimitiveCentreX(ShapePrimitive primitive)
-        => primitive.Kind switch
-        {
-            ShapePrimitiveKind.Point => primitive.A.X,
-            ShapePrimitiveKind.Line => (primitive.A.X + primitive.B.X) / 2,
-            _ => (primitive.A.X + primitive.B.X + primitive.C.X) / 3,
-        };
 
     private static double Cross(ShapeVertex a, ShapeVertex b, ShapeVertex c)
         => (b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X);
@@ -1170,20 +1161,8 @@ internal static class SpatialGeometryRelations
         }
     }
 
-    private static bool PointInTriangle(ShapeVertex point, ShapeVertex a, ShapeVertex b, ShapeVertex c)
-        => PointInTriangle(point.X, point.Y, a, b, c);
-
     private static double Area(ShapeVertex a, ShapeVertex b, ShapeVertex c)
         => Cross(a, b, c) / 2;
-
-    private static double UnwrapNear(double reference, double longitude)
-    {
-        while (longitude - reference > 180) longitude -= 360;
-        while (longitude - reference < -180) longitude += 360;
-        return longitude;
-    }
-
-    private static double ToRadians(double value) => value * (Math.PI / 180d);
 
     private readonly record struct ParameterInterval(double Minimum, double Maximum);
 }

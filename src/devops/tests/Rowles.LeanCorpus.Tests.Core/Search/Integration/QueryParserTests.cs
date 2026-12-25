@@ -81,17 +81,27 @@ public sealed class QueryParserTests
         var fuzzyParser = new QueryParser("body", new KeywordAnalyser(), QueryParserOptions.Default with { MaxFuzzyEdits = 1 });
         var phraseParser = new QueryParser("body", new KeywordAnalyser(), QueryParserOptions.Default with { MaxPhraseSlop = 1 });
 
-        Assert.True(Assert.Throws<QueryParseException>(() => tokenParser.Parse("one two three")).IsLimitExceeded);
-        Assert.True(Assert.Throws<QueryParseException>(() => depthParser.Parse("((one))")).IsLimitExceeded);
-        Assert.True(Assert.Throws<QueryParseException>(() => syntaxNodeParser.Parse("one")).IsLimitExceeded);
-        Assert.True(Assert.Throws<QueryParseException>(() => clauseParser.Parse("one OR two")).IsLimitExceeded);
-        Assert.True(Assert.Throws<QueryParseException>(() => wildcardParser.Parse("long*")).IsLimitExceeded);
-        Assert.True(Assert.Throws<QueryParseException>(() => regexpParser.Parse("/long/")).IsLimitExceeded);
-        Assert.True(Assert.Throws<QueryParseException>(() => fuzzyParser.Parse("term~2")).IsLimitExceeded);
-        Assert.True(Assert.Throws<QueryParseException>(() => phraseParser.Parse("\"term\"~2")).IsLimitExceeded);
+        AssertLimit(tokenParser, "one", "one two three", "token");
+        AssertLimit(depthParser, "(one)", "((one))", "depth");
+        var nodes = Assert.Throws<QueryParseException>(() => syntaxNodeParser.Parse("one"));
+        Assert.True(nodes.IsLimitExceeded);
+        Assert.Contains("syntax-node", nodes.Message, StringComparison.OrdinalIgnoreCase);
+        AssertLimit(clauseParser, "one", "one OR two", "clause");
+        AssertLimit(wildcardParser, "lo*", "long*", "wildcard");
+        AssertLimit(regexpParser, "/lon/", "/long/", "regular-expression");
+        AssertLimit(fuzzyParser, "term~1", "term~2", "uzzy");
+        AssertLimit(phraseParser, "\"term\"~1", "\"term\"~2", "slop");
 
         // A syntax error is not a budget, so callers can report the two differently without reading messages.
         Assert.False(Assert.Throws<QueryParseException>(() => tokenParser.Parse("(one")).IsLimitExceeded);
+
+        static void AssertLimit(QueryParser parser, string accepted, string rejected, string limit)
+        {
+            Assert.NotNull(parser.Parse(accepted));
+            var exception = Assert.Throws<QueryParseException>(() => parser.Parse(rejected));
+            Assert.True(exception.IsLimitExceeded);
+            Assert.Contains(limit, exception.Message, StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     [Fact(DisplayName = "Parse: All parser variants accept the shared options object")]
@@ -556,7 +566,8 @@ public sealed class QueryParserTests
         var query = Assert.IsType<PhraseQuery>(
             _parser.Parse($"\"quick fox\"~{PhraseQuery.MaximumSlop}"));
 
-        Assert.Equal(PhraseQuery.MaximumSlop, query.Slop);
+        Assert.Equal(256, PhraseQuery.MaximumSlop);
+        Assert.Equal(256, query.Slop);
     }
 
     [Theory(DisplayName = "Parse: Invalid phrase slop throws at its marker")]

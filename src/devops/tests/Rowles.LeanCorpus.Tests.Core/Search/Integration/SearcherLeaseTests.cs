@@ -65,18 +65,29 @@ public sealed class SearcherLeaseTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(1, results.TotalHits);
     }
 
-    /// <summary>
-    /// Verifies the Acquire Lease: Dispose Releases Reference scenario.
-    /// </summary>
     [Fact(DisplayName = "Acquire Lease: Dispose Releases Reference")]
     public void AcquireLease_Dispose_ReleasesReference()
     {
-        var dir = BuildIndex(SubDir(nameof(AcquireLease_Dispose_ReleasesReference)), "test");
+        using var dir = BuildIndex(SubDir(nameof(AcquireLease_Dispose_ReleasesReference)), "test");
         using var mgr = new SearcherManager(dir);
-
-        // Acquire and immediately dispose; no exception should surface.
+        var query = new TermQuery("body", "test");
         var lease = mgr.AcquireLease();
+
+        using (var writer = new IndexWriter(dir, new IndexWriterConfig()))
+        {
+            var doc = new LeanDocument();
+            doc.Add(new TextField("body", "test again"));
+            writer.AddDocument(doc);
+            writer.Commit();
+        }
+        Assert.True(mgr.MaybeRefresh());
+
+        // The manager has moved on, so only the lease keeps the old searcher open.
+        Assert.Equal(1, lease.Searcher.Search(query, 10, TestContext.Current.CancellationToken).TotalHits);
         lease.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => lease.Searcher.Search(query, 10, TestContext.Current.CancellationToken));
+        using var current = mgr.AcquireLease();
+        Assert.Equal(2, current.Searcher.Search(query, 10, TestContext.Current.CancellationToken).TotalHits);
     }
 
     /// <summary>

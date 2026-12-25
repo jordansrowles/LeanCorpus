@@ -70,14 +70,22 @@ public sealed class AdvancedAnalysisIntegrationTests : IClassFixture<TestDirecto
 
         using (var writer = new IndexWriter(directory, new IndexWriterConfig { DefaultAnalyser = analyser }))
         {
-            var document = new LeanDocument();
-            document.Add(new TextField("body", "phone"));
-            writer.AddDocument(document);
+            foreach (string body in new[] { "phone", "table" })
+            {
+                var document = new LeanDocument();
+                document.Add(new TextField("body", body));
+                writer.AddDocument(document);
+            }
+
             writer.Commit();
         }
 
         using var searcher = new IndexSearcher(directory);
-        Assert.Equal(1, searcher.Search(new TermQuery("body", PhoneticEncoding.EncodeMetaphone("phone")), 10, TestContext.Current.CancellationToken).TotalHits);
+        foreach (string term in new[] { "FN", "phone" })
+        {
+            var hits = searcher.Search(new TermQuery("body", term), 10, TestContext.Current.CancellationToken);
+            Assert.Equal(0, Assert.Single(hits.ScoreDocs).DocId);
+        }
     }
 
     [Fact(DisplayName = "Metaphone Filter: Same Position Alternate Preserves Phrase Matching")]
@@ -88,15 +96,22 @@ public sealed class AdvancedAnalysisIntegrationTests : IClassFixture<TestDirecto
 
         using (var writer = new IndexWriter(directory, new IndexWriterConfig { DefaultAnalyser = analyser }))
         {
-            var document = new LeanDocument();
-            document.Add(new TextField("body", "phone book"));
-            writer.AddDocument(document);
+            foreach (string body in new[] { "phone book", "book phone" })
+            {
+                var document = new LeanDocument();
+                document.Add(new TextField("body", body));
+                writer.AddDocument(document);
+            }
+
             writer.Commit();
         }
 
         using var searcher = new IndexSearcher(directory);
-        var phrase = new PhraseQuery("body", PhoneticEncoding.EncodeMetaphone("phone"), "book");
-        Assert.Equal(1, searcher.Search(phrase, 10, TestContext.Current.CancellationToken).TotalHits);
+        foreach (string first in new[] { "FN", "phone" })
+        {
+            var hits = searcher.Search(new PhraseQuery("body", first, "book"), 10, TestContext.Current.CancellationToken);
+            Assert.Equal(0, Assert.Single(hits.ScoreDocs).DocId);
+        }
     }
 
     [Fact(DisplayName = "CommonGrams Filter: Correct graph alternatives remain searchable after flattening")]

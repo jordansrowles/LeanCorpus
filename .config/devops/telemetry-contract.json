@@ -205,6 +205,22 @@
       "compatibility": "5.x versioned scope"
     },
     {
+      "name": "leancorpus.index.file_check.files",
+      "kind": "Counter",
+      "numericType": "long",
+      "path": "src/core/Rowles.LeanCorpus/Diagnostics/LeanCorpusMaintenanceMetrics.cs",
+      "unit": "{file}",
+      "tags": "`outcome`",
+      "level": "Always",
+      "recording": "The background check finishing a file",
+      "cost": "Per file, once",
+      "section": "Recovery and maintenance",
+      "description": "Index files whose contents the background check examined, by bounded outcome.",
+      "scope": "Rowles.LeanCorpus",
+      "displayKind": "Counter",
+      "compatibility": "4.x retained"
+    },
+    {
       "name": "leancorpus.index.recovery.refusals",
       "kind": "Counter",
       "numericType": "long",
@@ -1765,6 +1781,18 @@
       "events": []
     },
     {
+      "name": "leancorpus.index.file_check",
+      "source": "Rowles.LeanCorpus",
+      "tags": "",
+      "recording": "Each background check of a searcher's files",
+      "section": "Operational spans",
+      "kind": "Internal",
+      "sampling": "listener",
+      "events": [
+        "index.file_damaged"
+      ]
+    },
+    {
       "name": "leancorpus.index.recovery",
       "source": "Rowles.LeanCorpus",
       "tags": "`index.recovery.outcome`, `index.recovery.cleanup_orphans`, `index.recovery.commit_count`, `index.recovery.rejected_commits`, `index.recovery.fallback`, `index.commit_generation`",
@@ -2314,6 +2342,10 @@
     {
       "name": "index.recovery.commit_rejected",
       "source": "leancorpus.index.recovery"
+    },
+    {
+      "name": "index.file_damaged",
+      "source": "leancorpus.index.file_check"
     }
   ]
 }

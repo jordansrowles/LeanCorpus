@@ -131,48 +131,22 @@ public sealed class ChecksumIntegrationTests : IClassFixture<TestDirectoryFixtur
         Assert.Equal(body, decoded);
     }
 
-    [Fact(DisplayName = "Corrupt one byte in trailer body → ChecksumMismatchException")]
-    public void CorruptBody_Trailer_ThrowsChecksumMismatch()
+    [Theory(DisplayName = "Corrupt one byte in trailer body → ChecksumMismatchException")]
+    [InlineData(0)]
+    [InlineData(255)]
+    [InlineData(511)]
+    public void CorruptBody_Trailer_ThrowsChecksumMismatch(int position)
     {
-        var path = TempFile("checksum_trailer_corrupt.dat");
-        byte[] body = new byte[512];
+        var body = new byte[512];
         Random.Shared.NextBytes(body);
+        var codec = Codec.WithChecksum(Codec.BytesOwned(512), ChecksumAlgorithms.Crc32, ChecksumPlacement.Trailer);
+        byte[] encoded = Codec.EncodeToArray(codec, body);
+        Assert.Equal(516, encoded.Length);
+        Assert.Equal(body, Codec.Decode(codec, encoded));
 
-        var inner = Codec.WithChecksum(Codec.BytesOwned(512), ChecksumAlgorithms.Crc32, ChecksumPlacement.Trailer);
-        byte[] checkedBody = Codec.EncodeToArray(inner, body);
+        encoded[position] ^= 0x01;
 
-        using (var output = new IndexOutput(path))
-        {
-            output.WriteByte(1);
-            output.WriteVarInt(checkedBody.Length);
-            output.WriteBytes(checkedBody);
-            output.Flush();
-        }
-
-        byte[] fileBytes = File.ReadAllBytes(path);
-        long headerEnd;
-        using (var probe = new IndexInput(path))
-        {
-            probe.ReadByte();
-            probe.ReadVarInt();
-            headerEnd = probe.Position;
-        }
-
-        // Corrupt byte in body (not the trailer checksum)
-        long corruptOffset = headerEnd + 10;
-        if (corruptOffset < fileBytes.Length - 4) // stay before checksum trailer
-        {
-            fileBytes[corruptOffset] ^= 0xFF;
-            File.WriteAllBytes(path, fileBytes);
-        }
-
-        using var input = new IndexInput(path);
-        int bodyLen = input.ReadVarInt();
-        byte[] rawBody = new byte[bodyLen];
-        for (long i = 0; i < bodyLen; i++)
-            rawBody[i] = input.ReadByte();
-
-        Assert.ThrowsAny<Exception>(() => Codec.Decode(inner, rawBody));
+        Assert.Throws<ChecksumMismatchException>(() => Codec.Decode(codec, encoded));
     }
 
     [Fact(DisplayName = "Checksum algorithm is identifiable in error")]

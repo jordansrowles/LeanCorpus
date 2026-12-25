@@ -54,7 +54,7 @@ internal static class StreamingPostingsMerger
             }
 
             // Write the current streaming header and version 5 term records.
-            using var posOutput = new IndexOutput(posOutputPath, dropPageCache: true);
+            using var posOutput = new IndexOutput(posOutputPath);
             var descriptor = (catalog ?? CodecCatalog.Default).GetFile("leancorpus.postings.data");
             using var frame = CodecFileWriter.Begin(posOutput, descriptor);
             var bodyOutput = frame.Output;
@@ -186,7 +186,7 @@ internal static class StreamingPostingsMerger
 
             frame.Complete();
             // Metadata offsets are absolute file positions, so no rekeying is needed.
-            TermDictionaryWriter.Write(dicOutputPath, sortedTerms, offsets, dropPageCache: true, catalog: catalog);
+            TermDictionaryWriter.Write(dicOutputPath, sortedTerms, offsets, catalog: catalog);
             return new Result(sortedTerms, offsets);
         }
         finally

@@ -69,6 +69,7 @@ Spans marked *instant* have no meaningful duration: they mark that something hap
 | Event | Source | Tags |
 |---|---|---|
 | `index.recovery.commit_rejected` | `leancorpus.index.recovery` | `index.commit_generation`, `index.recovery.reason`, `index.file_name`, `exception.type`, `exception.message` |
+| `index.file_damaged` | `leancorpus.index.file_check` | `index.segment_id`, `index.file_name`, `exception.message` |
 | `filesystem.operation.failed` | The current span | `filesystem.operation`, `filesystem.path`, `filesystem.destination_path`, `exception.type`, `exception.hresult`, `filesystem.retry_count`, `filesystem.elapsed_ms` |
 | `exception.swallowed` | The current span | `exception.type`, `exception.message`, `operation.context` |
 

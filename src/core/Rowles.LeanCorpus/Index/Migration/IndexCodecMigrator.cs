@@ -224,15 +224,14 @@ public static class IndexCodecMigrator
         try
         {
             string lockPath = Path.Combine(directory.DirectoryPath, "write.lock");
-            var migrationLock = FileOpenRetry.Open(lockPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+            var migrationLock = FileOpenRetry.OpenWriteLock(lockPath);
             try
             {
                 result = MigrateCore(directory, options, out usesStaging);
             }
             finally
             {
-                migrationLock.Dispose();
-                FileOpenRetry.Delete(lockPath);
+                FileOpenRetry.ReleaseWriteLock(migrationLock, lockPath);
             }
             return result;
         }
@@ -374,6 +373,32 @@ public static class IndexCodecMigrator
 
         var targetDirectory = resumableStagingDirectory ??
             ResolveStagingDirectory(sourceDirectory, options.StagingDirectory);
+        // Refused before anything is recorded: a marker naming this directory would block the index.
+        if (resumableStagingDirectory is null && FileOpenRetry.DirectoryExists(targetDirectory))
+        {
+            return new IndexCodecMigrationResult
+            {
+                Succeeded = false,
+                DryRun = false,
+                SourceDirectory = sourceDirectory,
+                StagingDirectory = targetDirectory,
+                ExecutedActions = [],
+                ValidationResult = null,
+                Issues =
+                [
+                    .. plan.Issues,
+                    new IndexCheckIssue
+                    {
+                        Severity = IndexCheckSeverity.Error,
+                        Code = IndexCheckIssueCodes.UnsupportedMigrationPath,
+                        Message = $"Staging directory '{targetDirectory}' already exists. Remove it or choose another; nothing was changed.",
+                        IsRepairable = true,
+                        SuggestedActions = IndexRepairRecommendations.ForIssue(IndexCheckIssueCodes.UnsupportedMigrationPath)
+                    }
+                ]
+            };
+        }
+
         var segmentIdMap = BuildSegmentIdMap(plan.Actions, sourceCommitGeneration);
         var now = DateTimeOffset.UtcNow;
         var marker = new IndexMigrationMarker
@@ -381,6 +406,7 @@ public static class IndexCodecMigrator
             State = IndexMigrationState.Prepared,
             SourceDirectory = sourceDirectory,
             StagingDirectory = targetDirectory,
+            StagingOwner = Guid.NewGuid().ToString("N"),
             SourceCommitGeneration = sourceCommitGeneration,
             CreatedAtUtc = now,
             UpdatedAtUtc = now,
@@ -394,7 +420,9 @@ public static class IndexCodecMigrator
         {
             IndexMigrationRecovery.WriteMarker(sourceDirectory, marker, durable: true);
             if (resumableStagingDirectory is null)
-                PrepareStagingDirectory(sourceDirectory, targetDirectory);
+                PrepareStagingDirectory(sourceDirectory, targetDirectory, marker.StagingOwner);
+            else
+                MigrationStaging.Claim(targetDirectory, marker.StagingOwner);
             IndexMigrationRecovery.WriteMarker(
                 sourceDirectory,
                 marker with { State = IndexMigrationState.InProgress, UpdatedAtUtc = DateTimeOffset.UtcNow },
@@ -423,6 +451,11 @@ public static class IndexCodecMigrator
 
                 MigrateSegmentSidecars(targetDirectory, segmentIdMap, rewrittenTargetPaths, options.Catalog, inferredUsages);
                 RepackMigratedCompoundSegments(targetDirectory, plan.Actions, segmentIdMap, options.Catalog);
+                foreach (string segmentId in segmentIdMap.Values)
+                {
+                    var segment = SegmentInfo.ReadFrom(Path.Combine(targetDirectory, segmentId + ".seg"));
+                    Indexer.SegmentFlusher.RefreshSegmentSize(segment, targetDirectory, options.Catalog);
+                }
 
                 WriteMigratedCommit(targetDirectory, plan, segmentIdMap, newCommitGeneration, inferredUsages);
                 CopyMigratedStats(sourceDirectory, targetDirectory, sourceCommitGeneration, newCommitGeneration);
@@ -610,14 +643,10 @@ public static class IndexCodecMigrator
                         durable: true);
                 }
 
-                if (!string.IsNullOrWhiteSpace(marker.StagingDirectory) &&
-                    FileOpenRetry.DirectoryExists(marker.StagingDirectory) &&
-                    !PathsEqual(marker.StagingDirectory, sourceDirectory))
-                {
-                    TryDeleteDirectory(marker.StagingDirectory);
-                }
+                TryRemoveStaging(marker);
 
-                recoveredPublication = true;
+                // The marker stays after a finished migration, so files that are old now need a new one.
+                recoveredPublication = plan.Actions.Count == 0;
                 return null;
             }
 
@@ -636,21 +665,17 @@ public static class IndexCodecMigrator
                 return marker.StagingDirectory;
             }
 
+            // Once published, the intended commit is an ordinary one that a deletion policy may keep behind newer ones.
             var intendedCommitPath = Path.Combine(sourceDirectory, $"segments_{expectedGeneration}");
-            if (FileOpenRetry.FileExists(intendedCommitPath) || FileOpenRetry.DirectoryExists(intendedCommitPath))
+            if (marker.State is not IndexMigrationState.Published &&
+                (FileOpenRetry.FileExists(intendedCommitPath) || FileOpenRetry.DirectoryExists(intendedCommitPath)))
             {
                 throw new InvalidDataException(
                     $"Migration cannot resume because '{intendedCommitPath}' exists but is not the validated published migration commit. The previous commit and staging data have been preserved.");
             }
         }
 
-        if (!string.IsNullOrWhiteSpace(marker.StagingDirectory) &&
-            FileOpenRetry.DirectoryExists(marker.StagingDirectory) &&
-            !PathsEqual(marker.StagingDirectory, sourceDirectory))
-        {
-            TryDeleteDirectory(marker.StagingDirectory);
-        }
-
+        TryRemoveStaging(marker);
         IndexMigrationRecovery.Abandon(sourceDirectory);
         return null;
     }
@@ -797,9 +822,9 @@ public static class IndexCodecMigrator
         }
     }
 
-    private static void TryDeleteDirectory(string directoryPath)
+    private static void TryRemoveStaging(IndexMigrationMarker marker)
     {
-        try { FileOpenRetry.DeleteDirectory(directoryPath, recursive: true); }
+        try { MigrationStaging.RemoveIfOwned(marker); }
         catch (Exception ex) { Diagnostics.LeanCorpusActivitySource.TraceSwallowed(ex, "migrator directory delete"); }
     }
 
@@ -818,6 +843,8 @@ public static class IndexCodecMigrator
     private static bool HasErrors(IndexCheckResult result, HashSet<string> segmentsAwaitingTermDictionaryMigration)
         => result.DetailedIssues.Any(issue =>
             issue.Severity == IndexCheckSeverity.Error &&
+            // The marker belongs to the interrupted migration being resumed.
+            issue.Code != IndexCheckIssueCodes.MigrationInProgress &&
             !(IsLegacyTermDictionaryReadFailure(issue) && segmentsAwaitingTermDictionaryMigration.Contains(issue.SegmentId ?? string.Empty)));
 
     private static bool IsLegacyTermDictionaryReadFailure(IndexCheckIssue issue)
@@ -830,17 +857,16 @@ public static class IndexCodecMigrator
         if (!string.IsNullOrWhiteSpace(requestedStagingDirectory))
             return Path.GetFullPath(requestedStagingDirectory);
 
-        var parent = FileOpenRetry.GetParentDirectory(sourceDirectory) ?? Path.GetFullPath(sourceDirectory);
-        var directoryName = Path.GetFileName(Path.TrimEndingDirectorySeparator(sourceDirectory));
-        return Path.Combine(parent, $"{directoryName}.migration-{Guid.NewGuid():N}");
+        return MigrationStaging.NewPath(sourceDirectory);
     }
 
-    private static void PrepareStagingDirectory(string sourceDirectory, string stagingDirectory)
+    private static void PrepareStagingDirectory(string sourceDirectory, string stagingDirectory, string owner)
     {
         if (FileOpenRetry.DirectoryExists(stagingDirectory))
             throw new IOException($"Staging directory '{stagingDirectory}' already exists.");
 
         FileOpenRetry.CreateDirectory(stagingDirectory);
+        MigrationStaging.Claim(stagingDirectory, owner);
         foreach (var file in FileOpenRetry.EnumerateFiles(sourceDirectory, "*"))
         {
             var name = Path.GetFileName(file);
@@ -936,6 +962,7 @@ public static class IndexCodecMigrator
                     CommitGeneration = info.CommitGeneration,
                     IsCompoundFile = info.IsCompoundFile,
                     PositionContract = info.PositionContract,
+                    MarksEveryBlock = info.MarksEveryBlock,
                     FieldNames = info.FieldNames,
                     FieldUsages = info.FieldUsages ?? inferredUsages.GetValueOrDefault(oldSegmentId),
                     IndexSortFields = info.IndexSortFields,
@@ -1058,7 +1085,8 @@ public static class IndexCodecMigrator
                 SegmentId = segmentIds[^1],
                 DelGeneration = sourceState.DelGeneration,
                 LiveDocCount = sourceState.LiveDocCount,
-                EarliestSoftDeleteTimestamp = sourceState.EarliestSoftDeleteTimestamp
+                EarliestSoftDeleteTimestamp = sourceState.EarliestSoftDeleteTimestamp,
+                MetadataChecksum = SegmentInfo.ReadFrom(Path.Combine(targetDirectory, segmentIds[^1] + ".seg")).MetadataChecksum
             });
         }
 
@@ -1109,7 +1137,7 @@ public static class IndexCodecMigrator
         foreach (var file in FileOpenRetry.EnumerateFiles(stagingDirectory, "*"))
         {
             var name = Path.GetFileName(file);
-            if (string.Equals(name, IndexMigrationRecovery.MarkerFileName, StringComparison.Ordinal))
+            if (string.Equals(name, IndexMigrationRecovery.MarkerFileName, StringComparison.Ordinal) || MigrationStaging.IsOwnerFile(name))
                 continue;
             stagingFiles.Add(name);
         }
@@ -1204,7 +1232,7 @@ public static class IndexCodecMigrator
         // Recovery owns orphan cleanup and routes deletion through MMapDirectory,
         // which honours active file leases and retains files referenced by any
         // retained commit. Migration has no authority to prune older commits.
-        _ = IndexRecovery.RecoverLatestCommit(sourceDirectory, cleanupOrphans: true, catalog)
+        _ = IndexRecovery.RecoverLatestCommit(sourceDirectory, cleanupOrphans: true, catalog, beforeMutation: null)
             ?? throw new InvalidDataException($"Published migration at '{sourceDirectory}' has no readable commit.");
 
         using var directory = new MMapDirectory(sourceDirectory);

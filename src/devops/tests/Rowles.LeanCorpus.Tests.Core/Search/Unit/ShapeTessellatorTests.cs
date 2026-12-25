@@ -64,6 +64,9 @@ public sealed class ShapeTessellatorTests
 
         Assert.Equal(52, Area(concave), precision: 4);
         Assert.Equal(380, Area(holed), precision: 4);
+        AssertCovers(concave, 10, static (x, y) => x < 2 || y < 2 || y > 8);
+        AssertCovers(holed, 20, static (x, y) =>
+            !(x is > 2 and < 4 && y is > 2 and < 4) && !(x is > 10 and < 14 && y is > 10 and < 14));
         Assert.Equal(12, holed.Sum(static primitive =>
             (primitive.EdgeAB ? 1 : 0) + (primitive.EdgeBC ? 1 : 0) + (primitive.EdgeCA ? 1 : 0)));
         Assert.Equal(holed, ShapeTessellator.PrepareXY(multipleHoles, 0));
@@ -202,6 +205,25 @@ public sealed class ShapeTessellatorTests
         Assert.True(field.StoreDocValues);
         Assert.False(new XYShapeField("xy-no-dv", new XYRectangle(0, 0, 1, 1), storeDocValues: false).StoreDocValues);
         Assert.Equal(FieldIndexOptions.DocsOnly, field.IndexOptions);
+    }
+
+    // Every sampled point inside the shape lies in exactly one triangle, and no other point lies in any.
+    private static void AssertCovers(IReadOnlyList<ShapePrimitive> primitives, int size, Func<double, double, bool> inside)
+    {
+        for (int column = 0; column < size; column++)
+        {
+            for (int row = 0; row < size; row++)
+            {
+                double x = column + 0.3719, y = row + 0.6143;
+                int containing = primitives.Count(primitive => primitive.Kind == ShapePrimitiveKind.Triangle
+                    && Side(primitive.A, primitive.B, x, y) == Side(primitive.B, primitive.C, x, y)
+                    && Side(primitive.B, primitive.C, x, y) == Side(primitive.C, primitive.A, x, y));
+                Assert.True(containing == (inside(x, y) ? 1 : 0), $"({x}, {y}) lies in {containing} triangles.");
+            }
+        }
+
+        static bool Side(ShapeVertex from, ShapeVertex to, double x, double y)
+            => (to.X - from.X) * (y - from.Y) - (to.Y - from.Y) * (x - from.X) > 0;
     }
 
     private static double Area(IReadOnlyList<ShapePrimitive> primitives)

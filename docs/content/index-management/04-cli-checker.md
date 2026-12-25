@@ -159,7 +159,7 @@ leancorpus-cli.exe check <path> [--deep] [--json] [--postings] [--stored-fields]
 | `--doc-values` | Deep-check DocValues |
 | `--vectors` | Deep-check vector files |
 | `--hnsw` | Deep-check historical HNSW and Float32 vector graph (`.vgr`) files |
-| `--live-docs` | Deep-check live-doc bitsets |
+| `--live-docs` | Has no extra effect: live-doc files are always checked |
 | `--summary-only` | Only the healthy/unhealthy summary line |
 | `--fail-on-warnings` | Exit code 1 for warnings too |
 | `--output <path>` | Write report to file |

@@ -15,6 +15,7 @@ internal static class HistoricalHnswGraphFixtures
         long seed = 42,
         bool compound = false)
     {
+        OldIndexFormat.RemoveFileRecords(directoryPath);
         using var directory = new MMapDirectory(directoryPath);
         SegmentInfo[] segments = IndexRecovery.RecoverLatestCommit(directoryPath, cleanupOrphans: false)!
             .SegmentInfos

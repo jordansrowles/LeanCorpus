@@ -283,6 +283,15 @@ public sealed class FacetAggregationCollapseCorrectnessTests : IDisposable
         var zeroLimitFacet = Assert.Single(zeroLimitPage);
         Assert.Empty(zeroLimitFacet.Buckets);
         Assert.Equal(5, zeroLimitFacet.TotalBucketCount);
+
+        foreach (int limit in new[] { 3, int.MaxValue - 1, int.MaxValue })
+        {
+            var (_, rest) = searcher.SearchWithFacetRequests(
+                new TermQuery("body", "common"),
+                1,
+                [new FacetRequest("group", offset: 2, limit: limit, order: FacetBucketOrder.ValueAscending)]);
+            Assert.Equal(["C", "D", "E"], Assert.Single(rest).Buckets.Select(bucket => bucket.Value));
+        }
     }
 
     /// <summary>

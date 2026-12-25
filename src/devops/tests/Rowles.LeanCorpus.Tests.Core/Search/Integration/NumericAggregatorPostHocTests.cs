@@ -101,6 +101,19 @@ public sealed class NumericAggregatorPostHocTests : IDisposable
         Assert.Equal(streaming.Length, posthoc.Length);
         for (int i = 0; i < posthoc.Length; i++)
         {
+            // Prices run from 10 to 209 and ratings repeat 1 to 5, over 200 documents.
+            bool price = i % 2 == 0;
+            Assert.Equal(SegmentCount, posthoc[i].Count);
+            Assert.Equal(price ? 10 : 1, posthoc[i].Min);
+            Assert.Equal(price ? 209 : 5, posthoc[i].Max);
+            Assert.Equal(price ? 21_900 : 600, posthoc[i].Sum, 9);
+            if (i % 3 == 0)
+            {
+                Assert.Equal(
+                    price ? Enumerable.Range(1, 20).Select(static bucket => (bucket * 10.0, 10L)) : [(0.0, 200L)],
+                    posthoc[i].Buckets!.Select(static bucket => (bucket.LowerBound, (long)bucket.Count)));
+            }
+
             Assert.Equal(streaming[i].Name, posthoc[i].Name);
             Assert.Equal(streaming[i].Count, posthoc[i].Count);
             Assert.Equal(streaming[i].Min, posthoc[i].Min);

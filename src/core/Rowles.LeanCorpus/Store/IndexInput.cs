@@ -630,7 +630,7 @@ public sealed unsafe class IndexInput : IDisposable
         EnsureAvailable(_position, byteCount);
 
         Span<char> buf = charCount <= 256 ? stackalloc char[charCount] : new char[charCount];
-        System.Text.Encoding.UTF8.GetChars(new ReadOnlySpan<byte>(start, byteCount), buf);
+        DecodeUtf8(new ReadOnlySpan<byte>(start, byteCount), buf);
         _position += byteCount;
         return new string(buf);
     }
@@ -674,7 +674,7 @@ public sealed unsafe class IndexInput : IDisposable
         EnsureAvailable(_position, byteCount);
 
         Span<char> buf = charCount <= 256 ? stackalloc char[charCount] : new char[charCount];
-        System.Text.Encoding.UTF8.GetChars(new ReadOnlySpan<byte>(start, byteCount), buf);
+        DecodeUtf8(new ReadOnlySpan<byte>(start, byteCount), buf);
         _position += byteCount;
         return buf.SequenceCompareTo(term);
     }
@@ -724,6 +724,13 @@ public sealed unsafe class IndexInput : IDisposable
             chars += charLen;
         }
         return bytes;
+    }
+
+    // Damaged text can decode to another number of characters than the first bytes of its characters promise.
+    private static void DecodeUtf8(ReadOnlySpan<byte> bytes, Span<char> characters)
+    {
+        if (!System.Text.Encoding.UTF8.TryGetChars(bytes, characters, out int written) || written != characters.Length)
+            ThrowCorruptUtf8();
     }
 
     [DoesNotReturn]
@@ -834,7 +841,9 @@ public sealed unsafe class IndexInput : IDisposable
             if (p[2] < 0x80) { position += 3; return (int)result; }
             result |= (uint)(p[3] & 0x7F) << 21;
             if (p[3] < 0x80) { position += 4; return (int)result; }
-            result |= (uint)(p[4] & 0x7F) << 28;
+            if (p[4] > 7)
+                return ReadVarIntCore(ref position); // Too large, so this reports it.
+            result |= (uint)p[4] << 28;
             position += 5;
             return (int)result;
         }

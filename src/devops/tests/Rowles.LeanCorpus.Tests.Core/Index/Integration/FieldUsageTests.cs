@@ -502,6 +502,7 @@ public sealed class FieldUsageTests : IDisposable
     private string WriteAndEditSegment(string name, Action<JsonObject> edit, bool removeMap = false)
     {
         string path = Write(name, schema: null);
+        OldIndexFormat.RemoveFileRecords(path);
         string segment = Directory.GetFiles(path, "*.seg").Single();
         var json = JsonNode.Parse(File.ReadAllText(segment))!.AsObject();
         string key = json.Select(static pair => pair.Key)

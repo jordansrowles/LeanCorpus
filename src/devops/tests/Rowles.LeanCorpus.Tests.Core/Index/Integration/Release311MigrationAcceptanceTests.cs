@@ -61,6 +61,8 @@ public sealed class Release311MigrationAcceptanceTests : IDisposable
             Assert.Equal(originalGraphs[segment], migratedGraphs[segment]);
         AssertCurrentFormats(target, manifest);
         AssertLegacyPositions(target, migrated: true);
+        // Migration cannot find out which documents were added on their own beside a block.
+        Assert.All(Directory.GetFiles(target, "*.seg"), file => Assert.False(SegmentInfo.ReadFrom(file).MarksEveryBlock));
         using (var directory = new MMapDirectory(target))
         using (var writer = new IndexWriter(directory, new IndexWriterConfig
         {

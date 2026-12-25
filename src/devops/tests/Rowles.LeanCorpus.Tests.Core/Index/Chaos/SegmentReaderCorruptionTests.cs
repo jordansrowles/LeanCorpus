@@ -21,33 +21,13 @@ public sealed class SegmentReaderCorruptionTests : IClassFixture<ChaosDirectoryF
 
     public SegmentReaderCorruptionTests(ChaosDirectoryFixture fixture) => _fixture = fixture;
 
-    [Property(MaxTest = 8)]
+    [Property(MaxTest = 12)]
     public void SegmentReader_CorruptedNumericDocValues_ThrowsOnRead(NonNegativeInt byteOffset)
-    {
-        var path = Path.Combine(_fixture.Path, $"sr_corrupt_dvn_{Guid.NewGuid():N}");
-        Directory.CreateDirectory(path);
-        using var directory = new MMapDirectory(path);
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
-        {
-            var doc1 = new LeanDocument();
-            doc1.Add(new NumericField("price", 1.0));
-            doc1.Add(new StringField("id", "a"));
-            writer.AddDocument(doc1);
-            var doc2 = new LeanDocument();
-            doc2.Add(new NumericField("price", 2.0));
-            doc2.Add(new StringField("id", "b"));
-            writer.AddDocument(doc2);
-            writer.Commit();
-        }
-        var dvnFile = Directory.GetFiles(path, "*.dvn").Single();
-        FlipByte(dvnFile, 0);
-        Assert.ThrowsAny<Exception>((Action)(() =>
-        {
-            using var searcher = new IndexSearcher(directory);
-            var reader = searcher.GetSegmentReaders()[0];
-            _ = reader.GetNumericDocValues("price");
-        }));
-    }
+        => AssertDamageIsReported(
+            "*.dvn",
+            byteOffset.Get,
+            static document => document.Add(new NumericField("price", 1.5)),
+            static reader => Assert.Equal([1.5], reader.GetNumericDocValues("price")!));
 
     [Fact]
     public void SegmentReader_CorruptedNumericDocValuesChecksumCanBeRetriedWithoutPoisoningOtherColumns()
@@ -82,57 +62,48 @@ public sealed class SegmentReaderCorruptionTests : IClassFixture<ChaosDirectoryF
         Assert.Equal(CodecFileErrorCode.ChecksumMismatch, retryFailure.ErrorCode);
     }
 
-    [Property(MaxTest = 8)]
+    [Property(MaxTest = 12)]
     public void SegmentReader_CorruptedVectorFile_ThrowsOnRead(NonNegativeInt byteOffset)
-    {
-        var path = Path.Combine(_fixture.Path, $"sr_corrupt_vec_{Guid.NewGuid():N}");
-        Directory.CreateDirectory(path);
-        using var directory = new MMapDirectory(path);
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
-        {
-            var doc1 = new LeanDocument();
-            doc1.Add(new VectorField("vec", new ReadOnlyMemory<float>([1.0f, 2.0f, 3.0f]), 3));
-            doc1.Add(new StringField("id", "a"));
-            writer.AddDocument(doc1);
-            var doc2 = new LeanDocument();
-            doc2.Add(new VectorField("vec", new ReadOnlyMemory<float>([4.0f, 5.0f, 6.0f]), 3));
-            doc2.Add(new StringField("id", "b"));
-            writer.AddDocument(doc2);
-            writer.Commit();
-        }
-        var vecFile = Directory.GetFiles(path, "*.vec").Single();
-        FlipByte(vecFile, 0);
-        Assert.ThrowsAny<Exception>((Action)(() =>
-        {
-            using var searcher = new IndexSearcher(directory);
-            var reader = searcher.GetSegmentReaders()[0];
-            _ = reader.GetVector(0);
-        }));
-    }
+        => AssertDamageIsReported(
+            "*.vec",
+            byteOffset.Get,
+            static document => document.Add(new VectorField("vec", new ReadOnlyMemory<float>([0f, 1f, 0f]), 3)),
+            static reader => Assert.Equal([0f, 1f, 0f], reader.GetVector(0)!));
 
 
-    [Property(MaxTest = 8)]
+    [Property(MaxTest = 12)]
     public void SegmentReader_CorruptedNorms_ThrowsOnRead(NonNegativeInt byteOffset)
+        => AssertDamageIsReported(
+            "*.nrm",
+            byteOffset.Get,
+            static document => document.Add(new TextField("body", "hello world")),
+            static reader => Assert.InRange(reader.GetNorm(0, "body"), 0.01f, 1f));
+
+    /// <summary>Reads one value from a sound file, damages one byte of the file, and expects reading to report it.</summary>
+    private void AssertDamageIsReported(string pattern, int byteOffset, Action<LeanDocument> addField, Action<SegmentReader> read)
     {
-        var path = Path.Combine(_fixture.Path, $"sr_corrupt_nrm_{Guid.NewGuid():N}");
+        var path = Path.Combine(_fixture.Path, $"sr_corrupt_{Guid.NewGuid():N}");
         Directory.CreateDirectory(path);
         using var directory = new MMapDirectory(path);
         using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
-            var doc = new LeanDocument();
-            doc.Add(new TextField("body", "hello world"));
-            doc.Add(new StringField("id", "a"));
-            writer.AddDocument(doc);
+            var document = new LeanDocument();
+            document.Add(new StringField("id", "a"));
+            addField(document);
+            writer.AddDocument(document);
             writer.Commit();
         }
-        var nrmFile = Directory.GetFiles(path, "*.nrm").Single();
-        FlipByte(nrmFile, 0);
-        Assert.ThrowsAny<Exception>((Action)(() =>
+
+        Read();
+        string file = Assert.Single(Directory.GetFiles(path, pattern));
+        FlipByte(file, byteOffset % new FileInfo(file).Length);
+        Assert.Throws<InvalidDataException>(Read);
+
+        void Read()
         {
             using var searcher = new IndexSearcher(directory);
-            var reader = searcher.GetSegmentReaders()[0];
-            _ = reader.GetNorm(0, "body");
-        }));
+            read(Assert.Single(searcher.GetSegmentReaders()));
+        }
     }
 
     [Fact]

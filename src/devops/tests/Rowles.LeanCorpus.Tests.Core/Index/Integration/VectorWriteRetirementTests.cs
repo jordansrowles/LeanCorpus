@@ -52,6 +52,7 @@ public sealed class VectorWriteRetirementTests
                 writer.Commit();
             }
 
+            OldIndexFormat.RemoveFileRecords(path);
             SegmentInfo segment = Assert.Single(IndexRecovery.RecoverLatestCommit(path, cleanupOrphans: false)!.SegmentInfos);
             AddHistoricalFloat32Graph(path, segment);
 
@@ -93,6 +94,7 @@ public sealed class VectorWriteRetirementTests
                 writer.Commit();
             }
 
+            OldIndexFormat.RemoveFileRecords(path);
             SegmentInfo segment = Assert.Single(IndexRecovery.RecoverLatestCommit(path, cleanupOrphans: false)!.SegmentInfos);
             AddHistoricalFloat32Graph(path, segment);
             AddHistoricalInt8Vectors(path, segment);
@@ -137,6 +139,7 @@ public sealed class VectorWriteRetirementTests
                 writer.Commit();
             }
 
+            OldIndexFormat.RemoveFileRecords(path);
             SegmentInfo[] segments = IndexRecovery.RecoverLatestCommit(path, cleanupOrphans: false)!.SegmentInfos.ToArray();
             Assert.Equal(2, segments.Length);
             foreach (SegmentInfo segment in segments)

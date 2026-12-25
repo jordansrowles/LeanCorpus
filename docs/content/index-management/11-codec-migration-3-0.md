@@ -42,6 +42,8 @@ leancorpus-cli.exe migrate .\index --execute --staging .\index.migration
 
 The migrator copies the selected commit into staging, writes current files through the same writers used by normal indexing and merging, deep-validates the result, repacks compound segments where necessary, and publishes the validated result. `migration_state.json` records recoverable progress.
 
+The staging directory must not exist yet; the migrator creates it and removes it afterwards.
+
 Do not delete staging or recovery markers during an active or interrupted migration. Rerun the migrator after resolving the underlying failure.
 
 ## Validate the result

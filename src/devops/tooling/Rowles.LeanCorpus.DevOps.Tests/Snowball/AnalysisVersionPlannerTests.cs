@@ -147,8 +147,9 @@ public sealed class AnalysisVersionPlannerTests
     [Fact]
     public void BumpWithoutAnOutputChange_IsRejected()
     {
-        Assert.Throws<InvalidOperationException>(() => AnalysisVersionPlanner.Apply(
+        var exception = Assert.Throws<InvalidOperationException>(() => AnalysisVersionPlanner.Apply(
             Versions(), "3.2.0", Code, Requests(pending: new() { ["sk"] = "sk-1" }, bump: new() { ["sk"] = AnalysisBump.Minor })));
+        Assert.StartsWith("'sk' has no pending fingerprint change", exception.Message, StringComparison.Ordinal);
     }
 
     [Fact]

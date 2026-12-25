@@ -1,3 +1,5 @@
+using System.Buffers;
+
 namespace Rowles.LeanCorpus.Tests.Core.Codecs.CodecKit.Codecs;
 [Category(TestCategory.Unit)]
 [Area(TestArea.CodecKit)]
@@ -76,11 +78,16 @@ public sealed class DependentFieldFactoryTests
                     Codec.FixedFrame(dep, Codec.BytesOwnedRemaining(), FramePadding.Exact, TrailingDataPolicy.Allow)))
             .Build((int len, byte[] data) => (len, data));
 
-        var original = (Len: 3, Data: new byte[] { 0xAA, 0xBB, 0xCC });
-        byte[] encoded = Codec.EncodeToArray(codec, original);
-        var decoded = Codec.Decode(codec, encoded);
+        foreach (byte[] data in new byte[][] { [0xAA, 0xBB, 0xCC], [0xDD], [1, 2, 3, 4, 5] })
+        {
+            // The trailing byte belongs to no field, so a frame of any other length reads the wrong data.
+            byte[] encoded = Codec.EncodeToArray(codec, (data.Length, data));
+            var reader = new SequenceReader<byte>(new ReadOnlySequence<byte>([.. encoded, 0xEE]));
+            var decoded = codec.Decode(ref reader, new CodecContext(CodecOptions.Default, CodecRegistry.Default));
 
-        Assert.Equal(original.Len, decoded.Len);
-        Assert.Equal(original.Data, decoded.Data);
+            Assert.Equal(data.Length, decoded.Len);
+            Assert.Equal(data, decoded.Data);
+            Assert.Equal(1, reader.Remaining);
+        }
     }
 }

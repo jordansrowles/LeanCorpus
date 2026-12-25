@@ -5,9 +5,15 @@ namespace Rowles.LeanCorpus.Analysis.Filters;
 /// <summary>
 /// Removes any token whose text is not present in the configured keep-word set.
 /// </summary>
-public sealed class KeepWordFilter : ISpanTokenFilter
+/// <remarks>
+/// A removed token passes its position increment on to the next kept token, so a phrase does not match across
+/// it. The pending gap is per-call state, so an instance must not be shared between threads when it is called
+/// directly. <see cref="Analysers.Analyser"/> gives every thread its own copy.
+/// </remarks>
+public sealed class KeepWordFilter : ISpanTokenFilter, IReusableAnalysisFilter
 {
     private readonly FrozenSet<string> _words;
+    private RemovedPositions _removed;
 
     /// <summary>
     /// Initialises a new <see cref="KeepWordFilter"/>.
@@ -18,6 +24,8 @@ public sealed class KeepWordFilter : ISpanTokenFilter
         ArgumentNullException.ThrowIfNull(words);
         _words = words.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
     }
+
+    private KeepWordFilter(FrozenSet<string> words) => _words = words;
 
 
     /// <inheritdoc/>
@@ -31,6 +39,14 @@ public sealed class KeepWordFilter : ISpanTokenFilter
         ISpanTokenSink sink)
     {
         if (_words.GetAlternateLookup<ReadOnlySpan<char>>().Contains(text))
-            sink.Add(text, startOffset, endOffset, type, positionIncrement, payload);
+            sink.Add(text, startOffset, endOffset, type, _removed.Take(positionIncrement), payload);
+        else
+            _removed.Add(positionIncrement);
     }
+
+    /// <inheritdoc/>
+    public void Finish(ISpanTokenSink sink) => _removed.Clear();
+
+    /// <inheritdoc/>
+    public ISpanTokenFilter Clone() => new KeepWordFilter(_words);
 }

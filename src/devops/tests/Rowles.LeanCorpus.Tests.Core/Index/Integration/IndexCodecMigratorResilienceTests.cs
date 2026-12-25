@@ -315,6 +315,7 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
         var staging = Path.Combine(_fixture.Path, "resume_" + state + "_staging");
         Directory.CreateDirectory(staging);
         File.WriteAllText(Path.Combine(staging, "sentinel"), "stale");
+        MigrationStaging.Claim(staging, StagingOwner);
         IndexMigrationRecovery.WriteMarker(
             path,
             CreateMarker(state, path, staging, originalCommit.Generation),
@@ -337,6 +338,37 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
         Assert.Equal(CodecConstants.FieldLengthVersion, ReadVersionByte(path, "*.fln"));
     }
 
+    [Theory(DisplayName = "Migrate: A finished migration does not stop a later one")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Migrate_AfterAnEarlierMigration_RewritesAgain(bool commitBetween)
+    {
+        string path = CreateCurrentVersionIndex($"migrate_twice_{commitBetween}");
+        using var directory = new MMapDirectory(path);
+        for (int round = 0; round < 2; round++)
+        {
+            // What a later release with a newer format would find.
+            OldIndexFormat.RemoveFileRecords(path);
+            foreach (string segmentId in IndexRecovery.RecoverLatestCommit(path, cleanupOrphans: false)!.SegmentIds)
+                OldIndexFormat.SetFormatVersion(Path.Combine(path, segmentId + ".nrm"), CodecConstants.NormsVersion - 1);
+
+            var result = IndexCodecMigrator.Migrate(directory, new IndexCodecMigrationOptions { DryRun = false });
+
+            Assert.True(result.Succeeded, string.Join("; ", result.Issues.Select(static issue => issue.Message)));
+            Assert.NotEmpty(result.ExecutedActions);
+            Assert.Empty(IndexCodecMigrator.Plan(directory).Actions);
+            AssertIndexReadable(path);
+            if (commitBetween && round == 0)
+            {
+                using var writer = new IndexWriter(directory, new IndexWriterConfig { DeletionPolicy = new KeepLastNCommitsPolicy(5) });
+                var document = new LeanDocument();
+                document.Add(new TextField("body", "hello again"));
+                writer.AddDocument(document);
+                writer.Commit();
+            }
+        }
+    }
+
     [Fact(DisplayName = "Migrate: Resume without a commit generation deletes staging and proceeds")]
     public void Migrate_Resume_MarkerWithoutCommitGeneration_DeletesStagingAndProceeds()
     {
@@ -346,6 +378,7 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
         var staging = Path.Combine(_fixture.Path, "resume_no_gen_staging");
         Directory.CreateDirectory(staging);
         File.WriteAllText(Path.Combine(staging, "sentinel"), "stale");
+        MigrationStaging.Claim(staging, StagingOwner);
         IndexMigrationRecovery.WriteMarker(
             path,
             CreateMarker(IndexMigrationState.InProgress, path, staging, null),
@@ -567,6 +600,7 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
 
     private static void DowngradeVersionByte(string indexPath, string pattern, byte version)
     {
+        OldIndexFormat.RemoveFileRecords(indexPath);
         foreach (var filePath in Directory.GetFiles(indexPath, pattern))
         {
             if (CodecCatalog.Default.TryMatchFile(Path.GetFileName(filePath), out var descriptor) &&
@@ -697,6 +731,7 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
 
     private static void WriteLegacyEnvelope(string path, byte version, byte[] body)
     {
+        OldIndexFormat.RemoveFileRecords(Path.GetDirectoryName(path)!);
         using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
         stream.WriteByte(version);
         WriteLegacyEnvelopeLength(stream, body.Length);
@@ -833,6 +868,8 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
             .Build();
     }
 
+    private const string StagingOwner = "this-migration";
+
     private static IndexMigrationMarker CreateMarker(
         IndexMigrationState state, string sourcePath, string stagingPath, int? commitGeneration)
     {
@@ -842,6 +879,7 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
             State = state,
             SourceDirectory = sourcePath,
             StagingDirectory = stagingPath,
+            StagingOwner = StagingOwner,
             SourceCommitGeneration = commitGeneration,
             CreatedAtUtc = now,
             UpdatedAtUtc = now,

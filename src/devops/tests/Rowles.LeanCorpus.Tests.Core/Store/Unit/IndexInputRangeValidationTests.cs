@@ -69,7 +69,7 @@ public sealed class IndexInputRangeValidationTests : IDisposable
         using var input = OpenInput([1, 2, 3, 4]);
         var ints = new int[1];
         var singles = new float[1];
-        long position = -1;
+        long position = 0;
 
         Assert.Throws<ArgumentOutOfRangeException>(() => input.ReadBytes(-1));
         Assert.Throws<ArgumentOutOfRangeException>(() => input.ReadSpan(-1));

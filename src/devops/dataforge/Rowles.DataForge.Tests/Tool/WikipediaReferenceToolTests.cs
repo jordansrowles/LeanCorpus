@@ -23,6 +23,11 @@ public sealed class WikipediaReferenceToolTests
 
             WikipediaReferenceDownloader.ValidateDumpStatus(path);
         });
+
+        // Written out here because the status file above is built from the same constants.
+        Assert.Equal("enwiki-20260901-pages-articles-multistream.xml.bz2", WikipediaReferenceContract.PrimaryFilename);
+        Assert.Equal("enwiki-20260901-pages-articles-multistream-index.txt.bz2", WikipediaReferenceContract.IndexFilename);
+        Assert.Equal("https://dumps.wikimedia.org/enwiki/20260901/", WikipediaReferenceContract.DumpBaseUrl);
     }
 
     [Theory]
@@ -260,8 +265,7 @@ public sealed class WikipediaReferenceToolTests
 
             var exception = Record.Exception(() => new WikipediaPageExtractor().ExtractEach(path, [0], [Candidate(0, 11)], _ => accepted++));
 
-            Assert.NotNull(exception);
-            Assert.IsNotType<OutOfMemoryException>(exception);
+            Assert.StartsWith("BZip2 compressed file e", Assert.IsAssignableFrom<Exception>(exception).Message, StringComparison.Ordinal);
             Assert.Equal(0, accepted);
         });
     }
@@ -272,7 +276,8 @@ public sealed class WikipediaReferenceToolTests
         const string xml = "<!DOCTYPE page [<!ENTITY value 'expanded'>]><page><title>&value;</title><ns>0</ns><id>1</id></page>";
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
 
-        Assert.ThrowsAny<System.Xml.XmlException>(() => WikipediaPageXmlParser.Parse(stream, new HashSet<ulong> { 1 }).ToArray());
+        var exception = Assert.ThrowsAny<System.Xml.XmlException>(() => WikipediaPageXmlParser.Parse(stream, new HashSet<ulong> { 1 }).ToArray());
+        Assert.Contains("DTD", exception.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -281,7 +286,8 @@ public sealed class WikipediaReferenceToolTests
         const string xml = "<page><title>Title 11</title><ns>0</ns><id>11</id><revision><id>111</id><text>unfinished";
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
 
-        Assert.ThrowsAny<System.Xml.XmlException>(() => WikipediaPageXmlParser.Parse(stream, new HashSet<ulong> { 11 }).ToArray());
+        var exception = Assert.ThrowsAny<System.Xml.XmlException>(() => WikipediaPageXmlParser.Parse(stream, new HashSet<ulong> { 11 }).ToArray());
+        Assert.StartsWith("Unexpected end of file has occurred. The following elements are not closed: text", exception.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -473,6 +479,8 @@ public sealed class WikipediaReferenceToolTests
             var ranked = pageIds.Select(pageId => new WikipediaCandidate(new WikipediaIndexEntry(0, pageId, $"Title {pageId}")))
                 .OrderBy(static candidate => candidate)
                 .ToArray();
+            // The order of SHA-256("leancorpus-wikipedia-en-v1" + big-endian page ID), worked out separately.
+            Assert.Equal([1, 3, 2, 4], ranked.Select(static candidate => (int)candidate.Entry.PageId));
             var rejectedIds = ranked.Take(2).Select(static candidate => candidate.Entry.PageId).ToHashSet();
             var streamOrder = ranked.Reverse().Select(static candidate => candidate.Entry.PageId).ToArray();
             var pages = streamOrder.Select(pageId => PageXml(pageId, rejectedIds.Contains(pageId) ? 1 : 0)).ToArray();

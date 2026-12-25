@@ -40,6 +40,7 @@ public sealed class BlockDocumentTests : IClassFixture<TestDirectoryFixture>
                 MakeParent("blog post about dotnet")
             };
             writer.AddDocumentBlock(block);
+            writer.AddDocument(MakeParent("on its own"));
             writer.Commit();
         }
 
@@ -51,6 +52,7 @@ public sealed class BlockDocumentTests : IClassFixture<TestDirectoryFixture>
         Assert.False(pbs.IsParent(0));
         Assert.False(pbs.IsParent(1));
         Assert.True(pbs.IsParent(2));
+        Assert.True(pbs.IsParent(3));
     }
 
     /// <summary>

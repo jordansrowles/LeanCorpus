@@ -7,9 +7,6 @@ namespace Rowles.LeanCorpus.Tests.AOTSmoke;
 public class SanityTests
 {
     [Fact]
-    public void TrueIsTrue() => Assert.True(true);
-
-    [Fact]
     public void CanonicalCodecFrameRoundTripsUnderAot()
     {
         string path = Path.Combine(RepositoryTemporaryStorage.GetAreaRoot("aot"), $"lc-aot-codec-{Guid.NewGuid():N}.nrm");
@@ -28,6 +25,7 @@ public class SanityTests
             Assert.Equal("leancorpus.norms.data", frame.Metadata.FormatId);
             Assert.Equal(descriptor.CurrentFormatVersion, frame.Metadata.FormatVersion);
             frame.ValidateChecksum();
+            Assert.Equal(new byte[] { 42, 0, 0, 0, 7 }, frame.ReadBody());
         }
         finally
         {

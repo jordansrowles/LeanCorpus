@@ -59,11 +59,11 @@ public sealed class DeletionGenerationSnapshotTests : IClassFixture<TestDirector
     }
 
     [Fact(DisplayName = "A background merge cannot publish documents deleted after its source snapshot")]
-    public async Task BackgroundMerge_DiscardsOutputAfterSourceChanges()
+    public async Task BackgroundMerge_DoesNotPublishLaterDeletes()
     {
         var policy = new OnceEnabledMergePolicy();
         var metrics = new MergeBacklogCallback();
-        using var directory = new MMapDirectory(Path.Combine(_fixture.Path, nameof(BackgroundMerge_DiscardsOutputAfterSourceChanges)));
+        using var directory = new MMapDirectory(Path.Combine(_fixture.Path, nameof(BackgroundMerge_DoesNotPublishLaterDeletes)));
         using var writer = new IndexWriter(directory, new IndexWriterConfig
         {
             MergePolicy = policy,

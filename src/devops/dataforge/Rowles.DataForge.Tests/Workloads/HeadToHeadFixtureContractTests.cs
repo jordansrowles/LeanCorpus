@@ -46,6 +46,21 @@ public sealed class HeadToHeadFixtureContractTests
     }
 
     [Fact]
+    public void Term_vector_highlighter_setup_finds_text_in_both_engines()
+    {
+        // Setup runs the same check on the indexes it builds, so it fails if Lucene.NET stops storing the body.
+        var benchmark = new TermVectorHighlighterBenchmarks { DocumentCount = CorpusSize };
+        try
+        {
+            benchmark.Setup();
+        }
+        finally
+        {
+            benchmark.Cleanup();
+        }
+    }
+
+    [Fact]
     public void Multi_phrase_rejects_slots_that_the_corpus_never_emits()
     {
         string[] documents = WithArtifactDirectory(static () => BenchmarkData.BuildDocuments(CorpusSize));

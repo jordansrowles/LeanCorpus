@@ -52,6 +52,11 @@ public static class IndexMigrationRecovery
     /// <summary>
     /// Rolls back an interrupted migration before publication by deleting only marker and staging files.
     /// </summary>
+    /// <remarks>
+    /// The staging directory is deleted only when the migration is known to have created it. From a migration
+    /// interrupted by a version before 4.3, a directory chosen with
+    /// <see cref="IndexCodecMigrationOptions.StagingDirectory"/> is left for the caller to delete.
+    /// </remarks>
     /// <param name="indexPath">The source index directory path.</param>
     /// <exception cref="InvalidOperationException">Thrown when the migration has reached publish and the staging directory must be preserved.</exception>
     public static void RollBack(string indexPath)
@@ -67,13 +72,8 @@ public static class IndexMigrationRecovery
             throw new InvalidOperationException("Migration failed after staging data was created; staging data is preserved. Abandon the marker only after confirming the source index is safe.");
         }
 
-        if (!string.IsNullOrWhiteSpace(marker.StagingDirectory) &&
-            FileOpenRetry.DirectoryExists(marker.StagingDirectory) &&
-            !PathsEqual(marker.StagingDirectory, indexPath))
-        {
-            FileOpenRetry.DeleteDirectory(marker.StagingDirectory, recursive: true);
-        }
-
+        if (!PathsEqual(marker.StagingDirectory, indexPath))
+            MigrationStaging.RemoveIfOwned(marker);
         DeleteMarkerFiles(indexPath);
     }
 
@@ -108,8 +108,8 @@ public static class IndexMigrationRecovery
         FileOpenRetry.Delete(Path.Combine(indexPath, TemporaryMarkerFileName));
     }
 
-    private static bool PathsEqual(string left, string right)
-        => string.Equals(
+    internal static bool PathsEqual(string left, string right)
+        => left.Length > 0 && right.Length > 0 && string.Equals(
             Path.GetFullPath(left).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
             Path.GetFullPath(right).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
             StringComparison.OrdinalIgnoreCase);

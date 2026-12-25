@@ -29,7 +29,8 @@ public sealed class BlockAdmissionGateTests : IClassFixture<TestDirectoryFixture
         using var releaseFirst = new ManualResetEventSlim();
         using var secondAcquired = new ManualResetEventSlim();
         Thread? first = null;
-        Thread? second = null;
+        DedicatedThreadOperation? second = null;
+        int secondThreadId = 0;
         int firstPermits = 0;
 
         var config = new IndexWriterConfig
@@ -54,7 +55,7 @@ public sealed class BlockAdmissionGateTests : IClassFixture<TestDirectoryFixture
                     firstPartial.Set();
                     releaseFirst.Wait(Timeout);
                 }
-                else if (Thread.CurrentThread == second)
+                else if (Environment.CurrentManagedThreadId == Volatile.Read(ref secondThreadId))
                 {
                     secondAcquired.Set();
                 }
@@ -63,22 +64,24 @@ public sealed class BlockAdmissionGateTests : IClassFixture<TestDirectoryFixture
         var semaphore = writer.BackpressureSemaphoreForTests!;
 
         Exception? firstError = null;
-        Exception? secondError = null;
         first = new Thread(() => firstError = Capture(() => writer.AddDocumentBlock(Block("a", blockSize))));
-        second = new Thread(() => secondError = Capture(() => writer.AddDocumentBlock(Block("b", blockSize))));
         first.Start();
         Assert.True(firstPartial.Wait(Timeout), "The first block did not reach its partial permit set.");
 
-        second.Start();
+        second = new DedicatedThreadOperation(() =>
+        {
+            Volatile.Write(ref secondThreadId, Environment.CurrentManagedThreadId);
+            writer.AddDocumentBlock(Block("b", blockSize));
+        }, "second-block");
         // Without the gate the second block takes the two free permits, and neither block can finish.
-        Assert.False(secondAcquired.Wait(TimeSpan.FromMilliseconds(250)), "The second block acquired a permit while the first held a partial set.");
+        second.WaitUntilBlocked();
+        Assert.False(secondAcquired.IsSet, "The second block acquired a permit while the first held a partial set.");
         Assert.Equal(maxQueuedDocs - 2, semaphore.CurrentCount);
 
         releaseFirst.Set();
         Assert.True(first.Join(Timeout), "The first block did not complete.");
-        Assert.True(second.Join(Timeout), "The second block did not complete.");
+        second.Dispose();
         Assert.Null(firstError);
-        Assert.Null(secondError);
 
         writer.Commit();
         Assert.Equal(maxQueuedDocs, semaphore.CurrentCount);

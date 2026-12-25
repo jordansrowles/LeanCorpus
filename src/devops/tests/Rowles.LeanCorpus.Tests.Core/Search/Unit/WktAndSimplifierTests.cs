@@ -66,20 +66,21 @@ public sealed class WktAndSimplifierTests
         GeoPolygon polygon = Assert.IsType<GeoPolygon>(WktReader.ParseGeo(
             "POLYGON ((0 0, 4 0, 4 4, 0 4, 0 0), (1 1, 1 2, 2 2, 2 1, 1 1))"));
         string polygonText = WktWriter.Write(polygon);
-        Assert.StartsWith("POLYGON ((", polygonText, StringComparison.Ordinal);
+        Assert.Equal("POLYGON ((0 0, 4 0, 4 4, 0 4, 0 0), (1 1, 1 2, 2 2, 2 1, 1 1))", polygonText);
         Assert.Equal(polygon, WktReader.ParseGeo(polygonText));
 
         GeoGeometryCollection collection = Assert.IsType<GeoGeometryCollection>(WktReader.ParseGeo(
             "GEOMETRYCOLLECTION (POINT (1.25 -2), LINESTRING (0 0, 1 1))"));
         string collectionText = WktWriter.Write(collection);
+        Assert.Equal("GEOMETRYCOLLECTION (POINT (1.25 -2), LINESTRING (0 0, 1 1))", collectionText);
         Assert.Equal(collection, WktReader.ParseGeo(collectionText));
 
         string rectangleText = WktWriter.Write(new GeoRectangle(-1, 179, 1, -179));
-        Assert.StartsWith("POLYGON (", rectangleText, StringComparison.Ordinal);
+        Assert.Equal("POLYGON ((179 -1, -179 -1, -179 1, 179 1, 179 -1))", rectangleText);
         Assert.IsType<GeoPolygon>(WktReader.ParseGeo(rectangleText));
 
         string xyRectangleText = WktWriter.Write(new XYRectangle(-2, -1, 3, 4));
-        Assert.StartsWith("POLYGON (", xyRectangleText, StringComparison.Ordinal);
+        Assert.Equal("POLYGON ((-2 -1, 3 -1, 3 4, -2 4, -2 -1))", xyRectangleText);
         Assert.IsType<XYPolygon>(WktReader.ParseXY(xyRectangleText));
     }
 
@@ -345,19 +346,25 @@ public sealed class WktAndSimplifierTests
     [Fact(DisplayName = "Simplification rejects a shell chord that cuts through a retained hole")]
     public void XYSimplifier_RejectsSimplifiedShellHoleInteraction()
     {
-        var polygon = new XYPolygon(
+        // Simplifying drops the small dip at (5, -0.1). That is only wrong when a hole reaches into the dip.
+        var simplified = XYSimplifier.Simplify(Polygon(holeBottom: 0.05f), 0.11f);
+        Assert.DoesNotContain(new XYPoint(5, -0.1f), simplified.Shell);
+        Assert.Single(simplified.Holes);
+
+        var error = Assert.Throws<InvalidOperationException>(() => XYSimplifier.Simplify(Polygon(holeBottom: -0.05f), 0.11f));
+        Assert.Contains("invalid topology", error.Message, StringComparison.Ordinal);
+
+        static XYPolygon Polygon(float holeBottom) => new(
         [
             new XYPoint(0, 0), new XYPoint(4, 0), new XYPoint(5, -0.1f),
             new XYPoint(6, 0), new XYPoint(10, 0), new XYPoint(10, 10), new XYPoint(0, 10),
         ],
         [
             [
-                new XYPoint(4.8f, -0.05f), new XYPoint(5.2f, -0.05f),
-                new XYPoint(5.2f, 0.25f), new XYPoint(4.8f, 0.25f),
+                new XYPoint(4.8f, holeBottom), new XYPoint(5.2f, holeBottom),
+                new XYPoint(5.2f, 0.35f), new XYPoint(4.8f, 0.35f),
             ],
         ]);
-
-        Assert.Throws<InvalidOperationException>(() => XYSimplifier.Simplify(polygon, 0.11f));
     }
 
     [Fact(DisplayName = "Simplifiers validate polygon topology and retain collection components")]

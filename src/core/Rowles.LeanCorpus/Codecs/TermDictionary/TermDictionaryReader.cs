@@ -45,6 +45,22 @@ internal sealed class TermDictionaryReader : IDisposable
         return new TermDictionaryReader(fst);
     }
 
+    /// <summary>Walks every term, and requires them to be in order and as many as the dictionary records.</summary>
+    internal void ValidateTerms()
+    {
+        long count = 0;
+        byte[]? previous = null;
+        foreach (var (key, offset) in _fst.EnumerateAll())
+        {
+            if (++count > _fst.Count || offset < 0 || previous is not null && previous.AsSpan().SequenceCompareTo(key) >= 0)
+                throw new InvalidDataException("the term dictionary's terms or offsets are invalid.");
+            previous = key;
+        }
+
+        if (count != _fst.Count)
+            throw new InvalidDataException($"the term dictionary holds {count} terms but records {_fst.Count}.");
+    }
+
     // -- Exact lookups -----------------------------------------------------
 
     public bool TryGetPostingsOffset(string term, out long offset) => TryGetPostingsOffset(term.AsSpan(), out offset);

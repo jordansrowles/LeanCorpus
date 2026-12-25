@@ -537,7 +537,8 @@ public sealed partial class IndexSearcher
                 {
                     for (int i = 0; i < shouldCount; i++)
                     {
-                        if (!localShouldEnums[i].HasBlockMetadata)
+                        // Block limits do not include field boosts.
+                        if (!localShouldEnums[i].HasBlockMetadata || shouldFieldBoosts![i] is not null)
                         {
                             useWand = false;
                             break;
@@ -999,35 +1000,44 @@ public sealed partial class IndexSearcher
                 }
             case RangeQuery rq:
                 {
-                    var rangeResults = reader.GetNumericRange(rq.Field, rq.Min, rq.Max);
-                    float rqScore = rq.Boost != 1.0f ? rq.Boost : 1.0f;
                     reader.TryGetFieldBoosts(rq.Field, out var fieldBoosts);
-                    foreach (var r in rangeResults)
+                    HashSet<int>? collected = reader.HasNumericCompanionPoints(rq.Field) ? [] : null;
+                    if (reader.VisitNumericRange(rq.Field, rq.Min, rq.Max, (docId, value) =>
                     {
-                        if (IsWithinRange(r.Value, rq.Min, rq.Max, rq.IncludeMin, rq.IncludeMax))
-                            results.Add(new ScoreDoc(r.DocId, ApplyFieldBoost(fieldBoosts, r.DocId, rqScore)));
+                        if (IsWithinRange(value, rq.Min, rq.Max, rq.IncludeMin, rq.IncludeMax)
+                            && (collected is null || collected.Add(docId)))
+                            results.Add(new ScoreDoc(docId, ApplyFieldBoost(fieldBoosts, docId, rq.Boost)));
+                    }))
+                    {
+                        break;
                     }
+
+                    // A field that is only stored has its values read from the documents, as it does outside a Boolean query.
+                    var subCollector = new TopNCollector(reader.MaxDoc);
+                    ExecuteRangeQuery(rq, reader, ref subCollector);
+                    foreach (var sd in subCollector.ToTopDocs().ScoreDocs)
+                        results.Add(new ScoreDoc(sd.DocId - reader.DocBase, sd.Score));
                     break;
                 }
             case Int64RangeQuery irq:
                 {
-                    var rangeResults = reader.GetInt64Range(irq.Field, irq.Min, irq.Max);
-                    float score = irq.Boost;
                     reader.TryGetFieldBoosts(irq.Field, out var fieldBoosts);
-                    foreach (var result in rangeResults)
+                    HashSet<int>? collected = reader.HasInt64CompanionPoints(irq.Field) ? [] : null;
+                    if (reader.VisitInt64Range(irq.Field, irq.Min, irq.Max, (docId, value) =>
                     {
-                        if (IsWithinRange(
-                                result.Value,
-                                irq.Min,
-                                irq.Max,
-                                irq.IncludeMin,
-                                irq.IncludeMax))
-                        {
-                            results.Add(new ScoreDoc(
-                                result.DocId,
-                                ApplyFieldBoost(fieldBoosts, result.DocId, score)));
-                        }
+                        if (IsWithinRange(value, irq.Min, irq.Max, irq.IncludeMin, irq.IncludeMax)
+                            && (collected is null || collected.Add(docId)))
+                            results.Add(new ScoreDoc(docId, ApplyFieldBoost(fieldBoosts, docId, irq.Boost)));
+                    }))
+                    {
+                        break;
                     }
+
+                    // A field that is only stored has its values read from the documents, as it does outside a Boolean query.
+                    var subCollector = new TopNCollector(reader.MaxDoc);
+                    ExecuteInt64RangeQuery(irq, reader, ref subCollector);
+                    foreach (var sd in subCollector.ToTopDocs().ScoreDocs)
+                        results.Add(new ScoreDoc(sd.DocId - reader.DocBase, sd.Score));
                     break;
                 }
             case BinaryRangeQuery brq:
@@ -1257,7 +1267,18 @@ public sealed partial class IndexSearcher
 
         var wand = new BlockMaxWandScorer(scorers);
         wand.ScoreInto(ref collector, hasDeletions ? reader.IsLive : null, reader.DocBase);
+        Interlocked.Increment(ref _blockMaxWandSegmentSearches);
+        Interlocked.Add(ref _blockMaxWandBlocksSkipped, wand.BlocksSkipped);
     }
+
+    private long _blockMaxWandSegmentSearches;
+    private long _blockMaxWandBlocksSkipped;
+
+    /// <summary>How many segments this searcher has searched with block-max WAND, so that tests can tell which path ran.</summary>
+    internal long BlockMaxWandSegmentSearches => Interlocked.Read(ref _blockMaxWandSegmentSearches);
+
+    /// <summary>How many postings blocks block-max WAND has skipped for this searcher.</summary>
+    internal long BlockMaxWandBlocksSkipped => Interlocked.Read(ref _blockMaxWandBlocksSkipped);
 
     // --- Should-only heap merge for large clause counts (MoreLikeThis, etc.) ---
 

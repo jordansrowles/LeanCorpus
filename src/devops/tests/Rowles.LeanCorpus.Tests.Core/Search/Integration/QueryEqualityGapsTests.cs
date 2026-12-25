@@ -24,14 +24,53 @@ public sealed class QueryEqualityGapsTests
         Assert.Equal(32, q.MaxExpansions);
     }
 
-    /// <summary>Verifies two FuzzyQuery instances with identical arguments are equal.</summary>
-    [Fact(DisplayName = "FuzzyQuery: Equal Instances Are Equal")]
-    public void FuzzyQuery_EqualInstances_AreEqual()
+    /// <summary>Queries of one type that each differ from the first in one way.</summary>
+    private static Query[][] QueryVariants() =>
+    [
+        [
+            new FuzzyQuery("f", "word", 2, 64), new FuzzyQuery("g", "word", 2, 64), new FuzzyQuery("f", "ward", 2, 64),
+            new FuzzyQuery("f", "word", 1, 64), new FuzzyQuery("f", "word", 2, 32), new FuzzyQuery("f", "word", 2, 64) { Boost = 2 },
+        ],
+        [new PrefixQuery("f", "abc"), new PrefixQuery("g", "abc"), new PrefixQuery("f", "abd"), new PrefixQuery("f", "abc") { Boost = 2 }],
+        [new RegexpQuery("f", "^abc"), new RegexpQuery("g", "^abc"), new RegexpQuery("f", "^abd"), new RegexpQuery("f", "^abc") { Boost = 2 }],
+        [Span("a"), new SpanTermQuery("g", "a"), Span("b"), new SpanTermQuery("f", "a") { Boost = 2 }],
+        [
+            new SpanOrQuery(Span("a"), Span("b")), new SpanOrQuery(Span("a"), Span("c")), new SpanOrQuery(Span("a")),
+            new SpanOrQuery(Span("a"), Span("b")) { Boost = 2 },
+        ],
+        [
+            new SpanNotQuery(Span("a"), Span("b")), new SpanNotQuery(Span("c"), Span("b")), new SpanNotQuery(Span("a"), Span("c")),
+            new SpanNotQuery(Span("b"), Span("a")), new SpanNotQuery(Span("a"), Span("b")) { Boost = 2 },
+        ],
+        [
+            Boolean(("x", Occur.Must), ("y", Occur.Should)), Boolean(("x", Occur.Must), ("z", Occur.Should)),
+            Boolean(("x", Occur.Must), ("y", Occur.Must)), Boolean(("x", Occur.Must)),
+            Boolean(("x", Occur.Must), ("y", Occur.Should), ("y", Occur.MustNot)),
+        ],
+    ];
+
+    private static SpanTermQuery Span(string term) => new("f", term);
+
+    private static BooleanQuery Boolean(params (string Term, Occur Occur)[] clauses)
     {
-        var a = new FuzzyQuery("f", "word", 2, 64);
-        var b = new FuzzyQuery("f", "word", 2, 64);
-        Assert.Equal(a, b);
-        Assert.Equal(a.GetHashCode(), b.GetHashCode());
+        var builder = new BooleanQuery.Builder();
+        foreach (var (term, occur) in clauses)
+            builder.Add(new TermQuery("f", term), occur);
+        return builder.Build();
+    }
+
+    [Fact(DisplayName = "Query equality: equal only when every part is equal")]
+    public void Queries_AreEqualOnlyWhenEveryPartIsEqual()
+    {
+        foreach (var (first, second) in QueryVariants().Zip(QueryVariants()))
+        {
+            for (int i = 0; i < first.Length; i++)
+            {
+                Assert.Equal(first[i].GetHashCode(), second[i].GetHashCode());
+                for (int j = 0; j < second.Length; j++)
+                    Assert.True(first[i].Equals(second[j]) == (i == j), $"{first[i].GetType().Name} {i} and {j}");
+            }
+        }
     }
 
     /// <summary>Verifies FuzzyQuery instances differ when MaxEdits differs.</summary>
@@ -106,16 +145,6 @@ public sealed class QueryEqualityGapsTests
         Assert.Equal("pre", q.Prefix);
     }
 
-    /// <summary>Verifies two identical PrefixQuery instances are equal.</summary>
-    [Fact(DisplayName = "PrefixQuery: Equal Instances Are Equal")]
-    public void PrefixQuery_EqualInstances_AreEqual()
-    {
-        var a = new PrefixQuery("f", "abc");
-        var b = new PrefixQuery("f", "abc");
-        Assert.Equal(a, b);
-        Assert.Equal(a.GetHashCode(), b.GetHashCode());
-    }
-
     /// <summary>Verifies PrefixQuery instances differ when Prefix differs.</summary>
     [Fact(DisplayName = "PrefixQuery: Differ By Prefix")]
     public void PrefixQuery_DifferByPrefix_NotEqual()
@@ -151,16 +180,6 @@ public sealed class QueryEqualityGapsTests
         var q = new RegexpQuery("body", "^hello");
         Assert.Equal("body", q.Field);
         Assert.Equal("^hello", q.Pattern);
-    }
-
-    /// <summary>Verifies two identical RegexpQuery instances are equal.</summary>
-    [Fact(DisplayName = "RegexpQuery: Equal Instances Are Equal")]
-    public void RegexpQuery_EqualInstances_AreEqual()
-    {
-        var a = new RegexpQuery("f", "^abc");
-        var b = new RegexpQuery("f", "^abc");
-        Assert.Equal(a, b);
-        Assert.Equal(a.GetHashCode(), b.GetHashCode());
     }
 
     /// <summary>Verifies RegexpQuery instances differ when Pattern differs.</summary>

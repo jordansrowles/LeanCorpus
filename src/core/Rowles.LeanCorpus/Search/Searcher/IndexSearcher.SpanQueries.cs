@@ -1,7 +1,7 @@
 namespace Rowles.LeanCorpus.Search.Searcher;
 
 /// <summary>
-/// Partial class containing span query execution logic (SpanNear, SpanOr, SpanNot).
+/// Partial class containing span and interval query execution logic.
 /// </summary>
 public sealed partial class IndexSearcher
 {
@@ -9,8 +9,14 @@ public sealed partial class IndexSearcher
         SpanQuery query,
         SegmentReader reader,
         ref TopNCollector collector)
+        => CollectSpanDocuments(CollectSpans(query, reader), query, reader, ref collector);
+
+    private void ExecuteIntervalsQuery(IntervalsQuery query, SegmentReader reader, ref TopNCollector collector)
+        => CollectSpanDocuments(CollectIntervals(query.Source, reader), query, reader, ref collector);
+
+    /// <summary>Collects each document with a span once. Every match has the same score, apart from field boosts.</summary>
+    private static void CollectSpanDocuments(List<Span> spans, Query query, SegmentReader reader, ref TopNCollector collector)
     {
-        var spans = CollectSpans(query, reader);
         if (spans.Count == 0)
             return;
 
@@ -22,7 +28,7 @@ public sealed partial class IndexSearcher
         {
             foreach (var span in spans)
             {
-                if (!reader.IsLive(span.DocId) || seen[span.DocId])
+                if (seen[span.DocId])
                     continue;
 
                 seen[span.DocId] = true;
@@ -42,97 +48,13 @@ public sealed partial class IndexSearcher
         }
     }
 
-    private void ExecuteIntervalsQuery(IntervalsQuery query, SegmentReader reader, ref TopNCollector collector)
-    {
-        var intervals = CollectIntervals(query.Source, reader);
-        if (intervals.Count == 0)
-            return;
-
-        int docBase = reader.DocBase;
-        float score = query.Boost != 1.0f ? query.Boost : 1.0f;
-        var seen = new HashSet<int>();
-        foreach (var interval in intervals)
-        {
-            if (seen.Add(interval.DocId))
-                collector.Collect(docBase + interval.DocId, ApplyFieldBoost(reader, interval.DocId, query.Field, score));
-        }
-    }
-
     private void ExecuteSpanNearQuery(SpanNearQuery query, SegmentReader reader,
         Dictionary<(string Field, string Term), int> globalDFs, ref TopNCollector collector)
     {
         if (TryExecuteSpanNearTermQuery(query, reader, excludePostings: null, query.Boost, globalDFs, ref collector))
             return;
 
-        // Collect spans per clause
-        var clauseSpans = new List<List<Span>>(query.Clauses.Count);
-        foreach (var clause in query.Clauses)
-        {
-            var spans = CollectSpans(clause, reader);
-            if (spans.Count == 0) return; // AND semantics: all clauses must match
-            clauseSpans.Add(spans);
-        }
-
-        // Find documents present in all clause spans
-        var docSets = new List<HashSet<int>>(clauseSpans.Count);
-        foreach (var spans in clauseSpans)
-        {
-            var set = new HashSet<int>();
-            foreach (var sp in spans) set.Add(sp.DocId);
-            docSets.Add(set);
-        }
-        var commonDocs = docSets[0];
-        for (int i = 1; i < docSets.Count; i++)
-            commonDocs.IntersectWith(docSets[i]);
-
-        int docBase = reader.DocBase;
-        foreach (int docId in commonDocs)
-        {
-            // Check positional constraints
-            var clausePositions = new List<List<int>>(clauseSpans.Count);
-            foreach (var spans in clauseSpans)
-            {
-                var positions = new List<int>();
-                foreach (var sp in spans)
-                    if (sp.DocId == docId) positions.Add(sp.Start);
-                positions.Sort();
-                clausePositions.Add(positions);
-            }
-
-            if (CheckNearConstraint(clausePositions, query.Slop, query.InOrder))
-            {
-                float score = 1.0f * query.Boost;
-                collector.Collect(docBase + docId, ApplyFieldBoost(reader, docId, query.Field, score));
-            }
-        }
-    }
-
-    private static bool CheckNearConstraint(List<List<int>> clausePositions, int slop, bool inOrder)
-    {
-        // Simple check: for each position in clause[0], find matching positions in other clauses
-        foreach (int pos0 in clausePositions[0])
-        {
-            bool allMatch = true;
-            int prevPos = pos0;
-            for (int c = 1; c < clausePositions.Count; c++)
-            {
-                bool found = false;
-                foreach (int posC in clausePositions[c])
-                {
-                    int distance = Math.Abs(posC - prevPos);
-                    if (distance <= slop + 1)
-                    {
-                        if (inOrder && posC <= prevPos) continue;
-                        prevPos = posC;
-                        found = true;
-                        break;
-                    }
-                }
-                if (!found) { allMatch = false; break; }
-            }
-            if (allMatch) return true;
-        }
-        return false;
+        ExecuteGeneralSpanQuery(query, reader, ref collector);
     }
 
     private void ExecuteSpanOrQuery(SpanOrQuery query, SegmentReader reader,
@@ -141,17 +63,7 @@ public sealed partial class IndexSearcher
         if (TryExecuteSpanOrTermQuery(query, reader, globalDFs, ref collector))
             return;
 
-        var seen = new HashSet<int>();
-        int docBase = reader.DocBase;
-        foreach (var clause in query.Clauses)
-        {
-            var spans = CollectSpans(clause, reader);
-            foreach (var span in spans)
-            {
-                if (seen.Add(span.DocId))
-                    collector.Collect(docBase + span.DocId, ApplyFieldBoost(reader, span.DocId, query.Field, 1.0f * query.Boost));
-            }
-        }
+        ExecuteGeneralSpanQuery(query, reader, ref collector);
     }
 
     private void ExecuteSpanNotQuery(SpanNotQuery query, SegmentReader reader,
@@ -160,27 +72,7 @@ public sealed partial class IndexSearcher
         if (TryExecuteSpanNotTermQuery(query, reader, globalDFs, ref collector))
             return;
 
-        // An include span survives unless it overlaps an exclude span in the same document, as the
-        // SpanNotQuery contract states and Lucene does. A document is matched while any include span
-        // survives; an exclude term elsewhere in the document does not remove it.
-        var excludeByDoc = new Dictionary<int, List<Span>>();
-        foreach (var excluded in CollectSpans(query.Exclude, reader))
-        {
-            if (!excludeByDoc.TryGetValue(excluded.DocId, out var list))
-                excludeByDoc[excluded.DocId] = list = [];
-            list.Add(excluded);
-        }
-
-        int docBase = reader.DocBase;
-        var seen = new HashSet<int>();
-        foreach (var span in CollectSpans(query.Include, reader))
-        {
-            if (seen.Contains(span.DocId) ||
-                (excludeByDoc.TryGetValue(span.DocId, out var excludes) && excludes.Any(excluded => Overlaps(span, excluded))))
-                continue;
-            seen.Add(span.DocId);
-            collector.Collect(docBase + span.DocId, ApplyFieldBoost(reader, span.DocId, query.Field, 1.0f * query.Boost));
-        }
+        ExecuteGeneralSpanQuery(query, reader, ref collector);
     }
 
     /// <summary>
@@ -216,10 +108,6 @@ public sealed partial class IndexSearcher
                 excludePostings[i].Dispose();
         }
     }
-
-    /// <summary>Two spans overlap when each starts before the other ends (end positions are exclusive).</summary>
-    private static bool Overlaps(Span include, Span exclude)
-        => exclude.Start < include.End && include.Start < exclude.End;
 
     /// <summary>
     /// Scores a near query over term clauses from their positions. When <paramref name="excludePostings"/>
@@ -277,6 +165,7 @@ public sealed partial class IndexSearcher
             // frequency for every clause made the score depend on which term was rarest in the
             // segment, so merging could reorder results (ADR048 segment invariance).
             var clauseTfs = new int[termCount];
+            var cursors = new int[termCount];
             while (postings[leaderIdx].MoveNextUnchecked(out int docId, out int leaderTf))
             {
                 if (hasDeletions && !reader.IsLive(docId))
@@ -296,10 +185,8 @@ public sealed partial class IndexSearcher
                     clauseTfs[i] = followerTf;
                 }
 
-                if (allMatch && (excludePostings is null
-                        ? HasSpanNearPositions(postings, termCount, query.Slop, query.InOrder)
-                        : HasSurvivingSpanNearPositions(postings, termCount, query.Slop, query.InOrder,
-                            CollectExcludePositions(excludePostings, docId))))
+                if (allMatch && HasNearPositions(postings, cursors, query.Slop, query.InOrder,
+                        excludePostings is null ? [] : CollectExcludePositions(excludePostings, docId)))
                 {
                     int docLength = fieldLengths is not null && (uint)docId < (uint)fieldLengths.Value.Length
                         ? fieldLengths.Value.Span[docId] : 1;
@@ -404,42 +291,85 @@ public sealed partial class IndexSearcher
     }
 
     /// <summary>
-    /// Whether some near span, from its first to its last matched position, contains none of
-    /// <paramref name="excludePositions"/>. With no exclude positions this is the plain near check.
+    /// Whether the terms have a span with at most <paramref name="slop"/> positions that none of them fills, and none of
+    /// <paramref name="excludePositions"/>. Tries the shortest span from each start, as any longer one has more of both.
     /// </summary>
-    private static bool HasSurvivingSpanNearPositions(PostingsEnum[] postings, int termCount, int slop, bool inOrder, int[] excludePositions)
+    private static bool HasNearPositions(PostingsEnum[] postings, int[] cursors, int slop, bool inOrder, int[] excludePositions)
     {
-        if (excludePositions.Length == 0)
-            return HasSpanNearPositions(postings, termCount, slop, inOrder);
-        var firstPositions = postings[0].GetCurrentPositionsUnchecked();
-        for (int i = 0; i < firstPositions.Length; i++)
+        Array.Clear(cursors);
+        if (!inOrder)
         {
-            int first = firstPositions[i];
-            if (termCount == 1 ? !ContainsExclude(excludePositions, first, first)
-                : HasSurvivingSpanNearPositions(postings, termCount, slop, inOrder, 1, first, first, first, excludePositions))
+            return postings.Length == 2
+                ? HasUnorderedNearPositions(postings[0].GetCurrentPositionsUnchecked(), postings[1].GetCurrentPositionsUnchecked(), slop, excludePositions)
+                : HasUnorderedNearPositions(postings, cursors, slop, excludePositions);
+        }
+
+        foreach (int first in postings[0].GetCurrentPositionsUnchecked())
+        {
+            int last = first;
+            for (int i = 1; i < postings.Length; i++)
+            {
+                var positions = postings[i].GetCurrentPositionsUnchecked();
+                while (cursors[i] < positions.Length && positions[cursors[i]] <= last)
+                    cursors[i]++;
+                if (cursors[i] == positions.Length)
+                    return false;
+                last = positions[cursors[i]];
+            }
+
+            if ((long)last - first + 1 - postings.Length <= slop && !ContainsExclude(excludePositions, first, last))
                 return true;
         }
+
         return false;
     }
 
-    private static bool HasSurvivingSpanNearPositions(PostingsEnum[] postings, int termCount, int slop, bool inOrder,
-        int clauseIndex, int previousPosition, int minimum, int maximum, int[] excludePositions)
+    /// <summary>Two-term form of <see cref="HasUnorderedNearPositions(PostingsEnum[], int[], int, int[])"/>.</summary>
+    private static bool HasUnorderedNearPositions(ReadOnlySpan<int> left, ReadOnlySpan<int> right, int slop, int[] excludePositions)
     {
-        var positions = postings[clauseIndex].GetCurrentPositionsUnchecked();
-        for (int i = 0; i < positions.Length; i++)
+        int i = 0;
+        int j = 0;
+        while (i < left.Length && j < right.Length)
         {
-            int position = positions[i];
-            int distance = Math.Abs(position - previousPosition);
-            if (distance > slop + 1 || (inOrder && position <= previousPosition))
-                continue;
-            int low = Math.Min(minimum, position);
-            int high = Math.Max(maximum, position);
-            if (clauseIndex + 1 == termCount
-                    ? !ContainsExclude(excludePositions, low, high)
-                    : HasSurvivingSpanNearPositions(postings, termCount, slop, inOrder, clauseIndex + 1, position, low, high, excludePositions))
+            int first = Math.Min(left[i], right[j]);
+            int last = Math.Max(left[i], right[j]);
+            if ((long)last - first - 1 <= slop && !ContainsExclude(excludePositions, first, last))
                 return true;
+            if (left[i] == first)
+                i++;
+            else
+                j++;
         }
+
         return false;
+    }
+
+    private static bool HasUnorderedNearPositions(PostingsEnum[] postings, int[] cursors, int slop, int[] excludePositions)
+    {
+        while (true)
+        {
+            int firstClause = 0;
+            int first = int.MaxValue;
+            int last = int.MinValue;
+            for (int i = 0; i < postings.Length; i++)
+            {
+                var positions = postings[i].GetCurrentPositionsUnchecked();
+                if (cursors[i] == positions.Length)
+                    return false;
+
+                int position = positions[cursors[i]];
+                last = Math.Max(last, position);
+                if (position < first)
+                {
+                    first = position;
+                    firstClause = i;
+                }
+            }
+
+            if ((long)last - first + 1 - postings.Length <= slop && !ContainsExclude(excludePositions, first, last))
+                return true;
+            cursors[firstClause]++;
+        }
     }
 
     private static bool ContainsExclude(int[] sortedPositions, int low, int high)
@@ -449,219 +379,135 @@ public sealed partial class IndexSearcher
         return index < sortedPositions.Length && sortedPositions[index] <= high;
     }
 
-    private static bool HasSpanNearPositions(PostingsEnum[] postings, int termCount, int slop, bool inOrder)
-    {
-        if (termCount == 1)
-            return !postings[0].GetCurrentPositionsUnchecked().IsEmpty;
-
-        var firstPositions = postings[0].GetCurrentPositionsUnchecked();
-        for (int i = 0; i < firstPositions.Length; i++)
-        {
-            if (HasSpanNearPositions(postings, termCount, slop, inOrder, clauseIndex: 1, firstPositions[i]))
-                return true;
-        }
-
-        return false;
-    }
-
-    private static bool HasSpanNearPositions(PostingsEnum[] postings, int termCount, int slop, bool inOrder,
-        int clauseIndex, int previousPosition)
-    {
-        var positions = postings[clauseIndex].GetCurrentPositionsUnchecked();
-        for (int i = 0; i < positions.Length; i++)
-        {
-            int position = positions[i];
-            int distance = Math.Abs(position - previousPosition);
-            if (distance > slop + 1 || (inOrder && position <= previousPosition))
-                continue;
-
-            if (clauseIndex + 1 == termCount ||
-                HasSpanNearPositions(postings, termCount, slop, inOrder, clauseIndex + 1, position))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     private List<Span> CollectSpans(SpanQuery query, SegmentReader reader)
     {
-        var spans = new List<Span>();
         switch (query)
         {
-            case SpanTermQuery stq:
+            case SpanTermQuery term:
                 {
-                    var qt = stq.CachedQualifiedTerm ??= string.Concat(stq.Field, "\x00", stq.Term);
-                    using var pe = reader.GetPostingsEnumWithPositions(qt);
-                    while (pe.MoveNext())
-                    {
-                        var positions = pe.GetCurrentPositions();
-                        foreach (int pos in positions)
-                            spans.Add(new Span(pe.DocId, pos, pos + 1));
-                    }
-                    break;
+                    var spans = new List<Span>();
+                    CollectTermSpans(reader, term.CachedQualifiedTerm ??= string.Concat(term.Field, "\x00", term.Term), spans);
+                    return spans;
                 }
-            case SpanNearQuery snq:
-                {
-                    var clauseSpans = new List<List<Span>>(snq.Clauses.Count);
-                    foreach (var clause in snq.Clauses)
-                        clauseSpans.Add(CollectSpans(clause, reader));
-                    if (clauseSpans.Count != 0)
-                        CollectNearSpans(clauseSpans, snq.Slop, snq.InOrder, spans);
-                    break;
-                }
-            case SpanOrQuery soq:
-                foreach (var clause in soq.Clauses)
-                    spans.AddRange(CollectSpans(clause, reader));
-                break;
-            case SpanNotQuery snotq:
-                {
-                    var includeSpans = CollectSpans(snotq.Include, reader);
-                    var excludeSpans = CollectSpans(snotq.Exclude, reader);
-                    var excludedDocs = new HashSet<int>();
-                    foreach (var excluded in excludeSpans)
-                        excludedDocs.Add(excluded.DocId);
-                    foreach (var span in includeSpans)
-                    {
-                        if (!excludedDocs.Contains(span.DocId))
-                            spans.Add(span);
-                    }
-                    break;
-                }
+            case SpanNearQuery near:
+                return CollectNearSpans(near.Clauses, clause => CollectSpans(clause, reader), near.Slop, near.InOrder);
+            case SpanOrQuery or:
+                return [.. or.Clauses.SelectMany(clause => CollectSpans(clause, reader))];
+            case SpanNotQuery not:
+                return FilterSpans(CollectSpans(not.Include, reader), CollectSpans(not.Exclude, reader), static (include, exclude) => !exclude.Exists(other => Overlaps(include, other)));
             case SpanFirstQuery first:
-                foreach (var span in CollectSpans(first.Match, reader))
-                {
-                    if (span.End <= first.End)
-                        spans.Add(span);
-                }
-                break;
+                return CollectSpans(first.Match, reader).FindAll(span => span.End <= first.End);
             case SpanContainingQuery containing:
-                {
-                    var bigSpans = CollectSpans(containing.Big, reader);
-                    var littleSpans = CollectSpans(containing.Little, reader);
-                    foreach (var big in bigSpans)
-                    {
-                        foreach (var little in littleSpans)
-                        {
-                            if (Contains(big, little))
-                            {
-                                spans.Add(big);
-                                break;
-                            }
-                        }
-                    }
-                    break;
-                }
+                return FilterSpans(CollectSpans(containing.Big, reader), CollectSpans(containing.Little, reader), static (big, little) => little.Exists(other => Contains(big, other)));
             case SpanWithinQuery within:
-                {
-                    var littleSpans = CollectSpans(within.Little, reader);
-                    var bigSpans = CollectSpans(within.Big, reader);
-                    foreach (var little in littleSpans)
-                    {
-                        foreach (var big in bigSpans)
-                        {
-                            if (Contains(big, little))
-                            {
-                                spans.Add(little);
-                                break;
-                            }
-                        }
-                    }
-                    break;
-                }
+                return FilterSpans(CollectSpans(within.Little, reader), CollectSpans(within.Big, reader), static (little, big) => big.Exists(other => Contains(other, little)));
             case FieldMaskingSpanQuery masking:
-                spans.AddRange(CollectSpans(masking.MaskedQuery, reader));
-                break;
+                return CollectSpans(masking.MaskedQuery, reader);
             case SpanMultiTermQueryWrapper multiTerm:
-                CollectMultiTermSpans(multiTerm, reader, spans, _config.UseFuzzyExpansionCache);
-                break;
-        }
-        return spans;
-    }
-
-    private static void CollectNearSpans(
-        IReadOnlyList<List<Span>> clauses,
-        int slop,
-        bool inOrder,
-        List<Span> results)
-    {
-        var selected = new Span[clauses.Count];
-        foreach (var first in clauses[0])
-        {
-            selected[0] = first;
-            CollectNearSpans(
-                clauses,
-                clauseIndex: 1,
-                slop,
-                inOrder,
-                selected,
-                results);
-        }
-    }
-
-    private static void CollectNearSpans(
-        IReadOnlyList<List<Span>> clauses,
-        int clauseIndex,
-        int slop,
-        bool inOrder,
-        Span[] selected,
-        List<Span> results)
-    {
-        if (clauseIndex == clauses.Count)
-        {
-            int start = selected[0].Start;
-            int end = selected[0].End;
-            int totalWidth = selected[0].End - selected[0].Start;
-            for (int i = 1; i < selected.Length; i++)
-            {
-                start = Math.Min(start, selected[i].Start);
-                end = Math.Max(end, selected[i].End);
-                totalWidth += selected[i].End - selected[i].Start;
-            }
-
-            if (end - start - totalWidth <= slop)
-                results.Add(new Span(selected[0].DocId, start, end));
-            return;
-        }
-
-        int docId = selected[0].DocId;
-        var previous = selected[clauseIndex - 1];
-        foreach (var candidate in clauses[clauseIndex])
-        {
-            if (candidate.DocId != docId)
-                continue;
-            if (inOrder && candidate.Start < previous.End)
-                continue;
-
-            bool overlaps = false;
-            for (int i = 0; i < clauseIndex; i++)
-            {
-                if (candidate.Start < selected[i].End
-                    && candidate.End > selected[i].Start)
                 {
-                    overlaps = true;
-                    break;
+                    var spans = new List<Span>();
+                    CollectMultiTermSpans(multiTerm, reader, spans, _config.UseFuzzyExpansionCache);
+                    return spans;
                 }
-            }
-            if (overlaps)
-                continue;
-
-            selected[clauseIndex] = candidate;
-            CollectNearSpans(
-                clauses,
-                clauseIndex + 1,
-                slop,
-                inOrder,
-                selected,
-                results);
+            default:
+                return [];
         }
     }
+
+    /// <summary>Two spans overlap when each starts before the other ends (end positions are exclusive).</summary>
+    private static bool Overlaps(Span include, Span exclude)
+        => exclude.Start < include.End && include.Start < exclude.End;
 
     private static bool Contains(Span big, Span little)
-        => big.DocId == little.DocId
-            && big.Start <= little.Start
-            && big.End >= little.End;
+        => big.Start <= little.Start && big.End >= little.End;
+
+    /// <summary>Keeps the spans that <paramref name="keep"/> accepts, given the other spans in the same document.</summary>
+    private static List<Span> FilterSpans(List<Span> spans, List<Span> others, Func<Span, List<Span>, bool> keep)
+    {
+        if (spans.Count == 0)
+            return spans;
+
+        var othersByDocument = GroupSpansByDoc(others);
+        return spans.FindAll(span => keep(span, othersByDocument.TryGetValue(span.DocId, out var inDocument) ? inDocument : []));
+    }
+
+    /// <summary>
+    /// Takes one span from every clause, with at most <paramref name="slop"/> positions between them in total (ADR068).
+    /// Spans in order don't overlap. Otherwise they may, and count for their whole length each.
+    /// </summary>
+    private static List<Span> CollectNearSpans<T>(IReadOnlyList<T> clauses, Func<T, List<Span>> collect, int slop, bool inOrder)
+    {
+        var spansByDocument = new Dictionary<int, List<Span>>[clauses.Count];
+        for (int i = 0; i < clauses.Count; i++)
+        {
+            spansByDocument[i] = GroupSpansByDoc(collect(clauses[i]));
+            if (spansByDocument[i].Count == 0)
+                return [];
+        }
+
+        var results = new List<Span>();
+        if (clauses.Count == 0)
+            return results;
+
+        var matches = new HashSet<(int Start, int End, long Filled)>();
+        var longer = new HashSet<(int Start, int End, long Filled)>();
+
+        var inDocument = new List<Span>[clauses.Count];
+        foreach (int docId in spansByDocument[0].Keys)
+        {
+            if (Array.TrueForAll(spansByDocument, clause => clause.ContainsKey(docId)))
+            {
+                for (int i = 0; i < inDocument.Length; i++)
+                    inDocument[i] = spansByDocument[i][docId];
+                CollectNearSpans(inDocument, slop, inOrder, ref matches, ref longer);
+                foreach (var (start, end, _) in matches)
+                    results.Add(new Span(docId, start, end));
+            }
+        }
+
+        return results;
+    }
+
+    /// <summary>Finds the matches in one document. Matches that cover the same positions are one match.</summary>
+    private static void CollectNearSpans(
+        List<Span>[] clauses,
+        int slop,
+        bool inOrder,
+        ref HashSet<(int Start, int End, long Filled)> matches,
+        ref HashSet<(int Start, int End, long Filled)> longer)
+    {
+        matches.Clear();
+        foreach (var span in clauses[0])
+            matches.Add((span.Start, span.End, (long)span.End - span.Start));
+
+        // A later clause can fill at most its longest span's length of a gap, and nothing when the spans are in order.
+        long[] canStillFill = inOrder ? [] : new long[clauses.Length];
+        for (int i = canStillFill.Length - 2; i >= 0; i--)
+            canStillFill[i] = canStillFill[i + 1] + clauses[i + 1].Max(static span => (long)span.End - span.Start);
+
+        // Keeping each set of positions once limits the work when words are repeated, where the number of
+        // combinations grows with every clause.
+        for (int i = 1; i < clauses.Length; i++)
+        {
+            longer.Clear();
+            foreach (var (start, end, filled) in matches)
+            {
+                foreach (var span in clauses[i])
+                {
+                    if (inOrder && span.Start < end)
+                        continue;
+
+                    int newStart = Math.Min(start, span.Start);
+                    int newEnd = Math.Max(end, span.End);
+                    long newFilled = filled + span.End - span.Start;
+                    if (newEnd - newStart - newFilled - (inOrder ? 0 : canStillFill[i]) <= slop)
+                        longer.Add((newStart, newEnd, newFilled));
+                }
+            }
+
+            (matches, longer) = (longer, matches);
+        }
+    }
 
     private void CollectMultiTermSpans(
         SpanMultiTermQueryWrapper query,
@@ -722,324 +568,49 @@ public sealed partial class IndexSearcher
         using var postings = reader.GetPostingsEnumWithPositions(qualifiedTerm);
         while (postings.MoveNext())
         {
+            if (!reader.IsLive(postings.DocId))
+                continue;
+
             foreach (int position in postings.GetCurrentPositions())
                 spans.Add(new Span(postings.DocId, position, position + 1));
         }
     }
 
-    private List<Span> CollectIntervals(IntervalsSource source, SegmentReader reader)
+    private static List<Span> CollectIntervals(IntervalsSource source, SegmentReader reader)
     {
         switch (source)
         {
-            case IntervalsTermSource termSource:
-                return CollectTermIntervals(termSource, reader);
-            case IntervalsPhraseSource phraseSource:
-                return CollectPhraseIntervals(phraseSource, reader);
-            case IntervalsOrSource orSource:
+            case IntervalsTermSource term:
                 {
                     var spans = new List<Span>();
-                    foreach (var child in orSource.Sources)
-                        spans.AddRange(CollectIntervals(child, reader));
+                    CollectTermSpans(reader, term.CachedQualifiedTerm ??= string.Concat(term.Field, "\x00", term.Term), spans);
                     return spans;
                 }
-            case IntervalsOrderedSource orderedSource:
-                return CollectOrderedIntervals(orderedSource.Sources, reader, orderedSource.MaxGaps);
-            case IntervalsUnorderedSource unorderedSource:
-                return CollectUnorderedIntervals(unorderedSource.Sources, reader, unorderedSource.MaxGaps);
-            case IntervalsContainingSource containingSource:
-                return FilterContainingIntervals(CollectIntervals(containingSource.Outer, reader), CollectIntervals(containingSource.Inner, reader));
-            case IntervalsContainedBySource containedBySource:
-                return FilterContainedIntervals(CollectIntervals(containedBySource.Inner, reader), CollectIntervals(containedBySource.Outer, reader));
-            case IntervalsNotContainingSource notContainingSource:
-                return FilterNotContainingIntervals(CollectIntervals(notContainingSource.Outer, reader), CollectIntervals(notContainingSource.Inner, reader));
+            case IntervalsPhraseSource phrase:
+                return CollectNearSpans(
+                    phrase.Terms,
+                    term =>
+                    {
+                        var spans = new List<Span>();
+                        CollectTermSpans(reader, string.Concat(phrase.Field, "\x00", term), spans);
+                        return spans;
+                    },
+                    slop: 0,
+                    inOrder: true);
+            case IntervalsOrSource or:
+                return [.. or.Sources.SelectMany(child => CollectIntervals(child, reader))];
+            case IntervalsOrderedSource ordered:
+                return CollectNearSpans(ordered.Sources, child => CollectIntervals(child, reader), ordered.MaxGaps, inOrder: true);
+            case IntervalsUnorderedSource unordered:
+                return CollectNearSpans(unordered.Sources, child => CollectIntervals(child, reader), unordered.MaxGaps, inOrder: false);
+            case IntervalsContainingSource containing:
+                return FilterSpans(CollectIntervals(containing.Outer, reader), CollectIntervals(containing.Inner, reader), static (outer, inner) => inner.Exists(other => Contains(outer, other)));
+            case IntervalsContainedBySource contained:
+                return FilterSpans(CollectIntervals(contained.Inner, reader), CollectIntervals(contained.Outer, reader), static (inner, outer) => outer.Exists(other => Contains(other, inner)));
+            case IntervalsNotContainingSource notContaining:
+                return FilterSpans(CollectIntervals(notContaining.Outer, reader), CollectIntervals(notContaining.Inner, reader), static (outer, inner) => !inner.Exists(other => Contains(outer, other)));
             default:
                 return [];
-        }
-    }
-
-    private static List<Span> FilterContainingIntervals(List<Span> outer, List<Span> inner)
-    {
-        if (outer.Count == 0 || inner.Count == 0)
-            return [];
-
-        var innerByDoc = GroupSpansByDoc(inner);
-        var matches = new List<Span>();
-        foreach (var span in outer)
-        {
-            if (!innerByDoc.TryGetValue(span.DocId, out var candidates))
-                continue;
-
-            bool contains = candidates.Any(candidate => candidate.Start >= span.Start && candidate.End <= span.End);
-            if (contains)
-                matches.Add(span);
-        }
-
-        return matches;
-    }
-
-    private static List<Span> FilterContainedIntervals(List<Span> inner, List<Span> outer)
-    {
-        if (inner.Count == 0 || outer.Count == 0)
-            return [];
-
-        var outerByDoc = GroupSpansByDoc(outer);
-        var contained = new List<Span>();
-        foreach (var span in inner)
-        {
-            if (!outerByDoc.TryGetValue(span.DocId, out var candidates))
-                continue;
-
-            if (candidates.Any(candidate => span.Start >= candidate.Start && span.End <= candidate.End))
-                contained.Add(span);
-        }
-
-        return contained;
-    }
-
-    private static List<Span> FilterNotContainingIntervals(List<Span> outer, List<Span> inner)
-    {
-        if (outer.Count == 0)
-            return [];
-        if (inner.Count == 0)
-            return outer;
-
-        var innerByDoc = GroupSpansByDoc(inner);
-        var matches = new List<Span>();
-        foreach (var span in outer)
-        {
-            if (!innerByDoc.TryGetValue(span.DocId, out var candidates) ||
-                !candidates.Any(candidate => candidate.Start >= span.Start && candidate.End <= span.End))
-            {
-                matches.Add(span);
-            }
-        }
-
-        return matches;
-    }
-
-    private List<Span> CollectTermIntervals(IntervalsTermSource source, SegmentReader reader)
-    {
-        var spans = new List<Span>();
-        var qualifiedTerm = source.CachedQualifiedTerm ??= string.Concat(source.Field, "\x00", source.Term);
-        using var postings = reader.GetPostingsEnumWithPositions(qualifiedTerm);
-        while (postings.MoveNext())
-        {
-            if (!reader.IsLive(postings.DocId))
-                continue;
-
-            var positions = postings.GetCurrentPositions();
-            for (int i = 0; i < positions.Length; i++)
-                spans.Add(new Span(postings.DocId, positions[i], positions[i] + 1));
-        }
-
-        return spans;
-    }
-
-    private List<Span> CollectPhraseIntervals(IntervalsPhraseSource source, SegmentReader reader)
-    {
-        if (source.Terms.Count == 0)
-            return [];
-
-        var spansByDoc = new Dictionary<int, List<int[]>>();
-        HashSet<int>? commonDocs = null;
-
-        foreach (var term in source.Terms)
-        {
-            var postingsByDoc = new Dictionary<int, int[]>();
-            using var postings = reader.GetPostingsEnumWithPositions(string.Concat(source.Field, "\x00", term));
-            while (postings.MoveNext())
-            {
-                if (!reader.IsLive(postings.DocId))
-                    continue;
-
-                var positions = postings.GetCurrentPositions();
-                if (!positions.IsEmpty)
-                    postingsByDoc[postings.DocId] = positions.ToArray();
-            }
-
-            if (postingsByDoc.Count == 0)
-                return [];
-
-            commonDocs ??= new HashSet<int>(postingsByDoc.Keys);
-            commonDocs.IntersectWith(postingsByDoc.Keys);
-            if (commonDocs.Count == 0)
-                return [];
-
-            foreach (var (docId, positions) in postingsByDoc)
-            {
-                if (!spansByDoc.TryGetValue(docId, out var docLists))
-                {
-                    docLists = [];
-                    spansByDoc[docId] = docLists;
-                }
-
-                docLists.Add(positions);
-            }
-        }
-
-        var results = new List<Span>();
-        foreach (int docId in commonDocs!)
-        {
-            var positions = spansByDoc[docId];
-            CollectPhraseIntervalsForDoc(docId, positions, 0, 0, 0, results);
-        }
-
-        return results;
-    }
-
-    private static void CollectPhraseIntervalsForDoc(int docId, List<int[]> positions, int clauseIndex, int startPosition, int previousPosition, List<Span> results)
-    {
-        foreach (int position in positions[clauseIndex])
-        {
-            if (clauseIndex > 0 && position != previousPosition + 1)
-                continue;
-
-            if (clauseIndex + 1 == positions.Count)
-            {
-                results.Add(new Span(docId, startPosition, position + 1));
-                continue;
-            }
-
-            CollectPhraseIntervalsForDoc(
-                docId,
-                positions,
-                clauseIndex + 1,
-                clauseIndex == 0 ? position : startPosition,
-                position,
-                results);
-        }
-    }
-
-    private List<Span> CollectOrderedIntervals(IReadOnlyList<IntervalsSource> sources, SegmentReader reader, int maxGaps)
-    {
-        if (sources.Count == 0)
-            return [];
-
-        var childSpans = new List<List<Span>>(sources.Count);
-        foreach (var source in sources)
-        {
-            var spans = CollectIntervals(source, reader);
-            if (spans.Count == 0)
-                return [];
-            childSpans.Add(spans);
-        }
-
-        return CombineOrderedSpans(childSpans, maxGaps);
-    }
-
-    private static List<Span> CombineOrderedSpans(IReadOnlyList<List<Span>> childSpans, int maxGaps)
-    {
-        var grouped = childSpans.Select(GroupSpansByDoc).ToList();
-        var commonDocs = new HashSet<int>(grouped[0].Keys);
-        for (int i = 1; i < grouped.Count; i++)
-            commonDocs.IntersectWith(grouped[i].Keys);
-
-        var results = new List<Span>();
-        foreach (int docId in commonDocs)
-        {
-            var perDoc = new List<List<Span>>(grouped.Count);
-            for (int i = 0; i < grouped.Count; i++)
-            {
-                var spans = grouped[i][docId];
-                spans.Sort(static (a, b) => a.Start != b.Start ? a.Start.CompareTo(b.Start) : a.End.CompareTo(b.End));
-                perDoc.Add(spans);
-            }
-
-            BuildOrderedIntervals(docId, perDoc, maxGaps, 0, null, null, 0, results);
-        }
-
-        return results;
-    }
-
-    private static void BuildOrderedIntervals(
-        int docId,
-        IReadOnlyList<List<Span>> perDoc,
-        int maxGaps,
-        int index,
-        Span? first,
-        Span? previous,
-        int accumulatedGaps,
-        List<Span> results)
-    {
-        foreach (var candidate in perDoc[index])
-        {
-            if (previous is { } prior && candidate.Start < prior.End)
-                continue;
-
-            int gap = previous is { } previousSpan ? Math.Max(0, candidate.Start - previousSpan.End) : 0;
-            int newGapTotal = accumulatedGaps + gap;
-            if (newGapTotal > maxGaps)
-                continue;
-
-            if (index + 1 == perDoc.Count)
-            {
-                var firstSpan = first ?? candidate;
-                results.Add(new Span(docId, firstSpan.Start, candidate.End));
-                continue;
-            }
-
-            BuildOrderedIntervals(docId, perDoc, maxGaps, index + 1, first ?? candidate, candidate, newGapTotal, results);
-        }
-    }
-
-    private List<Span> CollectUnorderedIntervals(IReadOnlyList<IntervalsSource> sources, SegmentReader reader, int maxGaps)
-    {
-        if (sources.Count == 0)
-            return [];
-
-        var childSpans = new List<List<Span>>(sources.Count);
-        foreach (var source in sources)
-        {
-            var spans = CollectIntervals(source, reader);
-            if (spans.Count == 0)
-                return [];
-            childSpans.Add(spans);
-        }
-
-        var grouped = childSpans.Select(GroupSpansByDoc).ToList();
-        var commonDocs = new HashSet<int>(grouped[0].Keys);
-        for (int i = 1; i < grouped.Count; i++)
-            commonDocs.IntersectWith(grouped[i].Keys);
-
-        var results = new List<Span>();
-        foreach (int docId in commonDocs)
-        {
-            var perDoc = new List<List<Span>>(grouped.Count);
-            for (int i = 0; i < grouped.Count; i++)
-                perDoc.Add(grouped[i][docId]);
-
-            BuildUnorderedIntervals(docId, perDoc, maxGaps, 0, [], results);
-        }
-
-        return results;
-    }
-
-    private static void BuildUnorderedIntervals(
-        int docId,
-        IReadOnlyList<List<Span>> perDoc,
-        int maxGaps,
-        int index,
-        List<Span> selected,
-        List<Span> results)
-    {
-        foreach (var candidate in perDoc[index])
-        {
-            selected.Add(candidate);
-            if (index + 1 == perDoc.Count)
-            {
-                int minStart = selected.Min(static span => span.Start);
-                int maxEnd = selected.Max(static span => span.End);
-                int coveredLength = selected.Sum(static span => span.End - span.Start);
-                int totalGaps = (maxEnd - minStart) - coveredLength;
-                if (totalGaps <= maxGaps)
-                    results.Add(new Span(docId, minStart, maxEnd));
-            }
-            else
-            {
-                BuildUnorderedIntervals(docId, perDoc, maxGaps, index + 1, selected, results);
-            }
-
-            selected.RemoveAt(selected.Count - 1);
         }
     }
 

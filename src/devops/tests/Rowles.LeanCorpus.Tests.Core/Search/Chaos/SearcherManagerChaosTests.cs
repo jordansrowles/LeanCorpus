@@ -24,11 +24,13 @@ public sealed class SearcherManagerChaosTests : IClassFixture<ChaosDirectoryFixt
         using var mgr = new SearcherManager(dir);
 
         CorruptAllCommitFiles(dir.DirectoryPath);
-        mgr.MaybeRefresh();
+        DateTime before = DateTime.UtcNow;
+        Assert.False(mgr.MaybeRefresh());
+        DateTime after = DateTime.UtcNow;
 
-        Assert.NotNull(mgr.LastRefreshError);
-        Assert.NotNull(mgr.LastRefreshErrorAt);
-        Assert.True(mgr.ConsecutiveRefreshFailures > 0);
+        Assert.IsType<InvalidDataException>(mgr.LastRefreshError);
+        Assert.InRange(Assert.NotNull(mgr.LastRefreshErrorAt), before, after);
+        Assert.Equal(1, mgr.ConsecutiveRefreshFailures);
     }
 
     [Fact(DisplayName = "SearcherManager Chaos: corrupt commit file fires RefreshFailed event")]
@@ -56,12 +58,18 @@ public sealed class SearcherManagerChaosTests : IClassFixture<ChaosDirectoryFixt
     {
         using var dir = ChaosIndexFactory.CreateSimpleIndex(_fixture.Path, "smgr_chaos_sub_throw");
         using var mgr = new SearcherManager(dir);
-        mgr.RefreshFailed += (_, _) => throw new InvalidOperationException("chaos subscriber");
+        int calls = 0;
+        mgr.RefreshFailed += (_, _) =>
+        {
+            calls++;
+            throw new InvalidOperationException("chaos subscriber");
+        };
 
         CorruptAllCommitFiles(dir.DirectoryPath);
         var ex = Record.Exception(() => mgr.MaybeRefresh());
 
         Assert.Null(ex);
+        Assert.Equal(1, calls);
     }
 
     [Fact(DisplayName = "SearcherManager Chaos: consecutive failure counter increments on repeated corrupt refreshes")]
