@@ -115,7 +115,7 @@ public sealed class QueryCacheReuseTests : IDisposable
         for (int commit = 0; commit < 15; commit++)
         {
             Add(directory, "fox");
-            manager.MaybeRefresh();
+            await manager.MaybeRefreshAsync(TestContext.Current.CancellationToken);
         }
 
         await stop.CancelAsync();

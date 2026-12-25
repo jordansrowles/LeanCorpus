@@ -37,7 +37,7 @@ public sealed class ConcurrentUpdateTests(TestDirectoryFixture fixture) : IClass
         using (var directory = new MMapDirectory(path))
         using (var writer = new IndexWriter(directory, Config(seed)))
         {
-            writer.Commit();
+            await writer.CommitAsync(TestContext.Current.CancellationToken);
             using var stop = new CancellationTokenSource();
             Task[] writers = [.. Enumerable.Range(0, Writers).Select(thread => Task.Run(() => Write(writer, journal, soft, thread, seed)))];
             Task[] others =
@@ -105,7 +105,7 @@ public sealed class ConcurrentUpdateTests(TestDirectoryFixture fixture) : IClass
             using var directory = new MMapDirectory(path);
             var writer = new IndexWriter(directory, Config(seed));
             writer.DeleteDocuments(new MatchAllDocsQuery());
-            writer.Commit();
+            await writer.CommitAsync(TestContext.Current.CancellationToken);
             long committed = journal.Now();
             using var stop = new CancellationTokenSource();
             Task[] running =
@@ -203,7 +203,7 @@ public sealed class ConcurrentUpdateTests(TestDirectoryFixture fixture) : IClass
             {
                 case 0: writer.ForceMerge(random.Next(1, 4)); break;
                 case 1: writer.Compact(); break;
-                case 2: writer.WaitForMerges(); break;
+                case 2: writer.WaitForMerges(CancellationToken.None); break;
                 case 3: _ = writer.GetNrtSegments(); break;
                 default: writer.Commit(); break;
             }
