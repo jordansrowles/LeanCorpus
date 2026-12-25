@@ -236,6 +236,7 @@ public sealed partial class IndexWriter : IDisposable
             // update's delete always follows the earlier update's replacement.
             lock (_writeLock)
                 DwptManager.ReplaceDocument(this, replacement, () => QueueDelete(field, term, isSoftDelete: false));
+            ThrottleForMerge();
         }
         finally
         {
@@ -267,6 +268,7 @@ public sealed partial class IndexWriter : IDisposable
             ValidateDeleteQuery(query);
             lock (_writeLock)
                 DwptManager.ReplaceDocument(this, replacement, () => QueueQueryDelete(query, isSoftDelete: false));
+            ThrottleForMerge();
         }
         finally
         {
@@ -936,8 +938,16 @@ public sealed partial class IndexWriter : IDisposable
             Interlocked.Read(ref ReservedMergeBytes) >= _config.MaxPendingMergeBytes;
     }
 
-    internal void ThrottleMerge()
+    /// <summary>
+    /// Waits for a running merge when the segment or merge byte limit is reached. The caller must not hold the write
+    /// lock, which the merge needs to finish.
+    /// </summary>
+    internal void ThrottleForMerge()
     {
+        System.Diagnostics.Debug.Assert(!_writeLock.IsHeldByCurrentThread, "Waiting for a merge while holding the write lock stops the merge.");
+        if (!ShouldThrottleForMerge())
+            return;
+
         // Detached batches are not visible to the merge policy until their
         // physical work has completed and ordered publication has run. This
         // throttle is intentionally the producer-side barrier which makes the
