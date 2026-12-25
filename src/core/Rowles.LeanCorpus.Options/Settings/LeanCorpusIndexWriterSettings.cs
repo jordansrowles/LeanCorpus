@@ -61,6 +61,9 @@ public sealed class LeanCorpusIndexWriterSettings
     /// <summary>Gets or sets <see cref="IndexWriterConfig.MaxTokensPerDocument"/>.</summary>
     public int? MaxTokensPerDocument { get; set; }
 
+    /// <summary>Gets or sets <see cref="IndexWriterConfig.RepeatedValuePositionGap"/>.</summary>
+    public int? RepeatedValuePositionGap { get; set; }
+
     /// <summary>Gets or sets <see cref="IndexWriterConfig.TokenBudgetPolicy"/>.</summary>
     public TokenBudgetPolicy? TokenBudgetPolicy { get; set; }
 
@@ -121,6 +124,7 @@ public sealed class LeanCorpusIndexWriterSettings
 #pragma warning restore CS0618
         target.MaxTokensPerDocument = MaxTokensPerDocument ?? target.MaxTokensPerDocument;
         target.TokenBudgetPolicy = TokenBudgetPolicy ?? target.TokenBudgetPolicy;
+        target.RepeatedValuePositionGap = RepeatedValuePositionGap ?? target.RepeatedValuePositionGap;
         target.MergeThreshold = MergeThreshold ?? target.MergeThreshold;
         target.MergeThrottleSegments = MergeThrottleSegments ?? target.MergeThrottleSegments;
         target.MaxConcurrentMerges = MaxConcurrentMerges ?? target.MaxConcurrentMerges;

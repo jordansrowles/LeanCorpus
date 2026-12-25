@@ -38,6 +38,7 @@ changes segment frequency and arena lifetime, but not the postings file format.
 | `CharFilters` | empty | Character filters applied before tokenisation. |
 | `StopWords` | `null` | Optional index-wide stop-word set. |
 | `AnalyserInternCacheSize` | `4,096` | Has no effect: the analyser no longer creates strings to cache. Obsolete, removed in 5.0. |
+| `RepeatedValuePositionGap` | `100` | Positions between two values of one text field, from `0` to `10,000`. A phrase needs at least this slop to match across values; `0` treats them as one text. Affects documents indexed from then on. |
 | `Schema` | `null` | Optional `IndexSchema`; set it when field validation is required. |
 
 Index-time and query-time analysis must agree for exact term matching. A schema catches accidental type or option changes before they become mixed segment behaviour.

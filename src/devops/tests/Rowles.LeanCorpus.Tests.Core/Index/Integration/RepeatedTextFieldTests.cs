@@ -19,7 +19,7 @@ namespace Rowles.LeanCorpus.Tests.Core.Index;
 [Scope(TestScope.Mutation)]
 public sealed class RepeatedTextFieldTests(TestDirectoryFixture fixture) : IClassFixture<TestDirectoryFixture>
 {
-    private const int Gap = DocumentsWriterPerThread.RepeatedValuePositionGap;
+    private const int Gap = 100;
     private static readonly string[] s_words = ["red", "apple", "pie", "go"];
 
     [Theory(DisplayName = "Repeated Text Fields: A word that comes earlier in a later value does not stop the writer")]
@@ -80,6 +80,72 @@ public sealed class RepeatedTextFieldTests(TestDirectoryFixture fixture) : IClas
         Check(directory, documents);
         var report = IndexValidator.Check(directory, new IndexCheckOptions { Deep = true });
         Assert.True(report.IsHealthy, string.Join('\n', report.Issues));
+    }
+
+    [Theory(DisplayName = "Repeated Text Fields: The gap setting decides how much slop a phrase needs to match across values")]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(100)]
+    [InlineData(255)]
+    public void Gap_DecidesTheSlopAcrossValues(int gap)
+    {
+        using var directory = NewDirectory();
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { RepeatedValuePositionGap = gap, MaxBufferedDocs = 1, MergePolicy = NoMergePolicy.Instance }))
+        {
+            // The gap comes before every value that follows one with words, also with an empty value between them.
+            writer.AddDocument(Document(0, "red apple", "", "pie go"));
+            writer.AddDocument(Document(1, "red", "apple pie", "go"));
+            writer.Commit();
+            writer.ForceMerge(1);
+        }
+
+        using var searcher = new IndexSearcher(directory);
+        Assert.Equal(gap == 0 ? [0, 1] : [0], Search(searcher, new PhraseQuery("body", "red", "apple")));
+        Assert.Equal(gap == 0 ? [0, 1] : [1], Search(searcher, new PhraseQuery("body", "apple", "pie")));
+        Assert.Equal([0, 1], Search(searcher, new PhraseQuery("body", gap, "apple", "pie")));
+        if (gap > 0)
+            Assert.Equal([1], Search(searcher, new PhraseQuery("body", gap - 1, "apple", "pie")));
+    }
+
+    [Fact(DisplayName = "Repeated Text Fields: The gap can change between sessions and stays as written in a merge")]
+    public void Gap_CanChangeForLaterDocuments()
+    {
+        using var directory = NewDirectory();
+        for (int id = 0; id < 3; id++)
+        {
+            using var writer = new IndexWriter(directory, new IndexWriterConfig { RepeatedValuePositionGap = id * 5, MergePolicy = NoMergePolicy.Instance });
+            writer.AddDocument(Document(id, "red", "apple"));
+            writer.Commit();
+            if (id == 2)
+                writer.ForceMerge(1);
+        }
+
+        using var searcher = new IndexSearcher(directory);
+        Assert.Single(searcher.GetSegmentReaders());
+        Assert.Equal([0], Search(searcher, new PhraseQuery("body", 4, "red", "apple")));
+        Assert.Equal([0, 1], Search(searcher, new PhraseQuery("body", 5, "red", "apple")));
+        Assert.Equal([0, 1, 2], Search(searcher, new PhraseQuery("body", 10, "red", "apple")));
+    }
+
+    [Theory(DisplayName = "Repeated Text Fields: A gap outside 0 to 10,000 is refused before the writer opens")]
+    [InlineData(-1, false)]
+    [InlineData(0, true)]
+    [InlineData(10_000, true)]
+    [InlineData(10_001, false)]
+    public void Gap_IsValidated(int gap, bool accepted)
+    {
+        using var directory = NewDirectory();
+        var config = new IndexWriterConfig { RepeatedValuePositionGap = gap };
+        if (accepted)
+        {
+            using var writer = new IndexWriter(directory, config);
+            writer.AddDocument(Document(0, "red", "apple", "pie"));
+            writer.Commit();
+        }
+        else
+        {
+            Assert.Equal(nameof(IndexWriterConfig.RepeatedValuePositionGap), Assert.Throws<ArgumentException>(() => new IndexWriter(directory, config)).ParamName);
+        }
     }
 
     private static void Check(MMapDirectory directory, string[][] documents)

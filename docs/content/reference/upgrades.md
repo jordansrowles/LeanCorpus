@@ -23,7 +23,9 @@ Some searches return different results or scores, because they were wrong before
 - `IndexWriterConfig.Similarity` now has an effect. It is used for scoring unless
   the searcher sets its own.
 - A phrase no longer matches across two values of a repeated text field. This
-  applies to documents indexed with 4.3.
+  applies to documents indexed with 4.3. Set
+  `IndexWriterConfig.RepeatedValuePositionGap` to `0` if the values are pieces of
+  one text.
 
 File contents are checked in the background after an index opens. Damage found
 then is reported to `IndexSearcherConfig.FileDamaged`, and searches continue. Set

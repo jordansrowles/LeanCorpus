@@ -4,7 +4,7 @@ title: "Repeated text values continue positions with a gap"
 date: 2026-12-25
 status: Accepted
 version-added: v4.3.0
-summary: "The values of a repeated text field share one increasing position sequence with 100 free positions between values. Offsets stay relative to each value."
+summary: "The values of a repeated text field share one increasing position sequence with a configurable gap between values, 100 by default. Offsets stay relative to each value."
 areas: [indexing, search, compatibility]
 relates-to: [ADR031, ADR043, ADR044, ADR068]
 ---
@@ -28,8 +28,14 @@ words from two values.
 ## Decision
 
 The first token of a later value continues from the last position of the field in
-the same document, plus a gap of 100 and its own increment. A value without
-tokens changes nothing. The gap is a constant, not a setting.
+the same document, plus a gap and its own increment. A value without tokens
+changes nothing.
+
+The gap is `IndexWriterConfig.RepeatedValuePositionGap`, 100 by default and from 0
+to 10,000. It applies to all text fields of the writer. It is not stored in the
+index, so a change affects only documents indexed afterwards. LeanCorpus and the
+Server have the same default, so the same documents give the same phrase results
+in both.
 
 Offsets stay relative to their own value. A highlighter receives the text of one
 value, and offsets into a joined text would not fit it.
@@ -48,8 +54,9 @@ repeated text values are a supported feature.
 ## Consequences
 
 - Every combination of values can be indexed.
-- A phrase, span or interval query with a slop below 100 does not match across
-  values.
+- By default, a phrase, span or interval query with a slop below 100 does not match
+  across values.
+- An index can hold documents with different gaps. Merges keep positions as written.
 - Segments written earlier keep their overlapping positions. Phrases can still
   match across values there until the documents are indexed again. The files are
   valid, so there is no format change, marker or migration.
@@ -59,3 +66,4 @@ repeated text values are a supported feature.
 | Date | Type | Change | Reference |
 | --- | --- | --- | --- |
 | 2026-12-25 | Accepted | Original decision accepted. | 4.3.0 |
+| 2026-12-25 | Amended | The gap is a setting instead of a constant. | 4.3.0 |

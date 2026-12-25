@@ -78,6 +78,11 @@ two values, so a phrase matches inside one value and not across two. The values
 offsets are relative to their own value. Boosts other than 1 must be the same for
 all values of a field.
 
+Set `IndexWriterConfig.RepeatedValuePositionGap` to `0` when the values are pieces
+of one text and phrases should match across them, or to more than `256`, the
+largest phrase slop, so that no phrase query can. Changing it affects only
+documents indexed afterwards.
+
 ## Geo points
 
 `GeoPointField` keeps the `name_lat` and `name_lon` numeric compatibility
