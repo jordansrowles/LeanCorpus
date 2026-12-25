@@ -114,6 +114,7 @@
 - Fixed a damaged sorted DocValues file with an impossible term number failing with an overflow instead of being reported as damaged. ([52418b945](https://github.com/jordansrowles/LeanCorpus/commit/52418b945))
 - Fixed a damaged term dictionary being able to use up all memory or end the process. A node that leads back to itself is now refused with `InvalidDataException`. ([b0ce86183](https://github.com/jordansrowles/LeanCorpus/commit/b0ce86183))
 - Fixed a deep index check stopping with an exception on some damaged postings instead of reporting them. ([b0ce86183](https://github.com/jordansrowles/LeanCorpus/commit/b0ce86183))
+- Fixed `RoaringBitmap` losing ids after `OptimiseRuns()`. The next add or remove in a block of more than 4,096 ids kept only the first 4,096. LeanCorpus does not call `OptimiseRuns()` itself, so no index is affected. ([ce5c40620](https://github.com/jordansrowles/LeanCorpus/commit/ce5c406201c8a19321e1d94a7e5b8d6adc60dc13))
 
 ### Removed
 
