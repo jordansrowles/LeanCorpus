@@ -107,7 +107,7 @@ public sealed class FieldLengthCorruptionTests : IDisposable
     }
 
     [Fact(DisplayName = "Field lengths: Numbers that end too soon are refused at once")]
-    public async Task NumbersThatEndTooSoon_AreRefused()
+    public void NumbersThatEndTooSoon_AreRefused()
     {
         string file = Path.Combine(_path, "short.fln");
         CodecFileWriter.WriteAtomically(file, CodecCatalog.Default.GetFile("leancorpus.field-lengths.data"), false, output =>
@@ -120,8 +120,12 @@ public sealed class FieldLengthCorruptionTests : IDisposable
             for (int number = 0; number < 5; number++)
                 output.Write7BitEncodedInt(300);
         });
-        await Assert.ThrowsAsync<InvalidDataException>(() => Task.Run(() => FieldLengthReader.TryRead(file, 10), TestContext.Current.CancellationToken)
-            .WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+        // A thread of its own, so that the time does not include waiting for a free one while other tests run.
+        Exception? failure = null;
+        var reading = new Thread(() => failure = Record.Exception(() => FieldLengthReader.TryRead(file, 10))) { IsBackground = true };
+        reading.Start();
+        Assert.True(reading.Join(TimeSpan.FromSeconds(30)), "The reader did not stop.");
+        Assert.IsType<InvalidDataException>(failure);
     }
 
     [Theory(DisplayName = "Field lengths: A malformed or missing number is refused at any place")]
