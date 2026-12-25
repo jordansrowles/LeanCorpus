@@ -13,6 +13,8 @@
     <PackageReference Include="xunit.v3.mtp-v2" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
     <Compile Include="../../../native/Rowles.NativeABI/Attributes/*.cs;../../../native/Rowles.NativeABI/Runtime/*.cs" />
+    <EmbeddedResource Include="../../../native/Rowles.NativeABI/Attributes/*.cs;../../../native/Rowles.NativeABI/Runtime/*.cs" />
+    <ProjectReference Include="../../../native/Rowles.NativeABI.Generator/Rowles.NativeABI.Generator.csproj" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>
