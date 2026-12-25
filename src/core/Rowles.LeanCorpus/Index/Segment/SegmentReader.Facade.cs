@@ -242,6 +242,16 @@ public sealed partial class SegmentReader : IDisposable
         return CodecCatalog.Default;
     }
 
+    /// <summary>Adds each term's document frequency in this segment to its running total, under one lease.</summary>
+    internal void AddDocFreqs(IReadOnlyList<(string Term, long Offset)> terms, Dictionary<string, int> totals)
+    {
+        if (terms.Count == 0)
+            return;
+        using var lease = AcquireReadLease();
+        foreach (var (term, offset) in terms)
+            System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(totals, term, out _) += lease.State.ReadDocFreqAtOffset(offset);
+    }
+
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     internal SegmentReaderLease AcquireReadLease()
     {

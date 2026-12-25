@@ -413,12 +413,19 @@ public unsafe struct PostingsEnum : IDisposable
         var blockEnum = BlockPostingsEnum.Create(input, docStartOffset, skipOffset, docFreq);
         var docIds = ArrayPool<int>.Shared.Rent(docFreq);
         int[]? freqs = hasFreqs ? ArrayPool<int>.Shared.Rent(docFreq) : null;
-        int idx = 0;
-        while (blockEnum.NextDoc() != BlockPostingsEnum.NoMoreDocs)
+        try
         {
-            docIds[idx] = blockEnum.DocId;
-            if (freqs != null) freqs[idx] = blockEnum.Freq;
-            idx++;
+            int idx = 0;
+            while (blockEnum.NextDoc() != BlockPostingsEnum.NoMoreDocs)
+            {
+                docIds[idx] = blockEnum.DocId;
+                if (freqs != null) freqs[idx] = blockEnum.Freq;
+                idx++;
+            }
+        }
+        finally
+        {
+            blockEnum.Dispose();
         }
 
         if (!hasPositions)

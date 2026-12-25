@@ -1397,9 +1397,10 @@ public sealed partial class IndexSearcher : IDisposable
                         AddTerm(fuzzy.Field, qualified[(fuzzy.Field.Length + 1)..]);
                     break;
                 case FuzzyQuery fuzzy:
-                    AddMatching(fuzzy.Field, reader => reader.GetFuzzyMatches(string.Concat(fuzzy.Field, "\0"), fuzzy.Term.AsSpan(),
-                            fuzzy.MaxEdits, fuzzy.MaxExpansions, searcher._config.UseFuzzyExpansionCache)
-                        .Select(static match => (match.Term, match.Offset)).ToList());
+                    foreach (var reader in searcher._readers)
+                        foreach (var match in reader.GetFuzzyMatches(string.Concat(fuzzy.Field, "\0"), fuzzy.Term.AsSpan(),
+                                     fuzzy.MaxEdits, fuzzy.MaxExpansions, searcher._config.UseFuzzyExpansionCache))
+                            AddTerm(fuzzy.Field, match.Term[(fuzzy.Field.Length + 1)..]);
                     break;
             }
         }
@@ -1444,28 +1445,20 @@ public sealed partial class IndexSearcher : IDisposable
         }
 
         /// <summary>
-        /// Sums each expanded term's frequency over every segment, including segments whose own
-        /// expansion did not select it, so the value equals the merged index's frequency.
+        /// Sums each expanded term's frequency over every segment, so the value equals the merged index's
+        /// frequency. Each walk must return every match in its segment. An expansion limit fails the search
+        /// instead of shortening a walk, and fuzzy queries, which do select terms, use <see cref="AddTerm"/>.
         /// </summary>
         private void AddMatching(string field, Func<SegmentReader, IReadOnlyList<(string Term, long Offset)>> matchingQualifiedTerms)
         {
-            var expanded = new HashSet<string>(StringComparer.Ordinal);
+            var totals = new Dictionary<string, int>(StringComparer.Ordinal);
             foreach (var reader in searcher._readers)
             {
                 checkResources?.Invoke();
-                foreach (var (term, _) in matchingQualifiedTerms(reader))
-                    expanded.Add(term);
+                reader.AddDocFreqs(matchingQualifiedTerms(reader), totals);
             }
-            foreach (string qualified in expanded)
-            {
-                var key = (field, qualified[(field.Length + 1)..]);
-                if (docFreqs.ContainsKey(key))
-                    continue;
-                int total = 0;
-                foreach (var reader in searcher._readers)
-                    total += reader.GetDocFreqByQualified(qualified);
-                docFreqs[key] = total;
-            }
+            foreach (var (qualified, total) in totals)
+                docFreqs.TryAdd((field, qualified[(field.Length + 1)..]), total);
         }
 
         private sealed class RequirementProbe : QueryVisitor

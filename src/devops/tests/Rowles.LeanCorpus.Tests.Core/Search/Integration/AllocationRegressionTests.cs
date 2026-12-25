@@ -556,6 +556,50 @@ public sealed class AllocationRegressionTests : IClassFixture<TestDirectoryFixtu
     }
 
     /// <summary>
+    /// Verifies that counting expanded terms across segments costs one read for each match, not a lookup of every
+    /// term in every segment, and that phrases return the buffers they rent.
+    /// </summary>
+    [Theory(DisplayName = "Many Segments: Low Allocation Per Query")]
+    [InlineData("prefix", 1_500_000)]
+    [InlineData("wildcard", 1_500_000)]
+    [InlineData("phrase", 90_000)]
+    public void ManySegments_LowAllocationPerQuery(string family, int budget)
+    {
+        const int segments = 40, wordsPerSegment = 25;
+        using var directory = new MMapDirectory(SubDir($"alloc_segments_{family}"));
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance }))
+        {
+            for (int segment = 0; segment < segments; segment++)
+            {
+                var document = new LeanDocument();
+                document.Add(new TextField("body", "river bridge " + string.Join(' ',
+                    Enumerable.Range(0, wordsPerSegment).Select(word => $"har{(char)('a' + word)}{segment}s"))));
+                writer.AddDocument(document);
+                writer.Commit();
+            }
+        }
+
+        using var searcher = new IndexSearcher(directory);
+        Query query = family switch
+        {
+            "prefix" => new PrefixQuery("body", "har"),
+            "wildcard" => new WildcardQuery("body", "har*s"),
+            _ => new PhraseQuery("body", "river", "bridge")
+        };
+        for (int i = 0; i < 20; i++)
+            Assert.Equal(segments, searcher.Search(query, 10, TestContext.Current.CancellationToken).TotalHits);
+
+        const int measured = 50;
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < measured; i++)
+            searcher.Search(query, 10, TestContext.Current.CancellationToken);
+        long average = (GC.GetAllocatedBytesForCurrentThread() - before) / measured;
+
+        _output.WriteLine($"{family}: {average} bytes/query");
+        Assert.True(average <= budget, $"{family} allocated {average} bytes/query, budget is {budget} bytes");
+    }
+
+    /// <summary>
     /// Verifies the Block Join Query: Low Allocation Per Query scenario.
     /// </summary>
     [Fact(DisplayName = "Block Join Query: Low Allocation Per Query")]

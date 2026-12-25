@@ -52,6 +52,21 @@ public sealed class StreamingPostingsMergerTests : IDisposable
         Assert.Equal([11], ReadDocIds(outDic, outPos, "body\0beta"));
     }
 
+    [Fact(DisplayName = "StreamingPostingsMerger: Returns The Buffers It Rents For Each Term")]
+    public void Merge_ManyTerms_ReturnsRentedBuffers()
+    {
+        const int terms = 5_000;
+        var docs = new Dictionary<int, int> { [0] = 0 };
+        var source = WriteSource("s1", Enumerable.Range(0, terms)
+            .ToDictionary(static term => $"body\0{term:D5}", static _ => new[] { 0 }, StringComparer.Ordinal), docs);
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        StreamingPostingsMerger.Merge([source], Path.Combine(_dir, "merged.pos"), Path.Combine(_dir, "merged.dic"));
+        long perTerm = (GC.GetAllocatedBytesForCurrentThread() - before) / terms;
+
+        Assert.True(perTerm <= 1_700, $"Merging allocated {perTerm} bytes for each term.");
+    }
+
     [Fact(DisplayName = "StreamingPostingsMerger: Two Sources Remap And Sort Terms")]
     public void Merge_TwoSources_RemapAndSortTerms()
     {

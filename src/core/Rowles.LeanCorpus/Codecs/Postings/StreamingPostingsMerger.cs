@@ -334,12 +334,19 @@ internal static class StreamingPostingsMerger
             var enumv = BlockPostingsEnum.Create(_pos, docStart, skipOffset, count);
             oldIds = ArrayPool<int>.Shared.Rent(count);
             freqs = ArrayPool<int>.Shared.Rent(count);
-            int idx = 0;
-            while (enumv.NextDoc() != BlockPostingsEnum.NoMoreDocs)
+            try
             {
-                oldIds[idx] = enumv.DocId;
-                freqs[idx] = hasFreqs ? enumv.Freq : 1;
-                idx++;
+                int idx = 0;
+                while (enumv.NextDoc() != BlockPostingsEnum.NoMoreDocs)
+                {
+                    oldIds[idx] = enumv.DocId;
+                    freqs[idx] = hasFreqs ? enumv.Freq : 1;
+                    idx++;
+                }
+            }
+            finally
+            {
+                enumv.Dispose();
             }
 
             _decodedHasPositions = hasPositions;
