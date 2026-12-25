@@ -164,7 +164,11 @@ public sealed class StoreSnapshotTests : IDisposable
     [Fact(DisplayName = "Store Snapshot: Trace Is Bounded And Counts What It Drops")]
     public void Trace_IsBoundedAndCountsWhatItDrops()
     {
-        var config = new IndexWriterConfig { DurableCommits = false, StoreTraceLevel = StoreTraceLevel.Checkpoints };
+        // A background merge would add its own checkpoint after the last commit.
+        var config = new IndexWriterConfig
+        {
+            DurableCommits = false, StoreTraceLevel = StoreTraceLevel.Checkpoints, MergePolicy = NoMergePolicy.Instance
+        };
         using var writer = new IndexWriter(new MMapDirectory(_dir), config);
         // Each non-durable commit reaches at least four checkpoints.
         for (int i = 0; i < (StoreTrace.Capacity / 4) + 10; i++)
