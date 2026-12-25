@@ -266,7 +266,7 @@ internal static class CommitManager
 
         if (writer.Config.DurableCommits)
         {
-            SyncChangedFiles(writer, context);
+            SyncChangedFiles(writer, gen, context);
             context?.BeginPhase(CommitPhase.PrePublicationDirectoryPersistence);
             var directoryResult = DirectoryFsync.Sync(dirPath, strict: true);
             context?.RecordPrePublicationDirectory(directoryResult);
@@ -306,7 +306,8 @@ internal static class CommitManager
 
     /// <summary>
     /// Records the files of segments this writer produced as checked. Their checksums were worked out from
-    /// the bytes as they were written, so no searcher needs to read them again (ADR066).
+    /// the bytes as they were written, so no searcher needs to read them again (ADR066). The record holds the size and
+    /// time that each file had then, so one that has changed since does not match it, and is read.
     /// </summary>
     private static void RecordWrittenFiles(IndexWriter writer, List<string> segmentIds, HashSet<string> fileNames)
     {
@@ -322,8 +323,8 @@ internal static class CommitManager
         {
             if (!BelongsToCommittedSegment(fileName, added))
                 continue;
-            try { directory.CheckedFiles.RecordValid(fileName, FileStamp.Of(Path.Combine(directory.DirectoryPath, fileName))); }
-            catch (IOException exception) { Diagnostics.LeanCorpusActivitySource.TraceSwallowed(exception, "checked file record"); }
+            if (DirtyFileTracker.TryGetWrittenStamp(directory.DirectoryPath, fileName, out FileStamp written))
+                directory.CheckedFiles.RecordValid(fileName, written);
         }
     }
 
@@ -364,7 +365,7 @@ internal static class CommitManager
         }
     }
 
-    private static void SyncChangedFiles(IndexWriter writer, CommitDiagnosticsContext? context)
+    private static void SyncChangedFiles(IndexWriter writer, int generation, CommitDiagnosticsContext? context)
     {
         var stopwatch = Stopwatch.StartNew();
         long bytes = 0;
@@ -372,7 +373,7 @@ internal static class CommitManager
         context?.BeginPhase(CommitPhase.DurabilitySelection);
 
         string statsFileName = Path.GetFileName(IndexStats.GetStatsPath(
-            writer.Directory.DirectoryPath, writer.CommitGeneration));
+            writer.Directory.DirectoryPath, generation));
         var segmentIds = new HashSet<string>(writer.CommittedSegments.Count, StringComparer.Ordinal);
         foreach (var segment in writer.CommittedSegments)
             segmentIds.Add(segment.SegmentId);
@@ -963,7 +964,7 @@ internal static class CommitManager
 
     private static SegmentMerger CreateForegroundMerger(IndexWriter writer)
         => new(writer.Directory, writer.Config.MergePolicy,
-            writer.Config.SoftDeleteRetentionSeconds, writer.Config.HnswBuildConfig,
+            writer.Config.EffectiveSoftDeleteRetentionSeconds, writer.Config.HnswBuildConfig,
             useCompoundFile: writer.Config.UseCompoundFile,
             destinationVectorQuantisation: writer.Config.VectorQuantisation,
             hnswSeed: writer.Config.HnswSeed)
@@ -1137,6 +1138,7 @@ internal static class CommitManager
             writer.CommittedSegments.Clear();
             writer.CommittedSegments.AddRange(rollbackSegments);
             writer.CommittedSegments.AddRange(addedSincePrepare);
+            writer.ReleaseRolledBackVectorDimensions();
             writer.ContentChangedSinceCommit = writer.RequeueDeletesSincePrepare() || addedSincePrepare.Count > 0;
         }
 

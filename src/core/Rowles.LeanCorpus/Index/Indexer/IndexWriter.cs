@@ -33,6 +33,7 @@ public sealed partial class IndexWriter : IDisposable
     private readonly int _resolvedIndexingConcurrency;
     private readonly Lock _vectorDimensionLock = new();
     private readonly Dictionary<string, int> _vectorDimensions = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _documentVectorFields = new(StringComparer.Ordinal);
 
     // --- Commit state ---
     private long _nextSequenceNumber;
@@ -283,6 +284,19 @@ public sealed partial class IndexWriter : IDisposable
         }
     }
 
+    /// <summary>
+    /// Adds every document of another index. The source needs a commit, and is not changed.
+    /// </summary>
+    /// <param name="sourceDirectory">The index to import.</param>
+    /// <remarks>
+    /// The source's text must have been analysed as this writer would analyse it. Otherwise the import is refused and
+    /// changes nothing, unless <see cref="IndexWriterConfig.AcceptAnalysisIdentityChanges"/> is set.
+    /// </remarks>
+    /// <exception cref="InvalidDataException">The source has no valid commit, or cannot be imported.</exception>
+    /// <exception cref="AnalysisIdentityMismatchException">
+    /// A field of the source was analysed differently, or in a way that was not recorded (LeanCorpus 3.x or earlier).
+    /// </exception>
+    /// <exception cref="ArgumentException">A vector field has another dimension here.</exception>
     public void AddIndexes(MMapDirectory sourceDirectory)
     {
         EnterIndexingOperation();
@@ -324,6 +338,8 @@ public sealed partial class IndexWriter : IDisposable
 
             lock (_writeLock)
             {
+                AnalysisIdentities.EnsureImport(recovery.FieldAnalysisIdentities, sourceSegments);
+
                 // Reject incompatible imports before flushing. Do not hold the registry
                 // lock while waiting for DWPTs: admission acquires it from inside a DWPT.
                 lock (_vectorDimensionLock)
@@ -337,7 +353,7 @@ public sealed partial class IndexWriter : IDisposable
                     // Admission may have registered a field during the flush barrier.
                     EnsureImportedVectorDimensionsMatch(incomingDimensions);
                     var merger = new SegmentMerger(_directory, _config.MergePolicy,
-                        _config.SoftDeleteRetentionSeconds, _config.HnswBuildConfig,
+                        _config.EffectiveSoftDeleteRetentionSeconds, _config.HnswBuildConfig,
                         useCompoundFile: _config.UseCompoundFile,
                         destinationVectorQuantisation: _config.VectorQuantisation,
                         hnswSeed: _config.HnswSeed)
@@ -350,7 +366,8 @@ public sealed partial class IndexWriter : IDisposable
                         Metrics = _config.Metrics,
                         PackStatistics = CompoundPacks,
                         Checkpoints = Trace,
-                        MergeCancellation = _mergeCts.Token
+                        MergeCancellation = _mergeCts.Token,
+                        CheckpointReached = MergeCheckpointObserver
                     };
                     int localOrdinal = ReserveSegmentOrdinalRange(sourceSegments.Count + 8);
 
@@ -359,6 +376,7 @@ public sealed partial class IndexWriter : IDisposable
                     if (merged is not null)
                     {
                         _committedSegments.Add(merged);
+                        AnalysisIdentities.RecordImport(recovery.FieldAnalysisIdentities);
                         // Imported documents are admitted now: earlier queued deletes do not apply.
                         if (HasOrderedDeletes)
                             _segmentDeleteFilters.MarkResolved(merged.SegmentId, _admissionSequence.Current);
@@ -368,6 +386,10 @@ public sealed partial class IndexWriter : IDisposable
                     }
                 }
             }
+        }
+        catch (OperationCanceledException exception) when (_mergeCts.IsCancellationRequested)
+        {
+            throw ClosedDuringMerge(exception);
         }
         finally
         {
@@ -486,11 +508,19 @@ public sealed partial class IndexWriter : IDisposable
         {
             return CommitManager.CompactWithLocks(this);
         }
+        catch (OperationCanceledException exception) when (_mergeCts.IsCancellationRequested)
+        {
+            throw ClosedDuringMerge(exception);
+        }
         finally
         {
             ExitIndexingOperation();
         }
     }
+
+    // Only closing the writer cancels merges, and every other call that finds it closed gets this exception.
+    private static ObjectDisposedException ClosedDuringMerge(OperationCanceledException exception)
+        => new("The writer was closed before the merge finished. Nothing of the merge was kept.", exception);
 
     public int ForceMerge(int maxSegments)
     {
@@ -499,6 +529,10 @@ public sealed partial class IndexWriter : IDisposable
         try
         {
             return CommitManager.ForceMerge(this, maxSegments);
+        }
+        catch (OperationCanceledException exception) when (_mergeCts.IsCancellationRequested)
+        {
+            throw ClosedDuringMerge(exception);
         }
         finally
         {
@@ -596,6 +630,8 @@ public sealed partial class IndexWriter : IDisposable
             if (Interlocked.Exchange(ref _closing, 1) == 0)
             {
                 _shutdownCts.Cancel();
+                // Stops forced merges and imports too, which the drain below waits for.
+                _mergeCts.Cancel();
                 CompleteAsyncWrites();
             }
 
@@ -772,6 +808,8 @@ public sealed partial class IndexWriter : IDisposable
         Volatile.Write(ref _indexingFailed, 1);
     }
 
+    internal bool HasIndexingFailed => Volatile.Read(ref _indexingFailed) != 0;
+
     internal void ThrowIfIndexingFailed()
     {
         if (Volatile.Read(ref _indexingFailed) != 0)
@@ -854,6 +892,7 @@ public sealed partial class IndexWriter : IDisposable
         {
             if (field is not VectorField vector)
                 continue;
+            VectorField.EnsureFinite(vector.Value.Span);
             if (fieldName is null)
             {
                 fieldName = vector.Name;
@@ -880,6 +919,7 @@ public sealed partial class IndexWriter : IDisposable
             {
                 if (field is not VectorField vector)
                     continue;
+                VectorField.EnsureFinite(vector.Value.Span);
                 incoming ??= new Dictionary<string, int>(StringComparer.Ordinal);
                 if (incoming.TryGetValue(vector.Name, out int existing) && existing != vector.Value.Length)
                     throw new ArgumentException($"Vector field '{vector.Name}' has inconsistent dimensions within one admission batch.", nameof(documents));
@@ -898,7 +938,27 @@ public sealed partial class IndexWriter : IDisposable
         {
             EnsureVectorDimensionsMatch(incoming);
             foreach (var (fieldName, dimension) in incoming)
+            {
                 _vectorDimensions.TryAdd(fieldName, dimension);
+                _documentVectorFields.Add(fieldName);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Forgets the vector fields that only a rolled-back import had. A field that any document used stays, because that
+    /// document can still be buffered. Call after the segments were rolled back.
+    /// </summary>
+    internal void ReleaseRolledBackVectorDimensions()
+    {
+        lock (_vectorDimensionLock)
+        {
+            var used = _committedSegments
+                .SelectMany(static segment => segment.VectorFields, static (_, field) => field.FieldName)
+                .Concat(_documentVectorFields)
+                .ToHashSet(StringComparer.Ordinal);
+            foreach (string field in _vectorDimensions.Keys.Where(field => !used.Contains(field)).ToList())
+                _vectorDimensions.Remove(field);
         }
     }
 

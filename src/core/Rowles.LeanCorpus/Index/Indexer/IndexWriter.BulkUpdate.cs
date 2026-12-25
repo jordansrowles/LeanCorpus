@@ -33,7 +33,7 @@ public sealed partial class IndexWriter
             for (int i = 0; i < deletes.Length; i++)
             {
                 (string term, LeanDocument replacement) = updates[i];
-                ArgumentNullException.ThrowIfNull(term);
+                ValidateDeleteTerm(field, term);
                 if (!terms.Add(term))
                     throw new ArgumentException("A replacement batch requires distinct delete terms.", nameof(updates));
                 ValidateDocument(replacement);

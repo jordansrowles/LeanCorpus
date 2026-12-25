@@ -114,6 +114,13 @@ internal static class DwptManager
                     acquired = false;
                     throw;
                 }
+                catch (Exception ex) when (mutationStarted)
+                {
+                    // Before the buffer is released, or a waiting commit could publish what is left in it. In a
+                    // batch, the failure to report is chosen once every document has settled.
+                    writer.MarkIndexingFailed(abortOnFatalFailure ? ex : null);
+                    throw;
+                }
                 finally
                 {
                     preparedSpatialShapes?.Dispose();
@@ -216,6 +223,12 @@ internal static class DwptManager
                     mutationStarted = false;
                     ReleaseFailedDocuments(writer, dwpt, docsBefore, acquired);
                     acquired = 0;
+                    throw;
+                }
+                catch (Exception ex) when (mutationStarted)
+                {
+                    // Before the buffer is released, or a waiting commit could publish the children in it.
+                    writer.MarkIndexingFailed(ex);
                     throw;
                 }
                 finally
@@ -347,6 +360,8 @@ internal static class DwptManager
             {
                 if (dwpt.DocCount == 0) continue;
 
+                // A failure is recorded under the monitor, so a buffer that holds part of a document or block is seen here.
+                writer.ThrowIfIndexingFailedWithCause();
                 var snapshot = DetachFlushSnapshot(writer, dwpt);
                 writer.FlushCoordinator.Submit(snapshot, writer.CommitGeneration);
             }
@@ -440,6 +455,7 @@ internal static class DwptManager
         lock (dwpt)
         {
             if (dwpt.DocCount == 0
+                || writer.HasIndexingFailed
                 || !ReachesPerDwptLimit(writer.Config, hardLimit, dwpt.EstimatedRamBytes, dwpt.DocCount))
                 return;
 
@@ -492,6 +508,10 @@ internal static class DwptManager
         lock (largest)
         {
             if (largest.DocCount == 0)
+                return false;
+
+            // What a failure left in the buffer must not become a segment.
+            if (writer.HasIndexingFailed)
                 return false;
 
             // Read pending bytes under the monitor rather than when the budget was first

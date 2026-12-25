@@ -531,6 +531,7 @@ public sealed class SegmentMergerTests : IClassFixture<TestDirectoryFixture>
             writer.Commit();
         }
 
+        Foundation.OldIndexFormat.RemoveFileRecords(dir);
         SegmentInfo docValuesSegment = Directory.GetFiles(dir, "seg_*.seg")
             .Select(SegmentInfo.ReadFrom)
             .Single(segment => File.Exists(Path.Combine(dir, segment.SegmentId + ".dvn")));

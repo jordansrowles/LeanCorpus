@@ -440,9 +440,13 @@ public sealed class IndexWriterConfig
     /// <summary>
     /// Minimum number of seconds to retain soft-deleted documents before they are eligible
     /// for physical reclamation during a merge. Only used when <see cref="SoftDeletesEnabled"/>
-    /// is <c>true</c>. Default: 86400 (24 hours).
+    /// is <c>true</c>: a writer without soft deletes keeps every document that was soft-deleted earlier.
+    /// Default: 86400 (24 hours).
     /// </summary>
     public double SoftDeleteRetentionSeconds { get; set; } = 86400.0;
+
+    /// <summary>The retention that merges apply. Without soft deletes, none that exist may expire.</summary>
+    internal double EffectiveSoftDeleteRetentionSeconds => SoftDeletesEnabled ? SoftDeleteRetentionSeconds : double.PositiveInfinity;
 
     /// <summary>
     /// Validates that property values are individually sensible and mutually consistent.
@@ -519,7 +523,7 @@ public sealed class IndexWriterConfig
         if (MergeThreshold < 2)
             throw new ArgumentException("MergeThreshold must be at least 2.", nameof(MergeThreshold));
 
-        if (SoftDeletesEnabled && SoftDeleteRetentionSeconds <= 0)
+        if (SoftDeletesEnabled && !(SoftDeleteRetentionSeconds > 0))
             throw new ArgumentException(
                 "SoftDeleteRetentionSeconds must be positive when SoftDeletesEnabled is true.",
                 nameof(SoftDeleteRetentionSeconds));

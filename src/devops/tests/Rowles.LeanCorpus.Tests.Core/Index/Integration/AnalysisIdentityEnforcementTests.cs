@@ -241,6 +241,145 @@ public sealed class AnalysisIdentityEnforcementTests : IClassFixture<TestDirecto
         Assert.Equal(Standard, identities["title"]);
     }
 
+    #region Imports
+
+    [Fact(DisplayName = "Analysis identity: an import records the identities of its fields")]
+    public void Import_WithTheSameAnalysers_RecordsIdentities()
+    {
+        using var source = Directory("import-same-source");
+        using var target = Directory("import-same-target");
+        Write(source, GermanBody(), Doc("1", body: "Tomaten", title: "Suppe"));
+
+        using (var writer = new IndexWriter(target, GermanBody()))
+        {
+            writer.AddIndexes(source);
+            writer.Commit();
+        }
+
+        var identities = IndexAnalysisIdentities.Read(target)!;
+        Assert.Equal(German, identities["body"]);
+        Assert.Equal(Standard, identities["title"]);
+        Assert.Throws<AnalysisIdentityMismatchException>(() => new IndexWriter(target, Config(("body", AnalyserFactory.Create("fr")))));
+    }
+
+    [Theory(DisplayName = "Analysis identity: an import analysed differently is refused and changes nothing")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Import_WithADifferentAnalyser_IsRefused(bool targetHasDocuments)
+    {
+        using var source = Directory("import-different-source-" + targetHasDocuments);
+        using var target = Directory("import-different-target-" + targetHasDocuments);
+        Write(source, Config(("body", AnalyserFactory.Create("fr"))), Doc("1", body: "tomates", title: "Soupe"));
+
+        int kept = targetHasDocuments ? 2 : 1;
+        using (var writer = new IndexWriter(target, GermanBody()))
+        {
+            if (targetHasDocuments)
+                writer.AddDocument(Doc("2", body: "Tomaten"));
+
+            var exception = Assert.Throws<AnalysisIdentityMismatchException>(() => writer.AddIndexes(source));
+            Assert.Equal("body", exception.FieldName);
+            Assert.Equal(French, exception.RecordedIdentity);
+            Assert.Equal(German, exception.CurrentIdentity);
+
+            // The writer stays usable, and nothing from the source was recorded.
+            writer.AddDocument(Doc("3", body: "Tomate"));
+            writer.Commit();
+        }
+
+        Assert.Equal(kept, Hits(target, new MatchAllDocsQuery()));
+        Assert.Equal(["body"], IndexAnalysisIdentities.Read(target)!.Keys);
+        Assert.Equal(German, IndexAnalysisIdentities.Read(target)!["body"]);
+    }
+
+    [Fact(DisplayName = "Analysis identity: accepting changes imports a field analysed differently")]
+    public void Import_WhenChangesAreAccepted_RecordsTheCurrentIdentity()
+    {
+        using var source = Directory("import-accept-source");
+        using var target = Directory("import-accept-target");
+        Write(source, Config(("body", AnalyserFactory.Create("fr"))), Doc("1", body: "tomates"));
+        var accepting = GermanBody();
+        accepting.AcceptAnalysisIdentityChanges = true;
+
+        using (var writer = new IndexWriter(target, accepting))
+        {
+            writer.AddIndexes(source);
+            writer.Commit();
+        }
+
+        Assert.Equal(1, Hits(target, new MatchAllDocsQuery()));
+        Assert.Equal(German, IndexAnalysisIdentities.Read(target)!["body"]);
+        Write(target, GermanBody(), Doc("2", body: "Tomaten"));
+    }
+
+    [Fact(DisplayName = "Analysis identity: importing content from before identities needs the change accepted")]
+    public void Import_FromAPreIdentityIndex_NeedsAcceptance()
+    {
+        using var source = Directory("import-legacy-source");
+        using var target = Directory("import-legacy-target");
+        Write(source, GermanBody(), Doc("1", body: "Tomaten"));
+        RemoveRecordedIdentities(source);
+
+        using (var writer = new IndexWriter(target, GermanBody()))
+        {
+            var exception = Assert.Throws<AnalysisIdentityMismatchException>(() => writer.AddIndexes(source));
+            Assert.Null(exception.RecordedIdentity);
+            writer.AddDocument(Doc("2", body: "Tomaten"));
+            writer.Commit();
+        }
+        Assert.Equal(1, Hits(target, new MatchAllDocsQuery()));
+
+        var accepting = GermanBody();
+        accepting.AcceptAnalysisIdentityChanges = true;
+        using (var writer = new IndexWriter(target, accepting))
+        {
+            writer.AddIndexes(source);
+            writer.Commit();
+        }
+        Assert.Equal(2, Hits(target, new MatchAllDocsQuery()));
+    }
+
+    [Fact(DisplayName = "Analysis identity: an import into content from before identities is refused")]
+    public void Import_IntoAPreIdentityIndex_IsRefused()
+    {
+        using var source = Directory("import-into-legacy-source");
+        using var target = Directory("import-into-legacy-target");
+        Write(source, GermanBody(), Doc("1", body: "Tomaten"));
+        Write(target, GermanBody(), Doc("2", body: "Tomaten"));
+        RemoveRecordedIdentities(target);
+
+        using var writer = new IndexWriter(target, GermanBody());
+        var exception = Assert.Throws<AnalysisIdentityMismatchException>(() => writer.AddIndexes(source));
+        Assert.Equal("body", exception.FieldName);
+        Assert.Null(exception.RecordedIdentity);
+    }
+
+    [Fact(DisplayName = "Analysis identity: a source with no segments can always be imported")]
+    public void Import_WithoutSegments_IsNotChecked()
+    {
+        using var source = Directory("import-empty-source");
+        using var target = Directory("import-empty-target");
+        using (var writer = new IndexWriter(source, new IndexWriterConfig()))
+            writer.Commit();
+        RemoveRecordedIdentities(source);
+
+        using (var writer = new IndexWriter(target, GermanBody()))
+        {
+            writer.AddIndexes(source);
+            writer.AddDocument(Doc("1", body: "Tomaten"));
+            writer.Commit();
+        }
+        Assert.Equal(1, Hits(target, new MatchAllDocsQuery()));
+    }
+
+    private static int Hits(MMapDirectory directory, Query query)
+    {
+        using var searcher = new IndexSearcher(directory);
+        return searcher.Count(query);
+    }
+
+    #endregion
+
     private static IndexWriterConfig GermanBody() => Config(("body", AnalyserFactory.Create("de")));
 
     private static IndexWriterConfig Config(params (string Field, IAnalyser Analyser)[] fields)

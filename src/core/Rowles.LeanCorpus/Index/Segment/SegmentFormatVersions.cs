@@ -33,6 +33,14 @@ internal static class SegmentFormatVersions
         return versions;
     }
 
+    /// <summary>
+    /// Returns the file name suffixes that a segment was written with and no longer has. Older segments have no such
+    /// record. Deletion files are left out, because a newer one can have replaced the recorded one.
+    /// </summary>
+    internal static IEnumerable<string> FindMissing(SegmentInfo segment, IReadOnlySet<string> fileNames)
+        => (segment.FormatVersions?.Keys ?? Enumerable.Empty<string>())
+            .Where(suffix => !fileNames.Contains(segment.SegmentId + suffix) && !suffix.EndsWith(".del", StringComparison.Ordinal));
+
     /// <summary>Returns what is wrong with a file's version number, or null when it is as recorded or was not recorded.</summary>
     internal static string? FindMismatch(SegmentInfo segment, string fileName, IndexInput input)
     {

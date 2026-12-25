@@ -173,6 +173,7 @@ public class CollapsingTests : IDisposable
             writer.Commit();
         }
 
+        Foundation.OldIndexFormat.RemoveFileRecords(_dir);
         foreach (var pathToDelete in Directory.GetFiles(_dir, "seg_*.dvs"))
             File.Delete(pathToDelete);
 

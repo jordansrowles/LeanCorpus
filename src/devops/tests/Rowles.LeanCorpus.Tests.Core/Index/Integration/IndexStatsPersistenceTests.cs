@@ -198,7 +198,7 @@ public sealed class IndexStatsPersistenceTests : IDisposable
             writer.Commit();
         }
 
-        File.Delete(Path.Combine(_dir, "seg_0.fln"));
+        MakeOlderSegment();
         File.Delete(IndexStats.GetStatsPath(_dir, 1));
 
         SegmentInfo legacySegment = SegmentInfo.ReadFrom(Path.Combine(_dir, "seg_0.seg"));
@@ -231,7 +231,7 @@ public sealed class IndexStatsPersistenceTests : IDisposable
         var exact = Rank();
         Assert.Equal([1, 3, 2, 0], exact.Select(static hit => hit.DocId));
 
-        File.Delete(Path.Combine(_dir, "seg_0.fln"));
+        MakeOlderSegment();
         File.Delete(IndexStats.GetStatsPath(_dir, 1));
         foreach (string stats in Directory.GetFiles(_dir, "seg_0*stats*"))
             File.Delete(stats);
@@ -465,5 +465,12 @@ public sealed class IndexStatsPersistenceTests : IDisposable
         Assert.Equal(1, stats.GetFieldDocCount("title"));
         Assert.Equal(1, stats.GetFieldLengthSum("title"));
         Assert.Equal(1.0f, stats.GetAvgFieldLength("title"));
+    }
+
+    // Segments from before exact field lengths have neither that file nor a record of their files.
+    private void MakeOlderSegment()
+    {
+        File.Delete(Path.Combine(_dir, "seg_0.fln"));
+        Foundation.OldIndexFormat.RemoveFileRecords(_dir);
     }
 }

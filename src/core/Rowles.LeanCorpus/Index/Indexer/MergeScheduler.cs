@@ -37,7 +37,7 @@ internal static class MergeScheduler
                         protectedSegments.Add(reserved);
 
                     var selected = MergePolicySelection.Find(
-                        writer.Config.MergePolicy, writer.CommittedSegments, protectedSegments, writer.Config.SoftDeleteRetentionSeconds);
+                        writer.Config.MergePolicy, writer.CommittedSegments, protectedSegments, writer.Config.EffectiveSoftDeleteRetentionSeconds);
                     if (selected.Count < 2)
                         break;
 
@@ -153,7 +153,7 @@ internal static class MergeScheduler
             writer.NotifySyncPoint(WriterSyncPoint.MergeStarting);
             int nextOrdinal = outputOrdinal;
             merger = new SegmentMerger(writer.Directory, writer.Config.MergePolicy,
-                writer.Config.SoftDeleteRetentionSeconds,
+                writer.Config.EffectiveSoftDeleteRetentionSeconds,
                 writer.Config.HnswBuildConfig, useCompoundFile: writer.Config.UseCompoundFile,
                 destinationVectorQuantisation: writer.Config.VectorQuantisation,
                 hnswSeed: writer.Config.HnswSeed)
@@ -185,7 +185,7 @@ internal static class MergeScheduler
             Diagnostics.LeanCorpusActivitySource.TraceSwallowed(ex, "background-merge-retryable");
             return false;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
             Diagnostics.LeanCorpusActivitySource.TraceSwallowed(ex, "background-merge");
             writer.MarkIndexingFailed(ex);

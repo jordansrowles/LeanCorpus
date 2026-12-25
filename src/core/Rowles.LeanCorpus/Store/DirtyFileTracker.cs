@@ -20,9 +20,34 @@ internal static class DirtyFileTracker
     {
         Diagnostics.FileSystemDiagnostics.RecordDirtyRegistration();
         SplitPath(path, out string directory, out string fileName);
+        var stamp = StampOf(path);
         var state = s_directories.GetOrAdd(directory, static _ => new DirectoryDirtyState());
         lock (state.SyncRoot)
-            state.Files[fileName] = new Entry(++state.NextVersion);
+            state.Files[fileName] = new Entry(++state.NextVersion, stamp);
+    }
+
+    /// <summary>
+    /// Gets the size and time that a file had when this process finished writing it. Unavailable once the file has
+    /// been persisted, or when this process did not write it.
+    /// </summary>
+    internal static bool TryGetWrittenStamp(string directoryPath, string fileName, out FileStamp stamp)
+    {
+        stamp = default;
+        if (!s_directories.TryGetValue(CanonicaliseDirectory(directoryPath), out var state))
+            return false;
+        lock (state.SyncRoot)
+        {
+            if (!state.Files.TryGetValue(fileName, out var entry) || entry.Written is not { } written)
+                return false;
+            stamp = written;
+            return true;
+        }
+    }
+
+    private static FileStamp? StampOf(string path)
+    {
+        try { return FileStamp.Of(path); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { return null; }
     }
 
     internal static DirtyFile Move(string sourcePath, string destinationPath)
@@ -35,9 +60,9 @@ internal static class DirtyFileTracker
             var state = s_directories.GetOrAdd(destinationDirectory, static _ => new DirectoryDirtyState());
             lock (state.SyncRoot)
             {
-                state.Files.Remove(sourceName);
+                state.Files.Remove(sourceName, out var written);
                 long version = ++state.NextVersion;
-                state.Files[destinationName] = new Entry(version);
+                state.Files[destinationName] = new Entry(version, written.Written);
                 return new DirtyFile(Path.Combine(destinationDirectory, destinationName), version);
             }
         }
@@ -47,7 +72,7 @@ internal static class DirtyFileTracker
         lock (destinationState.SyncRoot)
         {
             long version = ++destinationState.NextVersion;
-            destinationState.Files[destinationName] = new Entry(version);
+            destinationState.Files[destinationName] = new Entry(version, Written: null);
             return new DirtyFile(Path.Combine(destinationDirectory, destinationName), version);
         }
     }
@@ -123,7 +148,7 @@ internal static class DirtyFileTracker
                 if (state.Files.ContainsKey(fileName))
                     continue;
                 Diagnostics.FileSystemDiagnostics.RecordDirtyRegistration();
-                state.Files[fileName] = new Entry(++state.NextVersion);
+                state.Files[fileName] = new Entry(++state.NextVersion, Written: null);
                 registered++;
             }
         }
@@ -182,7 +207,7 @@ internal static class DirtyFileTracker
 
     internal readonly record struct DirtyFile(string Path, long Version);
     internal readonly record struct DurabilityBaselineResult(bool Required, int FilesExamined, int FilesRegistered);
-    private readonly record struct Entry(long Version);
+    private readonly record struct Entry(long Version, FileStamp? Written);
     private readonly record struct DurableCommit(int Generation, FileStamp Stamp, uint Checksum);
 
     private sealed class DirectoryDirtyState

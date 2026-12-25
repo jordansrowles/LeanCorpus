@@ -23,8 +23,11 @@ internal static class SegmentMergeStoredPayloadWriter
         foreach (var source in plan.DocumentMap.Sources)
         {
             SegmentMergeSpatialWriter.AccumulateSource(source, spatial);
-            SegmentMergeDocValuesWriter.AccumulateSource(source, columns);
+            checkpoint?.Invoke();
+            SegmentMergeDocValuesWriter.AccumulateSource(source, columns, checkpoint);
+            checkpoint?.Invoke();
             SegmentMergeVectorWriter.AccumulateSource(source, vectors);
+            checkpoint?.Invoke();
         }
         for (int newDocId = 0; newDocId < plan.TotalDocs; newDocId++)
         {

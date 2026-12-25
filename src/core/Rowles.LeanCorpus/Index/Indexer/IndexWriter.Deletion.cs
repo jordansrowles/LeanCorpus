@@ -132,13 +132,40 @@ public sealed partial class IndexWriter
     }
 
     /// <summary>
-    /// Rejects a field that no document can have. Deletes find a term by its field and text joined with a separator,
+    /// Rejects a field that no document can have, and text that cannot be encoded. Deletes find a term by its field and text joined with a separator,
     /// so a field name containing it could name the term of another field.
     /// </summary>
     private static void ValidateDeleteTerm(string field, string term)
     {
         FieldNameValidator.Validate(field, nameof(field));
         ArgumentNullException.ThrowIfNull(term);
+        ValidateEncodable(term);
+    }
+
+    /// <summary>
+    /// Rejects half a surrogate pair. Encoding turns it into the replacement character, so the delete would remove
+    /// the documents that have that character instead.
+    /// </summary>
+    private static void ValidateEncodable(string term)
+    {
+        ReadOnlySpan<char> rest = term;
+        while (rest.IndexOfAnyInRange('\uD800', '\uDFFF') is >= 0 and int index)
+        {
+            if (index + 1 >= rest.Length || !char.IsSurrogatePair(rest[index], rest[index + 1]))
+                throw new ArgumentException("The text of a delete must not contain half a surrogate pair, which cannot be encoded as UTF-8.", nameof(term));
+            rest = rest[(index + 2)..];
+        }
+    }
+
+    private sealed class DeleteTermVisitor : QueryVisitor
+    {
+        public override void ConsumeTerm(Query query, string field, string term) => ValidateEncodable(term);
+
+        public override void ConsumeTerms(Query query, string field, IReadOnlyList<string> terms)
+        {
+            foreach (string term in terms)
+                ValidateEncodable(term);
+        }
     }
 
     /// <summary>
@@ -161,6 +188,7 @@ public sealed partial class IndexWriter
             CompatibilityMode = _config.CompatibilityMode,
         });
         searcher.ValidateDeletionQuery(query);
+        query.Visit(new DeleteTermVisitor());
     }
 
     private void ThrowIfSoftDeletesDisabled()

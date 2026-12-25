@@ -408,6 +408,14 @@ public static class IndexRecovery
             Segment.SegmentStructureValidator.ValidateRequiredFiles(
                 new Segment.SegmentDescriptor(segInfo), source);
 
+            // Without this, a lost doc values file only shows as wrong results.
+            foreach (string suffix in Segment.SegmentFormatVersions.FindMissing(segInfo, source.EnumerateFiles().ToHashSet(StringComparer.Ordinal)))
+            {
+                string missing = segId + suffix;
+                if (!catalog.TryMatchFile(missing, out var lost) || lost is null || !IsRecoverableQueryAccelerator(lost))
+                    return new SegmentRejection(RecoveryRejectionReason.MissingFile, missing, "the segment was written with this file", null);
+            }
+
             string? container = segInfo.IsCompoundFile ? segId + ".cfs" : null;
             var containerStamp = container is null ? default : FileStamp.Of(Path.Combine(directoryPath, container));
             bool containerChecked = container is not null;

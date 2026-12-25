@@ -26,6 +26,8 @@ and `RrfQuery`) cannot select documents to delete. They are rejected with
 `UpdateDocuments`, including when a custom query rewrites to one or contains one, and nothing is
 queued.
 
+A term with half a surrogate pair cannot be stored, so deletes and updates refuse it with an `ArgumentException`.
+
 A delete applies only to documents added before it. A document added after the delete survives
 even when it matches, including across automatic flushes and concurrent producers:
 
@@ -110,11 +112,13 @@ writer.Commit();
 Soft deletes follow the same ordering as hard deletes, and a hard delete wins over a soft delete
 of the same document applied with it, in either call order. A hard `TermQuery` delete also removes
 a document soft deleted earlier, so retention no longer keeps it. A hard delete by any other query
-matches only documents a search can see, which excludes soft-deleted ones. Soft-deleted documents are excluded from results but retained until the retention period expires and a merge reclaims them.
+matches only documents a search can see, which excludes soft-deleted ones. Soft-deleted documents are excluded from results but retained until the retention period expires and a merge reclaims them. A writer opened without `SoftDeletesEnabled` keeps every document that was soft deleted before.
 
 ## AddIndexes
 
-Merge segments from another index without re-analysing:
+Merge segments from another index without re-analysing. Its text must have been analysed as this writer would do it:
+otherwise, or if it was written by LeanCorpus 3.x or earlier, `AddIndexes` throws an `AnalysisIdentityMismatchException` and
+changes nothing. Reindex it, or set `AcceptAnalysisIdentityChanges` to import its terms as they are.
 
 ```csharp
 var sourceDir = new MMapDirectory("/path/to/other/index");

@@ -37,7 +37,7 @@ internal static class SegmentMergeDocValuesWriter
         }
     }
 
-    internal static void AccumulateSource(SegmentMergeDocumentMap.Source source, State ctx)
+    internal static void AccumulateSource(SegmentMergeDocumentMap.Source source, State ctx, Action? checkpoint = null)
     {
         var (segInfo, docIdMap, reader) = source;
         var segFieldLengths = reader.FileExists(".fln")
@@ -51,13 +51,21 @@ internal static class SegmentMergeDocValuesWriter
         AccumulateInt64IndexColumns(segInt64Index, docIdMap, ctx);
         AccumulateCompanionPoints(reader, segNumericIndex.Keys, segInt64Index.Keys, docIdMap, ctx);
         AccumulateFieldLengthColumns(segFieldLengths, docIdMap, ctx);
+        checkpoint?.Invoke();
         AccumulateNumericDocValuesColumns(reader, docIdMap, ctx);
+        checkpoint?.Invoke();
         AccumulateInt64DocValuesColumns(reader, docIdMap, ctx);
+        checkpoint?.Invoke();
         AccumulateSortedDocValuesColumns(reader, docIdMap, ctx);
+        checkpoint?.Invoke();
         AccumulateSortedSetDocValuesColumns(reader, docIdMap, ctx);
+        checkpoint?.Invoke();
         AccumulateSortedNumericDocValuesColumns(reader, docIdMap, ctx);
+        checkpoint?.Invoke();
         AccumulateInt64SortedNumericDocValuesColumns(reader, docIdMap, ctx);
+        checkpoint?.Invoke();
         AccumulateBinaryDocValuesColumns(reader, docIdMap, ctx);
+        checkpoint?.Invoke();
 
         MarkBlocks(reader.GetParentBitSet(), docIdMap, ctx);
     }
@@ -93,13 +101,13 @@ internal static class SegmentMergeDocValuesWriter
 
     internal static void Write(SegmentMergePlan plan, State ctx, Action? checkpoint = null)
     {
-        WriteNorms(plan.DocumentMap.Sources, plan.Readers, plan.FieldNames, plan.BasePath, plan.TotalDocs);
+        WriteNorms(plan.DocumentMap.Sources, plan.Readers, plan.FieldNames, plan.BasePath, plan.TotalDocs, checkpoint);
         checkpoint?.Invoke();
         WriteNumericFiles(ctx, plan.BasePath);
         checkpoint?.Invoke();
         WriteFieldLengths(ctx, plan.BasePath, plan.TotalDocs);
         checkpoint?.Invoke();
-        WriteDocValueColumns(ctx, plan.BasePath);
+        WriteDocValueColumns(ctx, plan.BasePath, checkpoint);
         checkpoint?.Invoke();
         WriteParentBitSet(ctx, plan.BasePath);
     }
@@ -442,7 +450,8 @@ internal static class SegmentMergeDocValuesWriter
         IReadOnlyDictionary<string, SegmentReader> readers,
         IReadOnlyCollection<string> fieldNames,
         string basePath,
-        int totalDocs)
+        int totalDocs,
+        Action? checkpoint)
     {
         var fieldNorms = new Dictionary<string, float[]>(StringComparer.Ordinal);
         var fieldBoosts = new Dictionary<string, float[]>(StringComparer.Ordinal);
@@ -464,6 +473,7 @@ internal static class SegmentMergeDocValuesWriter
             }
             fieldNorms[fieldName] = norms;
             fieldBoosts[fieldName] = boosts;
+            checkpoint?.Invoke();
         }
         NormsWriter.Write(basePath + ".nrm", fieldNorms, fieldBoosts);
     }
@@ -482,7 +492,7 @@ internal static class SegmentMergeDocValuesWriter
             FieldLengthWriter.Write(basePath + ".fln", ctx.FieldLengths, totalDocs);
     }
 
-    private static void WriteDocValueColumns(State ctx, string basePath)
+    private static void WriteDocValueColumns(State ctx, string basePath, Action? checkpoint)
     {
         if (ctx.NumericDocValues.Count > 0)
         {
@@ -510,6 +520,7 @@ internal static class SegmentMergeDocValuesWriter
                 }
             });
         }
+        checkpoint?.Invoke();
         if (ctx.Int64DocValues.Count > 0)
         {
             var int64Presence = new Dictionary<string, IReadOnlySet<int>>(ctx.Int64DocValues.Count, StringComparer.Ordinal);
@@ -524,6 +535,7 @@ internal static class SegmentMergeDocValuesWriter
             ctx.Int64DocValuesPresence.Clear();
         }
 
+        checkpoint?.Invoke();
         if (ctx.SortedDocValues.Count > 0)
         {
             CodecFileWriter.WriteAtomically(basePath + ".dvs", DocValuesCodecFiles.Sorted, durable: false, bodyOutput =>
@@ -547,12 +559,16 @@ internal static class SegmentMergeDocValuesWriter
                 }
             });
         }
+        checkpoint?.Invoke();
         if (ctx.SortedSetDocValues.Count > 0)
             SortedSetDocValuesWriter.Write(basePath + ".dss", ctx.SortedSetDocValues, ctx.TotalDocs);
+        checkpoint?.Invoke();
         if (ctx.SortedNumericDocValues.Count > 0)
             SortedNumericDocValuesWriter.Write(basePath + ".dsn", ctx.SortedNumericDocValues, ctx.TotalDocs);
+        checkpoint?.Invoke();
         if (ctx.Int64SortedDocValues.Count > 0)
             Int64SortedNumericDocValuesWriter.Write(basePath + ".dsnl", ctx.Int64SortedDocValues, ctx.TotalDocs);
+        checkpoint?.Invoke();
         if (ctx.BinaryDocValues.Count > 0)
             BinaryDocValuesWriter.Write(basePath + ".dvb", ctx.BinaryDocValues, ctx.TotalDocs);
     }

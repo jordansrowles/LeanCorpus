@@ -646,6 +646,7 @@ public sealed class SegmentReaderGapsTests: IDisposable
             writer.Commit();
         }
 
+        Foundation.OldIndexFormat.RemoveFileRecords(_dir);
         foreach (var f in Directory.GetFiles(_dir, "*.bkd"))
             File.Delete(f);
         foreach (var f in Directory.GetFiles(_dir, "*.num"))

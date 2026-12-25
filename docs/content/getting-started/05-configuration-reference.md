@@ -82,7 +82,7 @@ same permutation.
 | `IndexSort` | `null` | Optional physical segment sort. |
 | `TrackSequenceNumbers` | `false` | Deprecated; removed in 5.0. Persists per-segment flush sequence ranges, which do not follow document admission order. |
 | `SoftDeletesEnabled` | `false` | Enables soft-deletion metadata. |
-| `SoftDeleteRetentionSeconds` | `86,400` | Retains soft-deleted documents for one day before merge reclamation. |
+| `SoftDeleteRetentionSeconds` | `86,400` | Retains soft-deleted documents for one day before merge reclamation. A writer without soft deletes keeps them. |
 
 Changing an on-disk setting affects newly written segments. Existing segments retain their original format until merged or migrated.
 

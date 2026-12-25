@@ -2,7 +2,7 @@
 adr: ADR041
 title: "Physical indexes have one composed runtime owner"
 date: 2026-10-17
-last-updated: 2026-12-15
+last-updated: 2026-12-25
 status: Accepted
 version-added: 4.0.0
 summary: "Compose engine resources under one policy-neutral owner with a terminal close contract."
@@ -47,6 +47,9 @@ including its merge and asynchronous work, and finally disposes the directory.
 Successful close means the runtime's physical ownership has ended and immediate
 writer reopen, directory rename and deletion are possible on supported local
 filesystems, subject to independent external owners.
+
+An admitted operation may still take searcher leases while closing waits for it.
+The searchers therefore count as drained only once no operation is left.
 
 Concurrent close callers join the same completion. Cancelling a caller's wait
 does not reopen admission or abandon cleanup. Failure remains observable and
@@ -104,6 +107,7 @@ terminal-failure semantics are unchanged.
 | 2026-10-17 | Accepted | Original decision accepted. | `0b84efc64` |
 | 2026-10-20 | Amended | Kept one runtime lease through each physical operation; made Server receipts monotonic under the writer lock, completed waiters before release and ran observers outside it; bounded directory retention to active owners and queued cleanup; scoped Orchard sharing to root-host identity and tenant path, rejecting a second active root host. | `7e5bf521d` |
 | 2026-12-15 | Amended | Defined the browser execution and ownership boundary. | ADR053 |
+| 2026-12-25 | Amended | Searchers taken by an operation during a close are waited for as well. | 4.4.0 |
 
 ## Consequences
 

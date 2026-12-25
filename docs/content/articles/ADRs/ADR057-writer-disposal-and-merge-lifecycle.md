@@ -3,7 +3,7 @@ adr: ADR057
 title: "Maintenance merges publish before reclaiming, and disposal cancels merges and removes unpublished output"
 date: 2026-12-02
 status: Accepted
-last-updated: 2026-12-22
+last-updated: 2026-12-25
 version-added: v4.1.0
 summary: "ForceMerge and Compact publish a commit before any segment it replaces is deleted; merges check cancellation between and inside stages, so Dispose stops them promptly, deletes partial and unpublished merge output, and WaitForMerges is the public barrier for background merges."
 areas: [indexing, durability, merging]
@@ -42,8 +42,10 @@ Issue #139 and its follow-up #145 found four lifecycle faults in `IndexWriter`:
    `Commit` publishes them. A call that changes nothing writes nothing.
 3. **Merges are cancellable at checkpoints.** A merge checks the writer's merge token before each
    stage (postings, stored fields, doc values, vectors, spatial, finalisation), every 4,096 merged
-   terms, every 1,024 copied documents and between doc-values files. Cancellation throws
-   `OperationCanceledException`, and the merger deletes the files it owns for that output.
+   terms, every 1,024 copied documents, values, vectors or shapes, and between doc-values files. Cancellation throws
+   `OperationCanceledException`, and the merger deletes the files it owns for that output. `Dispose` cancels
+   merges before it waits for running calls, so it also ends a `ForceMerge`, `Compact` or `AddIndexes` on another
+   thread. That call throws `ObjectDisposedException`, as every call on a closed writer does.
 4. **Disposal removes unpublished merge output.** After running merges stop, `Dispose` deletes merge
    output adopted since the last published commit, and merge sources made obsolete since then, unless
    a retained commit or held snapshot references them. A prepared commit still pending is rolled
@@ -58,7 +60,8 @@ Issue #139 and its follow-up #145 found four lifecycle faults in `IndexWriter`:
 7. **A merge that cannot write its output does not stop the writer.** An ordinary I/O error or denied
    access costs only that merge: its partial output is deleted, the sources stay, and the next commit
    schedules a merge again. A missing source file, damaged contents or any other error still stops the
-   writer, because it means the index or the merge code is at fault.
+   writer, because it means the index or the merge code is at fault. Metrics that throw after the
+   output is written do not cost the merge.
 
 ## Rationale
 
@@ -86,3 +89,4 @@ for an unspecified time.
 | 2026-12-02 | Accepted | Original decision recorded. | #145 |
 | 2026-12-22 | Amended | Decision 4: with a prepared commit pending, `Dispose` rolls it back first, then removes unpublished merge output as usual. Reopen recovery discards a leftover pending marker instead of publishing it. | 4.2.2 |
 | 2026-12-22 | Amended | Reclaim deletes from a lone segment, drop segments with nothing left to keep, and keep the writer usable when a merge cannot write its output. | 4.3.0 |
+| 2026-12-25 | Amended | Disposal also stops maintenance merges and imports that a caller is waiting for, more steps check for it, and a throwing metric keeps the merge. | 4.4.0 |
