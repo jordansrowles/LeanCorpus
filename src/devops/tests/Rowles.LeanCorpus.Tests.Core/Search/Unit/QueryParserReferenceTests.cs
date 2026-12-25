@@ -104,5 +104,5 @@ public sealed class QueryParserReferenceTests
                 FuzzyQuery fuzzy => $"{fuzzy.Field}:{fuzzy.Term}~{fuzzy.MaxEdits}",
                 TermRangeQuery range => $"{range.Field}:{range.LowerTerm} to {range.UpperTerm} {range.IncludeLower} {range.IncludeUpper}",
                 _ => query.GetType().Name,
-            }) + (query.Boost.Equals(1f) ? "" : $"^{query.Boost.ToString(CultureInfo.InvariantCulture)}");
+            }) + (query.Boost.Equals(1f) ? "" : $"^{query.Boost.ToString(CultureInfo.InvariantCulture)}"); // NOSONAR S1244: 1 is exactly the boost that is not written.
 }
