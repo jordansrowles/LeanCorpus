@@ -1,5 +1,10 @@
 # LeanCorpus DevOps: unreleased
 
+## Works with
+
+- **LeanCorpus Engine Support:** 4.x
+- **.NET Support:** needs the .NET 11 SDK
+
 ## Added
 
 - Mutate a whole part of Core, or `Rowles.Text`, with `./devops stryker run --area <name>`. Narrow it to files or folders with `--file`, set the number of workers with `--concurrency`, and include the chaos tests with `--chaos`. (#124)

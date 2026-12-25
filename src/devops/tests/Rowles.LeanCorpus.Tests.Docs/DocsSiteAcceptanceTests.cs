@@ -38,6 +38,14 @@ public sealed class DocsSiteAcceptanceTests
         ("src/server/README.md", "server/community-server.html")
     ];
 
+    // Orchard release notes moved out of the Community Server folder; old addresses must keep working.
+    private static readonly (string OldPath, string NewPath)[] MovedChangelogRoutes =
+    [
+        ("changelog/server/1.0.0-preview.1 - 2026-12-18", "changelog/orchard/1.0.0-preview.1 - 2026-12-18"),
+        ("changelog/server/1.0.0-preview.2 - 2026-12-20", "changelog/orchard/1.0.0-preview.2 - 2026-12-20"),
+        ("changelog/server/1.0.0-preview.1 - unreleased", "changelog/server/unreleased"),
+    ];
+
     private static readonly (string LegacyPath, string CanonicalPath)[] LegacyImportRoutes =
     [
         ("repository-overview", "about/repository-overview"),
@@ -851,8 +859,8 @@ public sealed class DocsSiteAcceptanceTests
             "changelog/text/2.0.0 - 2026-11-26.html",
             "changelog/engine/4.2.1 - 2026-12-20.html",
             "changelog/engine/4.2.0 - 2026-12-18.html",
-            "changelog/server/1.0.0-preview.2 - 2026-12-20.html",
-            "changelog/server/1.0.0-preview.1 - 2026-12-18.html",
+            "changelog/orchard/1.0.0-preview.2 - 2026-12-20.html",
+            "changelog/orchard/1.0.0-preview.1 - 2026-12-18.html",
             "changelog/di/1.0.0-preview.1 - 2026-12-18.html",
             "changelog/options/1.0.0-preview.1 - 2026-12-18.html",
             "getting-started/06-hosting.html",
@@ -928,7 +936,18 @@ public sealed class DocsSiteAcceptanceTests
                 .ToArray();
             Assert.All(redirectRules, static rule => Assert.Equal(3, rule.Length));
             var redirectBySource = redirectRules.ToDictionary(static rule => rule[0], static rule => (rule[1], rule[2]), StringComparer.Ordinal);
-            Assert.Equal(LegacyImportRoutes.Length * 2, redirectBySource.Count);
+            Assert.Equal((LegacyImportRoutes.Length + MovedChangelogRoutes.Length) * 2, redirectBySource.Count);
+            foreach (var route in MovedChangelogRoutes)
+            {
+                foreach (var suffix in new[] { string.Empty, ".html" })
+                {
+                    var source = Uri.EscapeDataString($"/{route.OldPath}{suffix}").Replace("%2F", "/", StringComparison.Ordinal);
+                    var target = Uri.EscapeDataString($"/{route.NewPath}.html").Replace("%2F", "/", StringComparison.Ordinal);
+                    Assert.True(redirectBySource.TryGetValue(source, out var redirect), $"Missing moved changelog redirect: {source}");
+                    Assert.Equal((target, "301"), redirect);
+                }
+                Assert.True(File.Exists(Path.Combine(site.SiteDirectory, $"{route.NewPath}.html")), $"Missing moved changelog page: {route.NewPath}");
+            }
             foreach (var route in LegacyImportRoutes)
             {
                 foreach (var suffix in new[] { string.Empty, ".html" })

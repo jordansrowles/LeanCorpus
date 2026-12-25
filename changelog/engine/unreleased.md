@@ -1,5 +1,14 @@
 # LeanCorpus 4.4.0
 
+### Works with
+
+- **.NET Support:** .NET 10 and .NET 11
+- **Index Support:** reads and writes indexes from 4.0 and later. Migrate a 3.1.1 index before writing to it.
+- **Rowles.Text Support:** 2.1.2
+- **Compression Package Support:** 2.0.0
+- **Language Pack Support:** 1.0.0
+- **LeanCorpus.SourceGen Support:** 1.1.0
+
 ### Changed
 
 - `AddIndexes` refuses an index whose text was analysed in another way than this writer would, or before LeanCorpus recorded that (3.x and earlier), with an `AnalysisIdentityMismatchException`. Before, it mixed both in one field, so searches missed documents. Set `IndexWriterConfig.AcceptAnalysisIdentityChanges` to import it as it is. ([d175ed6d8](https://github.com/jordansrowles/LeanCorpus/commit/d175ed6d8))

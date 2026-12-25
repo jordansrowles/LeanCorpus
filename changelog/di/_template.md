@@ -2,6 +2,11 @@
 
 # LeanCorpus.DI <version>
 
+### Works with
+
+- **LeanCorpus Engine Support:** <lowest version, such as 4.2.0 or later>
+- **.NET Support:** <frameworks, such as .NET 10 and .NET 11>
+
 ### Added
 ### Changed
 ### Fixed
