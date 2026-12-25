@@ -1,0 +1,30 @@
+# LeanCorpus 4.4.0
+
+### Changed
+
+- `AddIndexes` refuses an index whose text was analysed in another way than this writer would, or before LeanCorpus recorded that (3.x and earlier), with an `AnalysisIdentityMismatchException`. Before, it mixed both in one field, so searches missed documents. Set `IndexWriterConfig.AcceptAnalysisIdentityChanges` to import it as it is. ([d175ed6d8](https://github.com/jordansrowles/LeanCorpus/commit/d175ed6d8))
+- `UpdateDocuments(field, updates)` applies its updates one at a time. If one fails, those before it can be committed and the rest keep their old versions. Before, a failure stopped the writer and lost every uncommitted document. ([9b4c619bf](https://github.com/jordansrowles/LeanCorpus/commit/9b4c619bf))
+- `IndexBackup.Restore` refuses to replace an index that a writer has open. Before, the writer went on in the directory that was moved away, and its commits were lost. ([d175ed6d8](https://github.com/jordansrowles/LeanCorpus/commit/d175ed6d8))
+- Closing a writer stops a `ForceMerge`, `Compact` or `AddIndexes` that another thread is waiting for, which then throws `ObjectDisposedException`. Before, closing waited for it to finish. ([d175ed6d8](https://github.com/jordansrowles/LeanCorpus/commit/d175ed6d8))
+- Deletes and updates refuse a term with half a surrogate pair, which cannot be stored. Before, they removed the documents that hold the replacement character instead. ([d175ed6d8](https://github.com/jordansrowles/LeanCorpus/commit/d175ed6d8))
+- `WildcardAutomaton` refuses a pattern that needs more than 65,536 states. Wildcard searches still accept any pattern. ([5cc443144](https://github.com/jordansrowles/LeanCorpus/commit/5cc443144))
+
+### Fixed
+
+- An analyser or character filter that throws part way through a document no longer stops the writer, which lost every document since the last commit. Only that document is left out, or its whole block, and an update keeps the old version. This also covers a filter chain whose words cannot be indexed, such as `SynonymGraphFilter` with phrases and no `FlattenGraphFilter`, and tokens with wrong offsets. ([9b4c619bf](https://github.com/jordansrowles/LeanCorpus/commit/9b4c619bf))
+- Fixed number range and set searches running at once on the same searcher giving wrong hits or errors, in every earlier release. ([058fe9c39](https://github.com/jordansrowles/LeanCorpus/commit/058fe9c39))
+- Fixed number fields that hold NaN beside other numbers. Range searches missed some of the numbers, and a merge left them out for good. ([058fe9c39](https://github.com/jordansrowles/LeanCorpus/commit/058fe9c39))
+- Fixed a commit on another thread being able to publish some children of a document block that failed. ([d175ed6d8](https://github.com/jordansrowles/LeanCorpus/commit/d175ed6d8))
+- Fixed a writer opened without soft deletes removing documents that were soft deleted earlier and still within their retention. ([d175ed6d8](https://github.com/jordansrowles/LeanCorpus/commit/d175ed6d8))
+- A merge checks its source files first, unless they are known to be intact, and stops when one is damaged. Before, it copied the damage into a new file with a valid checksum, where nothing could find it. ([d175ed6d8](https://github.com/jordansrowles/LeanCorpus/commit/d175ed6d8))
+- A vector that is changed to hold NaN or infinity after its `VectorField` was made is refused when the document is added. ([d175ed6d8](https://github.com/jordansrowles/LeanCorpus/commit/d175ed6d8))
+- Fixed very long terms stopping the process in prefix, wildcard and contained-text searches. ([5cc443144](https://github.com/jordansrowles/LeanCorpus/commit/5cc443144))
+- Fixed short wildcard patterns with many question marks after a star, such as `*a????????????????????????`, using all memory. ([5cc443144](https://github.com/jordansrowles/LeanCorpus/commit/5cc443144))
+- Fixed the term dictionary writer never finishing once a dictionary reaches 1 GB. ([5cc443144](https://github.com/jordansrowles/LeanCorpus/commit/5cc443144))
+- Damaged postings that declare more documents than they hold are refused before memory is reserved for them, and `PackedIntCodec.Unpack` refuses input that is too short instead of reading past it. ([5cc443144](https://github.com/jordansrowles/LeanCorpus/commit/5cc443144))
+- Opening an index notices when a file that a segment was written with is missing, such as its doc values, and uses an older commit if there is one. Before, sorting, facets and collapsing gave wrong results. ([d175ed6d8](https://github.com/jordansrowles/LeanCorpus/commit/d175ed6d8))
+- Files that change between being written and being committed are checked before they are trusted. ([d175ed6d8](https://github.com/jordansrowles/LeanCorpus/commit/d175ed6d8))
+- Fixed preparing a durable commit saving the statistics of the wrong commit to disk. ([d175ed6d8](https://github.com/jordansrowles/LeanCorpus/commit/d175ed6d8))
+- Fixed a merge being lost when the metrics collector throws, a rolled-back import keeping its vector dimensions, and a segment being merged twice when a merge policy lists it twice. ([d175ed6d8](https://github.com/jordansrowles/LeanCorpus/commit/d175ed6d8))
+- Fixed closing an index from finishing while an operation that was already running still used a searcher. ([d175ed6d8](https://github.com/jordansrowles/LeanCorpus/commit/d175ed6d8))
+- Fixed very long words stopping the process in the Porter, light English and KStem stemmers, and `PathTreeTokeniser` failing on paths with more than 64 parts. The same fixes are in `Rowles.Text`. ([cf66c224b](https://github.com/jordansrowles/LeanCorpus/commit/cf66c224b))
