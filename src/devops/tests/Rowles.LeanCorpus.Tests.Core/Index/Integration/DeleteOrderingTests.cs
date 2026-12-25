@@ -106,17 +106,20 @@ public sealed class DeleteOrderingTests : IClassFixture<TestDirectoryFixture>
         }
     }
 
-    [Fact(DisplayName = "Delete Ordering: Repeated Delete Applies To Documents Added Between Deletes")]
-    public void RepeatedDelete_AppliesToDocumentsAddedBetweenDeletes()
+    [Theory(DisplayName = "Delete Ordering: Repeated Delete Applies To Documents Added Between Deletes")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RepeatedDelete_AppliesToDocumentsAddedBetweenDeletes(bool soft)
     {
         string path = NewPath("repeated");
         using (var directory = new MMapDirectory(path))
-        using (var writer = new IndexWriter(directory, Config()))
+        using (var writer = new IndexWriter(directory, Config(static config => config.SoftDeletesEnabled = true)))
         {
+            Action<TermQuery> delete = soft ? writer.SoftDeleteDocuments : writer.DeleteDocuments;
             writer.AddDocument(Doc("x", "first"));
-            writer.DeleteDocuments(new TermQuery("id", "x"));
+            delete(new TermQuery("id", "x"));
             writer.AddDocument(Doc("x", "second"));
-            writer.DeleteDocuments(new TermQuery("id", "x"));
+            delete(new TermQuery("id", "x"));
             writer.AddDocument(Doc("x", "third"));
             writer.Commit();
         }
