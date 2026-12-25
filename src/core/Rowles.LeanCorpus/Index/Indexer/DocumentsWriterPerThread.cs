@@ -327,6 +327,29 @@ internal sealed class DocumentsWriterPerThread : IDisposable
     {
         ValidateTokenBudget(doc);
         ValidateSpatialFieldKinds(doc);
+        ValidateFieldBoosts(doc);
+    }
+
+    /// <summary>
+    /// Refuses a document that repeats a field with two boosts. The buffer keeps one boost for each field and document,
+    /// and a conflict found while indexing would stop the writer.
+    /// </summary>
+    private static void ValidateFieldBoosts(LeanDocument doc)
+    {
+        for (int i = 1; i < doc.Fields.Count; i++)
+        {
+            IField field = doc.Fields[i];
+            if (field.Boost == 1.0f)
+                continue;
+
+            for (int j = 0; j < i; j++)
+            {
+                float earlier = doc.Fields[j].Boost;
+                if (earlier != 1.0f && Math.Abs(earlier - field.Boost) > 1e-6f && doc.Fields[j].Name == field.Name)
+                    throw new InvalidOperationException(
+                        $"Document field '{field.Name}' was indexed multiple times with conflicting boosts ({earlier} and {field.Boost}). Use one consistent boost per field per document.");
+            }
+        }
     }
 
     private void ValidateSpatialFieldKinds(LeanDocument doc)
@@ -961,17 +984,7 @@ internal sealed class DocumentsWriterPerThread : IDisposable
             FieldBoosts[fieldName] = fieldMap;
         }
 
-        if (fieldMap.TryGetValue(docId, out var existingBoost))
-        {
-            if (Math.Abs(existingBoost - boost) > 1e-6f)
-            {
-                throw new InvalidOperationException(
-                    $"Document field '{fieldName}' was indexed multiple times with conflicting boosts ({existingBoost} and {boost}). Use one consistent boost per field per document.");
-            }
-
-            return;
-        }
-
+        // Validation has refused documents with two boosts for one field.
         fieldMap[docId] = boost;
     }
 
