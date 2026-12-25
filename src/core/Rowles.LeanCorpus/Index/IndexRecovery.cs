@@ -365,7 +365,7 @@ public static class IndexRecovery
                 WasFallback = wasFallback
             };
         }
-        catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is JsonException or IOException or InvalidDataException or UnauthorizedAccessException)
         {
             return Reject(out rejection, generation, Classify(exception), MappedFileName(exception) ?? currentFile, exception: exception);
         }
@@ -395,8 +395,11 @@ public static class IndexRecovery
             string segId = segInfo.SegmentId;
             var basePath = Path.Combine(directoryPath, segId);
 
-            if (!Segment.DeletionStateValidator.Validate(basePath, segInfo).IsValid)
-                return new SegmentRejection(RecoveryRejectionReason.InvalidData, currentFile, "deletion state is invalid", null);
+            var deletions = Segment.DeletionStateValidator.Validate(basePath, segInfo);
+            if (!deletions.IsValid)
+                return new SegmentRejection(
+                    deletions.Exception is { } unread ? Classify(unread) : RecoveryRejectionReason.InvalidData,
+                    currentFile, "deletion state is invalid", deletions.Exception);
 
             using var directory = new MMapDirectory(directoryPath);
             using Segment.ISegmentFileSource source = segInfo.IsCompoundFile

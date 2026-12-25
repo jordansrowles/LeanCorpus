@@ -53,6 +53,32 @@ public sealed class PositionQueryReferenceTests : IClassFixture<TestDirectoryFix
         index.RequireNothingWrong();
     }
 
+    [Theory(DisplayName = "Positions: A near query with alternatives needs little memory for a long document")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void NearQuery_LongRepetitiveDocument(bool inOrder)
+    {
+        string path = Path.Combine(_fixture.Path, $"repetitive_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(path);
+        using var directory = new MMapDirectory(path);
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        {
+            var document = new LeanDocument();
+            document.Add(new TextField("body", string.Join(' ', Enumerable.Repeat("oak", 3_000)) + " elm"));
+            writer.AddDocument(document);
+            writer.Commit();
+        }
+
+        using var searcher = new IndexSearcher(directory);
+        SpanQuery Oak() => new SpanOrQuery(new SpanTermQuery("body", "oak"), new SpanTermQuery("body", "ash"));
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.Equal(1, searcher.Search(new SpanNearQuery([Oak(), Oak(), Oak()], int.MaxValue, inOrder), 1).TotalHits);
+        Assert.Equal(1, searcher.Search(new SpanNearQuery([Oak(), Oak(), new SpanTermQuery("body", "elm")], 5, inOrder), 1).TotalHits);
+        Assert.Equal(inOrder ? 0 : 1, searcher.Search(new SpanNearQuery([new SpanTermQuery("body", "elm"), Oak(), Oak()], int.MaxValue, inOrder), 1).TotalHits);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.True(allocated < 20_000_000, $"The searches allocated {allocated:N0} bytes.");
+    }
+
     [Theory(DisplayName = "Positions: Interval queries match every combination of positions")]
     [InlineData(1)]
     [InlineData(4)]

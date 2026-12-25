@@ -50,6 +50,8 @@ older readers return such a document once per matching value.
    written before 4.3, the merge adds every doc value except one occurrence of the scalar value as companion
    points. Existing indexes therefore gain the earlier values when their segments are merged or force merged.
    Fields indexed with `storeDocValues: false` have no other copy of the earlier values and need reindexing.
+   Companion points are therefore copied for every field that has them, and a merge that cannot read the point tree of
+   a 4.3 segment fails and leaves its sources, instead of rebuilding the tree without them.
 
 ## Rationale
 

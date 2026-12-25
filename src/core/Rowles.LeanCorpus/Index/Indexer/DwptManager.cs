@@ -413,17 +413,15 @@ internal static class DwptManager
     /// </summary>
     private static void DetachAtPerDwptLimit(IndexWriter writer, DocumentsWriterPerThread dwpt, long hardLimit)
     {
-        DwptFlushSnapshot snapshot;
         lock (dwpt)
         {
             if (dwpt.DocCount == 0
                 || !ReachesPerDwptLimit(writer.Config, hardLimit, dwpt.EstimatedRamBytes, dwpt.DocCount))
                 return;
 
-            snapshot = DetachFlushSnapshot(writer, dwpt);
+            // Under the monitor, or a commit in between would find the documents neither here nor queued.
+            writer.FlushCoordinator.Submit(DetachFlushSnapshot(writer, dwpt), writer.CommitGeneration);
         }
-
-        writer.FlushCoordinator.Submit(snapshot, writer.CommitGeneration);
     }
 
     /// <summary>
@@ -467,7 +465,6 @@ internal static class DwptManager
         if (largest is null)
             return false;
 
-        DwptFlushSnapshot snapshot;
         lock (largest)
         {
             if (largest.DocCount == 0)
@@ -479,10 +476,10 @@ internal static class DwptManager
             if (flushInFlight && largest.EstimatedRamBytes < minimumBytesWhileFlushing)
                 return false;
 
-            snapshot = DetachFlushSnapshot(writer, largest);
+            // Under the monitor, or a commit in between would find the documents neither here nor queued.
+            writer.FlushCoordinator.Submit(DetachFlushSnapshot(writer, largest), writer.CommitGeneration);
         }
 
-        writer.FlushCoordinator.Submit(snapshot, writer.CommitGeneration);
         return true;
     }
 

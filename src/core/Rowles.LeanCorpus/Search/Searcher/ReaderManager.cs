@@ -109,17 +109,10 @@ public sealed class ReaderManager<TReader> : IDisposable
     public void Release(TReader reader)
     {
         ArgumentNullException.ThrowIfNull(reader);
+        ReaderRef? held;
         lock (_lock)
-        {
-            foreach (var candidate in _readers)
-            {
-                if (ReferenceEquals(candidate.Reader, reader))
-                {
-                    candidate.ReleaseLease();
-                    return;
-                }
-            }
-        }
+            held = _readers.Find(candidate => ReferenceEquals(candidate.Reader, reader));
+        held?.ReleaseLease();
     }
 
     /// <summary>Acquires a reader matching the supplied predicate, or returns <c>false</c> when none is retained.</summary>
@@ -127,28 +120,28 @@ public sealed class ReaderManager<TReader> : IDisposable
     {
         ArgumentNullException.ThrowIfNull(predicate);
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        ReaderRef[] readers;
         lock (_lock)
+            readers = [.. _readers];
+        for (int i = readers.Length - 1; i >= 0; i--)
         {
-            for (int i = _readers.Count - 1; i >= 0; i--)
+            var candidate = readers[i];
+            if (!candidate.TryAcquire(allowRetired: true))
+                continue;
+            bool matches;
+            try { matches = predicate(candidate.Reader); }
+            catch
             {
-                var candidate = _readers[i];
-                if (!candidate.TryAcquire(allowRetired: true))
-                    continue;
-                bool matches;
-                try { matches = predicate(candidate.Reader); }
-                catch
-                {
-                    candidate.ReleaseLease();
-                    throw;
-                }
-                if (!matches)
-                {
-                    candidate.ReleaseLease();
-                    continue;
-                }
-                lease = new ReaderLease<TReader>(candidate.Reader, new LifetimeLease(candidate, candidate));
-                return true;
+                candidate.ReleaseLease();
+                throw;
             }
+            if (!matches)
+            {
+                candidate.ReleaseLease();
+                continue;
+            }
+            lease = new ReaderLease<TReader>(candidate.Reader, new LifetimeLease(candidate, candidate));
+            return true;
         }
 
         lease = default;
@@ -164,6 +157,19 @@ public sealed class ReaderManager<TReader> : IDisposable
 
     private bool TryRefresh(bool background)
     {
+        bool refreshed = TryRefresh(background, out var unused);
+        unused?.Retire();
+        return refreshed;
+    }
+
+    /// <param name="background">Whether the refresh loop asked for it.</param>
+    /// <param name="unused">
+    /// The reader to retire once no lock is held. Closing a searcher waits for its file check, whose damage callback may
+    /// use this manager.
+    /// </param>
+    private bool TryRefresh(bool background, out ReaderRef? unused)
+    {
+        unused = null;
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         lock (_refreshLock)
         {
@@ -185,13 +191,13 @@ public sealed class ReaderManager<TReader> : IDisposable
                 {
                     if (Volatile.Read(ref _disposed) != 0)
                     {
-                        next.Retire();
+                        unused = next;
                         return false;
                     }
 
                     _readers.Add(next);
                     _current = next;
-                    current.Retire();
+                    unused = current;
                 }
 
                 Interlocked.Increment(ref _refreshes);
@@ -244,15 +250,16 @@ public sealed class ReaderManager<TReader> : IDisposable
         // A cancelled delay's continuation may still be queued on a busy ThreadPool.
         // Drain executing refreshes instead of waiting for that idle continuation.
         // TryRefresh uses this same lock and rejects work once disposal has begun.
+        ReaderRef[] readers;
         lock (_refreshLock)
         {
             _cts.Dispose();
             lock (_lock)
-            {
-                foreach (var reader in _readers.ToArray())
-                    reader.Retire();
-            }
+                readers = [.. _readers];
         }
+
+        foreach (var reader in readers)
+            reader.Retire();
     }
 
     private async Task RefreshLoop(CancellationToken cancellationToken)

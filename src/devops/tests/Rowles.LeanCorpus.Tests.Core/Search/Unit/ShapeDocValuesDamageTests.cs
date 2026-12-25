@@ -136,6 +136,23 @@ public sealed class ShapeDocValuesDamageTests
         }
     }
 
+    [Fact(DisplayName = "Shape DocValues: Bounds that releases before 4.3 rounded differently are accepted")]
+    public void BoundsFromBefore43_AreAccepted()
+    {
+        const SpatialFieldKind kind = SpatialFieldKind.GeoShape;
+        byte[] point = new byte[ShapePrimitiveCodec.PackedValueLength];
+        ShapePrimitiveCodec.EncodePoint(point, kind, new(0, -89.96), 0);
+        using var file = new ShapeFile(kind, [(1, [point])]);
+        byte[] older = ShapeDocValuesMetadata.Compute(kind, 1, point, encodeAsBefore43: true).Bounds;
+        Assert.NotEqual(ShapeDocValuesMetadata.Compute(kind, 1, point).Bounds, older);
+
+        byte[] body = (byte[])file.Body.Clone();
+        older.CopyTo(body, file.Record(0) + 12);
+
+        file.Use(body, static reader => reader.DeepValidate());
+        file.Refuse("bounds or dimension do not match", changed => changed[file.Record(0) + 12 + 3] -= 2);
+    }
+
     [Fact(DisplayName = "Shape DocValues: Reading one document refuses its damaged shapes")]
     public void DamagedShapes_AreRefusedWithoutADeepCheck()
     {

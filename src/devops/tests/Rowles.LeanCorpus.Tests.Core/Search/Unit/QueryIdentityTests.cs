@@ -74,6 +74,8 @@ public sealed class QueryIdentityTests
             () => new CombinedFieldsQuery(["f", "g"], ["a", "c"], 1, Weights(1f)),
             () => new CombinedFieldsQuery(["f", "g"], ["a", "b"], 2, Weights(1f)),
             () => new CombinedFieldsQuery(["f", "g"], ["a", "b"], 1, Weights(3f)),
+            () => new CombinedFieldsQuery(["f", "g"], ["h"], 1, Weights(1f)),
+            () => new CombinedFieldsQuery(["f"], ["g", "h"], 1, Weights(1f)),
         ],
         [typeof(VectorQuery)] =
         [

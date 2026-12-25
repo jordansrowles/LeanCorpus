@@ -16,7 +16,8 @@ internal static class ShapeDocValuesMetadata
     internal static ShapeRecordMetadata Compute(
         SpatialFieldKind fieldKind,
         uint valueCount,
-        ReadOnlyMemory<byte> primitiveBytes)
+        ReadOnlyMemory<byte> primitiveBytes,
+        bool encodeAsBefore43 = false)
     {
         if (valueCount == 0 || primitiveBytes.Length == 0
             || primitiveBytes.Length % ShapePrimitiveCodec.PackedValueLength != 0)
@@ -133,12 +134,12 @@ internal static class ShapeDocValuesMetadata
         {
             (double west, double east, bool wraps) = MinimalLongitudeEnvelope(longitudeIntervals!);
             flags = wraps ? (byte)1 : (byte)0;
-            WriteGeoLatitude(bounds, 0, ShapePrimitiveCodec.DecodeYKey(minY, fieldKind));
-            WriteGeoLatitude(bounds, 1, ShapePrimitiveCodec.DecodeYKey(maxY, fieldKind));
-            WriteGeoLongitude(bounds, 2, west);
-            WriteGeoLongitude(bounds, 3, east);
-            WriteGeoLongitude(bounds, 4, ShapePrimitiveCodec.DecodeXKey(minX, fieldKind));
-            WriteGeoLongitude(bounds, 5, ShapePrimitiveCodec.DecodeXKey(maxX, fieldKind));
+            WriteGeoLatitude(bounds, 0, ShapePrimitiveCodec.DecodeYKey(minY, fieldKind), encodeAsBefore43);
+            WriteGeoLatitude(bounds, 1, ShapePrimitiveCodec.DecodeYKey(maxY, fieldKind), encodeAsBefore43);
+            WriteGeoLongitude(bounds, 2, west, encodeAsBefore43);
+            WriteGeoLongitude(bounds, 3, east, encodeAsBefore43);
+            WriteGeoLongitude(bounds, 4, ShapePrimitiveCodec.DecodeXKey(minX, fieldKind), encodeAsBefore43);
+            WriteGeoLongitude(bounds, 5, ShapePrimitiveCodec.DecodeXKey(maxX, fieldKind), encodeAsBefore43);
         }
         else
         {
@@ -214,16 +215,16 @@ internal static class ShapeDocValuesMetadata
         return longitude == 0 ? 0 : longitude;
     }
 
-    private static void WriteGeoLatitude(Span<byte> destination, int slot, double coordinate)
+    private static void WriteGeoLatitude(Span<byte> destination, int slot, double coordinate, bool encodeAsBefore43)
     {
-        int encoded = GeoEncodingUtils.EncodeLat(coordinate);
+        int encoded = encodeAsBefore43 ? GeoEncodingUtils.EncodeLatBefore43(coordinate) : GeoEncodingUtils.EncodeLat(coordinate);
         uint sortable = unchecked((uint)(encoded ^ int.MinValue));
         WriteRawCode(destination, slot, sortable);
     }
 
-    private static void WriteGeoLongitude(Span<byte> destination, int slot, double coordinate)
+    private static void WriteGeoLongitude(Span<byte> destination, int slot, double coordinate, bool encodeAsBefore43)
     {
-        int encoded = GeoEncodingUtils.EncodeLon(coordinate);
+        int encoded = encodeAsBefore43 ? GeoEncodingUtils.EncodeLonBefore43(coordinate) : GeoEncodingUtils.EncodeLon(coordinate);
         uint sortable = unchecked((uint)(encoded ^ int.MinValue));
         WriteRawCode(destination, slot, sortable);
     }

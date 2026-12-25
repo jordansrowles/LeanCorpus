@@ -137,11 +137,9 @@ internal static class SegmentMergeDocValuesWriter
     {
         foreach (string field in numericFields)
         {
+            // Ordinary fields can have such names too. Their companion points are copied like any others.
             if (IsGeoCoordinate(reader, field))
-            {
                 ctx.GeoCoordinateFields.Add(field);
-                continue;
-            }
 
             reader.VisitNumericCompanionPoints(field, (oldDocId, value) => AddMapped(ctx.NumericCompanionPoints, field, docIdMap, oldDocId, value));
         }

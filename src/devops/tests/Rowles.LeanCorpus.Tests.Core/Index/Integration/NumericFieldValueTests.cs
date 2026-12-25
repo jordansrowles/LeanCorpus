@@ -98,6 +98,51 @@ public sealed class NumericFieldValueTests(TestDirectoryFixture fixture) : IClas
         Assert.Equal(1, searcher.Search(both, 10).TotalHits);
     }
 
+    [Theory(DisplayName = "A repeated value without doc values survives a merge when the document's other values have them")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SomeValuesWithoutDocValues_EveryValueIsSearchable(bool merged)
+    {
+        string path = Build(merged, document =>
+        {
+            document.Add(new NumericField("price", 5, false, 1, storeDocValues: false));
+            document.Add(new NumericField("price", 10));
+            document.Add(new NumericField("price", 50));
+            document.Add(new Int64Field("tick", 5, false, 1, storeDocValues: false));
+            document.Add(new Int64Field("tick", 10));
+            document.Add(new Int64Field("tick", 50));
+        });
+
+        using var searcher = new IndexSearcher(new MMapDirectory(path));
+        foreach (int value in new[] { 5, 10, 50 })
+        {
+            Assert.Equal(1, searcher.Search(new RangeQuery("price", value, value), 10).TotalHits);
+            Assert.Equal(1, searcher.Search(new Int64RangeQuery("tick", value, value), 10).TotalHits);
+        }
+    }
+
+    [Theory(DisplayName = "Repeated numeric fields named like coordinates keep every value")]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public void NamesLikeCoordinates_EveryValueIsSearchable(bool merged, bool storeDocValues)
+    {
+        string path = Build(merged, document =>
+        {
+            document.Add(new NumericField("shop_lat", 51.5, false, 1, storeDocValues));
+            document.Add(new NumericField("shop_lat", 53.4, false, 1, storeDocValues));
+            document.Add(new NumericField("shop_lon", -0.1, false, 1, storeDocValues));
+            document.Add(new NumericField("shop_lon", -2.2, false, 1, storeDocValues));
+        });
+
+        using var searcher = new IndexSearcher(new MMapDirectory(path));
+        Assert.Equal(1, searcher.Search(new RangeQuery("shop_lat", 51, 52), 10).TotalHits);
+        Assert.Equal(1, searcher.Search(new RangeQuery("shop_lat", 53, 54), 10).TotalHits);
+        Assert.Equal(1, searcher.Search(new RangeQuery("shop_lon", -1, 0), 10).TotalHits);
+        Assert.Equal(1, searcher.Search(new RangeQuery("shop_lon", -3, -2), 10).TotalHits);
+    }
+
     [Fact(DisplayName = "Repeated values stay searchable on a sorted index, and deleted documents are not found")]
     public void RepeatedValues_IndexSortAndDeletes()
     {
