@@ -254,8 +254,8 @@ public sealed class MergeConcurrencyTests : IClassFixture<TestDirectoryFixture>
         });
         for (int id = 0; id < 2; id++)
         {
-            writer.AddDocument(Doc(id));
-            writer.Commit();
+            await writer.AddDocumentAsync(Doc(id), TestContext.Current.CancellationToken);
+            await writer.CommitAsync(TestContext.Current.CancellationToken);
         }
         await schedule.WaitAsync(new(WriterSyncPoint.MergeCheckpoint), TestContext.Current.CancellationToken);
 
@@ -275,7 +275,7 @@ public sealed class MergeConcurrencyTests : IClassFixture<TestDirectoryFixture>
         schedule.Resume(new(WriterSyncPoint.MergeCheckpoint));
         await updating.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
         writer.WaitForMerges(TestContext.Current.CancellationToken);
-        writer.Commit();
+        await writer.CommitAsync(TestContext.Current.CancellationToken);
         Assert.Equal([1, 5], IdsInDocOrder(path).Order());
     }
 

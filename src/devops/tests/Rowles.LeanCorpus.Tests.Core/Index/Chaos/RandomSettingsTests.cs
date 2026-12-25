@@ -262,6 +262,8 @@ public sealed class RandomSettingsTests(TestDirectoryFixture fixture) : IClassFi
     /// <summary>An index beside the documents it should hold.</summary>
     private sealed class CheckedIndex : IDisposable
     {
+        private static CancellationToken Stop => TestContext.Current.CancellationToken;
+
         private readonly string _path;
         private readonly Random _random;
         private readonly List<string> _log;
@@ -411,11 +413,11 @@ public sealed class RandomSettingsTests(TestDirectoryFixture fixture) : IClassFi
             Item[] items = [.. _committed.Values.OrderBy(static item => item.Id)];
             foreach (var (name, query, matches) in Queries)
             {
-                TopDocs results = searcher.Search(query, 10_000);
+                TopDocs results = searcher.Search(query, 10_000, Stop);
                 string[] wanted = [.. items.Where(matches).Select(static item => $"{item.Id}.{item.Version}").Order(StringComparer.Ordinal)];
                 Assert.Equal((name, string.Join(' ', wanted)), (name, string.Join(' ', results.ScoreDocs.Select(hit => Name(searcher, hit)).Order(StringComparer.Ordinal))));
                 Assert.Equal((name, wanted.Length), (name, results.TotalHits));
-                Assert.Equal((name, results.ScoreDocs.Take(3).Select(static hit => hit.Score)), (name, searcher.Search(query, 3).ScoreDocs.Select(static hit => hit.Score)), Top.Same);
+                Assert.Equal((name, results.ScoreDocs.Take(3).Select(static hit => hit.Score)), (name, searcher.Search(query, 3, Stop).ScoreDocs.Select(static hit => hit.Score)), Top.Same);
             }
 
             Assert.Equal(items.Reverse().Take(10).Select(static item => $"{item.Id}.{item.Version}"),
@@ -437,17 +439,17 @@ public sealed class RandomSettingsTests(TestDirectoryFixture fixture) : IClassFi
 
             foreach (var block in items.Where(static item => item.Block is not null).GroupBy(static item => item.Block))
             {
-                var parents = searcher.Search(new BlockJoinQuery(new TermQuery("id", $"{block.First().Id}")), 10).ScoreDocs;
+                var parents = searcher.Search(new BlockJoinQuery(new TermQuery("id", $"{block.First().Id}")), 10, Stop).ScoreDocs;
                 Assert.Equal((block.Key, $"{block.Last().Id}.{block.Last().Version}"), (block.Key, string.Join(' ', parents.Select(hit => Name(searcher, hit)))));
             }
 
             foreach (Item item in items.Where(item => item.Id % 5 == _nextId % 5))
             {
-                ScoreDoc hit = Assert.Single(searcher.Search(new TermQuery("id", $"{item.Id}"), 10).ScoreDocs);
+                ScoreDoc hit = Assert.Single(searcher.Search(new TermQuery("id", $"{item.Id}"), 10, Stop).ScoreDocs);
                 var stored = searcher.GetStoredFields(hit.DocId);
                 Assert.Equal(string.Join(' ', item.Body), Assert.Single(stored["body"]));
                 Assert.Equal(item.Names, stored.TryGetValue("names", out var names) ? names : []);
-                ScoreDoc nearest = searcher.Search(new VectorQuery("vector", item.Vector, topK: 3, efSearch: 400), 1).ScoreDocs[0];
+                ScoreDoc nearest = searcher.Search(new VectorQuery("vector", item.Vector, topK: 3, efSearch: 400), 1, Stop).ScoreDocs[0];
                 Assert.Equal($"{item.Id}.{item.Version}", Name(searcher, nearest));
             }
         }
@@ -500,7 +502,7 @@ public sealed class RandomSettingsTests(TestDirectoryFixture fixture) : IClassFi
         }
 
         private static Dictionary<string, float> Scores(IndexSearcher searcher, Query query)
-            => searcher.Search(query, 10_000).ScoreDocs.ToDictionary(hit => Name(searcher, hit), static hit => hit.Score);
+            => searcher.Search(query, 10_000, Stop).ScoreDocs.ToDictionary(hit => Name(searcher, hit), static hit => hit.Score);
     }
 
     private sealed class Top : IEqualityComparer<(string, IEnumerable<float>)>
