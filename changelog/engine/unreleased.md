@@ -15,6 +15,7 @@
 
 ### Fixed
 
+- A document that repeats a field with two different boosts is refused before indexing starts. In 1.3.0 to 4.2.2 it stopped the writer, and every document since the last commit was lost. ([d70ae3b8d](https://github.com/jordansrowles/LeanCorpus/commit/d70ae3b8d933606e58972076f92506a11e231616))
 - A spatial field that is a Geo point in one commit and an XY point or a shape in another no longer stops the writer at the next background merge. In 2.3.0 to 4.2.2 every later document was refused. Such an index can now also be repaired by replacing the documents with the wrong kind. ([70340fc50](https://github.com/jordansrowles/LeanCorpus/commit/70340fc502d74e6d611748564db4abc2155af7b8))
 - With `IndexSort` set, a commit no longer throws `IndexOutOfRangeException` when a segment has more than 16 documents and a text field that only the earlier ones have. In 1.3.0 to 4.2.2 those documents could not be saved. ([b3f705997](https://github.com/jordansrowles/LeanCorpus/commit/b3f7059970712e229e0cd31ac94064b814ab40f5))
 - `UpdateDocument` and `UpdateDocuments` no longer stall for up to two minutes, holding up every other write and commit, while merges are at the `MaxPendingMergeBytes` (4 GiB by default) or `MergeThrottleSegments` limit. ([064988b40](https://github.com/jordansrowles/LeanCorpus/commit/064988b4090f3978b5d7bbc8560c8d702038bc40))
