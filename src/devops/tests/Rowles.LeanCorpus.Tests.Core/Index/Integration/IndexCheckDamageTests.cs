@@ -28,6 +28,7 @@ public sealed class IndexCheckDamageTests(TestDirectoryFixture fixture) : IClass
         (".bkd", IndexCheckIssueCodes.NumericIndexReadFailure, static options => options.Deep = true),
         (".bkdl", IndexCheckIssueCodes.NumericIndexReadFailure, static options => options.Deep = true),
         (".pbkd", IndexCheckIssueCodes.SpatialIndexReadFailure, static options => options.Deep = true),
+        (".dvg", IndexCheckIssueCodes.SpatialIndexReadFailure, static options => options.Deep = true),
         (".tvd", IndexCheckIssueCodes.TermVectorsReadFailure, static options => options.Deep = true),
         (".tvx", IndexCheckIssueCodes.TermVectorsReadFailure, static options => options.Deep = true),
     ];
@@ -76,7 +77,7 @@ public sealed class IndexCheckDamageTests(TestDirectoryFixture fixture) : IClass
 
         string[] files = [.. Directory.GetFiles(template, "seg_0*").Select(Path.GetFileName).OfType<string>()
             .Where(static file => Path.GetExtension(file) is not (".seg" or ".json")).Order(StringComparer.Ordinal)];
-        Assert.Equal(23, files.Length);
+        Assert.Equal(24, files.Length);
         var unreported = files.Where(file => Check(Damage(template, file, compound), new IndexCheckOptions { Deep = true }).Count == 0);
 
         Assert.Empty(unreported);
@@ -129,6 +130,7 @@ public sealed class IndexCheckDamageTests(TestDirectoryFixture fixture) : IClass
     [InlineData(".bkd", IndexCheckIssueCodes.NumericIndexReadFailure)]
     [InlineData(".bkdl", IndexCheckIssueCodes.NumericIndexReadFailure)]
     [InlineData(".pbkd", IndexCheckIssueCodes.SpatialIndexReadFailure)]
+    [InlineData(".dvg", IndexCheckIssueCodes.SpatialIndexReadFailure)]
     public void FileOfALargerSegment_IsReported(string extension, string code)
     {
         string path = Path.Combine(fixture.Path, "smaller" + extension);
@@ -178,6 +180,22 @@ public sealed class IndexCheckDamageTests(TestDirectoryFixture fixture) : IClass
 
         var issue = Assert.Single(Check(path, new IndexCheckOptions { VerifyPostings = true }));
         Assert.Equal((IndexCheckIssueCodes.PostingsReadFailure, "seg_0.dic"), (issue.Code, issue.FileName));
+    }
+
+    [Fact(DisplayName = "Index check: A stored shape that differs from its record is reported")]
+    public void ChangedShape_IsReported()
+    {
+        string template = Path.Combine(fixture.Path, "shape");
+        Build(template);
+        string path = Damage(template, "seg_0.dvg", compound: false, static body =>
+        {
+            body[body.Length / 3] ^= 0x10; // Inside a shape's record, so the file still opens.
+            return body;
+        });
+
+        var issue = Assert.Single(Check(path, new IndexCheckOptions { Deep = true }));
+        Assert.Equal((IndexCheckIssueCodes.SpatialIndexReadFailure, "seg_0.dvg"), (issue.Code, issue.FileName));
+        Assert.Empty(Check(path, new IndexCheckOptions { VerifyDocValues = true }));
     }
 
     private static bool IsDeepOnly(Action<IndexCheckOptions> verify)
@@ -248,6 +266,7 @@ public sealed class IndexCheckDamageTests(TestDirectoryFixture fixture) : IClass
                 document.Add(new BinaryField("bytes", new byte[] { (byte)id, 1 }));
                 document.Add(new VectorField("vector", new ReadOnlyMemory<float>([id, 1, 2])));
                 document.Add(new GeoPointField("place", id, id));
+                document.Add(new LatLonShapeField("area", new GeoRectangle(id, id, id + 1, id + 1)));
                 writer.AddDocument(document);
             }
             writer.DeleteDocuments(new TermQuery("id", "3"));
