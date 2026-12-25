@@ -98,6 +98,60 @@ public sealed class NumericFieldValueTests(TestDirectoryFixture fixture) : IClas
         Assert.Equal(1, searcher.Search(both, 10).TotalHits);
     }
 
+    [Theory(DisplayName = "Repeated values survive a merge of segments with and without doc values")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SomeSegmentsWithoutDocValues_EveryValueIsSearchable(bool docValuesFirst)
+    {
+        string path = NewPath();
+        foreach (bool docValues in new[] { docValuesFirst, !docValuesFirst })
+        {
+            using var writer = new IndexWriter(new MMapDirectory(path), new IndexWriterConfig { Schema = docValues ? FieldUsageSchemas.SortAndFacet : null });
+            var document = Document(docValues ? "with" : "without");
+            foreach (int value in new[] { 5, 10, 50 })
+            {
+                document.Add(new NumericField("price", value));
+                document.Add(new Int64Field("tick", value));
+            }
+            writer.AddDocument(document);
+            writer.Commit();
+            if (docValues != docValuesFirst)
+            {
+                writer.ForceMerge(1);
+                writer.Commit();
+            }
+        }
+
+        using var searcher = new IndexSearcher(new MMapDirectory(path));
+        foreach (int value in new[] { 5, 10, 50 })
+        {
+            Assert.Equal(2, searcher.Search(new RangeQuery("price", value, value), 10).TotalHits);
+            Assert.Equal(2, searcher.Search(new Int64RangeQuery("tick", value, value), 10).TotalHits);
+        }
+    }
+
+    [Theory(DisplayName = "Repeated numeric fields named like coordinates keep every value")]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public void NamesLikeCoordinates_EveryValueIsSearchable(bool merged, bool docValues)
+    {
+        string path = Build(merged, document =>
+        {
+            document.Add(new NumericField("shop_lat", 51.5));
+            document.Add(new NumericField("shop_lat", 53.4));
+            document.Add(new NumericField("shop_lon", -0.1));
+            document.Add(new NumericField("shop_lon", -2.2));
+        }, docValues);
+
+        using var searcher = new IndexSearcher(new MMapDirectory(path));
+        Assert.Equal(1, searcher.Search(new RangeQuery("shop_lat", 51, 52), 10).TotalHits);
+        Assert.Equal(1, searcher.Search(new RangeQuery("shop_lat", 53, 54), 10).TotalHits);
+        Assert.Equal(1, searcher.Search(new RangeQuery("shop_lon", -1, 0), 10).TotalHits);
+        Assert.Equal(1, searcher.Search(new RangeQuery("shop_lon", -3, -2), 10).TotalHits);
+    }
+
     [Fact(DisplayName = "Repeated values stay searchable on a sorted index, and deleted documents are not found")]
     public void RepeatedValues_IndexSortAndDeletes()
     {
@@ -213,10 +267,10 @@ public sealed class NumericFieldValueTests(TestDirectoryFixture fixture) : IClas
     #region Helpers
 
     /// <summary>Indexes one document built by <paramref name="fill"/>, after an unrelated one when merging.</summary>
-    private string Build(bool merged, Action<LeanDocument> fill)
+    private string Build(bool merged, Action<LeanDocument> fill, bool docValues = true)
     {
         string path = NewPath();
-        using var writer = new IndexWriter(new MMapDirectory(path), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
+        using var writer = new IndexWriter(new MMapDirectory(path), new IndexWriterConfig { Schema = docValues ? FieldUsageSchemas.SortAndFacet : null });
         var document = Document("repeated");
         fill(document);
         writer.AddDocument(document);

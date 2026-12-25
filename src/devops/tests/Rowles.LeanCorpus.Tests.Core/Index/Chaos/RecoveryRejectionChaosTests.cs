@@ -89,6 +89,37 @@ public sealed class RecoveryRejectionChaosTests(ChaosDirectoryFixture fixture) :
             Assert.Equal(1, ChaosIndexes.Hits(root, id));
     }
 
+    [Theory(DisplayName = "Recovery: A writer never falls back past a deletion file it could not read")]
+    [InlineData(nameof(StorageEffect.Deny))]
+    [InlineData(nameof(StorageEffect.Fail))]
+    public void WriterStopsAtADeletionFileItCannotRead(string effect)
+    {
+        string root = Directory.CreateDirectory(Path.Combine(fixture.Path, Guid.NewGuid().ToString("N"))).FullName;
+        var config = ChaosIndexes.Config();
+        config.DeletionPolicy = new KeepLastNCommitsPolicy(2);
+        ChaosIndexes.Create(root, config, "first");
+        using (var writer = new IndexWriter(new MMapDirectory(root), config))
+        {
+            ChaosIndexes.Add(writer, "kept");
+            writer.Commit();
+            writer.DeleteDocuments(new TermQuery("id", "first"));
+            ChaosIndexes.Add(writer, "second");
+            writer.Commit();
+        }
+        string[] before = Listing(root);
+
+        using (var plan = new StorageFaultPlan(root, new StorageRule(FileOperation.Open, Enum.Parse<StorageEffect>(effect), ".del")))
+        {
+            Assert.Throws<IOException>(() => new IndexWriter(new MMapDirectory(root), config));
+            Assert.True(plan.HitCount(0) > 0);
+        }
+
+        Assert.Equal(before, Listing(root));
+        Assert.Equal(3, ChaosIndexes.Generation(root));
+        Assert.Equal(0, ChaosIndexes.Hits(root, "first"));
+        Assert.Equal(1, ChaosIndexes.Hits(root, "second"));
+    }
+
     private static string[] Listing(string root) => Directory.EnumerateFiles(root).Order(StringComparer.Ordinal)
         .Select(file => $"{Path.GetFileName(file)}:{new FileInfo(file).Length}").ToArray();
 }

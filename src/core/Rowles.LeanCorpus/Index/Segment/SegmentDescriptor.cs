@@ -29,6 +29,7 @@ public sealed class SegmentDescriptor
             : new ReadOnlyDictionary<string, Rowles.LeanCorpus.Index.Indexer.FieldUsage>(snapshot.FieldUsages);
         IndexSortFields = snapshot.IndexSortFields?.AsReadOnly();
         HasFormatVersions = snapshot.FormatVersions is not null;
+        _recordedFiles = snapshot.FormatVersions?.Keys.ToHashSet(StringComparer.Ordinal);
         VectorFields = snapshot.VectorFields.AsReadOnly();
         SpatialFields = snapshot.SpatialFields.AsReadOnly();
         DelGeneration = snapshot.DelGeneration;
@@ -39,6 +40,11 @@ public sealed class SegmentDescriptor
 
     /// <summary>Whether 4.3 or later wrote this segment, and so recorded the version of each of its files (ADR067).</summary>
     internal bool HasFormatVersions { get; }
+
+    private readonly HashSet<string>? _recordedFiles;
+
+    /// <summary>Whether the segment was written with a file that has this suffix. Unknown, so false, for older segments.</summary>
+    internal bool RecordsFile(string suffix) => _recordedFiles?.Contains(suffix) == true;
 
     /// <summary>Gets the unique segment identifier.</summary>
     public string SegmentId { get; }

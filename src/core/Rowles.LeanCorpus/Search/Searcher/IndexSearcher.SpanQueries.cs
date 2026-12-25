@@ -54,7 +54,8 @@ public sealed partial class IndexSearcher
         if (TryExecuteSpanNearTermQuery(query, reader, excludePostings: null, query.Boost, globalDFs, ref collector))
             return;
 
-        ExecuteGeneralSpanQuery(query, reader, ref collector);
+        var matching = CollectNearSpans(query.Clauses, clause => CollectSpans(clause, reader), query.Slop, query.InOrder, documentsOnly: true);
+        CollectSpanDocuments(matching, query, reader, ref collector);
     }
 
     private void ExecuteSpanOrQuery(SpanOrQuery query, SegmentReader reader,
@@ -433,9 +434,11 @@ public sealed partial class IndexSearcher
 
     /// <summary>
     /// Takes one span from every clause, with at most <paramref name="slop"/> positions between them in total (ADR068).
-    /// Spans in order don't overlap. Otherwise they may, and count for their whole length each.
+    /// Spans in order don't overlap. Otherwise they may, and count for their whole length each. With
+    /// <paramref name="documentsOnly"/>, each document that has a match gives one span without meaningful positions.
     /// </summary>
-    private static List<Span> CollectNearSpans<T>(IReadOnlyList<T> clauses, Func<T, List<Span>> collect, int slop, bool inOrder)
+    private static List<Span> CollectNearSpans<T>(
+        IReadOnlyList<T> clauses, Func<T, List<Span>> collect, int slop, bool inOrder, bool documentsOnly = false)
     {
         var spansByDocument = new Dictionary<int, List<Span>>[clauses.Count];
         for (int i = 0; i < clauses.Count; i++)
@@ -459,6 +462,13 @@ public sealed partial class IndexSearcher
             {
                 for (int i = 0; i < inDocument.Length; i++)
                     inDocument[i] = spansByDocument[i][docId];
+                if (documentsOnly && HasNearMatch(inDocument, slop, inOrder) is { } hasMatch)
+                {
+                    if (hasMatch)
+                        results.Add(new Span(docId, 0, 0));
+                    continue;
+                }
+
                 CollectNearSpans(inDocument, slop, inOrder, ref matches, ref longer);
                 foreach (var (start, end, _) in matches)
                     results.Add(new Span(docId, start, end));
@@ -466,6 +476,85 @@ public sealed partial class IndexSearcher
         }
 
         return results;
+    }
+
+    /// <summary>
+    /// Tells whether one document has a match, without listing them: a long document can have one for every pair of
+    /// positions. Returns <see langword="null"/> when only listing them can tell.
+    /// </summary>
+    private static bool? HasNearMatch(List<Span>[] clauses, int slop, bool inOrder)
+        => inOrder ? HasOrderedNearMatch(clauses, slop) : HasUnorderedNearMatch(clauses, slop);
+
+    /// <summary>Keeps, for each span of a clause, the fewest free positions in any chain of spans that ends with it.</summary>
+    private static bool HasOrderedNearMatch(List<Span>[] clauses, int slop)
+    {
+        var chains = clauses[0].ConvertAll(static span => (End: (long)span.End, Free: 0L));
+        for (int i = 1; i < clauses.Length && chains.Count != 0; i++)
+        {
+            chains.Sort(static (left, right) => left.End.CompareTo(right.End));
+            var spans = new List<Span>(clauses[i]);
+            spans.Sort(static (left, right) => left.Start.CompareTo(right.Start));
+
+            var longer = new List<(long End, long Free)>(spans.Count);
+            int next = 0;
+            long best = long.MaxValue;
+            foreach (var span in spans)
+            {
+                for (; next < chains.Count && chains[next].End <= span.Start; next++)
+                    best = Math.Min(best, chains[next].Free - chains[next].End);
+                if (best != long.MaxValue && best + span.Start <= slop)
+                    longer.Add((span.End, best + span.Start));
+            }
+
+            chains = longer;
+        }
+
+        return chains.Count != 0;
+    }
+
+    /// <summary>
+    /// From each start, takes the span of every clause that ends first. That finds a match whenever each clause has
+    /// spans of one length, as words do. With several lengths, a longer span can leave fewer positions free.
+    /// </summary>
+    private static bool? HasUnorderedNearMatch(List<Span>[] clauses, int slop)
+    {
+        var sorted = new Span[clauses.Length][];
+        bool oneLength = true;
+        for (int i = 0; i < clauses.Length; i++)
+        {
+            var spans = sorted[i] = [.. clauses[i]];
+            Array.Sort(spans, static (left, right) => left.Start.CompareTo(right.Start));
+            int length = spans[0].End - spans[0].Start;
+            oneLength &= Array.TrueForAll(spans, span => span.End - span.Start == length);
+            for (int j = spans.Length - 2; j >= 0; j--)
+            {
+                // A later span that ends first is at least as good from every start that allows this one.
+                if (spans[j + 1].End < spans[j].End)
+                    spans[j] = spans[j + 1];
+            }
+        }
+
+        var starts = new SortedSet<int>(clauses.SelectMany(static spans => spans.Select(static span => span.Start)));
+        var next = new int[clauses.Length];
+        foreach (int start in starts)
+        {
+            long end = long.MinValue, filled = 0;
+            for (int i = 0; i < clauses.Length; i++)
+            {
+                while (next[i] < sorted[i].Length && sorted[i][next[i]].Start < start)
+                    next[i]++;
+                if (next[i] == sorted[i].Length)
+                    return oneLength ? false : null;
+                var span = sorted[i][next[i]];
+                end = Math.Max(end, span.End);
+                filled += (long)span.End - span.Start;
+            }
+
+            if (end - start - filled <= slop)
+                return true;
+        }
+
+        return oneLength ? false : null;
     }
 
     /// <summary>Finds the matches in one document. Matches that cover the same positions are one match.</summary>

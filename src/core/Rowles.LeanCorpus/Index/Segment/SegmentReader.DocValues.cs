@@ -864,10 +864,14 @@ internal sealed partial class SegmentReaderState
     internal bool HasInt64CompanionPoints(string field) =>
         EnsureInt64BkdReader()?.HasField(NumericPointFields.Companion(field)) == true;
 
-    /// <summary>Visits every companion point of <paramref name="field"/>, live or not. Used by merges.</summary>
+    /// <summary>
+    /// Visits every companion point of <paramref name="field"/>, live or not. Used by merges, so points that cannot be
+    /// read are an error here: they may be the only copy of a value, and the merge would drop them for good.
+    /// </summary>
     internal void VisitNumericCompanionPoints(string field, Action<int, double> visitor)
     {
         var bkd = EnsureBkdReader();
+        RequireCompanionPoints(".bkd", _bkdFailure);
         string companion = NumericPointFields.Companion(field);
         if (bkd is not null && bkd.HasField(companion))
             bkd.VisitRange(companion, double.NegativeInfinity, double.PositiveInfinity, visitor);
@@ -877,9 +881,19 @@ internal sealed partial class SegmentReaderState
     internal void VisitInt64CompanionPoints(string field, Action<int, long> visitor)
     {
         var bkd = EnsureInt64BkdReader();
+        RequireCompanionPoints(".bkdl", _int64BkdFailure);
         string companion = NumericPointFields.Companion(field);
         if (bkd is not null && bkd.HasField(companion))
             bkd.VisitRange(companion, long.MinValue, long.MaxValue, visitor);
+    }
+
+    // Segments without recorded versions are older than companion points, so everything can be rebuilt.
+    private void RequireCompanionPoints(string suffix, Exception? failure)
+    {
+        if (_info.RecordsFile(suffix) && !_files.Exists(suffix))
+            throw new FileNotFoundException($"Segment '{_info.SegmentId}' has lost its '{suffix}' file, which can hold the only copy of some values.", _info.SegmentId + suffix);
+        if (failure is not null && _info.HasFormatVersions)
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
     }
 
     private static List<(int DocId, T Value)> OncePerDocument<T>(List<(int DocId, T Value)> first, List<(int DocId, T Value)> second)
@@ -951,6 +965,7 @@ internal sealed partial class SegmentReaderState
                 {
                     // Corrupt or unreadable .bkd: fall back to the linear scan path.
                     _bkdReader = null;
+                    _bkdFailure = ex;
                 }
             }
             Volatile.Write(ref _bkdReaderLoaded, true);
@@ -981,6 +996,7 @@ internal sealed partial class SegmentReaderState
                 {
                     // Corrupt or unreadable .bkdl: fall back to the linear scan path.
                     _int64BkdReader = null;
+                    _int64BkdFailure = ex;
                 }
             }
             Volatile.Write(ref _int64BkdReaderLoaded, true);

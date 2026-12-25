@@ -358,7 +358,7 @@ public sealed class QueryCache
                     }
                     break;
                 case CombinedFieldsQuery cfq:
-                    builder.Append("|msm=").Append(cfq.MinimumShouldMatch);
+                    builder.Append("|msm=").Append(cfq.MinimumShouldMatch).Append("|fields=").Append(cfq.Fields.Count);
                     foreach (var field in cfq.Fields) AppendPart(builder, field);
                     foreach (var term in cfq.Terms) AppendPart(builder, term);
                     foreach (var fieldWeight in cfq.FieldWeights.OrderBy(static pair => pair.Key, StringComparer.Ordinal))

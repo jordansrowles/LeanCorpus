@@ -236,7 +236,11 @@ internal sealed class ShapeDocValuesReader : IDisposable
         BinaryPrimitives.WriteUInt32BigEndian(bounds[12..], record.Bound3);
         BinaryPrimitives.WriteUInt32BigEndian(bounds[16..], record.Bound4);
         BinaryPrimitives.WriteUInt32BigEndian(bounds[20..], record.Bound5);
-        if (record.HighestDimension != expected.HighestDimension || record.Flags != expected.Flags || !bounds.SequenceEqual(expected.Bounds))
+        // Merges copy records, so bounds that an earlier release wrote can be in a segment of any age.
+        if (record.HighestDimension != expected.HighestDimension || record.Flags != expected.Flags
+            || !bounds.SequenceEqual(expected.Bounds)
+                && !(kind == SpatialFieldKind.GeoShape
+                    && bounds.SequenceEqual(ShapeDocValuesMetadata.Compute(kind, record.ValueCount, primitives, encodeAsBefore43: true).Bounds)))
             throw new InvalidDataException("Shape DocValues record bounds or dimension do not match its primitives.");
 
         // The sums were taken in the order the shapes were given, so they can differ here by rounding.

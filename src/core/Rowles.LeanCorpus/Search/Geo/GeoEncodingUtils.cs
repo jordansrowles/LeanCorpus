@@ -44,6 +44,17 @@ public static class GeoEncodingUtils
     internal static void WriteLonSortable(double longitude, Span<byte> destination)
         => SortableCoordinateEncoding.WriteSortableInt32(EncodeLon(longitude), destination);
 
+    /// <summary>Encodes latitude as releases before 4.3 did, where a decoded coordinate could move by a step.</summary>
+    internal static int EncodeLatBefore43(double latitude)
+        => EncodeFloorBefore43(latitude, -90, LatFactor);
+
+    /// <summary>Encodes longitude as releases before 4.3 did, where a decoded coordinate could move by a step.</summary>
+    internal static int EncodeLonBefore43(double longitude)
+        => EncodeFloorBefore43(longitude, -180, LonFactor);
+
+    private static int EncodeFloorBefore43(double value, double min, double factor)
+        => unchecked((int)((long)Math.Clamp(Math.Floor((value - min) * factor), 0, uint.MaxValue) + int.MinValue));
+
     /// <summary>Normalises a longitude to the inclusive [-180, 180] interval.</summary>
     public static double NormaliseLongitude(double longitude)
     {

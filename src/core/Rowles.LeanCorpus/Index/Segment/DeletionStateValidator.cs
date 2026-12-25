@@ -108,15 +108,9 @@ internal static class DeletionStateValidator
                 delPath, false, null, DeletionStateValidationError.UnreadableFile, message, ex);
         }
 
-        if (!exists)
+        // A file that cannot be examined looks as if it did not exist, so a required one is opened to find out.
+        if (!exists && !required)
         {
-            if (required)
-            {
-                string message = $"Segment '{info.SegmentId}' requires deletion file '{Path.GetFileName(delPath)}', but it is missing.";
-                return new DeletionStateValidationResult(
-                    delPath, false, null, DeletionStateValidationError.MissingFile, message, null);
-            }
-
             return new DeletionStateValidationResult(
                 delPath, false, null, DeletionStateValidationError.None, null, null);
         }
@@ -126,7 +120,7 @@ internal static class DeletionStateValidator
         {
             liveDocs = LiveDocs.Deserialise(delPath, info.DocCount);
         }
-        catch (FileNotFoundException ex)
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
             if (!required)
             {
