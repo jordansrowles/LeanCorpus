@@ -71,6 +71,37 @@ Code changes:
 - Adding a usage to a populated field applies to new documents. Reindex the
   older documents before sorting or faceting on it.
 
+## Upgrading from 4.2 to 4.3
+
+LeanCorpus 4.3 reads and writes indexes from 4.0 to 4.2 without a migration, and
+4.2 can still use an index that 4.3 has written. No public API was removed.
+
+Some searches return different results or scores, because they were wrong before:
+
+- `SpanNearQuery` counts slop over the whole match, not for each gap. An ordered
+  query of three or more clauses may need a larger slop.
+- `TermRangeQuery` returns and counts each document once.
+- `IndexWriterConfig.Similarity` now has an effect. It is used for scoring unless
+  the searcher sets its own.
+- A phrase no longer matches across two values of a repeated text field. This
+  applies to documents indexed with 4.3. Set
+  `IndexWriterConfig.RepeatedValuePositionGap` to `0` if the values are pieces of
+  one text.
+
+File contents are checked in the background after an index opens. Damage found
+then is reported to `IndexSearcherConfig.FileDamaged`, and searches continue. Set
+`FileCheckMode` to `OnOpen` to check everything first and fall back to an older
+commit, as before.
+
+Reindex these from the original data:
+
+- Fields that use `LengthFilter`, `KeepWordFilter` or `TypeTokenFilter`.
+- Polygons with holes, and shapes across the Date Line, if you use `Contains`
+  searches with a circle.
+- Indexes that were merged with `StorePayloads` on.
+- Documents that were lost from an index with document blocks. See the release
+  notes.
+
 ## Upgrading 3.1.1 indexes to 4.0
 
 LeanCorpus 4.0 reads supported 3.x indexes and can migrate them through

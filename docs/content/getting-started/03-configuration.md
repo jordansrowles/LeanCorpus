@@ -35,6 +35,7 @@ var config = new IndexWriterConfig
 | `BKDMaxLeafSize` | `512` | BKD tree leaf capacity |
 | `MaxTokensPerDocument` | `0` (unlimited) | Token cap per document |
 | `TokenBudgetPolicy` | `Truncate` | What happens when the cap is hit |
+| `RepeatedValuePositionGap` | `100` | Positions between two values of one text field |
 | `StoreTermVectors` | `false` | Whether to persist term vectors |
 | `Metrics` | `NullMetricsCollector.Instance` | Metrics backend |
 

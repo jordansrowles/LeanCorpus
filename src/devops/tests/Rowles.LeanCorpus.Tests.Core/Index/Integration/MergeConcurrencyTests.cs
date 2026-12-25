@@ -271,7 +271,9 @@ public sealed class MergeConcurrencyTests : IClassFixture<TestDirectoryFixture>
         await Assert.ThrowsAsync<TimeoutException>(() => updating.WaitAsync(TimeSpan.FromMilliseconds(500), TestContext.Current.CancellationToken));
 
         // The merge and other writes need the lock that the update used to hold while it waited.
-        await Task.Run(writer.Commit, TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+        // A thread of its own, so that the time does not include waiting for a free one while other tests run.
+        await Task.Factory.StartNew(writer.Commit, TestContext.Current.CancellationToken, TaskCreationOptions.LongRunning, TaskScheduler.Default)
+            .WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
         schedule.Resume(new(WriterSyncPoint.MergeCheckpoint));
         await updating.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
         writer.WaitForMerges(TestContext.Current.CancellationToken);

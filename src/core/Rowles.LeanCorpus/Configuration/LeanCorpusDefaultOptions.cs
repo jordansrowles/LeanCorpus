@@ -127,6 +127,7 @@ public sealed class IndexWriterDefaultOptions
         BKDMaxLeafSize = Get(snapshot.BKDMaxLeafSize);
         MaxTokensPerDocument = Get(snapshot.MaxTokensPerDocument);
         TokenBudgetPolicy = Get(snapshot.TokenBudgetPolicy);
+        RepeatedValuePositionGap = Get(snapshot.RepeatedValuePositionGap);
         MergeThreshold = Get(snapshot.MergeThreshold);
         MergeThrottleSegments = Get(snapshot.MergeThrottleSegments);
         MaxConcurrentMerges = Get(snapshot.MaxConcurrentMerges);
@@ -173,6 +174,8 @@ public sealed class IndexWriterDefaultOptions
     public int? BKDMaxLeafSize { get; set; }
     /// <summary>Gets or sets the maximum tokens per document.</summary>
     public int? MaxTokensPerDocument { get; set; }
+    /// <summary>Gets or sets the positions left free between two values of one text field.</summary>
+    public int? RepeatedValuePositionGap { get; set; }
     /// <summary>Gets or sets the token-budget policy.</summary>
     public TokenBudgetPolicy? TokenBudgetPolicy { get; set; }
     /// <summary>Gets or sets the tiered merge threshold.</summary>
@@ -223,6 +226,7 @@ public sealed class IndexWriterDefaultOptions
             BKDMaxLeafSize = ToOverride(BKDMaxLeafSize),
             MaxTokensPerDocument = ToOverride(MaxTokensPerDocument),
             TokenBudgetPolicy = ToOverride(TokenBudgetPolicy),
+            RepeatedValuePositionGap = ToOverride(RepeatedValuePositionGap),
             MergeThreshold = ToOverride(MergeThreshold),
             MergeThrottleSegments = ToOverride(MergeThrottleSegments),
             MaxConcurrentMerges = ToOverride(MaxConcurrentMerges),

@@ -20,7 +20,7 @@ public sealed class SettingCoverageTests
             "FieldAnalysers", "HnswBuildConfig", "HnswSeed", "IndexingConcurrency", "IndexSort", "MaxBufferedDocs",
             "MaxConcurrentFlushes", "MaxConcurrentMerges", "MaxPendingMergeBytes", "MaxQueuedBytes", "MaxQueuedDocs",
             "MaxTokensPerDocument", "MergePolicy", "MergeThreshold", "MergeThrottleSegments", "Metrics",
-            "NormaliseVectors", "RamBufferSizeMB", "RamPerThreadHardLimitMB", "Schema", "Similarity",
+            "NormaliseVectors", "RamBufferSizeMB", "RamPerThreadHardLimitMB", "RepeatedValuePositionGap", "Schema", "Similarity",
             "SoftDeleteRetentionSeconds", "SoftDeletesEnabled", "StopWords", "StoredFieldBlockSize", "StorePayloads",
             "StoreTermVectors", "StoreTraceLevel", "TokenBudgetPolicy", "UseCompoundFile",
         ],

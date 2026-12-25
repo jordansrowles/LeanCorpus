@@ -50,6 +50,7 @@ public sealed class IndexWriterConfig
         BKDMaxLeafSize = Effective(defaults.BKDMaxLeafSize, BKDMaxLeafSize);
         MaxTokensPerDocument = Effective(defaults.MaxTokensPerDocument, MaxTokensPerDocument);
         TokenBudgetPolicy = Effective(defaults.TokenBudgetPolicy, TokenBudgetPolicy.Truncate);
+        RepeatedValuePositionGap = Effective(defaults.RepeatedValuePositionGap, RepeatedValuePositionGap);
         MergeThreshold = Effective(defaults.MergeThreshold, MergeThreshold);
         MergeThrottleSegments = Effective(defaults.MergeThrottleSegments, MergeThrottleSegments);
         MaxConcurrentMerges = Effective(defaults.MaxConcurrentMerges, MaxConcurrentMerges);
@@ -318,6 +319,13 @@ public sealed class IndexWriterConfig
     public IReadOnlyList<ICharFilter> CharFilters { get; set; } = [];
 
     /// <summary>
+    /// Positions left free between two values of one text field in a document, from 0 to 10,000. Default: 100.
+    /// A phrase only matches across two values when its slop is at least this, so 100 keeps ordinary phrases inside
+    /// one value. Use 0 when the values are pieces of one text. Only affects documents indexed from now on.
+    /// </summary>
+    public int RepeatedValuePositionGap { get; set; } = 100;
+
+    /// <summary>
     /// Maximum number of tokens allowed per text field per document.
     /// 0 means unlimited (no budget enforcement). Default: 0.
     /// </summary>
@@ -451,6 +459,9 @@ public sealed class IndexWriterConfig
 
         if (MaxTokensPerDocument < 0)
             throw new ArgumentException("MaxTokensPerDocument must not be negative.", nameof(MaxTokensPerDocument));
+
+        if (RepeatedValuePositionGap is < 0 or > 10_000)
+            throw new ArgumentException("RepeatedValuePositionGap must be between 0 and 10,000.", nameof(RepeatedValuePositionGap));
 
         if (MergeThrottleSegments < 0)
             throw new ArgumentException("MergeThrottleSegments must not be negative.", nameof(MergeThrottleSegments));

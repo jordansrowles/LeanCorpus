@@ -100,6 +100,7 @@ public sealed class LeanCorpusOptionsTests
             ["LeanCorpus:Indices:one:Writer:StoredFieldBlockSize"] = "8",
             ["LeanCorpus:Indices:one:Writer:BKDMaxLeafSize"] = "128",
             ["LeanCorpus:Indices:one:Writer:MaxTokensPerDocument"] = "1200",
+            ["LeanCorpus:Indices:one:Writer:RepeatedValuePositionGap"] = "0",
             ["LeanCorpus:Indices:one:Writer:TokenBudgetPolicy"] = "Reject",
             ["LeanCorpus:Indices:one:Writer:MergeThreshold"] = "7",
             ["LeanCorpus:Indices:one:Writer:MergeThrottleSegments"] = "11",
@@ -135,6 +136,7 @@ public sealed class LeanCorpusOptionsTests
         Assert.Equal(8, writer.StoredFieldBlockSize);
         Assert.Equal(128, writer.BKDMaxLeafSize);
         Assert.Equal(1200, writer.MaxTokensPerDocument);
+        Assert.Equal(0, writer.RepeatedValuePositionGap);
         Assert.Equal(TokenBudgetPolicy.Reject, writer.TokenBudgetPolicy);
         Assert.Equal(7, writer.MergeThreshold);
         Assert.Equal(11, writer.MergeThrottleSegments);

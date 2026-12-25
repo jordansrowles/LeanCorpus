@@ -47,6 +47,7 @@ public sealed class LeanCorpusDefaultsExpansionTests
             Assert.Equal(10, writer.MergeThreshold);
             Assert.Equal(512, writer.BKDMaxLeafSize);
             Assert.Equal(0, writer.MaxTokensPerDocument);
+            Assert.Equal(100, writer.RepeatedValuePositionGap);
             Assert.Equal(TokenBudgetPolicy.Truncate, writer.TokenBudgetPolicy);
             Assert.Equal(0, writer.MergeThrottleSegments);
             Assert.Equal(1, writer.MaxConcurrentMerges);
@@ -115,6 +116,7 @@ public sealed class LeanCorpusDefaultsExpansionTests
                 options.IndexWriter.StoredFieldBlockSize = 32;
                 options.IndexWriter.BKDMaxLeafSize = 1_024;
                 options.IndexWriter.MaxTokensPerDocument = 10;
+                options.IndexWriter.RepeatedValuePositionGap = 7;
                 options.IndexWriter.TokenBudgetPolicy = TokenBudgetPolicy.Reject;
                 options.IndexWriter.MergeThreshold = 7;
                 options.IndexWriter.MergeThrottleSegments = 3;
@@ -148,6 +150,7 @@ public sealed class LeanCorpusDefaultsExpansionTests
             Assert.Equal(32, config.StoredFieldBlockSize);
             Assert.Equal(1_024, config.BKDMaxLeafSize);
             Assert.Equal(10, config.MaxTokensPerDocument);
+            Assert.Equal(7, config.RepeatedValuePositionGap);
             Assert.Equal(TokenBudgetPolicy.Reject, config.TokenBudgetPolicy);
             Assert.Equal(7, config.MergeThreshold);
             Assert.Equal(3, config.MergeThrottleSegments);

@@ -80,9 +80,6 @@ internal sealed class DocumentsWriterPerThread : IDisposable
     private readonly SpanPostingTokenSink _spanPostingSink;
     private readonly CountingTokenSink _countingTokenSink = new();
 
-    /// <summary>Positions left free between two values of one text field, so that a phrase does not match across them.</summary>
-    internal const int RepeatedValuePositionGap = 100;
-
     // The last position of each text field, and the document it belongs to. Another value of the field in the same
     // document continues from there.
     private readonly Dictionary<string, (int DocId, int Position)> _lastTextPositions = new(StringComparer.Ordinal);
@@ -357,13 +354,14 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         for (int i = 1; i < doc.Fields.Count; i++)
         {
             IField field = doc.Fields[i];
-            if (field.Boost == 1.0f)
+            if (field.Boost == 1.0f) // NOSONAR S1244: exactly 1 means no boost, and is not kept
                 continue;
 
             for (int j = 0; j < i; j++)
             {
                 float earlier = doc.Fields[j].Boost;
-                if (earlier != 1.0f && Math.Abs(earlier - field.Boost) > 1e-6f && doc.Fields[j].Name == field.Name)
+                if (earlier != 1.0f // NOSONAR S1244: exactly 1 means no boost
+                    && Math.Abs(earlier - field.Boost) > 1e-6f && doc.Fields[j].Name == field.Name)
                     throw new InvalidOperationException(
                         $"Document field '{field.Name}' was indexed multiple times with conflicting boosts ({earlier} and {field.Boost}). Use one consistent boost per field per document.");
             }
@@ -792,7 +790,7 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         var analyser = _fieldAnalysers.GetValueOrDefault(fieldName, _analyser);
         int budget = _config.MaxTokensPerDocument;
         int previousPosition = _lastTextPositions.TryGetValue(fieldName, out var last) && last.DocId == docId
-            ? last.Position + RepeatedValuePositionGap
+            ? AddPositionGap(last.Position)
             : -1;
         _spanPostingSink.Reset(fieldName, docId, previousPosition, indexOptions, budget, _config.TokenBudgetPolicy);
         if (filtered is null)
@@ -805,6 +803,10 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         AddTokenCount(fieldName, docId, _spanPostingSink.AcceptedCount);
         FieldNames.Add(fieldName);
     }
+
+    // Past a billion positions the gap is left out, so that it can never be what makes a position overflow.
+    private int AddPositionGap(int position)
+        => position > 1_000_000_000 ? position : position + _config.RepeatedValuePositionGap;
 
     private CharFilterResult ApplyCharFilters(string source)
     {
