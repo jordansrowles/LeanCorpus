@@ -48,7 +48,7 @@ var result = IndexValidator.Check(dir, new IndexCheckOptions
 
 Set `IncludeOrphans = true` to list index files that no readable commit uses, as `Info` issues with code `LLIDX055`. They do not make the index unhealthy. Files kept for older commits are not listed. While a writer is open, its uncommitted files are.
 
-`Deep` also reads all of the norms, numeric range and spatial files, which have no option of their own. They are reported as `LLIDX056`, `LLIDX057` and `LLIDX058`. `VerifyPostings` checks that the term dictionary holds every term it records.
+`Deep` also reads all of the norms, numeric range, spatial and shape files, which have no option of their own. They are reported as `LLIDX056`, `LLIDX057` and `LLIDX058`. `VerifyPostings` checks that the term dictionary holds every term it records.
 
 Deep validation also streams canonical bodies through their declared checksum algorithm. It reports a structured frame or checksum issue without materialising random-access files.
 
