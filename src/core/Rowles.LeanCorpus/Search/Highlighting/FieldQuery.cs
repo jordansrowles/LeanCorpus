@@ -14,6 +14,7 @@ public sealed class FieldQuery
 {
     private readonly Dictionary<string, Dictionary<string, PhraseInfo>> _fieldMap =
         new(StringComparer.Ordinal);
+    private readonly List<Phrase> _phrases = [];
 
     /// <summary>Initialises a new <see cref="FieldQuery"/> by flattening the supplied query tree.</summary>
     /// <param name="query">The query whose terms and phrase positions should be extracted.</param>
@@ -52,26 +53,8 @@ public sealed class FieldQuery
     /// <summary>All fields referenced by the query.</summary>
     public IEnumerable<string> Fields => _fieldMap.Keys;
 
-    /// <summary>
-    /// Returns the maximum phrase length across all terms in the given field,
-    /// or 0 if there are no phrase-constrained terms.
-    /// </summary>
-    internal int GetMaxPhraseLength(string field)
-    {
-        if (!_fieldMap.TryGetValue(field, out var termMap))
-            return 0;
-        int maxLength = 0;
-        foreach (var info in termMap.Values)
-        {
-            if (info.Positions is not null && info.Positions.Count > 0)
-            {
-                int length = info.Positions.Max() + 1;
-                if (length > maxLength)
-                    maxLength = length;
-            }
-        }
-        return maxLength;
-    }
+    /// <summary>The phrases of the query, in every field.</summary>
+    internal IReadOnlyList<Phrase> Phrases => _phrases;
 
     // -- internal helpers --
 
@@ -98,6 +81,14 @@ public sealed class FieldQuery
             case ConstantScoreQuery csq:
                 Collect(csq.Inner, weight);
                 break;
+            case FunctionScoreQuery fsq:
+                Collect(fsq.Inner, weight);
+                break;
+            case CombinedFieldsQuery cfq:
+                foreach (var field in cfq.Fields)
+                    foreach (var term in cfq.Terms)
+                        AddTerm(field, term, positions: null, weight);
+                break;
             case PrefixQuery preQ:
                 AddTerm(preQ.Field, preQ.Prefix, positions: null, weight);
                 break;
@@ -120,6 +111,7 @@ public sealed class FieldQuery
 
     private void CollectPhrase(PhraseQuery query, float weight)
     {
+        _phrases.Add(new Phrase([.. query.TermSpan.ToArray().Select(static term => new[] { term })], query.PositionSpan.ToArray(), query.Slop));
         for (int i = 0; i < query.TermSpan.Length; i++)
             AddTerm(query.Field, query.TermSpan[i], new HashSet<int> { query.PositionSpan[i] }, weight);
     }
@@ -128,6 +120,7 @@ public sealed class FieldQuery
     {
         var positions = query.Positions;
         var groups = query.TermGroups;
+        _phrases.Add(new Phrase([.. groups.Select(static group => group.ToArray())], [.. positions], query.Slop));
         for (int i = 0; i < groups.Count; i++)
         {
             int pos = positions[i];
@@ -176,6 +169,9 @@ public sealed class FieldQuery
             termMap[term] = new PhraseInfo(positions, weight);
         }
     }
+
+    /// <summary>One phrase: the terms allowed at each place, where the places are, and how far they may drift apart.</summary>
+    internal sealed record Phrase(string[][] Terms, int[] Positions, int Slop);
 
     private sealed class PhraseInfo
     {
