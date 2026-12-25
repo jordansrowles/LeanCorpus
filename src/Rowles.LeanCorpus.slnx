@@ -1,4 +1,6 @@
 <Solution>
+  <Project Path="native/Rowles.NativeABI/Rowles.NativeABI.csproj" />
+  <Project Path="devops/tests/Rowles.NativeABI.Tests/Rowles.NativeABI.Tests.csproj" />
   <Project Path="core/Rowles.LeanCorpus.DI/Rowles.LeanCorpus.DI.csproj" />
   <Project Path="core/Rowles.LeanCorpus.Options/Rowles.LeanCorpus.Options.csproj" />
   <Project Path="core/Rowles.LeanCorpus.Compression.LZ4/Rowles.LeanCorpus.Compression.LZ4.csproj" />

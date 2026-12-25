@@ -1,0 +1,93 @@
+﻿using System.Reflection;
+using System.Text;
+
+using Rowles.NativeABI.Runtime;
+
+namespace Rowles.NativeABI.Tests;
+
+public sealed class RuntimeTests
+{
+    private sealed class Resource : IDisposable
+    {
+        public int Releases;
+        public void Dispose() => Releases++;
+    }
+
+    [Fact]
+    public void StaleAndWrongHandlesFail()
+    {
+        var handle = NativeHandles.Add("old", false);
+        Assert.Throws<NativeHandleException>(() => NativeHandles.Get<int>(handle, "item"));
+        NativeCommon.Free(handle);
+        var next = NativeHandles.Add("new", false);
+        Assert.Throws<NativeHandleException>(() => NativeCommon.Free(handle));
+        Assert.Throws<NativeHandleException>(() => NativeHandles.Get<string>(handle, "item"));
+        NativeCommon.Free(next);
+    }
+
+    [Fact]
+    public void FreeWaitsForLastNestedUseToDispose()
+    {
+        var item = new Resource();
+        var handle = NativeHandles.Add(item, true);
+        int start = NativeHandles.Mark();
+        NativeHandles.Get<Resource>(handle, "item");
+        int nested = NativeHandles.Mark();
+        NativeHandles.Get<Resource>(handle, "item");
+        var thread = new Thread(() => NativeCommon.Free(handle));
+        thread.Start();
+        thread.Join();
+        Assert.Null(NativeHandles.Peek(handle));
+        NativeHandles.Unpin(nested);
+        Assert.Equal(0, item.Releases);
+        NativeHandles.Unpin(start);
+        Assert.Equal(1, item.Releases);
+    }
+
+    [Fact]
+    public void ExhaustionNeverReusesHandlesAndReleasesOnlyOwnedResults()
+    {
+        var counter = typeof(NativeHandles).GetField("_last", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var saved = counter.GetValue(null);
+        var item = new Resource();
+        try
+        {
+            counter.SetValue(null, long.MaxValue);
+            Assert.Throws<OverflowException>(() => NativeHandles.Add(item, true));
+            Assert.Throws<OverflowException>(() => NativeHandles.Add(item, false));
+            Assert.Equal(1, item.Releases);
+        }
+        finally { counter.SetValue(null, saved); }
+    }
+
+    [Fact]
+    public unsafe void TextAndErrorsRoundTrip()
+    {
+        Assert.Throws<EncoderFallbackException>(() => NativeBuffer.From("\ud800"));
+        byte invalid = 255;
+        try { NativeMarshal.String(&invalid, 1, "input"); Assert.Fail(); }
+        catch (ArgumentException) { }
+        var buffer = NativeBuffer.From("café");
+        Assert.Equal("café", NativeMarshal.String(buffer.Data, nuint.MaxValue, "text"));
+        NativeCommon.FreeBuffer(buffer);
+        nint error = 0;
+        Assert.Equal(1, NativeErrors.Capture(new ArgumentException("broken"), &error));
+        Assert.Equal("broken", NativeCommon.ErrorMessage(NativeHandles.Get<NativeError>(error, "error")));
+        NativeCommon.Free(error);
+    }
+
+    [Fact]
+    public void ListsExposeNumbers()
+    {
+        var handle = NativeHandles.AddList(new[] { 17 });
+        Assert.Equal(17, NativeCommon.ListGetInt(NativeHandles.Get<NativeList>(handle, "list"), 0));
+        NativeCommon.Free(handle);
+    }
+
+    [Fact]
+    public void DetectsChangedProcess()
+    {
+        Assert.False(NativeProcess.Forked);
+        Assert.True(NativeProcess.HasForked(-1));
+    }
+}

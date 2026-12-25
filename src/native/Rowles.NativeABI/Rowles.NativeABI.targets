@@ -1,0 +1,13 @@
+<Project>
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)Runtime/*.cs" LinkBase="NativeABI" />
+    <AdditionalFiles Include="native-abi.lock" Condition="Exists('native-abi.lock')" />
+    <LinkerArg Include="-Wl,-z,nodelete" Condition="$(RuntimeIdentifier.StartsWith('linux'))" />
+  </ItemGroup>
+  <Target Name="NativeABICheckPlatform" BeforeTargets="CoreCompile">
+    <Error Condition="('$(RuntimeIdentifier)' != '' And !$(RuntimeIdentifier.EndsWith('64'))) Or '$(PlatformTarget)' == 'x86' Or '$(PlatformTarget)' == 'ARM'" Text="Native ABI handles require a 64-bit target." />
+  </Target>
+</Project>
