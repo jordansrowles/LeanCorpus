@@ -56,14 +56,14 @@ public sealed class DocumentedLimitTests : IDisposable
     public void TokenGraph_IsRefusedUnlessFlattened()
     {
         var synonyms = new SynonymMap();
-        synonyms.Add("new york", ["ny"]);
+        synonyms.Add("united kingdom", ["uk"]);
         using (var directory = new MMapDirectory(_path))
         {
             using var writer = new IndexWriter(directory, new IndexWriterConfig
             {
                 DefaultAnalyser = new Analyser(new Tokeniser(), new SynonymGraphFilter(synonyms)),
             });
-            Assert.Contains("FlattenGraphFilter", Assert.Throws<InvalidOperationException>(() => writer.AddDocument(Words("visit new york today"))).Message);
+            Assert.Contains("FlattenGraphFilter", Assert.Throws<InvalidOperationException>(() => writer.AddDocument(Words("visit united kingdom today"))).Message);
         }
 
         string flattened = Path.Combine(_path, "flattened");
@@ -74,12 +74,12 @@ public sealed class DocumentedLimitTests : IDisposable
             DefaultAnalyser = new Analyser(new Tokeniser(), new SynonymGraphFilter(synonyms), new FlattenGraphFilter()),
         }))
         {
-            writer.AddDocument(Words("visit new york today"));
+            writer.AddDocument(Words("visit united kingdom today"));
             writer.Commit();
         }
         using var searcher = new IndexSearcher(second);
-        Assert.Equal(1, searcher.Search(new TermQuery("body", "york"), 10).TotalHits);
-        Assert.Equal(1, searcher.Search(new TermQuery("body", "ny"), 10).TotalHits);
+        Assert.Equal(1, searcher.Search(new TermQuery("body", "kingdom"), 10).TotalHits);
+        Assert.Equal(1, searcher.Search(new TermQuery("body", "uk"), 10).TotalHits);
     }
 
     [Fact(DisplayName = "Shapes: A value may have 100,000 vertices and parts together, and no more")]

@@ -25,10 +25,10 @@ public sealed class RepeatedTextValueTests
                 options.EngineProfile = LeanCorpusConfigurationProfile.BuiltIn.With(engine => engine.IndexWriter.RepeatedValuePositionGap = positions);
         });
         await scope.IndexAsync(
-            ("across", """{"names":["john abraham","lincoln smith"]}"""),
-            ("within", """{"names":["abraham lincoln"]}"""));
+            ("across", """{"names":["winston graham","greene king"]}"""),
+            ("within", """{"names":["graham greene"]}"""));
 
         string[] expected = acrossValues ? ["across", "within"] : ["within"];
-        Assert.Equal(expected, await scope.IdsAsync(new PhraseQueryDefinition("names", ["abraham", "lincoln"], slop)));
+        Assert.Equal(expected, await scope.IdsAsync(new PhraseQueryDefinition("names", ["graham", "greene"], slop)));
     }
 }

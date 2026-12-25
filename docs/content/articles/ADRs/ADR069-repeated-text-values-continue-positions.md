@@ -44,7 +44,7 @@ value, and offsets into a joined text would not fit it.
 ## Rationale
 
 Lucene continues positions in the same way and has a gap of 0 by default. Then
-the values `New York` and `City Hall` match the phrase `"york city"`, which no
+the values `Duke of York` and `City Road` match the phrase `"york city"`, which no
 value contains. Elasticsearch uses 100 by default for that reason. It is larger
 than the slop of ordinary phrases and adds about one byte to a stored position in
 a later value.

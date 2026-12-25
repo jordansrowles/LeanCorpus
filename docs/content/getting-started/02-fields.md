@@ -80,7 +80,7 @@ stored, and a term query matches a document when any value has the term.
 
 Text values keep their own words together: positions leave a gap of 100 between
 two values, so a phrase matches inside one value and not across two. The values
-`New York` and `City Hall` do not match the phrase `"york city"`. Character
+`Duke of York` and `City Road` do not match the phrase `"york city"`. Character
 offsets are relative to their own value. Boosts other than 1 must be the same for
 all values of a field.
 
