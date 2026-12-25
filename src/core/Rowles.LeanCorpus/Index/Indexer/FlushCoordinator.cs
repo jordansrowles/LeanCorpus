@@ -88,26 +88,24 @@ internal sealed class FlushCoordinator
     {
         while (true)
         {
-            Task<SegmentInfo>[] active;
+            FlushPendingState[] active;
             lock (_gate)
             {
                 StartEligibleExecutions();
                 if (_pending.Count == 0)
                     return;
-                active = _pending
-                    .Select(static state => state.ExecutionTask)
-                    .Where(static task => task is not null)
-                    .Cast<Task<SegmentInfo>>()
-                    .ToArray();
+                active = _pending.Where(static state => state.ExecutionTask is not null).ToArray();
             }
 
             // This happens with WriteLock held by the caller. Execution never
             // acquires WriteLock, so waiting cannot invert the lock order.
             // Do not let one fault skip the remaining accepted physical work:
             // disposal must retain every resource until all of it is terminal.
-            foreach (var execution in active)
+            // Every thread-pool thread may be waiting for WriteLock, so this thread runs what none has taken.
+            foreach (var state in active)
             {
-                try { execution.GetAwaiter().GetResult(); }
+                state.RunIfNotStarted();
+                try { state.ExecutionTask!.GetAwaiter().GetResult(); }
                 catch { /* Selected after every accepted task is terminal. */ }
             }
 
@@ -156,22 +154,22 @@ internal sealed class FlushCoordinator
     /// <summary>Waits until an accepted physical flush reaches a terminal state.</summary>
     internal bool WaitForPhysicalProgress()
     {
-        Task[] active;
+        FlushPendingState[] active;
         lock (_gate)
         {
             StartEligibleExecutions();
-            active = _pending
-                .Select(static state => state.ExecutionTask)
-                .Where(static task => task is { IsCompleted: false })
-                .Cast<Task>()
-                .ToArray();
+            active = _pending.Where(static state => state.ExecutionTask is { IsCompleted: false }).ToArray();
             if (active.Length == 0)
                 return false;
         }
 
+        // Making progress must not depend on a free thread-pool thread.
+        if (active.Any(static state => state.RunIfNotStarted()))
+            return true;
+
         // Waiting on a snapshot of incomplete work cannot miss a completion
         // that occurred before this method acquired the coordinator gate.
-        Task.WhenAny(active).GetAwaiter().GetResult();
+        Task.WhenAny(active.Select(static state => state.ExecutionTask!)).GetAwaiter().GetResult();
         return true;
     }
 
@@ -219,8 +217,8 @@ internal sealed class FlushCoordinator
                 finally { _activeExecutions--; }
                 continue;
             }
-            next.ExecutionTask = Task.Run(() => Execute(next));
-            _ = next.ExecutionTask.ContinueWith(
+            next.Queue(() => Execute(next));
+            _ = next.ExecutionTask!.ContinueWith(
                 static (_, state) => ((FlushCoordinator)state!).ExecutionFinished(),
                 this,
                 CancellationToken.None,
