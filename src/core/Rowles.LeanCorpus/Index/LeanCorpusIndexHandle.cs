@@ -81,6 +81,13 @@ public sealed class LeanCorpusIndexHandle : IDisposable, IAsyncDisposable
                 ? options.WriterConfig ?? new IndexWriterConfig()
                 : null;
             runtime = new PhysicalIndexRuntime(fullPath, writerConfig, options.SearcherConfig);
+            if (create && IndexRecovery.FindCommitFiles(fullPath).Count > 0)
+            {
+                // Another opener committed before this one had the writer lock, so nothing here is this call's to remove.
+                create = false;
+                if (options.Creation == LeanCorpusIndexCreation.CreateNew)
+                    throw new IOException($"The directory '{fullPath}' already contains a committed LeanCorpus index.");
+            }
             if (create)
             {
                 IndexDirectoryProbe.BeforeFirstCommit?.Invoke(fullPath);

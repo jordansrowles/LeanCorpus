@@ -265,7 +265,17 @@ public static class IndexValidator
             using ISegmentFileSource files = info.IsCompoundFile
                 ? new CompoundSegmentFileSource(directory, info.SegmentId)
                 : new LooseSegmentFileSource(directory, info.SegmentId);
-            foreach (string fileName in files.EnumerateFiles().Where(name => info.FormatVersions.ContainsKey(name[info.SegmentId.Length..])))
+            var fileNames = files.EnumerateFiles().ToHashSet(StringComparer.Ordinal);
+            // The checks that follow report the files that every segment has. A newer deletion file can have replaced the recorded one.
+            foreach (string suffix in info.FormatVersions.Keys.Where(suffix => !fileNames.Contains(info.SegmentId + suffix)
+                && !RequiredExtensions.Contains(suffix) && !suffix.EndsWith(".del", StringComparison.Ordinal)))
+            {
+                result.AddIssue(IndexCheckSeverity.Error, IndexCheckIssueCodes.RequiredFileMissing,
+                    $"Segment '{info.SegmentId}' is missing file '{info.SegmentId + suffix}', which it was written with.",
+                    info.IsCompoundFile ? container : info.SegmentId + suffix, info.SegmentId, false);
+            }
+
+            foreach (string fileName in fileNames.Where(name => info.FormatVersions.ContainsKey(name[info.SegmentId.Length..])))
             {
                 using var input = files.OpenInput(fileName);
                 if (SegmentFormatVersions.FindMismatch(info, fileName, input) is { } mismatch)

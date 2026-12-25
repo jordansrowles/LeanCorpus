@@ -1259,8 +1259,8 @@ public sealed partial class IndexWriter : IDisposable
     internal ref long PreparedRollbackContentToken => ref _preparedRollbackContentToken;
     /// <summary>The published segments to return to when the prepared commit is rolled back.</summary>
     internal ref List<SegmentInfo>? PreparedSegments => ref _preparedSegments;
-    /// <summary>IDs of the segments in the prepared commit. Any other segment was added after preparing.</summary>
-    internal HashSet<string> StagedSegmentIds { get; } = new(StringComparer.Ordinal);
+    /// <summary>The segments of the prepared commit as they were then. Any other segment was added after preparing.</summary>
+    internal IReadOnlyList<SegmentInfo> StagedSegments { get; set; } = [];
     /// <summary>Segments this writer opened, or whose files it has recorded as checked. Guarded by the write lock.</summary>
     internal HashSet<string> CheckedSegmentIds { get; } = new(StringComparer.Ordinal);
     internal ref int FlushElection => ref _flushElection;

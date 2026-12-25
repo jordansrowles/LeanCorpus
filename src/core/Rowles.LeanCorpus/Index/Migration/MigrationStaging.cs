@@ -40,7 +40,8 @@ internal static class MigrationStaging
             FileOpenRetry.DeleteDirectory(path, recursive: false);
     }
 
-    private static bool IsOwned(IndexMigrationMarker marker)
+    /// <summary>Whether the migration that wrote a marker created the staging directory that it names.</summary>
+    internal static bool IsOwned(IndexMigrationMarker marker)
         => marker.StagingOwner is { Length: > 0 } owner
             ? FileOpenRetry.FileExists(Path.Combine(marker.StagingDirectory, OwnerPrefix + owner))
             // Markers written before 4.3 have no owner. Only a name the migrator made up itself is certain to be its own.

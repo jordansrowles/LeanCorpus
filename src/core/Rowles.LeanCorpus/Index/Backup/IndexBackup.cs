@@ -103,6 +103,7 @@ public static class IndexBackup
         AddEntry(entries, sourceDirectory, Path.GetFileName(selectedCommit.FilePath), null, "commit", isRequired: true, isCommitFile: true);
 
         using var checkedDirectory = checkContents ? new MMapDirectory(sourceDirectory) : null;
+        var sourceFiles = FileOpenRetry.EnumerateFiles(sourceDirectory).Select(static path => Path.GetFileName(path)).ToHashSet(StringComparer.Ordinal);
         for (int i = 0; i < commitData.Segments.Count; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -116,6 +117,9 @@ public static class IndexBackup
             var deletionState = DeletionStateValidator.Validate(Path.Combine(sourceDirectory, segmentId), segmentInfo);
             if (!deletionState.IsValid)
                 throw new InvalidDataException(deletionState.Message ?? $"Deletion state for segment '{segmentId}' is invalid.", deletionState.Exception);
+
+            // Checked by name, as a file that has gone would otherwise be left out of the manifest without a word.
+            SegmentStructureValidator.RequireFiles(segmentInfo, sourceFiles);
 
             // The manifest's own checksums describe the files as they are, so they would vouch for a damaged one.
             if (checkedDirectory is not null)
@@ -270,7 +274,7 @@ public static class IndexBackup
                     "Backup directory must not be the same as, inside, or contain the previous backup directory.",
                     nameof(backupDirectoryPath));
                 if (options.OverwriteBackupDirectory)
-                    EnsureNotAnEarlierLink(backupDirectory, previousDirectory);
+                    EnsureNoEarlierLinkInside(backupDirectory, previousDirectory);
             }
 
             // Retry when a concurrent background merge deletes or changes a
@@ -1042,14 +1046,30 @@ public static class IndexBackup
 
     /// <summary>
     /// Refuses to overwrite a backup that the new incremental one needs. Only the parent's own parent is known by checksum,
-    /// so any other backup that is early enough in a chain to be one of its ancestors is refused as well.
+    /// so any other backup that is early enough in a chain to be one of its ancestors is refused as well. Overwriting
+    /// removes everything in the directory, so this includes backups in the directories inside it.
     /// </summary>
-    private static void EnsureNotAnEarlierLink(string backupDirectory, string previousDirectory)
+    private static void EnsureNoEarlierLinkInside(string backupDirectory, string previousDirectory)
     {
-        if (!FileOpenRetry.FileExists(Path.Combine(backupDirectory, ManifestFileName)))
-            return;
+        IndexBackupManifest? parent = null;
+        var remaining = new Stack<string>([backupDirectory]);
+        while (remaining.TryPop(out string? directory))
+        {
+            if (!FileOpenRetry.DirectoryExists(directory))
+                continue;
+            if (FileOpenRetry.FileExists(Path.Combine(directory, ManifestFileName)))
+                EnsureNotAnEarlierLink(directory, parent ??= ReadManifestWithSha256(previousDirectory).Manifest);
+            foreach (string inner in FileOpenRetry.EnumerateDirectories(directory))
+            {
+                // Removing a link to a directory leaves the directory alone.
+                if (!FileOpenRetry.GetFileAttributes(inner).HasFlag(FileAttributes.ReparsePoint))
+                    remaining.Push(inner);
+            }
+        }
+    }
 
-        var parent = ReadManifestWithSha256(previousDirectory).Manifest;
+    private static void EnsureNotAnEarlierLink(string backupDirectory, IndexBackupManifest parent)
+    {
         IndexBackupManifest existing;
         string fingerprint;
         try

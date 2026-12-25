@@ -205,6 +205,35 @@ public class CommitDurabilityTests : IDisposable
     }
 
     /// <summary>Verifies that reopening a generation already made durable by this process does not baseline it again.</summary>
+    [Theory(DisplayName = "Durable Commit: An index put in the place of another gets a baseline of its own")]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void DurableCommit_ReplacedIndex_EstablishesItsOwnBaseline(int earlierCommits)
+    {
+        string replacement = Path.Combine(_dir, "replacement"), index = Path.Combine(_dir, "index");
+        Write(replacement, durable: false, "replacement");
+        for (int i = 0; i < earlierCommits; i++)
+            Write(index, durable: true, "earlier");
+        Directory.Move(index, Path.Combine(_dir, "retired"));
+        Directory.Move(replacement, index);
+
+        string[] inherited = [.. Directory.GetFiles(index, "seg_*").Select(Path.GetFullPath)];
+        var fileSystem = new RecordingFileSystem();
+        using (PlatformFileSystem.OverrideForTesting(fileSystem))
+            Write(index, durable: true, "later");
+        Assert.All(inherited, file => Assert.Contains("file:" + file, fileSystem.Operations));
+
+        static void Write(string path, bool durable, string text)
+        {
+            using var directory = new MMapDirectory(path);
+            using var writer = new IndexWriter(directory, new IndexWriterConfig { DurableCommits = durable, MergePolicy = NoMergePolicy.Instance });
+            var document = new LeanDocument();
+            document.Add(new TextField("body", text));
+            writer.AddDocument(document);
+            writer.Commit();
+        }
+    }
+
     [Fact(DisplayName = "Durable Commit: Same-Process Reopen Reuses Established Baseline")]
     public void DurableCommit_SameProcessReopen_ReusesEstablishedBaseline()
     {

@@ -1011,6 +1011,9 @@ internal sealed class DocumentsWriterPerThread : IDisposable
 
     private sealed class SpanPostingTokenSink : ISpanTokenSink
     {
+        // The end of a word is one past its position.
+        private const int MaxPosition = int.MaxValue - 1;
+
         private readonly DocumentsWriterPerThread _owner;
         private string _fieldName = string.Empty;
         private int _docId;
@@ -1065,7 +1068,9 @@ internal sealed class DocumentsWriterPerThread : IDisposable
             int increment = positionIncrement > 0 ? positionIncrement : 0;
             if (_position < 0 && increment == 0)
                 increment = 1;
-            _position += increment;
+            // Several values can add up to more than fits. Words that far out share the last position instead of
+            // failing after part of the document was added, which would cost every uncommitted document.
+            _position = (int)Math.Min((long)_position + increment, MaxPosition);
 
             _owner.Postings.Add(_fieldName, text, _docId, _position, _fieldIndexOptions,
                 payload, startOffset, endOffset);

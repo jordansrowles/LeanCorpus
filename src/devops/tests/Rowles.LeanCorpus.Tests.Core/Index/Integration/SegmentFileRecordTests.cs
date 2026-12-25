@@ -40,6 +40,41 @@ public sealed class SegmentFileRecordTests(TestDirectoryFixture fixture) : IClas
         Assert.Equal(2, searcher.Stats.LiveDocCount);
     }
 
+    [Fact(DisplayName = "File records: A recorded file that is missing is found, and stops a backup and a restore")]
+    public void MissingRecordedFile_StopsBackupAndRestore()
+    {
+        string source = Build(compound: false), backup = source + "-backup", target = Build(compound: false);
+        IndexBackup.Backup(source, backup, cancellationToken: TestContext.Current.CancellationToken);
+        string manifestPath = Path.Combine(backup, IndexBackup.ManifestFileName), manifest = File.ReadAllText(manifestPath);
+        string[] before = [.. Directory.GetFiles(target).Order(StringComparer.Ordinal)];
+        string[] recorded = [.. Assert.Single(IndexRecovery.RecoverLatestCommit(source, cleanupOrphans: false)!.SegmentInfos).FormatVersions!.Keys];
+        Assert.Contains(".dvs", recorded);
+
+        foreach (string file in recorded.Select(static suffix => "seg_0" + suffix))
+        {
+            // A backup whose manifest has lost the file as well.
+            var changed = JsonNode.Parse(manifest)!;
+            var files = changed["Files"]!.AsArray();
+            files.Remove(files.Single(entry => (string)entry!["FileName"]! == file));
+            File.WriteAllText(manifestPath, changed.ToJsonString());
+            var error = Record.Exception(() => IndexBackup.Restore(backup, target, new IndexRestoreOptions { OverwriteTargetDirectory = true }, TestContext.Current.CancellationToken));
+            Assert.True(error is InvalidDataException, $"{file}: {error}");
+            Assert.Equal(before, Directory.GetFiles(target).Order(StringComparer.Ordinal));
+
+            // An index that has lost the file.
+            string kept = Path.Combine(source, file), away = kept + ".away";
+            File.Move(kept, away);
+            using (var directory = new MMapDirectory(source))
+            {
+                var issue = Assert.Single(IndexValidator.Check(directory).DetailedIssues, issue => issue.Code == IndexCheckIssueCodes.RequiredFileMissing);
+                Assert.Equal(file, issue.FileName);
+            }
+            error = Record.Exception(() => IndexBackup.Backup(source, $"{source}-{file}", cancellationToken: TestContext.Current.CancellationToken));
+            Assert.True(error is FileNotFoundException, $"{file}: {error}");
+            File.Move(away, kept);
+        }
+    }
+
     [Fact(DisplayName = "File records: Segment metadata that still parses but has changed is refused")]
     public void ChangedMetadata_IsRefused()
     {

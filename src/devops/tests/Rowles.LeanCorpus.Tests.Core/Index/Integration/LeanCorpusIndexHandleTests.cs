@@ -238,6 +238,44 @@ public sealed class LeanCorpusIndexHandleTests
         }
     }
 
+    [Theory]
+    [InlineData(LeanCorpusIndexCreation.OpenOrCreate)]
+    [InlineData(LeanCorpusIndexCreation.CreateNew)]
+    public async Task AnIndexCommittedBeforeTheWriterLockIsTakenIsNotTakenForANewOne(LeanCorpusIndexCreation creation)
+    {
+        string path = NewPath();
+        try
+        {
+            // The competing opener commits and closes again before this call takes the writer lock.
+            IndexDirectoryProbe.AfterCreate = created =>
+            {
+                IndexDirectoryProbe.AfterCreate = null;
+                using var directory = new MMapDirectory(created);
+                using var winner = new IndexWriter(directory, new IndexWriterConfig());
+                winner.AddDocument(Document("winner"));
+                winner.Commit();
+            };
+            IndexDirectoryProbe.BeforeFirstCommit = _ => throw new IOException("The first commit failed.");
+
+            // There is no first commit to make, so only the caller who insisted on a new index is refused.
+            if (creation == LeanCorpusIndexCreation.CreateNew)
+                Assert.Contains("already contains", Assert.Throws<IOException>(() => Open(path, creation)).Message, StringComparison.Ordinal);
+            else
+                await Open(path, creation).DisposeAsync();
+
+            await using LeanCorpusIndexHandle reopened = Open(path, LeanCorpusIndexCreation.OpenExisting);
+            using LeanCorpusIndexOperation operation = reopened.EnterOperation();
+            using SearcherLease lease = operation.AcquireSearcher();
+            Assert.Equal(1, lease.Searcher.Search(new TermQuery("body", "winner"), 10, Ct).TotalHits);
+        }
+        finally
+        {
+            IndexDirectoryProbe.AfterCreate = null;
+            IndexDirectoryProbe.BeforeFirstCommit = null;
+            if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
+        }
+    }
+
     [Fact]
     public async Task AFailedFirstCommitLeavesAWriterThatArrivesAfterTheLockIsReleasedAlone()
     {

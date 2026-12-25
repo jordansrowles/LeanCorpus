@@ -148,6 +148,38 @@ public sealed class RepeatedTextFieldTests(TestDirectoryFixture fixture) : IClas
         }
     }
 
+    [Theory(DisplayName = "Repeated Text Fields: Steps too large to add up do not stop the writer")]
+    [InlineData(1_100_000_000)]
+    [InlineData(int.MaxValue)]
+    public void HugePositionSteps_DoNotStopTheWriter(int step)
+    {
+        using var directory = NewDirectory();
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { DefaultAnalyser = new SteppingAnalyser(step), StoreTermVectors = true }))
+        {
+            writer.AddDocument(Document(0, "red"));
+            writer.AddDocument(Document(1, "red", "apple", "pie", "red"));
+            writer.AddDocument(Document(2, "pie"));
+            writer.Commit();
+        }
+
+        using var searcher = new IndexSearcher(directory);
+        Assert.Equal([0, 1], Search(searcher, new TermQuery("body", "red")));
+        Assert.Equal([1, 2], Search(searcher, new TermQuery("body", "pie")));
+        // The end of a word is one past its position, so that has to fit as well.
+        Assert.Equal([1], Search(searcher, new SpanNearQuery([new SpanTermQuery("body", "red"), new SpanTermQuery("body", "pie")], int.MaxValue, inOrder: false)));
+        int[] positions = Assert.Single(searcher.GetSegmentReaders()[0].GetTermVectors(1)!["body"], static entry => entry.Term == "red").Positions!;
+        Assert.Equal(Math.Min(step - 1, int.MaxValue - 1), positions[0]);
+        Assert.Equal(int.MaxValue - 1, positions[1]);
+    }
+
+    private sealed class SteppingAnalyser(int step) : IAnalyser, IThreadLocalAnalyser
+    {
+        public IAnalyser CreateThreadLocalAnalyser() => this;
+
+        public void Analyse(ReadOnlySpan<char> input, ISpanTokenSink sink)
+            => sink.Add(input, 0, input.Length, Token.DefaultType, step);
+    }
+
     private static void Check(MMapDirectory directory, string[][] documents)
     {
         using var searcher = new IndexSearcher(directory);

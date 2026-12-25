@@ -418,11 +418,12 @@ public static class IndexCodecMigrator
         var currentState = marker.State;
         try
         {
+            // Claimed before the new marker replaces the old one, so there is no moment when the directory has no owner.
+            if (resumableStagingDirectory is not null)
+                MigrationStaging.Claim(targetDirectory, marker.StagingOwner);
             IndexMigrationRecovery.WriteMarker(sourceDirectory, marker, durable: true);
             if (resumableStagingDirectory is null)
                 PrepareStagingDirectory(sourceDirectory, targetDirectory, marker.StagingOwner);
-            else
-                MigrationStaging.Claim(targetDirectory, marker.StagingOwner);
             IndexMigrationRecovery.WriteMarker(
                 sourceDirectory,
                 marker with { State = IndexMigrationState.InProgress, UpdatedAtUtc = DateTimeOffset.UtcNow },
@@ -656,6 +657,8 @@ public static class IndexCodecMigrator
                 !string.IsNullOrWhiteSpace(marker.StagingDirectory) &&
                 FileOpenRetry.DirectoryExists(marker.StagingDirectory) &&
                 !PathsEqual(marker.StagingDirectory, sourceDirectory) &&
+                // Publishing deletes the directory with everything in it.
+                MigrationStaging.IsOwned(marker) &&
                 IsReusableStagingDirectory(
                     sourceDirectory,
                     marker.StagingDirectory,

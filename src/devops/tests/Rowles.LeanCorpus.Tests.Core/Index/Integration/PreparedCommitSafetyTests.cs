@@ -321,6 +321,62 @@ public sealed class PreparedCommitSafetyTests : IDisposable
         }
     }
 
+    [Theory(DisplayName = "Prepared commits: A file that goes after preparing stops the publication, and the last commit stays")]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void MissingFiles_StopThePublicationOfAPreparedCommit(bool durable, bool compound)
+    {
+        string[] files = Run(null);
+        Assert.Contains(compound ? "seg_1.cfs" : "seg_1.pos", files);
+        Assert.Contains(files, static file => file.EndsWith(".del", StringComparison.Ordinal));
+        foreach (string file in files.Where(static file => !file.EndsWith(".stats.json", StringComparison.Ordinal)))
+            Run(file);
+
+        string[] Run(string? missing)
+        {
+            string path = NewPath();
+            string[] files;
+            using (var directory = new MMapDirectory(path))
+            using (var writer = new IndexWriter(directory, new IndexWriterConfig { DurableCommits = durable, UseCompoundFile = compound, MergePolicy = NoMergePolicy.Instance }))
+            {
+                writer.AddDocument(Book("kept"));
+                writer.Commit();
+                foreach (string id in new[] { "new", "gone", "later" })
+                    writer.AddDocument(Book(id));
+                _ = writer.GetNrtSegments();
+                writer.DeleteDocuments(new TermQuery("id", "gone"));
+                writer.PrepareCommit();
+                files = [.. Directory.GetFiles(path, "seg_1*").Select(static file => Path.GetFileName(file))];
+
+                // The writer moves on to a newer deletion file, but the prepared commit needs its own.
+                writer.DeleteDocuments(new TermQuery("id", "later"));
+                _ = writer.GetNrtSegments();
+                if (missing is null)
+                {
+                    writer.Commit();
+                    Assert.Equal("kept later new", Visible(path));
+                    return files;
+                }
+
+                File.Delete(Path.Combine(path, missing));
+                for (int attempt = 0; attempt < 2; attempt++)
+                {
+                    Assert.Contains(missing, Assert.Throws<FileNotFoundException>(writer.Commit).Message, StringComparison.Ordinal);
+                    Assert.Equal("kept", Visible(path));
+                }
+
+                writer.Rollback();
+                writer.AddDocument(Book("after"));
+                writer.Commit();
+            }
+
+            Assert.Equal("after kept", Visible(path));
+            return files;
+        }
+    }
+
     #endregion
 
     #region Helpers
