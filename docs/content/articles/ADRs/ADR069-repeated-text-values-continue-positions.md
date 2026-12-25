@@ -2,6 +2,7 @@
 adr: ADR069
 title: "Repeated text values continue positions with a gap"
 date: 2026-12-25
+last-updated: 2026-12-25
 status: Accepted
 version-added: v4.3.0
 summary: "The values of a repeated text field share one increasing position sequence with a configurable gap between values, 100 by default. Offsets stay relative to each value."
