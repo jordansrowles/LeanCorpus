@@ -379,10 +379,10 @@ public sealed class FstReader
         if (TryGetFinalOutput(nodeAddr, out long startFinal) && automaton.IsAccept(startState))
             sink.Add(accumulated + startFinal);
 
-        CollectIntersectRecursive(nodeAddr, startState, accumulated, automaton, sink);
+        CollectIntersectBelow(nodeAddr, startState, accumulated, automaton, sink);
     }
 
-    private void CollectIntersectRecursive(long nodeAddr, int automatonState, long accumulatedOutput, IAutomaton automaton, List<long> sink)
+    private void CollectIntersectBelow(long nodeAddr, int automatonState, long accumulatedOutput, IAutomaton automaton, List<long> sink)
     {
         // When the automaton is in a fully-permissive sink state, every remaining
         // FST path is a match. Skip automaton calls and collect all outputs. The node's
@@ -390,33 +390,53 @@ public sealed class FstReader
         // adding it here returned a term such as "market" twice for "m*rket*".
         if (automaton.IsSink(automatonState))
         {
-            CollectOutputsRecursive(nodeAddr, accumulatedOutput, sink);
+            CollectOutputsBelow(nodeAddr, accumulatedOutput, sink);
             return;
         }
 
-        int firstArc = FirstRealArcOffset(nodeAddr);
-        if (firstArc < 0) return;
-        int pos = firstArc;
-        while (true)
+        int cursor = FirstRealArcOffset(nodeAddr);
+        if (cursor < 0) return;
+        var pending = new PendingNodes();
+        try
         {
-            var arc = DecodeArc(ref pos);
-            int nextState = automaton.Step(automatonState, arc.Label);
-            if (automaton.CanMatch(nextState))
+            while (true)
             {
-                long childOutput = accumulatedOutput + arc.Output;
-                if (arc.HasTarget)
+                var arc = DecodeArc(ref cursor);
+                int nextState = automaton.Step(automatonState, arc.Label);
+                if (automaton.CanMatch(nextState))
                 {
-                    long childAddr = EarlierNode(arc.Target, nodeAddr);
-                    if (TryGetFinalOutput(childAddr, out long childFinal) && automaton.IsAccept(nextState))
-                        sink.Add(childOutput + childFinal);
-                    CollectIntersectRecursive(childAddr, nextState, childOutput, automaton, sink);
+                    long childOutput = accumulatedOutput + arc.Output;
+                    if (arc.HasTarget)
+                    {
+                        long childAddr = EarlierNode(arc.Target, nodeAddr);
+                        if (TryGetFinalOutput(childAddr, out long childFinal) && automaton.IsAccept(nextState))
+                            sink.Add(childOutput + childFinal);
+                        if (automaton.IsSink(nextState))
+                        {
+                            CollectOutputsBelow(childAddr, childOutput, sink);
+                        }
+                        else if (FirstRealArcOffset(childAddr) is >= 0 and int childCursor)
+                        {
+                            if (!arc.IsLastArc)
+                                pending.Push(new PendingNode(nodeAddr, accumulatedOutput, cursor, automatonState));
+                            (nodeAddr, accumulatedOutput, cursor, automatonState) = (childAddr, childOutput, childCursor, nextState);
+                            continue;
+                        }
+                    }
+                    else if (automaton.IsAccept(nextState))
+                    {
+                        sink.Add(childOutput);
+                    }
                 }
-                else if (automaton.IsAccept(nextState))
-                {
-                    sink.Add(childOutput);
-                }
+
+                if (!arc.IsLastArc) continue;
+                if (!pending.TryPop(out var node)) return;
+                (nodeAddr, accumulatedOutput, cursor, automatonState) = (node.Address, node.Output, node.Cursor, node.State);
             }
-            if (arc.IsLastArc) break;
+        }
+        finally
+        {
+            pending.Dispose();
         }
     }
 
@@ -446,42 +466,102 @@ public sealed class FstReader
         if (TryGetFinalOutput(nodeAddr, out long entryFinal))
             sink.Add(accumulated + entryFinal);
 
-        CollectOutputsRecursive(nodeAddr, accumulated, sink);
+        CollectOutputsBelow(nodeAddr, accumulated, sink);
     }
 
-    private void CollectOutputsRecursive(long nodeAddr, long accumulatedOutput, List<long> sink)
-        => CollectOutputsRecursive(nodeAddr, accumulatedOutput, sink, skipLineFeed: false);
+    private void CollectOutputsBelow(long nodeAddr, long accumulatedOutput, List<long> sink)
+        => CollectOutputsBelow(nodeAddr, accumulatedOutput, sink, skipLineFeed: false);
 
     /// <summary>
     /// Collects every output below <paramref name="nodeAddr"/>. With <paramref name="skipLineFeed"/>,
     /// arcs labelled 0x0A are not followed, so keys containing a line feed below this node are left out.
     /// </summary>
-    private void CollectOutputsRecursive(long nodeAddr, long accumulatedOutput, List<long> sink, bool skipLineFeed)
+    private void CollectOutputsBelow(long nodeAddr, long accumulatedOutput, List<long> sink, bool skipLineFeed)
     {
-        int firstArc = FirstRealArcOffset(nodeAddr);
-        if (firstArc < 0) return;
-        int pos = firstArc;
-        while (true)
+        int cursor = FirstRealArcOffset(nodeAddr);
+        if (cursor < 0) return;
+        var pending = new PendingNodes();
+        try
         {
-            var arc = DecodeArc(ref pos);
-            if (skipLineFeed && arc.Label == LineFeed)
+            while (true)
             {
-                if (arc.IsLastArc) break;
-                continue;
+                var arc = DecodeArc(ref cursor);
+                if (!skipLineFeed || arc.Label != LineFeed)
+                {
+                    long childOutput = accumulatedOutput + arc.Output;
+                    if (arc.HasTarget)
+                    {
+                        long childAddr = EarlierNode(arc.Target, nodeAddr);
+                        if (TryGetFinalOutput(childAddr, out long childFinal))
+                            sink.Add(childOutput + childFinal);
+                        if (FirstRealArcOffset(childAddr) is >= 0 and int childCursor)
+                        {
+                            if (!arc.IsLastArc)
+                                pending.Push(new PendingNode(nodeAddr, accumulatedOutput, cursor));
+                            (nodeAddr, accumulatedOutput, cursor) = (childAddr, childOutput, childCursor);
+                            continue;
+                        }
+                    }
+                    else
+                    {
+                        sink.Add(childOutput);
+                    }
+                }
+
+                if (!arc.IsLastArc) continue;
+                if (!pending.TryPop(out var node)) return;
+                (nodeAddr, accumulatedOutput, cursor) = (node.Address, node.Output, node.Cursor);
             }
-            long childOutput = accumulatedOutput + arc.Output;
-            if (arc.HasTarget)
+        }
+        finally
+        {
+            pending.Dispose();
+        }
+    }
+
+    /// <summary>A node with arcs left to follow, and what was known when it was reached.</summary>
+    private readonly record struct PendingNode(long Address, long Output, int Cursor, int State = 0, int KeyLength = 0, bool Matched = false);
+
+    /// <summary>
+    /// The nodes that a walk returns to. They are kept on the heap because a key can be as long as the text it comes
+    /// from, and one call for each of its bytes would overflow the stack. A last arc needs no way back.
+    /// </summary>
+    private struct PendingNodes
+    {
+        private PendingNode[]? _nodes;
+        private int _count;
+
+        internal void Push(in PendingNode node)
+        {
+            _nodes ??= System.Buffers.ArrayPool<PendingNode>.Shared.Rent(64);
+            if (_count == _nodes.Length)
             {
-                long childAddr = EarlierNode(arc.Target, nodeAddr);
-                if (TryGetFinalOutput(childAddr, out long childFinal))
-                    sink.Add(childOutput + childFinal);
-                CollectOutputsRecursive(childAddr, childOutput, sink, skipLineFeed);
+                var larger = System.Buffers.ArrayPool<PendingNode>.Shared.Rent(_count * 2);
+                _nodes.AsSpan().CopyTo(larger);
+                System.Buffers.ArrayPool<PendingNode>.Shared.Return(_nodes);
+                _nodes = larger;
             }
-            else
+
+            _nodes[_count++] = node;
+        }
+
+        internal bool TryPop(out PendingNode node)
+        {
+            if (_count == 0)
             {
-                sink.Add(childOutput);
+                node = default;
+                return false;
             }
-            if (arc.IsLastArc) break;
+
+            node = _nodes![--_count];
+            return true;
+        }
+
+        internal void Dispose()
+        {
+            if (_nodes is not null)
+                System.Buffers.ArrayPool<PendingNode>.Shared.Return(_nodes);
+            _nodes = null;
         }
     }
 
@@ -524,7 +604,7 @@ public sealed class FstReader
             // Empty needle matches every key with this qualifier.
             if (TryGetFinalOutput(nodeAddr, out long entryFinal))
                 sink.Add(accumulated + entryFinal);
-            CollectOutputsRecursive(nodeAddr, accumulated, sink, skipLineFeedKeys);
+            CollectOutputsBelow(nodeAddr, accumulated, sink, skipLineFeedKeys);
             return;
         }
 
@@ -532,7 +612,7 @@ public sealed class FstReader
         byte[]? rented = null;
         try
         {
-            CollectContainsRecursive(nodeAddr, accumulated, ref keyBuf, ref rented, 0, needle, sink, skipLineFeedKeys);
+            CollectContainsBelow(nodeAddr, accumulated, ref keyBuf, ref rented, needle, sink, skipLineFeedKeys);
         }
         finally
         {
@@ -546,45 +626,56 @@ public sealed class FstReader
     /// on the way down; once a prefix contains the needle, every key below it matches, so the rest
     /// of that subtree is collected without further comparison.
     /// </summary>
-    private void CollectContainsRecursive(long nodeAddr, long accumulatedOutput, ref Span<byte> keyBuf, ref byte[]? rented, int keyLen, ReadOnlySpan<byte> needle, List<long> sink, bool skipLineFeed)
+    private void CollectContainsBelow(long nodeAddr, long accumulatedOutput, ref Span<byte> keyBuf, ref byte[]? rented, ReadOnlySpan<byte> needle, List<long> sink, bool skipLineFeed)
     {
-        int firstArc = FirstRealArcOffset(nodeAddr);
-        if (firstArc < 0) return;
-        int pos = firstArc;
-        while (true)
+        int cursor = FirstRealArcOffset(nodeAddr);
+        if (cursor < 0) return;
+        int keyLen = 0;
+        var pending = new PendingNodes();
+        try
         {
-            var arc = DecodeArc(ref pos);
-            if (skipLineFeed && arc.Label == LineFeed)
+            while (true)
             {
-                if (arc.IsLastArc) break;
-                continue;
-            }
-            EnsureKeyCapacity(ref keyBuf, ref rented, keyLen + 1);
-            keyBuf[keyLen] = arc.Label;
-            int childKeyLen = keyLen + 1;
-            long childOutput = accumulatedOutput + arc.Output;
-            bool contains = childKeyLen >= needle.Length && keyBuf.Slice(childKeyLen - needle.Length, needle.Length).SequenceEqual(needle);
-
-            if (arc.HasTarget)
-            {
-                long childAddr = EarlierNode(arc.Target, nodeAddr);
-                if (contains)
+                var arc = DecodeArc(ref cursor);
+                if (!skipLineFeed || arc.Label != LineFeed)
                 {
-                    if (TryGetFinalOutput(childAddr, out long matchedFinal))
-                        sink.Add(childOutput + matchedFinal);
-                    CollectOutputsRecursive(childAddr, childOutput, sink, skipLineFeed);
-                }
-                else
-                {
-                    CollectContainsRecursive(childAddr, childOutput, ref keyBuf, ref rented, childKeyLen, needle, sink, skipLineFeed);
-                }
-            }
-            else if (contains)
-            {
-                sink.Add(childOutput);
-            }
+                    EnsureKeyCapacity(ref keyBuf, ref rented, keyLen + 1);
+                    keyBuf[keyLen] = arc.Label;
+                    int childKeyLen = keyLen + 1;
+                    long childOutput = accumulatedOutput + arc.Output;
+                    bool contains = childKeyLen >= needle.Length && keyBuf.Slice(childKeyLen - needle.Length, needle.Length).SequenceEqual(needle);
 
-            if (arc.IsLastArc) break;
+                    if (arc.HasTarget)
+                    {
+                        long childAddr = EarlierNode(arc.Target, nodeAddr);
+                        if (contains)
+                        {
+                            if (TryGetFinalOutput(childAddr, out long matchedFinal))
+                                sink.Add(childOutput + matchedFinal);
+                            CollectOutputsBelow(childAddr, childOutput, sink, skipLineFeed);
+                        }
+                        else if (FirstRealArcOffset(childAddr) is >= 0 and int childCursor)
+                        {
+                            if (!arc.IsLastArc)
+                                pending.Push(new PendingNode(nodeAddr, accumulatedOutput, cursor, KeyLength: keyLen));
+                            (nodeAddr, accumulatedOutput, cursor, keyLen) = (childAddr, childOutput, childCursor, childKeyLen);
+                            continue;
+                        }
+                    }
+                    else if (contains)
+                    {
+                        sink.Add(childOutput);
+                    }
+                }
+
+                if (!arc.IsLastArc) continue;
+                if (!pending.TryPop(out var node)) return;
+                (nodeAddr, accumulatedOutput, cursor, keyLen) = (node.Address, node.Output, node.Cursor, node.KeyLength);
+            }
+        }
+        finally
+        {
+            pending.Dispose();
         }
     }
 
@@ -612,7 +703,7 @@ public sealed class FstReader
         byte[]? rented = null;
         try
         {
-            CollectContainsKeysRecursive(nodeAddr, accumulated, ref keyBuf, ref rented, 0, needle, matched: false, sink);
+            CollectContainsKeysBelow(nodeAddr, accumulated, ref keyBuf, ref rented, needle, sink);
         }
         finally
         {
@@ -620,35 +711,52 @@ public sealed class FstReader
         }
     }
 
-    private void CollectContainsKeysRecursive(long nodeAddr, long accumulatedOutput, ref Span<byte> keyBuf, ref byte[]? rented,
-        int keyLen, ReadOnlySpan<byte> needle, bool matched, List<(byte[] Key, long Output)> sink)
+    private void CollectContainsKeysBelow(long nodeAddr, long accumulatedOutput, ref Span<byte> keyBuf, ref byte[]? rented,
+        ReadOnlySpan<byte> needle, List<(byte[] Key, long Output)> sink)
     {
-        int firstArc = FirstRealArcOffset(nodeAddr);
-        if (firstArc < 0) return;
-        int pos = firstArc;
-        while (true)
+        int cursor = FirstRealArcOffset(nodeAddr);
+        if (cursor < 0) return;
+        int keyLen = 0;
+        bool matched = false;
+        var pending = new PendingNodes();
+        try
         {
-            var arc = DecodeArc(ref pos);
-            EnsureKeyCapacity(ref keyBuf, ref rented, keyLen + 1);
-            keyBuf[keyLen] = arc.Label;
-            int childKeyLen = keyLen + 1;
-            long childOutput = accumulatedOutput + arc.Output;
-            bool contains = matched || (childKeyLen >= needle.Length &&
-                                        keyBuf.Slice(childKeyLen - needle.Length, needle.Length).SequenceEqual(needle));
-
-            if (arc.HasTarget)
+            while (true)
             {
-                long childAddr = EarlierNode(arc.Target, nodeAddr);
-                if (contains && TryGetFinalOutput(childAddr, out long childFinal))
-                    sink.Add((keyBuf[..childKeyLen].ToArray(), childOutput + childFinal));
-                CollectContainsKeysRecursive(childAddr, childOutput, ref keyBuf, ref rented, childKeyLen, needle, contains, sink);
-            }
-            else if (contains)
-            {
-                sink.Add((keyBuf[..childKeyLen].ToArray(), childOutput));
-            }
+                var arc = DecodeArc(ref cursor);
+                EnsureKeyCapacity(ref keyBuf, ref rented, keyLen + 1);
+                keyBuf[keyLen] = arc.Label;
+                int childKeyLen = keyLen + 1;
+                long childOutput = accumulatedOutput + arc.Output;
+                bool contains = matched || (childKeyLen >= needle.Length &&
+                                            keyBuf.Slice(childKeyLen - needle.Length, needle.Length).SequenceEqual(needle));
 
-            if (arc.IsLastArc) break;
+                if (arc.HasTarget)
+                {
+                    long childAddr = EarlierNode(arc.Target, nodeAddr);
+                    if (contains && TryGetFinalOutput(childAddr, out long childFinal))
+                        sink.Add((keyBuf[..childKeyLen].ToArray(), childOutput + childFinal));
+                    if (FirstRealArcOffset(childAddr) is >= 0 and int childCursor)
+                    {
+                        if (!arc.IsLastArc)
+                            pending.Push(new PendingNode(nodeAddr, accumulatedOutput, cursor, KeyLength: keyLen, Matched: matched));
+                        (nodeAddr, accumulatedOutput, cursor, keyLen, matched) = (childAddr, childOutput, childCursor, childKeyLen, contains);
+                        continue;
+                    }
+                }
+                else if (contains)
+                {
+                    sink.Add((keyBuf[..childKeyLen].ToArray(), childOutput));
+                }
+
+                if (!arc.IsLastArc) continue;
+                if (!pending.TryPop(out var node)) return;
+                (nodeAddr, accumulatedOutput, cursor, keyLen, matched) = (node.Address, node.Output, node.Cursor, node.KeyLength, node.Matched);
+            }
+        }
+        finally
+        {
+            pending.Dispose();
         }
     }
 

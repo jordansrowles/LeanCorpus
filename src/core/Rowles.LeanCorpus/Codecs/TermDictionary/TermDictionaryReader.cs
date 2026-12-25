@@ -18,9 +18,15 @@ internal sealed class TermDictionaryReader : IDisposable
 {
     private readonly FstReader _fst;
     private ConcurrentDictionary<FuzzyCacheKey, List<(string Term, long Offset, int Distance)>> _fuzzyCache = new();
-    private ConcurrentDictionary<string, Lazy<WildcardAutomaton>> _wildcardCache = new(StringComparer.Ordinal);
+    private ConcurrentDictionary<string, Lazy<WildcardAutomaton?>> _wildcardCache = new(StringComparer.Ordinal);
     private const int MaxFuzzyCacheEntries = 128;
     private const int MaxWildcardCacheEntries = 64;
+
+    /// <summary>
+    /// The most states, each of 1 KB, that a cached wildcard automaton may have. A pattern that needs more is matched
+    /// term by term, which takes no memory.
+    /// </summary>
+    private const int MaxWildcardStates = 1024;
     private bool _disposed;
 
     private TermDictionaryReader(FstReader fst)
@@ -111,8 +117,12 @@ internal sealed class TermDictionaryReader : IDisposable
         string fieldPrefix = string.Concat(field, "\0");
         if (wildcardPattern is not null)
         {
+            byte[] qualifier = Encoding.UTF8.GetBytes(fieldPrefix);
             var automaton = GetOrAddWildcardAutomaton(wildcardPattern);
-            foreach (var (key, output, _) in _fst.IntersectAutomaton(automaton, Encoding.UTF8.GetBytes(fieldPrefix)))
+            var matches = automaton is null
+                ? ScanMatching(qualifier, wildcardPattern, checkResources)
+                : _fst.IntersectAutomaton(automaton, qualifier).Select(static hit => (hit.Key, hit.Output));
+            foreach (var (key, output) in matches)
             {
                 checkResources?.Invoke();
                 admit(Encoding.UTF8.GetString(key), output);
@@ -173,8 +183,7 @@ internal sealed class TermDictionaryReader : IDisposable
         var results = new List<(string, long)>();
         try
         {
-            foreach (var (key, output, _) in _fst.IntersectAutomaton(wildcard, qualifier))
-                results.Add((Encoding.UTF8.GetString(key), output));
+            AddTermsMatching(wildcard, qualifier, pattern, results);
         }
         finally
         {
@@ -191,7 +200,7 @@ internal sealed class TermDictionaryReader : IDisposable
         var results = new List<long>();
         try
         {
-            _fst.CollectIntersectOutputs(wildcard, qualifier, results);
+            AddOffsetsMatching(wildcard, qualifier, pattern, results);
         }
         finally
         {
@@ -225,8 +234,7 @@ internal sealed class TermDictionaryReader : IDisposable
         var results = new List<(string, long)>();
         try
         {
-            foreach (var (key, output, _) in _fst.IntersectAutomaton(wildcard, qualifierUtf8))
-                results.Add((Encoding.UTF8.GetString(key), output));
+            AddTermsMatching(wildcard, qualifierUtf8, suffixPattern, results);
         }
         finally
         {
@@ -262,7 +270,7 @@ internal sealed class TermDictionaryReader : IDisposable
         var results = new List<long>();
         try
         {
-            _fst.CollectIntersectOutputs(wildcard, qualifierUtf8, results);
+            AddOffsetsMatching(wildcard, qualifierUtf8, suffixPattern, results);
         }
         finally
         {
@@ -271,12 +279,49 @@ internal sealed class TermDictionaryReader : IDisposable
         return results;
     }
 
-    private WildcardAutomaton GetOrAddWildcardAutomaton(ReadOnlySpan<char> pattern)
+    private void AddTermsMatching(WildcardAutomaton? wildcard, ReadOnlySpan<byte> qualifier, ReadOnlySpan<char> pattern, List<(string, long)> results)
+    {
+        if (wildcard is null)
+        {
+            foreach (var (key, output) in ScanMatching(qualifier.ToArray(), pattern.ToString(), checkResources: null))
+                results.Add((Encoding.UTF8.GetString(key), output));
+            return;
+        }
+
+        foreach (var (key, output, _) in _fst.IntersectAutomaton(wildcard, qualifier))
+            results.Add((Encoding.UTF8.GetString(key), output));
+    }
+
+    private void AddOffsetsMatching(WildcardAutomaton? wildcard, ReadOnlySpan<byte> qualifier, ReadOnlySpan<char> pattern, List<long> results)
+    {
+        if (wildcard is not null)
+        {
+            _fst.CollectIntersectOutputs(wildcard, qualifier, results);
+            return;
+        }
+
+        foreach (var (_, output) in ScanMatching(qualifier.ToArray(), pattern.ToString(), checkResources: null))
+            results.Add(output);
+    }
+
+    /// <summary>Matches the text after <paramref name="qualifier"/> of every key that starts with it.</summary>
+    private IEnumerable<(byte[] Key, long Output)> ScanMatching(byte[] qualifier, string pattern, Action? checkResources)
+    {
+        foreach (var (key, output) in _fst.EnumerateWithPrefix(qualifier))
+        {
+            checkResources?.Invoke();
+            if (Search.Queries.WildcardQuery.Matches(Encoding.UTF8.GetString(key.AsSpan(qualifier.Length)), pattern))
+                yield return (key, output);
+        }
+    }
+
+    /// <summary>Returns the pattern's automaton, or null when it would need too many states.</summary>
+    private WildcardAutomaton? GetOrAddWildcardAutomaton(ReadOnlySpan<char> pattern)
     {
         var key = pattern.ToString();
         var cache = _wildcardCache;
         var lazy = cache.GetOrAdd(key,
-            _ => new Lazy<WildcardAutomaton>(() => new WildcardAutomaton(key), LazyThreadSafetyMode.ExecutionAndPublication));
+            _ => new Lazy<WildcardAutomaton?>(() => WildcardAutomaton.TryCreate(key, MaxWildcardStates), LazyThreadSafetyMode.ExecutionAndPublication));
 
         if (cache.Count > MaxWildcardCacheEntries)
             Interlocked.CompareExchange(ref _wildcardCache, new(StringComparer.Ordinal), cache);
