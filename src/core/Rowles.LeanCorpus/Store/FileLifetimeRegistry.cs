@@ -282,7 +282,7 @@ internal static class FileLifetimeRegistry
             Func<string, bool> includeFile,
             out string[] inventory)
         {
-            inventory = Directory.GetFiles(_directoryPath)
+            inventory = FileOpenRetry.GetFiles(_directoryPath)
                 .Select(Path.GetFileName)
                 .Where(static name => name is not null)
                 .Select(static name => name!)

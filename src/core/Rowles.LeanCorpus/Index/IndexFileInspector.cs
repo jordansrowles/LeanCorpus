@@ -13,25 +13,7 @@ namespace Rowles.LeanCorpus.Index;
 internal static class IndexFileInspector
 {
     public static List<(int Generation, string FilePath)> FindCommitFiles(string directoryPath)
-    {
-        var result = new List<(int Generation, string FilePath)>();
-        if (!FileOpenRetry.DirectoryExists(directoryPath))
-            return result;
-
-        foreach (var file in FileOpenRetry.GetFiles(directoryPath, "segments_*"))
-        {
-            var fileName = Path.GetFileName(file);
-            if (fileName.EndsWith(".tmp", StringComparison.Ordinal))
-                continue;
-
-            var genStr = fileName.AsSpan("segments_".Length);
-            if (int.TryParse(genStr, out int generation))
-                result.Add((generation, file));
-        }
-
-        result.Sort(static (left, right) => right.Generation.CompareTo(left.Generation));
-        return result;
-    }
+        => IndexRecovery.FindCommitFiles(directoryPath);
 
     public static CommitData? TryReadCommit(string commitPath, int generation, IndexCheckResult result)
     {

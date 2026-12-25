@@ -445,10 +445,13 @@ internal static class FileOpenRetry
         Directory.EnumerateFileSystemEntries(path);
 
     /// <summary>Thin wrapper around Directory.GetFiles for centralised I/O.</summary>
-    internal static string[] GetFiles(string path, string pattern) => Directory.GetFiles(path, pattern);
+    internal static string[] GetFiles(string path, string pattern) => Observed(path, Directory.GetFiles(path, pattern));
 
     /// <summary>Returns every file in a directory.</summary>
-    internal static string[] GetFiles(string path) => Directory.GetFiles(path);
+    internal static string[] GetFiles(string path) => Observed(path, Directory.GetFiles(path));
+
+    private static string[] Observed(string path, string[] files)
+        => FileOperationInterception.Resolve(path) is { } observer ? [.. observer.Enumerate(path, files)] : files;
 
     /// <summary>
     /// Reads lines from a text file with retry on open, using

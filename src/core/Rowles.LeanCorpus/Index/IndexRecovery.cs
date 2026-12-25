@@ -160,25 +160,38 @@ public static class IndexRecovery
         }
 
         var commitFiles = FindCommitFiles(directoryPath);
-        activity?.SetTag("index.recovery.commit_count", commitFiles.Count);
-        if (commitFiles.Count == 0)
-            return null;
-
-        // Try each commit from newest to oldest
         List<CommitRejection>? rejections = null;
+        // Try each commit from newest to oldest
         for (int commitIndex = 0; commitIndex < commitFiles.Count; commitIndex++)
         {
             var (generation, filePath) = commitFiles[commitIndex];
             var result = TryLoadCommit(directoryPath, filePath, generation, catalog, wasFallback: commitIndex > 0, out var rejection, structureOnly);
             if (rejection is not null)
             {
+                // Without the write lock, a writer may have published a newer commit since the files were listed and
+                // deleted what this one needs. That is no damage, and an older commit must not be chosen instead.
+                if (!cleanupOrphans && FindCommitFiles(directoryPath) is { Count: > 0 } latest && latest[0].Generation > commitFiles[0].Generation)
+                {
+                    commitFiles = latest;
+                    rejections = null;
+                    commitIndex = -1;
+                    continue;
+                }
+
                 RecordRejection(activity, rejection);
                 StopIfUndecidable(directoryPath, rejection, trace, forWriting: cleanupOrphans);
                 (rejections ??= []).Add(rejection);
             }
             if (result is not null)
+            {
+                activity?.SetTag("index.recovery.commit_count", commitFiles.Count);
                 return Select(result, rejections, directoryPath, cleanupOrphans, catalog, activity);
+            }
         }
+
+        activity?.SetTag("index.recovery.commit_count", commitFiles.Count);
+        if (commitFiles.Count == 0)
+            return null;
 
         // Commit files exist but none validated. The index is corrupt: refuse to open
         // silently as an empty index, which would mask data loss.
@@ -247,9 +260,6 @@ public static class IndexRecovery
     }
 
     /// <summary>
-    /// Enumerates all segments_N files, sorted by generation descending.
-    /// </summary>
-    /// <summary>
     /// Returns the highest commit generation named by a <c>segments_N</c> file, or 0 when there is none.
     /// Reads only the directory listing: the commit itself may still be invalid.
     /// </summary>
@@ -261,28 +271,30 @@ public static class IndexRecovery
         return newest;
     }
 
-    private static List<(int Generation, string FilePath)> FindCommitFiles(string directoryPath, bool includePrepared = false)
+    /// <summary>
+    /// Lists the commit files, newest first. A folder is not listed at a single moment: when a writer publishes a commit
+    /// and deletes the one before it in the meantime, the list can miss both. So that an index in use never looks empty,
+    /// a list without any commit is made again.
+    /// </summary>
+    internal static List<(int Generation, string FilePath)> FindCommitFiles(string directoryPath, bool includePrepared = false)
     {
-        var result = new List<(int, string)>();
-        if (!FileOpenRetry.DirectoryExists(directoryPath))
-            return result;
-
-        foreach (var file in FileOpenRetry.GetFiles(directoryPath, "segments_*"))
+        const int maxAttempts = 5;
+        var result = new List<(int Generation, string FilePath)>();
+        for (int attempt = 0; attempt < maxAttempts && result.Count == 0 && FileOpenRetry.DirectoryExists(directoryPath); attempt++)
         {
-            var fileName = Path.GetFileName(file);
-            if (includePrepared && fileName.EndsWith(PreparedSuffix, StringComparison.Ordinal))
-                fileName = fileName[..^PreparedSuffix.Length];
-            // Skip temp files and pending commit files
-            if (fileName.EndsWith(".tmp", StringComparison.Ordinal) ||
-                fileName.EndsWith(PreparedSuffix, StringComparison.Ordinal))
-                continue;
-            var genStr = fileName.AsSpan("segments_".Length);
-            if (int.TryParse(genStr, out int gen))
-                result.Add((gen, file));
+            foreach (var file in FileOpenRetry.GetFiles(directoryPath, "segments_*"))
+            {
+                var fileName = Path.GetFileName(file);
+                if (includePrepared && fileName.EndsWith(PreparedSuffix, StringComparison.Ordinal))
+                    fileName = fileName[..^PreparedSuffix.Length];
+                // The names of temporary and prepared files do not end in a number.
+                if (int.TryParse(fileName.AsSpan("segments_".Length), out int generation))
+                    result.Add((generation, file));
+            }
         }
 
         // Sort descending by generation (newest first)
-        result.Sort((a, b) => b.Item1.CompareTo(a.Item1));
+        result.Sort(static (left, right) => right.Generation.CompareTo(left.Generation));
         return result;
     }
 

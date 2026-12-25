@@ -373,7 +373,8 @@ public sealed partial class IndexSearcher : IDisposable
         // background merge has deleted segment files but the commit file still references
         // the old segments. Re-reading the commit picks up the merged generation.
         const int maxAttempts = 3;
-        for (int attempt = 1; ; attempt++)
+        int attempt = 1;
+        while (true)
         {
             FileSnapshotLease? attemptSnapshot = null;
             try
@@ -392,8 +393,12 @@ public sealed partial class IndexSearcher : IDisposable
             }
             catch (FileNotFoundException) when (attempt < maxAttempts)
             {
-                Thread.Sleep(10 * attempt);
                 recovery = LoadLatestCommitWithGeneration();
+                // A newer commit explains the missing file. Only one that stays missing counts against the attempts.
+                if (recovery?.Generation > generation)
+                    attempt = 1;
+                else
+                    Thread.Sleep(10 * attempt++);
                 segmentIds = recovery?.SegmentIds ?? [];
                 segmentInfos = recovery?.SegmentInfos ?? [];
                 generation = recovery?.Generation ?? 0;

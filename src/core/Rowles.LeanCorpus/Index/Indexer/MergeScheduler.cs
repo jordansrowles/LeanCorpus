@@ -52,8 +52,12 @@ internal static class MergeScheduler
                         .ToArray();
                     outputOrdinal = writer.ReserveSegmentOrdinalRange(Math.Max(8, sources.Length));
                     commitGeneration = writer.CommitGeneration;
+                    // A searcher that closes may delete the deletion and statistics files that it was the last to
+                    // use, at any moment. The merge does not read them, so it must not count on them.
+                    var generations = sources.ToDictionary(
+                        static source => source.SegmentId, static source => source.DelGeneration, StringComparer.Ordinal);
                     sourceFiles = writer.Directory.AcquireSnapshot(
-                        name => sources.Any(source => SegmentReader.IsSegmentFile(source.SegmentId, name)), out _);
+                        name => SegmentFileSet.IsSnapshotFile(name, generations, writer.Config.CodecCatalog), out _);
                     foreach (var source in sources)
                         writer.ReservedMergeSegments.Add(source.SegmentId);
                     Interlocked.Add(ref writer.ReservedMergeBytes, SumBytes(sources));

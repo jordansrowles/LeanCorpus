@@ -43,6 +43,8 @@ A `mapping_failed` rejection stops recovery before any fallback or file change. 
 
 Recovery that may change files, which is what a writer runs when it opens an index, also stops this way for `access_denied` and `io_error`. Falling back there is not a read of older data: the writer would delete the newer commit's segments as orphans and publish its next commit under the newer one's number. Readers keep falling back, because they change nothing and look again on the next refresh. `missing_file` and `invalid_data` always fall back. When every commit is rejected, recovery still throws `InvalidDataException` stating that the index is corrupt, and the message now lists each commit's reason and file.
 
+A reader holds no lock, so a writer may publish a newer commit and delete the files of the listed ones while the reader examines them. Since 4.3.0 a reader that rejects a commit lists the commits again, and starts over without recording a rejection when a newer one is there. A folder is not listed at a single moment either, so a list without any commit is made again before the index counts as empty.
+
 Report recovery through the existing `Rowles.LeanCorpus` sources:
 
 - an activity, `leancorpus.index.recovery`, with tags for the outcome (`selected`, `empty`, `corrupt`, `mapping_failed`, `access_denied` or `io_error`), the selected generation, whether recovery fell back, the number of commit files and the number rejected;
@@ -74,3 +76,4 @@ Metric tags take only the bounded values above, following the store telemetry ca
 | --- | --- | --- | --- |
 | 2026-11-28 | Accepted | Classified commit rejections, stop on mapping failure, and recovery telemetry. | `5.0/recovery-diagnostics` |
 | 2026-12-25 | Amended | A writer also stops when a file could not be read, and recovery cleans up only while it holds the write lock. | 4.3.0 |
+| 2026-12-25 | Amended | A reader starts over when a newer commit replaced the ones it had listed. | 4.3.0 |
