@@ -1,4 +1,5 @@
 using Rowles.LeanCorpus.Search.Geo;
+using Rowles.LeanCorpus.Search.Geo.Internal;
 using Rowles.LeanCorpus.Search.XY;
 
 namespace Rowles.LeanCorpus.Search.Spatial.Internal;
@@ -205,26 +206,15 @@ internal sealed class PreparedShapeQuery
 
     private static IEnumerable<SpatialEnvelope> GeoCircleEnvelopes(GeoCircle circle)
     {
-        const double earthRadiusMetres = 6_371_000d;
-        const double radiansToDegrees = 180d / Math.PI;
-        double angularRadius = circle.RadiusMetres / earthRadiusMetres;
-        if (angularRadius >= Math.PI)
-        {
-            yield return new SpatialEnvelope(-180, -90, 180, 90);
-            yield break;
-        }
-
-        double angularLatitude = angularRadius * radiansToDegrees;
+        var (angularLatitude, angularLongitude) = GeoCircleBounds.Reach(circle.Latitude, circle.RadiusMetres);
         double minLatitude = Math.Max(-90, circle.Latitude - angularLatitude);
         double maxLatitude = Math.Min(90, circle.Latitude + angularLatitude);
-        if (minLatitude <= -90 || maxLatitude >= 90)
+        if (angularLongitude >= 180)
         {
             yield return new SpatialEnvelope(-180, minLatitude, 180, maxLatitude);
             yield break;
         }
 
-        double ratio = Math.Sin(angularRadius) / Math.Cos(circle.Latitude / radiansToDegrees);
-        double angularLongitude = Math.Asin(Math.Clamp(ratio, -1, 1)) * radiansToDegrees;
         double west = GeoEncodingUtils.NormaliseLongitude(circle.Longitude - angularLongitude);
         double east = GeoEncodingUtils.NormaliseLongitude(circle.Longitude + angularLongitude);
         if (west > east || (circle.Longitude - angularLongitude) < -180 || (circle.Longitude + angularLongitude) > 180)
