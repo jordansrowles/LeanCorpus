@@ -204,7 +204,6 @@ public class CommitDurabilityTests : IDisposable
         }
     }
 
-    /// <summary>Verifies that reopening a generation already made durable by this process does not baseline it again.</summary>
     [Theory(DisplayName = "Durable Commit: An index put in the place of another gets a baseline of its own")]
     [InlineData(1)]
     [InlineData(3)]
@@ -214,6 +213,32 @@ public class CommitDurabilityTests : IDisposable
         Write(replacement, durable: false, "replacement");
         for (int i = 0; i < earlierCommits; i++)
             Write(index, durable: true, "earlier");
+        AssertReplacementIsSynced(replacement, index);
+    }
+
+    [Fact(DisplayName = "Durable Commit: A replacement with a commit file of the same size and time gets a baseline of its own")]
+    public void DurableCommit_ReplacedIndexWithTheSameStamp_EstablishesItsOwnBaseline()
+    {
+        string index = Path.Combine(_dir, "index"), replacement = "";
+        Write(index, durable: true, "earlier");
+        var commit = new FileInfo(Path.Combine(index, "segments_1"));
+        // File times move in steps, so two indexes written together can have the same one.
+        for (int words = 2; words < 200; words++)
+        {
+            replacement = Path.Combine(_dir, $"replacement{words}");
+            Write(replacement, durable: false, string.Join(' ', Enumerable.Range(0, words)));
+            if (new FileInfo(Path.Combine(replacement, "segments_1")).Length == commit.Length)
+                break;
+        }
+        File.SetLastWriteTimeUtc(Path.Combine(replacement, "segments_1"), commit.LastWriteTimeUtc);
+        var replaced = new FileInfo(Path.Combine(replacement, "segments_1"));
+        Assert.Equal((commit.Length, commit.LastWriteTimeUtc), (replaced.Length, replaced.LastWriteTimeUtc));
+
+        AssertReplacementIsSynced(replacement, index);
+    }
+
+    private void AssertReplacementIsSynced(string replacement, string index)
+    {
         Directory.Move(index, Path.Combine(_dir, "retired"));
         Directory.Move(replacement, index);
 
@@ -221,19 +246,21 @@ public class CommitDurabilityTests : IDisposable
         var fileSystem = new RecordingFileSystem();
         using (PlatformFileSystem.OverrideForTesting(fileSystem))
             Write(index, durable: true, "later");
+        Assert.NotEmpty(inherited);
         Assert.All(inherited, file => Assert.Contains("file:" + file, fileSystem.Operations));
-
-        static void Write(string path, bool durable, string text)
-        {
-            using var directory = new MMapDirectory(path);
-            using var writer = new IndexWriter(directory, new IndexWriterConfig { DurableCommits = durable, MergePolicy = NoMergePolicy.Instance });
-            var document = new LeanDocument();
-            document.Add(new TextField("body", text));
-            writer.AddDocument(document);
-            writer.Commit();
-        }
     }
 
+    private static void Write(string path, bool durable, string text)
+    {
+        using var directory = new MMapDirectory(path);
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { DurableCommits = durable, MergePolicy = NoMergePolicy.Instance });
+        var document = new LeanDocument();
+        document.Add(new TextField("body", text));
+        writer.AddDocument(document);
+        writer.Commit();
+    }
+
+    /// <summary>Verifies that reopening a generation already made durable by this process does not baseline it again.</summary>
     [Fact(DisplayName = "Durable Commit: Same-Process Reopen Reuses Established Baseline")]
     public void DurableCommit_SameProcessReopen_ReusesEstablishedBaseline()
     {

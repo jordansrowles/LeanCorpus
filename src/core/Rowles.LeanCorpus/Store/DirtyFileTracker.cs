@@ -100,7 +100,7 @@ internal static class DirtyFileTracker
     /// <summary>
     /// Establishes the one-time baseline required when a process first opens an existing commit.
     /// A commit already made durable by this process does not need to be registered again. The same generation in a
-    /// commit file of another size or time is not that commit: another index can have taken the place of this one.
+    /// commit file of another size, time or content is not that commit: another index can have taken the place of this one.
     /// </summary>
     /// <returns>Whether a baseline was required and how many inherited files it examined and registered.</returns>
     internal static DurabilityBaselineResult RequireDurabilityBaseline(
@@ -114,7 +114,7 @@ internal static class DirtyFileTracker
         int registered = 0;
         lock (state.SyncRoot)
         {
-            if (state.DurableCommit is { } durable && durable == new DurableCommit(generation, CommitStamp(directory, generation)))
+            if (state.DurableCommit is { } durable && durable == ReadCommit(directory, generation))
                 return new DurabilityBaselineResult(Required: false, FilesExamined: 0, FilesRegistered: 0);
 
             foreach (string fileName in referencedFileNames)
@@ -137,13 +137,16 @@ internal static class DirtyFileTracker
         string directory = CanonicaliseDirectory(directoryPath);
         var state = s_directories.GetOrAdd(directory, static _ => new DirectoryDirtyState());
         lock (state.SyncRoot)
-            state.DurableCommit = new DurableCommit(generation, CommitStamp(directory, generation));
+            state.DurableCommit = ReadCommit(directory, generation);
     }
 
-    private static FileStamp CommitStamp(string directory, int generation)
+    // File times move in steps of several milliseconds, so two commits written together can share one. The content
+    // tells them apart: it has a checksum of each segment's metadata.
+    private static DurableCommit ReadCommit(string directory, int generation)
     {
-        try { return FileStamp.Of(Path.Combine(directory, $"segments_{generation}")); }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { return default; }
+        string path = Path.Combine(directory, $"segments_{generation}");
+        try { return new DurableCommit(generation, FileStamp.Of(path), Util.Crc32.Compute(FileOpenRetry.ReadAllBytes(path))); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { return new DurableCommit(generation, default, 0); }
     }
 
     internal static void MarkSynced(DirtyFile file)
@@ -180,7 +183,7 @@ internal static class DirtyFileTracker
     internal readonly record struct DirtyFile(string Path, long Version);
     internal readonly record struct DurabilityBaselineResult(bool Required, int FilesExamined, int FilesRegistered);
     private readonly record struct Entry(long Version);
-    private readonly record struct DurableCommit(int Generation, FileStamp Stamp);
+    private readonly record struct DurableCommit(int Generation, FileStamp Stamp, uint Checksum);
 
     private sealed class DirectoryDirtyState
     {
