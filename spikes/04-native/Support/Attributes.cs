@@ -40,3 +40,16 @@ internal sealed class NativeProjectAssemblyAttribute(Type anchor) : Attribute
     /// <summary>Namespaces to leave out, with everything below them.</summary>
     public string[]? Except { get; set; }
 }
+
+/// <summary>Review the disposal policy for a handle result, or record a behavioural contract for an export.</summary>
+[AttributeUsage(AttributeTargets.Assembly, AllowMultiple = true)]
+internal sealed class NativeContractAttribute(string symbol) : Attribute
+{
+    public string Symbol => symbol;
+    public bool Owns { get; set; }
+    public string? Meaning { get; set; }
+}
+
+/// <summary>The method calls this delegate synchronously and never retains it.</summary>
+[AttributeUsage(AttributeTargets.Parameter)]
+internal sealed class NativeSynchronousAttribute : Attribute;

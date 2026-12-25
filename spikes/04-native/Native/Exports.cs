@@ -144,3 +144,27 @@ internal static unsafe class Exports
     public static string? StoredValue(NativeSearcher searcher, int document, string field) =>
         searcher.Searcher.GetStoredFields(document, new HashSet<string> { field }).TryGetValue(field, out var values) && values.Count > 0 ? values[0] : null;
 }
+
+internal static class Collections
+{
+    [NativeExport("lc_field_analysers_new")]
+    public static Dictionary<string, IAnalyser> Create() => new(StringComparer.Ordinal);
+
+    /// <summary>Keep the analyser alive while the configuration or writer uses it. Duplicate fields fail.</summary>
+    [NativeExport("lc_field_analysers_add")]
+    public static void Add(Dictionary<string, IAnalyser> map, string field, IAnalyser analyser) => map.Add(field, analyser);
+
+    [NativeExport("lc_field_analysers_get")]
+    public static IAnalyser Get(Dictionary<string, IAnalyser> map, string field) => map[field];
+
+    [NativeExport("lc_searcher_suggest")]
+    public static IReadOnlyList<(string, int)> Suggest(NativeSearcher searcher, string prefix, string field, int topN) =>
+        searcher.Searcher.Suggest(prefix, field, topN);
+
+    [NativeExport("lc_suggestions_count")]
+    public static int Count(IReadOnlyList<(string, int)> suggestions) => suggestions.Count;
+
+    /// <summary>Release the copied term with lc_buffer_free.</summary>
+    [NativeExport("lc_suggestions_get")]
+    public static (string Term, int DocFreq) Get(IReadOnlyList<(string, int)> suggestions, int index) => suggestions[index];
+}

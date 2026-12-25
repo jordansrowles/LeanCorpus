@@ -2,6 +2,23 @@
 
 24 December 2026. Branch `4.3/native-abi-spike`, based on PR #208 at `82022dd3b`. Spike code only: the engine is unchanged and nothing here is release-facing.
 
+## Follow-up on 25 December
+
+[Contract experiments and limits](CONTRACTS.md) extend the chosen projection to **209 functions**,
+28 written and 181 of 205 members projected. The eight additions cover field analysers and suggestions.
+The generator now requires ownership decisions for selected object returns and checks declared meaning
+and explicit defaults. Zoo exercises the other shapes. ABI 0.1 remains experimental.
+
+[Implementation review and behavioural checks](SEMANTICS.md) caught the original unit
+change behind an identical header and lock. A second Native AOT library returned 180,000
+instead of 180. The follow-up recognises the harmless multiplication swap, catches the input-7
+regression and labels potential virtual dispatch paths separately. All 24 Zoo
+expectations passed. Keep warnings advisory because a possible target can be
+unused. The chosen engine scan is read-only.
+
+The remainder records the **24 December baseline** (local checkpoint `d1f6f18c0`).
+Counts, gaps, platform tests and timings below describe that version.
+
 ## Answer
 
 Most of the .NET API can be generated as a C ABI without the engine knowing. The recommendation is our own small Roslyn generator with a chosen list of engine types, not an off-the-shelf tool and not the whole API.

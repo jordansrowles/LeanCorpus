@@ -37,7 +37,29 @@ documents = [json.loads(line) for line in take(stored).splitlines()]
 assert added.value == 5000 and result.total_hits == 5000 and "naïve" in documents[0]["body"][0], (result.total_hits, documents[:1])
 try: new("lc_query_parse", *text("body"), *text("(open"), None); raise AssertionError("no error")
 except RuntimeError as error: print("python error:", error)
-for handle in (query, searcher, options, mapping): call("lc_free", handle)
+suggestions = new("lc_searcher_suggest", searcher, *text("docu"), *text("body"), 5)
+size, freq, term = c.c_int32(), c.c_int32(), Buffer()
+call("lc_suggestions_count", suggestions, c.byref(size))
+assert size.value == 1
+call("lc_suggestions_get", suggestions, 0, c.byref(term), c.byref(freq))
+assert (take(term), freq.value) == (b"document", 5000)
+assert lib.lc_suggestions_get(suggestions, 1, c.byref(term), c.byref(freq), None) != 0
+for handle in (suggestions, query, searcher, options, mapping): call("lc_free", handle)
 call("lc_index_close", index, -1)
 live = c.c_int32(); call("lc_live_handles", c.byref(live)); assert live.value == 0
 print("python ok,", result.total_hits, "hits,", documents[0])
+
+# A configuration exposes the same dictionary, with borrowed analyser handles.
+config = new("lc_writer_config_new")
+analysers = new("lc_field_analysers_new")
+analyser = new("lc_standard_analyser_new", 256, None, c.c_size_t(0))
+call("lc_field_analysers_add", analysers, *text("body"), analyser)
+assert lib.lc_field_analysers_add(analysers, *text("body"), analyser, None) == 1
+call("lc_writer_config_set_field_analysers", config, analysers)
+view = new("lc_writer_config_get_field_analysers", config)
+borrowed = new("lc_field_analysers_get", view, *text("body"))
+for handle in (borrowed, view, config, analysers, analyser):
+    call("lc_free", handle)
+call("lc_live_handles", c.byref(live))
+assert live.value == 0
+print("field analysers ok")

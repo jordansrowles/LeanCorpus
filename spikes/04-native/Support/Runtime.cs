@@ -2,6 +2,9 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 
+[assembly: NativeAbi.NativeContract("~list_get_object", Owns = false)]
+[assembly: NativeAbi.NativeContract("~cancel_new", Owns = true)]
+
 namespace NativeAbi;
 
 /// <summary>

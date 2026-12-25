@@ -114,7 +114,15 @@ namespace NativeAbi.Generator
                 }
             }
 
-            var mapper = new TypeMapper(library, handles, structs);
+            var mapper = new TypeMapper(library, handles, structs) { RequireOwnership = !whole };
+            foreach (var a in compilation.Assembly.GetAttributes().Where(x => x.AttributeClass?.Name == "NativeContractAttribute"))
+            {
+                var name = Named(a.ConstructorArguments[0].Value);
+                if (mapper.Contracts.ContainsKey(name))
+                    context.ReportDiagnostic(Diagnostic.Create(Unsupported, null, name, "duplicate contract"));
+                mapper.Contracts[name] = (a.NamedArguments.FirstOrDefault(x => x.Key == "Owns").Value.Value as bool?,
+                    a.NamedArguments.FirstOrDefault(x => x.Key == "Meaning").Value.Value as string);
+            }
             var exports = new List<Export>();
             var skipped = new SortedDictionary<string, int>(StringComparer.Ordinal);
             var skippedMembers = new StringBuilder();
@@ -162,12 +170,18 @@ namespace NativeAbi.Generator
                                 if (taken.Contains(symbol)) { Count(skipped, "name clash"); continue; }
                             }
                             var reason = Project(mapper, type, prefix, member, accessor, symbol, identity, exports);
+                            if (reason == "declare handle ownership" && mapper.RequireOwnership)
+                                context.ReportDiagnostic(Diagnostic.Create(Unsupported, null, symbol, reason));
                             if (reason != null) skippedMembers.Append(identity + "\t" + reason + "\n");
                             if (reason == null) taken.Add(symbol); else Count(skipped, reason.StartsWith("type outside", StringComparison.Ordinal) ? "type outside the ABI" : reason.StartsWith("collection of", StringComparison.Ordinal) ? "collection of unsupported type" : reason.StartsWith("optional", StringComparison.Ordinal) ? "optional of unsupported type" : reason.StartsWith("tuple with", StringComparison.Ordinal) ? "tuple with unsupported part" : reason);
                         }
                     }
                 }
             }
+
+            if (!whole)
+                foreach (var unused in mapper.Contracts.Keys.Where(k => exports.All(e => e.Symbol != k)))
+                    context.ReportDiagnostic(Diagnostic.Create(Unsupported, null, unused, "contract without an export"));
 
             // C has one namespace for functions and types.
             var typeNames = new HashSet<string>(mapper.UsedHandles.Concat(mapper.UsedEnums.Keys).Concat(structTypes.Select(x => x.Name)), StringComparer.Ordinal);
@@ -305,6 +319,7 @@ namespace NativeAbi.Generator
                 native.AddRange(s.Parameters);
                 before.Append("        var self_ = global::NativeAbi.NativeHandles.Get<" + TypeMapper.Cs(self) + ">(self, \"self\");\n");
             }
+            var after = new StringBuilder();
             var arguments = new List<string>();
             foreach (var p in method.Parameters)
             {
@@ -312,10 +327,28 @@ namespace NativeAbi.Generator
                 if (reason != null) return reason;
                 native.AddRange(m.Parameters);
                 if (m.Before.Length > 0) before.Append("        " + m.Before + "\n");
+                after.Append(m.After);
                 arguments.Add(m.Argument);
             }
+            mapper.Contracts.TryGetValue(symbol, out var contract);
+            if (contract.Owns.HasValue) owns = contract.Owns.Value;
             var why = mapper.TryReturn(returns ?? method.ReturnType, owns, new HashSet<string>(native.Select(n => n.Name)), out var r);
             if (why != null) return why;
+            if (r.Handle && method.MethodKind != MethodKind.Constructor && !contract.Owns.HasValue)
+                return "declare handle ownership";
+            if (contract.Owns.HasValue && (!r.Handle || method.MethodKind == MethodKind.Constructor))
+                return "ownership applies only to non-constructor handle results";
+            var terms = new List<string>();
+            if (r.Handle) terms.Add(owns ? "owned" : "borrowed");
+            if (contract.Meaning != null) terms.Add("meaning=" + SymbolDisplay.FormatLiteral(contract.Meaning, true));
+            foreach (var p in method.Parameters)
+            {
+                if (p.HasExplicitDefaultValue)
+                    terms.Add(p.Name + "=" + (p.ExplicitDefaultValue == null ? "default" : SymbolDisplay.FormatPrimitive(p.ExplicitDefaultValue, true, false)));
+                if (p.RefKind == RefKind.Ref || p.RefKind == RefKind.Out) terms.Add(p.Name + "=" + p.RefKind);
+                if (p.Type.TypeKind == TypeKind.Delegate) terms.Add(p.Name + "=synchronous");
+            }
+            var detail = string.Join(", ", terms);
             var seen = new HashSet<string>();
             foreach (var n in native.Concat(r.Parameters)) while (!seen.Add(n.Name)) return "parameter name clash";
             native.AddRange(r.Parameters);
@@ -334,9 +367,11 @@ namespace NativeAbi.Generator
                 + "    [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]\n"
                 + "    private static void body_" + symbol + "(" + csParameters + ")\n    {\n"
                 + (r.Check.Length > 0 ? "        " + r.Check + "\n" : "") + before
-                + "        " + (isVoid ? "" : "var returned_ = ") + expression + ";\n" + (isVoid ? "" : "        " + r.Store + "\n") + "    }\n";
-            var signature = "int32_t " + symbol + "(" + string.Concat(native.Select(n => n.CType + " " + n.Name + ", ")) + mapper.Prefix + "error** error)";
-            exports.Add(new Export { Symbol = symbol, Identity = identity, CSignature = signature, CsCode = cs, Origin = origin, Header = Summary(documented ?? method) + (mapper.Prefix + "api ").ToUpperInvariant() + signature + ";\n" });
+                + "        " + (isVoid ? "" : "var returned_ = ") + expression + ";\n" + (isVoid ? "" : "        " + r.Store + "\n") + (after.Length == 0 ? "" : "        " + after + "\n") + "    }\n";
+            var signature = "int32_t " + symbol + "(" + string.Concat(native.Select(n => (n.CType.Contains("$") ? n.CType.Replace("$", n.Name) : n.CType + " " + n.Name) + ", ")) + mapper.Prefix + "error** error)";
+            exports.Add(new Export { Symbol = symbol, Identity = identity, CSignature = signature + (detail.Length == 0 ? "" : " | " + detail),
+                CsCode = cs, Origin = origin, Header = Summary(documented ?? method)
+                + (detail.Length == 0 ? "" : "/* " + detail.Replace("*/", "* /") + " */\n") + (mapper.Prefix + "api ").ToUpperInvariant() + signature + ";\n" });
             return null;
         }
 

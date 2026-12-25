@@ -1,7 +1,7 @@
 """Changes the unrelated library in one way at a time and checks what the lock file says about it.
 
 Each case: name, file, text to replace, replacement, expected diagnostics (empty means a silent, clean build)."""
-import concurrent.futures as cf, os, pathlib, re, shutil, subprocess, sys
+import tempfile, os, pathlib, re, shutil, subprocess, sys
 
 here = pathlib.Path(__file__).resolve().parent; spikes = here.parent; work = spikes / "out/cases"
 M, X = "Model/Zoo.cs", "Native/Exports.cs"
@@ -27,12 +27,19 @@ CASES = [
     ("array of a sized struct", X, "ReadOnlySpan<Point> path", "ReadOnlySpan<Stats> path", "LCN001 LCN003"),
     ("library status removed", X, ', "cage_locked")', ")", "LCN008"),
 ]
+CONTRACTS = [
+    ("default changes", M, "int portions = 3", "int portions = 4", "LCN004"),
+    ("declared units change", X, 'Meaning = "seconds"', 'Meaning = "minutes"', "LCN004"),
+    ("ownership changes", X, 'alias", Owns = false', 'alias", Owns = true', "LCN004"),
+    ("missing ownership", X, '[assembly: NativeContract("zoo_ticket_alias", Owns = false)]', "", "LCN001 LCN003"),
+    ("undeclared unit change is invisible", M, "portions * 60", "portions * 60000", ""),
+]
 env = os.environ | {"DOTNET_ROOT": os.path.expanduser("~/.dotnet"), "MSBUILDDISABLENODEREUSE": "1"}
 
 def make(number, edits):
-    folder = work / str(number); shutil.rmtree(folder, ignore_errors=True)
+    folder = work / str(number)
     for part in ("Model", "Native"): shutil.copytree(here / part, folder / part)
-    shutil.copy(spikes / "out/abi-zoo/native-abi.lock", folder / "Native")
+    shutil.copy(baseline, folder / "Native")
     project = folder / "Native/ZooNative.csproj"
     text = project.read_text().replace("../../04-native", str(spikes / "04-native"))
     text = re.sub(r"<ProjectReference Include=\"[^\"]*Generator[^>]*/>", f'<Analyzer Include="{spikes}/artifacts/bin/NativeAbi.Generator/release/NativeAbi.Generator.dll" />', text)
@@ -42,19 +49,25 @@ def make(number, edits):
     return folder
 
 def dotnet(folder, *arguments):
-    return subprocess.run([env["DOTNET_ROOT"] + "/dotnet", *arguments, str(folder / "Native"), "-c", "Release", "-m:1", "-nologo", "-v:q", f"-p:ArtifactsPath={folder}/artifacts"], env=env, capture_output=True, text=True).stdout
+    return subprocess.run([env["DOTNET_ROOT"] + "/dotnet", *arguments, str(folder / "Native"), "-c", "Release", "-m:1", "-nologo", "-v:q", f"-p:ArtifactsPath={folder}/artifacts"], env=env, capture_output=True, text=True)
 
 def run(item):
     number, (name, file, old, new, expected) = item
-    output = dotnet(make(number, [(file, old, new)]), "build")
+    result = dotnet(make(number, [(file, old, new)]), "build")
+    output = result.stdout + result.stderr
     codes = " ".join(sorted(set(re.findall(r"LCN\d+", output)))); other = set(re.findall(r"error (?!LCN)(\w+)", output))
     first = re.search(r"(?:error|warning) LCN\d+: (.*?) \[/", output)
     # A break must fail the build, and anything else must not.
-    failed = "error" in output; right = codes == expected and failed == any(c not in ("LCN009", "LCN010") for c in codes.split()) and not (other and not codes)
+    failed = result.returncode != 0; right = codes == expected and failed == any(c not in ("LCN009", "LCN010") for c in codes.split()) and not other
     return right, f"{'ok  ' if right else 'BAD '} {'stops' if failed else 'builds'} {name:44} {codes or '-':16} {first[1][:110] if first else ''}{'' if right else ' expected ' + expected + ' other ' + str(other)}"
 
-with cf.ThreadPoolExecutor(2) as pool: results = list(pool.map(run, enumerate(CASES)))
+focused = "--contracts-only" in sys.argv
+baseline = spikes / "out/abi-zoo/native-abi.lock" if len(sys.argv) < 3 else pathlib.Path(sys.argv[2])
+work = pathlib.Path(tempfile.mkdtemp(prefix="lock-", dir=spikes / "out"))
+results = [run(item) for item in enumerate(CONTRACTS if focused else CASES + CONTRACTS)]
 print("\n".join(line for _, line in results))
+
+if focused: sys.exit(not all(r for r, _ in results))
 
 # A client built before the change must still work with a library that was renumbered and grew.
 folder = make("grown", [CASES[2][1:4], CASES[10][1:4]])

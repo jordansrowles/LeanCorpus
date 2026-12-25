@@ -15,6 +15,7 @@ namespace NativeAbi.Generator
     {
         public List<NativeParameter> Parameters = new List<NativeParameter>();
         public string Before = "";      // statements that convert to the managed value
+        public string After = "";       // commit ref and out values only after success
         public string Argument;         // expression passed to the managed member
     }
 
@@ -22,6 +23,7 @@ namespace NativeAbi.Generator
     internal sealed class MarshalledReturn
     {
         public List<NativeParameter> Parameters = new List<NativeParameter>();
+        public bool Handle;
         public string Store = "";       // statement storing "value" into the out parameters
         public string Check = "";       // null checks on the out parameters
     }

@@ -13,6 +13,8 @@ namespace NativeAbi.Generator
         private readonly Dictionary<ITypeSymbol, string> _handles;
         private readonly Dictionary<ITypeSymbol, (string Name, bool Sized)> _structs;
         public readonly SortedDictionary<string, INamedTypeSymbol> UsedEnums = new SortedDictionary<string, INamedTypeSymbol>(StringComparer.Ordinal);
+        public readonly Dictionary<string, (bool? Owns, string Meaning)> Contracts = new Dictionary<string, (bool?, string)>();
+        public bool RequireOwnership;
         public readonly string Prefix;
         public readonly SortedSet<string> UsedHandles = new SortedSet<string>(StringComparer.Ordinal);
 
@@ -141,6 +143,36 @@ namespace NativeAbi.Generator
                     : "if (" + n0 + " == null) throw new global::System.ArgumentNullException(\"" + n0 + "\"); var v_" + n0 + " = *" + n0 + ";";
                 return null;
             }
+            var name = Snake(p.Name);
+            if (IsKeyword(name)) name += "_";
+            if ((p.RefKind == RefKind.Ref || p.RefKind == RefKind.Out) && TryPlain(p.Type, out var c, out var cs)
+                && p.Type.TypeKind != TypeKind.Enum && p.Type.SpecialType != SpecialType.System_IntPtr)
+            {
+                bool input = p.RefKind == RefKind.Ref;
+                var local = "v_" + name;
+                m = new Marshalled
+                {
+                    Before = $"if ({name} == null) throw new global::System.ArgumentNullException(nameof({name})); "
+                        + Cs(p.Type) + " " + local + (input ? " = " + ToManaged(p.Type, "(*" + name + ")") : "") + ";",
+                    Argument = (input ? "ref " : "out ") + local,
+                    After = "*" + name + " = " + FromManaged(p.Type, local) + "; "
+                };
+                m.Parameters.Add(new NativeParameter { CType = c + "*", CsType = cs + "*", Name = name });
+                return null;
+            }
+            if (p.RefKind == RefKind.None && p.Type.ToDisplayString() == "System.Func<int, int>"
+                && p.GetAttributes().Any(a => a.AttributeClass?.Name == "NativeSynchronousAttribute"))
+            {
+                // Caller keeps both pointers live through the call. No exceptions may cross back from C.
+                m = new Marshalled
+                {
+                    Before = $"if ({name} == null) throw new global::System.ArgumentNullException(nameof({name}));",
+                    Argument = $"item_ => {name}({name}_context, item_)"
+                };
+                m.Parameters.Add(new NativeParameter { CType = "int32_t (*$)(void*, int32_t)", CsType = "delegate* unmanaged[Cdecl]<nint, int, int>", Name = name });
+                m.Parameters.Add(new NativeParameter { CType = "void*", CsType = "nint", Name = name + "_context" });
+                return null;
+            }
             if (p.RefKind != RefKind.None) return "passed by reference";
             return TryParameter(p.Type, p.Name, p.NullableAnnotation == NullableAnnotation.Annotated, out m);
         }
@@ -192,7 +224,7 @@ namespace NativeAbi.Generator
                 m.Argument = "(" + name + " == null ? default(" + Cs(inner) + "?) : " + ToManaged(inner, "(*" + name + ")") + ")";
                 return null;
             }
-            if (TryElement(t, out var element, out var shape))
+            if (!_handles.ContainsKey(t) && TryElement(t, out var element, out var shape))
             {
                 string elementCs, elementC, helper;
                 if (_structs.TryGetValue(element, out var es)) { if (es.Sized) return "array of a sized struct, which could never grow"; elementC = es.Name; elementCs = Cs(element); helper = "Values"; }
@@ -274,14 +306,14 @@ namespace NativeAbi.Generator
                 Out("bool", "byte", "has_" + name, "(byte)(" + value + ".HasValue ? 1 : 0)");
                 return null;
             }
-            if (TryElement(t, out var element, out var shape) && shape != "span" && shape != "rospan" && !(t is INamedTypeSymbol mem && mem.Name.EndsWith("Memory", StringComparison.Ordinal)))
+            if (!_handles.ContainsKey(t) && TryElement(t, out var element, out var shape) && shape != "span" && shape != "rospan" && !(t is INamedTypeSymbol mem && mem.Name.EndsWith("Memory", StringComparison.Ordinal)))
             {
                 if (!(TryPlain(element, out _, out _) || element.SpecialType == SpecialType.System_String || TryHandle(element, out _)))
                     return "collection of " + element.ToDisplayString();
                 Out(Prefix + "list*", "nint", name, "global::NativeAbi.NativeHandles.AddList(" + value + ")"); UsedHandles.Add(Prefix + "list");
                 return null;
             }
-            if (TryHandle(t, out c)) { Out(c + "*", "nint", name, "global::NativeAbi.NativeHandles.Add(" + value + ", " + (owns ? "true" : "false") + ")"); return null; }
+            if (TryHandle(t, out c)) { made.Handle = true; Out(c + "*", "nint", name, "global::NativeAbi.NativeHandles.Add(" + value + ", " + (owns ? "true" : "false") + ")"); return null; }
             return Unsupported(t);
         }
 

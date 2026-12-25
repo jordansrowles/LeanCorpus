@@ -24,3 +24,37 @@ public sealed class Park
     /// <summary>Counts the animals and names the first one.</summary>
     public (int Count, string? First) Summary() => (_animals.Count, _animals.FirstOrDefault()?.Name);
 }
+
+public sealed class Box<T>(T value)
+{
+    public T Value => value;
+}
+
+public sealed class Ticket : IDisposable
+{
+    public bool Closed { get; private set; }
+    public Ticket Alias() => this;
+    public IReadOnlyList<Ticket> Tickets => [this];
+    public Ticket Fresh => new();
+    public void Dispose() => Closed = true;
+}
+
+public static class Feeding
+{
+    public static int Duration(int portions = 3) => checked(portions * 60);
+
+    public static void Divide(ref int food, int animals, out int remainder)
+    {
+        remainder = food % animals;
+        food /= animals;
+        if (animals < 0) throw new ArgumentOutOfRangeException(nameof(animals));
+    }
+
+    public static T Apply<T>(T value, Func<T, T> convert) => convert(value);
+
+    public static async Task<int> CountAsync(int amount, CancellationToken cancel)
+    {
+        await Task.Delay(20, cancel);
+        return amount >= 0 ? amount : throw new ArgumentOutOfRangeException(nameof(amount));
+    }
+}
