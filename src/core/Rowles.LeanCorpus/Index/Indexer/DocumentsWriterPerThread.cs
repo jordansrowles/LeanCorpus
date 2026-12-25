@@ -347,13 +347,14 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         for (int i = 1; i < doc.Fields.Count; i++)
         {
             IField field = doc.Fields[i];
-            if (field.Boost == 1.0f)
+            if (field.Boost == 1.0f) // NOSONAR S1244: exactly 1 means no boost, and is not kept
                 continue;
 
             for (int j = 0; j < i; j++)
             {
                 float earlier = doc.Fields[j].Boost;
-                if (earlier != 1.0f && Math.Abs(earlier - field.Boost) > 1e-6f && doc.Fields[j].Name == field.Name)
+                if (earlier != 1.0f // NOSONAR S1244: exactly 1 means no boost
+                    && Math.Abs(earlier - field.Boost) > 1e-6f && doc.Fields[j].Name == field.Name)
                     throw new InvalidOperationException(
                         $"Document field '{field.Name}' was indexed multiple times with conflicting boosts ({earlier} and {field.Boost}). Use one consistent boost per field per document.");
             }
