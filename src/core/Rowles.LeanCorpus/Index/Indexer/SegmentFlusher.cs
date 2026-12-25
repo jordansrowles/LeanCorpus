@@ -1284,7 +1284,8 @@ internal static class SegmentFlusher
             {
                 var field = keysBuf[idx];
                 var old = buffer.DocTokenCounts[field];
-                var reordered = new int[old.Length];
+                // A field that only early documents have is shorter than the segment.
+                var reordered = new int[n];
                 for (int i = 0; i < n; i++)
                 {
                     int oldDoc = sortPerm[i];
