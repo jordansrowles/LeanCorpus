@@ -354,7 +354,8 @@ internal sealed class LeanCorpusIndexHandleCache : IDisposable, IAsyncDisposable
         internal LeanCorpusIndexHandle? Handle => _handle;
 
         // Called only under Gate. Before installation the old index wins. Once installed,
-        // the staged schema travels with the new directory until publication completes.
+        // the staged schema travels with the new directory until publication completes. The old
+        // index is kept until the new one can be read, and comes back when it cannot.
         internal void RecoverReplacement()
         {
             if (_handle is not null)
@@ -367,13 +368,39 @@ internal sealed class LeanCorpusIndexHandleCache : IDisposable, IAsyncDisposable
                 Directory.Move(previous, live);
 
             string staged = Path.Combine(live, "pending-schema.json");
+            bool replaced = Directory.Exists(previous);
+            bool readable = !replaced || IsReadable(live);
+            if (!readable && File.Exists(staged))
+            {
+                RestorePrevious();
+                return;
+            }
+
             if (File.Exists(staged))
                 LeanCorpusSchemaStore.PublishReplacement(paths);
 
             if (Directory.Exists(pending))
                 Directory.Delete(pending, recursive: true);
-            if (Directory.Exists(previous) && HasCommit(live))
+            if (replaced && readable && Directory.Exists(previous))
                 Directory.Delete(previous, recursive: true);
+        }
+
+        /// <summary>Puts the index that a rebuild moved aside back in place of its replacement, which holds no content yet.</summary>
+        internal void RestorePrevious()
+        {
+            string live = paths.IndexDirectory;
+            string pending = live + ".rebuild";
+            if (Directory.Exists(pending))
+                Directory.Delete(pending, recursive: true);
+            Directory.Move(live, pending);
+            Directory.Move(live + ".replaced", live);
+            Directory.Delete(pending, recursive: true);
+        }
+
+        private static bool IsReadable(string path)
+        {
+            try { return IndexRecovery.RecoverLatestCommit(path, cleanupOrphans: false) is not null; }
+            catch (Exception exception) when (exception is IOException or InvalidDataException) { return false; }
         }
 
         internal LeanCorpusIndexHandle Open(bool createIfMissing, LeanCorpusSchemaManifest? manifest = null)
@@ -454,8 +481,9 @@ internal sealed class LeanCorpusIndexHandleCache : IDisposable, IAsyncDisposable
             _handle = null;
         }
 
-        private static bool HasCommit(string path)
-            => Directory.Exists(path) && Directory.EnumerateFiles(path, "segments_*").Any();
+        // A temporary or prepared commit file that an interrupted write left behind is not an index.
+        internal static bool HasCommit(string path)
+            => Directory.Exists(path) && IndexRecovery.FindCommitFiles(path).Count > 0;
     }
 }
 

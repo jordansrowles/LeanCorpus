@@ -80,8 +80,12 @@ internal sealed class SwitchableFailureInjector : ILeanCorpusFailureInjector
 {
     public LeanCorpusFailurePoint? Point { get; set; }
 
+    /// <summary>Gets or sets an action run at every point, before any failure.</summary>
+    public Action<LeanCorpusFailurePoint>? Reached { get; set; }
+
     public void Check(LeanCorpusFailurePoint point)
     {
+        Reached?.Invoke(point);
         if (Point == point)
         {
             Point = null;

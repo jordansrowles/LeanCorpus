@@ -168,6 +168,53 @@ public sealed class ProviderIntegrationTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RebuildKeepsThePreviousIndexWhenItsReplacementCannotBeOpened(bool interrupted)
+    {
+        await using var fixture = new ProviderFixture();
+        Assert.True(await fixture.Indexes.CreateAsync(fixture.Profile));
+        Assert.True(await fixture.Documents.AddOrUpdateDocumentsAsync(fixture.Profile, [Article("original", "coastline")]));
+        var paths = fixture.Paths.Resolve(fixture.Profile.IndexFullName);
+        fixture.Failures.Reached = point =>
+        {
+            if (point != LeanCorpusFailurePoint.ReplacementInstalled)
+                return;
+            foreach (string commit in Directory.GetFiles(paths.IndexDirectory, "segments_*"))
+                File.WriteAllText(commit, "not a LeanCorpus commit");
+        };
+        if (interrupted)
+            fixture.Failures.Point = LeanCorpusFailurePoint.ReplacementInstalled;
+
+        Assert.False(await fixture.Indexes.RebuildAsync(fixture.Profile));
+        fixture.Failures.Reached = null;
+        await fixture.RestartAsync();
+
+        Assert.True(await fixture.Indexes.ExistsAsync(fixture.Profile.IndexFullName));
+        Assert.Equal("original", Assert.Single((await fixture.Search.SearchAsync(fixture.Profile, "coastline", 0, 10)).ContentItemIds));
+        Assert.False(Directory.Exists(paths.IndexDirectory + ".replaced"));
+        Assert.True((await fixture.Schemas.ReadAsync(paths.SchemaPath)).Fields.Count > 0);
+    }
+
+    [Theory]
+    [InlineData("segments_1.tmp")]
+    [InlineData("segments_1.pending")]
+    public async Task ALeftoverCommitFileIsNotAnIndex(string leftover)
+    {
+        await using var fixture = new ProviderFixture();
+        Assert.True(await fixture.Indexes.CreateAsync(fixture.Profile));
+        await fixture.RestartAsync();
+        var paths = fixture.Paths.Resolve(fixture.Profile.IndexFullName);
+        foreach (string file in Directory.GetFiles(paths.IndexDirectory))
+            File.Delete(file);
+        await File.WriteAllTextAsync(Path.Combine(paths.IndexDirectory, leftover), "", TestContext.Current.CancellationToken);
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => fixture.Handles.WithSearcherAsync(paths, _ => true));
+        Assert.False(await fixture.Indexes.ExistsAsync(fixture.Profile.IndexFullName));
+        Assert.True(File.Exists(Path.Combine(paths.IndexDirectory, leftover)));
+    }
+
+    [Theory]
     [InlineData("DuringCursorWrite")]
     [InlineData("AfterCursorFlushBeforePublish")]
     public async Task FailedCursorWritePreservesPublishedState(string point)
