@@ -1,4 +1,5 @@
 using Rowles.LeanCorpus.Document.Fields;
+using Rowles.LeanCorpus.Mapping;
 
 namespace Rowles.LeanCorpus.Linq;
 
@@ -25,4 +26,9 @@ public interface IFieldDescriptor
 
     /// <summary>Whether the field is required by the generated schema.</summary>
     bool IsRequired { get; }
+
+    /// <summary>
+    /// How a date or time is stored in a numeric field. Needed to search a <see cref="DateTimeOffset"/> property.
+    /// </summary>
+    LeanNumericEncoding NumericEncoding => LeanNumericEncoding.None;
 }

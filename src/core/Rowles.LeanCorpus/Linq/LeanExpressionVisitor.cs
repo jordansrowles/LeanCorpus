@@ -1,28 +1,32 @@
 using System.Collections;
+using System.Collections.Frozen;
+using System.Collections.Immutable;
 using System.Globalization;
-using System.Linq;
 using System.Linq.Expressions;
+using System.Reflection;
+using Rowles.LeanCorpus.Codecs.Fst;
 using Rowles.LeanCorpus.Document.Fields;
+using Rowles.LeanCorpus.Mapping;
 using Rowles.LeanCorpus.Search;
 using Rowles.LeanCorpus.Search.Queries;
+using Rowles.LeanCorpus.Search.Scoring;
 
 namespace Rowles.LeanCorpus.Linq;
 
 /// <summary>
-/// Translates a LINQ <see cref="Expression"/> tree — typically an
-/// <c>Expression&lt;Func&lt;TDocument, bool&gt;&gt;</c> — into a
-/// LeanCorpus <see cref="Query"/> tree suitable for
-/// <see cref="Search.Searcher.IndexSearcher.Search(Query, int)"/>.
+/// Translates a LINQ predicate, typically an <c>Expression&lt;Func&lt;TDocument, bool&gt;&gt;</c>, into a
+/// <see cref="Query"/> for <see cref="Search.Searcher.IndexSearcher.Search(Query, int)"/>.
 /// </summary>
 /// <remarks>
-/// The struct is allocated on the stack; the returned <see cref="Query"/>
-/// objects are the only heap allocations in the translation path.
-/// Field lookups are delegated to a <see cref="Func{T, TResult}"/>
-/// that is expected to be a source-generator-emitted switch expression
-/// (JIT-compiled to a jump table, zero allocation).
+/// A predicate either finds the documents it would match in memory or is refused with a
+/// <see cref="NotSupportedException"/>. Text is compared ordinally, as the index stores it, and a comparison
+/// on an analysed text field is made against its terms.
 /// </remarks>
 public readonly struct LeanExpressionVisitor
 {
+    /// <summary>The most values a collection may hold in <c>collection.Contains(d.Field)</c>.</summary>
+    private const int MaxInSetTerms = 10_000;
+
     private readonly Func<string, IFieldDescriptor?>? _fieldResolver;
 
     /// <summary>
@@ -31,10 +35,9 @@ public readonly struct LeanExpressionVisitor
     /// <param name="fieldResolver">
     /// Maps C# property names to <see cref="IFieldDescriptor"/> instances.
     /// A typical implementation is a switch expression over property names
-    /// returning the corresponding <see cref="Mapping.LeanField{TDoc,TVal}"/>
-    /// or <see cref="Mapping.LeanFieldBinding{TDoc}"/>.
-    /// When <c>null</c>, member accesses that cannot be resolved will throw
-    /// <see cref="NotSupportedException"/>.
+    /// returning the corresponding <see cref="LeanField{TDoc,TVal}"/>
+    /// or <see cref="LeanFieldBinding{TDoc}"/>.
+    /// When <c>null</c>, every field is refused with a <see cref="NotSupportedException"/>.
     /// </param>
     public LeanExpressionVisitor(Func<string, IFieldDescriptor?>? fieldResolver)
     {
@@ -44,14 +47,10 @@ public readonly struct LeanExpressionVisitor
     /// <summary>
     /// Translates an expression tree into a <see cref="Query"/>.
     /// </summary>
-    /// <param name="expression">
-    /// The expression to translate. Typically obtained from
-    /// <c>IQueryable.Expression</c> or an <c>Expression&lt;Func&lt;T, bool&gt;&gt;</c>
-    /// predicate.
-    /// </param>
+    /// <param name="expression">A predicate lambda, or its body.</param>
     /// <returns>A <see cref="Query"/> representing the expression.</returns>
     /// <exception cref="NotSupportedException">
-    /// Thrown when an expression node type is not supported by the translator.
+    /// Thrown when the index cannot answer the expression.
     /// </exception>
     /// <exception cref="ArgumentNullException">
     /// Thrown when <paramref name="expression"/> is <c>null</c>.
@@ -59,654 +58,615 @@ public readonly struct LeanExpressionVisitor
     public Query Translate(Expression expression)
     {
         ArgumentNullException.ThrowIfNull(expression);
-
-        // Unwrap any outer Quote nodes added by the provider.
-        while (expression is UnaryExpression { NodeType: ExpressionType.Quote } quote)
-            expression = quote.Operand;
-
-        return Visit(expression);
+        return TranslateAll([expression]);
     }
 
-    private Query Visit(Expression node) => node switch
+    /// <summary>Translates predicates that a document must all match.</summary>
+    internal Query TranslateAll(IEnumerable<Expression> predicates)
     {
-        LambdaExpression lambda => VisitLambda(lambda),
-        BinaryExpression binary => VisitBinary(binary),
-        MethodCallExpression call => VisitMethodCall(call),
-        UnaryExpression unary => VisitUnary(unary),
-        MemberExpression member => VisitMemberPredicate(member),
-        _ => throw new NotSupportedException(
-            $"Expression node type '{node.NodeType}' is not supported in LeanCorpus LINQ queries. Supported operations are: ==, !=, >, >=, <, <=, .Contains(), .StartsWith(), .EndsWith(), &&, ||, and !."),
-    };
+        var required = new List<Query>();
+        var excluded = new List<Query>();
+        foreach (var predicate in predicates)
+            Collect(predicate, required, excluded);
 
-    private Query VisitLambda(LambdaExpression lambda)
-    {
-        // Unwrap the lambda body — strip any nested Quote wrappers.
-        Expression body = lambda.Body;
-        while (body is UnaryExpression { NodeType: ExpressionType.Quote } quote)
-            body = quote.Operand;
-        return Visit(body);
+        if (excluded.Count == 0 && required.Count <= 1)
+            return required.Count == 1 ? required[0] : new MatchAllDocsQuery();
+
+        // Exclusions need something to exclude from.
+        if (required.Count == 0)
+            required.Add(new MatchAllDocsQuery());
+
+        var builder = new BooleanQuery.Builder();
+        foreach (var query in required)
+            builder.Add(query, Occur.Must);
+        foreach (var query in excluded)
+            builder.Add(query, Occur.MustNot);
+        return builder.Build();
     }
 
-    private Query VisitUnary(UnaryExpression unary)
+    /// <summary>Translates a sort key such as <c>d => d.Year</c>.</summary>
+    internal SortField TranslateOrder(Expression key, bool descending)
     {
-        if (unary.NodeType == ExpressionType.Not)
+        if (DocumentMember(key) is not { } member)
+            throw new NotSupportedException(
+                "OrderBy and ThenBy must select a single mapped field, e.g. .OrderBy(d => d.Year).");
+
+        var field = Resolve(member);
+        var sort = field.FieldType switch
         {
-            var inner = Visit(unary.Operand);
-            return new BooleanQuery.Builder()
-                .Add(inner, Occur.MustNot)
-                .Build();
+            FieldType.Numeric => SortField.Numeric(field.Name, descending),
+            FieldType.Int64 => SortField.Int64(field.Name, descending),
+            FieldType.String or FieldType.Text => SortField.String(field.Name, descending),
+            _ => throw new NotSupportedException(
+                $"Field '{field.Name}' of type {field.FieldType} cannot be used for ordering. " +
+                "Only Numeric, Int64, String and Text fields can."),
+        };
+
+        bool canBeNull = !member.Type.IsValueType || Nullable.GetUnderlyingType(member.Type) is not null;
+        return canBeNull && !field.IsRequired ? sort.WithMissingFirst() : sort;
+    }
+
+    #region Logic
+
+    private void Collect(Expression node, List<Query> required, List<Query> excluded)
+    {
+        bool negated = StripNegation(ref node);
+        if (!negated && node is BinaryExpression { NodeType: ExpressionType.AndAlso } and)
+        {
+            Collect(and.Left, required, excluded);
+            Collect(and.Right, required, excluded);
+            return;
         }
 
-        throw new NotSupportedException(
-            $"Unary expression '{unary.NodeType}' is not supported. Use ! for negation.");
+        (negated ? excluded : required).Add(VisitPositive(node));
     }
 
-    private Query VisitBinary(BinaryExpression binary)
+    private void CollectAlternatives(Expression node, BooleanQuery.Builder builder)
     {
-        return binary.NodeType switch
+        if (node is BinaryExpression { NodeType: ExpressionType.OrElse } or)
         {
-            ExpressionType.Equal => VisitEqual(binary.Left, binary.Right),
-            ExpressionType.NotEqual => VisitNotEqual(binary.Left, binary.Right),
-            ExpressionType.GreaterThan => VisitRange(binary.Left, binary.Right, RangeSide.LowerExclusive),
-            ExpressionType.GreaterThanOrEqual => VisitRange(binary.Left, binary.Right, RangeSide.LowerInclusive),
-            ExpressionType.LessThan => VisitRange(binary.Left, binary.Right, RangeSide.UpperExclusive),
-            ExpressionType.LessThanOrEqual => VisitRange(binary.Left, binary.Right, RangeSide.UpperInclusive),
-            ExpressionType.AndAlso => VisitAndAlso(binary.Left, binary.Right),
-            ExpressionType.OrElse => VisitOrElse(binary.Left, binary.Right),
+            CollectAlternatives(or.Left, builder);
+            CollectAlternatives(or.Right, builder);
+            return;
+        }
+
+        builder.Add(TranslateAll([node]), Occur.Should);
+    }
+
+    /// <summary>
+    /// Unwraps lambdas and negations. A <c>!=</c> node stays in place, and is then read as an equality.
+    /// </summary>
+    private static bool StripNegation(ref Expression node)
+    {
+        bool negated = false;
+        while (true)
+        {
+            switch (node)
+            {
+                case UnaryExpression { NodeType: ExpressionType.Quote } quote:
+                    node = quote.Operand;
+                    break;
+                case LambdaExpression lambda:
+                    node = lambda.Body;
+                    break;
+                case UnaryExpression { NodeType: ExpressionType.Not } not:
+                    negated = !negated;
+                    node = not.Operand;
+                    break;
+                case BinaryExpression { NodeType: ExpressionType.NotEqual }:
+                    return !negated;
+                default:
+                    return negated;
+            }
+        }
+    }
+
+    private Query VisitPositive(Expression node)
+    {
+        switch (node)
+        {
+            case BinaryExpression { NodeType: ExpressionType.AndAlso }:
+                return TranslateAll([node]);
+            case BinaryExpression { NodeType: ExpressionType.OrElse }:
+                var alternatives = new BooleanQuery.Builder();
+                CollectAlternatives(node, alternatives);
+                return alternatives.Build();
+            case BinaryExpression binary:
+                return VisitComparison(binary);
+            case MethodCallExpression call:
+                return VisitMethodCall(call);
+            case MemberExpression member when DocumentMember(member) is { } flag && flag.Type == typeof(bool):
+                return Compare(ResolveIndexed(flag), Comparison.Equal, true);
+            default:
+                throw new NotSupportedException(
+                    $"Expression node type '{node.NodeType}' is not supported in LeanCorpus LINQ queries. Supported operations are: ==, !=, >, >=, <, <=, .Contains(), .StartsWith(), .EndsWith(), &&, ||, and !.");
+        }
+    }
+
+    #endregion
+
+    #region Comparisons
+
+    private enum Comparison { Equal, Greater, GreaterOrEqual, Less, LessOrEqual }
+
+    private Query VisitComparison(BinaryExpression binary)
+    {
+        var comparison = binary.NodeType switch
+        {
+            ExpressionType.Equal or ExpressionType.NotEqual => Comparison.Equal,
+            ExpressionType.GreaterThan => Comparison.Greater,
+            ExpressionType.GreaterThanOrEqual => Comparison.GreaterOrEqual,
+            ExpressionType.LessThan => Comparison.Less,
+            ExpressionType.LessThanOrEqual => Comparison.LessOrEqual,
             _ => throw new NotSupportedException(
                 $"Binary expression '{binary.NodeType}' is not supported. Use ==, !=, >, >=, <, <=, &&, or ||."),
         };
+
+        var left = DocumentMember(binary.Left);
+        var right = DocumentMember(binary.Right);
+        if (left is null == right is null)
+            throw new NotSupportedException(
+                "Comparisons must have a member access on the document on one side and a constant or captured variable on the other, e.g. 'd.Field == localVar'. " +
+                "Two fields, nested members, and casts that change the value are not supported.");
+
+        if (left is not null)
+            return Compare(ResolveComparable(left), comparison, Evaluate(binary.Right));
+
+        return Compare(ResolveComparable(right!), comparison switch
+        {
+            Comparison.Greater => Comparison.Less,
+            Comparison.GreaterOrEqual => Comparison.LessOrEqual,
+            Comparison.Less => Comparison.Greater,
+            Comparison.LessOrEqual => Comparison.GreaterOrEqual,
+            _ => comparison,
+        }, Evaluate(binary.Left));
     }
 
-    private Query VisitAndAlso(Expression left, Expression right)
+    private static Query Compare(IFieldDescriptor field, Comparison comparison, object? value)
     {
-        var l = Visit(left);
-        var r = Visit(right);
+        if (value is null)
+            throw new NotSupportedException(
+                "Null values are not supported in query predicates. Use FieldExistsQuery to find documents with or without a field.");
 
-        var builder = new BooleanQuery.Builder();
+        switch (field.FieldType)
+        {
+            case FieldType.Numeric:
+                if (value is double.NaN or float.NaN)
+                    return new MatchNoDocsQuery();
+                double number = ToStoredDouble(field, value, out int numberOrder);
+                return Adjust(ref comparison, numberOrder) ? new MatchNoDocsQuery() : comparison switch
+                {
+                    Comparison.Greater => new RangeQuery(field.Name, number, double.PositiveInfinity, includeMin: false),
+                    Comparison.GreaterOrEqual => new RangeQuery(field.Name, number, double.PositiveInfinity),
+                    Comparison.Less => new RangeQuery(field.Name, double.NegativeInfinity, number, includeMax: false),
+                    Comparison.LessOrEqual => new RangeQuery(field.Name, double.NegativeInfinity, number),
+                    _ => new RangeQuery(field.Name, number, number),
+                };
 
-        // Flatten nested Must clauses from chained &&.
-        AddToBuilder(builder, l, Occur.Must);
-        AddToBuilder(builder, r, Occur.Must);
+            case FieldType.Int64:
+                if (value is double.NaN or float.NaN)
+                    return new MatchNoDocsQuery();
+                long integer = ToStoredInt64(field, value, out int integerOrder);
+                return Adjust(ref comparison, integerOrder) ? new MatchNoDocsQuery() : comparison switch
+                {
+                    Comparison.Greater => integer == long.MaxValue
+                        ? new MatchNoDocsQuery()
+                        : new Int64RangeQuery(field.Name, integer + 1, long.MaxValue),
+                    Comparison.GreaterOrEqual => new Int64RangeQuery(field.Name, integer, long.MaxValue),
+                    Comparison.Less => integer == long.MinValue
+                        ? new MatchNoDocsQuery()
+                        : new Int64RangeQuery(field.Name, long.MinValue, integer - 1),
+                    Comparison.LessOrEqual => new Int64RangeQuery(field.Name, long.MinValue, integer),
+                    _ => new Int64RangeQuery(field.Name, integer, integer),
+                };
 
-        return builder.Build();
-    }
+            case FieldType.String or FieldType.Text when comparison == Comparison.Equal:
+                return new TermQuery(field.Name, ToTerm(field, value));
 
-    private Query VisitOrElse(Expression left, Expression right)
-    {
-        var l = Visit(left);
-        var r = Visit(right);
+            case FieldType.String or FieldType.Text:
+                throw new NotSupportedException(
+                    $"Range operators (>, >=, <, <=) can only be used with numeric fields. Field '{field.Name}' is of type {field.FieldType}.");
 
-        var builder = new BooleanQuery.Builder();
-
-        // Flatten nested Should clauses from chained ||.
-        AddToBuilder(builder, l, Occur.Should);
-        AddToBuilder(builder, r, Occur.Should);
-
-        return builder.Build();
+            default:
+                throw new NotSupportedException(
+                    $"Field '{field.Name}' of type {field.FieldType} cannot be used in query predicates.");
+        }
     }
 
     /// <summary>
-    /// Adds a query to the builder, flattening nested <see cref="BooleanQuery"/>
-    /// clauses of the same <see cref="Occur"/> type so that chained
-    /// <c>a &amp;&amp; b &amp;&amp; c</c> produces a single flat
-    /// <c>BooleanQuery</c> rather than a nested tree.
+    /// Fits a comparison to a bound the field can hold. <paramref name="order"/> says whether that bound lies
+    /// below (negative) or above (positive) the value asked for. Returns true when nothing can match.
     /// </summary>
-    private static void AddToBuilder(BooleanQuery.Builder builder, Query query, Occur occur)
+    private static bool Adjust(ref Comparison comparison, int order)
     {
-        if (query is BooleanQuery bq && bq.Clauses.Count > 0 && bq.Clauses.All(c => c.Occur == occur))
-        {
-            foreach (var clause in bq.Clauses)
-                builder.Add(clause.Query, occur);
-        }
-        else
-        {
-            builder.Add(query, occur);
-        }
+        if (order == 0)
+            return false;
+        if (comparison == Comparison.Equal)
+            return true;
+
+        bool upwards = comparison is Comparison.Greater or Comparison.GreaterOrEqual;
+        comparison = upwards
+            ? order < 0 ? Comparison.Greater : Comparison.GreaterOrEqual
+            : order < 0 ? Comparison.LessOrEqual : Comparison.Less;
+        return false;
     }
 
-    private Query VisitEqual(Expression left, Expression right)
-    {
-        // Resolve which side is the member access and which is the constant.
-        if (!TryResolveMemberAndValue(left, right, out var descriptor, out var value))
-            throw new NotSupportedException(
-                "Equality comparisons must have a member access on one side and a constant or captured variable on the other. Expressions like 'd.Field == localVar' are supported.");
+    #endregion
 
-        EnsureIndexed(descriptor);
-
-        return descriptor.FieldType switch
-        {
-            FieldType.Numeric => new RangeQuery(descriptor.Name, ToDouble(value), ToDouble(value)),
-            FieldType.Int64 => new Int64RangeQuery(descriptor.Name, ToInt64(value), ToInt64(value)),
-            _ => new TermQuery(descriptor.Name, ToStringValue(value)),
-        };
-    }
-
-    private Query VisitNotEqual(Expression left, Expression right)
-    {
-        if (!TryResolveMemberAndValue(left, right, out var descriptor, out var value))
-            throw new NotSupportedException(
-                "Inequality comparisons must have a member access on one side and a constant or captured variable on the other.");
-
-        EnsureIndexed(descriptor);
-
-        Query inner = descriptor.FieldType switch
-        {
-            FieldType.Numeric => new RangeQuery(descriptor.Name, ToDouble(value), ToDouble(value)),
-            FieldType.Int64 => new Int64RangeQuery(descriptor.Name, ToInt64(value), ToInt64(value)),
-            _ => new TermQuery(descriptor.Name, ToStringValue(value)),
-        };
-
-        return new BooleanQuery.Builder()
-            .Add(inner, Occur.MustNot)
-            .Build();
-    }
-
-    private enum RangeSide { LowerInclusive, LowerExclusive, UpperInclusive, UpperExclusive }
-
-    /// <summary>
-    /// Translates range comparisons into <see cref="RangeQuery"/> objects.
-    /// </summary>
-    /// <remarks>
-    /// <see cref="RangeQuery"/> only supports inclusive bounds. For open-ended ranges
-    /// (e.g. <c>d.Year &gt; 2020</c>), unbounded sides use
-    /// <see cref="double.MinValue"/> or <see cref="double.MaxValue"/>. These are valid
-    /// <see cref="double"/> values, not sentinel tokens; a document that genuinely stored
-    /// an extreme double-precision value could be incorrectly included or excluded.
-    /// In practice this is harmless — real-world document values never approach these bounds.
-    /// </remarks>
-    private Query VisitRange(Expression left, Expression right, RangeSide side)
-    {
-        if (!TryResolveMemberAndValue(left, right, out var descriptor, out var value))
-            throw new NotSupportedException(
-                "Range comparisons must have a member access on one side and a constant or captured variable on the other.");
-
-        EnsureIndexed(descriptor);
-
-        if (descriptor.FieldType is not FieldType.Numeric and not FieldType.Int64)
-            throw new NotSupportedException(
-                $"Range operators (>, >=, <, <=) can only be used with numeric fields. Field '{descriptor.Name}' is of type {descriptor.FieldType}.");
-
-        if (descriptor.FieldType == FieldType.Int64)
-        {
-            long l = ToInt64(value);
-            return side switch
-            {
-                RangeSide.LowerInclusive => new Int64RangeQuery(descriptor.Name, l, long.MaxValue),
-                RangeSide.LowerExclusive => new Int64RangeQuery(descriptor.Name, l + 1, long.MaxValue),
-                RangeSide.UpperInclusive => new Int64RangeQuery(descriptor.Name, long.MinValue, l),
-                RangeSide.UpperExclusive => new Int64RangeQuery(descriptor.Name, long.MinValue, l - 1),
-                _ => throw new NotSupportedException($"Unexpected range side: {side}"),
-            };
-        }
-
-        double d = ToDouble(value);
-
-        return side switch
-        {
-            RangeSide.LowerInclusive => new RangeQuery(descriptor.Name, d, double.MaxValue),
-            RangeSide.LowerExclusive =>
-                IsIntegralValue(value)
-                    ? new RangeQuery(descriptor.Name, d + 1.0, double.MaxValue)
-                    : new BooleanQuery.Builder()
-                        .Add(new RangeQuery(descriptor.Name, double.MinValue, d), Occur.MustNot)
-                        .Build(),
-            RangeSide.UpperInclusive => new RangeQuery(descriptor.Name, double.MinValue, d),
-            RangeSide.UpperExclusive =>
-                IsIntegralValue(value)
-                    ? new RangeQuery(descriptor.Name, double.MinValue, d - 1.0)
-                    : new BooleanQuery.Builder()
-                        .Add(new RangeQuery(descriptor.Name, d, double.MaxValue), Occur.MustNot)
-                        .Build(),
-            _ => throw new NotSupportedException($"Unexpected range side: {side}"),
-        };
-    }
+    #region Method calls
 
     private Query VisitMethodCall(MethodCallExpression call)
     {
-        // Handle static extension-method Contains(collection, d.Field),
-        // e.g. Enumerable.Contains or similar (object is null, 2 args).
-        if (call.Object is null && call.Method.Name == "Contains" &&
-            call.Arguments.Count == 2)
+        if (call.Method.DeclaringType == typeof(string) && call.Object is not null
+            && call.Method.Name is nameof(string.Contains) or nameof(string.StartsWith) or nameof(string.EndsWith))
+            return VisitTextCall(call);
+
+        // Tags.Contains(value) and values.Contains(d.Field), as an instance or an extension method.
+        if (call.Method.Name == "Contains")
         {
-            return VisitEnumerableContains(call.Arguments[0], call.Arguments[1]);
+            if (call.Object is { } collection && call.Arguments.Count == 1)
+                return VisitCollectionContains(collection, call.Arguments[0]);
+            if (call.Object is null && (call.Method.DeclaringType == typeof(Enumerable) || call.Method.DeclaringType == typeof(MemoryExtensions))
+                && (call.Arguments.Count == 2 || (call.Arguments.Count == 3 && Evaluate(call.Arguments[2]) is null)))
+                return VisitCollectionContains(call.Arguments[0], call.Arguments[1]);
         }
 
-        // Handle .Contains() on a collection, which can appear in two forms:
-        //   d.Tags.Contains("foo")  — member is the field, arg is the value
-        //   statuses.Contains(d.Status) — object is the collection, arg is the field
-        // Accepts 1 or 2 args (second arg, e.g. StringComparison, is ignored).
-        if (call.Method.Name == "Contains" && call.Arguments.Count >= 1)
-        {
-            return VisitAnyContains(call.Object!, call.Arguments[0], call.Method.DeclaringType == typeof(string));
-        }
+        throw new NotSupportedException(
+            $"Method '{call.Method.Name}' is not supported. Use .Contains(), .StartsWith(), or .EndsWith() with a member access on the document, or collection.Contains(d.Field).");
+    }
 
-        if (call.Object is not MemberExpression member)
+    private Query VisitTextCall(MethodCallExpression call)
+    {
+        if (DocumentMember(call.Object!) is not { } member)
             throw new NotSupportedException(
-                "Method calls like .StartsWith() and .EndsWith() must be called on a member access. Static method calls are not supported.");
+                $".{call.Method.Name}() must be called on a member access on the document, e.g. d.Field.{call.Method.Name}(value).");
 
-        var descriptor = ResolveDescriptor(member);
-        EnsureIndexed(descriptor);
-
-        if (call.Arguments.Count < 1)
+        var field = ResolveIndexed(member);
+        if (field.FieldType is not (FieldType.String or FieldType.Text))
             throw new NotSupportedException(
-                $"Method '{call.Method.Name}' expects at least one argument.");
+                $".{call.Method.Name}() can only be used with text. Field '{field.Name}' is of type {field.FieldType}.");
 
-        string arg = ToStringValue(GetConstantValue(call.Arguments[0]));
+        bool ordinal = call.Arguments.Count == 1
+            || (call.Arguments.Count == 2 && call.Arguments[1].Type == typeof(StringComparison)
+                && Evaluate(call.Arguments[1]) is StringComparison.Ordinal);
+        if (!ordinal)
+            throw new NotSupportedException(
+                $".{call.Method.Name}() compares text ordinally in an index. Only StringComparison.Ordinal is supported.");
+
+        string text = ToTerm(field, Evaluate(call.Arguments[0])
+            ?? throw new NotSupportedException("Null values are not supported in query predicates."));
+        if (text.Length == 0)
+            return new WildcardQuery(field.Name, "*");
 
         return call.Method.Name switch
         {
-            nameof(string.StartsWith) => new PrefixQuery(descriptor.Name, arg),
-            nameof(string.EndsWith) => new WildcardQuery(descriptor.Name, string.Concat("*", arg)),
-            _ => throw new NotSupportedException(
-                $"Method '{call.Method.Name}' is not supported. Use .Contains(), .StartsWith(), or .EndsWith() on string fields, or .Contains() on collection fields."),
+            nameof(string.StartsWith) => new PrefixQuery(field.Name, text),
+            nameof(string.EndsWith) => new WildcardQuery(field.Name, "*" + WildcardPattern.Escape(text)),
+            _ => new WildcardQuery(field.Name, $"*{WildcardPattern.Escape(text)}*"),
         };
     }
 
-    /// <summary>
-    /// Handles <c>.Contains()</c> calls in all forms:
-    /// <c>d.Title.Contains("sub")</c> (substring → WildcardQuery),
-    /// <c>d.Tags.Contains("foo")</c> (collection membership → TermQuery), and
-    /// <c>ids.Contains(d.Status)</c> (collection on captured variable → TermInSetQuery).
-    /// </summary>
-    private Query VisitAnyContains(Expression obj, Expression arg, bool isStringDeclaringType)
+    private Query VisitCollectionContains(Expression collection, Expression item)
     {
-        // Unwrap Convert/ConvertChecked nodes on the argument (e.g. from d.Status!).
-        while (arg is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } ua)
-            arg = ua.Operand;
-        while (obj is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } uo)
-            obj = uo.Operand;
+        collection = StripSpanConversion(collection);
+        if (DocumentMember(collection) is { } values && values.Type != typeof(string))
+            return Compare(ResolveIndexed(values), Comparison.Equal, Evaluate(item));
 
-        // Case 1: string.Contains("sub") — obj is a MemberExpression (the field),
-        // declaring type is string → substring search.
-        if (isStringDeclaringType && obj is MemberExpression fieldMember)
-        {
-            var descriptor = ResolveDescriptor(fieldMember);
-            EnsureIndexed(descriptor);
-            string val = ToStringValue(GetConstantValue(arg));
-            return new WildcardQuery(descriptor.Name, string.Concat("*", val, "*"));
-        }
-
-        // Case 2: d.Tags.Contains("foo") — obj is a MemberExpression that resolves
-        // to a field, arg is the constant value → TermQuery.
-        if (obj is MemberExpression fm && TryResolveField(fm, out var desc))
-        {
-            EnsureIndexed(desc);
-            string val = ToStringValue(GetConstantValue(arg));
-            return new TermQuery(desc.Name, val);
-        }
-
-        // Case 3: collection.Contains(d.Status) — arg is the MemberExpression
-        // that resolves to a field, obj is the collection → TermInSetQuery.
-        if (arg is MemberExpression argMember && TryResolveField(argMember, out var desc2))
-        {
-            EnsureIndexed(desc2);
-            var terms = GetCollectionValues(obj);
-            if (terms.Count == 0)
-                return new MatchNoDocsQuery();
-            return new TermInSetQuery(desc2.Name, terms);
-        }
+        if (DocumentMember(item) is { } member)
+            return CreateSetQuery(ResolveIndexed(member), Evaluate(collection));
 
         throw new NotSupportedException(
-            "Could not resolve the field in the .Contains() call. " +
-            "Use d.Field.Contains(value) for substring searches or collection.Contains(d.Field) for set membership.");
+            "Contains requires a member access on the document on one side, e.g. d.Tags.Contains(value) or ids.Contains(d.Field).");
     }
 
-    /// <summary>
-    /// Handles a standalone <c>MemberExpression</c> used as a predicate, e.g.
-    /// <c>d.IsPublished</c> — treated as an implicit <c>== true</c>.
-    /// </summary>
-    private Query VisitMemberPredicate(MemberExpression member)
+    private static Query CreateSetQuery(IFieldDescriptor field, object? collection)
     {
-        var descriptor = ResolveDescriptor(member);
-        EnsureIndexed(descriptor);
+        // HashSet<T> is the one common collection without the non-generic interface.
+        bool counted = collection is ICollection
+            || (collection?.GetType() is { IsGenericType: true } type && type.GetGenericTypeDefinition() == typeof(HashSet<>));
+        if (!counted)
+            throw new NotSupportedException(
+                "Contains() requires a concrete collection such as an array, List<T>, or HashSet<T>. " +
+                "Lazy enumerables (e.g. iterator methods, LINQ queries) are not supported.");
 
-        return descriptor.FieldType switch
+        object? comparer = collection switch
         {
-            FieldType.Numeric => new RangeQuery(descriptor.Name, 1.0, 1.0),
-            _ => new TermQuery(descriptor.Name, "true"),
+            HashSet<string> set => set.Comparer,
+            FrozenSet<string> set => set.Comparer,
+            ImmutableHashSet<string> set => set.KeyComparer,
+            SortedSet<string> set => set.Comparer,
+            ImmutableSortedSet<string> set => set.KeyComparer,
+            _ => null,
         };
-    }
-
-    /// <summary>
-    /// Translates a static <c>Enumerable.Contains(collection, d.Field)</c> call
-    /// — typically <c>ids.Contains(d.Id)</c> — into a <see cref="TermInSetQuery"/>.
-    /// </summary>
-    private Query VisitEnumerableContains(Expression collection, Expression memberOrValue)
-    {
-        // Unwrap Convert nodes from generic type conversions
-        // (e.g. string[] → IEnumerable<string>).
-        while (collection is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } u)
-            collection = u.Operand;
-        while (memberOrValue is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } u)
-            memberOrValue = u.Operand;
-
-        // Unwrap op_Implicit calls (e.g. string[] → ReadOnlySpan<string>
-        // emitted by .NET 9+ for array.Contains via MemoryExtensions.Contains).
-        if (collection is MethodCallExpression { Method.Name: "op_Implicit" } ic &&
-            ic.Arguments.Count == 1)
-            collection = ic.Arguments[0];
-        if (memberOrValue is MethodCallExpression { Method.Name: "op_Implicit" } im &&
-            im.Arguments.Count == 1)
-            memberOrValue = im.Arguments[0];
-
-        // Case A: d.Tags.Contains("foo") — the collection IS a document field.
-        // The value is the single constant argument → TermQuery.
-        if (collection is MemberExpression collMember && TryResolveField(collMember, out var collDesc))
-        {
-            EnsureIndexed(collDesc);
-            string val = ToStringValue(GetConstantValue(memberOrValue));
-            return new TermQuery(collDesc.Name, val);
-        }
-
-        // Case B: ids.Contains(d.Field) — the value IS a document field,
-        // the collection is a captured variable → point-in-set or term-in-set query.
-        if (memberOrValue is MemberExpression valMember && TryResolveField(valMember, out var valDesc))
-        {
-            EnsureIndexed(valDesc);
-            return valDesc.FieldType switch
-            {
-                FieldType.Numeric => CreateNumericPointInSetQuery(valDesc.Name, collection),
-                FieldType.Int64 => CreateInt64PointInSetQuery(valDesc.Name, collection),
-                _ => CreateTermInSetQuery(valDesc.Name, collection),
-            };
-        }
-
-        throw new NotSupportedException(
-            "Enumerable.Contains requires a document field on one side, e.g. d.Tags.Contains(value) or ids.Contains(d.Field).");
-    }
-
-    private static Query CreateNumericPointInSetQuery(string fieldName, Expression collection)
-    {
-        var values = GetNumericCollectionValues(collection);
-        if (values.Count == 0)
-            return new MatchNoDocsQuery();
-        return new PointInSetQuery(fieldName, values);
-    }
-
-    private static Query CreateInt64PointInSetQuery(string fieldName, Expression collection)
-    {
-        var values = GetInt64CollectionValues(collection);
-        if (values.Count == 0)
-            return new MatchNoDocsQuery();
-        return new Int64PointInSetQuery(fieldName, values);
-    }
-
-    private static Query CreateTermInSetQuery(string fieldName, Expression collection)
-    {
-        var terms = GetCollectionValues(collection);
-        if (terms.Count == 0)
-            return new MatchNoDocsQuery();
-        return new TermInSetQuery(fieldName, terms);
-    }
-
-    /// <summary>
-    /// Maximum number of terms or values allowed in a Contains() collection.
-    /// Prevents unbounded materialisation of captured collections that could OOM
-    /// or hang on lazy/infinite enumerables.
-    /// </summary>
-    private const int MaxInSetTerms = 10_000;
-
-    /// <summary>
-    /// Extracts items from a captured collection with a hard size cap.
-    /// Only accepts concrete collections (ICollection) so Count can be checked
-    /// before materialisation. Rejects lazy/infinite enumerables outright.
-    /// </summary>
-    private static List<T> GetCappedCollectionValues<T>(object value, Func<object, T> convert, string typeLabel)
-    {
-        if (value is not ICollection col)
-        {
+        if (comparer is not null && !ReferenceEquals(comparer, StringComparer.Ordinal) && !comparer.Equals(EqualityComparer<string>.Default))
             throw new NotSupportedException(
-                $"Contains() requires a concrete collection such as an array, List<T>, or HashSet<T>. " +
-                $"Lazy enumerables (e.g. iterator methods, LINQ queries) are not supported because they " +
-                $"cannot be checked for size without full materialisation.");
-        }
+                "Contains() compares text ordinally in an index. Use a set with StringComparer.Ordinal.");
 
-        if (col.Count > MaxInSetTerms)
+        var terms = new List<string>();
+        var numbers = new List<double>();
+        var integers = new List<long>();
+        int count = 0;
+        foreach (object? value in (IEnumerable)collection!)
         {
-            throw new NotSupportedException(
-                $"Contains() collection has {col.Count:N0} items, which exceeds the maximum of {MaxInSetTerms:N0}. " +
-                $"Reduce the collection size or use a different filter strategy.");
+            if (++count > MaxInSetTerms)
+                throw new NotSupportedException(
+                    $"Contains() collection exceeds the maximum of {MaxInSetTerms:N0} items. " +
+                    "Reduce the collection size or use a different filter strategy.");
+            if (value is null)
+                throw new NotSupportedException("Null values are not supported in a Contains() collection.");
+
+            int order;
+            switch (field.FieldType)
+            {
+                case FieldType.Numeric:
+                    double number = ToStoredDouble(field, Unwrap(value), out order);
+                    if (!double.IsFinite(number))
+                        throw new NotSupportedException("Only finite numbers are supported in a Contains() collection.");
+                    if (order == 0)
+                        numbers.Add(number);
+                    break;
+                case FieldType.Int64:
+                    long integer = ToStoredInt64(field, Unwrap(value), out order);
+                    if (order == 0)
+                        integers.Add(integer);
+                    break;
+                case FieldType.String or FieldType.Text:
+                    terms.Add(ToTerm(field, value));
+                    break;
+                default:
+                    throw new NotSupportedException(
+                        $"Field '{field.Name}' of type {field.FieldType} cannot be used in query predicates.");
+            }
         }
 
-        var results = new List<T>();
-        foreach (var item in col)
-        {
-            if (item is not null)
-                results.Add(convert(item));
-        }
-
-        return results;
+        if (terms.Count > 0)
+            return new TermInSetQuery(field.Name, terms);
+        if (numbers.Count > 0)
+            return new PointInSetQuery(field.Name, numbers);
+        return integers.Count > 0 ? new Int64PointInSetQuery(field.Name, integers) : new MatchNoDocsQuery();
     }
 
+    #endregion
+
+    #region Fields
+
     /// <summary>
-    /// Extracts string values from a collection expression (constant array or list).
+    /// Returns the member of the document that an expression reads, looking through conversions that cannot
+    /// change how it compares. Members of anything else are values, whatever their name.
     /// </summary>
-    private static List<string> GetCollectionValues(Expression expr)
+    private static MemberExpression? DocumentMember(Expression expression)
     {
-        var value = GetConstantValue(expr);
+        while (expression is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } convert
+            && (convert.Method is null || convert.Method.DeclaringType == typeof(decimal))
+            && KeepsValue(convert.Operand.Type, convert.Type))
+            expression = convert.Operand;
 
-        // String is IEnumerable<char> — treat as a single value, not a collection.
-        if (value is string s)
-        {
-            var terms = new List<string>();
-            if (!string.IsNullOrEmpty(s))
-                terms.Add(s);
-            return terms;
-        }
+        if (expression is not MemberExpression member)
+            return null;
 
-        return GetCappedCollectionValues(value, item =>
-            item is string si && !string.IsNullOrEmpty(si)
-                ? si
-                : Convert.ToString(item, CultureInfo.InvariantCulture)!,
-            "string");
+        var receiver = member.Expression;
+        while (receiver is UnaryExpression { NodeType: ExpressionType.Convert, Method: null } upcast
+            && upcast.Type.IsAssignableFrom(upcast.Operand.Type))
+            receiver = upcast.Operand;
+        return receiver is ParameterExpression ? member : null;
     }
 
-    /// <summary>
-    /// Extracts double values from a collection expression (constant array or list).
-    /// </summary>
-    private static List<double> GetNumericCollectionValues(Expression expr)
-        => GetCappedCollectionValues(GetConstantValue(expr), ToDouble, "numeric");
-
-    /// <summary>
-    /// Extracts 64-bit integer values from a collection expression (constant array or list).
-    /// </summary>
-    private static List<long> GetInt64CollectionValues(Expression expr)
-        => GetCappedCollectionValues(GetConstantValue(expr), ToInt64, "int64");
-
-    /// <summary>
-    /// Tries to resolve which side of a binary expression is the member access
-    /// and which is the value. Handles cases where the constant is on either side.
-    /// </summary>
-    private bool TryResolveMemberAndValue(
-        Expression left, Expression right,
-        out IFieldDescriptor descriptor, out object value)
+    private static bool KeepsValue(Type from, Type to)
     {
-        // Try left as the model member first.
-        if (left is MemberExpression leftMember)
+        if (!from.IsValueType)
+            return to.IsAssignableFrom(from);
+
+        var target = Nullable.GetUnderlyingType(to) ?? to;
+        if (Nullable.GetUnderlyingType(from) is { } inner)
         {
-            if (TryResolveField(leftMember, out descriptor))
-            {
-                value = GetConstantValue(right);
-                return true;
-            }
-
-            // Left didn't resolve but right might be the actual field member
-            // (e.g. capturedLocal == d.Field).
-            if (right is MemberExpression rightMember && TryResolveField(rightMember, out descriptor))
-            {
-                value = GetConstantValue(left);
-                return true;
-            }
-
-            // Neither resolved — throw the specific error for the left member.
-            descriptor = ResolveDescriptor(leftMember); // throws
-            value = default!;
-            return false;
+            if (target == to)
+                return false; // Unwrapping throws on a missing value.
+            from = inner;
         }
 
-        // Left is not a member; try right as the model member.
-        if (right is MemberExpression rm)
-        {
-            descriptor = ResolveDescriptor(rm); // throws on failure
-            value = GetConstantValue(left);
+        if (from == target)
             return true;
-        }
+        if (target.IsEnum)
+            return false;
+        if (from.IsEnum)
+            from = Enum.GetUnderlyingType(from); // The compiler compares enums as whole numbers.
 
-        descriptor = default!;
-        value = default!;
-        return false;
+        int bits = IntegerBits(from);
+        int targetBits = IntegerBits(target);
+        if (bits != 0 && targetBits != 0)
+            return bits < 0 ? targetBits <= bits : targetBits >= bits || targetBits < -bits;
+        if (target == typeof(double))
+            return from == typeof(float) || Math.Abs(bits) is > 0 and <= 32;
+        if (target == typeof(float))
+            return Math.Abs(bits) is > 0 and <= 16;
+        return target == typeof(decimal) && bits != 0;
     }
 
-    /// <summary>
-    /// Attempts to resolve a <see cref="MemberExpression"/> as a LeanCorpus field
-    /// without throwing. Returns <c>false</c> when the resolver returns <c>null</c>,
-    /// which lets callers try the other side of a binary expression.
-    /// </summary>
-    private bool TryResolveField(MemberExpression member, out IFieldDescriptor descriptor)
+    /// <summary>The width of an integer type, negative when it is signed, or zero for any other type.</summary>
+    private static int IntegerBits(Type type) => Type.GetTypeCode(type) switch
     {
-        string propertyName = member.Member.Name;
+        TypeCode.SByte => -8,
+        TypeCode.Byte => 8,
+        TypeCode.Int16 => -16,
+        TypeCode.UInt16 => 16,
+        TypeCode.Int32 => -32,
+        TypeCode.UInt32 => 32,
+        TypeCode.Int64 => -64,
+        TypeCode.UInt64 => 64,
+        _ => 0,
+    };
 
-        if (_fieldResolver is not null)
-        {
-            var resolved = _fieldResolver(propertyName);
-            if (resolved is not null)
-            {
-                descriptor = resolved;
-                return true;
-            }
-        }
+    private IFieldDescriptor Resolve(MemberExpression member)
+        => _fieldResolver?.Invoke(member.Member.Name) ?? throw new NotSupportedException(
+            $"Property '{member.Member.Name}' on type '{member.Member.DeclaringType?.Name ?? "?"}' is not recognised as a mapped LeanCorpus field. Ensure the property is decorated with a [LeanText], [LeanString], [LeanNumeric], or similar attribute, or add it to the field resolver delegate.");
 
-        descriptor = default!;
-        return false;
+    private IFieldDescriptor ResolveIndexed(MemberExpression member)
+    {
+        var field = Resolve(member);
+        return field.IsIndexed ? field : throw new NotSupportedException(
+            $"Field '{field.Name}' is not indexed and cannot be used in query predicates. Set IsIndexed = true on the field mapping.");
     }
 
-    /// <summary>
-    /// Resolves a <see cref="MemberExpression"/> to an <see cref="IFieldDescriptor"/>
-    /// using the field resolver delegate.
-    /// </summary>
-    private IFieldDescriptor ResolveDescriptor(MemberExpression member)
+    private IFieldDescriptor ResolveComparable(MemberExpression member)
     {
-        string propertyName = member.Member.Name;
-
-        if (_fieldResolver is not null)
-        {
-            var descriptor = _fieldResolver(propertyName);
-            if (descriptor is not null)
-                return descriptor;
-        }
-
-        throw new NotSupportedException(
-            $"Property '{propertyName}' on type '{member.Member.DeclaringType?.Name ?? "?"}' is not recognised as a mapped LeanCorpus field. Ensure the property is decorated with a [LeanText], [LeanString], [LeanNumeric], or similar attribute, or add it to the field resolver delegate.");
-    }
-
-    /// <summary>
-    /// Extracts the constant value from an expression by evaluating compile-time constants
-    /// and captured variable references. Uses the expression interpreter rather than
-    /// reflection to remain AOT-compatible.
-    /// </summary>
-    private static object GetConstantValue(Expression expr)
-    {
-        // Unwrap any conversion nodes (e.g. int → object boxing,
-        // or op_Implicit calls like string[] → ReadOnlySpan<string>).
-        while (expr is UnaryExpression { NodeType: ExpressionType.Convert } convert)
-            expr = convert.Operand;
-
-        // Unwrap op_Implicit method calls (e.g. string[] → ReadOnlySpan<string>
-        // emitted by .NET 9+ for array.Contains() → MemoryExtensions.Contains).
-        if (expr is MethodCallExpression { Method.Name: "op_Implicit" } implicitCall &&
-            implicitCall.Arguments.Count == 1)
-        {
-            expr = implicitCall.Arguments[0];
-        }
-
-        return expr switch
-        {
-            ConstantExpression constant => constant.Value!,
-            MemberExpression => EvaluateMemberExpression(expr),
-            _ => throw new NotSupportedException(
-                $"Could not resolve a constant value from expression node type '{expr.NodeType}'. Use a literal, a constant, or a captured local variable in your query predicate."),
-        };
-    }
-
-
-    /// <summary>
-    /// Evaluates a <see cref="MemberExpression"/> (typically a closure-captured
-    /// local variable) via the expression interpreter. This avoids
-    /// <see cref="System.Reflection.FieldInfo.GetValue"/> which is AOT-hostile.
-    /// Compiled accessors are cached per unique expression shape.
-    /// </summary>
-    private static object EvaluateMemberExpression(Expression memberExpr)
-    {
-        var member = (MemberExpression)memberExpr;
-
-        // Only evaluate fields on constant expressions (closure-captured locals,
-        // this fields). Properties and chained member access would execute
-        // arbitrary code at translation time.
-        if (member.Expression is not ConstantExpression || member.Member is not System.Reflection.FieldInfo)
-        {
+        var field = ResolveIndexed(member);
+        if (field.FieldType is FieldType.String or FieldType.Text
+            && (Nullable.GetUnderlyingType(member.Type) ?? member.Type).IsEnum)
             throw new NotSupportedException(
-                "Only captured local variables and simple fields are supported as values in query predicates. " +
-                "Extract the value to a local variable before the query, e.g. 'var val = obj.Prop; ... .Where(d => d.Field == val)'.");
-        }
-
-        var accessor = Expression.Lambda<Func<object?>>(
-            Expression.Convert(memberExpr, typeof(object))
-        ).Compile(preferInterpretation: true);
-
-        return accessor()!;
+                $"Field '{field.Name}' stores text, so the enum '{member.Member.Name}' cannot be compared with it. Store it as a number, or compare a string property.");
+        return field;
     }
 
-    private static string ToStringValue(object value)
+    #endregion
+
+    #region Values
+
+    /// <summary>
+    /// Evaluates a constant, a captured variable, a field, or an array of them. Properties and other calls are
+    /// refused, because translating a query must not run arbitrary code.
+    /// </summary>
+    internal static object? Evaluate(Expression expression)
     {
-        return value switch
+        if (expression is ConstantExpression constant)
+            return constant.Value;
+        if (!CanEvaluate(expression))
+            throw new NotSupportedException(
+                $"A query predicate can only use a constant value, a captured local variable or a simple field, not '{expression.NodeType}'. " +
+                "Extract the value to a local variable before the query, e.g. 'var val = obj.Prop; ... .Where(d => d.Field == val)'.");
+
+        // The interpreter reads the closure without reflection, so this works with Native AOT.
+        return Expression.Lambda<Func<object?>>(Expression.Convert(expression, typeof(object)))
+            .Compile(preferInterpretation: true)();
+    }
+
+    private static bool CanEvaluate(Expression? expression) => expression switch
+    {
+        ConstantExpression => true,
+        UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } convert => CanEvaluate(convert.Operand),
+        MemberExpression { Member: FieldInfo } field => field.Expression is null || CanEvaluate(field.Expression),
+        NewArrayExpression { NodeType: ExpressionType.NewArrayInit } array => array.Expressions.All(CanEvaluate),
+        _ => false,
+    };
+
+    /// <summary>Removes the conversion to a span that the compiler adds to <c>array.Contains(value)</c>.</summary>
+    private static Expression StripSpanConversion(Expression expression) => expression switch
+    {
+        MethodCallExpression { Method.Name: "op_Implicit", Arguments.Count: 1 } call => call.Arguments[0],
+        UnaryExpression { NodeType: ExpressionType.Convert, Method.Name: "op_Implicit" } convert => convert.Operand,
+        _ => expression,
+    };
+
+    private static object Unwrap(object value)
+        => value is Enum ? Convert.ChangeType(value, Enum.GetUnderlyingType(value.GetType()), CultureInfo.InvariantCulture) : value;
+
+    /// <summary>Converts a value to text, when there is only one way in which a field would have stored it.</summary>
+    private static string ToTerm(IFieldDescriptor field, object value)
+    {
+        string text = value switch
         {
             string s => s,
-            null => throw new NotSupportedException("Null values are not supported in query predicates."),
-            _ => Convert.ToString(value, CultureInfo.InvariantCulture)
-                 ?? throw new NotSupportedException($"Could not convert value of type '{value.GetType().Name}' to a string."),
+            bool b => b ? "true" : "false",
+            char or Guid => value.ToString()!,
+            not Enum when IntegerBits(value.GetType()) != 0 => ((IFormattable)value).ToString(null, CultureInfo.InvariantCulture),
+            _ => throw UnsupportedValue(field, value),
         };
-    }
 
-    private static double ToDouble(object value)
-    {
-        return value switch
+        for (int i = 0; i < text.Length; i++)
         {
-            double d => d,
-            float f => f,
-            int i => i,
-            long l => l,
-            short s => s,
-            byte b => b,
-            _ => Convert.ToDouble(value, CultureInfo.InvariantCulture),
-        };
-    }
+            if (!char.IsSurrogate(text[i]))
+                continue;
+            if (i + 1 >= text.Length || !char.IsSurrogatePair(text[i], text[i + 1]))
+                throw new NotSupportedException("Text with half a surrogate pair cannot be stored, so it cannot be searched for.");
+            i++;
+        }
 
-    private static long ToInt64(object value)
-    {
-        return value switch
-        {
-            long l => l,
-            int i => i,
-            short s => s,
-            byte b => b,
-            _ => Convert.ToInt64(value, CultureInfo.InvariantCulture),
-        };
+        return text;
     }
 
     /// <summary>
-    /// Returns <c>true</c> when the value's CLR type is an integral numeric type
-    /// where ±1 adjustment is safe for exclusive range bounds.
+    /// Converts a value to the number a field stores. <paramref name="order"/> is negative when that number is
+    /// below the value, and positive when it is above.
     /// </summary>
-    private static bool IsIntegralValue(object value)
+    private static double ToStoredDouble(IFieldDescriptor field, object value, out int order)
     {
-        return value is sbyte or byte or short or ushort or int or uint or long or ulong;
+        order = 0;
+        switch (value)
+        {
+            case double number:
+                return number;
+            case float number:
+                return number;
+            case bool flag:
+                return flag ? 1 : 0;
+            case DateOnly date:
+                return LeanNumericEncoders.ToDayNumber(date);
+            case TimeOnly time:
+                return LeanNumericEncoders.ToTimeOnlyTicks(time);
+            case DateTimeOffset instant:
+                return ToStoredInstant(field, instant, out order);
+            case sbyte or byte or short or ushort or int or uint or long or ulong or decimal:
+                // The field was rounded in the same way, so the nearest number stands for the value.
+                return Convert.ToDouble(value, CultureInfo.InvariantCulture);
+            default:
+                throw UnsupportedValue(field, value);
+        }
     }
 
-    private static void EnsureIndexed(IFieldDescriptor descriptor)
+    private static double ToStoredInstant(IFieldDescriptor field, DateTimeOffset instant, out int order)
     {
-        if (!descriptor.IsIndexed)
-            throw new NotSupportedException(
-                $"Field '{descriptor.Name}' is not indexed and cannot be used in query predicates. Set IsIndexed = true on the field mapping.");
+        double stored;
+        switch (field.NumericEncoding)
+        {
+            case LeanNumericEncoding.UnixMilliseconds:
+                stored = LeanNumericEncoders.ToUnixMilliseconds(instant);
+                order = LeanNumericEncoders.FromUnixMilliseconds(stored).CompareTo(instant);
+                return stored;
+            case LeanNumericEncoding.UnixSeconds:
+                stored = LeanNumericEncoders.ToUnixSeconds(instant);
+                order = LeanNumericEncoders.FromUnixSeconds(stored).CompareTo(instant);
+                return stored;
+            case LeanNumericEncoding.UtcTicks:
+                // Both sides round the same way, so the nearest number stands for the instant.
+                order = 0;
+                return LeanNumericEncoders.ToUtcTicks(instant);
+            default:
+                throw new NotSupportedException(
+                    $"Field '{field.Name}' does not say how it stores a {nameof(DateTimeOffset)}. Set {nameof(IFieldDescriptor.NumericEncoding)} on its descriptor.");
+        }
     }
+
+    private static long ToStoredInt64(IFieldDescriptor field, object value, out int order)
+    {
+        order = 0;
+        switch (value)
+        {
+            case bool flag:
+                return flag ? 1 : 0;
+            case sbyte or byte or short or ushort or int or uint or long:
+                return Convert.ToInt64(value, CultureInfo.InvariantCulture);
+            case ulong or decimal:
+                decimal exact = Convert.ToDecimal(value, CultureInfo.InvariantCulture);
+                long nearest = (long)Math.Clamp(Math.Floor(exact), long.MinValue, long.MaxValue);
+                order = ((decimal)nearest).CompareTo(exact);
+                return nearest;
+            case double or float:
+                double number = Convert.ToDouble(value, CultureInfo.InvariantCulture);
+                const double Limit = 9223372036854775808d; // 2^63, the first number past the largest long.
+                if (number is >= Limit or < -Limit)
+                {
+                    order = number > 0 ? -1 : 1;
+                    return number > 0 ? long.MaxValue : long.MinValue;
+                }
+                double floor = Math.Floor(number);
+                order = floor.CompareTo(number);
+                return (long)floor;
+            default:
+                throw UnsupportedValue(field, value);
+        }
+    }
+
+    private static NotSupportedException UnsupportedValue(IFieldDescriptor field, object value)
+        => new($"A value of type '{value.GetType().Name}' cannot be compared with field '{field.Name}' of type {field.FieldType}.");
+
+    #endregion
 }

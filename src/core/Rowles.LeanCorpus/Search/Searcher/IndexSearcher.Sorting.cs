@@ -492,7 +492,11 @@ public sealed partial class IndexSearcher
         return false;
     }
 
-    private double ResolveNumeric(
+    private double ResolveNumeric(int globalId, string fieldName, SortValueSelector selector)
+        => FindNumeric(globalId, fieldName, selector) ?? 0;
+
+    /// <summary>Returns the value to sort by, or null when the document does not have the field.</summary>
+    private double? FindNumeric(
         int globalId,
         string fieldName,
         SortValueSelector selector)
@@ -515,7 +519,7 @@ public sealed partial class IndexSearcher
         if (stored.TryGetValue(fieldName, out var sv) && sv.Count > 0
             && double.TryParse(sv[0], System.Globalization.CultureInfo.InvariantCulture, out var parsed))
             return parsed;
-        return 0;
+        return null;
     }
 
     private long ResolveInt64(int globalId, string fieldName)
@@ -561,7 +565,11 @@ public sealed partial class IndexSearcher
                 : -1;
     }
 
-    private long ResolveInt64(
+    private long ResolveInt64(int globalId, string fieldName, SortValueSelector selector)
+        => FindInt64(globalId, fieldName, selector) ?? 0;
+
+    /// <summary>Returns the value to sort by, or null when the document does not have the field.</summary>
+    private long? FindInt64(
         int globalId,
         string fieldName,
         SortValueSelector selector)
@@ -583,13 +591,17 @@ public sealed partial class IndexSearcher
         if (stored.TryGetValue(fieldName, out var sv) && sv.Count > 0
             && long.TryParse(sv[0], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var parsed))
             return parsed;
-        return 0;
+        return null;
     }
 
     private string ResolveString(int globalId, string fieldName)
         => ResolveString(globalId, fieldName, SortValueSelector.Min);
 
-    private string ResolveString(
+    private string ResolveString(int globalId, string fieldName, SortValueSelector selector)
+        => FindString(globalId, fieldName, selector) ?? string.Empty;
+
+    /// <summary>Returns the value to sort by, or null when the document does not have the field.</summary>
+    private string? FindString(
         int globalId,
         string fieldName,
         SortValueSelector selector)
@@ -610,7 +622,7 @@ public sealed partial class IndexSearcher
         var stored = GetStoredFields(globalId, new HashSet<string> { fieldName });
         if (stored.TryGetValue(fieldName, out var sv) && sv.Count > 0)
             return sv[0];
-        return string.Empty;
+        return null;
     }
 
     private bool TryGetIndexSort(out SortField indexSortField)
@@ -645,7 +657,7 @@ public sealed partial class IndexSearcher
 
     private static bool MatchesSort(SortField a, SortField b)
         => a.Type == b.Type && a.FieldName == b.FieldName
-            && a.Descending == b.Descending && a.Selector == b.Selector
+            && a.Descending == b.Descending && a.Selector == b.Selector && a.MissingFirst == b.MissingFirst
             && a.GeoOrigin == b.GeoOrigin && a.XYOrigin == b.XYOrigin;
 
     private SortColumn BuildSortColumn(ScoreDoc[] docs, SortField field)
@@ -1104,6 +1116,20 @@ public sealed partial class IndexSearcher
         for (int i = 0; i < sorts.Length; i++)
         {
             SortField sort = sorts[i];
+            if (sort.MissingFirst)
+            {
+                destination[i] = sort.Type switch
+                {
+                    SortFieldType.Numeric => searcher.FindNumeric(scoreDoc.DocId, sort.FieldName, sort.Selector) is { } number
+                        ? SortValue.FromNumeric(number) : SortValue.None,
+                    SortFieldType.Int64 => searcher.FindInt64(scoreDoc.DocId, sort.FieldName, sort.Selector) is { } integer
+                        ? SortValue.FromInt64(integer) : SortValue.None,
+                    _ => searcher.FindString(scoreDoc.DocId, sort.FieldName, sort.Selector) is { } text
+                        ? SortValue.FromString(text) : SortValue.None,
+                };
+                continue;
+            }
+
             destination[i] = sort.Type switch
             {
                 SortFieldType.Score => SortValue.FromNumeric(scoreDoc.Score),
@@ -1145,7 +1171,9 @@ public sealed partial class IndexSearcher
             && left.Missing != right.Missing)
             return left.Missing ? 1 : -1;
 
-        int comparison = left.CompareTo(right, sort.Type);
+        int comparison = left.Missing != right.Missing
+            ? right.Missing.CompareTo(left.Missing)
+            : left.CompareTo(right, sort.Type);
         return sort.Descending ? -comparison : comparison;
     }
 
@@ -1646,6 +1674,7 @@ public sealed partial class IndexSearcher
 
     private readonly record struct SortValue(double Numeric, long Int64, string? String, bool Missing = false)
     {
+        internal static SortValue None => new(0, 0, null, Missing: true);
         internal static SortValue FromNumeric(double value, bool isMissing = false) => new(value, 0, null, isMissing);
         internal static SortValue FromInt64(long value) => new(0, value, null);
         internal static SortValue FromString(string value) => new(0, 0, value);
@@ -1672,10 +1701,12 @@ public sealed partial class IndexSearcher
         // candidates into one globally bounded field-sort heap as each segment ends.
         var candidates = new FieldSortCollectorStrategy(this, topN, [sort]);
         int observedHits = 0;
+        bool stopped = false;
         var qt = tq.CachedQualifiedTerm ??= string.Concat(tq.Field, "\x00", tq.Term);
         foreach (var reader in _readers)
         {
-            if (budget.Checkpoint(SearchExecutionCheckpoint.BeforeSegment))
+            stopped = budget.Checkpoint(SearchExecutionCheckpoint.BeforeSegment);
+            if (stopped)
                 break;
 
             using var pe = reader.GetPostingsEnum(qt);
@@ -1694,7 +1725,8 @@ public sealed partial class IndexSearcher
             }
 
             observedHits += segmentHits;
-            if (budget.Checkpoint(SearchExecutionCheckpoint.AfterSegment))
+            stopped = budget.Checkpoint(SearchExecutionCheckpoint.AfterSegment);
+            if (stopped)
                 break;
         }
 
@@ -1703,7 +1735,7 @@ public sealed partial class IndexSearcher
         // hit count is intentionally bounded to the documents observed per segment.
         // Advertise that contract to callers rather than presenting the page
         // count as the complete query hit count.
-        return new TopDocs(observedHits, selected.ScoreDocs, isPartial: true);
+        return new TopDocs(observedHits, selected.ScoreDocs, isPartial: true) { HasWholePage = !stopped };
     }
 
     internal sealed class SearchExecutionBudget
