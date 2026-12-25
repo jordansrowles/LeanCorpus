@@ -365,7 +365,8 @@ public sealed class SortedSearchReferenceTests : IClassFixture<TestDirectoryFixt
             return hits;
         }
 
-        private IndexWriter Open() => new(Directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MergePolicy = NoMergePolicy.Instance, IndexSort = _sort });
+        /// <summary>Declares sorting only: a field that is also declared for faceting stores more than sorting needs.</summary>
+        private IndexWriter Open() => new(Directory, new IndexWriterConfig { Schema = new IndexSchema { DefaultUsage = FieldUsage.Sort }, MergePolicy = NoMergePolicy.Instance, IndexSort = _sort });
 
         private LeanDocument Create(Random random, int id)
         {

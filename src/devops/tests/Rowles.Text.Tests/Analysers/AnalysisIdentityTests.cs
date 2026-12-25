@@ -26,7 +26,7 @@ public sealed class AnalysisIdentityTests
         var analyser = lexicon is null ? AnalyserFactory.Create(language) : AnalyserFactory.CreateWithLexicon(language, lexicon);
         string expected = lexicon is null ? AnalyserFactory.GetDefaultAnalysisId(language) : AnalyserFactory.GetAnalysisId(language, lexicon);
 
-        Assert.Contains($"/{language}/", expected, StringComparison.Ordinal);
+        Assert.Contains(lexicon is null ? $"/{language}/" : $"/{language}-lexicon/", expected, StringComparison.Ordinal);
         Assert.Equal(expected, AnalysisIdentity.Of(analyser));
         Assert.Equal(expected, AnalysisIdentity.Of(((IThreadLocalAnalyser)analyser).CreateThreadLocalAnalyser()));
         Assert.IsType<LanguageAnalyser>(analyser);
