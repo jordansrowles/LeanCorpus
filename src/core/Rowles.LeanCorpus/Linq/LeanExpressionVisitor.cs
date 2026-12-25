@@ -92,6 +92,8 @@ public readonly struct LeanExpressionVisitor
                 "OrderBy and ThenBy must select a single mapped field, e.g. .OrderBy(d => d.Year).");
 
         var field = Resolve(member);
+        if (!typeof(IComparable).IsAssignableFrom(Nullable.GetUnderlyingType(member.Type) ?? member.Type))
+            throw new NotSupportedException($"Property '{member.Member.Name}' has no order, so it cannot be used for ordering.");
         var sort = field.FieldType switch
         {
             FieldType.Numeric => SortField.Numeric(field.Name, descending),
