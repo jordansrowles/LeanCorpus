@@ -305,7 +305,7 @@ public sealed class ReaderManager<TReader> : IDisposable
         foreach (var reader in closing)
         {
             if (reader.Thread != Thread.CurrentThread)
-                reader.Done.Wait();
+                reader.Done.Wait(CancellationToken.None);
         }
     }
 
