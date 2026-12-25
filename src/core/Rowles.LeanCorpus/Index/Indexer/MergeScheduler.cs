@@ -234,6 +234,11 @@ internal static class MergeScheduler
             if (writer.MergeCts.IsCancellationRequested)
                 return false;
 
+            // A merge can start between a preparing commit's wait for merges and its locks. A rollback restores the
+            // published segments and keeps the ones added since, so it would keep both this output and its sources.
+            if (writer.PreparedGeneration >= 0)
+                return false;
+
             var currentSegments = writer.CommittedSegments.ToDictionary(
                 static segment => segment.SegmentId, StringComparer.Ordinal);
 

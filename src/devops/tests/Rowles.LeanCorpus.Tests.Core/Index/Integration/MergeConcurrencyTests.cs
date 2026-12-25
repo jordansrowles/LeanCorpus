@@ -279,6 +279,126 @@ public sealed class MergeConcurrencyTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal([1, 5], IdsInDocOrder(path).Order());
     }
 
+    [Theory(DisplayName = "Merge Concurrency: A merge that starts while a commit is prepared never doubles documents")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MergeStartedDuringPrepare_LeavesEveryDocumentOnce(bool rollBack)
+    {
+        var token = TestContext.Current.CancellationToken;
+        string path = SubDir("merge-during-prepare-" + rollBack);
+        var policy = new SwitchedMergePolicy();
+        using var directory = new MMapDirectory(path);
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { MergePolicy = policy });
+        await using var schedule = new DeterministicSchedule<WriterSyncPoint>(writer, TimeSpan.FromSeconds(30));
+        schedule.Pause(new(WriterSyncPoint.MergeStarting));
+        using var registration = writer.RegisterSyncSink((in WriterSyncContext context) =>
+        {
+            if (context.Point == WriterSyncPoint.MergeStarting)
+                schedule.Hit(context.Owner, context.Point);
+        });
+        for (int id = 0; id < 2; id++)
+        {
+            await writer.AddDocumentAsync(Doc(id), token);
+            await writer.CommitAsync(token);
+        }
+        await writer.AddDocumentAsync(Doc(2), token);
+        PrepareCommitWhileAMergeStarts(writer, policy);
+        await schedule.WaitAsync(new(WriterSyncPoint.MergeStarting), token);
+
+        schedule.Resume(new(WriterSyncPoint.MergeStarting));
+        writer.WaitForMerges(token);
+        if (rollBack)
+            writer.Rollback();
+        await writer.CommitAsync(token);
+        Assert.Equal(rollBack ? [0, 1] : [0, 1, 2], IdsInDocOrder(path).Order());
+
+        // The next commit and merge work as usual.
+        await writer.AddDocumentAsync(Doc(3), token);
+        await writer.CommitAsync(token);
+        writer.ForceMerge(1);
+        Assert.Equal(rollBack ? [0, 1, 3] : [0, 1, 2, 3], IdsInDocOrder(path).Order());
+    }
+
+    [Theory(DisplayName = "Merge Concurrency: A rollback during a merge keeps the published documents")]
+    [InlineData("a document added")]
+    [InlineData("every document deleted")]
+    [InlineData("every soft delete made permanent")]
+    public async Task RollbackDuringAMerge_KeepsThePublishedDocuments(string change)
+    {
+        var token = TestContext.Current.CancellationToken;
+        string path = SubDir("rollback-during-merge-" + change);
+        var policy = new SwitchedMergePolicy();
+        using var directory = new MMapDirectory(path);
+        using var writer = new IndexWriter(directory, new IndexWriterConfig
+        {
+            MergePolicy = policy, SoftDeletesEnabled = true, SoftDeleteRetentionSeconds = 3600,
+        });
+        await using var schedule = new DeterministicSchedule<WriterSyncPoint>(writer, TimeSpan.FromSeconds(30));
+        schedule.Pause(new(WriterSyncPoint.MergeStarting));
+        using var registration = writer.RegisterSyncSink((in WriterSyncContext context) =>
+        {
+            if (context.Point == WriterSyncPoint.MergeStarting)
+                schedule.Hit(context.Owner, context.Point);
+        });
+        bool soft = change == "every soft delete made permanent";
+        for (int id = 0; id < 2; id++)
+        {
+            await writer.AddDocumentAsync(Doc(id), token);
+            await writer.CommitAsync(token);
+            if (soft)
+                writer.SoftDeleteDocuments(new TermQuery("id", id.ToString(CultureInfo.InvariantCulture)));
+        }
+        await writer.CommitAsync(token);
+
+        if (change == "a document added")
+        {
+            await writer.AddDocumentAsync(Doc(2), token);
+        }
+        else
+        {
+            writer.DeleteDocuments(new TermQuery("id", "0"));
+            writer.DeleteDocuments(new TermQuery("id", "1"));
+        }
+        // Puts the change in the segments the merge reads.
+        writer.GetNrtSegments();
+        PrepareCommitWhileAMergeStarts(writer, policy);
+        await schedule.WaitAsync(new(WriterSyncPoint.MergeStarting), token);
+
+        writer.Rollback();
+        schedule.Resume(new(WriterSyncPoint.MergeStarting));
+        writer.WaitForMerges(token);
+        await writer.CommitAsync(token);
+
+        Assert.Equal(soft ? [] : [0, 1], IdsInDocOrder(path).Order());
+        Assert.Equal((2, soft ? 0 : 2), (writer.CommittedSegments.Sum(static segment => segment.DocCount), writer.CommittedSegments.Sum(static segment => segment.LiveDocCount)));
+        string[] kept = [.. writer.CommittedSegments.Select(static segment => segment.SegmentId)];
+        Assert.All(Directory.GetFiles(path, "seg_*"), file => Assert.Contains(kept, id => SegmentReader.IsSegmentFile(id, Path.GetFileName(file))));
+    }
+
+    // Holds the preparing thread between its wait for merges and the locks, and starts a merge there, as another
+    // thread's commit can.
+    private static void PrepareCommitWhileAMergeStarts(IndexWriter writer, SwitchedMergePolicy policy)
+    {
+        var preparing = new Thread(() => writer.PrepareCommit()) { IsBackground = true };
+        lock (writer.MergeIoLock)
+        {
+            preparing.Start();
+            Assert.True(SpinWait.SpinUntil(() => (preparing.ThreadState & System.Threading.ThreadState.WaitSleepJoin) != 0, TimeSpan.FromSeconds(20)));
+            policy.Enabled = true;
+            MergeScheduler.ScheduleBackgroundMerge(writer);
+            policy.Enabled = false;
+        }
+        Assert.True(preparing.Join(TimeSpan.FromSeconds(20)));
+    }
+
+    private sealed class SwitchedMergePolicy : IMergePolicy
+    {
+        public volatile bool Enabled;
+
+        public IReadOnlyList<SegmentInfo> FindMerges(IReadOnlyList<SegmentInfo> segments, IReadOnlySet<string> protectedSegmentIds)
+            => Enabled ? segments.Where(segment => !protectedSegmentIds.Contains(segment.SegmentId)).ToArray() : [];
+    }
+
     private static LeanDocument Doc(int id)
     {
         var document = new LeanDocument();
