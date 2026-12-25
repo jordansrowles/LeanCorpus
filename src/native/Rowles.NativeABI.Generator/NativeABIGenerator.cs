@@ -284,6 +284,7 @@ public sealed class NativeABIGenerator : IIncrementalGenerator
           .Append(";\n    public const string Skipped = ").Append(SymbolDisplay.FormatLiteral(skippedMembers.ToString(), true))
           .Append(";\n    public const string Report = ").Append(SymbolDisplay.FormatLiteral("written " + exports.Count(e => e.Origin == "written") + "\nprojected " + exports.Count(e => e.Origin == "projected") + " of " + considered + " members on " + projected.Count + " types\n"
             + string.Concat(skipped.OrderByDescending(s => s.Value).Select(s => "skipped " + s.Value + "\t" + s.Key + "\n")), true)).Append(";\n}\n");
+        cs.Insert(cs.Length - 2, "    public const string Baseline = " + SymbolDisplay.FormatLiteral(lockTexts.FirstOrDefault() ?? "", true) + ";\n");
         context.Files["NativeABIText"] = preamble + cs;
     }
 
