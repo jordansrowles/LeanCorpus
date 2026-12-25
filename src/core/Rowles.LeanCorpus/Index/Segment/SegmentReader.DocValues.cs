@@ -859,7 +859,7 @@ internal sealed partial class SegmentReaderState
         RequireCompanionPoints(".bkd", _bkdFailure);
         string companion = NumericPointFields.Companion(field);
         if (bkd is not null && bkd.HasField(companion))
-            bkd.VisitRange(companion, double.NegativeInfinity, double.PositiveInfinity, visitor);
+            bkd.VisitAll(companion, visitor);
     }
 
     /// <inheritdoc cref="VisitNumericCompanionPoints"/>
@@ -869,7 +869,7 @@ internal sealed partial class SegmentReaderState
         RequireCompanionPoints(".bkdl", _int64BkdFailure);
         string companion = NumericPointFields.Companion(field);
         if (bkd is not null && bkd.HasField(companion))
-            bkd.VisitRange(companion, long.MinValue, long.MaxValue, visitor);
+            bkd.VisitAll(companion, visitor);
     }
 
     // Segments without recorded versions are older than companion points, so everything can be rebuilt.

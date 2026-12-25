@@ -392,6 +392,15 @@ public sealed unsafe class IndexInput : IDisposable
         return bytes;
     }
 
+    /// <summary>Copies bytes into <paramref name="destination"/> using a caller-supplied cursor.</summary>
+    internal void ReadBytes(Span<byte> destination, scoped ref long position)
+    {
+        using var operation = EnterReadScope();
+        EnsureAvailable(position, destination.Length);
+        new ReadOnlySpan<byte>(_ptr + position, destination.Length).CopyTo(destination);
+        position += destination.Length;
+    }
+
     /// <summary>Stateless variant of <see cref="ReadSpan(int)"/> using a caller-supplied cursor.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public ReadOnlySpan<byte> ReadSpan(int count, scoped ref long position)

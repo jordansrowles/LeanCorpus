@@ -1939,8 +1939,7 @@ public static class IndexCodecMigrator
             foreach (string field in reader.FieldNames)
             {
                 var points = new List<(double Value, int DocId)>();
-                reader.VisitRange(field, double.NegativeInfinity, double.PositiveInfinity,
-                    (docId, value) => points.Add((value, docId)));
+                reader.VisitAll(field, (docId, value) => points.Add((value, docId)));
                 fields.Add(field, points);
             }
         }
@@ -1966,8 +1965,7 @@ public static class IndexCodecMigrator
             foreach (string field in reader.FieldNames)
             {
                 var points = new List<(long Value, int DocId)>();
-                reader.VisitRange(field, long.MinValue, long.MaxValue,
-                    (docId, value) => points.Add((value, docId)));
+                reader.VisitAll(field, (docId, value) => points.Add((value, docId)));
                 fields.Add(field, points);
             }
         }

@@ -104,11 +104,11 @@ internal static class SegmentContentValidator
         using var reader = BKDReader.Open(input);
         foreach (string field in reader.FieldNames)
         {
-            double previous = double.NegativeInfinity;
-            reader.VisitRange(field, double.NegativeInfinity, double.PositiveInfinity, (docId, value) =>
+            double previous = double.NaN; // The order of the tree puts NaN before every number.
+            reader.VisitAll(field, (docId, value) =>
             {
                 RequireDocument(field, docId, documentCount);
-                RequireOrder(field, previous <= value);
+                RequireOrder(field, previous.CompareTo(value) <= 0);
                 previous = value;
             });
         }
@@ -120,7 +120,7 @@ internal static class SegmentContentValidator
         foreach (string field in reader.FieldNames)
         {
             long previous = long.MinValue;
-            reader.VisitRange(field, long.MinValue, long.MaxValue, (docId, value) =>
+            reader.VisitAll(field, (docId, value) =>
             {
                 RequireDocument(field, docId, documentCount);
                 RequireOrder(field, previous <= value);
