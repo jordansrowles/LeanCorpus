@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <AssemblyName>zoo</AssemblyName>
+    <PublishAot>true</PublishAot>
+    <NativeLib>Shared</NativeLib>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);CS0649</NoWarn>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(UseNativePackage)' != 'true'">
+    <Compile Include="../../native/Rowles.NativeABI/Attributes/*.cs" />
+    <ProjectReference Include="../../native/Rowles.NativeABI.Generator/Rowles.NativeABI.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+  <Import Project="../../native/Rowles.NativeABI/Rowles.NativeABI.targets" Condition="'$(UseNativePackage)' != 'true'" />
+  <ItemGroup Condition="'$(UseNativePackage)' == 'true'">
+    <PackageReference Include="Rowles.NativeABI" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

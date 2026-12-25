@@ -1,5 +1,4 @@
 ﻿using System.Diagnostics;
-using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Text;
@@ -9,12 +8,6 @@ namespace Rowles.NativeABI.Tests;
 
 public sealed partial class GeneratorTests
 {
-    private sealed class Baseline(string content) : AdditionalText
-    {
-        public override string Path => "native-abi.lock";
-        public override SourceText GetText(CancellationToken cancellationToken = default) => SourceText.From(content, Encoding.UTF8);
-    }
-
     private static readonly MetadataReference[] References = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
         .Split(Path.PathSeparator).Where(path => Path.GetFileName(path).StartsWith("System.", StringComparison.Ordinal))
         .Select(path => MetadataReference.CreateFromFile(path)).ToArray();
@@ -33,9 +26,7 @@ public sealed partial class GeneratorTests
         [new NativeABIGenerator().AsSourceGenerator()], additionalTexts: baseline is null ? [] : [new Baseline(baseline)],
         driverOptions: new GeneratorDriverOptions(IncrementalGeneratorOutputKind.None, true));
 
-    private sealed record Output(string Header, string Lock, string Source, Diagnostic[] Diagnostics, Compilation Compilation);
-
-    private static Output Generate(string source, string? baseline = null, string? expected = null)
+    private static GeneratedLibrary Generate(string source, string? baseline = null, string? expected = null)
     {
         var driver = Driver(baseline).RunGeneratorsAndUpdateCompilation(Compile(source), out var compilation, out var diagnostics);
         var errors = diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error || d.Id == "CS8785").ToArray();

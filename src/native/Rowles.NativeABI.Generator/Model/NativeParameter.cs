@@ -2,7 +2,7 @@
 
 namespace Rowles.NativeABI.Generator.Model;
 
-// <summary>One C parameter produced from (part of) a managed parameter.</summary>
+/// <summary>One C parameter produced from (part of) a managed parameter.</summary>
 internal sealed class NativeParameter
 {
     public string CType;      // type in the header

@@ -8,22 +8,10 @@ namespace Rowles.NativeABI.Runtime;
 
 internal static class NativeHandles
 {
-    private static readonly Dictionary<nint, Entry> Entries = [];
+    private static readonly Dictionary<nint, HandleEntry> Entries = [];
     private static readonly Lock Gate = new();
     private static long _last;
-    [ThreadStatic] private static Stack<Entry>? t_held;
-
-    private sealed class Entry(object target, bool owns)
-    {
-        public object Target => target;
-        public IDisposable? Owner = owns ? target as IDisposable : null;
-        public int References = 1;
-
-        public void Drop()
-        {
-            if (Interlocked.Decrement(ref References) == 0) Owner?.Dispose();
-        }
-    }
+    [ThreadStatic] private static Stack<HandleEntry>? t_held;
 
     public static int Live { get { lock (Gate) return Entries.Count; } }
     public static int Mark() => t_held?.Count ?? 0;
@@ -45,7 +33,7 @@ internal static class NativeHandles
             lock (Gate)
             {
                 nint handle = checked((nint)(++_last));
-                Entries.Add(handle, new Entry(target, owns));
+                Entries.Add(handle, new HandleEntry(target, owns));
                 return handle;
             }
         }
@@ -85,7 +73,7 @@ internal static class NativeHandles
     public static void Release(nint handle, bool dispose)
     {
         if (handle == 0) return;
-        Entry entry;
+        HandleEntry entry;
         lock (Gate)
         {
             if (!Entries.Remove(handle, out entry!)) throw new NativeHandleException("The handle is not open.");

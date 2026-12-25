@@ -3,11 +3,10 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Text;
-using System.Text.RegularExpressions;
-using System.Xml.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Rowles.NativeABI.Generator.Model;
+using static Rowles.NativeABI.Generator.Diagnostics;
 
 namespace Rowles.NativeABI.Generator;
 
@@ -18,19 +17,6 @@ namespace Rowles.NativeABI.Generator;
 [Generator]
 public sealed class NativeABIGenerator : IIncrementalGenerator
 {
-    private static DiagnosticDescriptor Rule(string id, string text, DiagnosticSeverity severity) => new DiagnosticDescriptor(id, text, text, "NativeABI", severity, true);
-    private static readonly DiagnosticDescriptor Unsupported = Rule("NABI001", "'{0}' cannot be exported: {1}", DiagnosticSeverity.Error);
-    private static readonly DiagnosticDescriptor NotBlittable = Rule("NABI002", "Struct '{0}' cannot cross the C boundary: field '{1}' has no fixed C layout", DiagnosticSeverity.Error);
-    private static readonly DiagnosticDescriptor Removed = Rule("NABI003", "ABI break: '{0}' ({1}) is in the lock file but is no longer exported", DiagnosticSeverity.Error);
-    private static readonly DiagnosticDescriptor Changed = Rule("NABI004", "ABI break: '{0}' was '{1}' and is now '{2}'", DiagnosticSeverity.Error);
-    private static readonly DiagnosticDescriptor Added = Rule("NABI005", "{0} new exports are not in the lock file, for example '{1}'", DiagnosticSeverity.Warning);
-    private static readonly DiagnosticDescriptor BadStruct = Rule("NABI007", "Struct '{0}' cannot be extended safely: {1}", DiagnosticSeverity.Error);
-    private static readonly DiagnosticDescriptor TypeBroken = Rule("NABI008", "ABI break: '{0}': {1}", DiagnosticSeverity.Error);
-    private static readonly DiagnosticDescriptor TypeGrew = Rule("NABI009", "'{0}' gained {1}; programs built earlier do not know it", DiagnosticSeverity.Warning);
-    private static readonly DiagnosticDescriptor Renumbered = Rule("NABI010", "'{0}' was renumbered in C#; its C values stay as locked", DiagnosticSeverity.Warning);
-    private static readonly DiagnosticDescriptor NoLibrary = Rule("NABI011", "Add [assembly: NativeLibrary(\"prefix\")]", DiagnosticSeverity.Error);
-    private static readonly DiagnosticDescriptor Duplicate = Rule("NABI006", "Two members would export the C symbol '{0}'", DiagnosticSeverity.Error);
-
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
         var locked = context.AdditionalTextsProvider.Where(f => f.Path.EndsWith("native-abi.lock", StringComparison.Ordinal))
@@ -38,7 +24,7 @@ public sealed class NativeABIGenerator : IIncrementalGenerator
         var outputs = context.CompilationProvider.Combine(locked).Select((pair, token) =>
         {
             token.ThrowIfCancellationRequested();
-            var result = new Output();
+            var result = new GeneratorOutput();
             Run(result, pair.Left, pair.Right);
             return result;
         });
@@ -57,19 +43,17 @@ public sealed class NativeABIGenerator : IIncrementalGenerator
         });
     }
 
-    private sealed class Output
+    private static void Run(GeneratorOutput context, Compilation compilation, ImmutableArray<string> lockTexts)
     {
-        public readonly Dictionary<string, string> Files = new Dictionary<string, string>();
-        public readonly List<Diagnostic> Diagnostics = new List<Diagnostic>();
-        public void ReportDiagnostic(Diagnostic diagnostic) => Diagnostics.Add(diagnostic);
-    }
-
-    private static void Run(Output context, Compilation compilation, ImmutableArray<string> lockTexts)
-    {
-        var library = (string)compilation.Assembly.GetAttributes().FirstOrDefault(a => a.AttributeClass?.Name == "NativeLibraryAttribute")?.ConstructorArguments[0].Value;
+        if (lockTexts.Length > 1)
+        {
+            context.ReportDiagnostic(Diagnostic.Create(Unsupported, null, "native-abi.lock", "multiple baselines"));
+            return;
+        }
+        var library = (string)compilation.Assembly.GetAttributes().FirstOrDefault(a => a.AttributeClass?.ToDisplayString() == "Rowles.NativeABI.Attributes.NativeLibraryAttribute")?.ConstructorArguments[0].Value;
         if (library == null) { context.ReportDiagnostic(Diagnostic.Create(NoLibrary, null)); return; }
         if (!TypeMapper.Valid(library)) { context.ReportDiagnostic(Diagnostic.Create(Unsupported, null, library, "invalid C prefix")); return; }
-        var strip = compilation.Assembly.GetAttributes().First(a => a.AttributeClass?.Name == "NativeLibraryAttribute").NamedArguments.FirstOrDefault(x => x.Key == "Strip").Value.Value as string;
+        var strip = compilation.Assembly.GetAttributes().First(a => a.AttributeClass?.ToDisplayString() == "Rowles.NativeABI.Attributes.NativeLibraryAttribute").NamedArguments.FirstOrDefault(x => x.Key == "Strip").Value.Value as string;
         string Named(object raw) => ((string)raw).Replace("~", library + "_");
         var closedBy = new List<(INamedTypeSymbol Type, string Function)>();
         var statuses = new List<(INamedTypeSymbol Type, int Status, string Name)>();
@@ -77,11 +61,11 @@ public sealed class NativeABIGenerator : IIncrementalGenerator
         var structs = new Dictionary<ITypeSymbol, (string, bool)>(SymbolEqualityComparer.Default);
         var projected = new List<(INamedTypeSymbol Type, string Name, ImmutableHashSet<string> Members)>();
         // Named types come first, so the whole-assembly form only adds the rest and lifts any member filter.
-        var whole = compilation.Assembly.GetAttributes().Any(a => a.AttributeClass?.Name == "NativeProjectAssemblyAttribute");
-        var undecided = compilation.Assembly.GetAttributes().Any(a => a.AttributeClass?.Name == "NativeProjectAssemblyAttribute" && a.NamedArguments.Any(x => x.Key == "SkipUndecided" && x.Value.Value is true));
-        foreach (var a in compilation.Assembly.GetAttributes().OrderBy(a => a.AttributeClass?.Name == "NativeProjectAssemblyAttribute" ? 1 : 0))
+        var whole = compilation.Assembly.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "Rowles.NativeABI.Attributes.NativeProjectAssemblyAttribute");
+        var undecided = compilation.Assembly.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "Rowles.NativeABI.Attributes.NativeProjectAssemblyAttribute" && a.NamedArguments.Any(x => x.Key == "SkipUndecided" && x.Value.Value is true));
+        foreach (var a in compilation.Assembly.GetAttributes().OrderBy(a => a.AttributeClass?.ToDisplayString() == "Rowles.NativeABI.Attributes.NativeProjectAssemblyAttribute" ? 1 : 0))
         {
-            if (a.AttributeClass?.Name == "NativeProjectAttribute")
+            if (a.AttributeClass?.ToDisplayString() == "Rowles.NativeABI.Attributes.NativeProjectAttribute")
             {
                 var type = (INamedTypeSymbol)a.ConstructorArguments[0].Value;
                 if (type.IsValueType && !type.IsReadOnly || type.IsUnboundGenericType)
@@ -96,9 +80,9 @@ public sealed class NativeABIGenerator : IIncrementalGenerator
                 handles[type] = name;
                 projected.Add((type, name, members));
             }
-            else if (a.AttributeClass?.Name == "NativeStatusMapAttribute")
+            else if (a.AttributeClass?.ToDisplayString() == "Rowles.NativeABI.Attributes.NativeStatusMapAttribute")
                 statuses.Add(((INamedTypeSymbol)a.ConstructorArguments[0].Value, (int)a.ConstructorArguments[1].Value, (string)a.ConstructorArguments[2].Value));
-            else if (a.AttributeClass?.Name == "NativeProjectAssemblyAttribute")
+            else if (a.AttributeClass?.ToDisplayString() == "Rowles.NativeABI.Attributes.NativeProjectAssemblyAttribute")
             {
                 var except = a.NamedArguments.FirstOrDefault(x => x.Key == "Except").Value;
                 var hidden = except.Kind == TypedConstantKind.Array && !except.IsNull ? except.Values.Select(v => (string)v.Value).ToList() : new List<string>();
@@ -122,18 +106,18 @@ public sealed class NativeABIGenerator : IIncrementalGenerator
         var structTypes = new List<(INamedTypeSymbol Type, string Name)>();
         foreach (var type in AllTypes(compilation.Assembly.GlobalNamespace, publicOnly: false))
         {
-            var s = type.GetAttributes().FirstOrDefault(x => x.AttributeClass?.Name == "NativeStructAttribute");
+            var s = type.GetAttributes().FirstOrDefault(x => x.AttributeClass?.ToDisplayString() == "Rowles.NativeABI.Attributes.NativeStructAttribute");
             if (s != null)
             {
                 var name = Named(s.ConstructorArguments[0].Value);
                 structs[type] = (name, s.NamedArguments.Any(x => x.Key == "Sized" && (bool)x.Value.Value));
                 structTypes.Add((type, name));
             }
-            var h = type.GetAttributes().FirstOrDefault(x => x.AttributeClass?.Name == "NativeHandleAttribute");
+            var h = type.GetAttributes().FirstOrDefault(x => x.AttributeClass?.ToDisplayString() == "Rowles.NativeABI.Attributes.NativeHandleAttribute");
             if (h != null) handles[type] = Named(h.ConstructorArguments[0].Value);
             foreach (var m in type.GetMembers().OfType<IMethodSymbol>())
             {
-                var e = m.GetAttributes().FirstOrDefault(x => x.AttributeClass?.Name == "NativeExportAttribute");
+                var e = m.GetAttributes().FirstOrDefault(x => x.AttributeClass?.ToDisplayString() == "Rowles.NativeABI.Attributes.NativeExportAttribute");
                 if (e != null) written.Add((m, Named(e.ConstructorArguments[0].Value)));
                 if (e?.NamedArguments.FirstOrDefault(x => x.Key == "Replaces").Value.Value is string old) replaced.Add(old);
             }
@@ -146,7 +130,7 @@ public sealed class NativeABIGenerator : IIncrementalGenerator
                 for (var t = type.BaseType; t != null; t = t.BaseType) mapper.DisposableBases.Add(t.OriginalDefinition);
                 foreach (var i in type.AllInterfaces) mapper.DisposableBases.Add(i.OriginalDefinition);
             }
-        foreach (var a in compilation.Assembly.GetAttributes().Where(x => x.AttributeClass?.Name == "NativeContractAttribute"))
+        foreach (var a in compilation.Assembly.GetAttributes().Where(x => x.AttributeClass?.ToDisplayString() == "Rowles.NativeABI.Attributes.NativeContractAttribute"))
         {
             var name = Named(a.ConstructorArguments[0].Value);
             if (mapper.Contracts.ContainsKey(name))
@@ -164,7 +148,7 @@ public sealed class NativeABIGenerator : IIncrementalGenerator
         {
             var parts = line.TrimEnd('\r').Split('\t');
             if (line.Trim().Length == 0) continue;
-            if (parts.Length != 3 || lockByIdentity.ContainsKey(parts[1]) || !TypeMapper.Valid(parts[0]))
+            if (parts.Length != 3 || parts[1].Length == 0 || parts[2].Length == 0 || lockByIdentity.ContainsKey(parts[1]) || !TypeMapper.Valid(parts[0]))
                 context.ReportDiagnostic(Diagnostic.Create(Unsupported, null, "native-abi.lock", "invalid or duplicate entry"));
             else lockByIdentity.Add(parts[1], (parts[0], parts[2]));
         }
@@ -178,7 +162,7 @@ public sealed class NativeABIGenerator : IIncrementalGenerator
                 continue;
             }
             var target = TypeMapper.Cs(method.ContainingType) + ".@" + method.Name;
-            var reason = Build(mapper, method, null, symbol, "X:" + symbol, target + "({0})", owns: true, "written", exports);
+            var reason = ExportWriter.Build(mapper, method, null, symbol, "X:" + symbol, target + "({0})", owns: true, "written", exports);
             if (reason != null) context.ReportDiagnostic(Diagnostic.Create(Unsupported, method.Locations.FirstOrDefault(), symbol, reason));
         }
 
@@ -210,7 +194,7 @@ public sealed class NativeABIGenerator : IIncrementalGenerator
                             if (taken.Contains(symbol)) symbol = plain + "_from_" + string.Join("_", accessor.Parameters.Select(p => TypeMapper.Snake(p.Type.Name.Length == 0 ? "array" : p.Type.Name)));
                             if (taken.Contains(symbol)) { Count(skipped, "name clash"); continue; }
                         }
-                        var reason = Project(mapper, type, prefix, member, accessor, symbol, identity, exports);
+                        var reason = ExportWriter.Project(mapper, type, prefix, member, accessor, symbol, identity, exports);
                         if (reason == "declare handle ownership" && mapper.RequireOwnership)
                             context.ReportDiagnostic(Diagnostic.Create(Unsupported, null, symbol, reason));
                         if (reason != null) skippedMembers.Append(identity + "\t" + reason + "\n");
@@ -266,9 +250,9 @@ public sealed class NativeABIGenerator : IIncrementalGenerator
             context.ReportDiagnostic(Diagnostic.Create(Removed, null, gone.Value.Symbol, gone.Key));
 
         foreach (var status in statuses)
-            if (status.Name != null && (!TypeMapper.Valid(status.Name) || status.Status < 100))
-                context.ReportDiagnostic(Diagnostic.Create(Unsupported, null, status.Name, "named statuses start at 100"));
-        var header = Header(library, mapper, layouts, enums, exports);
+            if (status.Name == null ? status.Status < 1 || status.Status >= 100 : !TypeMapper.Valid(status.Name) || status.Status < 100)
+                context.ReportDiagnostic(Diagnostic.Create(Unsupported, null, status.Name, "use a general status or name a custom status starting at 100"));
+        var header = HeaderWriter.Write(library, mapper, layouts, enums, exports);
         const string preamble = "// <auto-generated/>\n#nullable disable\n#pragma warning disable\nnamespace Rowles.NativeABI.Runtime;\n";
         var cs = new StringBuilder("internal static unsafe class NativeExports\n{\n");
         foreach (var e in exports.OrderBy(e => e.Symbol, StringComparer.Ordinal)) cs.Append(e.CsCode);
@@ -278,13 +262,12 @@ public sealed class NativeABIGenerator : IIncrementalGenerator
         cs.Clear().Append("internal static partial class NativeHooks\n{\n    public static partial int Classify(global::System.Exception exception) => exception switch { " + string.Concat(statuses.Select(x => TypeMapper.Cs(x.Type) + " => " + x.Status + ", ")) + "_ => 0 };\n");
         cs.Append("    public static partial string ClosedBy(object target) => target switch { " + string.Concat(closedBy.Select(x => TypeMapper.Cs(x.Type) + " => \"" + x.Function + "\", ")) + "_ => null };\n}\n\n");
         context.Files["NativeHooks"] = preamble + cs;
-        cs.Clear().Append("internal static unsafe class NativeABIText\n{\n    /// <summary>Compares the layouts in the header with the ones .NET uses. Empty when they agree.</summary>\n    public static string VerifyLayouts()\n    {\n        var bad = \"\";\n" + string.Concat(layouts.Select(x => x.Verify())) + "        return bad;\n    }\n    public const string Header = ").Append(SymbolDisplay.FormatLiteral(header, true)).Append(";\n    public const string Lock = ")
+        cs.Clear().Append("internal static unsafe class NativeABIText\n{\n    /// <summary>Compares the layouts in the header with the ones .NET uses. Empty when they agree.</summary>\n    public static string VerifyLayouts()\n    {\n        var bad = \"\";\n" + string.Concat(layouts.Select(x => x.Verify())) + "        return bad;\n    }\n    public const string Header = ").Append(SymbolDisplay.FormatLiteral(header, true)).Append(";\n    public const string Baseline = ").Append(SymbolDisplay.FormatLiteral(lockTexts.FirstOrDefault() ?? "", true)).Append(";\n    public const string Lock = ")
           .Append(SymbolDisplay.FormatLiteral(string.Concat(enums.Select(e => e.Name + "\t" + e.Identity + "\t" + e.Signature + "\n").Concat(layouts.Select(x => x.Name + "\t" + x.Identity + "\t" + x.Signature + "\n"))
             .Concat(exports.OrderBy(e => e.Symbol, StringComparer.Ordinal).Select(e => e.Symbol + "\t" + e.Identity + "\t" + e.CSignature + "\n"))), true))
           .Append(";\n    public const string Skipped = ").Append(SymbolDisplay.FormatLiteral(skippedMembers.ToString(), true))
           .Append(";\n    public const string Report = ").Append(SymbolDisplay.FormatLiteral("written " + exports.Count(e => e.Origin == "written") + "\nprojected " + exports.Count(e => e.Origin == "projected") + " of " + considered + " members on " + projected.Count + " types\n"
             + string.Concat(skipped.OrderByDescending(s => s.Value).Select(s => "skipped " + s.Value + "\t" + s.Key + "\n")), true)).Append(";\n}\n");
-        cs.Insert(cs.Length - 2, "    public const string Baseline = " + SymbolDisplay.FormatLiteral(lockTexts.FirstOrDefault() ?? "", true) + ";\n");
         context.Files["NativeABIText"] = preamble + cs;
     }
 
@@ -329,8 +312,6 @@ public sealed class NativeABIGenerator : IIncrementalGenerator
 
     private static string BaseName(string prefix, ISymbol m) => prefix + "_" + (m is IMethodSymbol { MethodKind: MethodKind.Constructor } ? "new" : TypeMapper.Snake(m.Name));
 
-    private static bool HasRequired(INamedTypeSymbol t) => t != null && (t.GetMembers().Any(m => m is IPropertySymbol { IsRequired: true } || m is IFieldSymbol { IsRequired: true }) || HasRequired(t.BaseType));
-
     private static IEnumerable<(IMethodSymbol, string)> Accessors(ISymbol member)
     {
         if (member is IMethodSymbol m) { yield return (m, m.GetDocumentationCommentId()); yield break; }
@@ -339,139 +320,4 @@ public sealed class NativeABIGenerator : IIncrementalGenerator
         if (p.SetMethod?.DeclaredAccessibility == Accessibility.Public && !p.IsStatic && p.ContainingType.IsReferenceType) yield return (p.SetMethod, p.SetMethod.GetDocumentationCommentId());
     }
 
-    private static string Project(TypeMapper mapper, INamedTypeSymbol type, string prefix, ISymbol member, IMethodSymbol accessor, string symbol, string identity, List<Export> exports)
-    {
-        var declaring = TypeMapper.Cs(accessor.ContainingType);
-        var target = accessor.IsStatic ? declaring : "((" + declaring + ")self_)";
-        var self = accessor.IsStatic || accessor.MethodKind == MethodKind.Constructor ? null : type;
-        if (accessor.IsGenericMethod) return "generic";
-        if (member is IPropertySymbol p)
-        {
-            if (accessor.MethodKind == MethodKind.PropertyGet)
-                return Build(mapper, accessor, self, symbol, identity, target + ".@" + p.Name, owns: false, "projected", exports, member);
-            if (accessor.IsInitOnly)
-            {
-                // Init-only options are still only mutable before use; the C caller sets them on a fresh object.
-                var bridge = "init_" + symbol;
-                var extra = "    [global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Method, Name = \"set_" + p.Name + "\")]\n    private static extern void " + bridge + "(" + TypeMapper.Cs(p.ContainingType) + " target, " + p.Type.ToDisplayString(TypeMapper.Full) + " value);\n";
-                return Build(mapper, accessor, self, symbol, identity, bridge + "(self_, {0})", owns: true, "projected", exports, member, extra);
-            }
-            return Build(mapper, accessor, self, symbol, identity, target + ".@" + p.Name + " = {0}", owns: true, "projected", exports, member);
-        }
-        if (accessor.MethodKind == MethodKind.Constructor && HasRequired(type) && !accessor.GetAttributes().Any(a => a.AttributeClass?.Name == "SetsRequiredMembersAttribute")) return "required members";
-        if (accessor.MethodKind == MethodKind.Constructor)
-            return Build(mapper, accessor, null, symbol, identity, "new " + TypeMapper.Cs(type) + "({0})", owns: true, "projected", exports, member, "", type);
-        return Build(mapper, accessor, self, symbol, identity, target + ".@" + accessor.Name + "({0})", owns: true, "projected", exports, member);
-    }
-
-    private static string Build(TypeMapper mapper, IMethodSymbol method, INamedTypeSymbol self, string symbol, string identity, string call, bool owns, string origin, List<Export> exports, ISymbol documented = null, string extra = "", ITypeSymbol returns = null)
-    {
-        if (!TypeMapper.Valid(symbol)) return "invalid C symbol";
-        var native = new List<NativeParameter>();
-        var before = new StringBuilder();
-        if (self != null)
-        {
-            var reason = mapper.TryParameter(self, "handle", false, out var s);
-            if (reason != null) return reason;
-            s.Parameters[0].Name = "self";
-            native.AddRange(s.Parameters);
-            before.Append("        var self_ = global::Rowles.NativeABI.Runtime.NativeHandles.Get<" + TypeMapper.Cs(self) + ">(self, \"self\");\n");
-        }
-        var after = new StringBuilder();
-        var first = "";
-        var always = "";
-        var arguments = new List<string>();
-        foreach (var p in method.Parameters)
-        {
-            var reason = mapper.TryParameter(p, out var m);
-            if (reason != null) return reason;
-            native.AddRange(m.Parameters);
-            if (m.Before.Length > 0) before.Append("        " + m.Before + "\n");
-            after.Append(m.After);
-            first += m.First.Length == 0 ? "" : "        " + m.First + "\n";
-            always += m.Always;
-            arguments.Add(p.RefKind == RefKind.None ? "(" + TypeMapper.Cs(p.Type) + ")(" + m.Argument + ")" : p.RefKind == RefKind.In ? "in " + m.Argument : m.Argument);
-        }
-        mapper.Contracts.TryGetValue(symbol, out var contract);
-        if (contract.Owns.HasValue) owns = contract.Owns.Value;
-        var why = mapper.TryReturn(returns ?? method.ReturnType, owns, new HashSet<string>(native.Select(n => n.Name)), out var r);
-        if (why != null) return why;
-        // Only ask where the answer matters. If the type becomes disposable later, this fails until someone decides.
-        bool undecided = r.Handle && method.MethodKind != MethodKind.Constructor && !contract.Owns.HasValue;
-        if (undecided && Handles(returns ?? method.ReturnType).Any(t => mapper.IsHandle(t) && mapper.CanDispose(t))) return "declare handle ownership";
-        if (contract.Owns.HasValue && (!r.Handle || method.MethodKind == MethodKind.Constructor))
-            return "ownership applies only to non-constructor handle results";
-        var terms = new List<string>();
-        if (r.Handle && !undecided) terms.Add(owns ? "owned" : "borrowed");
-        if (contract.Meaning != null) terms.Add("meaning=" + SymbolDisplay.FormatLiteral(contract.Meaning, true));
-        foreach (var p in method.Parameters)
-        {
-            if (p.Type.IsReferenceType) terms.Add(p.Name + (p.NullableAnnotation == NullableAnnotation.Annotated ? "=optional" : "=required"));
-            if (p.HasExplicitDefaultValue)
-                terms.Add(p.Name + "=" + (p.ExplicitDefaultValue == null ? "default" : SymbolDisplay.FormatPrimitive(p.ExplicitDefaultValue, true, false)));
-            if (p.RefKind == RefKind.Ref || p.RefKind == RefKind.Out) terms.Add(p.Name + "=" + p.RefKind + (p.GetAttributes().Any(a => a.AttributeClass?.Name == "NativeProgressAttribute") ? ", stored on failure too" : ""));
-            if (p.Type.TypeKind == TypeKind.Delegate) terms.Add(p.Name + "=synchronous");
-        }
-        if (method.ReturnType.IsReferenceType) terms.Add(method.ReturnNullableAnnotation == NullableAnnotation.Annotated ? "nullable result" : "required result");
-        var detail = string.Join(", ", terms);
-        var seen = new HashSet<string>();
-        foreach (var n in native.Concat(r.Parameters)) while (!seen.Add(n.Name)) return "parameter name clash";
-        native.AddRange(r.Parameters);
-
-        var csParameters = string.Join(", ", native.Select(n => n.CsType + " " + n.Name));
-        var forward = string.Join(", ", native.Select(n => n.Name));
-        var expression = string.Format(call.Replace("{0}", "\u0001"), new object[0]).Replace("\u0001", string.Join(", ", arguments));
-        var isVoid = r.Parameters.Count == 0;
-        // Handles read by the body are held until it returns, so freeing one on another thread cannot dispose it mid-call.
-        var holds = native.Any(n => n.CsType == "nint" || n.CsType == "nint*");
-        var work = "        " + (isVoid ? "" : "var returned_ = ") + expression + ";\n" + (isVoid ? "" : "        " + r.Store + "\n") + (after.Length == 0 ? "" : "        " + after + "\n");
-        if (always.Length > 0) work = "        try\n        {\n" + work + "        }\n        finally { " + always + "}\n";
-        // The export frame holds no buffers and never inlines the body: dotnet/runtime #136201 aborts the
-        // process when the first call into the library lands in a frame with a stack cookie.
-        var cs = extra
-            + "    [global::System.Runtime.InteropServices.UnmanagedCallersOnly(EntryPoint = \"" + symbol + "\", CallConvs = [typeof(global::System.Runtime.CompilerServices.CallConvCdecl)])]\n"
-            + "    public static int " + symbol + "(" + csParameters + (native.Count > 0 ? ", " : "") + "nint* error)\n    {\n"
-            + "        if (error != null) *error = 0;\n        try { if (global::Rowles.NativeABI.Runtime.NativeProcess.Forked) return 14; } catch (global::System.Exception) { return 99; }\n        " + (holds ? "int mark = global::Rowles.NativeABI.Runtime.NativeHandles.Mark();\n        " : "") + "try { body_" + symbol + "(" + forward + "); return 0; }\n"
-            + "        catch (global::System.Exception exception) { return global::Rowles.NativeABI.Runtime.NativeErrors.Capture(exception, error); }\n" + (holds ? "        finally { global::Rowles.NativeABI.Runtime.NativeHandles.Unpin(mark); }\n" : "") + "    }\n"
-            + "    [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]\n"
-            + "    private static void body_" + symbol + "(" + csParameters + ")\n    {\n"
-            + first + (r.Check.Length > 0 ? "        " + r.Check + "\n" : "") + before + work + "    }\n";
-        var signature = "int32_t " + symbol + "(" + string.Concat(native.Select(n => (n.CType.Contains("$") ? n.CType.Replace("$", n.Name) : n.CType + " " + n.Name) + ", ")) + mapper.Prefix + "error** error)";
-        exports.Add(new Export { Symbol = symbol, Identity = identity, CSignature = signature + (detail.Length == 0 ? "" : " | " + detail),
-            CsCode = cs, Origin = origin, Header = Summary(documented ?? method)
-            + (detail.Length == 0 ? "" : "/* " + detail.Replace("*/", "* /") + " */\n") + (mapper.Prefix + "api ").ToUpperInvariant() + signature + ";\n" });
-        return null;
-    }
-
-    private static IEnumerable<ITypeSymbol> Handles(ITypeSymbol t) => t is INamedTypeSymbol { IsTupleType: true } tuple ? tuple.TupleElements.Select(e => e.Type) : new[] { t };
-
-    private static string Summary(ISymbol symbol)
-    {
-        var xml = symbol.GetDocumentationCommentXml();
-        if (string.IsNullOrEmpty(xml)) return "";
-        try
-        {
-            var root = XElement.Parse(xml.StartsWith("<member", StringComparison.Ordinal) || xml.StartsWith("<doc", StringComparison.Ordinal) ? xml : "<doc>" + xml + "</doc>");
-            var summary = root.Element("summary");
-            if (summary == null) return "";
-            foreach (var see in summary.Descendants().Where(e => e.Name == "see" || e.Name == "paramref").ToList())
-                see.ReplaceWith((see.Attribute("cref")?.Value.Split('(')[0].Split('.', ':').Last()) ?? see.Attribute("name")?.Value ?? see.Attribute("langword")?.Value ?? "");
-            var text = Regex.Replace(summary.Value, @"\s+", " ").Trim().Replace("*/", "* /");
-            return text.Length == 0 ? "" : "/** " + text + " */\n";
-        }
-        catch (System.Xml.XmlException) { return ""; }
-    }
-
-    private static string Header(string library, TypeMapper mapper, List<StructContract> structs, List<EnumContract> enums, List<Export> exports)
-    {
-        var up = library.ToUpperInvariant();
-        var h = new StringBuilder(("/* Generated from the managed API. Do not edit. */\n#ifndef ~NATIVE_H\n#define ~NATIVE_H\n\n#include <stdbool.h>\n#include <stddef.h>\n#include <stdint.h>\n\n#if UINTPTR_MAX != UINT64_MAX\n#error \"This library needs a 64-bit platform.\"\n#endif\n\n#if defined(_WIN32)\n#define ~API __declspec(dllimport)\n#else\n#define ~API\n#endif\n#ifdef __cplusplus\n#define ~ASSERT static_assert\nextern \"C\" {\n#else\n#define ~ASSERT _Static_assert\n#endif\n\n/** Pass as a string length when the text ends with a zero byte. */\n#define ~NTS SIZE_MAX\n\n").Replace("~", up + "_"));
-        foreach (var name in mapper.UsedHandles.Concat(new[] { mapper.Prefix + "error", mapper.Prefix + "object" }).Distinct().OrderBy(n => n, StringComparer.Ordinal)) h.Append("typedef struct " + name + " " + name + ";\n");
-        h.Append("\n");
-        foreach (var e in enums) h.Append(Summary(e.Type)).Append(e.Header());
-        foreach (var x in structs) h.Append(x.Header(up + "_ASSERT", Summary(x.Type)));
-        foreach (var e in exports.OrderBy(e => e.Origin == "written" ? 0 : 1).ThenBy(e => e.Symbol, StringComparer.Ordinal)) h.Append(e.Header).Append('\n');
-        h.Append("#ifdef __cplusplus\n}\n#endif\n#endif\n");
-        return h.ToString();
-    }
 }

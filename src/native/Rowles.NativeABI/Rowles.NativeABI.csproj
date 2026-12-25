@@ -2,11 +2,32 @@
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <Version>0.1.0</Version>
+    <PackageId>Rowles.NativeABI</PackageId>
+    <AssemblyName>Rowles.NativeABI.Generator</AssemblyName>
+    <Authors>Jordan Rowles</Authors>
+    <RepositoryUrl>https://github.com/repositories/1172771528</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <EnableDefaultNoneItems>false</EnableDefaultNoneItems>
+    <Description>Generate a checked C API for a .NET Native AOT shared library.</Description>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageLicenseFile>LICENCE</PackageLicenseFile>
+    <NoWarn>$(NoWarn);NU5128</NoWarn>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <IncludeBuildOutput>false</IncludeBuildOutput>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../Rowles.NativeABI.Generator/Rowles.NativeABI.Generator.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="../Rowles.NativeABI.Tool/Rowles.NativeABI.Tool.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <None Include="$(ArtifactsPath)/bin/Rowles.NativeABI.Generator/$(Configuration.ToLowerInvariant())/Rowles.NativeABI.Generator.dll" Pack="true" PackagePath="analyzers/dotnet/cs" />
+    <None Include="README.md" Pack="true" PackagePath="/" />
+    <None Include="../../../LICENCE" Pack="true" PackagePath="/" />
     <None Include="Attributes/*.cs;Runtime/*.cs" Pack="true" PackagePath="build/Runtime" />
-    <None Update="Rowles.NativeABI.targets" Pack="true" PackagePath="build" />
+    <None Include="Rowles.NativeABI.targets" Pack="true" PackagePath="build" />
   </ItemGroup>
+  <Target Name="IncludeNativeTool" BeforeTargets="_GetPackageFiles">
+    <ItemGroup>
+      <None Include="$(ArtifactsPath)/bin/Rowles.NativeABI.Tool/$(Configuration.ToLowerInvariant())_net10.0/Rowles.NativeABI.Tool.dll;$(ArtifactsPath)/bin/Rowles.NativeABI.Tool/$(Configuration.ToLowerInvariant())_net10.0/Rowles.NativeABI.Tool.*.json" Pack="true" PackagePath="tools/net10.0" />
+      <None Include="$(ArtifactsPath)/bin/Rowles.NativeABI.Tool/$(Configuration.ToLowerInvariant())_net11.0/Rowles.NativeABI.Tool.dll;$(ArtifactsPath)/bin/Rowles.NativeABI.Tool/$(Configuration.ToLowerInvariant())_net11.0/Rowles.NativeABI.Tool.*.json" Pack="true" PackagePath="tools/net11.0" />
+    </ItemGroup>
+  </Target>
 </Project>

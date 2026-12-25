@@ -7,12 +7,6 @@ namespace Rowles.NativeABI.Tests;
 
 public sealed class RuntimeTests
 {
-    private sealed class Resource : IDisposable
-    {
-        public int Releases;
-        public void Dispose() => Releases++;
-    }
-
     [Fact]
     public void StaleAndWrongHandlesFail()
     {
@@ -28,12 +22,12 @@ public sealed class RuntimeTests
     [Fact]
     public void FreeWaitsForLastNestedUseToDispose()
     {
-        var item = new Resource();
+        var item = new TrackedResource();
         var handle = NativeHandles.Add(item, true);
         int start = NativeHandles.Mark();
-        NativeHandles.Get<Resource>(handle, "item");
+        NativeHandles.Get<TrackedResource>(handle, "item");
         int nested = NativeHandles.Mark();
-        NativeHandles.Get<Resource>(handle, "item");
+        NativeHandles.Get<TrackedResource>(handle, "item");
         var thread = new Thread(() => NativeCommon.Free(handle));
         thread.Start();
         thread.Join();
@@ -49,7 +43,7 @@ public sealed class RuntimeTests
     {
         var counter = typeof(NativeHandles).GetField("_last", BindingFlags.Static | BindingFlags.NonPublic)!;
         var saved = counter.GetValue(null);
-        var item = new Resource();
+        var item = new TrackedResource();
         try
         {
             counter.SetValue(null, long.MaxValue);

@@ -23,7 +23,7 @@ public sealed partial class GeneratorTests
         }
         """;
 
-    private static readonly Lazy<Output> Original = new(() => Generate(Api));
+    private static readonly Lazy<GeneratedLibrary> Original = new(() => Generate(Api));
 
     [Theory]
     [InlineData("test_read", "test_other", "NABI003")]
@@ -38,6 +38,7 @@ public sealed partial class GeneratorTests
     [InlineData("100,", "101,", "NABI008")]
     [InlineData("Plants, Meat", "Plants", "NABI008")]
     [InlineData("enum Diet", "enum Diet : byte", "NABI008")]
+    [InlineData("Plants, Meat", "Plants, Meat = 0", "NABI008")]
     [InlineData("Flies = 1", "Flies = 4", "NABI008")]
     [InlineData("[Flags]", "", "NABI008")]
     [InlineData("int Y;", "int Y; public int Z;", "NABI008")]
@@ -51,6 +52,13 @@ public sealed partial class GeneratorTests
     [InlineData("ref int amount) { amount = 1;", "Stats[] values) {", "NABI001")]
     public void BreakingChangesFail(string before, string after, string error) =>
         Generate(Api.Replace(before, after), Original.Value.Lock, error);
+
+    [Fact]
+    public void InvalidBaselinesProduceDiagnostics()
+    {
+        Generate(Api, Original.Value.Lock.Replace("PLANTS=0", "PLANTS"), "NABI008");
+        Generate(Api, Original.Value.Lock.Replace("enum int32_t PLANTS=0 MEAT=1 BOTH=2", "enum"), "NABI008");
+    }
 
     [Fact]
     public void RenamingEnumTypedefFails() =>
@@ -68,7 +76,7 @@ public sealed partial class GeneratorTests
         Assert.Contains(output.Diagnostics, d => d.Id == warning);
     }
 
-    private static Assembly Load(Output output)
+    private static Assembly Load(GeneratedLibrary output)
     {
         using var stream = new MemoryStream();
         var result = output.Compilation.Emit(stream);

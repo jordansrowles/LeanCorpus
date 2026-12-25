@@ -240,6 +240,8 @@
           href: reference/upgrades.md
         - name: Native AOT and trimming
           href: reference/native-aot.md
+        - name: Generating a C ABI
+          href: reference/native-abi.md
         - name: Errors and recovery
           href: reference/errors-and-recovery.md
         - name: Security and data handling

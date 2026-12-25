@@ -1,0 +1,14 @@
+using Rowles.NativeABI.Attributes;
+using Rowles.NativeABI.Runtime;
+
+[assembly: NativeLibrary("park")]
+[assembly: NativeProject(typeof(Feeding), "park_feed")]
+
+if (!NativeABIText.Header.Contains("park_feed_duration(") || NativeABIText.VerifyLayouts().Length != 0)
+    throw new InvalidOperationException("Expected the generated park header and matching layouts.");
+Console.WriteLine("NativeABI park");
+
+public static class Feeding
+{
+    public static int Duration(int portions) => checked(portions * 60);
+}

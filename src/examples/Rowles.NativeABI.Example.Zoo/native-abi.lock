@@ -1,0 +1,57 @@
+zoo_diet	T:Rowles.NativeABI.Example.Zoo.Model.Diet	enum int32_t PLANTS=0 MEAT=1 BOTH=2
+zoo_status	T:Rowles.NativeABI.Runtime.NativeStatus	enum int32_t OK=0 INVALID_ARGUMENT=1 INVALID_HANDLE=2 NOT_FOUND=3 IO=4 CORRUPT=5 CANCELLED=8 CLOSED=9 TIMEOUT=10 UNSUPPORTED=11 INVALID_STATE=12 OUT_OF_MEMORY=13 FORKED=14 INTERNAL=99 CAGE_LOCKED=100
+zoo_traits	T:Rowles.NativeABI.Example.Zoo.Model.Traits	flags int32_t NONE=0 FLIES=1 SWIMS=2 BITES=4
+zoo_buffer	S:zoo_buffer	struct fixed size=16 align=8 data:const~char*@0 len:size_t@8
+zoo_point	S:zoo_point	struct fixed size=8 align=4 x:int32_t@0 y:int32_t@4
+zoo_stats	S:zoo_stats	struct sized size=16 align=8 struct_size:uint32_t@0 count:int32_t@4 food:int64_t@8
+zoo_str	S:zoo_str	struct fixed size=16 align=8 data:const~char*@0 len:size_t@8
+zoo_animal_get_diet	global::Rowles.NativeABI.Example.Zoo.Model.Animal|M:Rowles.NativeABI.Example.Zoo.Model.Animal.get_Diet	int32_t zoo_animal_get_diet(zoo_animal* self, zoo_diet* result, zoo_error** error)
+zoo_animal_get_name	global::Rowles.NativeABI.Example.Zoo.Model.Animal|M:Rowles.NativeABI.Example.Zoo.Model.Animal.get_Name	int32_t zoo_animal_get_name(zoo_animal* self, zoo_buffer* result, zoo_error** error) | required result
+zoo_animal_get_traits	global::Rowles.NativeABI.Example.Zoo.Model.Animal|M:Rowles.NativeABI.Example.Zoo.Model.Animal.get_Traits	int32_t zoo_animal_get_traits(zoo_animal* self, zoo_traits* result, zoo_error** error)
+zoo_animal_new	global::Rowles.NativeABI.Example.Zoo.Model.Animal|M:Rowles.NativeABI.Example.Zoo.Model.Animal.#ctor(System.String,Rowles.NativeABI.Example.Zoo.Model.Diet)	int32_t zoo_animal_new(const char* name, size_t name_len, zoo_diet diet, zoo_animal** result, zoo_error** error) | owned, name=required
+zoo_animal_release	global::Rowles.NativeABI.Example.Zoo.Model.Animal|M:Rowles.NativeABI.Example.Zoo.Model.Animal.Release	int32_t zoo_animal_release(zoo_animal* self, zoo_error** error)
+zoo_animal_set_diet	global::Rowles.NativeABI.Example.Zoo.Model.Animal|M:Rowles.NativeABI.Example.Zoo.Model.Animal.set_Diet(Rowles.NativeABI.Example.Zoo.Model.Diet)	int32_t zoo_animal_set_diet(zoo_animal* self, zoo_diet value, zoo_error** error)
+zoo_animal_set_traits	global::Rowles.NativeABI.Example.Zoo.Model.Animal|M:Rowles.NativeABI.Example.Zoo.Model.Animal.set_Traits(Rowles.NativeABI.Example.Zoo.Model.Traits)	int32_t zoo_animal_set_traits(zoo_animal* self, zoo_traits value, zoo_error** error)
+zoo_apply_int	X:zoo_apply_int	int32_t zoo_apply_int(int32_t value, int32_t (*convert)(void*, int32_t), void* convert_context, int32_t* result, zoo_error** error) | convert=required, convert=synchronous
+zoo_buffer_free	X:zoo_buffer_free	int32_t zoo_buffer_free(const zoo_buffer* buffer, zoo_error** error)
+zoo_cancel_new	X:zoo_cancel_new	int32_t zoo_cancel_new(zoo_cancel** result, zoo_error** error) | owned, required result
+zoo_cancel_trigger	X:zoo_cancel_trigger	int32_t zoo_cancel_trigger(zoo_cancel* cancel, zoo_error** error) | cancel=required
+zoo_count_poll	X:zoo_count_poll	int32_t zoo_count_poll(zoo_count* task, bool* ready, int32_t* count, zoo_error** error) | task=required
+zoo_error_detail	X:zoo_error_detail	int32_t zoo_error_detail(zoo_error* failure, zoo_buffer* result, zoo_error** error) | failure=required, required result
+zoo_error_message	X:zoo_error_message	int32_t zoo_error_message(zoo_error* failure, zoo_buffer* result, zoo_error** error) | failure=required, required result
+zoo_error_status	X:zoo_error_status	int32_t zoo_error_status(zoo_error* failure, zoo_status* result, zoo_error** error) | failure=required
+zoo_feed_count_async	global::Rowles.NativeABI.Example.Zoo.Model.Feeding|M:Rowles.NativeABI.Example.Zoo.Model.Feeding.CountAsync(System.Int32,System.Threading.CancellationToken)	int32_t zoo_feed_count_async(int32_t amount, zoo_cancel* cancel, zoo_count** result, zoo_error** error) | borrowed, meaning="free after completion", required result
+zoo_feed_divide	global::Rowles.NativeABI.Example.Zoo.Model.Feeding|M:Rowles.NativeABI.Example.Zoo.Model.Feeding.Divide(System.Int32@,System.Int32,System.Int32@)	int32_t zoo_feed_divide(int32_t* food, int32_t animals, int32_t* remainder, zoo_error** error) | food=Ref, remainder=Out
+zoo_feed_duration	global::Rowles.NativeABI.Example.Zoo.Model.Feeding|M:Rowles.NativeABI.Example.Zoo.Model.Feeding.Duration(System.Int32)	int32_t zoo_feed_duration(int32_t portions, int32_t* result, zoo_error** error) | meaning="seconds", portions=3
+zoo_free	X:zoo_free	int32_t zoo_free(void* handle, zoo_error** error)
+zoo_int_box_get_value	global::Rowles.NativeABI.Example.Zoo.Model.Box<int>|M:Rowles.NativeABI.Example.Zoo.Model.Box{System.Int32}.get_Value	int32_t zoo_int_box_get_value(zoo_int_box* self, int32_t* result, zoo_error** error)
+zoo_int_box_new	global::Rowles.NativeABI.Example.Zoo.Model.Box<int>|M:Rowles.NativeABI.Example.Zoo.Model.Box{System.Int32}.#ctor(System.Int32)	int32_t zoo_int_box_new(int32_t value, zoo_int_box** result, zoo_error** error) | owned
+zoo_list_count	X:zoo_list_count	int32_t zoo_list_count(zoo_list* list, int32_t* result, zoo_error** error) | list=required
+zoo_list_get_bool	X:zoo_list_get_bool	int32_t zoo_list_get_bool(zoo_list* list, int32_t index, bool* result, zoo_error** error) | list=required
+zoo_list_get_byte	X:zoo_list_get_byte	int32_t zoo_list_get_byte(zoo_list* list, int32_t index, uint8_t* result, zoo_error** error) | list=required
+zoo_list_get_char	X:zoo_list_get_char	int32_t zoo_list_get_char(zoo_list* list, int32_t index, uint16_t* result, zoo_error** error) | list=required
+zoo_list_get_double	X:zoo_list_get_double	int32_t zoo_list_get_double(zoo_list* list, int32_t index, double* result, zoo_error** error) | list=required
+zoo_list_get_float	X:zoo_list_get_float	int32_t zoo_list_get_float(zoo_list* list, int32_t index, float* result, zoo_error** error) | list=required
+zoo_list_get_int	X:zoo_list_get_int	int32_t zoo_list_get_int(zoo_list* list, int32_t index, int32_t* result, zoo_error** error) | list=required
+zoo_list_get_long	X:zoo_list_get_long	int32_t zoo_list_get_long(zoo_list* list, int32_t index, int64_t* result, zoo_error** error) | list=required
+zoo_list_get_object	X:zoo_list_get_object	int32_t zoo_list_get_object(zoo_list* list, int32_t index, zoo_object** result, zoo_error** error) | borrowed, list=required, nullable result
+zoo_list_get_sbyte	X:zoo_list_get_sbyte	int32_t zoo_list_get_sbyte(zoo_list* list, int32_t index, int8_t* result, zoo_error** error) | list=required
+zoo_list_get_short	X:zoo_list_get_short	int32_t zoo_list_get_short(zoo_list* list, int32_t index, int16_t* result, zoo_error** error) | list=required
+zoo_list_get_string	X:zoo_list_get_string	int32_t zoo_list_get_string(zoo_list* list, int32_t index, zoo_buffer* result, zoo_error** error) | list=required, nullable result
+zoo_list_get_uint	X:zoo_list_get_uint	int32_t zoo_list_get_uint(zoo_list* list, int32_t index, uint32_t* result, zoo_error** error) | list=required
+zoo_list_get_ulong	X:zoo_list_get_ulong	int32_t zoo_list_get_ulong(zoo_list* list, int32_t index, uint64_t* result, zoo_error** error) | list=required
+zoo_list_get_ushort	X:zoo_list_get_ushort	int32_t zoo_list_get_ushort(zoo_list* list, int32_t index, uint16_t* result, zoo_error** error) | list=required
+zoo_live_handles	X:zoo_live_handles	int32_t zoo_live_handles(int32_t* result, zoo_error** error)
+zoo_park_add	global::Rowles.NativeABI.Example.Zoo.Model.Park|M:Rowles.NativeABI.Example.Zoo.Model.Park.Add(Rowles.NativeABI.Example.Zoo.Model.Animal)	int32_t zoo_park_add(zoo_park* self, zoo_animal* animal, zoo_error** error) | animal=required
+zoo_park_eating	global::Rowles.NativeABI.Example.Zoo.Model.Park|M:Rowles.NativeABI.Example.Zoo.Model.Park.Eating(Rowles.NativeABI.Example.Zoo.Model.Diet)	int32_t zoo_park_eating(zoo_park* self, zoo_diet diet, zoo_list** result, zoo_error** error) | required result
+zoo_park_get_oldest	global::Rowles.NativeABI.Example.Zoo.Model.Park|M:Rowles.NativeABI.Example.Zoo.Model.Park.get_Oldest	int32_t zoo_park_get_oldest(zoo_park* self, zoo_animal** result, zoo_error** error) | nullable result
+zoo_park_new	global::Rowles.NativeABI.Example.Zoo.Model.Park|M:Rowles.NativeABI.Example.Zoo.Model.Park.#ctor	int32_t zoo_park_new(zoo_park** result, zoo_error** error) | owned
+zoo_park_stats	X:zoo_park_stats	int32_t zoo_park_stats(zoo_park* park, zoo_stats* result, zoo_error** error) | park=required
+zoo_park_summary	global::Rowles.NativeABI.Example.Zoo.Model.Park|M:Rowles.NativeABI.Example.Zoo.Model.Park.Summary	int32_t zoo_park_summary(zoo_park* self, int32_t* count, zoo_buffer* first, zoo_error** error)
+zoo_ticket_alias	global::Rowles.NativeABI.Example.Zoo.Model.Ticket|M:Rowles.NativeABI.Example.Zoo.Model.Ticket.Alias	int32_t zoo_ticket_alias(zoo_ticket* self, zoo_ticket** result, zoo_error** error) | borrowed, required result
+zoo_ticket_get_closed	global::Rowles.NativeABI.Example.Zoo.Model.Ticket|M:Rowles.NativeABI.Example.Zoo.Model.Ticket.get_Closed	int32_t zoo_ticket_get_closed(zoo_ticket* self, bool* result, zoo_error** error)
+zoo_ticket_get_fresh	global::Rowles.NativeABI.Example.Zoo.Model.Ticket|M:Rowles.NativeABI.Example.Zoo.Model.Ticket.get_Fresh	int32_t zoo_ticket_get_fresh(zoo_ticket* self, zoo_ticket** result, zoo_error** error) | owned, required result
+zoo_ticket_get_tickets	global::Rowles.NativeABI.Example.Zoo.Model.Ticket|M:Rowles.NativeABI.Example.Zoo.Model.Ticket.get_Tickets	int32_t zoo_ticket_get_tickets(zoo_ticket* self, zoo_list** result, zoo_error** error) | required result
+zoo_ticket_new	global::Rowles.NativeABI.Example.Zoo.Model.Ticket|M:Rowles.NativeABI.Example.Zoo.Model.Ticket.#ctor	int32_t zoo_ticket_new(zoo_ticket** result, zoo_error** error) | owned
+zoo_ticket_visit	X:zoo_ticket_visit	int32_t zoo_ticket_visit(zoo_ticket* ticket, int32_t value, int32_t (*visit)(void*, int32_t), void* visit_context, bool* result, zoo_error** error) | ticket=required, visit=required, visit=synchronous
+zoo_walk	X:zoo_walk	int32_t zoo_walk(const zoo_point* path, size_t path_count, double* result, zoo_error** error)

@@ -7,7 +7,7 @@ using System.Globalization;
 
 namespace Rowles.NativeABI.Generator.Model;
 
-// <summary>
+/// <summary>
 /// The C side of an enum. C values belong to member names, not to the managed numbers: when the managed enum is
 /// renumbered, the C values stay as locked and the generated conversion translates.
 /// </summary>
@@ -28,13 +28,26 @@ internal sealed class EnumContract
         var managed = type.GetMembers().OfType<IFieldSymbol>().Where(f => f.HasConstantValue)
             .Select(f => (Name: TypeMapper.Snake(f.Name).ToUpperInvariant(), Value: Convert.ToDecimal(f.ConstantValue, CultureInfo.InvariantCulture)))
             .Concat(extra.Select(x => (Name: x.Item1.ToUpperInvariant(), Value: x.Item2))).ToList();
+        if (managed.GroupBy(m => m.Name).Any(group => group.Count() > 1))
+            broken("duplicate C enum member");
         var pinned = new Dictionary<string, decimal>(StringComparer.Ordinal);
         if (locked != null)
         {
             var parts = locked.Split(' ');
             if (parts[0] != (contract.Flags ? "flags" : "enum")) broken("flags category changed");
+            if (parts.Length < 2) { broken("incomplete enum lock"); return contract; }
             if (parts[1] != cType) broken("its type was " + parts[1] + " and is now " + cType);
-            foreach (var p in parts.Skip(2)) { var at = p.LastIndexOf('='); pinned[p.Substring(0, at)] = decimal.Parse(p.Substring(at + 1), CultureInfo.InvariantCulture); }
+            foreach (var part in parts.Skip(2))
+            {
+                int at = part.LastIndexOf('=');
+                if (at < 1 || !decimal.TryParse(part.Substring(at + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out var number)
+                    || pinned.ContainsKey(part.Substring(0, at)))
+                {
+                    broken("invalid enum lock");
+                    return contract;
+                }
+                pinned.Add(part.Substring(0, at), number);
+            }
             foreach (var gone in pinned.Keys.Where(k => managed.All(m => m.Name != k))) broken(gone + " no longer exists");
         }
         foreach (var m in managed)
@@ -55,6 +68,9 @@ internal sealed class EnumContract
             }
             contract.Members.Add((m.Name, c, m.Value));
         }
+        if (contract.Members.GroupBy(m => m.C).Any(group => group.Select(m => m.Managed).Distinct().Count() > 1)
+            || contract.Members.GroupBy(m => m.Managed).Any(group => group.Select(m => m.C).Distinct().Count() > 1))
+            broken("enum aliases changed");
         contract.Members = contract.Members.OrderBy(m => m.C).ThenBy(m => m.Name, StringComparer.Ordinal).ToList();
         if (contract.Translated) { if (contract.Flags) broken("flag values changed, which cannot be translated"); else renumbered(); }
         return contract;

@@ -23,51 +23,9 @@ public static class SemanticLock
             .Where(m => m.GetCustomAttribute<UnmanagedCallersOnlyAttribute>()?.EntryPoint != null)
             .ToDictionary(m => m.GetCustomAttribute<UnmanagedCallersOnlyAttribute>()!.EntryPoint!);
 
-    private sealed class Node
-    {
-        public readonly HashSet<MethodBase> Direct = [];
-        public readonly HashSet<MethodBase> Possible = [];
-        public readonly SortedDictionary<string, bool> ViaDispatch = new(StringComparer.Ordinal);
-        public string Hash = "";
-    }
-
-    private sealed class Graph(HashSet<Assembly> scope)
-    {
-        public readonly Dictionary<MethodBase, Node> Bodies = [];
-        private readonly Dispatch dispatch = new(scope);
-
-        public void Visit(string symbol, MethodBase entry, SortedSet<int>? literals = null)
-        {
-            var pending = new Stack<(MethodBase Method, bool Indirect)>();
-            pending.Push((entry, false));
-            while (pending.TryPop(out var next))
-            {
-                var (method, indirect) = next;
-                if (!scope.Contains(method.Module.Assembly)) continue;
-                // Keep concrete arguments in the caller. Collapse inherited views onto one declaration.
-                if (method.IsGenericMethod || method.DeclaringType?.IsGenericType == true || method.ReflectedType != method.DeclaringType)
-                    method = method.Module.ResolveMethod(method.MetadataToken)!;
-                if (!Bodies.TryGetValue(method, out var node))
-                {
-                    node = new Node();
-                    node.Hash = Fingerprint(method, node, dispatch, literals);
-                    Bodies.Add(method, node);
-                }
-                // If a direct path appears later, propagate the stronger evidence to descendants.
-                if (node.ViaDispatch.TryGetValue(symbol, out bool previous) && (!previous || indirect)) continue;
-                node.ViaDispatch[symbol] = indirect;
-                // The end of any call can dispose an object that was freed meanwhile. That belongs to the free function,
-                // which reaches the same code, so following it here would blame every export for every Dispose.
-                if (method.Name == "Unpin" && method.DeclaringType?.FullName == "Rowles.NativeABI.Runtime.NativeHandles") continue;
-                foreach (var edge in node.Possible) pending.Push((edge, true));
-                foreach (var edge in node.Direct) pending.Push((edge, indirect));
-            }
-        }
-    }
-
     public static SortedDictionary<string, string> Capture(Assembly library, params Assembly[] dependencies)
     {
-        var graph = new Graph(dependencies.Append(library).ToHashSet());
+        var graph = new CallGraph(dependencies.Append(library).ToHashSet());
         var exports = Exports(library);
         if (exports.Count == 0) throw new InvalidDataException("No generated exports found.");
         foreach (var (symbol, entry) in exports) graph.Visit(symbol, entry);
@@ -84,11 +42,11 @@ public static class SemanticLock
     public static SortedSet<int> IntegerLiterals(MethodBase method)
     {
         var literals = new SortedSet<int>();
-        new Graph([method.Module.Assembly]).Visit("probe", method, literals);
+        new CallGraph([method.Module.Assembly]).Visit("probe", method, literals);
         return literals;
     }
 
-    private static string Fingerprint(MethodBase method, Node node, Dispatch dispatch, SortedSet<int>? literals)
+    internal static string Fingerprint(MethodBase method, MethodNode node, Dispatch dispatch, SortedSet<int>? literals)
     {
         var edges = node.Direct;
         if (method.DeclaringType?.TypeInitializer is { } init) edges.Add(init);
@@ -180,18 +138,7 @@ public static class SemanticLock
         return Convert.ToHexString(SHA256.HashData(buffer.ToArray()));
     }
 
-    public sealed record Change(string Kind, string Method, string[] Exports)
-    {
-        public override string ToString()
-        {
-            var direct = Exports.Where(e => !e.StartsWith('?')).ToArray();
-            var possible = Exports.Where(e => e.StartsWith('?')).Select(e => e.Substring(1)).Except(direct).ToArray();
-            return $"{Kind} {Method}" + (direct.Length == 0 ? "" : " affects " + string.Join(", ", direct))
-                + (possible.Length == 0 ? "" : " may affect via dispatch " + string.Join(", ", possible));
-        }
-    }
-
-    public static IEnumerable<Change> Changes(IDictionary<string, string> before, IDictionary<string, string> after)
+    public static IEnumerable<BehaviourChange> Changes(IDictionary<string, string> before, IDictionary<string, string> after)
     {
         foreach (var key in before.Keys.Union(after.Keys).Order(StringComparer.Ordinal))
         {
@@ -200,7 +147,7 @@ public static class SemanticLock
             if (previous == current) continue;
             var kind = previous == null ? "added" : current == null ? "removed" : "changed";
             var roots = new[] { previous, current }.OfType<string>().SelectMany(row => row.Split('\t')[1].Split(','));
-            yield return new Change(kind, key, roots.Distinct().Order(StringComparer.Ordinal).ToArray());
+            yield return new BehaviourChange(kind, key, roots.Distinct().Order(StringComparer.Ordinal).ToArray());
         }
     }
 }

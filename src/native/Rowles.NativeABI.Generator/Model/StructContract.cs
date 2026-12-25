@@ -44,6 +44,7 @@ internal sealed class StructContract
     {
         if (locked == Signature) return null;
         var parts = locked.Split(' ');
+        if (parts.Length < 5 || parts[0] != "struct") return "invalid struct lock";
         if (parts[1] != (Sized ? "sized" : "fixed")) return "it was " + parts[1] + " and is now " + (Sized ? "sized" : "fixed");
         if (!Sized) return "a fixed struct may never change; add a new struct and function instead";
         var before = parts.Skip(4).ToList();

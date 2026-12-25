@@ -3,7 +3,7 @@ using System;
 
 namespace Rowles.NativeABI.Attributes;
 
-// <summary>Names the library. The prefix starts every C name; "~" in the other attributes stands for it.</summary>
+/// <summary>Names the library. The prefix starts every C name; "~" in the other attributes stands for it.</summary>
 [AttributeUsage(AttributeTargets.Assembly)]
 internal sealed class NativeLibraryAttribute(string prefix) : Attribute
 {
