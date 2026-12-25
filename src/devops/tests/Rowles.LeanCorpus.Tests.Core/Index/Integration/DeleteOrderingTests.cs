@@ -411,6 +411,77 @@ public sealed class DeleteOrderingTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(1, CommittedCount(path, new TermQuery("id", "4")));
     }
 
+    [Theory(DisplayName = "Delete Ordering: A Delete Issued After An Import Reaches The Imported Documents")]
+    [InlineData("term", false)]
+    [InlineData("term", true)]
+    [InlineData("query", false)]
+    [InlineData("query", true)]
+    public void AddIndexes_ThenDelete_ReachesImportedDocuments(string kind, bool soft)
+    {
+        string sourcePath = NewPath("import-then-delete-source");
+        using (var sourceDirectory = new MMapDirectory(sourcePath))
+        using (var sourceWriter = new IndexWriter(sourceDirectory, Config()))
+        {
+            sourceWriter.AddDocument(Doc("x1", "imported"));
+            sourceWriter.AddDocument(Doc("y1", "imported"));
+            sourceWriter.Commit();
+        }
+
+        string path = NewPath("import-then-delete-target");
+        using (var directory = new MMapDirectory(path))
+        using (var writer = new IndexWriter(directory, Config(static config => config.SoftDeletesEnabled = true)))
+        {
+            writer.AddDocument(Doc("y1", "local"));
+            // Leaves a delete the import must ignore, so the segment keeps its own state.
+            writer.DeleteDocuments(new TermQuery("id", "y1"));
+            using (var sourceDirectory = new MMapDirectory(sourcePath))
+                writer.AddIndexes(sourceDirectory);
+
+            Query target = kind == "term" ? new TermQuery("id", "x1") : new PrefixQuery("id", "x");
+            if (soft)
+                writer.SoftDeleteDocuments(target);
+            else
+                writer.DeleteDocuments(target);
+            writer.Commit();
+        }
+
+        Assert.Equal(0, CommittedCount(path, new TermQuery("id", "x1")));
+        Assert.Equal(1, CommittedCount(path, new TermQuery("id", "y1")));
+    }
+
+    [Fact(DisplayName = "Query Deletes: Soft Delete By Query Keeps The Document Until Its Retention Ends")]
+    public void SoftDeleteByQuery_KeepsDocumentForRetention()
+    {
+        using var directory = new MMapDirectory(NewPath("soft-query-retention"));
+        using var writer = new IndexWriter(directory, Config(static config =>
+        {
+            config.SoftDeletesEnabled = true;
+            config.SoftDeleteRetentionSeconds = 3600;
+        }));
+        writer.AddDocument(Doc("a1", "x"));
+        writer.AddDocument(Doc("b1", "x"));
+        writer.Commit();
+
+        long before = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        writer.SoftDeleteDocuments(new PrefixQuery("id", "a"));
+        writer.Commit();
+        long after = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+        using (var reader = new SegmentReader(directory, Assert.Single(writer.CommittedSegments)))
+        {
+            Assert.False(reader.IsLive(0));
+            Assert.True(reader.IsSoftDeleted(0, out long timestamp));
+            Assert.InRange(timestamp, before, after);
+            Assert.True(reader.IsLive(1));
+        }
+
+        writer.AddDocument(Doc("c1", "x"));
+        writer.Commit();
+        writer.ForceMerge(1);
+        var merged = Assert.Single(writer.CommittedSegments);
+        Assert.Equal((3, 2), (merged.DocCount, merged.LiveDocCount));
+    }
+
     [Fact(DisplayName = "Query Deletes: Soft Delete By Query Hides Matches")]
     public void SoftDeleteByQuery_HidesMatches()
     {

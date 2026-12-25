@@ -50,12 +50,45 @@ public sealed class DeletionGenerationSnapshotTests : IClassFixture<TestDirector
         writer.Commit();
 
         writer.UpdateDocument("id", "first", Document("first"));
-        using var earlierReader = new SegmentReader(directory, writer.GetNrtSegments()[0]);
+        writer.PrepareCommit();
+        SegmentInfo prepared = writer.GetNrtSegments()[0];
+        Assert.NotNull(prepared.DelGeneration);
+        using var earlierReader = new SegmentReader(directory, prepared);
         writer.Rollback();
+        Assert.Null(writer.GetNrtSegments()[0].DelGeneration);
         writer.UpdateDocument("id", "second", Document("second"));
+        writer.Commit();
 
         Assert.False(earlierReader.IsLive(0));
         Assert.True(earlierReader.IsLive(1));
+    }
+
+    [Fact(DisplayName = "Rollback does not reuse a deletion file a held snapshot names")]
+    public void Rollback_PreservesHeldSnapshotDeletionState()
+    {
+        using var directory = new MMapDirectory(Path.Combine(_fixture.Path, nameof(Rollback_PreservesHeldSnapshotDeletionState)));
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance });
+        writer.AddDocument(Document("first"));
+        writer.AddDocument(Document("second"));
+        writer.Commit();
+
+        writer.DeleteDocuments(new TermQuery("id", "first"));
+        writer.PrepareCommit();
+        IndexSnapshot snapshot = writer.CreateSnapshot();
+        writer.Rollback();
+        writer.DeleteDocuments(new TermQuery("id", "second"));
+        writer.Commit();
+
+        using (var held = new IndexSearcher(directory, snapshot.Segments))
+        {
+            Assert.Equal(0, held.Count(new TermQuery("id", "first")));
+            Assert.Equal(1, held.Count(new TermQuery("id", "second")));
+        }
+        writer.ReleaseSnapshot(snapshot);
+
+        using var searcher = new IndexSearcher(directory);
+        Assert.Equal(1, searcher.Count(new TermQuery("id", "first")));
+        Assert.Equal(0, searcher.Count(new TermQuery("id", "second")));
     }
 
     [Fact(DisplayName = "A background merge cannot publish documents deleted after its source snapshot")]
