@@ -19,11 +19,15 @@ public interface IField
     float Boost { get; }
 
     /// <summary>
-    /// Whether to populate DocValues (sorted, sorted-set, numeric, binary) for this field.
-    /// When <c>false</c>, no DocValues sidecar files are produced for the field.
-    /// Default: <c>true</c> for <see cref="StringField"/> and <see cref="NumericField"/>;
-    /// <c>false</c> for <see cref="TextField"/>, <see cref="StoredField"/>, and <see cref="BinaryField"/>.
+    /// Whether the field writes doc values that belong to the field type itself, whatever the index
+    /// schema declares: <see langword="true"/> for <see cref="BinaryField"/>, <see cref="InetAddressField"/>
+    /// and the point fields, and as requested for the shape fields.
     /// </summary>
+    /// <remarks>
+    /// <see cref="StringField"/>, <see cref="Int64Field"/>, <see cref="NumericField"/>, <see cref="TextField"/>
+    /// and <see cref="StoredField"/> return <see langword="false"/>: their sort and facet doc values follow the
+    /// <see cref="Rowles.LeanCorpus.Index.Indexer.FieldUsage"/> the index schema declares for the field.
+    /// </remarks>
     bool StoreDocValues { get; }
 
     /// <summary>

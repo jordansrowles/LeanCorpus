@@ -13,6 +13,9 @@ namespace Rowles.Text.Tests;
 [Area(TestArea.Analysers)]
 public sealed class LanguageAnalyserTests
 {
+    private static LanguageLexicon ChineseCompounds() => LanguageLexicon.FromStream("zh",
+        static () => new MemoryStream("中华 50\n人民 300\n共和国 60\n世界 100\n"u8.ToArray()), "test-zh-compounds");
+
     /// <summary>
     /// Verifies the Factory Create: English Stems And Removes Stop Words scenario.
     /// </summary>
@@ -92,7 +95,7 @@ public sealed class LanguageAnalyserTests
     [Fact(DisplayName = "Chinese Analyser: Lexicon segmentation")]
     public void ChineseAnalyser_UsesLexiconSegmentation()
     {
-        var analyser = AnalyserFactory.Create("zh");
+        var analyser = AnalyserFactory.CreateWithLexicon("zh", ChineseCompounds());
         var matSink = new MaterialisingTokenSink();
         analyser.Analyse("\u4E2D\u534E\u4EBA\u6C11\u5171\u548C\u56FD", matSink);
         var tokens = matSink.Tokens;
@@ -110,7 +113,7 @@ public sealed class LanguageAnalyserTests
     [Fact(DisplayName = "Chinese Analyser: Mixed CJK And Latin")]
     public void ChineseAnalyser_MixedCJKAndLatin()
     {
-        var analyser = AnalyserFactory.Create("zh");
+        var analyser = AnalyserFactory.CreateWithLexicon("zh", ChineseCompounds());
         var matSink = new MaterialisingTokenSink();
         analyser.Analyse("Hello \u4E16\u754C World", matSink);
         var tokens = matSink.Tokens;

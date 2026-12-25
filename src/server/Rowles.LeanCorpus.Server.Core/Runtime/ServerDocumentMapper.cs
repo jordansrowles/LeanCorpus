@@ -3,6 +3,8 @@ using System.Text;
 using System.Text.Json;
 using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Document.Fields;
+using Rowles.LeanCorpus.Search.Geo;
+using Rowles.LeanCorpus.Server.Core.Schema;
 using ServerFieldType = Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing.IndexFieldType;
 
 namespace Rowles.LeanCorpus.Server.Core.Runtime;
@@ -18,6 +20,7 @@ internal static class ServerDocumentMapper
         JsonElement document,
         CompiledIndexSchema schema,
         long maximumDocumentBytes,
+        int maximumShapePoints,
         out LeanDocument? result,
         out string code,
         out string message)
@@ -38,7 +41,7 @@ internal static class ServerDocumentMapper
         {
             if (!schema.Fields.TryGetValue(property.Name, out CompiledFieldDefinition? field))
                 return Fail("unknown_field", $"Field '{property.Name}' is not present in the index schema.", out code, out message);
-            if (!TryMapValue(mapped, property.Name, property.Value, field, out code, out message))
+            if (!TryMapValue(mapped, property.Name, property.Value, field, maximumShapePoints, out code, out message))
                 return false;
         }
 
@@ -48,25 +51,26 @@ internal static class ServerDocumentMapper
         return true;
     }
 
-    private static bool TryMapValue(LeanDocument target, string name, JsonElement value, CompiledFieldDefinition field, out string code, out string message)
+    private static bool TryMapValue(LeanDocument target, string name, JsonElement value, CompiledFieldDefinition field, int maximumShapePoints, out string code, out string message)
     {
         code = string.Empty;
         message = string.Empty;
-        if (value.ValueKind == JsonValueKind.Array && field.Source.Type != ServerFieldType.Vector)
+        // A vector and a GeoJSON [lon, lat] position are single values written as arrays.
+        if (value.ValueKind == JsonValueKind.Array && field.Source.Type is not (ServerFieldType.Vector or ServerFieldType.GeoPoint))
         {
             if (!field.Source.MultiValued)
                 return Fail("multi_value_not_allowed", $"Field '{name}' does not accept arrays.", out code, out message);
             foreach (JsonElement item in value.EnumerateArray())
             {
-                if (!TryMapScalar(target, name, item, field, out code, out message))
+                if (!TryMapScalar(target, name, item, field, maximumShapePoints, out code, out message))
                     return false;
             }
             return true;
         }
-        return TryMapScalar(target, name, value, field, out code, out message);
+        return TryMapScalar(target, name, value, field, maximumShapePoints, out code, out message);
     }
 
-    private static bool TryMapScalar(LeanDocument target, string name, JsonElement value, CompiledFieldDefinition field, out string code, out string message)
+    private static bool TryMapScalar(LeanDocument target, string name, JsonElement value, CompiledFieldDefinition field, int maximumShapePoints, out string code, out string message)
     {
         code = string.Empty;
         message = string.Empty;
@@ -84,7 +88,7 @@ internal static class ServerDocumentMapper
                 case ServerFieldType.Keyword:
                     if (value.ValueKind != JsonValueKind.String)
                         return Fail("schema_validation", $"Field '{name}' requires a JSON string.", out code, out message);
-                    AddKeyword(target, name, value.GetString() ?? string.Empty, indexed, stored);
+                    AddKeyword(target, name, FieldValueCodec.NormaliseKeyword(field, value.GetString() ?? string.Empty), indexed, stored);
                     return true;
                 case ServerFieldType.Int64:
                     if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt64(out long integer))
@@ -102,9 +106,33 @@ internal static class ServerDocumentMapper
                     AddKeyword(target, name, value.GetBoolean() ? "true" : "false", indexed, stored);
                     return true;
                 case ServerFieldType.DateTime:
-                    if (value.ValueKind != JsonValueKind.String || !DateTimeOffset.TryParse(value.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset timestamp))
-                        return Fail("schema_validation", $"Field '{name}' requires an ISO 8601 date-time string.", out code, out message);
-                    AddInt64(target, name, timestamp.ToUnixTimeMilliseconds(), indexed, stored);
+                    if (!FieldValueCodec.TryReadDate(field.Source, value, out long timestamp, out string dateError))
+                        return Fail("schema_validation", dateError, out code, out message);
+                    AddInt64(target, name, timestamp, indexed, stored);
+                    return true;
+                case ServerFieldType.GeoPoint:
+                    if (!FieldValueCodec.TryReadGeoPoint(value, out GeoPoint point, out string pointError))
+                        return Fail("schema_validation", $"Field '{name}': {pointError}", out code, out message);
+                    if (indexed)
+                        target.Add(new GeoPointField(name, point.Latitude, point.Longitude));
+                    else if (stored)
+                        target.Add(new StoredField(name, string.Create(CultureInfo.InvariantCulture, $"{point.Latitude},{point.Longitude}")));
+                    return true;
+                case ServerFieldType.GeoShape:
+                    if (!GeoJsonReader.TryRead(value, maximumShapePoints, out IGeoGeometry? shape, out string shapeError))
+                        return Fail("schema_validation", $"Field '{name}': {shapeError}", out code, out message);
+                    if (indexed)
+                        target.Add(new LatLonShapeField(name, shape!));
+                    else if (stored)
+                        target.Add(new StoredField(name, value.GetRawText()));
+                    return true;
+                case ServerFieldType.Ip:
+                    if (value.ValueKind != JsonValueKind.String || !FieldValueCodec.TryParseIp(value.GetString(), out System.Net.IPAddress address))
+                        return Fail("schema_validation", $"Field '{name}' requires an IPv4 or IPv6 address string.", out code, out message);
+                    if (indexed)
+                        target.Add(new InetAddressField(name, address));
+                    else if (stored)
+                        target.Add(new StoredField(name, address.ToString()));
                     return true;
                 case ServerFieldType.Binary:
                     if (value.ValueKind != JsonValueKind.String)
@@ -139,6 +167,7 @@ internal static class ServerDocumentMapper
             target.Add(new StoredField(name, value));
     }
 
+    // Doc values follow the field usage the compiled engine schema declares.
     private static void AddKeyword(LeanDocument target, string name, string value, bool indexed, bool stored)
     {
         if (indexed)

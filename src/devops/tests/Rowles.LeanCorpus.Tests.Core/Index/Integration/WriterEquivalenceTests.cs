@@ -92,7 +92,7 @@ public sealed class WriterEquivalenceTests : IDisposable
         foreach (var (path, index) in new[] { ("single", Sequential(docs)), ("concurrent", Concurrent(docs)) })
         {
             using var directory = new MMapDirectory(Directory.CreateDirectory(Path.Combine(_root, $"{name}-{path}")).FullName);
-            using (var writer = new IndexWriter(directory, new IndexWriterConfig { MaxBufferedDocs = 8 }))
+            using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MaxBufferedDocs = 8 }))
             {
                 index(writer);
                 writer.Commit();

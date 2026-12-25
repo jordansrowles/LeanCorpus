@@ -7,6 +7,8 @@
     "delegatedActivities",
     "instruments",
     "activities",
+    "requestSpans",
+    "privateProjections",
     "tagValues",
     "events"
   ],
@@ -65,10 +67,7 @@
             "type": "string"
           },
           "version": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": "string"
           }
         }
       }
@@ -84,6 +83,7 @@
           "name",
           "owner",
           "path",
+          "recording",
           "sampling",
           "source",
           "tags"
@@ -99,6 +99,9 @@
             "type": "string"
           },
           "path": {
+            "type": "string"
+          },
+          "recording": {
             "type": "string"
           },
           "sampling": {
@@ -121,13 +124,17 @@
         "type": "object",
         "required": [
           "compatibility",
+          "cost",
           "description",
+          "displayKind",
           "kind",
           "level",
           "name",
           "numericType",
           "path",
+          "recording",
           "scope",
+          "section",
           "tags",
           "unit"
         ],
@@ -135,11 +142,14 @@
           "compatibility": {
             "type": "string"
           },
+          "cost": {
+            "type": "string"
+          },
           "description": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": "string"
+          },
+          "displayKind": {
+            "type": "string"
           },
           "kind": {
             "type": "string"
@@ -156,17 +166,20 @@
           "path": {
             "type": "string"
           },
+          "recording": {
+            "type": "string"
+          },
           "scope": {
+            "type": "string"
+          },
+          "section": {
             "type": "string"
           },
           "tags": {
             "type": "string"
           },
           "unit": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": "string"
           }
         }
       }
@@ -210,6 +223,44 @@
             "type": "string"
           },
           "tags": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "requestSpans": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "privateProjections": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "required": [
+          "audience",
+          "kind",
+          "name",
+          "tags",
+          "unit"
+        ],
+        "properties": {
+          "audience": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array"
+          },
+          "unit": {
             "type": "string"
           }
         }

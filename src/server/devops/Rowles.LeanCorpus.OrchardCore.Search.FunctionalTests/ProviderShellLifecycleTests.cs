@@ -9,7 +9,7 @@ using Rowles.LeanCorpus.OrchardCore.Search.Storage;
 
 namespace Rowles.LeanCorpus.OrchardCore.Search.FunctionalTests;
 
-[Trait("Area", "Functional")]
+[Area(TestArea.Functional)]
 [Collection(OrchardBrowserTestCollection.Name)]
 public sealed class ProviderShellLifecycleTests
 {

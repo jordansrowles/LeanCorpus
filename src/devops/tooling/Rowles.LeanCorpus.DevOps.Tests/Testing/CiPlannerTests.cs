@@ -86,4 +86,15 @@ public sealed class CiPlannerTests
         Assert.Contains("orchard-browser-linux", Items(plan, "jobs"));
         Assert.Equal("all", plan["suite"]!.GetValue<string>());
     }
+
+    [Theory]
+    [InlineData("src/server/Rowles.LeanCorpus.Server.Studio/Example.cs")]
+    [InlineData("src/server/Rowles.LeanCorpus.Server.AdminUI/Example.cs")]
+    public void StudioChangesRequireBrowserValidation(string path)
+    {
+        var plan = Plan("pr", path);
+        Assert.Contains("server-studio-functional:Functional", Items(plan, "targets"));
+        Assert.Contains("studio-browser-linux", Items(plan, "jobs"));
+        Assert.Contains("windows-tests", Items(plan, "jobs"));
+    }
 }

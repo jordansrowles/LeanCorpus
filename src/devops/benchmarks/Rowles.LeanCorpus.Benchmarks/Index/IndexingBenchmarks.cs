@@ -5,7 +5,6 @@ using Lucene.Net.Util;
 using Rowles.LeanCorpus.Store;
 using LeanDocument = Rowles.LeanCorpus.Document.LeanDocument;
 using LeanStringField = Rowles.LeanCorpus.Document.Fields.StringField;
-using LeanStringDocValues = Rowles.LeanCorpus.Document.Fields.StringDocValues;
 using LeanTextField = Rowles.LeanCorpus.Document.Fields.TextField;
 using LuceneMMapDirectory = Lucene.Net.Store.MMapDirectory;
 using LuceneStringField = Lucene.Net.Documents.StringField;
@@ -64,7 +63,8 @@ public class IndexingBenchmarks
                    new Rowles.LeanCorpus.Index.Indexer.IndexWriterConfig
                    {
                        MaxBufferedDocs = 10_000,
-                       RamBufferSizeMB = 256
+                       RamBufferSizeMB = 256,
+                       Schema = CreateLeanSchema()
                    }))
         {
             for (int i = 0; i < _documents.Length; i++)
@@ -105,14 +105,25 @@ public class IndexingBenchmarks
         }
     }
 
+    /// <summary>The sorted doc values profile declares the identifier sortable, as Lucene.NET adds them.</summary>
+    private Rowles.LeanCorpus.Index.Indexer.IndexSchema CreateLeanSchema()
+    {
+        var schema = new Rowles.LeanCorpus.Index.Indexer.IndexSchema();
+        schema.Add(new Rowles.LeanCorpus.Index.Indexer.FieldMapping("id", Rowles.LeanCorpus.Document.Fields.FieldType.String)
+        {
+            IsStored = Profile == IndexingWorkloadProfile.StoredFields,
+            Usage = Profile == IndexingWorkloadProfile.SortedDocValues
+                ? Rowles.LeanCorpus.Index.Indexer.FieldUsage.Sort
+                : Rowles.LeanCorpus.Index.Indexer.FieldUsage.None
+        });
+        return schema;
+    }
+
     private void AddLeanFields(LeanDocument document, int id, string body)
     {
         bool stored = Profile == IndexingWorkloadProfile.StoredFields;
-        var docValues = Profile == IndexingWorkloadProfile.SortedDocValues
-            ? LeanStringDocValues.Sorted
-            : LeanStringDocValues.None;
         document.Add(new LeanStringField("id", id.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            stored, 1.0f, docValues));
+            stored));
         document.Add(new LeanTextField("body", body, stored));
     }
 

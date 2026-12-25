@@ -10,6 +10,67 @@ Read the release changelog before upgrading a deployed index.
 
 Use [CodecKit migrations](../contributors/codeckit/03-migrations.md) for binary-format work and [Changelog](../changelog/index.md) for release notes: [LeanCorpus 4.0.0](<../changelog/engine/4.0.0 - 2026-11-26.md>) and, for standalone analysis, [Rowles.Text 2.0.0](<../changelog/text/2.0.0 - 2026-11-26.md>).
 
+## Telemetry subscriptions in 5.0
+
+Core keeps the `LeanCorpusTelemetry` scope names. Meters and activity sources now carry their producer's informational version without build metadata. Update dashboards that selected an empty version.
+Remove filters and grouping on `index.legacy_segment_count` from `leancorpus.index.position_contract.legacy_segments`. The counter still adds the number of segments and the inspection span retains the tag.
+Subscribe separately to `Rowles.LeanCorpus.OrchardCore.Search` for the Orchard shared-close and ownership spans.
+
+## Upgrading 4.x indexes to 5.0
+
+LeanCorpus 5.0 writes postings version 5, a smaller layout for the `.pos`
+file. It reads postings versions 1 to 4, so a 4.x index opens and searches
+unchanged, and `IndexCompatibility.Check` reports a postings rewrite action from
+version 4 to version 5. `IndexWriter` refuses to open a 4.x index until it has
+been migrated, so a commit never mixes postings versions.
+
+Migrate with `IndexCodecMigrator` or `leancorpus-cli migrate` (dry-run first).
+The migration rewrites every segment's `.pos` file and leaves documents and
+every other file unchanged. It is staged and resumable like the 3.x to 4.0
+migration below.
+
+Migration preserves every term's documents, frequencies, positions and payloads
+exactly, and search results and scores are bit-for-bit identical to those from
+the 4.1 writer. On a 215,778-document Wikipedia abstracts corpus the postings
+file shrank from 109.2 MiB to 66.2 MiB, and the whole index from 238.7 MiB to
+195.6 MiB.
+
+An index written or migrated by 5.0 cannot be opened by 4.x. To roll back an
+application deployment, restore the 4.x backup instead.
+
+### Declaring sort and facet fields
+
+In 4.x every `StringField`, `NumericField` and `Int64Field` wrote DocValues,
+and stored strings were copied into binary DocValues. In 5.0 these fields write
+DocValues only for the usages the schema declares, and sorting, collapsing,
+faceting or aggregating on an undeclared field throws `FieldUsageException`:
+
+```csharp
+var schema = new IndexSchema();
+schema.Add(new FieldMapping("category", FieldType.String) { Usage = FieldUsage.Facet });
+schema.Add(new FieldMapping("price", FieldType.Numeric) { Usage = FieldUsage.Sort | FieldUsage.Facet });
+var config = new IndexWriterConfig { Schema = schema };
+```
+
+To keep the 4.x behaviour for every field, set
+`new IndexSchema { DefaultUsage = FieldUsage.Sort | FieldUsage.Facet }`.
+Source-generated documents declare usage with the `Usage` property of
+`[LeanString]` and `[LeanNumeric]`.
+
+Migration infers each field's usages from the DocValues its 4.x segments hold
+and records them in the index, so a migrated index sorts and facets exactly as
+before, and writers opened on it without a schema keep the same usages.
+
+Code changes:
+
+- Remove `StringDocValues` and the `storeDocValues` arguments of `StringField`,
+  `NumericField`, `Int64Field` and `TextField`; declare `FieldMapping.Usage`
+  instead.
+- Read stored values with stored fields rather than binary DocValues; stored
+  strings are no longer mirrored there.
+- Adding a usage to a populated field applies to new documents. Reindex the
+  older documents before sorting or faceting on it.
+
 ## Upgrading from 4.2 to 4.3
 
 LeanCorpus 4.3 reads and writes indexes from 4.0 to 4.2 without a migration, and
@@ -118,8 +179,7 @@ migration, or prevent strict writers from appending to mixed indexes. Other
 codec compatibility requirements still apply.
 
 Inspection records observed legacy segments in
-`leancorpus.index.position_contract.legacy_segments`, tagged with
-`index.legacy_segment_count`; repeated inspections count repeated observations.
+`leancorpus.index.position_contract.legacy_segments`. Repeated inspections count repeated observations.
 Term score explanations also include the warning for an unmarked segment,
 without changing the score. See [ADR043](../articles/ADRs/ADR043-position-increments-survive-token-removal.md).
 

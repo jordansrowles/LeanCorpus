@@ -309,6 +309,11 @@ internal sealed partial class SegmentReaderState
         return column.TryGetOrdinal(docId, out ordinal);
     }
 
+    internal DocValuesView<string> GetSortedSetView(string field, int docId)
+        => EnsureSortedSetDocValueColumns().TryGetValue(field, out var column)
+            ? new DocValuesView<string>(column, docId)
+            : default;
+
     public bool TryGetSortedSetDocValues(string field, int docId, out IReadOnlyList<string> values)
     {
         if (!EnsureSortedSetDocValueColumns().TryGetValue(field, out var column)
@@ -386,6 +391,11 @@ internal sealed partial class SegmentReaderState
         return true;
     }
 
+    internal DocValuesView<double> GetSortedNumericView(string field, int docId)
+        => EnsureSortedNumericDocValueColumns().TryGetValue(field, out var column)
+            ? new DocValuesView<double>(column, docId)
+            : default;
+
     public bool TryGetSortedNumericDocValues(string field, int docId, out IReadOnlyList<double> values)
     {
         if (!EnsureSortedNumericDocValueColumns().TryGetValue(field, out var column)
@@ -398,6 +408,11 @@ internal sealed partial class SegmentReaderState
         values = column.GetValues(docId);
         return true;
     }
+
+    internal DocValuesView<long> GetSortedInt64View(string field, int docId)
+        => EnsureInt64SortedDocValueColumns().TryGetValue(field, out var column)
+            ? new DocValuesView<long>(column, docId)
+            : default;
 
     public bool TryGetSortedInt64DocValues(string field, int docId, out IReadOnlyList<long> values)
     {

@@ -1,0 +1,92 @@
+@page "/studio/setup"
+@attribute [AllowAnonymous]
+@attribute [ExcludeFromInteractiveRouting]
+@layout AccountLayout
+@using Rowles.LeanCorpus.Server.Abstractions.Ports
+@using Rowles.LeanCorpus.Server.Security.Audit
+@using Rowles.LeanCorpus.Server.Security.Models
+@inject LeanCorpusSecurityService Security
+@inject LeanCorpusUserService Users
+@inject JsonlAuditPublisher Audit
+@inject NavigationManager Navigation
+
+<PageTitle>Setup - LeanCorpus Studio</PageTitle>
+<h1>First-run setup</h1>
+<p>Create the first administrator. The one-time setup token is printed in the server log at start-up.</p>
+@if (_error is not null)
+{
+    <p class="st-alert st-alert-error" role="alert" data-failure="setup">@_error</p>
+}
+<form method="post" class="st-form" @formname="setup" @onsubmit="CompleteAsync" data-enhance="false">
+    <AntiforgeryToken />
+    <label>
+        Setup token
+        <input name="Input.Token" value="@(Input.Token ?? Token)" autocomplete="off" required />
+    </label>
+    <label>
+        User name
+        <input name="Input.UserName" value="@Input.UserName" autocomplete="username" required maxlength="64" />
+    </label>
+    <label>
+        Password
+        <input name="Input.Password" type="password" autocomplete="new-password" required minlength="@Security.Options.MinimumPasswordLength" maxlength="1024" />
+    </label>
+    <label>
+        Confirm password
+        <input name="Input.ConfirmPassword" type="password" autocomplete="new-password" required maxlength="1024" />
+    </label>
+    <p class="st-note">At least @Security.Options.MinimumPasswordLength characters.</p>
+    <button type="submit" class="st-button st-button-primary">Create administrator</button>
+</form>
+
+@code {
+    private string? _error;
+
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm] private SetupForm Input { get; set; } = default!;
+
+    [SupplyParameterFromQuery] private string? Token { get; set; }
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        Input ??= new();
+        if (!Security.IsSetupPending)
+            Navigation.NavigateTo(StudioAddresses.SignIn, forceLoad: true);
+    }
+
+    private async Task CompleteAsync()
+    {
+        string userName = Input.UserName?.Trim() ?? string.Empty;
+        string password = Input.Password ?? string.Empty;
+        bool confirmed = string.Equals(password, Input.ConfirmPassword, StringComparison.Ordinal);
+        Input.Password = Input.ConfirmPassword = null;
+        if (!confirmed)
+        {
+            _error = "The passwords do not match.";
+            return;
+        }
+        SecurityResult result = await Users.CompleteSetupAsync(Input.Token ?? string.Empty, userName, password);
+        CallerIdentity caller = new(LeanCorpusUser.IdFor(userName), "setup-token", [], false);
+        await Audit.PublishSecurityEventAsync(OperationKind.ManageSecurity, caller, result.Succeeded, result.Succeeded ? null : "rejected", "first administrator setup", HttpContext.RequestAborted);
+        if (!result.Succeeded)
+        {
+            _error = result.Error;
+            return;
+        }
+        await Users.PasswordSignInAsync(userName, password);
+        Navigation.NavigateTo(StudioAddresses.Home, forceLoad: true);
+    }
+
+    private sealed class SetupForm
+    {
+        public string? Token { get; set; }
+
+        public string? UserName { get; set; }
+
+        public string? Password { get; set; }
+
+        public string? ConfirmPassword { get; set; }
+    }
+}

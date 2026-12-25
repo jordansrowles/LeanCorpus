@@ -1,77 +1,111 @@
 {
-  "schemaVersion": 1,
-  "versions": [
+ "schemaVersion": 1,
+ "versions": [
+  {
+   "version": "3.1.1",
+   "packageId": "LeanCorpus",
+   "packageVersion": "3.1.1",
+   "packageSha256": "cf124d5a2b9b3bf623cd69f98ea25c5a2e3f7d67ac9bdb4c017a60a00d00e478",
+   "packageAssemblySha256": "6a633412002f615c36579490b6f7b5be57e6b237778bb92bd24492b943d6060c",
+   "assemblyVersion": "3.1.1.0",
+   "sdkVersion": "10.0.103",
+   "targetFramework": "net10.0",
+   "projectPath": "src/devops/tests/fixtures/historical/versions/3.1.1/Generator.csproj",
+   "scenarios": [
     {
-      "version": "3.1.1",
-      "packageId": "LeanCorpus",
-      "packageVersion": "3.1.1",
-      "packageSha256": "cf124d5a2b9b3bf623cd69f98ea25c5a2e3f7d67ac9bdb4c017a60a00d00e478",
-      "packageAssemblySha256": "6a633412002f615c36579490b6f7b5be57e6b237778bb92bd24492b943d6060c",
-      "assemblyVersion": "3.1.1.0",
-      "sdkVersion": "10.0.103",
-      "targetFramework": "net10.0",
-      "projectPath": "src/devops/tests/fixtures/historical/versions/3.1.1/Generator.csproj",
-      "scenarios": [
-        {
-          "id": "migration",
-          "outputs": [
-            {
-              "archiveFile": "3.1.1-release-loose.fixture.b64",
-              "archiveRoot": "loose",
-              "manifestFile": "3.1.1-release-loose.manifest.json",
-              "baselinePath": "src/devops/tests/Rowles.LeanCorpus.Tests.Shared/Fixtures/Indexes/3.1.1-release-loose.fixture.b64",
-              "baselineSha256": "ecbffc14996b10374beb92d86a71648ad470c0c4c23889647e4950a72574830f",
-              "baselineManifestSha256": "8d07f44cf2c62a95d541b2d0fca9e2f9a1659b685705d626a2270e9c842c1194"
-            },
-            {
-              "archiveFile": "3.1.1-release-compound.fixture.b64",
-              "archiveRoot": "compound",
-              "manifestFile": "3.1.1-release-compound.manifest.json",
-              "baselinePath": "src/devops/tests/Rowles.LeanCorpus.Tests.Shared/Fixtures/Indexes/3.1.1-release-compound.fixture.b64",
-              "baselineSha256": "52991bcbe7a5dc553fed239dcbc291f11074220d09bca2ca1077c2d1357e5166",
-              "baselineManifestSha256": "16d3fbb3831c187130718ad5fa6a246c22aa7af7ad61adc51d6239ad746560ae"
-            }
-          ]
-        },
-        {
-          "id": "sparse-hnsw",
-          "outputs": [
-            {
-              "archiveFile": "3.1.1-sparse-hnsw.fixture.b64",
-              "archiveRoot": ".",
-              "manifestFile": "sparse-hnsw.manifest.json",
-              "baselinePath": "src/devops/tests/Rowles.LeanCorpus.Tests.Shared/Fixtures/Indexes/3.1.1-sparse-hnsw.fixture.b64",
-              "baselineSha256": "ebaec3b42819af4c35049e589d75fc682dd4b6169ad85fbf2e7b7197e066a961"
-            }
-          ]
-        }
-      ]
-    }
-  ],
-  "branchSnapshots": [
+     "id": "migration",
+     "outputs": [
+      {
+       "archiveFile": "3.1.1-release-loose.fixture.b64",
+       "archiveRoot": "loose",
+       "manifestFile": "3.1.1-release-loose.manifest.json",
+       "baselinePath": "src/devops/tests/Rowles.LeanCorpus.Tests.Shared/Fixtures/Indexes/3.1.1-release-loose.fixture.b64",
+       "baselineSha256": "ecbffc14996b10374beb92d86a71648ad470c0c4c23889647e4950a72574830f",
+       "baselineManifestSha256": "8d07f44cf2c62a95d541b2d0fca9e2f9a1659b685705d626a2270e9c842c1194"
+      },
+      {
+       "archiveFile": "3.1.1-release-compound.fixture.b64",
+       "archiveRoot": "compound",
+       "manifestFile": "3.1.1-release-compound.manifest.json",
+       "baselinePath": "src/devops/tests/Rowles.LeanCorpus.Tests.Shared/Fixtures/Indexes/3.1.1-release-compound.fixture.b64",
+       "baselineSha256": "52991bcbe7a5dc553fed239dcbc291f11074220d09bca2ca1077c2d1357e5166",
+       "baselineManifestSha256": "16d3fbb3831c187130718ad5fa6a246c22aa7af7ad61adc51d6239ad746560ae"
+      }
+     ]
+    },
     {
-      "id": "pre-v3-bbq-v2",
-      "sourceBranch": "fix/bbq-retrieval-quality",
-      "sourceCommit": "3dab5b656c0077470cd216646ba085a04fa40ef3",
-      "sourceCommitParent": "25c1c5a356653699574896a98d8f736e5b81cc74",
-      "generatorSdk": "11.0.100-preview.7.26381.103",
-      "generatorRuntime": "10.0.14",
-      "generationSeed": 311031,
-      "dimension": 128,
-      "documentCount": 8,
-      "fieldName": "embedding",
-      "quantisation": "BBQ",
-      "bodyVersion": 2,
-      "archiveFile": "pre-v3-bbq-v2.fixture.b64",
-      "baselinePath": "src/devops/tests/Rowles.LeanCorpus.Tests.Shared/Fixtures/Indexes/pre-v3-bbq-v2.fixture.b64",
-      "archiveSha256": "189d29dbe1fe84cbd5806ab56c32babcada457efdb1c3ff5da9f6530b11f2b9c",
-      "manifestFile": "pre-v3-bbq-v2.manifest.json",
-      "manifestPath": "src/devops/tests/Rowles.LeanCorpus.Tests.Shared/Fixtures/Indexes/pre-v3-bbq-v2.manifest.json",
-      "manifestSha256": "f71470b5cb9a53a80807bba3ffd4ba8390a08c09a90556c7348a80824bf4c726",
-      "generatorProjectPath": "src/devops/tests/fixtures/historical/branch-snapshots/pre-v3-bbq/PreV3BbqSnapshotGenerator.csproj",
-      "generatorProjectSha256": "eb8e8e19c33e15dbe97fc8e3062982544089597d99e42f976d20fd6ebcdfd7dd",
-      "generatorSourcePath": "src/devops/tests/fixtures/historical/branch-snapshots/pre-v3-bbq/Program.cs",
-      "generatorSourceSha256": "0181727facdd54df4ba317fc399c3b82ced670b0f812de8693dd7580db6e9df8"
+     "id": "sparse-hnsw",
+     "outputs": [
+      {
+       "archiveFile": "3.1.1-sparse-hnsw.fixture.b64",
+       "archiveRoot": ".",
+       "manifestFile": "sparse-hnsw.manifest.json",
+       "baselinePath": "src/devops/tests/Rowles.LeanCorpus.Tests.Shared/Fixtures/Indexes/3.1.1-sparse-hnsw.fixture.b64",
+       "baselineSha256": "ebaec3b42819af4c35049e589d75fc682dd4b6169ad85fbf2e7b7197e066a961"
+      }
+     ]
     }
-  ]
+   ]
+  },
+  {
+   "version": "4.1.0",
+   "packageId": "LeanCorpus",
+   "packageVersion": "4.1.0",
+   "packageSha256": "5329a08f13276cc41788af23255a5ac82fdd1189108437b07aac654dd1fe9f80",
+   "packageAssemblySha256": "86cf40693205c998e0da83bbea9a79c4030281c64c9d3266e56e8740527f1293",
+   "assemblyVersion": "4.1.0.0",
+   "sdkVersion": "10.0.403",
+   "targetFramework": "net10.0",
+   "projectPath": "src/devops/tests/fixtures/historical/versions/4.1.0/Generator410.csproj",
+   "scenarios": [
+    {
+     "id": "postings",
+     "outputs": [
+      {
+       "archiveFile": "4.1.0-postings-loose.fixture.b64",
+       "archiveRoot": "loose",
+       "manifestFile": "4.1.0-postings-loose.manifest.json",
+       "baselinePath": "src/devops/tests/Rowles.LeanCorpus.Tests.Shared/Fixtures/Indexes/4.1.0-postings-loose.fixture.b64",
+       "baselineSha256": "c5870930ee4d38d683b604460a3f935b847f21784ab66b52df4e716ebb396ee9",
+       "baselineManifestSha256": "0cff19957a39bc5c88b28035f8cd18633ff45cd001ab9d1611cf3c3702180c56"
+      },
+      {
+       "archiveFile": "4.1.0-postings-compound.fixture.b64",
+       "archiveRoot": "compound",
+       "manifestFile": "4.1.0-postings-compound.manifest.json",
+       "baselinePath": "src/devops/tests/Rowles.LeanCorpus.Tests.Shared/Fixtures/Indexes/4.1.0-postings-compound.fixture.b64",
+       "baselineSha256": "6b1458296bf0e3c69ea7cc01c4d0428ae4b59a2cbb79e4f1aa75e9d05d90f3c4",
+       "baselineManifestSha256": "5d37024f7508ce5e642c439aabda8e2c6bbc23f775a6ad537678b1dca913fbde"
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "branchSnapshots": [
+  {
+   "id": "pre-v3-bbq-v2",
+   "sourceBranch": "fix/bbq-retrieval-quality",
+   "sourceCommit": "3dab5b656c0077470cd216646ba085a04fa40ef3",
+   "sourceCommitParent": "25c1c5a356653699574896a98d8f736e5b81cc74",
+   "generatorSdk": "11.0.100-preview.7.26381.103",
+   "generatorRuntime": "10.0.14",
+   "generationSeed": 311031,
+   "dimension": 128,
+   "documentCount": 8,
+   "fieldName": "embedding",
+   "quantisation": "BBQ",
+   "bodyVersion": 2,
+   "archiveFile": "pre-v3-bbq-v2.fixture.b64",
+   "baselinePath": "src/devops/tests/Rowles.LeanCorpus.Tests.Shared/Fixtures/Indexes/pre-v3-bbq-v2.fixture.b64",
+   "archiveSha256": "189d29dbe1fe84cbd5806ab56c32babcada457efdb1c3ff5da9f6530b11f2b9c",
+   "manifestFile": "pre-v3-bbq-v2.manifest.json",
+   "manifestPath": "src/devops/tests/Rowles.LeanCorpus.Tests.Shared/Fixtures/Indexes/pre-v3-bbq-v2.manifest.json",
+   "manifestSha256": "f71470b5cb9a53a80807bba3ffd4ba8390a08c09a90556c7348a80824bf4c726",
+   "generatorProjectPath": "src/devops/tests/fixtures/historical/branch-snapshots/pre-v3-bbq/PreV3BbqSnapshotGenerator.csproj",
+   "generatorProjectSha256": "eb8e8e19c33e15dbe97fc8e3062982544089597d99e42f976d20fd6ebcdfd7dd",
+   "generatorSourcePath": "src/devops/tests/fixtures/historical/branch-snapshots/pre-v3-bbq/Program.cs",
+   "generatorSourceSha256": "0181727facdd54df4ba317fc399c3b82ced670b0f812de8693dd7580db6e9df8"
+  }
+ ]
 }

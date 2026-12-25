@@ -20,14 +20,17 @@ public sealed class LocalCommitCoordinator : ILocalCommitCoordinator, IDisposabl
     private int _activeCommitAttempt;
     private long _lastSuccessfulCommitUtcTicks;
 
-    // A deterministic interleaving seam for the commit publication regression.
-    internal Action<LocalCommitReceipt>? BeforeReceiptPublicationForTesting { get; set; }
+    private readonly ServerSyncSlot<Action<ServerSyncContext>> _observer = new();
+
+    internal IDisposable RegisterSyncSink(Action<ServerSyncContext> callback) => _observer.Register(callback);
 
     internal LocalCommitCoordinator(IndexRuntime runtime, TimeSpan interval, Func<LocalCommitReceipt, ValueTask>? onCommitted = null)
     {
         _runtime = runtime;
         _onCommitted = onCommitted;
-        _timer = new Timer(static state => ((LocalCommitCoordinator)state!).CommitPending(), this, interval, interval);
+        // The timer outlives the call that opened the index, so it must not capture that caller's ambient state.
+        using (ExecutionContext.SuppressFlow())
+            _timer = new Timer(static state => ((LocalCommitCoordinator)state!).CommitPending(), this, interval, interval);
     }
 
     /// <inheritdoc />
@@ -82,7 +85,7 @@ public sealed class LocalCommitCoordinator : ILocalCommitCoordinator, IDisposabl
                 if (receipt is null)
                     return new NothingToCommit();
 
-                BeforeReceiptPublicationForTesting?.Invoke(receipt);
+                _observer.Callback?.Invoke(new ServerSyncContext(this, ServerSyncPoint.BeforeReceiptPublication, Receipt: receipt));
                 notifyReceipt = PublishReceipt(receipt);
                 result = new CommitPublished(notifyReceipt);
             }

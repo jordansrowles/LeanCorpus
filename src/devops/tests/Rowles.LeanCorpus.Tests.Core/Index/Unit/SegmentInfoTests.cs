@@ -19,12 +19,6 @@ public sealed class SegmentInfoTests : IDisposable
         { "negative commit generation", new SegmentInfo { SegmentId = "seg_negative_commit_generation", CommitGeneration = -1 } },
         { "negative deletion generation", new SegmentInfo { SegmentId = "seg_negative_delete_generation", DelGeneration = -1 } },
         { "negative soft-delete timestamp", new SegmentInfo { SegmentId = "seg_negative_soft_delete", EarliestSoftDeleteTimestamp = -1 } },
-#pragma warning disable CS0618 // Covers the deprecated sequence ranges until their 5.0 removal (ADR061).
-        { "negative minimum sequence number", new SegmentInfo { SegmentId = "seg_negative_min_sequence", MinSequenceNumber = -1, MaxSequenceNumber = 0 } },
-        { "negative maximum sequence number", new SegmentInfo { SegmentId = "seg_negative_max_sequence", MinSequenceNumber = 0, MaxSequenceNumber = -1 } },
-        { "inverted sequence range", new SegmentInfo { SegmentId = "seg_inverted_sequence_range", MinSequenceNumber = 2, MaxSequenceNumber = 1 } },
-        { "missing sequence range endpoint", new SegmentInfo { SegmentId = "seg_partial_sequence_range", MinSequenceNumber = 0 } },
-#pragma warning restore CS0618
         { "empty field name", new SegmentInfo { SegmentId = "seg_empty_field_name", FieldNames = [""] } },
         { "duplicate field name", new SegmentInfo { SegmentId = "seg_duplicate_field_name", FieldNames = ["title", "title"] } },
         { "duplicate vector field name", new SegmentInfo { SegmentId = "seg_duplicate_vector", VectorFields = [new() { FieldName = "embedding", Dimension = 3 }, new() { FieldName = "embedding", Dimension = 3 }] } },
@@ -164,6 +158,24 @@ public sealed class SegmentInfoTests : IDisposable
         Assert.Empty(SegmentInfo.ReadFrom(legacyPath).SpatialFields);
     }
 
+    [Fact(DisplayName = "SegmentInfo reads metadata that still carries the removed sequence ranges")]
+    public void ReadFrom_LegacySequenceRanges_AreIgnored()
+    {
+        // Segments written by 4.x with TrackSequenceNumbers enabled carry these keys (ADR061).
+        string path = Path.Combine(_dir, "legacy_sequence.seg");
+        File.WriteAllText(
+            path,
+            "{\"SegmentId\":\"seg_legacy_sequence\",\"DocCount\":3,\"LiveDocCount\":3,\"FieldNames\":[],\"VectorFields\":[],\"CodecBytes\":{},\"MinSequenceNumber\":10,\"MaxSequenceNumber\":12}");
+
+        SegmentInfo loaded = SegmentInfo.ReadFrom(path);
+
+        Assert.Equal("seg_legacy_sequence", loaded.SegmentId);
+        Assert.Equal(3, loaded.DocCount);
+        string rewritten = Path.Combine(_dir, "rewritten_sequence.seg");
+        loaded.WriteTo(rewritten);
+        Assert.DoesNotContain("SequenceNumber", File.ReadAllText(rewritten), StringComparison.Ordinal);
+    }
+
     [Theory(DisplayName = "SegmentInfo rejects duplicate, invalid-name and undefined spatial metadata")]
     [InlineData(false, "valid", (byte)0)]
     [InlineData(false, "valid", (byte)99)]
@@ -192,7 +204,6 @@ public sealed class SegmentInfoTests : IDisposable
     [Fact(DisplayName = "SegmentInfo: Copies and written files keep every property")]
     public void EveryPropertyIsCopiedAndWritten()
     {
-#pragma warning disable CS0618 // Covers the deprecated sequence ranges until their 5.0 removal (ADR061).
         var info = new SegmentInfo
         {
             SegmentId = "seg_7",
@@ -204,17 +215,15 @@ public sealed class SegmentInfoTests : IDisposable
             IsCompoundFile = true,
             PositionContract = 1,
             FieldNames = ["title"],
+            FieldUsages = new Dictionary<string, FieldUsage> { ["title"] = FieldUsage.Sort },
             IndexSortFields = IndexSortFieldNames(),
             VectorFields = [new() { FieldName = "embedding", Dimension = 3, Normalised = true, HasHnsw = true, HasGraph = true, FileStem = "1" }],
             SpatialFields = [new() { FieldName = "place", Kind = SpatialFieldKind.GeoPoint }],
             DelGeneration = 2,
-            MinSequenceNumber = 1,
-            MaxSequenceNumber = 9,
             EarliestSoftDeleteTimestamp = 11,
             FormatVersions = new Dictionary<string, int> { [".dic"] = 3 },
             MarksEveryBlock = true,
         };
-#pragma warning restore CS0618
         string expected = Write(info, "original");
         using var json = System.Text.Json.JsonDocument.Parse(expected);
         var unset = Write(new SegmentInfo { SegmentId = "seg" }, "unset");

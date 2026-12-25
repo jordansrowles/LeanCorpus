@@ -1,0 +1,10 @@
+@page "/studio/indices/{*Path}"
+@attribute [Authorize(Policy = LeanCorpusSecurityServiceCollectionExtensions.ViewerPolicy)]
+
+<PageTitle>Indices - LeanCorpus Studio</PageTitle>
+<LeanCorpusAdmin Path="@Path" />
+
+@code {
+    /// <summary>The Admin UI path below <c>/studio/indices</c>.</summary>
+    [Parameter] public string? Path { get; set; }
+}

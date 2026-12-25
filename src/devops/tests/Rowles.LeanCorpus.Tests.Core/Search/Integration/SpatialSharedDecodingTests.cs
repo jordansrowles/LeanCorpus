@@ -54,7 +54,7 @@ public sealed class SpatialSharedDecodingTests : IClassFixture<TestDirectoryFixt
 
             if (segments > 1)
             {
-                using (var writer = new IndexWriter(directory, new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance }))
+                using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MergePolicy = NoMergePolicy.Instance }))
                 {
                     writer.ForceMerge(1);
                     writer.Commit();
@@ -107,6 +107,7 @@ public sealed class SpatialSharedDecodingTests : IClassFixture<TestDirectoryFixt
         var directory = new MMapDirectory(path);
         using var writer = new IndexWriter(directory, new IndexWriterConfig
         {
+            Schema = FieldUsageSchemas.SortAndFacet,
             MaxBufferedDocs = (int)Math.Ceiling(DocumentCount / (double)segments),
             MergePolicy = NoMergePolicy.Instance
         });

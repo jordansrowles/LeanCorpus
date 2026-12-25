@@ -110,9 +110,16 @@ Preallocation utilisation is `preallocated_written_bytes / preallocated_bytes`.
 |---|---|---|---|---|---|---|
 <!-- telemetry: Recovery and maintenance -->
 
-`leancorpus.index.position_contract.legacy_segments` predates this inventory and tags its own segment
-count, which is not a bounded value. It is recorded once per format inspection and is kept unchanged
-for compatibility.
+`leancorpus.index.position_contract.legacy_segments` keeps its count but drops the unbounded metric tag `index.legacy_segment_count` in 5.0. Remove filters on this dimension.
+
+## Community Server
+
+These development instruments use `Rowles.LeanCorpus.Server` and `Rowles.LeanCorpus.Server.Security`.
+The private `leancorpus.server.search.duration_by_index` projection stays in bounded session history.
+
+| Instrument | Kind | Unit | Tags | Level | Recorded at | Cost |
+|---|---|---|---|---|---|---|
+<!-- telemetry: Community Server -->
 
 ## See also
 

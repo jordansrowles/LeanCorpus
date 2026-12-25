@@ -124,13 +124,7 @@ public sealed class IndexWriterDefaultOptions
         DurableCommits = Get(snapshot.DurableCommits);
         CompressionPolicy = Get(snapshot.CompressionPolicy);
         StoredFieldBlockSize = Get(snapshot.StoredFieldBlockSize);
-#pragma warning disable CS0618 // The ignored postings skip interval stays accepted until 5.0.
-        PostingsSkipInterval = Get(snapshot.PostingsSkipInterval);
-#pragma warning restore CS0618
         BKDMaxLeafSize = Get(snapshot.BKDMaxLeafSize);
-#pragma warning disable CS0618 // The ignored analyser cache size stays accepted until 5.0.
-        AnalyserInternCacheSize = Get(snapshot.AnalyserInternCacheSize);
-#pragma warning restore CS0618
         MaxTokensPerDocument = Get(snapshot.MaxTokensPerDocument);
         TokenBudgetPolicy = Get(snapshot.TokenBudgetPolicy);
         RepeatedValuePositionGap = Get(snapshot.RepeatedValuePositionGap);
@@ -142,9 +136,6 @@ public sealed class IndexWriterDefaultOptions
         VectorQuantisation = Get(snapshot.VectorQuantisation);
         BuildHnswOnFlush = Get(snapshot.BuildHnswOnFlush);
         HnswSeed = snapshot.HnswSeed.IsSet ? snapshot.HnswSeed.Value : null;
-#pragma warning disable CS0618 // Deprecated sequence ranges stay supported until 5.0 (ADR061).
-        TrackSequenceNumbers = Get(snapshot.TrackSequenceNumbers);
-#pragma warning restore CS0618
         SoftDeletesEnabled = Get(snapshot.SoftDeletesEnabled);
         SoftDeleteRetentionSeconds = Get(snapshot.SoftDeleteRetentionSeconds);
         DeletionPolicyFactory = GetReference(snapshot.DeletionPolicyFactory);
@@ -179,16 +170,8 @@ public sealed class IndexWriterDefaultOptions
     public FieldCompressionPolicy? CompressionPolicy { get; set; }
     /// <summary>Gets or sets the maximum documents per stored-field block; the byte target may flush earlier.</summary>
     public int? StoredFieldBlockSize { get; set; }
-    /// <summary>Has no effect. Postings are written in fixed blocks of 128 documents.</summary>
-    [RemoveIn("5.0.0")]
-    [Obsolete("Postings are written in fixed blocks of 128 documents, so this setting has no effect. It will be removed in 5.0.")]
-    public int? PostingsSkipInterval { get; set; }
     /// <summary>Gets or sets the BKD leaf size.</summary>
     public int? BKDMaxLeafSize { get; set; }
-    /// <summary>Has no effect. The analyser creates no strings to cache.</summary>
-    [RemoveIn("5.0.0")]
-    [Obsolete("The analyser creates no strings to cache, so this setting has no effect. It will be removed in 5.0.")]
-    public int? AnalyserInternCacheSize { get; set; }
     /// <summary>Gets or sets the maximum tokens per document.</summary>
     public int? MaxTokensPerDocument { get; set; }
     /// <summary>Gets or sets the positions left free between two values of one text field.</summary>
@@ -211,10 +194,6 @@ public sealed class IndexWriterDefaultOptions
     public bool? BuildHnswOnFlush { get; set; }
     /// <summary>Gets or sets the optional HNSW seed. Null clears the override.</summary>
     public long? HnswSeed { get; set; }
-    /// <summary>Gets or sets whether sequence numbers are tracked.</summary>
-    [RemoveIn("5.0.0")]
-    [Obsolete("Sequence ranges record flush order, not admission order, and nothing reads them. They will be removed in 5.0; see ADR061.")]
-    public bool? TrackSequenceNumbers { get; set; }
     /// <summary>Gets or sets whether soft deletes are enabled.</summary>
     public bool? SoftDeletesEnabled { get; set; }
     /// <summary>Gets or sets the soft-delete retention period in seconds.</summary>
@@ -244,13 +223,7 @@ public sealed class IndexWriterDefaultOptions
             DurableCommits = ToOverride(DurableCommits),
             CompressionPolicy = ToOverride(CompressionPolicy),
             StoredFieldBlockSize = ToOverride(StoredFieldBlockSize),
-#pragma warning disable CS0618 // The ignored postings skip interval stays accepted until 5.0.
-            PostingsSkipInterval = ToOverride(PostingsSkipInterval),
-#pragma warning restore CS0618
             BKDMaxLeafSize = ToOverride(BKDMaxLeafSize),
-#pragma warning disable CS0618 // The ignored analyser cache size stays accepted until 5.0.
-            AnalyserInternCacheSize = ToOverride(AnalyserInternCacheSize),
-#pragma warning restore CS0618
             MaxTokensPerDocument = ToOverride(MaxTokensPerDocument),
             TokenBudgetPolicy = ToOverride(TokenBudgetPolicy),
             RepeatedValuePositionGap = ToOverride(RepeatedValuePositionGap),
@@ -262,9 +235,6 @@ public sealed class IndexWriterDefaultOptions
             VectorQuantisation = ToOverride(VectorQuantisation),
             BuildHnswOnFlush = ToOverride(BuildHnswOnFlush),
             HnswSeed = HnswSeed.HasValue ? DefaultOverride<long?>.Set(HnswSeed) : DefaultOverride<long?>.Unset,
-#pragma warning disable CS0618 // Deprecated sequence ranges stay supported until 5.0 (ADR061).
-            TrackSequenceNumbers = ToOverride(TrackSequenceNumbers),
-#pragma warning restore CS0618
             SoftDeletesEnabled = ToOverride(SoftDeletesEnabled),
             SoftDeleteRetentionSeconds = ToOverride(SoftDeleteRetentionSeconds),
             DeletionPolicyFactory = DeletionPolicyFactory is null ? DefaultOverride<Func<IIndexDeletionPolicy>>.Unset : DefaultOverride<Func<IIndexDeletionPolicy>>.Set(DeletionPolicyFactory),

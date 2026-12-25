@@ -47,13 +47,7 @@ public sealed class IndexWriterConfig
         DurableCommits = Effective(defaults.DurableCommits, !OperatingSystem.IsBrowser() && BuiltInDurableCommits);
         CompressionPolicy = Effective(defaults.CompressionPolicy, FieldCompressionPolicy.Deflate);
         StoredFieldBlockSize = Effective(defaults.StoredFieldBlockSize, StoredFieldBlockSize);
-#pragma warning disable CS0618 // The ignored postings skip interval stays accepted until 5.0.
-        PostingsSkipInterval = Effective(defaults.PostingsSkipInterval, PostingsSkipInterval);
-#pragma warning restore CS0618
         BKDMaxLeafSize = Effective(defaults.BKDMaxLeafSize, BKDMaxLeafSize);
-#pragma warning disable CS0618 // The ignored analyser cache size stays accepted until 5.0.
-        AnalyserInternCacheSize = Effective(defaults.AnalyserInternCacheSize, AnalyserInternCacheSize);
-#pragma warning restore CS0618
         MaxTokensPerDocument = Effective(defaults.MaxTokensPerDocument, MaxTokensPerDocument);
         TokenBudgetPolicy = Effective(defaults.TokenBudgetPolicy, TokenBudgetPolicy.Truncate);
         RepeatedValuePositionGap = Effective(defaults.RepeatedValuePositionGap, RepeatedValuePositionGap);
@@ -66,9 +60,6 @@ public sealed class IndexWriterConfig
         BuildHnswOnFlush = Effective(defaults.BuildHnswOnFlush, BuildHnswOnFlush);
         if (defaults.HnswSeed.IsSet)
             HnswSeed = defaults.HnswSeed.Value;
-#pragma warning disable CS0618 // Deprecated sequence ranges stay supported until 5.0 (ADR061).
-        TrackSequenceNumbers = Effective(defaults.TrackSequenceNumbers, TrackSequenceNumbers);
-#pragma warning restore CS0618
         SoftDeletesEnabled = Effective(defaults.SoftDeletesEnabled, SoftDeletesEnabled);
         SoftDeleteRetentionSeconds = Effective(defaults.SoftDeleteRetentionSeconds, SoftDeleteRetentionSeconds);
 
@@ -257,13 +248,6 @@ public sealed class IndexWriterConfig
     public int StoredFieldBlockSize { get; set; } = 16;
 
     /// <summary>
-    /// Has no effect. Postings are written in fixed blocks of 128 documents, each with its own skip data.
-    /// </summary>
-    [RemoveIn("5.0.0")]
-    [Obsolete("Postings are written in fixed blocks of 128 documents, so this setting has no effect. It will be removed in 5.0.")]
-    public int PostingsSkipInterval { get; set; } = 128;
-
-    /// <summary>
     /// Segment count threshold that triggers a tiered merge. When the number of segments
     /// at a given size tier reaches this value, the smallest are merged. Default: 10.
     /// When <see cref="MergePolicy"/> is set to a non-default value, this property is ignored.
@@ -305,14 +289,6 @@ public sealed class IndexWriterConfig
     /// Default: 512.
     /// </summary>
     public int BKDMaxLeafSize { get; set; } = 512;
-
-    /// <summary>
-    /// Has no effect. The analyser passes tokens on without creating strings, so there is no cache to size.
-    /// Default: 4096.
-    /// </summary>
-    [RemoveIn("5.0.0")]
-    [Obsolete("The analyser creates no strings to cache, so this setting has no effect. It will be removed in 5.0.")]
-    public int AnalyserInternCacheSize { get; set; } = 4096;
 
     /// <summary>
     /// Custom stop words for the default StandardAnalyser. When <see langword="null"/>,
@@ -421,16 +397,6 @@ public sealed class IndexWriterConfig
     public long? HnswSeed { get; set; }
 
     /// <summary>
-    /// When <c>true</c>, detached flushes reserve monotonically-increasing sequence ranges
-    /// and persist those ranges in segment metadata. These are flush-generation ranges,
-    /// not a guarantee of strict concurrent document-admission order.
-    /// Default: <c>false</c> (off for backward compatibility).
-    /// </summary>
-    [RemoveIn("5.0.0")]
-    [Obsolete("Sequence ranges record flush order, not admission order, and nothing reads them. They will be removed in 5.0; see ADR061.")]
-    public bool TrackSequenceNumbers { get; set; }
-
-    /// <summary>
     /// When <c>true</c>, soft-deleted documents are retained on disk until
     /// <see cref="SoftDeleteRetentionSeconds"/> elapses. The soft-delete timestamp is written
     /// alongside the live-docs bitmap in the <c>.del</c> file. Default: <c>false</c>.
@@ -488,18 +454,8 @@ public sealed class IndexWriterConfig
         StoredFieldsBlockPolicy.ValidateMaximumDocumentCount(
             StoredFieldBlockSize, nameof(StoredFieldBlockSize));
 
-#pragma warning disable CS0618 // The ignored postings skip interval stays accepted until 5.0.
-        if (PostingsSkipInterval < 1)
-            throw new ArgumentException("PostingsSkipInterval must be at least 1.", nameof(PostingsSkipInterval));
-#pragma warning restore CS0618
-
         if (BKDMaxLeafSize < 2)
             throw new ArgumentException("BKDMaxLeafSize must be at least 2.", nameof(BKDMaxLeafSize));
-
-#pragma warning disable CS0618 // The ignored analyser cache size stays accepted until 5.0.
-        if (AnalyserInternCacheSize < 0)
-            throw new ArgumentException("AnalyserInternCacheSize must not be negative.", nameof(AnalyserInternCacheSize));
-#pragma warning restore CS0618
 
         if (MaxTokensPerDocument < 0)
             throw new ArgumentException("MaxTokensPerDocument must not be negative.", nameof(MaxTokensPerDocument));

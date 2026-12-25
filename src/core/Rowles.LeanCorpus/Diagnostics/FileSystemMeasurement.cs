@@ -11,7 +11,7 @@ namespace Rowles.LeanCorpus.Diagnostics;
 internal static class FileSystemMeasurement
 {
     internal const string SourceName = LeanCorpusTelemetry.InvestigationActivitySourceName;
-    internal static readonly ActivitySource Source = new(SourceName);
+    internal static readonly ActivitySource Source = new(SourceName, LeanCorpusTelemetry.Version);
 
     /// <summary>Prefix shared by every span on this source.</summary>
     internal const string Prefix = "leancorpus.store.";

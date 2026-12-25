@@ -161,7 +161,7 @@ public class QueryParser
     public Query Parse(string queryString)
     {
         if (queryString is not null && queryString.Length > _options.MaxInputChars)
-            throw new QueryParseException(
+            throw QueryParseException.LimitExceeded(
                 $"The query exceeds the configured input character limit of {_options.MaxInputChars}.",
                 _options.MaxInputChars);
         if (string.IsNullOrWhiteSpace(queryString))
@@ -181,9 +181,7 @@ public class QueryParser
         }
         catch (QueryParseLimitException exception)
         {
-            throw exception.Offset is int offset
-                ? new QueryParseException(exception.Message, offset)
-                : new QueryParseException(exception.Message);
+            throw QueryParseException.LimitExceeded(exception.Message, exception.Offset);
         }
         finally
         {
@@ -480,4 +478,22 @@ public sealed class QueryParseException : FormatException
         Offset = offset;
         HasOffset = true;
     }
+
+    /// <summary>
+    /// Gets whether the query was refused because it exceeded one of the parser's <see cref="QueryParserOptions"/>
+    /// budgets, such as input length, nesting depth, clause count or pattern length, rather than because its syntax
+    /// is invalid.
+    /// </summary>
+    /// <remarks>Callers that report the two cases differently should use this property, not the message text.</remarks>
+    public bool IsLimitExceeded { get; private init; }
+
+    /// <summary>Creates a copy located at <paramref name="offset"/> that keeps whether a budget was exceeded.</summary>
+    internal QueryParseException WithOffset(int offset) =>
+        new(Message, offset) { IsLimitExceeded = IsLimitExceeded };
+
+    /// <summary>Creates the exception for a query that exceeds a parser budget.</summary>
+    internal static QueryParseException LimitExceeded(string message, int? offset) =>
+        offset is int value
+            ? new QueryParseException(message, value) { IsLimitExceeded = true }
+            : new QueryParseException(message) { IsLimitExceeded = true };
 }

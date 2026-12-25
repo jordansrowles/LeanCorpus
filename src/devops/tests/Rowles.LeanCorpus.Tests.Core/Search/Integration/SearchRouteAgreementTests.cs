@@ -203,7 +203,7 @@ public sealed class SearchRouteAgreementTests : IClassFixture<SearchRouteAgreeme
     {
         using var files = new TestDirectoryFixture();
         using var directory = new MMapDirectory(files.Path);
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
             writer.Commit();
         using var searcher = new IndexSearcher(directory);
         foreach (var (name, query) in Queries.Where(static pair => pair.Key != SimilarTo))
@@ -224,7 +224,7 @@ public sealed class SearchRouteAgreementTests : IClassFixture<SearchRouteAgreeme
     {
         using var files = new TestDirectoryFixture();
         using var directory = new MMapDirectory(files.Path);
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig { StoreTermVectors = true }))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, StoreTermVectors = true }))
         {
             for (int i = 0; i < 2; i++)
             {
@@ -323,7 +323,7 @@ public sealed class SearchRouteAgreementTests : IClassFixture<SearchRouteAgreeme
             string path = Path.Combine(_fixture.Path, "routes");
             Directory.CreateDirectory(path);
             _directory = new MMapDirectory(path);
-            using (var writer = new IndexWriter(_directory, new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance, StoreTermVectors = true }))
+            using (var writer = new IndexWriter(_directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MergePolicy = NoMergePolicy.Instance, StoreTermVectors = true }))
             {
                 for (int segment = 0; segment < Segments; segment++)
                 {

@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Codecs.DocValues;
 using Rowles.LeanCorpus.Index.Segment;
 
 namespace Rowles.LeanCorpus.Search.Aggregations;
@@ -9,14 +10,14 @@ internal readonly record struct NumericFieldAccessor(
     bool IsSingleNumeric);
 
 /// <summary>Contains the values read for one numeric document.</summary>
-internal readonly struct NumericDocumentValues
+internal readonly ref struct NumericDocumentValues
 {
     private NumericDocumentValues(
         bool isInt64,
         long int64Value,
-        IReadOnlyList<long>? int64Values,
+        DocValuesView<long> int64Values,
         double doubleValue,
-        IReadOnlyList<double>? doubleValues)
+        DocValuesView<double> doubleValues)
     {
         IsInt64 = isInt64;
         Int64Value = int64Value;
@@ -29,23 +30,29 @@ internal readonly struct NumericDocumentValues
 
     public long Int64Value { get; }
 
-    public IReadOnlyList<long>? Int64Values { get; }
+    public DocValuesView<long> Int64Values { get; }
 
     public double DoubleValue { get; }
 
-    public IReadOnlyList<double>? DoubleValues { get; }
+    public DocValuesView<double> DoubleValues { get; }
 
     public static NumericDocumentValues Single(long value)
-        => new(isInt64: true, int64Value: value, int64Values: null, doubleValue: 0, doubleValues: null);
+        => new(isInt64: true, int64Value: value, int64Values: default, doubleValue: 0, doubleValues: default);
 
     public static NumericDocumentValues Multiple(IReadOnlyList<long> values)
-        => new(isInt64: true, int64Value: 0, int64Values: values, doubleValue: 0, doubleValues: null);
+        => Multiple(new DocValuesView<long>(values));
+
+    public static NumericDocumentValues Multiple(DocValuesView<long> values)
+        => new(isInt64: true, int64Value: 0, int64Values: values, doubleValue: 0, doubleValues: default);
 
     public static NumericDocumentValues Single(double value)
-        => new(isInt64: false, int64Value: 0, int64Values: null, doubleValue: value, doubleValues: null);
+        => new(isInt64: false, int64Value: 0, int64Values: default, doubleValue: value, doubleValues: default);
 
     public static NumericDocumentValues Multiple(IReadOnlyList<double> values)
-        => new(isInt64: false, int64Value: 0, int64Values: null, doubleValue: 0, doubleValues: values);
+        => Multiple(new DocValuesView<double>(values));
+
+    public static NumericDocumentValues Multiple(DocValuesView<double> values)
+        => new(isInt64: false, int64Value: 0, int64Values: default, doubleValue: 0, doubleValues: values);
 }
 
 /// <summary>Shares numeric field representation and document-value access logic.</summary>
@@ -149,8 +156,7 @@ internal static class NumericFieldValues
     {
         if (accessor.IsInt64)
         {
-            // A single value is read straight from the packed column; only documents with more
-            // than one value take the materialising multi-value path.
+            // Keep the single-value path scalar and borrow a view for repeated values.
             if (accessor.IsSortedNumeric)
             {
                 if (reader.TryGetSingleSortedInt64Value(fieldName, localDocId, out long single, out bool multiValued))
@@ -159,7 +165,7 @@ internal static class NumericFieldValues
                     return true;
                 }
 
-                if (multiValued && reader.TryGetSortedInt64DocValues(fieldName, localDocId, out var int64Values))
+                if (multiValued && reader.TryGetSortedInt64View(fieldName, localDocId, out var int64Values))
                 {
                     values = NumericDocumentValues.Multiple(int64Values);
                     return true;
@@ -183,7 +189,7 @@ internal static class NumericFieldValues
                     return true;
                 }
 
-                if (multiValued && reader.TryGetSortedNumericDocValues(fieldName, localDocId, out var doubleValues))
+                if (multiValued && reader.TryGetSortedNumericView(fieldName, localDocId, out var doubleValues))
                 {
                     values = NumericDocumentValues.Multiple(doubleValues);
                     return true;

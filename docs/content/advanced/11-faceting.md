@@ -28,24 +28,27 @@ foreach (var facet in facets)
 
 ## Indexing facet values
 
+Declare the facet usage in the writer's schema, then index the values as `StringField`s:
+
 ```csharp
+var schema = new IndexSchema();
+schema.Add(new FieldMapping("category", FieldType.String) { Usage = FieldUsage.Facet });
+using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = schema });
+
 var document = new LeanDocument();
 document.Add(new TextField("body", "A compact search engine"));
-document.Add(new StringField(
-    "category",
-    "software",
-    stored: false,
-    boost: 1.0f,
-    docValues: StringDocValues.SortedSet));
+document.Add(new StringField("category", "software", stored: false));
+writer.AddDocument(document);
 ```
 
-Use the multi-valued DocValues field type when one document belongs to several categories. A document contributes once to each of its distinct values, not once per field occurrence. Missing values are excluded unless an advanced `FacetRequest` opts into the missing bucket.
+`FieldUsage.Facet` writes sorted-set DocValues, so one document can belong to several categories. A document contributes once to each of its distinct values, not once per field occurrence. Missing values are excluded unless an advanced `FacetRequest` opts into the missing bucket.
 
 ## Counting model
 
 Facet counts cover the complete matching set, not just the returned top-N page. The searcher exposes every live match to the facet collector during the same query traversal; it does not replay a query merely to populate facet buckets.
 
-Flat facets require sorted or sorted-set DocValues. Stored fields and binary DocValues are not faceting fallbacks. Exact faceting has a searcher-level `MaxExactFacetBuckets` guard (100,000 by default): a request exceeding it fails rather than returning a truncated or approximate result. Paging retains only the requested count-ordered candidates unless the caller explicitly requests every bucket.
+Flat facets require sorted or sorted-set DocValues, and a field written without `FieldUsage.Facet`
+fails with `FieldUsageException`. Stored fields and binary DocValues are not faceting fallbacks. Exact faceting has a searcher-level `MaxExactFacetBuckets` guard (100,000 by default): a request exceeding it fails rather than returning a truncated or approximate result. Paging retains only the requested count-ordered candidates unless the caller explicitly requests every bucket.
 
 ## Federated facets and global ordinals
 

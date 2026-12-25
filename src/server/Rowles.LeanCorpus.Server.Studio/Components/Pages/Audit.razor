@@ -1,0 +1,113 @@
+@page "/studio/audit"
+@attribute [Authorize(Policy = LeanCorpusSecurityServiceCollectionExtensions.AdministratorPolicy)]
+@implements IDisposable
+@inject AuditLogReader Reader
+@inject JsonlAuditPublisher Publisher
+@inject SecurityActions Actions
+
+<PageTitle>Audit log - LeanCorpus Studio</PageTitle>
+<div class="lc-admin">
+    <div class="lc-page-header">
+        <h1>Audit log</h1>
+    </div>
+    <FailureMessage Failure="_refusal" />
+
+    @if (Publisher.Status is { IsComplete: false } status)
+    {
+        <FluentMessageBar Intent="MessageBarIntent.Warning" Layout="MessageBarLayout.MultiLine" class="lc-message" data-audit-incomplete="true">
+            The audit log may be incomplete: @DisplayFormat.Count(status.PendingRecords) records are waiting to be written and @DisplayFormat.Count(status.LostRecords) were lost.
+            @if (status.LastFailure is { } failure)
+            {
+                <span> Last failure at @DisplayFormat.Time(status.LastFailureUtc): @failure</span>
+            }
+        </FluentMessageBar>
+    }
+
+    <div class="lc-form lc-inline-form" role="search" aria-label="Filter audit records">
+        <FluentTextInput Label="Subject" @bind-Value="_subject" AutoComplete="off" data-field="audit-subject" />
+        <FluentTextInput Label="Operation" @bind-Value="_operation" AutoComplete="off" data-field="audit-operation" />
+        <FluentTextInput Label="Index" @bind-Value="_indexName" AutoComplete="off" data-field="audit-index" />
+        <FluentCheckbox Label="Failures only" @bind-Value="_failuresOnly" data-field="audit-failures" />
+        <FluentButton Appearance="ButtonAppearance.Primary" OnClick="LoadAsync" Loading="_loading" data-action="filter-audit">Apply</FluentButton>
+    </div>
+    <p class="lc-note">Shows the newest @MaximumRecords matching records.</p>
+
+    @if (_records is { Count: 0 })
+    {
+        <p class="lc-empty">No audit records match.</p>
+    }
+    else if (_records is { } records)
+    {
+        <div class="lc-scroll" tabindex="0" role="region" aria-label="Audit records">
+            <table class="lc-table" data-table="audit">
+                <thead>
+                    <tr><th scope="col">Time</th><th scope="col">Operation</th><th scope="col">Index</th><th scope="col">Subject</th><th scope="col">Transport</th><th scope="col">Outcome</th><th scope="col">Detail</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (AuditRecord record in records)
+                    {
+                        <tr data-request="@record.RequestId">
+                            <td>@DisplayFormat.Time(record.TimeUtc)</td>
+                            <td>@record.Operation</td>
+                            <td>@record.IndexName</td>
+                            <td>@record.Subject @(record.Roles.Count > 0 ? $"({string.Join(", ", record.Roles)})" : string.Empty)</td>
+                            <td data-transport="@record.Transport">@record.Transport</td>
+                            <td>@(record.Succeeded ? "Succeeded" : $"Failed: {record.FailureCode}")</td>
+                            <td>@record.Detail</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@code {
+    private const int MaximumRecords = 500;
+    private readonly RequestGate _gate = new();
+    private IReadOnlyList<AuditRecord>? _records;
+    private string? _subject;
+    private string? _operation;
+    private string? _indexName;
+    private bool _failuresOnly;
+    private bool _loading;
+    private ApiFailure? _refusal;
+
+    /// <inheritdoc />
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        CancellationToken token = _gate.Next();
+        _loading = true;
+        try
+        {
+            ApiFailure? refusal = await Actions.CheckAsync(token);
+            if (!_gate.IsCurrent(token))
+                return;
+            _refusal = refusal;
+            if (refusal is not null)
+            {
+                _records = null;
+                return;
+            }
+            AuditQuery query = new(Trimmed(_subject), Trimmed(_operation), Trimmed(_indexName), _failuresOnly);
+            IReadOnlyList<AuditRecord> records = await Task.Run(() => Reader.ReadRecent(MaximumRecords, query), token);
+            if (_gate.IsCurrent(token))
+                _records = records;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+        }
+        finally
+        {
+            if (_gate.IsCurrent(token))
+                _loading = false;
+        }
+    }
+
+    private static string? Trimmed(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    /// <inheritdoc />
+    public void Dispose() => _gate.Dispose();
+}

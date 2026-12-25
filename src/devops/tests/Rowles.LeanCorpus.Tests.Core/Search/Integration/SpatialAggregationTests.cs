@@ -33,7 +33,7 @@ public sealed class SpatialAggregationTests : IDisposable
     [Fact(DisplayName = "Heterogeneous aggregations preserve request order and exact multi-valued Geo points")]
     public void SearchWithAggregations_CombinesNumericAndSpatialRequestsInRequestOrder()
     {
-        using (var writer = new IndexWriter(new MMapDirectory(_directoryPath), new IndexWriterConfig()))
+        using (var writer = new IndexWriter(new MMapDirectory(_directoryPath), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             var document = new LeanDocument();
             document.Add(new StringField("tag", "dateline"));
@@ -104,7 +104,7 @@ public sealed class SpatialAggregationTests : IDisposable
     [Fact(DisplayName = "Legacy Geo numeric fields remain a spatial aggregation fallback")]
     public void SearchWithAggregations_UsesLegacyLatitudeAndLongitudeFields()
     {
-        using (var writer = new IndexWriter(new MMapDirectory(_directoryPath), new IndexWriterConfig()))
+        using (var writer = new IndexWriter(new MMapDirectory(_directoryPath), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             var document = new LeanDocument();
             document.Add(new StringField("tag", "legacy"));
@@ -145,7 +145,7 @@ public sealed class SpatialAggregationTests : IDisposable
     {
         using (var writer = new IndexWriter(
             new MMapDirectory(_directoryPath),
-            new IndexWriterConfig { MaxBufferedDocs = 1, MergePolicy = NoMergePolicy.Instance }))
+            new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MaxBufferedDocs = 1, MergePolicy = NoMergePolicy.Instance }))
         {
             var legacy = new LeanDocument();
             legacy.Add(new StringField("id", "legacy"));
@@ -201,7 +201,7 @@ public sealed class SpatialAggregationTests : IDisposable
     [Fact(DisplayName = "Shape metadata aggregations require complete Shape DocValues before query traversal")]
     public void ShapeAggregations_RequireCompleteCoverageButShapeRelationsRemainAvailable()
     {
-        using (var writer = new IndexWriter(new MMapDirectory(_directoryPath), new IndexWriterConfig()))
+        using (var writer = new IndexWriter(new MMapDirectory(_directoryPath), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             var enabled = new LeanDocument();
             enabled.Add(new StringField("tag", "enabled"));
@@ -229,7 +229,7 @@ public sealed class SpatialAggregationTests : IDisposable
             Assert.True(bounds.Bounds!.Value.CrossesDateline);
         }
 
-        using (var writer = new IndexWriter(new MMapDirectory(_directoryPath), new IndexWriterConfig()))
+        using (var writer = new IndexWriter(new MMapDirectory(_directoryPath), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             var disabled = new LeanDocument();
             disabled.Add(new StringField("tag", "disabled"));
@@ -259,7 +259,7 @@ public sealed class SpatialAggregationTests : IDisposable
     {
         using (var writer = new IndexWriter(
             new MMapDirectory(_directoryPath),
-            new IndexWriterConfig { MaxBufferedDocs = 1, MergePolicy = NoMergePolicy.Instance }))
+            new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MaxBufferedDocs = 1, MergePolicy = NoMergePolicy.Instance }))
         {
             var deletedShape = new LeanDocument();
             deletedShape.Add(new StringField("id", "deleted-shape"));
@@ -305,7 +305,7 @@ public sealed class SpatialAggregationTests : IDisposable
     [Fact(DisplayName = "Empty typed spatial aggregations return named empty results")]
     public void SearchWithAggregations_NoMatchesReturnsEmptySpatialResults()
     {
-        using (var writer = new IndexWriter(new MMapDirectory(_directoryPath), new IndexWriterConfig()))
+        using (var writer = new IndexWriter(new MMapDirectory(_directoryPath), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             var document = new LeanDocument();
             document.Add(new StringField("tag", "present"));
@@ -336,7 +336,7 @@ public sealed class SpatialAggregationTests : IDisposable
     {
         double halfSine = Math.Sin(Math.PI / 360d);
         double oneDegreeMetres = 6_371_000d * 2d * Math.Atan2(halfSine, Math.Sqrt(1d - (halfSine * halfSine)));
-        using (var writer = new IndexWriter(new MMapDirectory(_directoryPath), new IndexWriterConfig()))
+        using (var writer = new IndexWriter(new MMapDirectory(_directoryPath), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             var multiValued = new LeanDocument();
             multiValued.Add(new StringField("tag", "distance"));
@@ -398,7 +398,7 @@ public sealed class SpatialAggregationTests : IDisposable
             ],
         ]);
 
-        using (var writer = new IndexWriter(new MMapDirectory(_directoryPath), new IndexWriterConfig()))
+        using (var writer = new IndexWriter(new MMapDirectory(_directoryPath), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             var point = new LeanDocument();
             point.Add(new StringField("kind", "point"));
@@ -461,7 +461,7 @@ public sealed class SpatialAggregationTests : IDisposable
     [Fact(DisplayName = "Geo point centroid returns zero longitude for a degenerate circular mean")]
     public void GeoCentroidAggregation_DegenerateLongitudeVectorReturnsZero()
     {
-        using (var writer = new IndexWriter(new MMapDirectory(_directoryPath), new IndexWriterConfig()))
+        using (var writer = new IndexWriter(new MMapDirectory(_directoryPath), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             var document = new LeanDocument();
             document.Add(new StringField("tag", "antipodal"));
@@ -486,7 +486,7 @@ public sealed class SpatialAggregationTests : IDisposable
     [Fact(DisplayName = "Geo bounds resolves equal circular gaps deterministically and includes disconnected shapes")]
     public void GeoBoundsAggregation_UsesExactCircularIntervalUnion()
     {
-        using (var writer = new IndexWriter(new MMapDirectory(_directoryPath), new IndexWriterConfig()))
+        using (var writer = new IndexWriter(new MMapDirectory(_directoryPath), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             var tiedPoints = new LeanDocument();
             tiedPoints.Add(new StringField("kind", "tied"));
@@ -542,7 +542,7 @@ public sealed class SpatialAggregationTests : IDisposable
             new GeoRectangle(-10, 0, 10, 90),
             new GeoRectangle(-10, 90, 10, 180),
         ]);
-        using (var writer = new IndexWriter(new MMapDirectory(_directoryPath), new IndexWriterConfig()))
+        using (var writer = new IndexWriter(new MMapDirectory(_directoryPath), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             var document = new LeanDocument();
             document.Add(new StringField("tag", "world"));
@@ -567,7 +567,7 @@ public sealed class SpatialAggregationTests : IDisposable
     [Fact(DisplayName = "Heterogeneous aggregations reject duplicate names and observe cancellation")]
     public void HeterogeneousAggregations_ValidateNamesAndCancellation()
     {
-        using (var writer = new IndexWriter(new MMapDirectory(_directoryPath), new IndexWriterConfig()))
+        using (var writer = new IndexWriter(new MMapDirectory(_directoryPath), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             var document = new LeanDocument();
             document.Add(new StringField("tag", "one"));

@@ -240,6 +240,24 @@ public sealed class IndexOutput : IDisposable, ISequentialIndexOutput
         WriteBytes(buf[..pos]);
     }
 
+    /// <summary>Writes a non-negative 64-bit integer as unsigned LEB128 (at most 10 bytes).</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="value"/> is negative.</exception>
+    public void WriteVarInt64(long value)
+    {
+        ThrowIfDisposed();
+        ArgumentOutOfRangeException.ThrowIfNegative(value);
+        ulong v = (ulong)value;
+        Span<byte> buf = stackalloc byte[10];
+        int pos = 0;
+        while (v >= 0x80)
+        {
+            buf[pos++] = (byte)(v | 0x80);
+            v >>= 7;
+        }
+        buf[pos++] = (byte)v;
+        WriteBytes(buf[..pos]);
+    }
+
     /// <summary>Flushes the internal write buffer to the underlying file stream.</summary>
     public void Flush()
     {

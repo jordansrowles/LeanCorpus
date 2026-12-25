@@ -283,7 +283,7 @@ public sealed class NumericAggregationReferenceTests : IClassFixture<NumericAggr
         {
             var random = new Random(11); // NOSONAR: S2245, repeatable test data, not security.
             _directory = new MMapDirectory(_fixture.Path);
-            using (var writer = new IndexWriter(_directory, new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance }))
+            using (var writer = new IndexWriter(_directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MergePolicy = NoMergePolicy.Instance }))
             {
                 for (int i = 0; i < 900; i++)
                 {

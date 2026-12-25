@@ -30,12 +30,20 @@ Directory.CreateDirectory(outputRoot);
 
 switch (scenario)
 {
+#if HISTORICAL_POSTINGS
+    case "postings":
+        // The package archive is named <id>.<version>.nupkg by the isolated restore.
+        string packageVersion = Path.GetFileNameWithoutExtension(packageArchive)["leancorpus.".Length..];
+        PostingsScenario.Generate(outputRoot, packageVersion);
+        break;
+#else
     case "migration":
         MigrationScenario.Generate(outputRoot, packageArchive);
         break;
     case "sparse-hnsw":
         SparseHnswScenario.Generate(outputRoot);
         break;
+#endif
     default:
         throw new ArgumentOutOfRangeException(nameof(scenario), scenario, "The historical fixture scenario is not supported by this generator.");
 }

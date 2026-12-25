@@ -3,7 +3,7 @@ adr: ADR059
 title: "Public index handles, per-instance configuration and hosting packages"
 date: 2026-12-05
 status: Proposed
-version-added: 4.2.0
+version-added: vNext
 summary: "Expose the physical runtime through a lease-based public handle, give each index its own configuration, and add separate dependency injection and options packages."
 areas: [indexing, search, configuration, concurrency, server, aot]
 depends-on: [ADR041]
@@ -62,8 +62,10 @@ write their own registration, lifetime and binding code, and a container-owned
    binding source generator. Only plain values bind; unknown keys and
    undeclared names fail; values are validated by applying them to a profile.
    Neither package depends on the other.
-
-The 4.2 backport leaves Community Server and Orchard ownership unchanged. Server adoption remains on the 5.0 branch.
+7. **Server adoption.** Community Server opens every index through the shared
+   factory with `OpenDirectory`, applies its own writer settings after the
+   engine profile, configures `ServerCoreOptions` through `IOptions`, validates
+   it when the host starts, and opens the core in a hosted service.
 
 ## Rationale
 
@@ -79,6 +81,10 @@ replica installation are unchanged.
 ## Consequences
 
 - Core gains public types; persisted formats are unchanged.
+- The DI package grants `InternalsVisibleTo` to Server Core so Server can keep
+  using the runtime's operation-scoped commit and refresh calls.
+- Server services resolve only after the host starts; resolving them earlier
+  fails with an explanation instead of opening storage synchronously.
 - Orchard keeps its own runtime cache; adopting the factory there is separate.
 - Configuration reload affects indexes opened afterwards, never an open index.
 - Both packages are Native AOT compatible and covered by the AOT smoke suite and
@@ -88,4 +94,4 @@ replica installation are unchanged.
 
 | Date | Type | Change | Reference |
 | --- | --- | --- | --- |
-| 2026-12-05 | Proposed | Original decision proposed with the Server and Studio CE workstream. | 816003c00 |
+| 2026-12-05 | Proposed | Original decision proposed with the Server and Studio CE workstream. | Uncommitted |

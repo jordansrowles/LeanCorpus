@@ -37,9 +37,9 @@ internal static class Int64DocValuesWriter
     internal static void WriteFieldBlock(
         IBufferWriter<byte> bw,
         string fieldName,
-        long[] values,
+        ReadOnlySpan<long> values,
         int docCount,
-        IReadOnlySet<int>? presenceSet = null)
+        IReadOnlyCollection<int>? presenceSet = null)
     {
         bw.WriteString(fieldName);
 

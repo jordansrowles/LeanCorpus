@@ -20,7 +20,7 @@ internal static class DwptManager
         writer.DwptPool = new DocumentsWriterPerThread[writer.ResolvedIndexingConcurrency];
         for (int i = 0; i < writer.ResolvedIndexingConcurrency; i++)
         {
-            var dwpt = CreateThreadLocalDocumentWriter(writer.DefaultAnalyser, writer.Config);
+            var dwpt = CreateThreadLocalDocumentWriter(writer.DefaultAnalyser, writer.Config, writer.FieldUsages);
             dwpt.SequenceSource = writer.AdmissionSequence;
             writer.DwptPool[i] = dwpt;
             Interlocked.Add(ref writer.ActiveDwptBytes, dwpt.EstimatedRamBytes);
@@ -576,7 +576,7 @@ internal static class DwptManager
     }
 
     private static DocumentsWriterPerThread CreateThreadLocalDocumentWriter(
-        IAnalyser defaultAnalyser, IndexWriterConfig config)
+        IAnalyser defaultAnalyser, IndexWriterConfig config, FieldUsageTracker fieldUsages)
     {
         IAnalyser threadLocalDefaultAnalyser = CreateOwnedAnalyser(defaultAnalyser, "DefaultAnalyser");
 
@@ -584,7 +584,7 @@ internal static class DwptManager
         foreach (var kvp in config.FieldAnalysers)
             threadLocalFieldAnalysers[kvp.Key] = CreateOwnedAnalyser(kvp.Value, $"FieldAnalysers['{kvp.Key}']");
 
-        return new DocumentsWriterPerThread(threadLocalDefaultAnalyser, threadLocalFieldAnalysers, config);
+        return new DocumentsWriterPerThread(threadLocalDefaultAnalyser, threadLocalFieldAnalysers, config, fieldUsages);
     }
 
     private static IAnalyser CreateOwnedAnalyser(IAnalyser analyser, string configurationName)

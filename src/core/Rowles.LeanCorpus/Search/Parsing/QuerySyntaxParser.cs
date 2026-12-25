@@ -61,9 +61,7 @@ internal sealed class QuerySyntaxParser
             int? offset = pos < tokens.Count ? tokens[pos].Offset : null;
             if (_parseLimitsAreComplexity)
                 throw new QueryParseLimitException(message, offset);
-            if (offset is int value)
-                throw new QueryParseException(message, value);
-            throw new QueryParseException(message);
+            throw QueryParseException.LimitExceeded(message, offset);
         }
 
         try
@@ -574,10 +572,7 @@ internal sealed class QuerySyntaxBudget(QueryParserOptions options, bool limitsA
         if (limitsAreComplexity)
             throw new QueryParseLimitException(message, offset);
 
-        if (offset is int value)
-            throw new QueryParseException(message, value);
-
-        throw new QueryParseException(message);
+        throw QueryParseException.LimitExceeded(message, offset);
     }
 
     private static bool IsQueryClauseNode(QuerySyntax syntax) => syntax is

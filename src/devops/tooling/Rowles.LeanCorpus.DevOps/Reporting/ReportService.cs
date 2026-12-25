@@ -773,7 +773,10 @@ internal sealed class ReportService(IProcessRunner processRunner, Action<string>
                 var items = root.TryGetProperty("Items", out var itemElement) ? itemElement : root;
                 var references = ReadItemIdentities(items, "ProjectReference");
                 var packages = ReadItemIdentities(items, "PackageReference");
-                metadata.Add(new ProjectDependency(Path.GetFileNameWithoutExtension(project), references, packages.Length));
+                var referencePaths = references
+                    .Select(reference => ResolveProjectReference(git.RepositoryRoot, projectPath, reference))
+                    .ToArray();
+                metadata.Add(new ProjectDependency(project.Replace('\\', '/'), Path.GetFileNameWithoutExtension(project), referencePaths, packages.Length));
                 projectIndex++;
                 if (progress is not null && (projectIndex % 5 == 0 || projectIndex == projects.Count))
                 {
@@ -782,22 +785,30 @@ internal sealed class ReportService(IProcessRunner processRunner, Action<string>
             }
         }
 
-        var names = metadata.Select(project => project.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var inbound = metadata.ToDictionary(project => project.Name, _ => 0, StringComparer.OrdinalIgnoreCase);
+        // Projects are keyed by repository-relative path: file names are not unique across the tree.
+        var inbound = metadata.ToDictionary(project => project.Path, _ => 0, ProjectPathComparer);
         foreach (var project in metadata)
         {
             foreach (var reference in project.References)
             {
-                var target = Path.GetFileNameWithoutExtension(reference);
-                if (names.Contains(target))
+                if (inbound.ContainsKey(reference))
                 {
-                    inbound[target]++;
+                    inbound[reference]++;
                 }
             }
         }
         var cycles = FindCycles(metadata);
         var ordered = metadata.OrderBy(project => project.Name, StringComparer.Ordinal)
-            .Select(project => new { project.Name, Refs = project.References.Select(Path.GetFileNameWithoutExtension).OrderBy(name => name, StringComparer.Ordinal).ToArray(), PackageCount = project.PackageCount, Inbound = inbound[project.Name] })
+            .ThenBy(project => project.Path, StringComparer.Ordinal)
+            .Select(project => new
+            {
+                project.Name,
+                project.Path,
+                Refs = project.References.Select(Path.GetFileNameWithoutExtension).OrderBy(name => name, StringComparer.Ordinal).ToArray(),
+                RefPaths = project.References.OrderBy(path => path, StringComparer.Ordinal).ToArray(),
+                PackageCount = project.PackageCount,
+                Inbound = inbound[project.Path]
+            })
             .ToArray();
         return new
         {
@@ -826,13 +837,12 @@ internal sealed class ReportService(IProcessRunner processRunner, Action<string>
 
     private static string[] FindCycles(IReadOnlyList<ProjectDependency> projects)
     {
-        var names = projects.Select(project => project.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var paths = projects.Select(project => project.Path).ToHashSet(ProjectPathComparer);
         var outgoing = projects.ToDictionary(
-            project => project.Name,
-            project => project.References.Select(reference => Path.GetFileNameWithoutExtension(reference))
-                .Where(name => name is not null && names.Contains(name)).Select(name => name!).ToArray(),
-            StringComparer.OrdinalIgnoreCase);
-        var indegree = projects.ToDictionary(project => project.Name, _ => 0, StringComparer.OrdinalIgnoreCase);
+            project => project.Path,
+            project => project.References.Where(paths.Contains).Distinct(ProjectPathComparer).ToArray(),
+            ProjectPathComparer);
+        var indegree = projects.ToDictionary(project => project.Path, _ => 0, ProjectPathComparer);
         foreach (var references in outgoing.Values)
         {
             foreach (var reference in references)
@@ -1079,7 +1089,21 @@ internal sealed class ReportService(IProcessRunner processRunner, Action<string>
 
     private sealed record SyntaxType(string Name, string Kind, string Namespace, bool Partial);
 
-    private sealed record ProjectDependency(string Name, string[] References, int PackageCount);
+    private static StringComparer ProjectPathComparer =>
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
+    private static string ResolveProjectReference(string repositoryRoot, string projectPath, string reference)
+    {
+        var projectDirectory = Path.GetDirectoryName(projectPath) ?? repositoryRoot;
+        var normalised = reference.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
+        var fullPath = Path.GetFullPath(Path.Combine(projectDirectory, normalised));
+        return Path.GetRelativePath(repositoryRoot, fullPath).Replace('\\', '/');
+    }
+
+    /// <param name="Path">Repository-relative project path with forward slashes; the unique key.</param>
+    /// <param name="Name">Project file name without extension, for display only.</param>
+    /// <param name="References">Repository-relative paths of referenced projects.</param>
+    private sealed record ProjectDependency(string Path, string Name, string[] References, int PackageCount);
 
     private sealed record GitHistory(Dictionary<string, FileHistory> Files, List<DateTimeOffset> CommitDates, Dictionary<FilePair, int> CoChange);
 

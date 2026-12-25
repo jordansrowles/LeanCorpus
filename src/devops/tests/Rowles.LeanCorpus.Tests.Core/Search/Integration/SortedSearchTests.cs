@@ -42,7 +42,7 @@ public sealed class SortedSearchTests : IClassFixture<TestDirectoryFixture>
     {
         // Arrange
         var dir = new MMapDirectory(SubDir("sort_docid"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         for (int i = 0; i < 5; i++)
         {
             var doc = new LeanDocument();
@@ -70,7 +70,7 @@ public sealed class SortedSearchTests : IClassFixture<TestDirectoryFixture>
     {
         // Arrange
         var dir = new MMapDirectory(SubDir("sort_numeric"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
 
         var prices = new[] { 29.99, 9.99, 49.99, 19.99, 39.99 };
         for (int i = 0; i < prices.Length; i++)
@@ -108,7 +108,7 @@ public sealed class SortedSearchTests : IClassFixture<TestDirectoryFixture>
     {
         var path = SubDir("sort_multival_string");
         var dir = new MMapDirectory(path);
-        using (var writer = new IndexWriter(dir, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             var doc1 = new LeanDocument();
             doc1.Add(new TextField("body", "item"));
@@ -139,7 +139,7 @@ public sealed class SortedSearchTests : IClassFixture<TestDirectoryFixture>
     {
         var path = SubDir("sort_multival_numeric");
         var dir = new MMapDirectory(path);
-        using (var writer = new IndexWriter(dir, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             var doc1 = new LeanDocument();
             doc1.Add(new TextField("body", "item"));
@@ -167,7 +167,7 @@ public sealed class SortedSearchTests : IClassFixture<TestDirectoryFixture>
     {
         var path = SubDir("sort_multival_numeric_max");
         var dir = new MMapDirectory(path);
-        using (var writer = new IndexWriter(dir, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             var doc1 = new LeanDocument();
             doc1.Add(new TextField("body", "item"));
@@ -197,7 +197,7 @@ public sealed class SortedSearchTests : IClassFixture<TestDirectoryFixture>
     public void Search_MultipleSortFields_ApplyInOrder()
     {
         var dir = new MMapDirectory(SubDir("sort_multiple_fields"));
-        using (var writer = new IndexWriter(dir, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             foreach (var (id, group, rank) in new[]
                      {
@@ -233,7 +233,7 @@ public sealed class SortedSearchTests : IClassFixture<TestDirectoryFixture>
     public void SearchAfter_ReturnsStableConsecutivePages()
     {
         var dir = new MMapDirectory(SubDir("search_after"));
-        using (var writer = new IndexWriter(dir, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             for (int rank = 0; rank < 5; rank++)
             {
@@ -263,7 +263,7 @@ public sealed class SortedSearchTests : IClassFixture<TestDirectoryFixture>
     public void QueryRescorer_SecondPassPromotesMatchingDocuments()
     {
         var dir = new MMapDirectory(SubDir("query_rescorer"));
-        using (var writer = new IndexWriter(dir, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             foreach (var (id, body) in new[]
                      {
@@ -294,7 +294,7 @@ public sealed class SortedSearchTests : IClassFixture<TestDirectoryFixture>
     public void SortRescorer_ReranksOnlyFirstPassCandidates()
     {
         var dir = new MMapDirectory(SubDir("sort_rescorer"));
-        using (var writer = new IndexWriter(dir, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             for (int rank = 1; rank <= 3; rank++)
             {
@@ -320,7 +320,7 @@ public sealed class SortedSearchTests : IClassFixture<TestDirectoryFixture>
     public void AnalysingSuggester_AppliesAnalysisAndContextFilter()
     {
         var dir = new MMapDirectory(SubDir("analysing_suggester"));
-        using (var writer = new IndexWriter(dir, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             foreach (var (body, category) in new[]
                      {
@@ -352,7 +352,7 @@ public sealed class SortedSearchTests : IClassFixture<TestDirectoryFixture>
     public void FreeTextSuggester_UsesPhraseContext()
     {
         var dir = new MMapDirectory(SubDir("free_text_suggester"));
-        using (var writer = new IndexWriter(dir, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             foreach (var body in new[] { "new york", "new york", "new jersey", "old town" })
             {
@@ -382,7 +382,7 @@ public sealed class SortedSearchTests : IClassFixture<TestDirectoryFixture>
     {
         // Arrange
         var dir = new MMapDirectory(SubDir("sort_numeric_desc"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
 
         for (int i = 1; i <= 5; i++)
         {
@@ -412,7 +412,7 @@ public sealed class SortedSearchTests : IClassFixture<TestDirectoryFixture>
     {
         // Arrange
         var dir = new MMapDirectory(SubDir("sort_score"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         for (int i = 0; i < 3; i++)
         {
             var doc = new LeanDocument();

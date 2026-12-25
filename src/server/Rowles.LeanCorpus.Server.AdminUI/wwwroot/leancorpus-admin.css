@@ -1,0 +1,462 @@
+/* LeanCorpus Admin UI. Uses Fluent design tokens only, so it follows the host's light or dark theme. */
+
+.lc-admin {
+    display: block;
+    min-width: 0;
+    max-width: 100%;
+    color: var(--colorNeutralForeground1);
+}
+
+.lc-admin h1 {
+    font-size: var(--fontSizeHero700, 1.75rem);
+    line-height: 1.2;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.lc-admin h2 {
+    font-size: var(--fontSizeBase500, 1.25rem);
+    margin: 1.5rem 0 0.5rem;
+}
+
+.lc-admin h3 {
+    font-size: var(--fontSizeBase400, 1rem);
+    margin: 0 0 0.25rem;
+}
+
+.lc-page-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    margin-bottom: 1rem;
+}
+
+.lc-page-header h1 {
+    flex: 1 1 auto;
+}
+
+.lc-breadcrumbs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+    font-size: var(--fontSizeBase200, 0.875rem);
+    color: var(--colorNeutralForeground3);
+    margin-bottom: 0.25rem;
+}
+
+.lc-sections {
+    display: flex;
+    gap: 0.25rem;
+    border-bottom: 1px solid var(--colorNeutralStroke2);
+    margin-bottom: 1rem;
+    overflow-x: auto;
+}
+
+.lc-section {
+    padding: 0.5rem 0.75rem;
+    color: var(--colorNeutralForeground2);
+    text-decoration: none;
+    border-bottom: 3px solid transparent;
+    white-space: nowrap;
+}
+
+.lc-section:hover {
+    color: var(--colorNeutralForeground1);
+}
+
+.lc-section-current {
+    color: var(--colorNeutralForeground1);
+    font-weight: var(--fontWeightSemibold, 600);
+    border-bottom-color: var(--colorBrandStroke1, var(--colorBrandForeground1));
+}
+
+.lc-admin a:focus-visible,
+.lc-scroll:focus-visible,
+.lc-json:focus-visible {
+    outline: 2px solid var(--colorStrokeFocus2);
+    outline-offset: 2px;
+}
+
+.lc-scroll {
+    max-width: 100%;
+    overflow-x: auto;
+}
+
+.lc-table {
+    border-collapse: collapse;
+    width: 100%;
+    font-size: var(--fontSizeBase300, 0.9375rem);
+}
+
+.lc-table th,
+.lc-table td {
+    text-align: left;
+    padding: 0.375rem 0.75rem 0.375rem 0;
+    border-bottom: 1px solid var(--colorNeutralStroke2);
+    vertical-align: top;
+}
+
+.lc-table th {
+    font-weight: var(--fontWeightSemibold, 600);
+    color: var(--colorNeutralForeground2);
+}
+
+.lc-summary {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+    gap: 0.75rem;
+}
+
+.lc-tile {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--colorNeutralStroke2);
+    border-radius: var(--borderRadiusMedium, 4px);
+    background: var(--colorNeutralBackground1);
+}
+
+.lc-tile-label {
+    font-size: var(--fontSizeBase200, 0.875rem);
+    color: var(--colorNeutralForeground3);
+}
+
+.lc-tile-value {
+    font-size: var(--fontSizeBase500, 1.25rem);
+    font-weight: var(--fontWeightSemibold, 600);
+    overflow-wrap: anywhere;
+}
+
+.lc-maintenance {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+    gap: 0.75rem;
+}
+
+.lc-pairs {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 0.25rem 1rem;
+    margin: 0.5rem 0;
+}
+
+.lc-pairs dt {
+    color: var(--colorNeutralForeground3);
+}
+
+.lc-pairs dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.lc-form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    max-width: 48rem;
+}
+
+.lc-inline-form {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: flex-end;
+}
+
+.lc-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.lc-code-input {
+    font-family: var(--fontFamilyMonospace, ui-monospace, monospace);
+}
+
+.lc-danger-zone {
+    padding: 1rem;
+    border: 1px solid var(--colorPaletteRedBorder2, var(--colorStatusDangerBorder2, currentColor));
+    border-radius: var(--borderRadiusMedium, 4px);
+}
+
+.lc-json {
+    font-family: var(--fontFamilyMonospace, ui-monospace, monospace);
+    font-size: var(--fontSizeBase200, 0.875rem);
+    background: var(--colorNeutralBackground3);
+    padding: 0.75rem;
+    border-radius: var(--borderRadiusMedium, 4px);
+    max-height: 28rem;
+    overflow: auto;
+    white-space: pre;
+    margin: 0.5rem 0;
+}
+
+.lc-details > summary {
+    cursor: pointer;
+    color: var(--colorNeutralForeground2);
+    margin: 0.5rem 0;
+}
+
+.lc-message {
+    margin: 0.75rem 0;
+}
+
+.lc-note,
+.lc-empty {
+    color: var(--colorNeutralForeground3);
+    font-size: var(--fontSizeBase200, 0.875rem);
+}
+
+.lc-loading {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 1rem 0;
+}
+
+.lc-cards {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.lc-cards li {
+    display: flex;
+    flex-direction: column;
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--colorNeutralStroke2);
+    border-radius: var(--borderRadiusMedium, 4px);
+}
+
+.lc-card-title {
+    font-weight: var(--fontWeightSemibold, 600);
+    overflow-wrap: anywhere;
+}
+
+.lc-hits {
+    list-style: none;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.lc-hit {
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--colorNeutralStroke2);
+    border-radius: var(--borderRadiusMedium, 4px);
+    min-width: 0;
+}
+
+.lc-hit-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+}
+
+.lc-hit-id {
+    font-weight: var(--fontWeightSemibold, 600);
+    overflow-wrap: anywhere;
+}
+
+.lc-hit-score {
+    color: var(--colorNeutralForeground3);
+}
+
+.lc-highlights dd {
+    margin: 0 0 0.25rem 1rem;
+    overflow-wrap: anywhere;
+}
+
+.lc-highlights mark {
+    background: var(--colorPaletteYellowBackground2, #fff1a8);
+    color: inherit;
+}
+
+.lc-explain {
+    list-style: none;
+    margin: 0;
+    padding-left: 1rem;
+    border-left: 1px solid var(--colorNeutralStroke2);
+}
+
+.lc-explain-score {
+    display: inline-block;
+    min-width: 5rem;
+    font-family: var(--fontFamilyMonospace, ui-monospace, monospace);
+}
+
+.lc-item-failures {
+    margin: 0;
+    padding-left: 1.25rem;
+}
+
+.lc-narrow-only {
+    display: none;
+}
+
+/* Workbench: a row of actions, the selected action's request and its response. */
+.lc-workbench {
+    display: grid;
+    gap: 0.75rem;
+    min-width: 0;
+}
+
+.lc-tools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+}
+
+.lc-tool {
+    font: inherit;
+    padding: 0.375rem 0.75rem;
+    border: 1px solid var(--colorNeutralStroke1);
+    border-radius: var(--borderRadiusMedium, 4px);
+    background: var(--colorNeutralBackground1);
+    color: var(--colorNeutralForeground1);
+    cursor: pointer;
+}
+
+.lc-tool:hover {
+    background: var(--colorNeutralBackground1Hover, var(--colorNeutralBackground2));
+}
+
+.lc-tool-current {
+    border-color: var(--colorBrandStroke1, var(--colorBrandForeground1));
+    background: var(--colorBrandBackground2, var(--colorNeutralBackground2));
+    font-weight: var(--fontWeightSemibold, 600);
+}
+
+.lc-tool:focus-visible,
+.lc-link-button:focus-visible {
+    outline: 2px solid var(--colorStrokeFocus2);
+    outline-offset: 2px;
+}
+
+.lc-link-button {
+    font: inherit;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--colorBrandForegroundLink, var(--colorBrandForeground1));
+    text-decoration: underline;
+    cursor: pointer;
+    text-align: start;
+}
+
+/* Operation states read as words first; the colour only reinforces them. */
+.lc-state {
+    display: inline-block;
+    padding: 0 0.5rem;
+    border-radius: 999px;
+    border: 1px solid var(--colorNeutralStroke1);
+    font-size: var(--fontSizeBase200, 0.875rem);
+}
+
+.lc-state[data-state="Succeeded"] {
+    border-color: var(--colorStatusSuccessBorder1, var(--colorNeutralStroke1));
+    color: var(--colorStatusSuccessForeground1, inherit);
+}
+
+.lc-state[data-state="Failed"] {
+    border-color: var(--colorStatusDangerBorder1, var(--colorNeutralStroke1));
+    color: var(--colorStatusDangerForeground1, inherit);
+}
+
+.lc-state[data-state="Running"],
+.lc-state[data-state="Cancelling"] {
+    border-color: var(--colorBrandStroke1, var(--colorNeutralStroke1));
+}
+
+.lc-operation progress {
+    width: min(20rem, 100%);
+    vertical-align: middle;
+    margin-inline-end: 0.5rem;
+}
+
+.lc-file {
+    display: grid;
+    gap: 0.25rem;
+    max-width: 100%;
+}
+
+.lc-file input[type="file"] {
+    max-width: 100%;
+}
+
+@media (max-width: 767.98px) {
+    .lc-wide-only {
+        display: none;
+    }
+
+    .lc-narrow-only {
+        display: flex;
+    }
+
+    .lc-pairs {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .lc-pairs dd {
+        margin-bottom: 0.5rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .lc-admin * {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+    }
+}
+
+.lc-number-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    font-size: var(--fontSizeBase300, 0.9375rem);
+}
+
+.lc-number {
+    font: inherit;
+    width: 8rem;
+    min-height: 2rem;
+    padding: 0.25rem 0.5rem;
+    border: 1px solid var(--colorNeutralStroke1);
+    border-radius: var(--borderRadiusMedium, 4px);
+    background: var(--colorNeutralBackground1);
+    color: inherit;
+}
+
+.lc-number:focus-visible {
+    outline: 2px solid var(--colorStrokeFocus2);
+    outline-offset: 2px;
+}
+
+.lc-sparkline {
+    display: block;
+}
+
+.lc-sparkline polyline {
+    fill: none;
+    stroke: var(--colorBrandForeground1);
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+}
+
+.lc-telemetry-status {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+/* Span trees: a child span is indented under the span that caused it. */
+.lc-table tr[data-depth="1"] > td:first-child { padding-inline-start: 1.5rem; }
+.lc-table tr[data-depth="2"] > td:first-child { padding-inline-start: 2.5rem; }
+.lc-table tr[data-depth="3"] > td:first-child { padding-inline-start: 3.5rem; }
+.lc-table tr[data-depth="4"] > td:first-child { padding-inline-start: 4.5rem; }

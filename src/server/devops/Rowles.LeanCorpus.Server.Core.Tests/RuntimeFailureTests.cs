@@ -8,14 +8,14 @@ using Rowles.LeanCorpus.Server.Core.Execution;
 
 namespace Rowles.LeanCorpus.Server.Core.Tests;
 
-[Trait("Area", "Server")]
+[Area(TestArea.Server)]
 public sealed class RuntimeFailureTests
 {
     [Fact]
     public async Task FatalPublicationFailureDegradesTheHostFailsWaitersAndPreservesTheOldReader()
     {
         string path = NewPath();
-        var handle = OpenHandle(path);
+        var handle = await OpenHandleAsync(path);
         var runtime = handle.Runtime;
         var failure = new IOException("controlled post-publication durability failure");
         try
@@ -45,7 +45,7 @@ public sealed class RuntimeFailureTests
     public async Task RetryableCommitFailureRemainsDegradedUntilRetryAndThenCompletesItsWaiter()
     {
         string path = NewPath();
-        var handle = OpenHandle(path);
+        var handle = await OpenHandleAsync(path);
         var runtime = handle.Runtime;
         try
         {
@@ -76,7 +76,7 @@ public sealed class RuntimeFailureTests
     public async Task RecoverableFailureCannotOverwriteALaterSuccessfulReceiptOrHealth()
     {
         string path = NewPath();
-        var handle = OpenHandle(path);
+        var handle = await OpenHandleAsync(path);
         var runtime = handle.Runtime;
         var firstCommitEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseFirstCommit = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -129,7 +129,7 @@ public sealed class RuntimeFailureTests
     public async Task RefreshFailureDegradesHostHealthWhileTheOldGenerationRemainsUsable()
     {
         string path = NewPath();
-        var handle = OpenHandle(path);
+        var handle = await OpenHandleAsync(path);
         var saved = new Dictionary<string, byte[]>();
         try
         {
@@ -162,7 +162,7 @@ public sealed class RuntimeFailureTests
     public async Task DurableReceiptDoesNotClaimVisibilityWhenTheRequiredRefreshFails()
     {
         string path = NewPath();
-        var handle = OpenHandle(path);
+        var handle = await OpenHandleAsync(path);
         var runtime = handle.Runtime;
         string? commitPath = null;
         byte[]? committedBytes = null;
@@ -206,7 +206,7 @@ public sealed class RuntimeFailureTests
     public async Task UnexpectedRefreshExceptionAfterPhysicalCommitDoesNotHideDurableReceipt()
     {
         string path = NewPath();
-        var handle = OpenHandle(path);
+        var handle = await OpenHandleAsync(path);
         var runtime = handle.Runtime;
         var refreshFailure = new InvalidOperationException("controlled unexpected post-commit refresh failure");
         try
@@ -214,7 +214,7 @@ public sealed class RuntimeFailureTests
             runtime.Writer.AddDocument(Document());
             long sequence = runtime.MarkWrite();
             Task<LocalCommitReceipt> waiting = runtime.Commits.WaitUntilCommittedAsync(sequence, TestContext.Current.CancellationToken).AsTask();
-            runtime.BeforeRefreshForTesting = () => throw refreshFailure;
+            using var observer = runtime.RegisterSyncSink(_ => throw refreshFailure);
 
             CommitResult result = runtime.Commits.Commit(refresh: true);
 
@@ -231,7 +231,7 @@ public sealed class RuntimeFailureTests
             Assert.Same(refreshFailure, runtime.LastRefreshFailure);
             Assert.True(handle.Health.IsDegraded);
 
-            runtime.BeforeRefreshForTesting = null;
+            observer.Dispose();
             runtime.Refresh();
             Assert.Null(runtime.LastRefreshFailure);
             Assert.False(handle.Health.IsDegraded);
@@ -240,7 +240,6 @@ public sealed class RuntimeFailureTests
         }
         finally
         {
-            runtime.BeforeRefreshForTesting = null;
             await handle.DisposeAsync();
             Directory.Delete(path, recursive: true);
         }
@@ -252,8 +251,14 @@ public sealed class RuntimeFailureTests
         document.Add(new TextField("body", "retained"));
         return document;
     }
-    private static LocalIndexHandle OpenHandle(string path) => new(new LocalIndexDescriptor(PhysicalIndexId.New(),
+    private static ValueTask<LocalIndexHandle> OpenHandleAsync(string path)
+    {
+        // The store creates an index directory before opening it; these tests do the same.
+        Directory.CreateDirectory(path);
+        return LocalIndexHandle.OpenAsync(new LocalIndexDescriptor(PhysicalIndexId.New(),
         new IndexSchema([new IndexFieldDefinition("body", IndexFieldType.Text, true, true)], new Dictionary<string, AnalysisDefinition>()),
-        "failure-schema", new MutableIndexSettings(null, null, "body", null)), path, TimeSpan.FromHours(1), TimeSpan.FromHours(1), LocalIndexOpenMode.ReadWrite);
+        "failure-schema", new MutableIndexSettings(null, null, "body", null)), path, TimeSpan.FromHours(1), TimeSpan.FromHours(1), LocalIndexOpenMode.ReadWrite,
+            cancellationToken: TestContext.Current.CancellationToken);
+    }
     private static string NewPath() => Path.Combine(RepositoryTemporaryStorage.GetAreaRoot("server-tests"), "leancorpus-server-runtime-failures", Guid.NewGuid().ToString("N"));
 }

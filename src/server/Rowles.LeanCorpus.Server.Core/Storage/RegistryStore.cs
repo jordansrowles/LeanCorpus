@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Server.Core.Runtime;
 using System.Text.Json;
 
 namespace Rowles.LeanCorpus.Server.Core.Storage;
@@ -36,8 +37,14 @@ internal sealed class RegistryStore
         return registry;
     }
 
+    private readonly ServerSyncSlot<Func<ServerSyncContext, ValueTask>> _observer = new();
+
+    internal IDisposable RegisterSyncSink(Func<ServerSyncContext, ValueTask> callback) => _observer.Register(callback);
+
     internal async ValueTask SaveAsync(ServerRegistry registry, CancellationToken cancellationToken)
     {
+        if (_observer.Callback is { } observer)
+            await observer(new ServerSyncContext(this, ServerSyncPoint.BeforeSave, Registry: registry)).ConfigureAwait(false);
         string directory = Path.GetDirectoryName(_registryPath)!;
         string temporaryPath = Path.Combine(directory, $".{RegistryFileName}.{Guid.NewGuid():N}.tmp");
 

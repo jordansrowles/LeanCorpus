@@ -1,4 +1,5 @@
 using Rowles.LeanCorpus.Analysis;
+using Rowles.LeanCorpus.Tests.Analysis;
 using Rowles.LeanCorpus.Analysis.Analysers;
 using Rowles.LeanCorpus.Analysis.Stemmers;
 using Xunit;
@@ -65,7 +66,9 @@ public sealed class ExtendedLanguageAnalyserTests
     public void Bcp47_RegionAndCaseAreNormalised(string requested, string expectedPrimary)
     {
         // Both the factory and the stop word lookup should resolve to the same primary subtag.
-        var analyser = AnalyserFactory.Create(requested);
+        var analyser = expectedPrimary == "zh"
+            ? AnalyserFactory.CreateWithLexicon(requested, LexiconFixtures.Fixture("zh"))
+            : AnalyserFactory.Create(requested);
         Assert.NotNull(analyser);
 
         var stops = StopWords.ForLanguage(requested);

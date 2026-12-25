@@ -93,8 +93,10 @@ public static class FacetPathIndexer
     /// <remarks>
     /// The generated fields use existing postings and sorted-set DocValues. This
     /// helper deliberately keeps the dimension queryable as well as facetable.
-    /// Add a separate <see cref="StoredField"/> when an application needs a
-    /// display copy of the original path.
+    /// Declare <see cref="Rowles.LeanCorpus.Index.Indexer.FieldUsage.Facet"/> for
+    /// <paramref name="fieldName"/> in the index schema so the writer builds the
+    /// sorted-set DocValues. Add a separate <see cref="StoredField"/> when an
+    /// application needs a display copy of the original path.
     /// </remarks>
     /// <param name="document">The document to which the path fields are added.</param>
     /// <param name="fieldName">The facet dimension field name.</param>
@@ -118,7 +120,6 @@ public static class FacetPathIndexer
                 value,
                 stored: false,
                 boost,
-                StringDocValues.SortedSet,
                 indexOptions));
         }
     }

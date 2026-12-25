@@ -6,7 +6,7 @@ using Rowles.LeanCorpus.Server.Abstractions.Serialisation;
 
 namespace Rowles.LeanCorpus.Server.Abstractions.Tests;
 
-[Trait("Area", "Server")]
+[Area(TestArea.Server)]
 public sealed class ContractArtefactTests
 {
     [Fact]
@@ -35,7 +35,14 @@ public sealed class ContractArtefactTests
         Assert.Contains("message SearchRequest", contract, StringComparison.Ordinal);
         Assert.Contains("message BulkDocumentsRequest", contract, StringComparison.Ordinal);
         Assert.Contains("service InspectionService", contract, StringComparison.Ordinal);
+        Assert.Contains("service DocumentService", contract, StringComparison.Ordinal);
+        Assert.Contains("rpc Scan (ScanRequest) returns (stream ScanBatch);", contract, StringComparison.Ordinal);
+        Assert.Contains("rpc Ingest (stream IngestBatch) returns (stream IngestAck);", contract, StringComparison.Ordinal);
+        Assert.Contains("rpc ForceMerge (ForceMergeRequest) returns (MaintenanceResponse);", contract, StringComparison.Ordinal);
         Assert.DoesNotContain("JsonEnvelope", contract, StringComparison.Ordinal);
+        // ADR-S009: typed queries and schema, JSON bytes for documents; no Struct (Int64 would pass through double).
+        Assert.DoesNotContain("google.protobuf.Struct", contract, StringComparison.Ordinal);
+        Assert.DoesNotContain("google/protobuf/struct.proto", contract, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -76,10 +83,11 @@ public sealed class ContractArtefactTests
         string protoPath = Path.Combine(AppContext.BaseDirectory, "Contracts", "Grpc", "lean-corpus-server.v1.proto");
         string proto = File.ReadAllText(protoPath);
         Assert.Contains("message WriteToken { int32 version = 1; string index_id = 2; int64 sequence_number = 3; optional int64 commit_generation = 4; optional int64 content_token = 5; }", proto, StringComparison.Ordinal);
-        Assert.Contains("message BulkDocumentsRequest { string index_name = 1; repeated BulkDocumentOperation operations = 2; bool refresh = 3; string idempotency_key = 4; string durability = 5; }", proto, StringComparison.Ordinal);
-        Assert.Contains("string consistency = 7;", proto, StringComparison.Ordinal);
+        Assert.Contains("message BulkDocumentsRequest { string index_name = 1; repeated DocumentOperation operations = 2; bool refresh = 3; string idempotency_key = 4; WriteDurability durability = 5; }", proto, StringComparison.Ordinal);
+        Assert.Contains("ReadConsistency consistency = 7;", proto, StringComparison.Ordinal);
         Assert.Contains("WriteToken read_token = 10;", proto, StringComparison.Ordinal);
-        Assert.Contains("google.protobuf.Struct query = 2;", proto, StringComparison.Ordinal);
+        Assert.Contains("Query query = 2;", proto, StringComparison.Ordinal);
+        Assert.Contains("bytes document_json = 3;", proto, StringComparison.Ordinal);
     }
 
     [Fact]

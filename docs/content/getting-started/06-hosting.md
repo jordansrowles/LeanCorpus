@@ -130,3 +130,7 @@ profile passed to `CreateProfile`. Unknown keys, undeclared index names and
 out-of-range values fail with their configuration path. `Path` is not allowed
 in `Defaults`. A configuration reload changes indexes opened afterwards, never
 an index that is already open.
+
+Community Server reads `LeanCorpus:Defaults` the same way for every index it
+opens. Its own schema, analysers, sequence tracking and refresh interval still
+apply.

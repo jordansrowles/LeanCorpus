@@ -122,6 +122,18 @@ New checkout? [Set up DevOps](../devops-entry-point.md) first. For project layou
 <p class="lc-card-action"><a class="lc-button" href="targets.md#server-tests">Choose a Server suite</a></p>
 </section>
 
+<section class="lc-feature-card">
+<h3><img class="lc-feature-icon" src="../../assets/lucide/sliders-horizontal.svg" alt="" aria-hidden="true">Hosting tests</h3>
+<p>Check that named indexes resolve their own options and that invalid settings report their configuration path.</p>
+<p class="lc-card-action"><a class="lc-button" href="targets.md#hosting-tests">Test hosting</a></p>
+</section>
+
+<section class="lc-feature-card">
+<h3><img class="lc-feature-icon" src="../../assets/lucide/gauge.svg" alt="" aria-hidden="true">Studio tests</h3>
+<p>Drive Studio in a browser and check what each role can see and do.</p>
+<p class="lc-card-action"><a class="lc-button" href="targets.md#studio-tests">Test Studio</a></p>
+</section>
+
 </div>
 
 ## Check the wider impact

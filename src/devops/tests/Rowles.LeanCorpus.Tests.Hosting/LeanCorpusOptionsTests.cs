@@ -98,9 +98,7 @@ public sealed class LeanCorpusOptionsTests
             ["LeanCorpus:Indices:one:Writer:DurableCommits"] = "false",
             ["LeanCorpus:Indices:one:Writer:CompressionPolicy"] = "None",
             ["LeanCorpus:Indices:one:Writer:StoredFieldBlockSize"] = "8",
-            ["LeanCorpus:Indices:one:Writer:PostingsSkipInterval"] = "64",
             ["LeanCorpus:Indices:one:Writer:BKDMaxLeafSize"] = "128",
-            ["LeanCorpus:Indices:one:Writer:AnalyserInternCacheSize"] = "77",
             ["LeanCorpus:Indices:one:Writer:MaxTokensPerDocument"] = "1200",
             ["LeanCorpus:Indices:one:Writer:RepeatedValuePositionGap"] = "0",
             ["LeanCorpus:Indices:one:Writer:TokenBudgetPolicy"] = "Reject",
@@ -136,13 +134,7 @@ public sealed class LeanCorpusOptionsTests
         Assert.False(writer.DurableCommits);
         Assert.Equal(FieldCompressionPolicy.None, writer.CompressionPolicy);
         Assert.Equal(8, writer.StoredFieldBlockSize);
-#pragma warning disable CS0618 // The ignored setting must stay accepted until 5.0.
-        Assert.Equal(64, writer.PostingsSkipInterval);
-#pragma warning restore CS0618
         Assert.Equal(128, writer.BKDMaxLeafSize);
-#pragma warning disable CS0618 // The ignored setting must stay accepted until 5.0.
-        Assert.Equal(77, writer.AnalyserInternCacheSize);
-#pragma warning restore CS0618
         Assert.Equal(1200, writer.MaxTokensPerDocument);
         Assert.Equal(0, writer.RepeatedValuePositionGap);
         Assert.Equal(TokenBudgetPolicy.Reject, writer.TokenBudgetPolicy);

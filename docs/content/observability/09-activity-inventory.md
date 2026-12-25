@@ -72,3 +72,9 @@ Spans marked *instant* have no meaningful duration: they mark that something hap
 | `index.file_damaged` | `leancorpus.index.file_check` | `index.segment_id`, `index.file_name`, `exception.message` |
 | `filesystem.operation.failed` | The current span | `filesystem.operation`, `filesystem.path`, `filesystem.destination_path`, `exception.type`, `exception.hresult`, `filesystem.retry_count`, `filesystem.elapsed_ms` |
 | `exception.swallowed` | The current span | `exception.type`, `exception.message`, `operation.context` |
+
+## Community Server and Orchard
+
+Subscribe to `Rowles.LeanCorpus.Server` for request spans named `leancorpus.server.request.<operation>`.
+Probe and telemetry reads remain excluded. For Orchard ownership and shared close spans, add
+`Rowles.LeanCorpus.OrchardCore.Search` to the host's activity sources. These spans moved off the engine source.

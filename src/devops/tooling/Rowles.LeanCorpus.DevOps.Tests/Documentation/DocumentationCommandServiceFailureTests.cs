@@ -186,6 +186,11 @@ public sealed class DocumentationCommandServiceFailureTests
             Directory.CreateDirectory(Path.GetDirectoryName(sourceIndex)!);
             File.WriteAllText(sourceIndex, "# Source\n");
 
+            // Every release stream needs a release page: a released stream has only dated version
+            // pages; an open stream has unreleased.md.
+            var changelogPages = ChangelogStreams.All.Select(static (stream, index) => index % 2 == 0
+                ? $"changelog/{stream.Folder}unreleased.md"
+                : $"changelog/{stream.Folder}1.0.0 - 2026-11-26.md");
             var markdownPaths = new[]
             {
                 "index.md",
@@ -194,25 +199,25 @@ public sealed class DocumentationCommandServiceFailureTests
                 "articles/ADRs/ADR041-physical-index-runtime-lifecycle.md",
                 "articles/ADRs/Server/ADR-S005-aot-and-framework-compatibility-boundary.md",
                 "changelog/index.md",
-                // A released stream has only dated version pages; an open stream has unreleased.md.
-                "changelog/engine/4.0.0 - 2026-11-26.md",
-                "changelog/text/unreleased.md",
-                "changelog/devops/1.0.0 - 2026-11-26.md",
                 "benchmarks/overview.md",
                 "benchmarks/qualification-audit.md"
-            };
+            }.Concat(changelogPages);
+            var streamNames = ChangelogStreams.All.Select(static stream => stream.Name)
+                .Append(ChangelogStreams.LanguagePackGroupName).ToArray();
+            var changelogIndex = string.Concat(streamNames.Select(static name => $"## {name}\n\n"));
             var contributionUrl = $"https://github.com/jordansrowles/LeanCorpus/blob/{SourceCommit}/docs/content/index.md";
             foreach (var relativePath in markdownPaths)
             {
                 var path = Path.Combine(contentRoot, relativePath.Replace('/', Path.DirectorySeparatorChar));
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                var body = relativePath == "changelog/index.md" ? "## Rowles.Text\n\n## LeanCorpus DevOps\n" : "# Test document\n";
+                var body = relativePath == "changelog/index.md" ? changelogIndex : "# Test document\n";
                 File.WriteAllText(path, $"---\ndocurl: '{contributionUrl}'\n---\n{body}");
             }
 
             WriteContentFile(contentRoot, "toc.yml", "items: []\n");
             WriteContentFile(contentRoot, "articles/ADRs/toc.yml", "items: []\n");
-            WriteContentFile(contentRoot, "changelog/toc.yml", "name: 'Rowles.Text'\nname: 'LeanCorpus DevOps'\nitems: []\n");
+            WriteContentFile(contentRoot, "changelog/toc.yml",
+                string.Concat(streamNames.Select(static name => $"name: '{name}'\n")) + "items: []\n");
             WriteContentFile(contentRoot, "benchmarks/toc.yml", "items: []\n");
 
             var apiRoot = Path.Combine(artifactRoot, "api");

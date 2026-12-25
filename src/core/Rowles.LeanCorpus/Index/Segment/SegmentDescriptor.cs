@@ -24,16 +24,15 @@ public sealed class SegmentDescriptor
         IsCompoundFile = snapshot.IsCompoundFile;
         HasPositionContract = snapshot.HasPositionContract;
         FieldNames = snapshot.FieldNames.AsReadOnly();
+        FieldUsages = snapshot.FieldUsages is null
+            ? null
+            : new ReadOnlyDictionary<string, Rowles.LeanCorpus.Index.Indexer.FieldUsage>(snapshot.FieldUsages);
         IndexSortFields = snapshot.IndexSortFields?.AsReadOnly();
         HasFormatVersions = snapshot.FormatVersions is not null;
         _recordedFiles = snapshot.FormatVersions?.Keys.ToHashSet(StringComparer.Ordinal);
         VectorFields = snapshot.VectorFields.AsReadOnly();
         SpatialFields = snapshot.SpatialFields.AsReadOnly();
         DelGeneration = snapshot.DelGeneration;
-#pragma warning disable CS0618 // Deprecated sequence ranges stay supported until 5.0 (ADR061).
-        MinSequenceNumber = snapshot.MinSequenceNumber;
-        MaxSequenceNumber = snapshot.MaxSequenceNumber;
-#pragma warning restore CS0618
         EarliestSoftDeleteTimestamp = snapshot.EarliestSoftDeleteTimestamp;
     }
 
@@ -74,6 +73,12 @@ public sealed class SegmentDescriptor
     /// <summary>Gets the immutable names of indexed fields in this segment.</summary>
     public IReadOnlyList<string> FieldNames { get; }
 
+    /// <summary>
+    /// Gets the usage each field in this segment was written with, or null when the segment predates
+    /// usage records (ADR060).
+    /// </summary>
+    public IReadOnlyDictionary<string, Rowles.LeanCorpus.Index.Indexer.FieldUsage>? FieldUsages { get; }
+
     /// <summary>Gets the immutable index-sort key, or null when the segment is unsorted.</summary>
     public IReadOnlyList<string>? IndexSortFields { get; }
 
@@ -85,16 +90,6 @@ public sealed class SegmentDescriptor
 
     /// <summary>Gets the deletion generation selected by this reader, or null for legacy state.</summary>
     public int? DelGeneration { get; }
-
-    /// <summary>Gets the inclusive lower sequence-number bound, when sequence tracking is enabled.</summary>
-    [RemoveIn("5.0.0")]
-    [Obsolete("Sequence ranges record flush order, not admission order, and nothing reads them. They will be removed in 5.0; see ADR061.")]
-    public long? MinSequenceNumber { get; }
-
-    /// <summary>Gets the inclusive upper sequence-number bound, when sequence tracking is enabled.</summary>
-    [RemoveIn("5.0.0")]
-    [Obsolete("Sequence ranges record flush order, not admission order, and nothing reads them. They will be removed in 5.0; see ADR061.")]
-    public long? MaxSequenceNumber { get; }
 
     /// <summary>Gets the earliest soft-delete timestamp captured for this segment.</summary>
     public long? EarliestSoftDeleteTimestamp { get; }

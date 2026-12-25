@@ -268,7 +268,7 @@ public sealed partial class IndexSearcher
         for (int docId = 0; docId < reader.MaxDoc; docId++)
         {
             if (!reader.IsLive(docId) ||
-                !reader.TryGetBinaryDocValues(query.Field, docId, out var values))
+                !reader.TryGetBinaryView(query.Field, docId, out var values))
             {
                 continue;
             }
@@ -295,7 +295,7 @@ public sealed partial class IndexSearcher
         for (int docId = 0; docId < reader.MaxDoc; docId++)
         {
             if (!reader.IsLive(docId) ||
-                !reader.TryGetBinaryDocValues(query.Field, docId, out var values))
+                !reader.TryGetBinaryView(query.Field, docId, out var values))
             {
                 continue;
             }
@@ -1910,17 +1910,17 @@ public sealed partial class IndexSearcher
         foreach (int docId in documentIds)
         {
             if (!reader.IsLive(docId)
-                || !reader.TryGetBinaryDocValues(query.Field, docId, out var pointValues))
+                || !reader.TryGetBinaryView(query.Field, docId, out var pointValues))
                 continue;
 
             bool withinRadius = false;
-            foreach (byte[] packedPoint in pointValues)
+            foreach (var packedPoint in pointValues)
             {
                 if (packedPoint.Length != 2 * PackedBkdConfig.FixedBytesPerDimension)
                     throw new InvalidDataException($"XY point DocValues for field '{query.Field}' are malformed.");
 
                 double x = XYEncodingUtils.Decode(packedPoint);
-                double y = XYEncodingUtils.Decode(packedPoint.AsSpan(PackedBkdConfig.FixedBytesPerDimension));
+                double y = XYEncodingUtils.Decode(packedPoint[PackedBkdConfig.FixedBytesPerDimension..]);
                 double dx = x - query.Centre.X;
                 double dy = y - query.Centre.Y;
                 if (dx * dx + dy * dy <= radiusSquared)
@@ -2019,7 +2019,7 @@ public sealed partial class IndexSearcher
         {
             if (!reader.IsLive(docId))
                 continue;
-            if (packedFieldPresent && reader.TryGetBinaryDocValues(exactField, docId, out _))
+            if (packedFieldPresent && reader.HasBinaryDocValue(exactField, docId))
                 continue;
             if (!reader.TryGetNumericValue(lonField, docId, out double longitude)
                 || !bounds.ContainsLongitude(longitude)

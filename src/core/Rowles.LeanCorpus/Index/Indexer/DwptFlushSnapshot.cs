@@ -1,6 +1,7 @@
 using Rowles.LeanCorpus.Codecs.StoredFields;
 using Rowles.LeanCorpus.Codecs.ShapeDocValues;
 using Rowles.LeanCorpus.Index.Segment;
+using Rowles.LeanCorpus.Index.Indexer.Columns;
 using Rowles.LeanCorpus.Index.Indexer.Postings;
 
 namespace Rowles.LeanCorpus.Index.Indexer;
@@ -15,26 +16,23 @@ internal sealed class DwptFlushSnapshot : IDisposable
     internal required long EstimatedBytes { get; init; }
     internal required int DocCount { get; init; }
     internal required HashSet<string> FieldNames { get; init; }
+    internal required Dictionary<string, FieldUsage> FieldUsages { get; init; }
     internal required Dictionary<string, int[]> DocTokenCounts { get; init; }
     internal required Dictionary<string, Dictionary<int, float>> FieldBoosts { get; init; }
     internal required List<int> StoredDocStarts { get; init; }
     internal required List<int> StoredFieldIds { get; init; }
     internal required List<StoredFieldValue> StoredValues { get; init; }
     internal required List<string> StoredFieldIdToName { get; init; }
-    internal required Dictionary<string, Dictionary<int, double>> NumericIndex { get; init; }
-    internal required Dictionary<string, Dictionary<int, long>> Int64Index { get; init; }
+    internal required Dictionary<string, NumericColumn<double>> NumericColumns { get; init; }
+    internal required Dictionary<string, NumericColumn<long>> Int64Columns { get; init; }
     internal required Dictionary<string, List<(int DocId, double Value)>> NumericExtraPoints { get; init; }
     internal required Dictionary<string, List<(int DocId, long Value)>> Int64ExtraPoints { get; init; }
     internal required Dictionary<string, Dictionary<int, ReadOnlyMemory<float>>> Vectors { get; init; }
     internal required Dictionary<string, PackedBkdFieldBuffer> PackedBkdFields { get; init; }
     internal required Dictionary<string, ShapeDocValuesFieldBuffer> ShapeDocValuesFields { get; init; }
     internal required Dictionary<string, SpatialFieldKind> SpatialFieldKinds { get; init; }
-    internal required Dictionary<string, List<double>> NumericDocValues { get; init; }
-    internal required Dictionary<string, List<long>> Int64DocValues { get; init; }
     internal required Dictionary<string, List<string?>> SortedDocValues { get; init; }
     internal required Dictionary<string, Dictionary<int, List<string>>> SortedSetDocValues { get; init; }
-    internal required Dictionary<string, Dictionary<int, List<double>>> SortedNumericDocValues { get; init; }
-    internal required Dictionary<string, Dictionary<int, List<long>>> Int64SortedDocValues { get; init; }
     internal required Dictionary<string, Dictionary<int, List<byte[]>>> BinaryDocValues { get; init; }
     internal required PostingsStore Postings { get; init; }
     internal List<(int First, int Parent)>? Blocks { get; init; }
@@ -60,26 +58,23 @@ internal sealed class DwptFlushSnapshot : IDisposable
             EstimatedBytes = dwpt.EstimatedRamBytes,
             DocCount = dwpt.DocCount,
             FieldNames = dwpt.FieldNames,
+            FieldUsages = dwpt.SegmentFieldUsages(),
             DocTokenCounts = dwpt.DocTokenCounts,
             FieldBoosts = dwpt.FieldBoosts,
             StoredDocStarts = dwpt.StoredDocStarts,
             StoredFieldIds = dwpt.StoredFieldIds,
             StoredValues = dwpt.StoredValues,
             StoredFieldIdToName = new List<string>(dwpt.StoredFieldIdToName),
-            NumericIndex = dwpt.NumericIndex,
-            Int64Index = dwpt.Int64Index,
+            NumericColumns = dwpt.NumericColumns,
+            Int64Columns = dwpt.Int64Columns,
             NumericExtraPoints = dwpt.NumericExtraPoints,
             Int64ExtraPoints = dwpt.Int64ExtraPoints,
             Vectors = dwpt.Vectors,
             PackedBkdFields = dwpt.PackedBkdFields,
             ShapeDocValuesFields = dwpt.ShapeDocValuesFields,
             SpatialFieldKinds = dwpt.SpatialFieldKinds,
-            NumericDocValues = dwpt.NumericDocValues,
-            Int64DocValues = dwpt.Int64DocValues,
             SortedDocValues = dwpt.SortedDocValues,
             SortedSetDocValues = dwpt.SortedSetDocValues,
-            SortedNumericDocValues = dwpt.SortedNumericDocValues,
-            Int64SortedDocValues = dwpt.Int64SortedDocValues,
             BinaryDocValues = dwpt.BinaryDocValues,
             Postings = dwpt.Postings,
             Blocks = dwpt.Blocks,

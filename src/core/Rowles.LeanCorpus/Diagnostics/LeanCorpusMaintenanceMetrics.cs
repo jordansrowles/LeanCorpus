@@ -5,7 +5,7 @@ namespace Rowles.LeanCorpus.Diagnostics;
 
 internal static class LeanCorpusMaintenanceMetrics
 {
-    internal static readonly Meter Meter = new(LeanCorpusTelemetry.MeterName);
+    internal static readonly Meter Meter = new(LeanCorpusTelemetry.MeterName, LeanCorpusTelemetry.Version);
 
     private static readonly Counter<long> LegacyPositionSegments = Meter.CreateCounter<long>(
         "leancorpus.index.position_contract.legacy_segments",
@@ -14,8 +14,7 @@ internal static class LeanCorpusMaintenanceMetrics
 
     internal static void RecordLegacyPositionSegments(int segmentCount)
     {
-        var tags = new TagList { { "index.legacy_segment_count", segmentCount } };
-        LegacyPositionSegments.Add(segmentCount, tags);
+        LegacyPositionSegments.Add(segmentCount);
     }
 
     private static readonly Counter<long> RecoveryRejections = Meter.CreateCounter<long>(

@@ -1,9 +1,23 @@
 using System;
 using System.Collections.Generic;
+using Rowles.LeanCorpus.Index.Indexer;
 using Rowles.LeanCorpus.Mapping;
 using Rowles.LeanCorpus.Mapping.Attributes;
 
 namespace Rowles.LeanCorpus.Tests.SourceGen.Models;
+
+[LeanDocument]
+public partial class UsageProduct
+{
+    [LeanString("id", Required = true)]
+    public required string Id { get; init; }
+
+    [LeanString("brand", Usage = FieldUsage.Sort | FieldUsage.Facet)]
+    public string? Brand { get; init; }
+
+    [LeanNumeric("price", Usage = FieldUsage.Sort)]
+    public double Price { get; init; }
+}
 
 [LeanDocument(StrictSchema = false)]
 public partial class LooseProduct

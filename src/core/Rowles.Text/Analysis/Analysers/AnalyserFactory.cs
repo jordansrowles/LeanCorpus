@@ -148,11 +148,12 @@ public static class AnalyserFactory
     /// <returns>A configured analyser for the language.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="languageCode"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">Thrown for unsupported language codes.</exception>
+    /// <exception cref="InvalidOperationException">Thrown for Chinese when no lexicon is registered.</exception>
     /// <remarks>
     /// <para>Every pipeline tokenises, lower-cases and removes the language's stop words. Ten languages
     /// then stem: en, fr, de, es, it, pt, nl, ru and ar use the official Snowball 3.2.0 algorithms
     /// (English is Porter2), and sk uses <see cref="SlovakStemmer"/>. Chinese uses lexicon
-    /// segmentation, Japanese uses dictionary-backed Viterbi segmentation, and Korean keeps Hangul word
+    /// segmentation with a required explicit lexicon, Japanese uses dictionary-backed Viterbi segmentation, and Korean keeps Hangul word
     /// runs intact; these three do not stem. Thai, Lao, Burmese and Khmer keep each run of their script
     /// as one token and remove no stop words. For Arabic, upstream hamza normalisation is recommended.</para>
     /// <para>When a lexicon is registered for the language with <see cref="UseLexicon(LanguageLexicon)"/>,
@@ -183,6 +184,7 @@ public static class AnalyserFactory
     /// <returns>A configured analyser for the language.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="languageCode"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">Thrown for unsupported language codes.</exception>
+    /// <exception cref="InvalidOperationException">Thrown for Chinese when no lexicon is registered.</exception>
     /// <remarks>
     /// <para>The supplied stemmer is used as given, for every language. The pipeline takes an owned
     /// copy for each analysis and for <see cref="IThreadLocalAnalyser.CreateThreadLocalAnalyser"/>: an
@@ -210,6 +212,7 @@ public static class AnalyserFactory
     /// <returns>The identity of the <see cref="Create(string)"/> pipeline for the language.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="languageCode"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">Thrown for unsupported language codes.</exception>
+    /// <exception cref="InvalidOperationException">Thrown for Chinese when no lexicon is registered.</exception>
     /// <remarks>
     /// <para>The identity changes exactly when the default pipeline's output can change, so a field
     /// indexed under one identity must be reindexed when the identity changes. The analyser that
@@ -226,8 +229,14 @@ public static class AnalyserFactory
     {
         var language = Resolve(languageCode);
         var lexicon = RegisteredLexicon(language.Tag);
+        if (lexicon is null && language.Tag == "zh")
+            throw MissingChineseLexicon();
         return lexicon is null ? IdentityOf(language) : LexiconIdentityOf(language, lexicon);
     }
+
+    private static InvalidOperationException MissingChineseLexicon() => new(
+        "Chinese analysis requires an explicit lexicon. Register one with AnalyserFactory.UseLexicon " +
+        "or supply one to AnalyserFactory.CreateWithLexicon.");
 
     private static string IdentityOf(LanguageDefinition language)
         => AnalysisIdentities.Find(language.Tag)
@@ -279,9 +288,7 @@ public static class AnalyserFactory
             "nl" => new(tag, static () => new Tokeniser(), StopWords.Dutch, static () => new DutchStemmer()),
             "ru" => new(tag, static () => new Tokeniser(), StopWords.Russian, static () => new RussianStemmer()),
             "ar" => new(tag, static () => new Tokeniser(), StopWords.Arabic, static () => new ArabicStemmer()),
-#pragma warning disable CS0618 // The built-in fallback stays the default until a lexicon is registered.
-            "zh" => new(tag, static () => new ChineseLexiconTokeniser(ChineseLexicon.Default), StopWords.Chinese, static () => null),
-#pragma warning restore CS0618
+            "zh" => new(tag, static () => throw MissingChineseLexicon(), StopWords.Chinese, static () => null),
             "ja" => new(tag, static () => new JapaneseTokeniser(), StopWords.Japanese, static () => null),
             "ko" => new(tag, static () => new CJKBigramTokeniser(), StopWords.Korean, static () => null),
             "sk" => new(tag, static () => new Tokeniser(), StopWords.Slovak, static () => new SlovakStemmer()),

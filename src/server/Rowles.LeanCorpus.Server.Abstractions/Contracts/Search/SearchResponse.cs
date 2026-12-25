@@ -11,4 +11,5 @@ public sealed record SearchResponse(
     IReadOnlyList<object?>? NextSearchAfter = null,
     IReadOnlyList<FacetResult>? Facets = null,
     IReadOnlyList<ShardFailure>? Failures = null,
-    bool IsPartial = false);
+    bool IsPartial = false,
+    IReadOnlyList<AggregationResult>? Aggregations = null);

@@ -248,7 +248,7 @@ public sealed class IndexCheckDamageTests(TestDirectoryFixture fixture) : IClass
     private static void Build(string path, int documents = Documents)
     {
         using (var directory = new MMapDirectory(path))
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig { StoreTermVectors = true, BuildHnswOnFlush = true }))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, StoreTermVectors = true, BuildHnswOnFlush = true }))
         {
             for (int id = 0; id < documents; id++)
             {

@@ -40,7 +40,7 @@ public sealed class MultiValuedFieldTests : IClassFixture<TestDirectoryFixture>
     public void MultiValuedTextField_AllValuesStored()
     {
         var dir = new MMapDirectory(SubDir("multival_text"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
 
         var doc = new LeanDocument();
         doc.Add(new TextField("tags", "apple"));
@@ -66,7 +66,7 @@ public sealed class MultiValuedFieldTests : IClassFixture<TestDirectoryFixture>
     public void MultiValuedStringField_AllValuesStored()
     {
         var dir = new MMapDirectory(SubDir("multival_string"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
 
         var doc = new LeanDocument();
         doc.Add(new StringField("category", "fruit"));
@@ -93,15 +93,15 @@ public sealed class MultiValuedFieldTests : IClassFixture<TestDirectoryFixture>
     {
         var path = SubDir("multival_docvalues");
         var dir = new MMapDirectory(path);
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
 
         var doc = new LeanDocument();
         doc.Add(new StringField("category", "fruit"));
         doc.Add(new StringField("category", "food"));
         doc.Add(new NumericField("price", 10));
         doc.Add(new NumericField("price", 5));
-        doc.Add(new StoredField("note", "first"));
-        doc.Add(new StoredField("note", "second"));
+        doc.Add(new BinaryField("note", System.Text.Encoding.UTF8.GetBytes("first")));
+        doc.Add(new BinaryField("note", System.Text.Encoding.UTF8.GetBytes("second")));
         writer.AddDocument(doc);
         writer.Commit();
 
@@ -122,7 +122,7 @@ public sealed class MultiValuedFieldTests : IClassFixture<TestDirectoryFixture>
     public void MultiValuedField_PostingsGeneratedForEachValue()
     {
         var dir = new MMapDirectory(SubDir("multival_postings"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
 
         // Document with 3 occurrences of field "tags"
         var doc = new LeanDocument();
@@ -152,7 +152,7 @@ public sealed class MultiValuedFieldTests : IClassFixture<TestDirectoryFixture>
     public void MultiValuedField_MixedWithSingleValue()
     {
         var dir = new MMapDirectory(SubDir("multival_mixed"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
 
         var doc = new LeanDocument();
         doc.Add(new TextField("title", "My Document"));
@@ -184,7 +184,7 @@ public sealed class MultiValuedFieldTests : IClassFixture<TestDirectoryFixture>
     public void MultiValuedNumericField_AllValuesStored()
     {
         var dir = new MMapDirectory(SubDir("multival_numeric"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
 
         var doc = new LeanDocument();
         doc.Add(new NumericField("score", 10.5));
@@ -210,7 +210,7 @@ public sealed class MultiValuedFieldTests : IClassFixture<TestDirectoryFixture>
     public void MultiValuedField_MultipleDocuments()
     {
         var dir = new MMapDirectory(SubDir("multival_multidoc"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
 
         // Document 1 with 2 tags
         var doc1 = new LeanDocument();
@@ -250,7 +250,7 @@ public sealed class MultiValuedFieldTests : IClassFixture<TestDirectoryFixture>
     public void MultiValuedField_EmptyListNotCreated()
     {
         var dir = new MMapDirectory(SubDir("multival_empty"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
 
         var doc = new LeanDocument();
         doc.Add(new TextField("title", "Test Document"));

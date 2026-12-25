@@ -48,6 +48,7 @@ public sealed class BackgroundFileCheckTests(BackgroundFileCheckTests.IndexFixtu
             using var directory = new MMapDirectory(path);
             using var writer = new IndexWriter(directory, new IndexWriterConfig
             {
+                Schema = FieldUsageSchemas.SortAndFacet,
                 DurableCommits = false, UseCompoundFile = compound, StoreTermVectors = true, MaxBufferedDocs = DocumentCount * 2,
             });
             var random = new Random(66); // NOSONAR: S2245, a seeded generator makes the index reproducible; nothing here is security-sensitive.
@@ -115,7 +116,7 @@ public sealed class BackgroundFileCheckTests(BackgroundFileCheckTests.IndexFixtu
     {
         string path = indices.NewPath();
         using (var directory = new MMapDirectory(path))
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig { UseCompoundFile = false }))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, UseCompoundFile = false }))
         {
             for (int i = 0; i < 3; i++)
                 writer.AddDocument(ModelDocument.Create(i).ToLeanDocument());
@@ -161,20 +162,29 @@ public sealed class BackgroundFileCheckTests(BackgroundFileCheckTests.IndexFixtu
     }
 
     [Theory(DisplayName = "File check: Damage inside a compound file is reported with the member's name")]
-    [InlineData(0.3)]
-    [InlineData(0.7)]
-    public void DamagedCompoundMember_IsReported(double position)
+    [InlineData(".fdt")]
+    [InlineData(".pos")]
+    public void DamagedCompoundMember_IsReported(string suffix)
     {
         string path = indices.Copy(compound: true);
         string container = Assert.Single(Directory.GetFiles(path, "*.cfs"));
-        FlipByte(container, (long)(new FileInfo(container).Length * position));
+        string member = Path.GetFileNameWithoutExtension(container) + suffix;
+        long middle;
+        using (var directory = new MMapDirectory(path))
+        {
+            using var input = new CompoundSegmentFileSource(directory, Path.GetFileNameWithoutExtension(container)).OpenInput(member);
+            byte[] contents = input.ReadBytes((int)input.Length);
+            middle = File.ReadAllBytes(container).AsSpan().IndexOf(contents) + contents.Length / 2;
+        }
+
+        FlipByte(container, middle);
 
         var damaged = new ConcurrentQueue<DamagedFile>();
         OpenAndWait(path, new IndexSearcherConfig { FileDamaged = damaged.Enqueue });
 
         var file = Assert.Single(damaged);
         Assert.Equal(Path.GetFileName(container), file.FileName);
-        Assert.Matches(@"^seg_\w+\.\w+: |^seg_\S+: ", file.Reason);
+        Assert.StartsWith(member + ": ", file.Reason, StringComparison.Ordinal);
         Assert.Equal(path, file.DirectoryPath);
     }
 
@@ -213,7 +223,7 @@ public sealed class BackgroundFileCheckTests(BackgroundFileCheckTests.IndexFixtu
     {
         string path = indices.Copy();
         using var directory = new MMapDirectory(path);
-        using var writer = new IndexWriter(directory, new IndexWriterConfig { DurableCommits = false });
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, DurableCommits = false });
         var before = CheckedFiles(path).ToHashSet(StringComparer.Ordinal);
         var document = new LeanDocument();
         document.Add(new TextField("body", "common"));
@@ -233,7 +243,7 @@ public sealed class BackgroundFileCheckTests(BackgroundFileCheckTests.IndexFixtu
         FlipBodyByte(LargeFile(path, ".pos"), 0.5);
 
         using var directory = new MMapDirectory(path);
-        Assert.Throws<InvalidDataException>(() => new IndexWriter(directory, new IndexWriterConfig()));
+        Assert.Throws<InvalidDataException>(() => new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }));
     }
 
     [Theory(DisplayName = "Setting effect: FileCheckMode decides when damage is found")]

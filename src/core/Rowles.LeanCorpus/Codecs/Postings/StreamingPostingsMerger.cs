@@ -53,12 +53,12 @@ internal static class StreamingPostingsMerger
                 }
             }
 
-            // Write the current streaming header and sequential v4 term records.
+            // Write the current streaming header and version 5 term records.
             using var posOutput = new IndexOutput(posOutputPath);
             var descriptor = (catalog ?? CodecCatalog.Default).GetFile("leancorpus.postings.data");
             using var frame = CodecFileWriter.Begin(posOutput, descriptor);
             var bodyOutput = frame.Output;
-            using var blockWriter = new BlockPostingsWriter(bodyOutput);
+            var encoder = new PostingsTermEncoder(bodyOutput);
 
             var sortedTerms = new List<string>();
             var offsets = new Dictionary<string, long>(StringComparer.Ordinal);
@@ -95,14 +95,13 @@ internal static class StreamingPostingsMerger
                 bool hasPayloads = false;
                 foreach (int idx in participants)
                 {
-                    cursors[idx].PeekFlags(out bool f, out bool p, out bool pl);
-                    hasFreqs |= f;
-                    hasPositions |= p;
-                    hasPayloads |= pl;
+                    var sourceMetadata = cursors[idx].ReadCurrentMetadata();
+                    hasFreqs |= sourceMetadata.HasFreqs;
+                    hasPositions |= sourceMetadata.HasPositions;
+                    hasPayloads |= sourceMetadata.HasPayloads;
                 }
 
-                long bodyOffset = bodyOutput.Position;
-                blockWriter.StartTerm();
+                encoder.StartTerm(hasFreqs, hasPositions, hasPayloads);
 
                 string fieldName = QualifiedTermHelpers.GetFieldName(currentTerm).ToString();
 
@@ -129,49 +128,43 @@ internal static class StreamingPostingsMerger
                         byte norm = fieldNormBytes is not null && (uint)oldId < (uint)fieldNormBytes.Length
                             ? fieldNormBytes[oldId]
                             : (byte)0;
-                        blockWriter.AddPosting(source.CurrentDocId, hasFreqs ? source.CurrentFrequency : 1, norm);
+                        encoder.AddPosting(source.CurrentDocId, hasFreqs ? source.CurrentFrequency : 1, norm,
+                            source.Cursor.KnownPositionCount(source.CurrentFrequency));
                         orderedPostings.Add((source, source.CurrentPostingIndex));
 
                         if (source.TryAdvance())
                             postingQueue.Enqueue(source, (source.CurrentDocId, source.SourceOrdinal));
                     }
 
-                    var meta = blockWriter.FinishTerm();
+                    encoder.FinishDocuments();
 
                     // Each source position stream is sequential in source doc order. The posting
                     // merge order preserves that order within each source, so discard deleted
                     // posting positions and emit live positions in the same destination order.
+                    // A source term without positions contributes an empty position block.
                     if (hasPositions)
                     {
                         foreach ((DecodedPostingSource source, int postingIndex) in orderedPostings)
                         {
                             if (!source.Cursor.HasDecodedPositions)
                             {
-                                // Another source stored positions, so readers expect a count for every document.
-                                bodyOutput.WriteVarInt(0);
+                                encoder.StartDocumentPositions(0);
                                 continue;
                             }
 
                             while (source.NextPositionPostingIndex < postingIndex)
                             {
-                                source.Cursor.SkipDocPositions();
+                                source.Cursor.SkipDocPositions(source.FrequencyAt(source.NextPositionPostingIndex));
                                 source.NextPositionPostingIndex++;
                             }
 
-                            source.Cursor.WriteDocPositions(bodyOutput, hasPayloads);
+                            source.Cursor.CopyDocPositions(encoder, hasPayloads, source.FrequencyAt(postingIndex));
                             source.NextPositionPostingIndex++;
                         }
                     }
 
-                    long metadataOffset = bodyOutput.Position;
-                    bodyOutput.WriteInt64(bodyOffset);
-                    bodyOutput.WriteInt32(meta.DocFreq);
-                    bodyOutput.WriteInt64(meta.SkipOffset);
-                    bodyOutput.WriteBoolean(hasFreqs);
-                    bodyOutput.WriteBoolean(hasPositions);
-                    bodyOutput.WriteBoolean(hasPayloads);
-
-                    if (meta.DocFreq > 0)
+                    long metadataOffset = encoder.FinishTerm();
+                    if (metadataOffset >= 0)
                     {
                         sortedTerms.Add(currentTerm);
                         offsets[currentTerm] = metadataOffset;
@@ -227,6 +220,9 @@ internal static class StreamingPostingsMerger
         internal int CurrentFrequency { get; private set; }
         internal int NextPositionPostingIndex { get; set; }
 
+        /// <summary>The source frequency of a decoded posting, live or deleted.</summary>
+        internal int FrequencyAt(int postingIndex) => _frequencies[postingIndex];
+
         internal DecodedPostingSource(Cursor cursor, int sourceOrdinal, int[] oldIds, int[] frequencies, int count)
         {
             Cursor = cursor;
@@ -274,13 +270,18 @@ internal static class StreamingPostingsMerger
         private readonly List<(string Term, long Offset)> _terms;
         private int _index;
 
+        private readonly byte _version;
+
         // State for streaming position reads
         private bool _decodedHasPositions;
         private bool _decodedHasPayloads;
+        private bool _decodedExplicitCounts;
+        private long _positionCursor;
 
-        private Cursor(Source src, TermDictionaryReader dic, IndexInput pos, List<(string, long)> terms)
+        private Cursor(Source src, TermDictionaryReader dic, IndexInput pos, byte version, List<(string, long)> terms)
         {
             Source = src;
+            _version = version;
             _dic = dic;
             _pos = pos;
             _terms = terms;
@@ -296,9 +297,10 @@ internal static class StreamingPostingsMerger
                 dic = TermDictionaryReader.Open(src.OpenInput(".dic"));
                 pos = src.OpenInput(".pos");
                 pos.Prefetch();
-                PostingsFileHeader.ReadVersion(pos);
+                byte version = PostingsFileHeader.ReadVersion(pos);
+                PostingsFileHeader.RememberVersion(pos, version);
                 var terms = dic.EnumerateAllTerms();
-                return new Cursor(src, dic, pos, terms);
+                return new Cursor(src, dic, pos, version, terms);
             }
             catch
             {
@@ -315,10 +317,18 @@ internal static class StreamingPostingsMerger
 
         internal void Advance() => _index++;
 
-        internal void PeekFlags(out bool hasFreqs, out bool hasPositions, out bool hasPayloads)
+        internal PostingsTermMetadata ReadCurrentMetadata()
+            => PostingsTermMetadata.Read(_pos, CurrentOffset, _version);
+
+        /// <summary>
+        /// The position count of a decoded posting when it is known before the position stream is read:
+        /// zero without positions, the frequency for derived counts, otherwise -1.
+        /// </summary>
+        internal int KnownPositionCount(int frequency)
         {
-            PostingsEnum.ReadTermMetadata(_pos, CurrentOffset, out _, out _, out _,
-                out hasFreqs, out hasPositions, out hasPayloads);
+            if (!_decodedHasPositions)
+                return 0;
+            return _decodedExplicitCounts ? -1 : frequency;
         }
 
         /// <summary>
@@ -329,18 +339,25 @@ internal static class StreamingPostingsMerger
         /// </summary>
         internal void DecodeCurrentPostings(out int[] oldIds, out int count, out int[] freqs)
         {
-            PostingsEnum.ReadTermMetadata(_pos, CurrentOffset, out long docStart, out count,
-                out long skipOffset, out bool hasFreqs, out bool hasPositions, out bool hasPayloads);
-            var enumv = BlockPostingsEnum.Create(_pos, docStart, skipOffset, count);
-            oldIds = ArrayPool<int>.Shared.Rent(count);
-            freqs = ArrayPool<int>.Shared.Rent(count);
+            var metadata = ReadCurrentMetadata();
+            count = Math.Max(metadata.DocFreq, 0);
+            oldIds = ArrayPool<int>.Shared.Rent(Math.Max(count, 1));
+            freqs = ArrayPool<int>.Shared.Rent(Math.Max(count, 1));
+            _decodedHasPositions = metadata.HasPositions && count > 0;
+            _decodedHasPayloads = metadata.HasPayloads;
+            _decodedExplicitCounts = metadata.ExplicitPositionCounts;
+            _positionCursor = metadata.PositionsStart;
+            if (count == 0)
+                return;
+
+            var enumv = BlockPostingsEnum.Create(_pos, metadata);
             try
             {
                 int idx = 0;
                 while (enumv.NextDoc() != BlockPostingsEnum.NoMoreDocs)
                 {
                     oldIds[idx] = enumv.DocId;
-                    freqs[idx] = hasFreqs ? enumv.Freq : 1;
+                    freqs[idx] = metadata.HasFreqs ? enumv.Freq : 1;
                     idx++;
                 }
             }
@@ -348,54 +365,50 @@ internal static class StreamingPostingsMerger
             {
                 enumv.Dispose();
             }
-
-            _decodedHasPositions = hasPositions;
-            _decodedHasPayloads = hasPayloads;
-
-            if (hasPositions)
-            {
-                // Position source stream at the start of position data (past skip data).
-                _pos.Seek(skipOffset);
-                int skipCount = _pos.ReadInt32();
-                _pos.Seek(_pos.Position + (long)skipCount * 15);
-            }
         }
 
         /// <summary>
-        /// Streams one doc's position block from the source file to <paramref name="output"/>.
-        /// Must be called exactly <c>count</c> times after <see cref="DecodeCurrentPostings"/>,
-        /// in the same order as the doc IDs returned by that method.
-        /// <paramref name="writePayloads"/> says whether the merged term stores payloads; this source need not.
+        /// Streams one source document's position block into <paramref name="encoder"/>.
+        /// Must be called in the order of the doc IDs returned by <see cref="DecodeCurrentPostings"/>,
+        /// with <see cref="SkipDocPositions"/> for postings that are dropped.
         /// </summary>
-        internal void WriteDocPositions(ISequentialIndexOutput output, bool writePayloads)
-            => CopyDocPositions(output, writePayloads);
+        /// <param name="encoder">The encoder of the merged term.</param>
+        /// <param name="targetHasPayloads">Whether the merged term stores payloads.</param>
+        /// <param name="sourceFrequency">The posting's source frequency, which is its count for derived counts.</param>
+        internal void CopyDocPositions(PostingsTermEncoder encoder, bool targetHasPayloads, int sourceFrequency)
+            => CopyDocPositionsCore(encoder, targetHasPayloads, sourceFrequency);
 
         /// <summary>Consumes one source document's position block without emitting it.</summary>
-        internal void SkipDocPositions()
-            => CopyDocPositions(output: null, writePayloads: false);
+        internal void SkipDocPositions(int sourceFrequency)
+            => CopyDocPositionsCore(encoder: null, targetHasPayloads: false, sourceFrequency);
 
-        private void CopyDocPositions(ISequentialIndexOutput? output, bool writePayloads)
+        private void CopyDocPositionsCore(PostingsTermEncoder? encoder, bool targetHasPayloads, int sourceFrequency)
         {
-            int posCount = _pos.ReadVarInt();
-            output?.WriteVarInt(posCount);
+            using var reader = _pos.BeginReadSession();
+            int posCount = _decodedExplicitCounts ? reader.ReadVarInt(ref _positionCursor) : sourceFrequency;
+            encoder?.StartDocumentPositions(posCount);
+            var output = encoder?.Output;
 
             for (int i = 0; i < posCount; i++)
             {
-                byte b;
-                do
+                // Read before writing: a null-conditional call would skip evaluating its argument.
+                int delta = reader.ReadVarInt(ref _positionCursor);
+                output?.WriteVarInt(delta);
+                if (_decodedHasPayloads)
                 {
-                    b = _pos.ReadByte();
-                    output?.WriteByte(b);
-                } while ((b & 0x80) != 0);
-
-                // Each payload follows its own position.
-                int payloadLength = _decodedHasPayloads ? _pos.ReadVarInt() : 0;
-                if (writePayloads)
-                    output?.WriteVarInt(payloadLength);
-                if (payloadLength > 0 && output is not null)
-                    output.WriteBytes(_pos.ReadBytes(payloadLength));
-                else if (payloadLength > 0)
-                    _pos.Seek(_pos.Position + payloadLength);
+                    int payloadLen = reader.ReadVarInt(ref _positionCursor);
+                    var payload = reader.BorrowSpan(payloadLen, ref _positionCursor);
+                    if (output is not null)
+                    {
+                        output.WriteVarInt(payloadLen);
+                        if (payloadLen > 0)
+                            output.WriteBytes(payload);
+                    }
+                }
+                else if (targetHasPayloads)
+                {
+                    output?.WriteVarInt(0);
+                }
             }
         }
 

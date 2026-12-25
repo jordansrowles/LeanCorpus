@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <DefineConstants>$(DefineConstants);HISTORICAL_POSTINGS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="LeanCorpus" Version="[4.1.0]" />
+    <Compile Include="../../source/Program.cs" Link="Program.cs" />
+    <Compile Include="../../source/Common/FixtureOutput.cs" Link="Common/FixtureOutput.cs" />
+    <Compile Include="../../source/Scenarios/PostingsScenario.cs" Link="Scenarios/PostingsScenario.cs" />
+  </ItemGroup>
+</Project>

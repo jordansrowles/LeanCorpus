@@ -200,7 +200,15 @@ internal sealed class ServerService(
         var applicationArguments = new List<string>();
         if (request.External)
         {
-            applicationArguments.AddRange(["--urls=http://0.0.0.0:5080", "--AllowedHosts=*"]);
+            // Replace the first browser and gRPC listener, so the host keeps its own HTTP/2-only gRPC listener.
+            // A --urls argument would replace both listener sets with one that cannot serve cleartext gRPC.
+            applicationArguments.AddRange(
+            [
+                "--LeanCorpus:Listeners:0=http://0.0.0.0:5080",
+                "--LeanCorpus:GrpcListeners:0=http://0.0.0.0:5081",
+                "--AllowedHosts=*",
+                "--LeanCorpus:Security:AllowInsecureHttp=true"
+            ]);
         }
 
         applicationArguments.AddRange(request.ApplicationArguments);

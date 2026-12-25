@@ -1,22 +1,30 @@
 # Embedding
 
-Rowles.LeanCorpus.Server.Core is transport-neutral. Keep one LocalServerCore lifetime per host and replace routing, authentication, authorisation, entitlement, acknowledgement, lifecycle, audit, consistency and inspection policies through ServerPortSet.
+LeanCorpus.Server.Core is transport-neutral. Keep one LocalServerCore lifetime per host and replace routing, authentication, authorisation, entitlement, acknowledgement, lifecycle, audit, consistency and inspection policies through ServerPortSet.
 
 The reusable ASP.NET Core composition is:
 
 ~~~
 builder.Services
     .AddLeanCorpusServerCore(options => options.DataRoot = dataRoot)
-    .AddLeanCorpusServerAspNetCore()
+    .AddLeanCorpusServerAspNetCore();
+builder.Services
+    .AddLeanCorpusServerSecurity(dataRoot)
     .AddLeanCorpusStudio();
 builder.Services.AddGrpc();
 
-app.UseStaticFiles();
+app.UseLeanCorpusServerSecurity();
+app.UseLeanCorpusStudio();
+app.MapStaticAssets();
 app.MapLeanCorpusServerEndpoints();
 app.MapLeanCorpusServerGrpc();
 app.MapLeanCorpusStudio();
 ~~~
 
-AddLeanCorpusServerAspNetCore registers the Core service interfaces used by the REST adapter. MapLeanCorpusServerGrpc maps typed v1 protobuf services over those same interfaces. AddLeanCorpusStudio and MapLeanCorpusStudio expose the embeddable Studio at /studio.
+AddLeanCorpusServerAspNetCore registers the Core service interfaces used by the REST adapter. MapLeanCorpusServerGrpc maps the gRPC services over those same interfaces. AddLeanCorpusServerSecurity adds the Server-owned users, API keys, roles and audit log and plugs them into the Core authentication and authorisation ports. AddLeanCorpusStudio registers Studio's Blazor components and the Admin UI; UseLeanCorpusStudio adds Studio's security headers and antiforgery, MapStaticAssets serves the Fluent UI, Admin UI and Studio assets, and MapLeanCorpusStudio maps the pages at /studio with interactive server rendering. Studio requires the Server-owned security. If the host project has no `.razor` files of its own, set `<RequiresAspNetWebAssets>true</RequiresAspNetWebAssets>` in its project file so that `_framework/blazor.web.js` is published, as Server.Local does. When running from build output outside Development, call `builder.WebHost.UseStaticWebAssets()` so that package assets resolve; a published host needs nothing extra. A REST request whose body cannot be bound gets an empty 400 from ASP.NET Core by default; to answer it with the `invalid_request` envelope as the reference host does, set `RouteHandlerOptions.ThrowOnBadRequest` to true and call `app.UseExceptionHandler()`.
 
-The host owns the Core instance and its physical index handles. Do not pass IndexWriter, SearcherManager, directory or merge objects through the embedding boundary. Configure authentication and authorisation before using an external listener.
+Without AddLeanCorpusServerSecurity, Core keeps its anonymous default so that a host can supply its own identity through ServerPortSet. To put index management inside an existing application instead of hosting Studio, use the Admin UI package described on the [Studio](06-studio.md) page.
+
+AddLeanCorpusServerCore configures ServerCoreOptions through IOptions and validates it when the host starts, so invalid options stop the host before any storage opens. The core opens asynchronously when the host starts and closes when it stops; resolve LocalServerCore or the service interfaces only after start. Every index opens through the shared ILeanCorpusIndexFactory from LeanCorpus.DI. To take engine settings from configuration, add `AddLeanCorpusOptions(configuration.GetSection("LeanCorpus"))`: LeanCorpus:Defaults then applies to every index the server opens, or set ServerCoreOptions.EngineProfile in code. The server's own schema, analysers, sequence tracking and refresh interval always apply. See [Index handles, dependency injection and options](../getting-started/06-hosting.md).
+
+The host owns the Core instance and its physical index handles. Do not pass IndexWriter, SearcherManager, directory or merge objects through the embedding boundary.

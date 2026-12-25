@@ -2,11 +2,11 @@ using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Search;
 using Rowles.LeanCorpus.Server.Core.Configuration;
 using Rowles.LeanCorpus.Server.Core.QueryTranslation;
-using Rowles.LeanCorpus.Server.Core.Runtime;
+using Rowles.LeanCorpus.Server.Core.Schema;
 
 namespace Rowles.LeanCorpus.Server.Core.Tests;
 
-[Trait("Area", "Server")]
+[Area(TestArea.Server)]
 public sealed class ServerQueryTranslatorTests
 {
     [Theory]

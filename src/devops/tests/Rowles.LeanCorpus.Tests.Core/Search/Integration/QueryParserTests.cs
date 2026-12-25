@@ -63,6 +63,7 @@ public sealed class QueryParserTests
         var exception = Assert.Throws<QueryParseException>(() => parser.Parse("123456789"));
 
         Assert.Contains("input character limit of 8", exception.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.True(exception.IsLimitExceeded);
         Assert.Equal(0, analyser.Calls);
         Assert.Equal("safe", Assert.IsType<TermQuery>(parser.Parse("safe")).Term);
         Assert.Equal(1, analyser.Calls);
@@ -82,17 +83,23 @@ public sealed class QueryParserTests
 
         AssertLimit(tokenParser, "one", "one two three", "token");
         AssertLimit(depthParser, "(one)", "((one))", "depth");
-        Assert.Contains("syntax-node", Assert.Throws<QueryParseException>(() => syntaxNodeParser.Parse("one")).Message, StringComparison.OrdinalIgnoreCase);
+        var nodes = Assert.Throws<QueryParseException>(() => syntaxNodeParser.Parse("one"));
+        Assert.True(nodes.IsLimitExceeded);
+        Assert.Contains("syntax-node", nodes.Message, StringComparison.OrdinalIgnoreCase);
         AssertLimit(clauseParser, "one", "one OR two", "clause");
         AssertLimit(wildcardParser, "lo*", "long*", "wildcard");
         AssertLimit(regexpParser, "/lon/", "/long/", "regular-expression");
         AssertLimit(fuzzyParser, "term~1", "term~2", "uzzy");
         AssertLimit(phraseParser, "\"term\"~1", "\"term\"~2", "slop");
 
+        // A syntax error is not a budget, so callers can report the two differently without reading messages.
+        Assert.False(Assert.Throws<QueryParseException>(() => tokenParser.Parse("(one")).IsLimitExceeded);
+
         static void AssertLimit(QueryParser parser, string accepted, string rejected, string limit)
         {
             Assert.NotNull(parser.Parse(accepted));
             var exception = Assert.Throws<QueryParseException>(() => parser.Parse(rejected));
+            Assert.True(exception.IsLimitExceeded);
             Assert.Contains(limit, exception.Message, StringComparison.OrdinalIgnoreCase);
         }
     }

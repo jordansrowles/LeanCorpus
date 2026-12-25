@@ -45,6 +45,8 @@
     <Compile Include="..\fixtures\analysis\LexiconFixtures.cs" Link="TextIntegration\Analysis\LexiconFixtures.cs" />
     <Compile Include="..\Rowles.LeanCorpus.Tests.Shared\Fixtures\TestDirectoryFixture.cs"
              Link="Foundation\Infrastructure\TestDirectoryFixture.cs" />
+    <Compile Include="..\Rowles.LeanCorpus.Tests.Shared\Fixtures\FieldUsageSchemas.cs"
+             Link="Foundation\Infrastructure\FieldUsageSchemas.cs" />
     <Compile Include="..\Rowles.LeanCorpus.Tests.Shared\Fixtures\HistoricalCodecFixtures.cs"
              Link="Foundation\Infrastructure\HistoricalCodecFixtures.cs" />
     <Compile Include="..\Rowles.LeanCorpus.Tests.Shared\Fixtures\HistoricalIndexFixtures.cs"

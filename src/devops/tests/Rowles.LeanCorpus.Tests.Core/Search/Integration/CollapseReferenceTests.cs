@@ -26,7 +26,7 @@ public sealed class CollapseReferenceTests : IDisposable
         string?[] names = ["a", "b", "c", "d", "__null__", "", null];
         var groups = new List<string?>();
         using var directory = new MMapDirectory(_fixture.Path);
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance }))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MergePolicy = NoMergePolicy.Instance }))
         {
             for (int i = 0; i < 150; i++)
             {

@@ -2,9 +2,9 @@
 
 `LeanCorpus.OrchardCore.Search` adds an embedded LeanCorpus indexing provider, Orchard's generic search service, and a native LeanCorpus query source. It stores each tenant's indexes locally and does not call an external service.
 
-The package is an optional Orchard Core module. It targets .NET 10 and .NET 11 and is built against Orchard Core 3.0.1. Building from source requires the .NET 11 SDK and preview C# compiler. The package version is `1.0.0-preview.1`. From this preview, the package ID, the feature ID, the on-disk layout and the version 1 schema and cursor files stay stable, or change only with a documented migration or rebuild.
+The package is an optional Orchard Core module. It targets .NET 10 and .NET 11 and is built against Orchard Core 3.0.1. Building from source requires the .NET 11 SDK and preview C# compiler. This line packs the provider as `1.0.0-preview.1`.
 
-The module uses Orchard's Indexing, Search, and Queries packages and depends on exactly one version of the `LeanCorpus` Core package. The provider calls Core runtime APIs that are not public, so its package pins Core with an exact version range such as `[4.2.0]`. Upgrade the provider and Core together; a Core patch needs a matching provider release. Enabling the feature is optional; it does not replace or alter Orchard's Lucene provider. The Core change needed by the provider is the additive public `IndexWriter.UpdateDocuments` batch API, which applies deletes before replacements in an Orchard document batch.
+The module uses Orchard's Indexing, Search, and Queries packages and depends on exactly one version of the `LeanCorpus` Core package. The provider calls Core runtime APIs that are not public, so its package pins Core with an exact version range such as `[5.0.0]`. Upgrade the provider and Core together; a Core patch needs a matching provider release. Enabling the feature is optional; it does not replace or alter Orchard's Lucene provider. The Core change needed by the provider is the additive public `IndexWriter.UpdateDocuments` batch API, which applies deletes before replacements in an Orchard document batch.
 
 The package also sets minimum versions for two packages that Orchard Core 3.0.1 brings in: `MySqlConnector` 2.6.1 and `System.Security.Cryptography.Pkcs` 10.0.13. The versions Orchard selects have published security advisories. LeanCorpus does not call either package. These minimums do not cover other Orchard modules, so run `dotnet list package --vulnerable --include-transitive` on your own application.
 
@@ -123,6 +123,6 @@ These behaviours have been tested by killing the process at each write and rebui
 
 The functional browser test installs a test Orchard site with paired Lucene and LeanCorpus profiles, then checks search results through publish, update, unpublish, hard removal, reset, and index-queue processing. The provider unit and integration suite covers schema mapping, persistence, replacement, cursor safety, and failure recovery.
 
-This package is opt-in and in preview. No release-qualified provider performance results are published, so this page makes no comparative latency, throughput, allocation or index-size claim. A historical local paired run is retained as maintainer evidence and is not a current release result.
+This package remains an opt-in preview. No release-qualified provider performance results are published, so this page makes no comparative latency, throughput, allocation or index-size claim. A historical local paired run is retained as maintainer evidence and is not a current release result.
 
 For measurement requirements and reproducibility, see the [Performance overview](../performance.md) and [Benchmarking guide](../tips/03-benchmarking.md). Qualify the provider with a representative corpus and deployment topology before making a performance-based adoption decision.

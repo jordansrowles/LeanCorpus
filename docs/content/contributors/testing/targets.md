@@ -40,4 +40,28 @@ Choose `server-abstractions` for shared contracts, `server-core` for runtime beh
 
 Use `server-orchard` for the integration library and the [browser suite](#browser-tests) for the user journey. See [the DevOps project map](../devops-projects.md) for the wider inventory.
 
+## Hosting tests
+
+```bash
+./devops test hosting --framework net11.0
+```
+
+Use the hosting suite for dependency injection registration and options binding. Build a service provider from in-memory configuration and check the resolved options for each named index. For example, set a writer default and override it for one index. Check that the override applies only to that index and that a new `IndexWriterConfig` keeps its process-wide default.
+
+For an invalid setting, assert that the error names its configuration path, such as `LeanCorpus:Indices:bad`. A valid index in the same configuration should still resolve. Use a temporary root for tests that open an index, and check that a lookup never creates one.
+
+## Studio tests
+
+```bash
+./devops build --project src/server/devops/Rowles.LeanCorpus.Server.Studio.FunctionalTests/Rowles.LeanCorpus.Server.Studio.FunctionalTests.csproj --framework net11.0
+pwsh artifacts/bin/Rowles.LeanCorpus.Server.Studio.FunctionalTests/release_net11.0/playwright.ps1 install --with-deps chromium firefox
+./devops test server-studio-functional --framework net11.0
+```
+
+The suite starts a local Studio host from the same commit and drives it in a browser. Most tests use Chromium. The content security policy check also runs in Firefox, so install both. On Windows, omit `--with-deps`.
+
+Sign in as each role in a separate browser context and check which actions it is offered. After a role change in one session, check that the next action in the other session is denied. For untrusted document text, assert that it appears as text and that no script runs. Check phone widths for horizontal scrolling.
+
+`server-studio-functional` requires a browser, so `test all` does not select it.
+
 [Choose another test](index.md)

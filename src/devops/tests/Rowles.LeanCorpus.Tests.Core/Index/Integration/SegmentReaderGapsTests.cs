@@ -30,7 +30,7 @@ public sealed class SegmentReaderGapsTests: IDisposable
         Action<IndexWriter> populate)
     {
         var mmap = new MMapDirectory(_dir);
-        using (var writer = new IndexWriter(mmap, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(mmap, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             populate(writer);
             writer.Commit();
@@ -307,7 +307,7 @@ public sealed class SegmentReaderGapsTests: IDisposable
     public void HasDeletions_DeleteFileExists_ReturnsTrueAndMarksDocNotLive()
     {
         var mmap = new MMapDirectory(_dir);
-        using (var writer = new IndexWriter(mmap, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(mmap, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             var victim = new LeanDocument();
             victim.Add(new StringField("id", "victim"));
@@ -582,7 +582,7 @@ public sealed class SegmentReaderGapsTests: IDisposable
     public void GetNumericRange_WithDeletedDocs_FiltersByLiveDocs()
     {
         var mmap = new MMapDirectory(_dir);
-        using (var writer = new IndexWriter(mmap, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(mmap, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             var keep = new LeanDocument();
             keep.Add(new StringField("id", "keep"));
@@ -613,7 +613,7 @@ public sealed class SegmentReaderGapsTests: IDisposable
     public void GetNumericRange_LinearFallback_WithNoBkdFile_ReturnsResults()
     {
         var mmap = new MMapDirectory(_dir);
-        using (var writer = new IndexWriter(mmap, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(mmap, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             var doc = new LeanDocument();
             doc.Add(new NumericField("price", 42.0));
@@ -638,7 +638,7 @@ public sealed class SegmentReaderGapsTests: IDisposable
     public void GetNumericRange_DocValuesFallback_WithNoBkdOrNum_ReturnsResults()
     {
         var mmap = new MMapDirectory(_dir);
-        using (var writer = new IndexWriter(mmap, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(mmap, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             var doc = new LeanDocument();
             doc.Add(new NumericField("price", 42.0));
@@ -665,7 +665,7 @@ public sealed class SegmentReaderGapsTests: IDisposable
     public void GetNumericRange_LinearFallback_NoFieldInIndex_ReturnsEmpty()
     {
         var mmap = new MMapDirectory(_dir);
-        using (var writer = new IndexWriter(mmap, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(mmap, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             var doc = new LeanDocument();
             doc.Add(new NumericField("price", 42.0));

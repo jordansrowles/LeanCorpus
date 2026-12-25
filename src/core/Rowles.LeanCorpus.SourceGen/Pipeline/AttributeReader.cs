@@ -291,9 +291,11 @@ internal static class AttributeReader
         }
 
         bool stored = true;
+        int usage = 0;
         foreach (var na in attr.NamedArguments)
         {
             if (na.Key == "Stored" && na.Value.Value is bool sb) stored = sb;
+            if (na.Key == "Usage" && na.Value.Value is int u) usage = u;
         }
 
         bool isNullable = property.Type.NullableAnnotation == NullableAnnotation.Annotated || IsNullableValueType(property.Type);
@@ -320,7 +322,7 @@ internal static class AttributeReader
                 }
                 return new FieldModel(property.Name, fieldName!, propTypeFqn,
                     isText ? FieldKind.Text : FieldKind.String,
-                    shape, NumericKind.None, "None", 0, stored, true, isRequired, isNullable, canAssign, loc);
+                    shape, NumericKind.None, "None", 0, stored, true, isRequired, isNullable, canAssign, loc, usage);
             }
             case LeanNumericAttribute:
             {
@@ -354,8 +356,15 @@ internal static class AttributeReader
                     return null;
                 }
 
+                // A decimal kept as a string is only stored, so the index cannot sort or facet on it.
+                if (fk == FieldKind.StoredString && usage != 0)
+                {
+                    diagnostics.Add(Diagnostic.Create(DiagnosticDescriptors.UsageOnStoredOnlyField, loc, property.Name));
+                    return null;
+                }
+
                 return new FieldModel(property.Name, fieldName!, propTypeFqn,
-                    fk, ValueShape.SingleValue, numericKind, encoding, 0, stored, fk == FieldKind.Numeric, isRequired, isNullable, canAssign, loc);
+                    fk, ValueShape.SingleValue, numericKind, encoding, 0, stored, fk == FieldKind.Numeric, isRequired, isNullable, canAssign, loc, usage);
             }
             case LeanVectorAttribute:
             {

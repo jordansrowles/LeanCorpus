@@ -43,10 +43,7 @@ public class MultiLanguageSharedProcessBenchmarks
         var warmed = WarmSet(Language, WarmLanguages);
         foreach (string language in warmed)
         {
-            if (language is "ja" or "zh")
-                TextLexicons.RequireAndRecord(language, language == "ja" ? "japanese.jlc" : "chinese-dict.txt");
-
-            var analyser = AnalyserFactory.Create(language);
+            var analyser = TextLexicons.CreateAnalyser(language);
             string sample = MultilingualInput.Build(language);
             int terms = 0;
             for (int pass = 0; pass < WarmupPasses; pass++)

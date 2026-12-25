@@ -62,7 +62,7 @@ internal static class SegmentMergePlanner
         return new SegmentMergePlan(segments, readers, newSegId, basePath, commitGeneration,
             destinationVectorQuantisation, documentMap, retainedSoftDeletes, fieldNames,
             hasSortedOutputOrder && segments[0].IndexSortFields is { } sortMetadata ? [.. sortMetadata] : null,
-            spatialFields, vectorContracts, ComputeMergedMinSeqNo(segments), ComputeMergedMaxSeqNo(segments));
+            spatialFields, vectorContracts);
     }
 
     internal static List<SpatialFieldInfo> ResolveSpatialFieldMetadata(
@@ -425,10 +425,15 @@ internal static class SegmentMergePlanner
             switch (_field.Type)
             {
                 case SortFieldType.Numeric:
-                    if (_reader.TryGetSortedNumericDocValues(_field.FieldName, oldDocId, out var sortedNumericValues)
+                    if (_reader.TryGetSortedNumericView(_field.FieldName, oldDocId, out var sortedNumericValues)
                         && sortedNumericValues.Count > 0)
-                        return MergeSortValue.Numeric(SegmentFlusher.SelectNumericValue(
-                            sortedNumericValues, _field.Selector));
+                        return MergeSortValue.Numeric(_field.Selector == SortValueSelector.Max && !double.IsNaN(sortedNumericValues[0])
+                            ? sortedNumericValues[^1] : sortedNumericValues[0]);
+                    if (_reader.HasNumericDocValues(_field.FieldName))
+                    {
+                        _reader.TryGetNumericValue(_field.FieldName, oldDocId, out double docValue);
+                        return MergeSortValue.Numeric(docValue);
+                    }
                     if (_reader.TryGetNumericValue(_field.FieldName, oldDocId, out double numericValue))
                         return MergeSortValue.Numeric(numericValue);
                     if (TryGetStoredSortValue(_reader, _field.FieldName, oldDocId, storedFieldFilter, out var numericStored))
@@ -443,10 +448,15 @@ internal static class SegmentMergePlanner
                     return MergeSortValue.Numeric(0);
 
                 case SortFieldType.Int64:
-                    if (_reader.TryGetSortedInt64DocValues(_field.FieldName, oldDocId, out var sortedInt64Values)
+                    if (_reader.TryGetSortedInt64View(_field.FieldName, oldDocId, out var sortedInt64Values)
                         && sortedInt64Values.Count > 0)
-                        return MergeSortValue.Int64(SegmentFlusher.SelectInt64Value(
-                            sortedInt64Values, _field.Selector));
+                        return MergeSortValue.Int64(_field.Selector == SortValueSelector.Max
+                            ? sortedInt64Values[^1] : sortedInt64Values[0]);
+                    if (_reader.HasInt64DocValues(_field.FieldName))
+                    {
+                        _reader.TryGetInt64Value(_field.FieldName, oldDocId, out long docValue);
+                        return MergeSortValue.Int64(docValue);
+                    }
                     if (_reader.TryGetInt64Value(_field.FieldName, oldDocId, out long int64Value))
                         return MergeSortValue.Int64(int64Value);
                     if (TryGetStoredSortValue(_reader, _field.FieldName, oldDocId, storedFieldFilter, out var int64Stored))
@@ -464,7 +474,9 @@ internal static class SegmentMergePlanner
                     if (_reader.TryGetSortedSetBoundaryValue(_field.FieldName, oldDocId, _field.Selector == SortValueSelector.Max, out string text)
                         || _reader.TryGetSortedDocValue(_field.FieldName, oldDocId, out text))
                         return MergeSortValue.String(text);
-                    if (_reader.TryGetBinaryDocValues(_field.FieldName, oldDocId, out var binaryValues)
+                    if (_reader.HasSortedDocValues(_field.FieldName))
+                        return MergeSortValue.String(null);
+                    if (_reader.TryGetBinaryView(_field.FieldName, oldDocId, out var binaryValues)
                         && binaryValues.Count > 0)
                         return MergeSortValue.String(System.Text.Encoding.UTF8.GetString(binaryValues[0]));
                     if (TryGetStoredSortValue(_reader, _field.FieldName, oldDocId, storedFieldFilter, out var stringStored))
@@ -563,6 +575,7 @@ internal static class SegmentMergePlanner
 
         internal bool TryAdvance()
         {
+            using var pin = Reader.AcquireQueryLease();
             while (_nextOldDocId < Segment.DocCount)
             {
                 int oldDocId = _nextOldDocId++;
@@ -629,36 +642,6 @@ internal static class SegmentMergePlanner
 
     private static bool ShouldRetainSoftDeletes(SegmentInfo segInfo)
         => segInfo.EarliestSoftDeleteTimestamp.HasValue;
-
-#pragma warning disable CS0618 // Deprecated sequence ranges stay supported until 5.0 (ADR061).
-    private static long? ComputeMergedMinSeqNo(List<SegmentInfo> segments)
-    {
-        long? min = null;
-        foreach (var seg in segments)
-        {
-            if (seg.MinSequenceNumber.HasValue)
-            {
-                if (!min.HasValue || seg.MinSequenceNumber.Value < min.Value)
-                    min = seg.MinSequenceNumber.Value;
-            }
-        }
-        return min;
-    }
-
-    private static long? ComputeMergedMaxSeqNo(List<SegmentInfo> segments)
-    {
-        long? max = null;
-        foreach (var seg in segments)
-        {
-            if (seg.MaxSequenceNumber.HasValue)
-            {
-                if (!max.HasValue || seg.MaxSequenceNumber.Value > max.Value)
-                    max = seg.MaxSequenceNumber.Value;
-            }
-        }
-        return max;
-    }
-#pragma warning restore CS0618
 
     private static void ValidateSpatialPayloadMetadata(
         IReadOnlyList<SegmentInfo> segments, IReadOnlyDictionary<string, SegmentReader> readers)

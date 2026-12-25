@@ -41,6 +41,18 @@ public class DocValuesReadBenchmarks
     private NumericDocValuesColumn? _sparseNumeric;
     private int[] _accessOrder = [];
 
+    /// <summary>Declares the structures each read path measures.</summary>
+    private static IndexSchema CreateSchema()
+    {
+        var schema = new IndexSchema();
+        schema.Add(new FieldMapping("sorted-high-card", FieldType.String) { Usage = FieldUsage.Sort });
+        schema.Add(new FieldMapping("set-singleton", FieldType.String) { Usage = FieldUsage.Facet });
+        schema.Add(new FieldMapping("set-multi", FieldType.String) { Usage = FieldUsage.Facet });
+        foreach (string numeric in new[] { "numeric-dense", "numeric-sparse", "numeric-multi", "numeric-single" })
+            schema.Add(new FieldMapping(numeric, FieldType.Numeric) { Usage = FieldUsage.Sort | FieldUsage.Facet });
+        return schema;
+    }
+
     [GlobalSetup]
     public void Setup()
     {
@@ -51,24 +63,25 @@ public class DocValuesReadBenchmarks
         using var writer = new IndexWriter(_directory, new IndexWriterConfig
         {
             MaxBufferedDocs = Math.Min(DocumentCount, 16_384),
-            RamBufferSizeMB = 256
+            RamBufferSizeMB = 256,
+            Schema = CreateSchema()
         });
         for (int i = 0; i < DocumentCount; i++)
         {
             var document = new LeanDocument();
             document.Add(new LeanStringField("id", i.ToString(CultureInfo.InvariantCulture), stored: false,
-                boost: 1.0f, docValues: StringDocValues.None, indexOptions: FieldIndexOptions.DocsOnly));
+                boost: 1.0f, indexOptions: FieldIndexOptions.DocsOnly));
             document.Add(new LeanNumericField("numeric-dense", i, stored: false));
             if ((i & 7) == 0)
                 document.Add(new LeanNumericField("numeric-sparse", i, stored: false));
             document.Add(new LeanStringField("sorted-high-card", $"term-{i:D8}", stored: false,
-                boost: 1.0f, docValues: StringDocValues.Sorted, indexOptions: FieldIndexOptions.DocsOnly));
+                boost: 1.0f, indexOptions: FieldIndexOptions.DocsOnly));
             document.Add(new LeanStringField("set-singleton", $"tag-{i % 256:D4}", stored: false,
-                boost: 1.0f, docValues: StringDocValues.SortedSet, indexOptions: FieldIndexOptions.DocsOnly));
+                boost: 1.0f, indexOptions: FieldIndexOptions.DocsOnly));
             for (int value = 0; value < 4; value++)
             {
                 document.Add(new LeanStringField("set-multi", $"tag-{(i * 4 + value) % 4096:D4}", stored: false,
-                    boost: 1.0f, docValues: StringDocValues.SortedSet, indexOptions: FieldIndexOptions.DocsOnly));
+                    boost: 1.0f, indexOptions: FieldIndexOptions.DocsOnly));
                 document.Add(new LeanNumericField("numeric-multi", i * 4L + value, stored: false));
             }
             document.Add(new LeanNumericField("numeric-single", i, stored: false));

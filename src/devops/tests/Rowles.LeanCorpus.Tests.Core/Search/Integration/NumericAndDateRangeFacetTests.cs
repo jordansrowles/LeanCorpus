@@ -173,7 +173,7 @@ public sealed class NumericAndDateRangeFacetTests : IClassFixture<TestDirectoryF
     private static IndexWriter CreateWriter(string path)
         => new(
             new MMapDirectory(path),
-            new IndexWriterConfig { MaxBufferedDocs = 1, MergePolicy = NoMergePolicy.Instance });
+            new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MaxBufferedDocs = 1, MergePolicy = NoMergePolicy.Instance });
 
     private static void AddNumericDocument(IndexWriter writer, string id, params double[] values)
     {

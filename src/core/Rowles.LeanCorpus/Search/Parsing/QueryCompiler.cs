@@ -156,7 +156,7 @@ internal sealed class QueryCompiler
         }
         catch (QueryParseException exception) when (NeedsSourceOffset(exception, syntax.SourceSpan))
         {
-            throw new QueryParseException(exception.Message, syntax.SourceSpan.Start);
+            throw exception.WithOffset(syntax.SourceSpan.Start);
         }
         catch (QueryParseLimitException exception) when (NeedsSourceOffset(exception, syntax.SourceSpan))
         {
@@ -490,10 +490,7 @@ internal sealed class QueryCompiler
         if (_graphPathLimitIsComplexity || _parseLimitsAreComplexity)
             throw new QueryParseLimitException(message, offset);
 
-        if (offset is int value)
-            throw new QueryParseException(message, value);
-
-        throw new QueryParseException(message);
+        throw QueryParseException.LimitExceeded(message, offset);
     }
 
     private QueryCompilationBudget GetQueryCompilationBudget() =>
@@ -600,7 +597,7 @@ internal sealed class QueryCompiler
         }
         catch (QueryParseException exception) when (NeedsSourceOffset(exception, syntax.SourceSpan))
         {
-            throw new QueryParseException(exception.Message, syntax.SourceSpan.Start);
+            throw exception.WithOffset(syntax.SourceSpan.Start);
         }
         catch (QueryParseLimitException exception) when (NeedsSourceOffset(exception, syntax.SourceSpan))
         {

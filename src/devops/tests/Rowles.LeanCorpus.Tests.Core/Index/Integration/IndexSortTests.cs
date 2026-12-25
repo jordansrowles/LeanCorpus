@@ -514,8 +514,7 @@ public sealed class IndexSortTests : IClassFixture<TestDirectoryFixture>
         doc.Add(new StringField("id", id));
         foreach (string tag in tags)
         {
-            doc.Add(new StringField(
-                "tags", tag, stored: false, boost: 1.0f, docValues: StringDocValues.SortedSet));
+            doc.Add(new StringField("tags", tag, stored: false));
         }
         writer.AddDocument(doc);
     }

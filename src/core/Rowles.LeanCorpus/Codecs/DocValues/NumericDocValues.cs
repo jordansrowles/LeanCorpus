@@ -37,9 +37,9 @@ internal static class NumericDocValuesWriter
     internal static void WriteFieldBlock(
         IBufferWriter<byte> bw,
         string fieldName,
-        double[] values,
+        ReadOnlySpan<double> values,
         int docCount,
-        IReadOnlySet<int>? presenceSet = null)
+        IReadOnlyCollection<int>? presenceSet = null)
     {
         bw.WriteString(fieldName);
 

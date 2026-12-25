@@ -4,6 +4,7 @@ using Rowles.LeanCorpus.Analysis;
 using Rowles.LeanCorpus.Analysis.Analysers;
 using Rowles.LeanCorpus.Codecs.Vectors;
 using Rowles.LeanCorpus.Index;
+using Rowles.LeanCorpus.Index.Indexer;
 using Rowles.LeanCorpus.Search.Aggregations;
 using Rowles.LeanCorpus.Search.Queries;
 using Rowles.LeanCorpus.Search.Scoring;
@@ -575,6 +576,7 @@ public sealed partial class IndexSearcher
         if (aggregations.Length == 0)
             return (Search(query, topN), []);
 
+        RequireAggregationUsage(aggregations);
         var sideCollector = new AggregationSideCollector(aggregations, _readers);
         var (results, _) = SearchWithSideCollector(query, topN, sideCollector);
         if (results.TotalHits == 0) return (results, []);
@@ -592,6 +594,7 @@ public sealed partial class IndexSearcher
         if (aggregations.Length == 0)
             return (Search(query, topN, cancellationToken), []);
 
+        RequireAggregationUsage(aggregations);
         var sideCollector = new AggregationSideCollector(aggregations, _readers, cancellationToken);
         var (results, _) = SearchWithSideCollector(query, topN, sideCollector);
         return results.TotalHits == 0 ? (results, []) : (results, sideCollector.GetResults());
@@ -605,9 +608,20 @@ public sealed partial class IndexSearcher
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(aggregations);
+        RequireAggregationUsage(aggregations);
         var sideCollector = new HeterogeneousAggregationSideCollector(aggregations, _readers, cancellationToken);
         var (results, _) = SearchWithSideCollector(query, topN, sideCollector);
         return (results, sideCollector.GetResults(cancellationToken));
+    }
+
+    /// <summary>Numeric aggregations read numeric doc values, which Sort or Facet declares.</summary>
+    private void RequireAggregationUsage(IEnumerable<ISearchAggregationRequest> aggregations)
+    {
+        foreach (var aggregation in aggregations)
+        {
+            if (aggregation is AggregationRequest numeric)
+                FieldUsageGuard.Require(_readers, numeric.Field, FieldUsage.Sort | FieldUsage.Facet, "aggregate");
+        }
     }
 
     // --- Result Collapsing ---
@@ -618,6 +632,8 @@ public sealed partial class IndexSearcher
     /// </summary>
     public TopDocs SearchWithCollapse(Query query, int topN, CollapseField collapse)
     {
+        ArgumentNullException.ThrowIfNull(collapse);
+        FieldUsageGuard.Require(_readers, collapse.FieldName, FieldUsage.Sort, "collapse");
         var sideCollector = new CollapseSideCollector(collapse, topN);
         var (results, _) = SearchWithSideCollector(query, topN: 0, sideCollector);
         if (results.TotalHits == 0) return TopDocs.Empty;
@@ -630,10 +646,10 @@ public sealed partial class IndexSearcher
         if (reader.TryGetSortedDocValue(fieldName, localDocId, out string value))
             return value;
 
-        if (reader.TryGetSortedSetDocValues(fieldName, localDocId, out var setValues) && setValues.Count > 0)
+        if (reader.TryGetSortedSetView(fieldName, localDocId, out var setValues) && setValues.Count > 0)
             return setValues[0];
 
-        if (reader.TryGetBinaryDocValues(fieldName, localDocId, out var binaryValues) && binaryValues.Count > 0)
+        if (reader.TryGetBinaryView(fieldName, localDocId, out var binaryValues) && binaryValues.Count > 0)
             return System.Text.Encoding.UTF8.GetString(binaryValues[0]);
 
         return null;
@@ -1136,7 +1152,7 @@ public sealed partial class IndexSearcher
 
             public bool Matches(Index.Segment.SegmentReader reader, int localDocId)
             {
-                if (reader.TryGetSortedSetDocValues(Field, localDocId, out var values))
+                if (reader.TryGetSortedSetView(Field, localDocId, out var values))
                 {
                     foreach (var value in values)
                     {
@@ -1195,6 +1211,7 @@ public sealed partial class IndexSearcher
                 _facetRequests,
                 includeEmptyResults: false,
                 maxExactBuckets: maxExactFacetBuckets);
+            RequireFacetUsage(_facetRequests, readers);
             _numericAccessors = ResolveNumericAccessors(_facetRequests, readers);
             _numericSegmentAccessors = new NumericSegmentAccessor[_facetRequests.Length];
             (_numericRangePlans, _int64RangePlans) = BuildRangePlans(_facetRequests);
@@ -1211,12 +1228,29 @@ public sealed partial class IndexSearcher
             ArgumentNullException.ThrowIfNull(facetRequests);
             _facetRequests = facetRequests.ToArray();
             _facetsCollector = new FacetsCollector(facetRequests, maxExactBuckets: maxExactFacetBuckets);
+            RequireFacetUsage(_facetRequests, readers);
             _numericAccessors = ResolveNumericAccessors(_facetRequests, readers);
             _numericSegmentAccessors = new NumericSegmentAccessor[_facetRequests.Length];
             (_numericRangePlans, _int64RangePlans) = BuildRangePlans(_facetRequests);
             _cancellationToken = cancellationToken;
             InitialiseStringFacetPlans(readers);
             RegisterRangeBuckets();
+        }
+
+        /// <summary>
+        /// Range and date facets read numeric doc values, which Sort or Facet declares; value facets need
+        /// Facet.
+        /// </summary>
+        private static void RequireFacetUsage(IFacetRequest[] requests, IReadOnlyList<Index.Segment.SegmentReader> readers)
+        {
+            foreach (var request in requests)
+            {
+                FieldUsage accepted = request is NumericRangeFacetRequest or Int64RangeFacetRequest
+                    or DateRangeFacetRequest or DateHistogramFacetRequest
+                    ? FieldUsage.Sort | FieldUsage.Facet
+                    : FieldUsage.Facet;
+                FieldUsageGuard.Require(readers, request.Field, accepted, "facet");
+            }
         }
 
         private void InitialiseStringFacetPlans(IReadOnlyList<Index.Segment.SegmentReader> readers)
@@ -1404,7 +1438,7 @@ public sealed partial class IndexSearcher
 
             if (values.IsInt64)
             {
-                if (values.Int64Values is not null)
+                if (values.Int64Values.Count > 0)
                 {
                     foreach (long value in values.Int64Values)
                         CollectNumericRangeValue(requestIndex, request, globalDocId, value);
@@ -1414,7 +1448,7 @@ public sealed partial class IndexSearcher
                     CollectNumericRangeValue(requestIndex, request, globalDocId, values.Int64Value);
                 }
             }
-            else if (values.DoubleValues is not null)
+            else if (values.DoubleValues.Count > 0)
             {
                 foreach (double value in values.DoubleValues)
                     CollectNumericRangeValue(requestIndex, request, globalDocId, value);
@@ -1480,7 +1514,7 @@ public sealed partial class IndexSearcher
             if (!values.IsInt64)
                 throw new InvalidOperationException($"Int64 range facet field '{request.Field}' has an incompatible numeric representation.");
 
-            if (values.Int64Values is not null)
+            if (values.Int64Values.Count > 0)
             {
                 foreach (long value in values.Int64Values)
                     CollectInt64RangeValue(requestIndex, request, globalDocId, value);
@@ -1526,7 +1560,7 @@ public sealed partial class IndexSearcher
             if (!values.IsInt64)
                 throw new InvalidOperationException($"Date range facet field '{request.Field}' has an incompatible numeric representation.");
 
-            if (values.Int64Values is not null)
+            if (values.Int64Values.Count > 0)
             {
                 foreach (long value in values.Int64Values)
                     CollectDateRangeValue(requestIndex, request, globalDocId, value);
@@ -1572,7 +1606,7 @@ public sealed partial class IndexSearcher
             if (!values.IsInt64)
                 throw new InvalidOperationException($"Date histogram facet field '{request.Field}' has an incompatible numeric representation.");
 
-            if (values.Int64Values is not null)
+            if (values.Int64Values.Count > 0)
             {
                 foreach (long value in values.Int64Values)
                     CollectDateHistogramValue(requestIndex, request, globalDocId, value);
@@ -1651,7 +1685,7 @@ public sealed partial class IndexSearcher
             int localDocId)
         {
             bool hasHierarchyValue = false;
-            if (reader.TryGetSortedSetDocValues(request.Field, localDocId, out var setValues))
+            if (reader.TryGetSortedSetView(request.Field, localDocId, out var setValues))
             {
                 foreach (var value in setValues)
                 {

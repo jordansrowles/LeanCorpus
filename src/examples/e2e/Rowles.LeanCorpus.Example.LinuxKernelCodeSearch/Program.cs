@@ -222,7 +222,7 @@ internal static class Program
                 var doc = new LeanDocument();
                 doc.Add(new StringField("path_id",
                     pathId.ToString(CultureInfo.InvariantCulture),
-                    stored: true, boost: 1.0f, storeDocValues: false,
+                    stored: true, boost: 1.0f,
                     indexOptions: FieldIndexOptions.DocsOnly));
                 doc.Add(new StoredField("line", 0));
                 doc.Add(new TextField("content", line, stored: true));

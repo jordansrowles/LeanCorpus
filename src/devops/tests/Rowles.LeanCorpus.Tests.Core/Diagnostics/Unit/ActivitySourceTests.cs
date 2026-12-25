@@ -199,7 +199,7 @@ public sealed class ActivitySourceTests : IDisposable
         Assert.All(snapshot, a =>
         {
             Assert.Equal(SourceName, a.Source.Name);
-            Assert.Equal(string.Empty, a.Source.Version);
+            Assert.Equal("5.0.0", a.Source.Version);
         });
     }
 

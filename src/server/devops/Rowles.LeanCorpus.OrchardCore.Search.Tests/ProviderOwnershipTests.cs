@@ -5,7 +5,7 @@ using Rowles.LeanCorpus.OrchardCore.Search.Storage;
 
 namespace Rowles.LeanCorpus.OrchardCore.Search.Tests;
 
-[Trait("Area", "Orchard")]
+[Area(TestArea.Orchard)]
 public sealed class ProviderOwnershipTests
 {
     [Fact]
@@ -400,14 +400,18 @@ public sealed class ProviderOwnershipTests
         string root = Path.Combine(RepositoryTemporaryStorage.GetAreaRoot("server-tests"), "leancorpus-orchard-handoffs", Guid.NewGuid().ToString("N"));
         var paths = new LeanCorpusIndexPathResolver(root, "Default");
         var index = paths.Resolve("Search");
+        var adapterSpans = new System.Collections.Concurrent.ConcurrentBag<string>();
         var closes = new System.Collections.Concurrent.ConcurrentDictionary<string, int>();
         var observed = new System.Collections.Concurrent.ConcurrentDictionary<string, TaskCompletionSource>();
         using var listener = new System.Diagnostics.ActivityListener
         {
-            ShouldListenTo = source => source.Name == "Rowles.LeanCorpus",
+            ShouldListenTo = source => source.Name == "Rowles.LeanCorpus" ||
+                source.Name == "Rowles.LeanCorpus.OrchardCore.Search" && source.Version == "1.0.0-preview.2",
             Sample = (ref System.Diagnostics.ActivityCreationOptions<System.Diagnostics.ActivityContext> _) => System.Diagnostics.ActivitySamplingResult.AllData,
             ActivityStopped = activity =>
             {
+                if (activity.Source.Name == "Rowles.LeanCorpus.OrchardCore.Search")
+                    adapterSpans.Add(activity.OperationName);
                 if (activity.OperationName == "leancorpus.index.runtime.close" && activity.GetTagItem("index.runtime.id") is { } id)
                 {
                     closes.AddOrUpdate(id.ToString()!, 1, (_, count) => count + 1);
@@ -438,6 +442,8 @@ public sealed class ProviderOwnershipTests
                 Assert.Equal(1, closes[runtime.ToString()]);
                 using (File.Open(Path.Combine(index.IndexDirectory, "write.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None)) { }
             }
+            Assert.Contains("leancorpus.orchard.shared.close", adapterSpans);
+            Assert.Contains("leancorpus.orchard.ownership", adapterSpans);
             Directory.Delete(root, recursive: true);
         }
         finally

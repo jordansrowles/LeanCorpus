@@ -35,7 +35,6 @@ public sealed partial class IndexWriter : IDisposable
     private readonly Dictionary<string, int> _vectorDimensions = new(StringComparer.Ordinal);
 
     // --- Commit state ---
-    private long _nextSequenceNumber;
     private int _nextSegmentOrdinal;
     private int _publishedGeneration;
     private long _publishedContentToken;
@@ -184,10 +183,6 @@ public sealed partial class IndexWriter : IDisposable
         // the synchronous API and must not depend on a thread-pool worker at disposal.
     }
 
-    /// <summary>The next flush sequence number when <see cref="IndexWriterConfig.TrackSequenceNumbers"/> is enabled.</summary>
-    [RemoveIn("5.0.0")]
-    [Obsolete("Sequence ranges record flush order, not admission order, and nothing reads them. They will be removed in 5.0; see ADR061.")]
-    public long NextSequenceNumber => Volatile.Read(ref _nextSequenceNumber);
 
     public bool HasPreparedCommit => _preparedGeneration >= 0;
 
@@ -357,6 +352,12 @@ public sealed partial class IndexWriter : IDisposable
                     if (merged is not null)
                     {
                         _committedSegments.Add(merged);
+                        // Later documents build what the imported content serves (ADR060). The source
+                        // commit's declaration is preferred; the merged segment's record covers a source
+                        // commit that has none.
+                        var importedUsages = recovery.FieldUsages ?? merged.FieldUsages;
+                        if (importedUsages is not null)
+                            FieldUsages.Adopt(importedUsages);
                         // Imported documents are admitted now: earlier queued deletes do not apply.
                         if (HasOrderedDeletes)
                             _segmentDeleteFilters.MarkResolved(merged.SegmentId, _admissionSequence.Current);
@@ -1231,7 +1232,6 @@ public sealed partial class IndexWriter : IDisposable
     internal Lock MergeIoLock => _mergeIoLock;
 
     // --- Internal accessors for mutable scalars (managers need ref access) ---
-    internal ref long NextSequenceNumberMut => ref _nextSequenceNumber;
     /// <summary>
     /// Reserves one globally unique segment ordinal. Every segment-producing
     /// path uses this allocator so detached flushes cannot collide with merges.
@@ -1283,6 +1283,9 @@ public sealed partial class IndexWriter : IDisposable
 
     /// <summary>Records and enforces each analysed field's analysis identity (ADR051).</summary>
     internal AnalysisIdentityTracker AnalysisIdentities { get; set; } = null!;
+
+    /// <summary>The field usages this writer builds structures for (ADR060).</summary>
+    internal FieldUsageTracker FieldUsages { get; set; } = null!;
 
     internal List<DeleteTerm> PendingDeletes => _deleteQueue.GetOrderedList();
     internal PendingDeleteQueue DeleteQueue => _deleteQueue;

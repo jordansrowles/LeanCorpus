@@ -248,7 +248,7 @@ internal sealed class LeanCorpusIndexHandleCache : IDisposable, IAsyncDisposable
 
     private static async Task CloseStateAsync(SharedStateKey stateKey, SharedState state)
     {
-        using var activity = LeanCorpusActivitySource.Source.StartActivity("leancorpus.orchard.shared.close");
+        using var activity = Diagnostics.OrchardTelemetryIdentity.Tracing.Source.StartActivity(Diagnostics.OrchardTelemetryIdentity.SharedClose);
         activity?.SetTag("shared_state.id", state.Id);
         activity?.SetTag("root_host.id", state.RootHostIdentity.Id);
         activity?.SetTag("tenant.id", Path.GetFileName(Path.GetDirectoryName(state.TenantDirectory)));
@@ -300,7 +300,7 @@ internal sealed class LeanCorpusIndexHandleCache : IDisposable, IAsyncDisposable
 
     private void TraceOwnership(string reason, SharedState state, int previousOwners)
     {
-        using var activity = LeanCorpusActivitySource.Source.StartActivity("leancorpus.orchard.ownership");
+        using var activity = Diagnostics.OrchardTelemetryIdentity.Tracing.Source.StartActivity(Diagnostics.OrchardTelemetryIdentity.Ownership);
         activity?.SetTag("ownership.reason", reason);
         activity?.SetTag("cache.id", _cacheId);
         activity?.SetTag("root_host.id", _rootHostIdentity.Id);
@@ -422,6 +422,8 @@ internal sealed class LeanCorpusIndexHandleCache : IDisposable, IAsyncDisposable
                 {
                     DurableCommits = true,
                     DefaultAnalyser = defaultAnalyser,
+                    // Orchard queries may sort or facet on any field, so every field keeps those structures.
+                    Schema = new IndexSchema { DefaultUsage = FieldUsage.Sort | FieldUsage.Facet },
                 });
                 if (!HasCommit(paths.IndexDirectory))
                 {

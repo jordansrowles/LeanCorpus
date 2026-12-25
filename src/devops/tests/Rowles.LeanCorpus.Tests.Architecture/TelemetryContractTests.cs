@@ -77,7 +77,7 @@ public sealed partial class TelemetryContractTests
             Type numeric = instrument.GetType().GenericTypeArguments.Single();
             Assert.Equal(item.GetProperty("numericType").GetString(), numeric == typeof(int) ? "int" :
                 numeric == typeof(long) ? "long" : numeric == typeof(double) ? "double" : numeric.Name);
-            Assert.Null(instrument.Meter.Version);
+            Assert.Equal("5.0.0", instrument.Meter.Version);
         }
     }
 

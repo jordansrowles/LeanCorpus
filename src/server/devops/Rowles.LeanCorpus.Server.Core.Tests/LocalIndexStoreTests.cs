@@ -9,7 +9,7 @@ using Rowles.LeanCorpus.Store;
 
 namespace Rowles.LeanCorpus.Server.Core.Tests;
 
-[Trait("Area", "Server")]
+[Area(TestArea.Server)]
 public sealed class LocalIndexStoreTests
 {
     [Fact]

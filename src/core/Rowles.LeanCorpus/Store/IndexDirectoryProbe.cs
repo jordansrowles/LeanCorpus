@@ -42,7 +42,7 @@ internal static class IndexDirectoryProbe
     /// <summary>Creates <paramref name="fullPath"/> and any missing parents.</summary>
     internal static void Create(string fullPath)
     {
-        FileOpenRetry.CreateDirectory(fullPath);
+        Directory.CreateDirectory(fullPath);
         AfterCreate?.Invoke(fullPath);
     }
 
@@ -88,7 +88,7 @@ internal static class IndexDirectoryProbe
             if (!unchanged)
                 return false;
             foreach (string name in current.Keys)
-                FileOpenRetry.Delete(Path.Combine(fullPath, name));
+                File.Delete(Path.Combine(fullPath, name));
         }
         finally
         {
@@ -105,7 +105,7 @@ internal static class IndexDirectoryProbe
             return false;
         try
         {
-            FileOpenRetry.DeleteDirectory(fullPath, recursive: false);
+            Directory.Delete(fullPath, recursive: false);
             return true;
         }
         catch (IOException)

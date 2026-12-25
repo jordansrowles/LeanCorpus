@@ -345,6 +345,30 @@ internal sealed class PackageConsumerValidationService(
                     {
                         throw new InvalidDataException("SourceGen output did not prove generated mapper use.");
                     }
+                    if (scenario.Kind == "orchard" && !runtimeOutput.Contains("ORCHARD module bootstrap passed", StringComparison.Ordinal))
+                    {
+                        throw new InvalidDataException("Orchard consumer did not finish its module bootstrap.");
+                    }
+                    if (scenario.Kind == "security" && !runtimeOutput.Contains("SECURITY package host passed", StringComparison.Ordinal))
+                    {
+                        throw new InvalidDataException("Security consumer did not prove the secure defaults.");
+                    }
+                    if (scenario.Kind == "admin-ui" && !runtimeOutput.Contains("ADMINUI package host passed", StringComparison.Ordinal))
+                    {
+                        throw new InvalidDataException("Admin UI consumer did not render its pages in a host.");
+                    }
+                    if (scenario.Kind == "admin-ui-di" && !runtimeOutput.Contains("ADMINUI DI adapter passed", StringComparison.Ordinal))
+                    {
+                        throw new InvalidDataException("Admin UI DI adapter consumer did not read and search a code-registered index.");
+                    }
+                    if (scenario.Kind == "studio" && !runtimeOutput.Contains("STUDIO package host passed", StringComparison.Ordinal))
+                    {
+                        throw new InvalidDataException("Studio consumer did not prove the sign-in boundary.");
+                    }
+                    if (scenario.Kind == "client" && !runtimeOutput.Contains("CLIENT typed messages passed", StringComparison.Ordinal))
+                    {
+                        throw new InvalidDataException("Client consumer did not round-trip typed messages.");
+                    }
                     if (scenario.Kind == "dependency-injection" && !runtimeOutput.Contains("DI named indexes passed", StringComparison.Ordinal))
                     {
                         throw new InvalidDataException("Dependency injection consumer did not open, use and close its indexes.");
@@ -352,10 +376,6 @@ internal sealed class PackageConsumerValidationService(
                     if (scenario.Kind == "options" && !runtimeOutput.Contains("OPTIONS named settings passed", StringComparison.Ordinal))
                     {
                         throw new InvalidDataException("Options consumer did not bind and validate named index settings.");
-                    }
-                    if (scenario.Kind == "orchard" && !runtimeOutput.Contains("ORCHARD module bootstrap passed", StringComparison.Ordinal))
-                    {
-                        throw new InvalidDataException("Orchard consumer did not finish its module bootstrap.");
                     }
                     row = row with { Runtime = "passed" };
                     break;

@@ -8,7 +8,7 @@ version-added: 4.0.0
 summary: "Compose engine resources under one policy-neutral owner with a terminal close contract."
 areas: [indexing, search, store, concurrency, server]
 depends-on: [ADR011, ADR027, ADR029, ADR032, ADR036]
-relates-to: [ADR-S005]
+relates-to: [ADR-S005, ADR059]
 ---
 
 # ADR041: Physical indexes have one composed runtime owner
@@ -103,6 +103,7 @@ terminal-failure semantics are unchanged.
 | --- | --- | --- | --- |
 | 2026-10-17 | Accepted | Original decision accepted. | `0b84efc64` |
 | 2026-10-20 | Amended | Kept one runtime lease through each physical operation; made Server receipts monotonic under the writer lock, completed waiters before release and ran observers outside it; bounded directory retention to active owners and queued cleanup; scoped Orchard sharing to root-host identity and tenant path, rejecting a second active root host. | `7e5bf521d` |
+| 2026-12-05 | Amended | Proposed, pending acceptance: the runtime is exposed through the public `LeanCorpusIndexHandle` and opened by Community Server through `LeanCorpus.DI` (ADR059); the runtime itself stays internal. | Uncommitted |
 | 2026-12-15 | Amended | Defined the browser execution and ownership boundary. | ADR053 |
 
 ## Consequences
@@ -117,5 +118,4 @@ terminal-failure semantics are unchanged.
   and close, independent processes, shell reload and Server restart on the
   supported platform and framework matrix.
 - No persisted index format, analysis source-inclusion or new dependency is
-  required by this boundary. Public runtime API stabilisation is a separate
-  compatibility decision after first-party qualification.
+  required by this boundary. The public handle is decided in ADR059.

@@ -204,7 +204,7 @@ internal sealed class SortedDocValuesColumn
 }
 
 /// <summary>Immutable sorted-set column with one term table and a flat local-ordinal vector.</summary>
-internal sealed class SortedSetDocValuesColumn
+internal sealed class SortedSetDocValuesColumn : IFlatDocValues<string>
 {
     private readonly string[] _terms;
     private readonly int[] _documentStarts;
@@ -237,6 +237,19 @@ internal sealed class SortedSetDocValuesColumn
         int start = _documentStarts[documentId];
         return _ordinals.AsSpan(start, _documentStarts[documentId + 1] - start);
     }
+
+    public int GetValueRange(int documentId, out int start)
+    {
+        if ((uint)documentId >= (uint)DocumentCount)
+        {
+            start = 0;
+            return 0;
+        }
+        start = _documentStarts[documentId];
+        return _documentStarts[documentId + 1] - start;
+    }
+
+    public string GetFlatValue(int index) => _terms[_ordinals[index]];
 
     /// <summary>Whether any document has more than one value.</summary>
     internal bool HasRepeatedValues => _ordinals.Length > DocumentStarts.CountNonEmpty(_documentStarts, ref _documentsWithValues);
@@ -298,7 +311,7 @@ internal static class DocumentStarts
 }
 
 /// <summary>Immutable sorted-numeric column backed by packed values and document offsets.</summary>
-internal sealed class SortedNumericDocValuesColumn
+internal sealed class SortedNumericDocValuesColumn : IFlatDocValues<double>
 {
     private readonly IndexInput _input;
     private readonly int[] _documentStarts;
@@ -331,7 +344,7 @@ internal sealed class SortedNumericDocValuesColumn
             && _documentStarts[documentId] < _documentStarts[documentId + 1];
 
     /// <summary>Returns a document's value count and the flat index of its first value; zero when it has none.</summary>
-    internal int GetValueRange(int documentId, out int firstValueIndex)
+    public int GetValueRange(int documentId, out int firstValueIndex)
     {
         if ((uint)documentId >= (uint)DocumentCount)
         {
@@ -354,7 +367,7 @@ internal sealed class SortedNumericDocValuesColumn
             : new DocValuesSlice<double>(count, index => GetFlatValue(start + index));
     }
 
-    internal double GetFlatValue(int valueIndex)
+    public double GetFlatValue(int valueIndex)
     {
         ulong delta = _bitsPerValue == 0 ? 0 : _input.ReadPackedUnsigned(_packedDataOffset, valueIndex, _bitsPerValue);
         return BitConverter.Int64BitsToDouble(unchecked((long)((ulong)_minimumBits + delta)));
@@ -370,7 +383,7 @@ internal sealed class SortedNumericDocValuesColumn
 }
 
 /// <summary>Immutable sorted Int64 column backed by packed values and document offsets.</summary>
-internal sealed class Int64SortedNumericDocValuesColumn
+internal sealed class Int64SortedNumericDocValuesColumn : IFlatDocValues<long>
 {
     private readonly IndexInput _input;
     private readonly int[] _documentStarts;
@@ -403,7 +416,7 @@ internal sealed class Int64SortedNumericDocValuesColumn
             && _documentStarts[documentId] < _documentStarts[documentId + 1];
 
     /// <summary>Returns a document's value count and the flat index of its first value; zero when it has none.</summary>
-    internal int GetValueRange(int documentId, out int firstValueIndex)
+    public int GetValueRange(int documentId, out int firstValueIndex)
     {
         if ((uint)documentId >= (uint)DocumentCount)
         {
@@ -426,7 +439,7 @@ internal sealed class Int64SortedNumericDocValuesColumn
             : new DocValuesSlice<long>(count, index => GetFlatValue(start + index));
     }
 
-    internal long GetFlatValue(int valueIndex)
+    public long GetFlatValue(int valueIndex)
     {
         ulong delta = _bitsPerValue == 0 ? 0 : _input.ReadPackedUnsigned(_packedDataOffset, valueIndex, _bitsPerValue);
         return unchecked((long)((ulong)_minimum + delta));
@@ -492,6 +505,14 @@ internal sealed class BinaryDocValuesColumn
         return count == 0
             ? Array.Empty<byte[]>()
             : new DocValuesSlice<byte[]>(count, index => GetValue(start + index));
+    }
+
+    /// <summary>Only for the duration of the containing segment pin.</summary>
+    internal ReadOnlySpan<byte> BorrowValue(int index)
+    {
+        int start = _valueByteOffsets[index];
+        long position = checked(_payloadOffset + start);
+        return _input.BorrowSpan(_valueByteOffsets[index + 1] - start, ref position);
     }
 
     /// <summary>

@@ -51,16 +51,37 @@ public sealed class RemoveInBoundaryTests
     }
 
     [Fact]
-    public void Existing_Core_removal_deadlines_target_the_next_major_release()
+    public void Core_5_removes_the_scheduled_legacy_APIs()
     {
-        var scheduled = ArchitectureContext.CoreAssembly.GetTypes()
-            .SelectMany(type => type.GetMembers(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic |
-                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.DeclaredOnly).Cast<System.Reflection.MemberInfo>().Append(type))
-            .SelectMany(member => member.GetCustomAttributesData().Where(attribute =>
-                attribute.AttributeType.FullName == "Rowles.LeanCorpus.Annotations.RemoveInAttribute"));
-        var attributes = scheduled.ToArray();
-        // Six from #163, seven sequence-range members deprecated by #166 (ADR061), three for the postings skip interval and two for the analyser intern cache.
-        Assert.Equal(18, attributes.Length);
-        Assert.All(attributes, attribute => Assert.Equal("5.0.0", attribute.ConstructorArguments[0].Value));
+        var assembly = ArchitectureContext.CoreAssembly;
+        var writer = assembly.GetType("Rowles.LeanCorpus.Index.Indexer.IndexWriter", throwOnError: true)!;
+        Assert.Null(writer.GetMethod("InitialiseDwptPool"));
+        Assert.Null(writer.GetMethod("AddDocumentLockFree"));
+        Assert.NotNull(writer.GetMethod("AddDocumentsConcurrent"));
+        var boolean = assembly.GetType("Rowles.LeanCorpus.Search.Queries.BooleanQuery", throwOnError: true)!;
+        Assert.Null(boolean.GetConstructor(Type.EmptyTypes));
+        Assert.Null(boolean.GetMethod("Add"));
+        Assert.Null(assembly.GetType("Rowles.LeanCorpus.Analysis.Tokenisers.ChineseLexicon"));
+        Assert.Null(assembly.GetType("Rowles.LeanCorpus.Analysis.Tokenisers.Uax29UrlEmailTokeniser"));
+
+        // Sequence ranges deprecated in 4.2 (ADR061).
+        Assert.Null(writer.GetProperty("NextSequenceNumber"));
+        Assert.Null(assembly.GetType("Rowles.LeanCorpus.Index.Indexer.IndexWriterConfig", throwOnError: true)!.GetProperty("TrackSequenceNumbers"));
+        Assert.Null(assembly.GetType("Rowles.LeanCorpus.IndexWriterDefaultOptions", throwOnError: true)!.GetProperty("TrackSequenceNumbers"));
+        foreach (string typeName in new[] { "Rowles.LeanCorpus.Index.Segment.SegmentInfo", "Rowles.LeanCorpus.Index.Segment.SegmentDescriptor" })
+        {
+            var segment = assembly.GetType(typeName, throwOnError: true)!;
+            Assert.Null(segment.GetProperty("MinSequenceNumber"));
+            Assert.Null(segment.GetProperty("MaxSequenceNumber"));
+        }
+
+        // Settings without any effect, deprecated in 4.3.
+        foreach (string typeName in new[] { "Rowles.LeanCorpus.Index.Indexer.IndexWriterConfig", "Rowles.LeanCorpus.IndexWriterDefaultOptions" })
+        {
+            var settings = assembly.GetType(typeName, throwOnError: true)!;
+            Assert.Null(settings.GetProperty("PostingsSkipInterval"));
+            Assert.Null(settings.GetProperty("AnalyserInternCacheSize"));
+        }
+        Assert.Null(assembly.GetType("Rowles.LeanCorpus.Index.Segment.SegmentMerger", throwOnError: true)!.GetField("DefaultSkipInterval"));
     }
 }

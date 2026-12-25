@@ -68,10 +68,11 @@ public sealed class StoredField : IField
 
     /// <inheritdoc/>
     /// <remarks>
-    /// <see cref="StoredField"/> populates <c>BinaryDocValues</c> with the UTF-8 representation
-    /// of its string value, so this defaults to <c>true</c>.
+    /// Always <see langword="false"/>: a stored value is only retrieved, never sorted or faceted. Index the
+    /// value with <see cref="StringField"/> or a numeric field and declare its
+    /// <see cref="Rowles.LeanCorpus.Index.Indexer.FieldUsage"/> to sort or facet on it.
     /// </remarks>
-    public bool StoreDocValues => true;
+    public bool StoreDocValues => false;
 
     /// <inheritdoc/>
     public FieldIndexOptions IndexOptions => FieldIndexOptions.DocsOnly;

@@ -44,6 +44,7 @@ public sealed class MergeMemoryTests : IClassFixture<TestDirectoryFixture>
 
         using (var writer = new IndexWriter(mmap, new IndexWriterConfig
         {
+            Schema = FieldUsageSchemas.SortAndFacet,
             MaxBufferedDocs = docsPerSegment,
             MergeThreshold = 1000,
         }))
@@ -108,6 +109,7 @@ public sealed class MergeMemoryTests : IClassFixture<TestDirectoryFixture>
         using var mmap = new MMapDirectory(dir);
         using (var writer = new IndexWriter(mmap, new IndexWriterConfig
         {
+            Schema = FieldUsageSchemas.SortAndFacet,
             MaxBufferedDocs = documentsPerSegment,
             MergeThreshold = segmentCount + 1,
             BuildHnswOnFlush = false,

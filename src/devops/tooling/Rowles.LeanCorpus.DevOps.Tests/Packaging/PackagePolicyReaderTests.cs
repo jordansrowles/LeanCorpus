@@ -14,16 +14,16 @@ public sealed class PackagePolicyReaderTests
             repositoryRoot);
 
         Assert.Equal(2, policy.SchemaVersion);
-        Assert.Equal(19, policy.Packages.Count);
+        Assert.Equal(23, policy.Packages.Count);
         Assert.Equal("LeanCorpus", policy.Packages[0].PackageId);
         Assert.Equal(["net10.0", "net11.0"], policy.Packages[0].ExpectedFrameworks);
         Assert.Contains(policy.Packages, package => package.PackageId == "LeanCorpus.SourceGen" && package.Kind == "analyzer");
-        Assert.Equal(19, policy.ReleaseContract.RequiredPackageIds.Count);
+        Assert.Equal(23, policy.ReleaseContract.RequiredPackageIds.Count);
         Assert.Equal(4, policy.CompressionContract.RequiredPackageIds.Count);
-        Assert.Equal("[4.0.0,5.0.0)", policy.CompressionContract.CoreDependencyVersionRange);
-        Assert.Equal("3.1.1", policy.CompressionContract.IncompatibleCoreVersion);
-        Assert.Equal("4.1.0", policy.Packages[0].BaselineVersion);
-        Assert.Equal("2.0.0", policy.Packages.Single(package => package.PackageId == "Rowles.Text").BaselineVersion);
+        Assert.Equal("[5.0.0,6.0.0)", policy.CompressionContract.CoreDependencyVersionRange);
+        Assert.Equal("4.1.0", policy.CompressionContract.IncompatibleCoreVersion);
+        Assert.Null(policy.Packages[0].BaselineVersion);
+        Assert.Null(policy.Packages.Single(package => package.PackageId == "Rowles.Text").BaselineVersion);
         Assert.All(policy.Packages.Where(package => package.ConsumerScenario.StartsWith("lexicon-", StringComparison.Ordinal)),
             package => Assert.Equal(["licences"], package.AllowedAssetCategories));
     }
@@ -84,8 +84,8 @@ public sealed class PackagePolicyReaderTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData("not-a-version")]
-    [InlineData("4.0.0")]
-    [InlineData("4.0.1")]
+    [InlineData("5.0.0")]
+    [InlineData("5.0.1")]
     public void RejectsAnIncompatibleCoreVersionThatIsMissingOrInsideTheCompressionRange(string? incompatible)
     {
         var repositoryRoot = FindRepositoryRoot();

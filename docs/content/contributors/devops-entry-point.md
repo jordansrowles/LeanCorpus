@@ -183,7 +183,7 @@ Keep repository arguments before `--`. Everything after it is passed to the benc
 
 [Choose a test technique](testing/index.md) or [replay a saved case](testing/chaos.md).
 
-`.config/devops/test-suites.json` is the canonical alias map. It maps short names to project paths or, for Native AOT, to the dedicated command route. Browser-required suites `browser`, `server-orchard-functional` and `docs-site` are explicit-only and do not run under `test all`; `server-orchard` remains in the generic selection. Server suites default to `net11.0`; their project and registry metadata currently also declare `net10.0`.
+`.config/devops/test-suites.json` is the canonical alias map. It maps short names to project paths or, for Native AOT, to the dedicated command route. Browser-required suites `browser`, `server-orchard-functional`, `server-studio-functional` and `docs-site` are explicit-only and do not run under `test all`; `server-orchard` remains in the generic selection. Server suites default to `net11.0`; their project and registry metadata currently also declare `net10.0`.
 
 For [browser WebAssembly](../getting-started/browser-wasm.md), run the following from the repository root.
 
@@ -202,7 +202,7 @@ pwsh artifacts/bin/Rowles.LeanCorpus.OrchardCore.Search.FunctionalTests/release_
 ./devops test server-orchard-functional --ci --framework net10.0
 ```
 
-On Windows, omit `--with-deps`. `docs-site` uses its own generated script under `artifacts/bin/Rowles.LeanCorpus.Tests.Docs/release_net10.0`; after installing Chromium, run `./devops docs test --framework net10.0 --no-restore`. Affected selection retains matching browser-required suites and marks them with `requiresBrowser` in `selection.json`; route those targets to a browser-capable worker. Neither `test all` nor `test affected` downloads a browser implicitly. `test all` excludes browser-required suites, while `test affected` performs the preflight if it selects one.
+On Windows, omit `--with-deps`. For Studio, build its functional project and install both `chromium` and `firefox` with its generated script; see [Studio tests](testing/targets.md#studio-tests). `docs-site` uses its own generated script under `artifacts/bin/Rowles.LeanCorpus.Tests.Docs/release_net10.0`; after installing Chromium, run `./devops docs test --framework net10.0 --no-restore`. Affected selection retains matching browser-required suites and marks them with `requiresBrowser` in `selection.json`; route those targets to a browser-capable worker. Neither `test all` nor `test affected` downloads a browser implicitly. `test all` excludes browser-required suites, while `test affected` performs the preflight if it selects one.
 
 When adding a test project:
 
@@ -373,6 +373,30 @@ imports repository-owned guides from `docs/site-config/imports.json`, copies
 canonical changelog entries, generates ADR and section indexes/TOCs, derives
 site metadata, and generates benchmark reports from retained runs.
 
+### Changelog streams
+
+`changelog/` is the canonical source; the site copy and its navigation are
+generated. Each folder is one release stream with its own package version:
+
+| Folder | Stream |
+| --- | --- |
+| `engine/` | LeanCorpus |
+| `di/` | `LeanCorpus.DI` |
+| `options/` | `LeanCorpus.Options` |
+| `text/` | Rowles.Text |
+| `text/langs/zh/`, `ja/`, `ko/`, `sea/` | `LeanCorpus.Chinese`, `.Japanese`, `.Korean` and `.SouthEastAsian`, listed under Rowles.Text as Language packs |
+| `server/` | Community Server packages |
+| `devops/` | Managed DevOps |
+
+A page belongs to the stream with the longest matching folder, so a pack
+release never appears in Text's history. Pages outside every stream folder,
+including an unknown folder below `text/langs/`, fail the build, and static
+validation requires a release page (`unreleased.md` or a versioned file) and
+navigation for every stream. Put dictionary data, source version, licence and
+pack identity changes in the pack's stream; tokenisers, lexicon loading and the
+shared analysis API belong to Text and, through source inclusion, LeanCorpus.
+`_template.md` files are not published.
+
 The `build` and `serve` paths then:
 
 1. generate coverage HTML when current-commit source data exists unless `-SkipCoverage` is set;
@@ -455,9 +479,9 @@ See [ADR063](../articles/ADRs/ADR063-ci-validation-profiles.md) for the decision
 
 ## Validate optional compression packages for release
 
-The 4.0 release matrix is LeanCorpus 4.0.0, Rowles.Text 2.0.0 and
-LeanCorpus.Compression.LZ4, Snappy and Zstandard 2.0.0. The optional packages
-require Core `[4.0.0,5.0.0)` and do not directly depend on Rowles.Text.
+The vnext release matrix is LeanCorpus 5.0.0, Rowles.Text 3.0.0 and
+LeanCorpus.Compression.LZ4, Snappy and Zstandard 3.0.0. The optional packages
+require Core `[5.0.0,6.0.0)` and do not directly depend on Rowles.Text.
 
 ```bash
 ./devops pack -CompressionOnly -ValidateCompression
@@ -554,7 +578,7 @@ any existing `Obsolete` attribute:
 ```csharp
 using Rowles.LeanCorpus.Annotations;
 
-[RemoveIn("5.0.0")]
+[RemoveIn("6.0.0")]
 [Obsolete("Use the replacement API instead.")]
 public void LegacyMethod() { }
 ```

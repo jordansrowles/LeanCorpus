@@ -70,15 +70,25 @@ public sealed class TelemetryRegistrationTests
         foreach (var producer in root.GetProperty("producers").EnumerateArray())
         {
             Assert.True(File.Exists(RepositoryPaths.FromRoot(producer.GetProperty("project").GetString()!)));
-            if (producer.GetProperty("profile").GetString() == "4.2")
-                Assert.Equal(producer.GetProperty("kind").GetString() == "ActivitySource" ? string.Empty : null,
-                    producer.GetProperty("version").GetString());
+            Assert.Equal("informational without build metadata", producer.GetProperty("version").GetString());
         }
         foreach (var span in root.GetProperty("delegatedActivities").EnumerateArray())
         {
-            var source = File.ReadAllText(RepositoryPaths.FromRoot(span.GetProperty("path").GetString()!));
+            var source = File.ReadAllText(RepositoryPaths.FromRoot("src/server/Rowles.LeanCorpus.OrchardCore.Search/Diagnostics/OrchardTelemetryIdentity.cs"));
             Assert.Contains(span.GetProperty("name").GetString()!, source, StringComparison.Ordinal);
         }
+        foreach (var item in instruments)
+        {
+            string tags = item.GetProperty("tags").GetString()!;
+            Assert.DoesNotContain("index.legacy_segment_count", tags, StringComparison.Ordinal);
+            Assert.DoesNotContain("index", tags.Split(',', StringSplitOptions.TrimEntries));
+            Assert.False(string.IsNullOrWhiteSpace(item.GetProperty("description").GetString()));
+        }
+        foreach (var item in root.GetProperty("privateProjections").EnumerateArray())
+            Assert.DoesNotContain(instruments, i => i.GetProperty("name").GetString() == item.GetProperty("name").GetString());
+        string mapping = File.ReadAllText(RepositoryPaths.FromRoot("src/server/Rowles.LeanCorpus.Server.Core/Diagnostics/ServerActivityNames.cs"));
+        foreach (var operation in root.GetProperty("requestSpans").EnumerateObject())
+            Assert.Contains($"OperationKind.{operation.Name} => \"{operation.Value}\"", mapping, StringComparison.Ordinal);
     }
 
     [Theory]

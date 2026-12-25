@@ -101,7 +101,9 @@ public sealed class PackageBoundaryTests
             "src/server/Rowles.LeanCorpus.Server.Core/Rowles.LeanCorpus.Server.Core.csproj",
             "src/server/Rowles.LeanCorpus.Server.AspNetCore/Rowles.LeanCorpus.Server.AspNetCore.csproj",
             "src/server/Rowles.LeanCorpus.Server.Grpc/Rowles.LeanCorpus.Server.Grpc.csproj",
-            "src/server/Rowles.LeanCorpus.Studio/Rowles.LeanCorpus.Studio.csproj",
+            "src/server/Rowles.LeanCorpus.Server.Studio/Rowles.LeanCorpus.Server.Studio.csproj",
+            "src/server/Rowles.LeanCorpus.Server.AdminUI/Rowles.LeanCorpus.Server.AdminUI.csproj",
+            "src/server/Rowles.LeanCorpus.Server.AdminUI.DI/Rowles.LeanCorpus.Server.AdminUI.DI.csproj",
             "src/server/Rowles.LeanCorpus.Server.Local/Rowles.LeanCorpus.Server.Local.csproj",
         ];
 
@@ -176,18 +178,18 @@ public sealed class PackageBoundaryTests
         foreach (string codec in new[] { "LZ4", "Snappy", "Zstandard" })
         {
             XDocument project = LoadProject($"src/core/Rowles.LeanCorpus.Compression.{codec}/Rowles.LeanCorpus.Compression.{codec}.csproj");
-            Assert.Equal("2.0.0", GetProperty(project, "Version"));
-            Assert.Equal("2.0.0.0", GetProperty(project, "AssemblyVersion"));
-            Assert.Equal("2.0.0.0", GetProperty(project, "FileVersion"));
+            Assert.Equal("3.0.0", GetProperty(project, "Version"));
+            Assert.Equal("3.0.0.0", GetProperty(project, "AssemblyVersion"));
+            Assert.Equal("3.0.0.0", GetProperty(project, "FileVersion"));
             Assert.Equal("true", GetProperty(project, "IncludeSymbols"));
             Assert.Equal("snupkg", GetProperty(project, "SymbolPackageFormat"));
             Assert.Contains(project.Descendants("Import"), import =>
                 ((string?)import.Attribute("Project"))?.Replace('\\', '/') == "../OptionalCompression.Pack.targets");
         }
         XDocument target = XDocument.Load(Path.Combine(RepositoryPaths.Root, "src/core/OptionalCompression.Pack.targets"));
-        Assert.Equal("[4.0.0,5.0.0)", Assert.Single(target.Descendants("ProjectVersion")).Value);
-        Assert.Equal("4.3.0", GetProperty(LoadProject("src/core/Rowles.LeanCorpus/Rowles.LeanCorpus.csproj"), "Version"));
-        Assert.Equal("2.1.1", GetProperty(LoadProject("src/core/Rowles.Text/Rowles.Text.csproj"), "Version"));
+        Assert.Equal("[5.0.0,6.0.0)", Assert.Single(target.Descendants("ProjectVersion")).Value);
+        Assert.Equal("5.0.0", GetProperty(LoadProject("src/core/Rowles.LeanCorpus/Rowles.LeanCorpus.csproj"), "Version"));
+        Assert.Equal("3.0.0", GetProperty(LoadProject("src/core/Rowles.Text/Rowles.Text.csproj"), "Version"));
     }
 
     [Fact]

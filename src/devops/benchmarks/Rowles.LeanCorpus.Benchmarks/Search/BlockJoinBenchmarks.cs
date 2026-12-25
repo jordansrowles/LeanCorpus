@@ -113,16 +113,16 @@ public class BlockJoinIndexBenchmarks
             for (int childIndex = 0; childIndex < childBodies.Length; childIndex++)
             {
                 var child = new LeanDocument();
-                child.Add(new LeanStringField("id", ChildId(blockIndex, childIndex), stored: true, boost: 1.0f, storeDocValues: false));
+                child.Add(new LeanStringField("id", ChildId(blockIndex, childIndex), stored: true));
                 child.Add(new LeanTextField("body", childBodies[childIndex], stored: false));
-                child.Add(new LeanStringField("type", "child", stored: true, boost: 1.0f, storeDocValues: false));
+                child.Add(new LeanStringField("type", "child", stored: true));
                 block.Add(child);
             }
 
             var parent = new LeanDocument();
-            parent.Add(new LeanStringField("id", ParentId(blockIndex), stored: true, boost: 1.0f, storeDocValues: false));
+            parent.Add(new LeanStringField("id", ParentId(blockIndex), stored: true));
             parent.Add(new LeanTextField("title", parentTitle));
-            parent.Add(new LeanStringField("type", "parent", stored: true, boost: 1.0f, storeDocValues: false));
+            parent.Add(new LeanStringField("type", "parent", stored: true));
             block.Add(parent);
 
             writer.AddDocumentBlock(block);

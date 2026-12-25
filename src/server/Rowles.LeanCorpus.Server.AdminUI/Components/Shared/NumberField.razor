@@ -1,0 +1,36 @@
+@* A whole-number field on a native input. Fluent UI's number input loads an input-mask script from a public CDN,
+   which the Content Security Policy blocks and an offline server cannot reach. *@
+<label class="lc-number-field">
+    <span>@Label</span>
+    <input type="number" class="lc-number" min="@Min" max="@Max" step="1" inputmode="numeric" value="@Value"
+           @onchange="ChangedAsync" data-field="@Field" />
+</label>
+
+@code {
+    /// <summary>The visible label.</summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+
+    /// <summary>The current value.</summary>
+    [Parameter] public int Value { get; set; }
+
+    /// <summary>Raised with the new value, clamped to the range.</summary>
+    [Parameter] public EventCallback<int> ValueChanged { get; set; }
+
+    /// <summary>Smallest allowed value.</summary>
+    [Parameter] public int Min { get; set; }
+
+    /// <summary>Largest allowed value.</summary>
+    [Parameter] public int Max { get; set; } = int.MaxValue;
+
+    /// <summary>Test and automation hook.</summary>
+    [Parameter] public string? Field { get; set; }
+
+    private Task ChangedAsync(ChangeEventArgs args)
+    {
+        int value = int.TryParse(args.Value as string, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed)
+            ? Math.Clamp(parsed, Min, Max)
+            : Value;
+        Value = value;
+        return ValueChanged.InvokeAsync(value);
+    }
+}

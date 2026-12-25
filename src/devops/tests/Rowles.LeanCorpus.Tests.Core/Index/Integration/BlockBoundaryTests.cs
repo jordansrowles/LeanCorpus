@@ -137,6 +137,7 @@ public sealed class BlockBoundaryTests : IDisposable
             archive.ExtractToDirectory(path);
 
         using var directory = new MMapDirectory(path);
+        Assert.True(IndexCodecMigrator.Migrate(directory, new IndexCodecMigrationOptions { DryRun = false }).Succeeded);
         using var writer = new IndexWriter(directory, new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance });
         writer.DeleteDocuments(new TermQuery("id", "parent1"));
         writer.ForceMerge(1);

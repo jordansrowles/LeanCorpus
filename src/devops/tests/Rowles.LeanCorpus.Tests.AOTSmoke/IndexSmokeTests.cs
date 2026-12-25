@@ -43,7 +43,7 @@ public class IndexSmokeTests : IClassFixture<IndexSmokeFixture>
     [Fact]
     public void TelemetryIdentity()
     {
-        Assert.Equal("Rowles.LeanCorpus", LeanCorpusTelemetry.MeterName);
+        Assert.Equal("5.0.0", LeanCorpusTelemetry.Version);
     }
 
     private readonly IndexSmokeFixture _fixture;
@@ -118,6 +118,8 @@ public class IndexSmokeTests : IClassFixture<IndexSmokeFixture>
         // --- Indexing ---
         using (var writer = new IndexWriter(directory, new IndexWriterConfig
         {
+            // Sorting, facets and collapse run below, so every field declares both usages.
+            Schema = new IndexSchema { DefaultUsage = FieldUsage.Sort | FieldUsage.Facet },
             CompressionPolicy = policy,
             MaxBufferedDocs = 2,
             RamBufferSizeMB = 1,

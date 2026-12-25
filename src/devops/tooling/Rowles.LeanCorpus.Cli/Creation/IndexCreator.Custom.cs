@@ -4,6 +4,7 @@ using Rowles.DataForge.Workloads;
 using Rowles.LeanCorpus.Codecs.Vectors;
 using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Document.Fields;
+using Rowles.LeanCorpus.Index.Indexer;
 using Rowles.LeanCorpus.Search.Scoring;
 
 namespace Rowles.LeanCorpus.Cli.Creation;
@@ -108,8 +109,36 @@ internal static partial class IndexCreator
         {
             DataForgeGenerationOptions options = new(seed, count, Parameters);
             return MaterialiseAndBuild(Profile, options, preset, outputPath, compound, buildHnsw, quantisation,
-                indexOptions, record => BuildCustomDocument(record, Schema, seed));
+                indexOptions, record => BuildCustomDocument(record, Schema, seed), BuildCustomEngineSchema(Schema));
         }
+    }
+
+    /// <summary>Declares the sort and facet usage each custom field asks for.</summary>
+    private static IndexSchema BuildCustomEngineSchema(CustomIndexSchema schema)
+    {
+        var engine = new IndexSchema();
+        foreach (CustomIndexSchemaField field in schema.Fields)
+        {
+            string type = field.Type.ToLowerInvariant();
+            FieldUsage usage = type switch
+            {
+                "keyword" when field.Facet => FieldUsage.Facet,
+                "keyword" when field.DocValues => FieldUsage.Sort,
+                "double" or "int64" when field.DocValues => FieldUsage.Sort | FieldUsage.Facet,
+                _ => FieldUsage.None,
+            };
+            FieldType? engineType = type switch
+            {
+                "text" => FieldType.Text,
+                "keyword" => FieldType.String,
+                "double" or "int64" => FieldType.Numeric,
+                _ => null,
+            };
+            if (engineType is { } mapped)
+                engine.Add(new FieldMapping(field.Name, mapped) { IsStored = field.Stored, Usage = usage });
+        }
+
+        return engine;
     }
 
     private static LeanDocument BuildCustomDocument(SearchRecord record, CustomIndexSchema schema, ulong seed)
@@ -131,8 +160,7 @@ internal static partial class IndexCreator
                     FieldIndexOptions options = field.Positions != false
                         ? FieldIndexOptions.DocsAndFreqsAndPositions
                         : FieldIndexOptions.DocsAndFreqs;
-                    document.Add(new TextField(field.Name, value, field.Stored, boost: 1f,
-                        storeDocValues: false, indexOptions: options));
+                    document.Add(new TextField(field.Name, value, field.Stored, boost: 1f, indexOptions: options));
                     break;
                 }
                 case "keyword":
@@ -147,17 +175,13 @@ internal static partial class IndexCreator
                     }
                     else
                     {
-                        StringDocValues docValues = field.Facet
-                            ? StringDocValues.SortedSet
-                            : field.DocValues ? StringDocValues.Sorted : StringDocValues.None;
-                        document.Add(new StringField(field.Name, value, field.Stored, 1f, docValues));
+                        document.Add(new StringField(field.Name, value, field.Stored));
                     }
                     break;
                 }
                 case "double":
                 case "int64":
-                    document.Add(new NumericField(field.Name, ResolveNumber(record, source), field.Stored,
-                        boost: 1f, storeDocValues: field.DocValues));
+                    document.Add(new NumericField(field.Name, ResolveNumber(record, source), field.Stored));
                     break;
                 case "vector":
                 {

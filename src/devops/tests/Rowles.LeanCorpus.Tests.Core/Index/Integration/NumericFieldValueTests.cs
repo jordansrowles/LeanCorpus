@@ -98,26 +98,35 @@ public sealed class NumericFieldValueTests(TestDirectoryFixture fixture) : IClas
         Assert.Equal(1, searcher.Search(both, 10).TotalHits);
     }
 
-    [Theory(DisplayName = "A repeated value without doc values survives a merge when the document's other values have them")]
+    [Theory(DisplayName = "Repeated values survive a merge of segments with and without doc values")]
     [InlineData(false)]
     [InlineData(true)]
-    public void SomeValuesWithoutDocValues_EveryValueIsSearchable(bool merged)
+    public void SomeSegmentsWithoutDocValues_EveryValueIsSearchable(bool docValuesFirst)
     {
-        string path = Build(merged, document =>
+        string path = NewPath();
+        foreach (bool docValues in new[] { docValuesFirst, !docValuesFirst })
         {
-            document.Add(new NumericField("price", 5, false, 1, storeDocValues: false));
-            document.Add(new NumericField("price", 10));
-            document.Add(new NumericField("price", 50));
-            document.Add(new Int64Field("tick", 5, false, 1, storeDocValues: false));
-            document.Add(new Int64Field("tick", 10));
-            document.Add(new Int64Field("tick", 50));
-        });
+            using var writer = new IndexWriter(new MMapDirectory(path), new IndexWriterConfig { Schema = docValues ? FieldUsageSchemas.SortAndFacet : null });
+            var document = Document(docValues ? "with" : "without");
+            foreach (int value in new[] { 5, 10, 50 })
+            {
+                document.Add(new NumericField("price", value));
+                document.Add(new Int64Field("tick", value));
+            }
+            writer.AddDocument(document);
+            writer.Commit();
+            if (docValues != docValuesFirst)
+            {
+                writer.ForceMerge(1);
+                writer.Commit();
+            }
+        }
 
         using var searcher = new IndexSearcher(new MMapDirectory(path));
         foreach (int value in new[] { 5, 10, 50 })
         {
-            Assert.Equal(1, searcher.Search(new RangeQuery("price", value, value), 10).TotalHits);
-            Assert.Equal(1, searcher.Search(new Int64RangeQuery("tick", value, value), 10).TotalHits);
+            Assert.Equal(2, searcher.Search(new RangeQuery("price", value, value), 10).TotalHits);
+            Assert.Equal(2, searcher.Search(new Int64RangeQuery("tick", value, value), 10).TotalHits);
         }
     }
 
@@ -126,15 +135,15 @@ public sealed class NumericFieldValueTests(TestDirectoryFixture fixture) : IClas
     [InlineData(true, true)]
     [InlineData(false, false)]
     [InlineData(true, false)]
-    public void NamesLikeCoordinates_EveryValueIsSearchable(bool merged, bool storeDocValues)
+    public void NamesLikeCoordinates_EveryValueIsSearchable(bool merged, bool docValues)
     {
         string path = Build(merged, document =>
         {
-            document.Add(new NumericField("shop_lat", 51.5, false, 1, storeDocValues));
-            document.Add(new NumericField("shop_lat", 53.4, false, 1, storeDocValues));
-            document.Add(new NumericField("shop_lon", -0.1, false, 1, storeDocValues));
-            document.Add(new NumericField("shop_lon", -2.2, false, 1, storeDocValues));
-        });
+            document.Add(new NumericField("shop_lat", 51.5));
+            document.Add(new NumericField("shop_lat", 53.4));
+            document.Add(new NumericField("shop_lon", -0.1));
+            document.Add(new NumericField("shop_lon", -2.2));
+        }, docValues);
 
         using var searcher = new IndexSearcher(new MMapDirectory(path));
         Assert.Equal(1, searcher.Search(new RangeQuery("shop_lat", 51, 52), 10).TotalHits);
@@ -147,7 +156,7 @@ public sealed class NumericFieldValueTests(TestDirectoryFixture fixture) : IClas
     public void RepeatedValues_IndexSortAndDeletes()
     {
         string path = NewPath();
-        var config = new IndexWriterConfig { IndexSort = new IndexSort(SortField.Numeric("rank")) };
+        var config = new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, IndexSort = new IndexSort(SortField.Numeric("rank")) };
         using (var writer = new IndexWriter(new MMapDirectory(path), config))
         {
             for (int i = 0; i < 20; i++)
@@ -175,7 +184,7 @@ public sealed class NumericFieldValueTests(TestDirectoryFixture fixture) : IClas
     public void SegmentWithoutCompanionPoints_IsRepairedByMerge()
     {
         string path = NewPath();
-        using (var writer = new IndexWriter(new MMapDirectory(path), new IndexWriterConfig()))
+        using (var writer = new IndexWriter(new MMapDirectory(path), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             var document = Document("repeated");
             document.Add(new NumericField("price", 5));
@@ -190,7 +199,7 @@ public sealed class NumericFieldValueTests(TestDirectoryFixture fixture) : IClas
         using (var searcher = new IndexSearcher(new MMapDirectory(path)))
             Assert.Equal(0, searcher.Search(new RangeQuery("price", 0, 10), 10).TotalHits);
 
-        using (var writer = new IndexWriter(new MMapDirectory(path), new IndexWriterConfig()))
+        using (var writer = new IndexWriter(new MMapDirectory(path), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             writer.AddDocument(Document("other"));
             writer.Commit();
@@ -207,7 +216,7 @@ public sealed class NumericFieldValueTests(TestDirectoryFixture fixture) : IClas
     public void JsonNumberArray_EveryElementIsSearchable()
     {
         string path = NewPath();
-        using (var writer = new IndexWriter(new MMapDirectory(path), new IndexWriterConfig()))
+        using (var writer = new IndexWriter(new MMapDirectory(path), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             writer.AddDocument(JsonDocumentMapper.FromJsonString("""{"id":"json","prices":[5.5,50.5],"counts":[7,70]}"""));
             writer.Commit();
@@ -236,79 +245,32 @@ public sealed class NumericFieldValueTests(TestDirectoryFixture fixture) : IClas
         }
     }
 
-    [Theory(DisplayName = "A document without a numeric field's doc values is missing from its aggregation, not counted as zero")]
+    [Theory(DisplayName = "A function score leaves a document without the field unchanged, not multiplied by zero")]
     [InlineData(false)]
     [InlineData(true)]
-    public void NumericFieldWithoutDocValues_IsMissingNotZero(bool merged)
+    public void FunctionScore_DocumentWithoutTheField_KeepsItsScore(bool merged)
     {
         string path = NewPath();
-        using (var writer = new IndexWriter(new MMapDirectory(path), new IndexWriterConfig()))
+        using (var writer = new IndexWriter(new MMapDirectory(path), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
-            writer.AddDocument(Document("alpha", new NumericField("price", 5, stored: false, boost: 1f, storeDocValues: false)));
-            writer.AddDocument(Document("beta", new NumericField("price", 10)));
-            Finish(writer, merged);
-        }
-
-        using var searcher = new IndexSearcher(new MMapDirectory(path));
-        var (_, aggregations) = searcher.SearchWithAggregations(new TermQuery("body", "item"), 10, new AggregationRequest("price", "price"));
-        AggregationResult stats = Assert.Single(aggregations);
-        Assert.Equal(1, stats.Count);
-        Assert.Equal(10, stats.Min);
-        Assert.Equal(1, searcher.Search(new RangeQuery("price", 4, 6), 10).TotalHits);
-    }
-
-    [Theory(DisplayName = "A document without a 64-bit integer field's doc values is missing from its aggregation, not counted as zero")]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Int64FieldWithoutDocValues_IsMissingNotZero(bool merged)
-    {
-        string path = NewPath();
-        using (var writer = new IndexWriter(new MMapDirectory(path), new IndexWriterConfig()))
-        {
-            writer.AddDocument(Document("alpha", new Int64Field("tick", 5, stored: false, boost: 1f, storeDocValues: false)));
-            writer.AddDocument(Document("beta", new Int64Field("tick", 10)));
-            Finish(writer, merged);
-        }
-
-        using var searcher = new IndexSearcher(new MMapDirectory(path));
-        var (_, aggregations) = searcher.SearchWithAggregations(new TermQuery("body", "item"), 10, new AggregationRequest("tick", "tick"));
-        AggregationResult stats = Assert.Single(aggregations);
-        Assert.Equal(1, stats.Count);
-        Assert.Equal(10, stats.Min);
-        Assert.Equal(1, searcher.Search(new Int64RangeQuery("tick", 4, 6), 10).TotalHits);
-    }
-
-    [Theory(DisplayName = "A function score leaves a document without the field's doc values unchanged, not multiplied by zero")]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void FunctionScore_DocumentWithoutDocValues_KeepsItsScore(bool merged)
-    {
-        string path = NewPath();
-        using (var writer = new IndexWriter(new MMapDirectory(path), new IndexWriterConfig()))
-        {
-            writer.AddDocument(Document("alpha", new NumericField("price", 5, stored: false, boost: 1f, storeDocValues: false)));
             writer.AddDocument(Document("beta", new NumericField("price", 10)));
             writer.AddDocument(Document("gamma"));
             Finish(writer, merged);
         }
 
         using var searcher = new IndexSearcher(new MMapDirectory(path));
-        foreach (string id in new[] { "gamma", "alpha" })
-        {
-            var hits = searcher.Search(new FunctionScoreQuery(new TermQuery("body", id), "price"), 10);
-            var hit = Assert.Single(hits.ScoreDocs);
-            Assert.Equal(id, searcher.GetStoredFields(hit.DocId)["id"][0]);
-            Assert.True(hit.Score > 0, $"Document '{id}' has no doc values for 'price' but scored {hit.Score}.");
-        }
+        var hit = Assert.Single(searcher.Search(new FunctionScoreQuery(new TermQuery("body", "gamma"), "price"), 10).ScoreDocs);
+        Assert.Equal("gamma", searcher.GetStoredFields(hit.DocId)["id"][0]);
+        Assert.True(hit.Score > 0, $"The document has no 'price' but scored {hit.Score}.");
     }
 
     #region Helpers
 
     /// <summary>Indexes one document built by <paramref name="fill"/>, after an unrelated one when merging.</summary>
-    private string Build(bool merged, Action<LeanDocument> fill)
+    private string Build(bool merged, Action<LeanDocument> fill, bool docValues = true)
     {
         string path = NewPath();
-        using var writer = new IndexWriter(new MMapDirectory(path), new IndexWriterConfig());
+        using var writer = new IndexWriter(new MMapDirectory(path), new IndexWriterConfig { Schema = docValues ? FieldUsageSchemas.SortAndFacet : null });
         var document = Document("repeated");
         fill(document);
         writer.AddDocument(document);

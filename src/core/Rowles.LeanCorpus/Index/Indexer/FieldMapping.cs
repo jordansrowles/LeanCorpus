@@ -26,6 +26,23 @@ public sealed class FieldMapping
     public bool IsRequired { get; init; }
 
     /// <summary>
+    /// What the index uses the field for beyond matching, which decides the sort and facet structures
+    /// the writer builds for it. Default: <see cref="FieldUsage.None"/>.
+    /// </summary>
+    public FieldUsage Usage
+    {
+        get => _usage;
+        init
+        {
+            if ((value & ~FieldUsages.All) != 0)
+                throw new ArgumentOutOfRangeException(nameof(value), value, "Unknown field usage.");
+            _usage = value;
+        }
+    }
+
+    private readonly FieldUsage _usage;
+
+    /// <summary>
     /// Required dimension for a vector field. Null leaves dimension ownership to the
     /// writer and any committed segment metadata.
     /// </summary>

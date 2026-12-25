@@ -80,7 +80,7 @@ internal static class Int64SortedNumericDocValuesWriter
         return true;
     }
 
-    private static void WritePackedInt64s(IBufferWriter<byte> bw, IReadOnlyList<long> values)
+    internal static void WritePackedInt64s(IBufferWriter<byte> bw, IReadOnlyList<long> values)
     {
         if (values.Count == 0)
         {

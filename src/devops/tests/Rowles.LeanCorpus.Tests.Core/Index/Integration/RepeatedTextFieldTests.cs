@@ -66,7 +66,7 @@ public sealed class RepeatedTextFieldTests(TestDirectoryFixture fixture) : IClas
             .ToArray();
 
         using var directory = NewDirectory();
-        var config = new IndexWriterConfig { StoreTermVectors = true, StorePayloads = true, MaxBufferedDocs = 40 };
+        var config = new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, StoreTermVectors = true, StorePayloads = true, MaxBufferedDocs = 40 };
         if (sorted)
             config.IndexSort = new IndexSort(new SortField(SortFieldType.Numeric, "order"));
         using (var writer = new IndexWriter(directory, config))

@@ -30,7 +30,7 @@ public sealed class SegmentFileRecordTests(TestDirectoryFixture fixture) : IClas
 
         using var directory = new MMapDirectory(path);
         Assert.Contains("format version", Assert.Throws<InvalidDataException>(() => new IndexSearcher(directory)).Message, StringComparison.Ordinal);
-        Assert.Throws<InvalidDataException>(() => new IndexWriter(directory, new IndexWriterConfig()));
+        Assert.Throws<InvalidDataException>(() => new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }));
         var issue = Assert.Single(IndexValidator.Check(directory).DetailedIssues, static issue => issue.Message.Contains("format version", StringComparison.Ordinal));
         Assert.Equal(compound ? "seg_0.cfs" : "seg_0.fdt", issue.FileName);
 
@@ -86,7 +86,7 @@ public sealed class SegmentFileRecordTests(TestDirectoryFixture fixture) : IClas
 
         using var directory = new MMapDirectory(path);
         Assert.Contains("seg_0.seg", Assert.Throws<InvalidDataException>(() => new IndexSearcher(directory)).Message, StringComparison.Ordinal);
-        Assert.Throws<InvalidDataException>(() => new IndexWriter(directory, new IndexWriterConfig()));
+        Assert.Throws<InvalidDataException>(() => new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }));
         Assert.Contains(IndexValidator.Check(directory).DetailedIssues,
             static issue => issue is { Code: IndexCheckIssueCodes.SegmentMetadataUnreadable, FileName: "seg_0.seg" });
 
@@ -143,7 +143,7 @@ public sealed class SegmentFileRecordTests(TestDirectoryFixture fixture) : IClas
         Assert.All(RecordedChecksums(path), static checksum => Assert.Null(checksum));
 
         using var directory = new MMapDirectory(path);
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance }))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MergePolicy = NoMergePolicy.Instance }))
         {
             writer.DeleteDocuments(new TermQuery("id", "1"));
             writer.AddDocument(CreateDocument(2, "third"));
@@ -189,7 +189,7 @@ public sealed class SegmentFileRecordTests(TestDirectoryFixture fixture) : IClas
     {
         string path = Path.Combine(fixture.Path, Guid.NewGuid().ToString("N"));
         using var directory = new MMapDirectory(path);
-        using var writer = new IndexWriter(directory, new IndexWriterConfig { UseCompoundFile = compound });
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, UseCompoundFile = compound });
         writer.AddDocument(CreateDocument(0, "first"));
         writer.AddDocument(CreateDocument(1, "second"));
         writer.Commit();

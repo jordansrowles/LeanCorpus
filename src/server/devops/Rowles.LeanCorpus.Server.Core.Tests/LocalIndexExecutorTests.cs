@@ -9,7 +9,7 @@ using Rowles.LeanCorpus.Server.Core.Runtime;
 
 namespace Rowles.LeanCorpus.Server.Core.Tests;
 
-[Trait("Area", "Server")]
+[Area(TestArea.Server)]
 public sealed class LocalIndexExecutorTests
 {
     private readonly ITestOutputHelper _output;
@@ -142,18 +142,18 @@ public sealed class LocalIndexExecutorTests
             await using LocalIndexHandle handle = await store.CreateAsync(descriptor);
             LocalIndexExecutor executor = new(new ServerCoreOptions { DataRoot = root });
             var commits = handle.Runtime.Commits;
-            commits.BeforeReceiptPublicationForTesting = receipt =>
+            using var observer = commits.RegisterSyncSink(context =>
             {
-                if (receipt.LastSequenceNumber == 1)
+                if (context.Receipt!.LastSequenceNumber == 1)
                 {
                     firstAtPublication.TrySetResult();
                     releaseFirst.Task.GetAwaiter().GetResult();
                 }
-                else if (receipt.LastSequenceNumber == 2)
+                else if (context.Receipt!.LastSequenceNumber == 2)
                 {
                     secondAtPublication.TrySetResult();
                 }
-            };
+            });
 
             using JsonDocument first = JsonDocument.Parse("{\"content\":\"first ordered commit\"}");
             LocalWriteResult firstWrite = await executor.WriteAsync(

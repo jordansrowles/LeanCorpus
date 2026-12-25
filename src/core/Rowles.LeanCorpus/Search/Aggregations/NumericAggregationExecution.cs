@@ -48,7 +48,7 @@ internal sealed class StatsAggregationState(AggregationRequest request)
     {
         if (values.IsInt64)
         {
-            if (values.Int64Values is not null)
+            if (values.Int64Values.Count > 0)
             {
                 foreach (long value in values.Int64Values)
                     Add(value);
@@ -58,7 +58,7 @@ internal sealed class StatsAggregationState(AggregationRequest request)
                 Add(values.Int64Value);
             }
         }
-        else if (values.DoubleValues is not null)
+        else if (values.DoubleValues.Count > 0)
         {
             foreach (double value in values.DoubleValues)
                 Add(value);
@@ -141,7 +141,7 @@ internal sealed class HistogramAggregationState(AggregationRequest request)
     {
         if (values.IsInt64)
         {
-            if (values.Int64Values is not null)
+            if (values.Int64Values.Count > 0)
             {
                 foreach (long value in values.Int64Values)
                     Add(value);
@@ -151,7 +151,7 @@ internal sealed class HistogramAggregationState(AggregationRequest request)
                 Add(values.Int64Value);
             }
         }
-        else if (values.DoubleValues is not null)
+        else if (values.DoubleValues.Count > 0)
         {
             foreach (double value in values.DoubleValues)
                 Add(value);
@@ -272,10 +272,10 @@ internal abstract class NumericAggregationStateBase(AggregationRequest request) 
         _stats.Collect(values);
         if (values.IsInt64)
         {
-            if (values.Int64Values is not null) foreach (long value in values.Int64Values) Collect(value);
+            if (values.Int64Values.Count > 0) foreach (long value in values.Int64Values) Collect(value);
             else Collect(values.Int64Value);
         }
-        else if (values.DoubleValues is not null)
+        else if (values.DoubleValues.Count > 0)
         {
             foreach (double value in values.DoubleValues) Collect(value);
         }

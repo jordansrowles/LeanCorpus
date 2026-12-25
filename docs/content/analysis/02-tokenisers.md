@@ -23,6 +23,9 @@ Tokenisers split raw text into token boundaries. Choose based on the input struc
 | `PatternTokeniser` | Regex-based tokenisation. Accepts a pattern string and optional group index |
 | `MediaWikiTokeniser` | MediaWiki markup: headings, links, categories, citations |
 
+`Uax29UrlEmailTokeniser` was removed in LeanCorpus 5.0 and Rowles.Text 3.0. Use
+`UrlEmailTokeniser` instead, including for the optional `MediaWikiTokeniser` body-text parameter.
+
 Thai delegation in `IcuTokeniser` and `UrlEmailTokeniser` preserves the nested tokeniser's position increments, graph position lengths, types and payloads. Only character offsets are shifted back to the original input.
 
 ## Picking one

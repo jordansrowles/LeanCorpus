@@ -114,6 +114,8 @@ public sealed class PackedBkdSmokeTests
             {
                 BKDMaxLeafSize = 2,
                 UseCompoundFile = true,
+                // Numeric aggregations read the rank field's doc values.
+                Schema = new IndexSchema { DefaultUsage = FieldUsage.Sort | FieldUsage.Facet },
             }))
             {
                 var document = new LeanDocument();
@@ -175,6 +177,8 @@ public sealed class PackedBkdSmokeTests
             {
                 BKDMaxLeafSize = 2,
                 UseCompoundFile = true,
+                // Numeric aggregations read the rank field's doc values.
+                Schema = new IndexSchema { DefaultUsage = FieldUsage.Sort | FieldUsage.Facet },
             }))
             {
                 var document = new LeanDocument();

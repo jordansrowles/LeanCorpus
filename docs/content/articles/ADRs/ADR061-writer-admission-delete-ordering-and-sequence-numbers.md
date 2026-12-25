@@ -187,8 +187,8 @@ feature, to be proposed in its own issue if it is wanted.
 - New public API in 4.2.0: `DeleteDocuments(Query)` and `SoftDeleteDocuments(Query)`.
 - Deprecated in 4.2.0 and removed in 5.0.0: the `TrackSequenceNumbers` members in section 4. On
   `vnext`, the `[RemoveIn("5.0.0")]` analyser fails the build once these annotations arrive, so the
-  merge from `main` must remove them, update Server.Core `IndexRuntime`, and update the tests and docs
-  that use them.
+  merge from `main` removes them, the `LeanCorpus.Options` `TrackSequenceNumbers` setting and the
+  Server.Core `IndexRuntime` use, and updates the tests and docs that used them.
 - No on-disk format or codec change in 4.2.0. In 5.0.0, `.seg` files stop carrying two optional
   fields, and older files still open.
 - Docs: `01-update-and-delete.md` states the delete ordering contract and correct update-by-query
@@ -201,6 +201,7 @@ feature, to be proposed in its own issue if it is wanted.
 | --- | --- | --- | --- |
 | 2026-12-12 | Accepted | Original decision accepted. | #166 |
 | 2026-12-12 | Amended | PR review: queries are evaluated over the whole index, merges carry admission numbers instead of applying deletes to their sources, ranked queries are rejected after rewriting, and hard deletes precede soft deletes across term and query deletes. | #167 |
+| 2026-12-12 | Amended | 5.0.0 removed the section 4 members and the `LeanCorpus.Options` setting; older `.seg` files with the ranges still load. | #166 |
 | 2026-12-22 | Amended | Adoption carries deletes applied to the sources during a merge instead of rejecting it (ADR036). | 4.3.0 |
 | 2026-12-25 | Amended | An update queues its delete once its document is accepted, and changes made after preparing a commit survive its rollback. | 4.3.0 |
 | 2026-12-25 | Amended | `CreateSnapshot` applies queued deletes, and closing waits for snapshots and refreshes. | 4.3.0 |

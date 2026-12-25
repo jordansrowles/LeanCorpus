@@ -106,6 +106,7 @@ public sealed class MergeEquivalenceTests : IClassFixture<TestDirectoryFixture>
         // Write 6 single-doc segments and delete half.
         using (var writer = new IndexWriter(mmap, new IndexWriterConfig
         {
+            Schema = FieldUsageSchemas.SortAndFacet,
             MaxBufferedDocs = 1,
             MergePolicy = NoMergePolicy.Instance,
         }))
@@ -163,6 +164,7 @@ public sealed class MergeEquivalenceTests : IClassFixture<TestDirectoryFixture>
         string path = SubDir("merge-equivalence-" + name);
         using (var writer = new IndexWriter(new MMapDirectory(path), new IndexWriterConfig
         {
+            Schema = FieldUsageSchemas.SortAndFacet,
             MaxBufferedDocs = 1,
             MergePolicy = NoMergePolicy.Instance,
         }))

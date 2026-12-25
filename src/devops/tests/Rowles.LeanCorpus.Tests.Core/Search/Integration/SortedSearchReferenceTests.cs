@@ -36,18 +36,15 @@ public sealed class SortedSearchReferenceTests : IClassFixture<TestDirectoryFixt
         .. Both(static down => Number(SortField.SortedNumeric("numbers", SortValueSelector.Min, down), static item => item.Numbers)),
         .. Both(static down => Number(SortField.SortedNumeric("numbers", SortValueSelector.Max, down), static item => item.Numbers)),
         .. Both(static down => Number(SortField.Numeric("mixedNumber", down), static item => item.MixedNumber)),
-        .. Both(static down => Number(SortField.Numeric("storedNumber", down), static item => item.StoredNumber)),
         .. Both(static down => Number(SortField.Numeric("absent", down), static _ => [])),
         .. Both(static down => Whole(SortField.Int64("whole", down), static item => item.Whole)),
         .. Both(static down => Whole(SortField.SortedInt64("wholes", SortValueSelector.Min, down), static item => item.Wholes)),
         .. Both(static down => Whole(SortField.SortedInt64("wholes", SortValueSelector.Max, down), static item => item.Wholes)),
         .. Both(static down => Whole(SortField.Int64("mixedWhole", down), static item => item.MixedWhole)),
-        .. Both(static down => Whole(SortField.Int64("storedWhole", down), static item => item.StoredWhole)),
         .. Both(static down => Text(SortField.String("name", down), static item => item.Name)),
         .. Both(static down => Text(new SortField(SortFieldType.String, "names", down), static item => item.Names)),
         .. Both(static down => Text(new SortField(SortFieldType.String, "names", down, SortValueSelector.Max), static item => item.Names)),
         .. Both(static down => Text(SortField.String("mixedName", down), static item => item.MixedName)),
-        .. Both(static down => Text(SortField.String("storedName", down), static item => item.StoredName)),
         .. Both(static down => Distance(SortField.GeoDistance("place", MapOrigin, down), static item => item.Places.Select(static at => GeoEncodingUtils.HaversineDistance(
             MapOrigin.Latitude, MapOrigin.Longitude, GeoEncodingUtils.DecodeLat(GeoEncodingUtils.EncodeLat(at.Y)), GeoEncodingUtils.DecodeLon(GeoEncodingUtils.EncodeLon(at.X)))))),
         .. Both(static down => Distance(SortField.XYDistance("spot", FlatOrigin, down), static item => item.Spots.Select(static at => Math.Sqrt(((double)at.X - FlatOrigin.X) * ((double)at.X - FlatOrigin.X) + ((double)at.Y - FlatOrigin.Y) * ((double)at.Y - FlatOrigin.Y)))))
@@ -117,16 +114,13 @@ public sealed class SortedSearchReferenceTests : IClassFixture<TestDirectoryFixt
     [Theory(DisplayName = "Sorting: Only trustworthy segments from before 4.3 stop early")]
     [InlineData("number", SortFieldType.Numeric, true)]
     [InlineData("numbers", SortFieldType.Numeric, true)]
-    [InlineData("mixedNumber", SortFieldType.Numeric, false)]
-    [InlineData("storedNumber", SortFieldType.Numeric, true)]
+    [InlineData("mixedNumber", SortFieldType.Numeric, true)]
     [InlineData("whole", SortFieldType.Int64, true)]
-    [InlineData("mixedWhole", SortFieldType.Int64, false)]
-    [InlineData("storedWhole", SortFieldType.Int64, true)]
+    [InlineData("mixedWhole", SortFieldType.Int64, true)]
     [InlineData("id", SortFieldType.String, true)]
     [InlineData("name", SortFieldType.String, false)]
     [InlineData("names", SortFieldType.String, false)]
     [InlineData("mixedName", SortFieldType.String, false)]
-    [InlineData("storedName", SortFieldType.String, true)]
     public void SegmentsFromBefore43_StopEarlyOnlyWhenTrustworthy(string name, SortFieldType type, bool trustworthy)
     {
         var field = new SortField(type, name);
@@ -371,7 +365,8 @@ public sealed class SortedSearchReferenceTests : IClassFixture<TestDirectoryFixt
             return hits;
         }
 
-        private IndexWriter Open() => new(Directory, new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance, IndexSort = _sort });
+        /// <summary>Declares sorting only: a field that is also declared for faceting stores more than sorting needs.</summary>
+        private IndexWriter Open() => new(Directory, new IndexWriterConfig { Schema = new IndexSchema { DefaultUsage = FieldUsage.Sort }, MergePolicy = NoMergePolicy.Instance, IndexSort = _sort });
 
         private LeanDocument Create(Random random, int id)
         {
@@ -387,18 +382,14 @@ public sealed class SortedSearchReferenceTests : IClassFixture<TestDirectoryFixt
 
             double[] mixedNumber = Some(1, Number);
             foreach (double value in mixedNumber)
-                document.Add(new NumericField("mixedNumber", value, stored: random.Next(2) == 0, boost: 1, storeDocValues: random.Next(2) == 0));
+                document.Add(new NumericField("mixedNumber", value, stored: random.Next(2) == 0));
             long[] mixedWhole = Some(1, Whole);
             foreach (long value in mixedWhole)
-                document.Add(new Int64Field("mixedWhole", value, stored: random.Next(2) == 0, boost: 1, storeDocValues: random.Next(2) == 0));
+                document.Add(new Int64Field("mixedWhole", value, stored: random.Next(2) == 0));
 
-            // Without values to sort by, text can only be read back when it is stored.
             string[] mixedName = Some(1, Text);
             foreach (string value in mixedName)
-            {
-                bool sortable = random.Next(2) == 0;
-                document.Add(new StringField("mixedName", value, stored: !sortable, boost: 1, storeDocValues: sortable));
-            }
+                document.Add(new StringField("mixedName", value, stored: random.Next(2) == 0));
 
             var item = new Item(id, stones,
                 Add(Some(1, Number), static value => new NumericField("number", value)),

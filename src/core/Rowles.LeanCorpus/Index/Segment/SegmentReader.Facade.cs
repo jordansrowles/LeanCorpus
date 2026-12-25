@@ -526,6 +526,18 @@ public sealed partial class SegmentReader : IDisposable
     public bool TryGetInt64Value(string field, int docId, out long value) { if (TryGetFastState(out var state)) return state.TryGetInt64Value(field, docId, out value); using var lease = AcquireReadLease(); return lease.State.TryGetInt64Value(field, docId, out value); }
     public bool TryGetSortedDocValue(string field, int docId, out string value) { if (TryGetFastState(out var state)) return state.TryGetSortedDocValue(field, docId, out value); using var lease = AcquireReadLease(); return lease.State.TryGetSortedDocValue(field, docId, out value); }
     public bool TryGetSortedDocOrdinal(string field, int docId, out int ordinal) { if (TryGetFastState(out var state)) return state.TryGetSortedDocOrdinal(field, docId, out ordinal); using var lease = AcquireReadLease(); return lease.State.TryGetSortedDocOrdinal(field, docId, out ordinal); }
+    internal bool TryGetSortedSetView(string field, int docId, out DocValuesView<string> values)
+    {
+        if (TryGetFastState(out var state))
+        {
+            values = state.GetSortedSetView(field, docId);
+            return values.Count > 0;
+        }
+        bool found = TryGetSortedSetDocValues(field, docId, out var owned);
+        values = new DocValuesView<string>(owned);
+        return found;
+    }
+
     public bool TryGetSortedSetDocValues(string field, int docId, out IReadOnlyList<string> values)
     {
         using var lease = AcquireReadLease();
@@ -573,6 +585,18 @@ public sealed partial class SegmentReader : IDisposable
         ordinals = view.ToArray();
         return true;
     }
+    internal bool TryGetSortedNumericView(string field, int docId, out DocValuesView<double> values)
+    {
+        if (TryGetFastState(out var state))
+        {
+            values = state.GetSortedNumericView(field, docId);
+            return values.Count > 0;
+        }
+        bool found = TryGetSortedNumericDocValues(field, docId, out var owned);
+        values = new DocValuesView<double>(owned);
+        return found;
+    }
+
     public bool TryGetSortedNumericDocValues(string field, int docId, out IReadOnlyList<double> values)
     {
         using var lease = AcquireReadLease();
@@ -580,6 +604,18 @@ public sealed partial class SegmentReader : IDisposable
         values = view.ToArray();
         return true;
     }
+    internal bool TryGetSortedInt64View(string field, int docId, out DocValuesView<long> values)
+    {
+        if (TryGetFastState(out var state))
+        {
+            values = state.GetSortedInt64View(field, docId);
+            return values.Count > 0;
+        }
+        bool found = TryGetSortedInt64DocValues(field, docId, out var owned);
+        values = new DocValuesView<long>(owned);
+        return found;
+    }
+
     public bool TryGetSortedInt64DocValues(string field, int docId, out IReadOnlyList<long> values)
     {
         using var lease = AcquireReadLease();

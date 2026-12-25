@@ -220,7 +220,7 @@ public sealed class CodecCatalogTests
         var expected = new (string FileName, int? Version)[]
         {
             ("seg_1.dic", 1),
-            ("seg_1.pos", 4),
+            ("seg_1.pos", 5),
             ("seg_1.nrm", 3),
             ("seg_1.fln", 2),
             ("seg_1.fdt", 5),

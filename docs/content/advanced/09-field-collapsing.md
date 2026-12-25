@@ -10,7 +10,19 @@ var hits = searcher.SearchWithCollapse(
     new TermQuery("body", "laptop"), topN: 10, collapse);
 ```
 
-The collapse field must be backed by `SortedDocValues`. `StringField` and `TextField` both populate sorted doc values by default.
+The collapse field must be a `StringField` declared with `FieldUsage.Sort`, which builds its
+`SortedDocValues`. Collapsing on a field written without that usage throws `FieldUsageException`:
+
+```csharp
+var schema = new IndexSchema();
+schema.Add(new FieldMapping("category", FieldType.String) { Usage = FieldUsage.Sort });
+var config = new IndexWriterConfig { Schema = schema };
+```
+
+`TextField` builds no sorted doc values. To collapse on analysed text, also index the value as a
+separate keyword field (for example `category-key` as a `StringField`) and declare that field. See
+[declaring field usage](../index-management/07-docvalues.md#declaring-field-usage); a usage added to a
+field that already holds documents applies to new documents only, so reindex the older ones.
 
 ## Collapse modes
 

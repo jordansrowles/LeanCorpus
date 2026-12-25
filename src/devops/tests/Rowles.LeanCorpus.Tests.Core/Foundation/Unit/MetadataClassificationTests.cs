@@ -43,7 +43,8 @@ public sealed class MetadataClassificationTests
             TestArea.Index or TestArea.Linq or TestArea.Mapping or TestArea.Search or
             TestArea.Serialisation or TestArea.Store or TestArea.TextIntegration or TestArea.Util or
             TestArea.Analysers or TestArea.Filters or TestArea.Stemmers or TestArea.Tokenisers or
-            TestArea.Dictionaries or TestArea.Languages));
+            TestArea.Dictionaries or TestArea.Languages or TestArea.Server or TestArea.Orchard or
+            TestArea.Functional or TestArea.Performance));
     }
 
     [Fact]

@@ -33,7 +33,7 @@ public sealed class ConcurrentFieldCoverageTests : IDisposable
     public void AddDocumentsConcurrent_PreservesVectors()
     {
         var directory = new MMapDirectory(_dir);
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig { MaxBufferedDocs = 500 }))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MaxBufferedDocs = 500 }))
         {
             var docs = new List<LeanDocument>();
             for (int i = 0; i < 32; i++)
@@ -63,7 +63,7 @@ public sealed class ConcurrentFieldCoverageTests : IDisposable
     public void AddDocument_PreservesVectorsThroughDwptPool()
     {
         var directory = new MMapDirectory(_dir);
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig { IndexingConcurrency = 4, MaxBufferedDocs = 100 }))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, IndexingConcurrency = 4, MaxBufferedDocs = 100 }))
         {
             for (int i = 0; i < 64; i++)
             {
@@ -91,7 +91,7 @@ public sealed class ConcurrentFieldCoverageTests : IDisposable
     public void AddDocumentsConcurrent_PreservesGeoPoints()
     {
         var directory = new MMapDirectory(_dir);
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig { MaxBufferedDocs = 500 }))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MaxBufferedDocs = 500 }))
         {
             var docs = new List<LeanDocument>
             {
@@ -120,7 +120,7 @@ public sealed class ConcurrentFieldCoverageTests : IDisposable
     public void AddDocumentsConcurrent_PopulatesSortedDocValuesForStringFields()
     {
         var directory = new MMapDirectory(_dir);
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig { MaxBufferedDocs = 500 }))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MaxBufferedDocs = 500 }))
         {
             var docs = new List<LeanDocument>();
             for (int i = 0; i < 20; i++)

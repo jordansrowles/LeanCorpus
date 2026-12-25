@@ -1,0 +1,88 @@
+@* The server's effective limits and supported features, read from its capabilities. Read-only: paths, credentials
+   and other private configuration are not part of the capabilities, so nothing here needs redacting. *@
+@using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing
+@implements IDisposable
+@inject ServerTools Tools
+
+<section class="lc-settings" aria-labelledby="server-settings" data-section="server-settings">
+    <h2 id="server-settings">Server settings</h2>
+    <FailureMessage Failure="_failure" RequestId="@_requestId" Summary="The server's settings could not be read." />
+    @if (_capabilities is { } capabilities)
+    {
+        <p class="lc-note">Limits apply to every request. Change them in the server's configuration and restart it.</p>
+        <div class="lc-scroll" role="region" aria-label="Limits" tabindex="0">
+            <table class="lc-table" data-table="limits">
+                <thead><tr><th scope="col">Limit</th><th scope="col">Value</th></tr></thead>
+                <tbody>
+                    @foreach ((string name, long value) in capabilities.Limits.OrderBy(static limit => limit.Key, StringComparer.Ordinal))
+                    {
+                        <tr data-limit="@name"><td><code>@name</code></td><td>@FormatLimit(name, value)</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <h3>Supported features</h3>
+        <dl class="lc-pairs lc-feature-lists">
+            <dt>Field types</dt><dd>@List(capabilities.FieldTypes)</dd>
+            <dt>Queries</dt><dd>@List(capabilities.QueryKinds)</dd>
+            <dt>Facets</dt><dd>@List(capabilities.FacetKinds)</dd>
+            <dt>Aggregations</dt><dd>@List(capabilities.AggregationKinds ?? [])</dd>
+            <dt>Analysers</dt><dd>@List(capabilities.Analysers)</dd>
+            <dt>Tokenisers</dt><dd>@List(capabilities.Tokenisers)</dd>
+            <dt>Character filters</dt><dd>@List(capabilities.CharacterFilters)</dd>
+            <dt>Token filters</dt><dd>@List(capabilities.TokenFilters)</dd>
+            <dt>Normalisers</dt><dd>@List(capabilities.Normalisers)</dd>
+            <dt>Similarities</dt><dd>@List(capabilities.Similarities)</dd>
+            <dt>Date formats</dt><dd>@List(capabilities.DateFormats)</dd>
+        </dl>
+    }
+    else if (_unavailable)
+    {
+        <p class="lc-empty" data-section-unavailable="server-settings">This host does not provide server settings.</p>
+    }
+    else if (_failure is null)
+    {
+        <LoadingState Text="Reading the server's settings…" />
+    }
+</section>
+
+@code {
+    private readonly RequestGate _gate = new();
+    private ServerCapabilities? _capabilities;
+    private ApiFailure? _failure;
+    private string? _requestId;
+    private bool _unavailable;
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        CancellationToken token = _gate.Next();
+        ServiceResult<ServerCapabilities>? result = await Tools.ReadCapabilitiesAsync(token);
+        if (token.IsCancellationRequested)
+            return;
+        if (result is null)
+        {
+            _unavailable = true;
+            return;
+        }
+        _capabilities = result.Value;
+        _failure = result.Failure;
+        _requestId = result.Metadata.RequestId;
+    }
+
+    /// <inheritdoc />
+    public void Dispose() => _gate.Dispose();
+
+    // Limit names carry their unit: sizes end in Bytes and durations are reported in milliseconds.
+    private static string FormatLimit(string name, long value) =>
+        name.EndsWith("Bytes", StringComparison.Ordinal) ? DisplayFormat.Bytes(value)
+        : name.EndsWith("KeepAlive", StringComparison.Ordinal) || name.EndsWith("Duration", StringComparison.Ordinal) ? TimeSpan.FromMilliseconds(value).ToString("c", CultureInfo.InvariantCulture)
+        : DisplayFormat.Count(value);
+
+    private static string List<T>(IEnumerable<T> values)
+    {
+        string[] names = values.Select(static value => value?.ToString() ?? string.Empty).Where(static name => name.Length > 0).ToArray();
+        return names.Length == 0 ? "None" : string.Join(", ", names);
+    }
+}

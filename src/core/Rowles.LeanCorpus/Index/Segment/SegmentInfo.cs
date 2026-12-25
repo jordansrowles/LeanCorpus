@@ -66,6 +66,13 @@ public sealed class SegmentInfo
     public List<string> FieldNames { get; init; } = [];
 
     /// <summary>
+    /// The usage each field in this segment was written with, stored-only fields included (ADR060).
+    /// Null when the segment was written before usages were recorded; queries then rely on the
+    /// structures the segment happens to hold.
+    /// </summary>
+    public Dictionary<string, Rowles.LeanCorpus.Index.Indexer.FieldUsage>? FieldUsages { get; init; }
+
+    /// <summary>
     /// Serialised index sort fields for this segment. Null if the segment is unsorted.
     /// Each entry is "Type:FieldName:Descending" (e.g. "Numeric:price:True").
     /// </summary>
@@ -93,21 +100,6 @@ public sealed class SegmentInfo
     /// </summary>
     public int? DelGeneration { get; set; }
 
-    /// <summary>
-    /// Inclusive lower bound of the sequence numbers assigned to documents in this segment.
-    /// Only set when sequence number tracking is enabled.
-    /// </summary>
-    [RemoveIn("5.0.0")]
-    [Obsolete("Sequence ranges record flush order, not admission order, and nothing reads them. They will be removed in 5.0; see ADR061.")]
-    public long? MinSequenceNumber { get; set; }
-
-    /// <summary>
-    /// Inclusive upper bound of the sequence numbers assigned to documents in this segment.
-    /// Only set when sequence number tracking is enabled.
-    /// </summary>
-    [RemoveIn("5.0.0")]
-    [Obsolete("Sequence ranges record flush order, not admission order, and nothing reads them. They will be removed in 5.0; see ADR061.")]
-    public long? MaxSequenceNumber { get; set; }
 
     /// <summary>Gets the smallest soft-delete timestamp (Unix milliseconds) among live soft-deleted docs, or null if none exist.</summary>
     public long? EarliestSoftDeleteTimestamp { get; set; }
@@ -180,6 +172,9 @@ public sealed class SegmentInfo
         IsCompoundFile = IsCompoundFile,
         PositionContract = PositionContract,
         FieldNames = [.. FieldNames],
+        FieldUsages = FieldUsages is null
+            ? null
+            : new Dictionary<string, Rowles.LeanCorpus.Index.Indexer.FieldUsage>(FieldUsages, StringComparer.Ordinal),
         IndexSortFields = IndexSortFields is null ? null : [.. IndexSortFields],
         VectorFields = VectorFields.Select(static field => new VectorFieldInfo
         {
@@ -197,10 +192,6 @@ public sealed class SegmentInfo
             Kind = field.Kind
         }).ToList(),
         DelGeneration = DelGeneration,
-#pragma warning disable CS0618 // Deprecated sequence ranges stay supported until 5.0 (ADR061).
-        MinSequenceNumber = MinSequenceNumber,
-        MaxSequenceNumber = MaxSequenceNumber,
-#pragma warning restore CS0618
         EarliestSoftDeleteTimestamp = EarliestSoftDeleteTimestamp
     };
 
@@ -233,17 +224,6 @@ public sealed class SegmentInfo
             throw new InvalidDataException($"Segment '{SegmentId}' has invalid PositionContract={PositionContract}.");
         if (EarliestSoftDeleteTimestamp is < 0)
             throw new InvalidDataException($"Segment '{SegmentId}' has a negative earliest soft-delete timestamp.");
-#pragma warning disable CS0618 // Deprecated sequence ranges stay supported until 5.0 (ADR061).
-        if (MinSequenceNumber.HasValue != MaxSequenceNumber.HasValue)
-            throw new InvalidDataException($"Segment '{SegmentId}' has an incomplete sequence-number range.");
-        if (MinSequenceNumber is long minSequenceNumber && MaxSequenceNumber is long maxSequenceNumber)
-        {
-            if (minSequenceNumber < 0 || maxSequenceNumber < 0)
-                throw new InvalidDataException($"Segment '{SegmentId}' has a negative sequence-number range [{minSequenceNumber},{maxSequenceNumber}].");
-            if (minSequenceNumber > maxSequenceNumber)
-                throw new InvalidDataException($"Segment '{SegmentId}' has MinSequenceNumber={minSequenceNumber} greater than MaxSequenceNumber={maxSequenceNumber}.");
-        }
-#pragma warning restore CS0618
 
         if (FieldNames is null)
             throw new InvalidDataException($"Segment '{SegmentId}' has a null FieldNames list.");
@@ -300,6 +280,33 @@ public sealed class SegmentInfo
             spatialField.Validate();
             if (!spatialFieldNames.Add(spatialField.FieldName))
                 throw new InvalidDataException($"Segment '{SegmentId}' contains duplicate spatial metadata for field '{spatialField.FieldName}'.");
+        }
+
+        ValidateFieldUsages();
+    }
+
+    /// <summary>
+    /// A usage record covers every indexed field of the segment with a defined usage (ADR060). Extra
+    /// entries, such as stored-only fields, are allowed; a null record marks a segment written before
+    /// usages were recorded. A missing indexed field would let queries treat it as absent from the
+    /// segment, so it is rejected rather than trusted.
+    /// </summary>
+    private void ValidateFieldUsages()
+    {
+        if (FieldUsages is null)
+            return;
+
+        foreach (var (field, usage) in FieldUsages)
+        {
+            ValidateFieldName(field, $"Segment '{SegmentId}' field usages");
+            if ((usage & ~Rowles.LeanCorpus.Index.Indexer.FieldUsages.All) != 0)
+                throw new InvalidDataException($"Segment '{SegmentId}' records an unknown usage {(int)usage} for field '{field}'.");
+        }
+
+        foreach (string field in FieldNames)
+        {
+            if (!FieldUsages.ContainsKey(field))
+                throw new InvalidDataException($"Segment '{SegmentId}' has no usage recorded for indexed field '{field}'.");
         }
     }
 

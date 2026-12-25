@@ -244,7 +244,7 @@ public sealed class MeterMetricsCollectorTests : IDisposable
         public Meter Create(MeterOptions options)
         {
             Assert.Equal("Rowles.LeanCorpus", options.Name);
-            Assert.Null(options.Version);
+            Assert.Equal("5.0.0", options.Version);
             return Meter;
         }
 

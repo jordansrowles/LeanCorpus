@@ -27,7 +27,7 @@ public class CollapsingTests : IDisposable
 
     private void IndexArticles()
     {
-        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig());
+        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
 
         // Multiple articles per category
         AddArticle(writer, "Cat Care 101", "pets", 0.9f);
@@ -127,7 +127,7 @@ public class CollapsingTests : IDisposable
     public void Collapse_SingleGroupField_ReturnsSingleResult()
     {
         // Index docs all with same category
-        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig());
+        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         for (int i = 0; i < 5; i++)
         {
             var doc = new LeanDocument();
@@ -153,7 +153,7 @@ public class CollapsingTests : IDisposable
     [Fact(DisplayName = "Collapse: Multi Valued Field Uses Minimum Value")]
     public void Collapse_MultiValuedField_UsesMinimumValue()
     {
-        using (var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig()))
+        using (var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             var doc1 = new LeanDocument();
             doc1.Add(new TextField("body", "common"));

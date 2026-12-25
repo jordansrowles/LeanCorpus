@@ -1,10 +1,31 @@
 using System.Security.Cryptography;
+using Rowles.LeanCorpus.Analysis;
+using Rowles.LeanCorpus.Analysis.Analysers;
+using Rowles.LeanCorpus.Analysis.Tokenisers;
 
 namespace Rowles.LeanCorpus.Benchmarks;
 
 /// <summary>Finds repository lexicons and records their identity in benchmark evidence.</summary>
 internal static class TextLexicons
 {
+    /// <summary>Creates the benchmark pipeline, supplying the historical Chinese dictionary explicitly.</summary>
+    public static IAnalyser CreateAnalyser(string language)
+    {
+        if (language is "ja" or "zh")
+        {
+            string path = RequireAndRecord(language, language == "ja" ? "japanese.jlc" : "chinese-dict.txt");
+            if (language == "zh")
+            {
+                // Preserve the internal comparison's input and longest-match segmentation after
+                // removal of the factory fallback. Production callers should use LanguageLexicon.
+                using var stream = File.OpenRead(path);
+                return new LanguageAnalyser(ChineseLexiconTokeniser.FromStream(stream), StopWords.Chinese, stemmer: null);
+            }
+        }
+
+        return AnalyserFactory.Create(language);
+    }
+
     /// <summary>Returns <c>lexicons/&lt;relative&gt;</c> under the repository root, or fails setup when it is absent.</summary>
     public static string Require(string relativePath)
     {

@@ -43,7 +43,7 @@ public sealed class SortedNumericResolutionTests : IClassFixture<TestDirectoryFi
     {
         string path = Path.Combine(_fixture.Path, $"ranking-{int64}-{selector}-{descending}");
         using (var directory = new MMapDirectory(path))
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance }))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MergePolicy = NoMergePolicy.Instance }))
         {
             for (int id = 0; id < DocumentCount; id++)
             {
@@ -108,7 +108,7 @@ public sealed class SortedNumericResolutionTests : IClassFixture<TestDirectoryFi
     {
         string path = Path.Combine(_fixture.Path, $"allocation-{count}");
         using (var directory = new MMapDirectory(path))
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             for (int id = 0; id < count; id++)
             {

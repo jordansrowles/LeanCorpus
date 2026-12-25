@@ -1,5 +1,4 @@
-﻿using Rowles.LeanCorpus.Annotations;
-namespace Rowles.LeanCorpus.Search.Queries;
+﻿namespace Rowles.LeanCorpus.Search.Queries;
 
 /// <summary>
 /// Combines sub-queries with MUST, SHOULD, and MUST_NOT clauses.
@@ -9,22 +8,11 @@ namespace Rowles.LeanCorpus.Search.Queries;
 public sealed class BooleanQuery : Query
 {
     private readonly List<BooleanClause> _clauses;
-    private readonly bool _frozen;
 
-    private BooleanQuery(List<BooleanClause> clauses, int minimumNumberShouldMatch, bool frozen)
+    private BooleanQuery(List<BooleanClause> clauses, int minimumNumberShouldMatch)
     {
         _clauses = clauses;
         MinimumNumberShouldMatch = minimumNumberShouldMatch;
-        _frozen = frozen;
-    }
-
-    /// <summary>Initialises a new, mutable <see cref="BooleanQuery"/>.</summary>
-    [RemoveIn("5.0.0")]
-    [Obsolete("Construct a BooleanQuery via BooleanQuery.Builder instead. Direct mutation will be removed in a future version.")]
-    public BooleanQuery()
-    {
-        _clauses = [];
-        _frozen = false;
     }
 
     /// <inheritdoc/>
@@ -36,21 +24,6 @@ public sealed class BooleanQuery : Query
 
     /// <summary>Gets the minimum number of SHOULD clauses that a document must match.</summary>
     public int MinimumNumberShouldMatch { get; }
-
-    /// <summary>
-    /// Adds a sub-query with the specified occurrence type.
-    /// </summary>
-    /// <param name="query">The sub-query to add.</param>
-    /// <param name="occur">How this clause participates in matching and scoring.</param>
-    /// <exception cref="InvalidOperationException">Thrown when the query has been frozen via <see cref="Builder.Build"/>.</exception>
-    [RemoveIn("5.0.0")]
-    [Obsolete("Use BooleanQuery.Builder.Add() and Build() instead. Direct mutation will be removed in a future version.")]
-    public void Add(Query query, Occur occur)
-    {
-        if (_frozen)
-            throw new InvalidOperationException("This BooleanQuery has been frozen and cannot be modified. Use BooleanQuery.Builder to create a new query.");
-        _clauses.Add(new BooleanClause(query, occur));
-    }
 
     /// <inheritdoc/>
     public override bool Equals(object? obj) =>
@@ -135,7 +108,7 @@ public sealed class BooleanQuery : Query
         /// <returns>An immutable <see cref="BooleanQuery"/> containing the added clauses.</returns>
         public BooleanQuery Build()
         {
-            var query = new BooleanQuery([.. _clauses], _minimumNumberShouldMatch, frozen: true)
+            var query = new BooleanQuery([.. _clauses], _minimumNumberShouldMatch)
             {
                 Boost = _boost,
             };

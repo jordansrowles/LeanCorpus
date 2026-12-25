@@ -36,6 +36,7 @@ public sealed class BrowserTestWorkflowContractTests
             .Order(StringComparer.OrdinalIgnoreCase));
         Assert.Contains("server-orchard", targets.Select(static target => target.Suite), StringComparer.OrdinalIgnoreCase);
         Assert.DoesNotContain("server-orchard-functional", targets.Select(static target => target.Suite), StringComparer.OrdinalIgnoreCase);
+        Assert.DoesNotContain("server-studio-functional", targets.Select(static target => target.Suite), StringComparer.OrdinalIgnoreCase);
         Assert.DoesNotContain("docs-site", targets.Select(static target => target.Suite), StringComparer.OrdinalIgnoreCase);
     }
 
@@ -158,6 +159,7 @@ public sealed class BrowserTestWorkflowContractTests
         string genericWindows = GetJobBlock(workflow, "windows-tests");
         string orchardLinux = GetJobBlock(workflow, "orchard-browser-linux");
         string orchardWindows = GetJobBlock(workflow, "orchard-browser-windows");
+        string studioLinux = GetJobBlock(workflow, "studio-browser-linux");
         string coverage = GetJobBlock(workflow, "coverage");
         string docs = GetJobBlock(workflow, "docs-site");
 
@@ -165,10 +167,16 @@ public sealed class BrowserTestWorkflowContractTests
         {
             Assert.Contains("test all --ci", genericJob, StringComparison.Ordinal);
             Assert.DoesNotContain("server-orchard-functional", genericJob, StringComparison.Ordinal);
+            Assert.DoesNotContain("server-studio-functional", genericJob, StringComparison.Ordinal);
             Assert.DoesNotContain("Install Playwright", genericJob, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("playwright.ps1", genericJob, StringComparison.OrdinalIgnoreCase);
         }
 
+        Assert.Contains("'studio-browser-linux'", GetJobCondition(workflow, "studio-browser-linux"), StringComparison.Ordinal);
+        Assert.Contains("test server-studio-functional --ci --framework '${{ matrix.framework }}'", studioLinux, StringComparison.Ordinal);
+        Assert.Equal(["net10.0", "net11.0"], GetFrameworkMatrix(studioLinux));
+        Assert.Contains("Upload Studio browser test artefacts", studioLinux, StringComparison.Ordinal);
+        Assert.Contains("artifacts/test/runs", studioLinux, StringComparison.Ordinal);
         Assert.Contains("'linux-tests'", GetJobCondition(workflow, "linux-tests"), StringComparison.Ordinal);
         Assert.Contains("'coverage'", GetJobCondition(workflow, "coverage"), StringComparison.Ordinal);
         Assert.Contains("'orchard-browser-linux'", GetJobCondition(workflow, "orchard-browser-linux"), StringComparison.Ordinal);
@@ -191,6 +199,7 @@ public sealed class BrowserTestWorkflowContractTests
         {
             ["browser"] = ["engine-browser-linux"],
             ["server-orchard-functional"] = ["orchard-browser-linux", "orchard-browser-windows"],
+            ["server-studio-functional"] = ["studio-browser-linux"],
             ["docs-site"] = ["docs-site"]
         };
         string engineBrowser = GetJobBlock(workflow, "engine-browser-linux");
@@ -228,6 +237,7 @@ public sealed class BrowserTestWorkflowContractTests
         }
         Assert.Contains("mcr.microsoft.com/playwright/dotnet:v" + packageVersion + "-noble", orchardLinux, StringComparison.Ordinal);
         Assert.Contains("container:", orchardLinux, StringComparison.Ordinal);
+        Assert.Contains("mcr.microsoft.com/playwright/dotnet:v" + packageVersion + "-noble", studioLinux, StringComparison.Ordinal);
         Assert.Contains("runs-on: ubuntu-24.04", docs, StringComparison.Ordinal);
         Assert.DoesNotContain("container:", docs, StringComparison.Ordinal);
         Assert.DoesNotContain("mcr.microsoft.com/playwright/dotnet:", docs, StringComparison.Ordinal);

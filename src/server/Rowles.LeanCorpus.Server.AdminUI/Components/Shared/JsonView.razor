@@ -1,0 +1,36 @@
+@* Shows JSON as indented source text. Values are written from the parsed element, so numbers keep their exact text. *@
+@if (_text is not null)
+{
+    <pre class="lc-json" tabindex="0" aria-label="@(Label ?? "JSON")">@_text</pre>
+    @if (_truncated)
+    {
+        <p class="lc-note">Showing the first @MaximumCharacters.ToString("N0", CultureInfo.CurrentCulture) characters.</p>
+    }
+}
+
+@code {
+    private string? _text;
+    private bool _truncated;
+
+    /// <summary>Most characters rendered.</summary>
+    public const int MaximumCharacters = 262_144;
+
+    /// <summary>The JSON to show.</summary>
+    [Parameter] public JsonElement? Value { get; set; }
+
+    /// <summary>Accessible label for the region.</summary>
+    [Parameter] public string? Label { get; set; }
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        if (Value is not { } value || value.ValueKind == JsonValueKind.Undefined)
+        {
+            _text = null;
+            return;
+        }
+        string text = JsonText.Indented(value);
+        _truncated = text.Length > MaximumCharacters;
+        _text = _truncated ? text[..MaximumCharacters] : text;
+    }
+}
