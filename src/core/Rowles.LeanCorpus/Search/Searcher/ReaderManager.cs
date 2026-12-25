@@ -13,6 +13,9 @@ public sealed class ReaderManager<TReader> : IDisposable
     private readonly TimeSpan _refreshInterval;
     private readonly Lock _lock = new();
     private readonly Lock _refreshLock = new();
+    // Readers that a refresh is closing without a lock. Disposal waits for them. Guarded by _lock.
+    private readonly List<ClosingReader> _closing = [];
+    private bool _closed;
     private readonly CancellationTokenSource _cts = new();
     private readonly List<ReaderRef> _readers = [];
     private volatile ReaderRef _current;
@@ -172,11 +175,20 @@ public sealed class ReaderManager<TReader> : IDisposable
         bool refreshed = TryRefresh(background, out var unused, out var failure);
         try
         {
-            unused?.Retire();
+            unused?.Reader.Retire();
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
         {
             failure = RecordRefreshFailure(ex);
+        }
+        finally
+        {
+            if (unused is not null)
+            {
+                lock (_lock)
+                    _closing.Remove(unused);
+                unused.Done.Set();
+            }
         }
 
         if (failure is not null)
@@ -184,7 +196,7 @@ public sealed class ReaderManager<TReader> : IDisposable
         return refreshed;
     }
 
-    private bool TryRefresh(bool background, out ReaderRef? unused, out ReaderRefreshFailedEventArgs? failure)
+    private bool TryRefresh(bool background, out ClosingReader? unused, out ReaderRefreshFailedEventArgs? failure)
     {
         unused = null;
         failure = null;
@@ -207,15 +219,18 @@ public sealed class ReaderManager<TReader> : IDisposable
                 var next = new ReaderRef(replacement, this);
                 lock (_lock)
                 {
+                    _readers.Add(next);
                     if (Volatile.Read(ref _disposed) != 0)
                     {
-                        unused = next;
+                        // Disposal is waiting for the refresh lock and closes this reader with the others, unless the
+                        // refresh factory itself disposed the manager.
+                        if (_closed)
+                            unused = StartClosing(next);
                         return false;
                     }
 
-                    _readers.Add(next);
                     _current = next;
-                    unused = current;
+                    unused = StartClosing(current);
                 }
 
                 Interlocked.Increment(ref _refreshes);
@@ -269,16 +284,40 @@ public sealed class ReaderManager<TReader> : IDisposable
         // Drain executing refreshes instead of waiting for that idle continuation.
         // TryRefresh uses this same lock and rejects work once disposal has begun.
         ReaderRef[] readers;
+        ClosingReader[] closing;
         lock (_refreshLock)
         {
             _cts.Dispose();
             lock (_lock)
+            {
                 readers = [.. _readers];
+                closing = [.. _closing];
+                _closed = true;
+            }
         }
 
         foreach (var reader in readers)
             reader.Retire();
+
+        // Closing a searcher waits for its file check. If this is that check's damage callback, it must not wait in turn.
+        if (Index.FileContentChecker.IsCheckThread)
+            return;
+        foreach (var reader in closing)
+        {
+            if (reader.Thread != Thread.CurrentThread)
+                reader.Done.Wait();
+        }
     }
+
+    // Called with _lock held.
+    private ClosingReader StartClosing(ReaderRef reader)
+    {
+        var closing = new ClosingReader(reader, Thread.CurrentThread, new ManualResetEventSlim());
+        _closing.Add(closing);
+        return closing;
+    }
+
+    private sealed record ClosingReader(ReaderRef Reader, Thread Thread, ManualResetEventSlim Done);
 
     private async Task RefreshLoop(CancellationToken cancellationToken)
     {

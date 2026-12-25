@@ -418,9 +418,10 @@ public sealed class BackgroundFileCheckTests(BackgroundFileCheckTests.IndexFixtu
     }
 
     [Theory(DisplayName = "File check: A callback may use the manager while the manager lets go of the searcher")]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Callback_MayUseTheManagerWhileItReleasesTheSearcher(bool refresh)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Callback_MayUseTheManagerWhileItReleasesTheSearcher(bool refresh, bool dispose)
     {
         string path = indices.Copy();
         using var writer = new IndexWriter(new MMapDirectory(path), new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance });
@@ -441,6 +442,8 @@ public sealed class BackgroundFileCheckTests(BackgroundFileCheckTests.IndexFixtu
                 Thread.Sleep(300);
                 manager!.GetDiagnostics();
                 Record.Exception(() => manager.MaybeRefresh());
+                if (dispose)
+                    manager.Dispose();
             },
         };
         manager = new SearcherManager(new MMapDirectory(path), new SearcherManagerConfig { SearcherConfig = config, RefreshInterval = TimeSpan.FromHours(1) });

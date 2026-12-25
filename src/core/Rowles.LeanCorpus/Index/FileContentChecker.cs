@@ -18,6 +18,7 @@ internal sealed class FileContentChecker : IDisposable
     private readonly Action<DamagedFile, bool> _damaged;
     private readonly CancellationTokenSource _cancellation = new();
     private readonly Thread _thread;
+    [ThreadStatic] private static bool t_isCheckThread;
     private int _disposed;
 
     /// <param name="directory">The index directory.</param>
@@ -45,6 +46,9 @@ internal sealed class FileContentChecker : IDisposable
         };
     }
 
+    /// <summary>Whether the calling thread is one that checks files, as it is in a damage callback.</summary>
+    internal static bool IsCheckThread => t_isCheckThread;
+
     // The check outlives the call that opened the searcher, so it must not keep that call's context.
     internal void Start() => _thread.UnsafeStart();
 
@@ -65,6 +69,7 @@ internal sealed class FileContentChecker : IDisposable
 
     private void Run()
     {
+        t_isCheckThread = true;
         var token = _cancellation.Token;
         var record = _directory.CheckedFiles;
         bool entered = false;
