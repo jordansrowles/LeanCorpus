@@ -207,6 +207,13 @@ internal sealed class IndexHarness : IDisposable
         Assert.Equal(expectedIds, actualIds);
     }
 
+    public void AssertLinq(LinqSpec query, IReadOnlyDictionary<string, ModelDocument> committed)
+    {
+        using var directory = new MMapDirectory(_indexPath);
+        using var searcher = new IndexSearcher(directory);
+        query.AssertSameAnswers(ModelDocumentMap.Open(searcher), committed.Values.AsQueryable());
+    }
+
     public void Dispose()
     {
         if (_disposed)

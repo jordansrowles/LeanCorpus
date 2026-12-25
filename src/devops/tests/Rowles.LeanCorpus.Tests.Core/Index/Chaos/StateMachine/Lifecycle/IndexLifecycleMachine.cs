@@ -14,10 +14,14 @@ internal sealed class IndexLifecycleMachine : Machine<IndexHarness, IndexModel>
             .ToArray();
 
     private readonly bool _mergeAndCheckFiles;
+    private readonly bool _linq;
 
     // The extra steps are opt in, because they would change what the recorded replay seeds generate.
-    public IndexLifecycleMachine(bool mergeAndCheckFiles = false) : base(MaxTraceLength)
-        => _mergeAndCheckFiles = mergeAndCheckFiles;
+    public IndexLifecycleMachine(bool mergeAndCheckFiles = false, bool linq = false) : base(MaxTraceLength)
+    {
+        _mergeAndCheckFiles = mergeAndCheckFiles;
+        _linq = linq;
+    }
 
     public override Arbitrary<Setup<IndexHarness, IndexModel>> Setup =>
         Arb.ToArbitrary(Gen.Fresh(static () => (Setup<IndexHarness, IndexModel>)new IndexLifecycleSetup()));
@@ -42,6 +46,13 @@ internal sealed class IndexLifecycleMachine : Machine<IndexHarness, IndexModel>
             choices.Add((15, Constant(new FinishFileCheckOperation())));
             choices.Add((10, Gen.Select(Gen.Choose(0, 100_000), static choice =>
                 (Operation<IndexHarness, IndexModel>)new CheckDamagedCopyOperation(choice))));
+            choices.Add((10, Constant(new ForceMergeOperation())));
+        }
+
+        if (_linq)
+        {
+            choices.Add((60, LinqSpec.Generator.Select(static query =>
+                (Operation<IndexHarness, IndexModel>)new LinqOperation(query))));
             choices.Add((10, Constant(new ForceMergeOperation())));
         }
 
