@@ -14,24 +14,23 @@ namespace Rowles.LeanCorpus.Codecs.TermDictionary;
 internal static class TermDictionaryWriter
 {
     internal static void Write(string filePath, List<string> sortedTerms, Dictionary<string, long> postingsOffsets,
-        bool durable = false, bool dropPageCache = false, CodecCatalog? catalog = null)
+        bool durable = false, CodecCatalog? catalog = null)
     {
         var blob = BuildFst(sortedTerms, postingsOffsets);
-        WriteBlob(filePath, blob, durable, dropPageCache, catalog);
+        WriteBlob(filePath, blob, durable, catalog);
     }
 
     /// <summary>
     /// Writes a pre-built FST blob to a dictionary file.
     /// </summary>
-    internal static void WriteBlob(string filePath, byte[] fstBlob, bool durable = false, bool dropPageCache = false, CodecCatalog? catalog = null)
+    internal static void WriteBlob(string filePath, byte[] fstBlob, bool durable = false, CodecCatalog? catalog = null)
     {
         var descriptor = (catalog ?? CodecCatalog.Default).GetFile("leancorpus.term-dictionary.data");
         CodecFileWriter.WriteAtomically(
             filePath,
             descriptor,
             durable,
-            body => body.WriteBytes(fstBlob),
-            dropPageCache);
+            body => body.WriteBytes(fstBlob));
     }
 
     private static byte[] BuildFst(List<string> sortedTerms, Dictionary<string, long> postingsOffsets)
