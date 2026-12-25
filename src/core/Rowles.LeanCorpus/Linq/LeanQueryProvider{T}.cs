@@ -233,13 +233,10 @@ public sealed class LeanQueryProvider<TDocument> : IQueryProvider, ILinqListProv
             return [];
 
         int topN = (int)needed;
-        var found = (_searchOptions, plan.Sorts.Count) switch
-        {
-            (null, 0) => _searcher.Search(query, topN),
-            (null, _) => _searcher.Search(query, topN, plan.Sorts, SearchOptions.Default),
-            (_, 0) => _searcher.Search(query, topN, _searchOptions),
-            _ => _searcher.Search(query, topN, plan.Sorts, _searchOptions),
-        };
+        var options = _searchOptions ?? SearchOptions.Default;
+        var found = plan.Sorts.Count == 0
+            ? _searcher.Search(query, topN, options)
+            : _searcher.Search(query, topN, plan.Sorts, options);
         RequireWhole(found);
 
         int skip = (int)Math.Min(plan.Skip, found.ScoreDocs.Length);

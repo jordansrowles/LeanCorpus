@@ -61,7 +61,7 @@ public sealed class LinqReferenceTests : IClassFixture<LinqReferenceTests.Shelf>
         ["equal, captured"] = book => book.Status == s_status,
         ["not equal"] = book => book.Status != "draft",
         ["not"] = book => !(book.Status == "draft"),
-        ["not not"] = book => !!(book.Status == "draft"),
+        ["not not"] = book => !!(book.Status == "draft"), // NOSONAR: S2761, the predicate under test.
         ["number equal"] = book => book.Year == 2003,
         ["number not equal"] = book => book.Year != 2003,
         ["greater"] = book => book.Year > 2003,
@@ -79,7 +79,7 @@ public sealed class LinqReferenceTests : IClassFixture<LinqReferenceTests.Shelf>
         ["price over a truncated value"] = book => book.Price > (int)s_twoAndAHalf,
         ["price under a value first"] = book => 2.5 > book.Price,
         ["price not over"] = book => !(book.Price > 2.5),
-        ["price over NaN"] = book => book.Price > double.NaN,
+        ["price over NaN"] = book => book.Price > double.NaN, // NOSONAR: S2688, the predicate under test.
         ["price over the largest"] = book => book.Price > double.MaxValue,
         ["price under the smallest"] = book => book.Price < double.MinValue,
         ["id over"] = book => book.Id > 7,
@@ -125,26 +125,26 @@ public sealed class LinqReferenceTests : IClassFixture<LinqReferenceTests.Shelf>
         ["marks contain"] = book => book.Marks.Contains(3),
         ["marks do not contain"] = book => !book.Marks.Contains(3),
         ["year over a fraction"] = book => book.Year > 2003.5,
-        ["year equal to a fraction"] = book => book.Year == 2003.5,
+        ["year equal to a fraction"] = book => book.Year == 2003.5, // NOSONAR: S1244, the predicate under test.
         ["year over a long"] = book => book.Year > s_long,
         ["copies over a fraction"] = book => book.Copies > 2.5,
         ["copies at least a fraction"] = book => book.Copies >= 2.5,
         ["copies under a fraction"] = book => book.Copies < 2.5,
         ["copies at most a fraction"] = book => book.Copies <= 2.5,
         ["copies under a negative fraction"] = book => book.Copies < -0.5,
-        ["copies equal to a fraction"] = book => book.Copies == 2.5,
-        ["copies not equal to a fraction"] = book => book.Copies != 2.5,
+        ["copies equal to a fraction"] = book => book.Copies == 2.5, // NOSONAR: S1244, the predicate under test.
+        ["copies not equal to a fraction"] = book => book.Copies != 2.5, // NOSONAR: S1244, the predicate under test.
         ["copies over a huge number"] = book => book.Copies > 1e300,
         ["copies under a huge number"] = book => book.Copies < 1e300,
         ["copies over a hugely negative number"] = book => book.Copies > -1e300,
-        ["copies under NaN"] = book => book.Copies < double.NaN,
-        ["copies not equal to NaN"] = book => book.Copies != double.NaN,
+        ["copies under NaN"] = book => book.Copies < double.NaN, // NOSONAR: S2688, the predicate under test.
+        ["copies not equal to NaN"] = book => book.Copies != double.NaN, // NOSONAR: S2688, S1244, the predicate under test.
         ["copies over a decimal"] = book => book.Copies > 1.5m,
         ["discount equal"] = book => book.Discount == 0,
         ["discount not equal"] = book => book.Discount != 0,
         ["discount over"] = book => book.Discount > 0,
         ["discount not over"] = book => !(book.Discount > 0),
-        ["price not equal to NaN"] = book => book.Price != double.NaN,
+        ["price not equal to NaN"] = book => book.Price != double.NaN, // NOSONAR: S2688, S1244, the predicate under test.
         ["price equal to zero"] = book => book.Price == 0,
         ["price at least the smallest"] = book => book.Price >= double.MinValue,
         ["cost equal, 19 digits"] = book => book.Cost == s_cost,
@@ -268,7 +268,7 @@ public sealed class LinqReferenceTests : IClassFixture<LinqReferenceTests.Shelf>
         Assert.Same(fallback, index.Where(book => book.Status == "none").LastOrDefault(fallback));
         Assert.Same(fallback, index.SingleOrDefault(book => book.Status == "none", fallback));
         Assert.Same(fallback, index.Where(book => book.Status == "none").SingleOrDefault(fallback));
-        Assert.Equal(7, index.FirstOrDefault(book => book.Id == 7, fallback).Id);
+        Assert.Equal(7, index.FirstOrDefault(book => book.Id == 7, fallback).Id); // NOSONAR: S2259, the fallback is not null.
         Assert.Equal(-1, index.Where(book => book.Status == "none").Select(book => book.Year).FirstOrDefault(-1));
     }
 
