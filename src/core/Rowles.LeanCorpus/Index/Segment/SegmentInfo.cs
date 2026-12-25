@@ -112,6 +112,9 @@ public sealed class SegmentInfo
     /// <summary>Gets the smallest soft-delete timestamp (Unix milliseconds) among live soft-deleted docs, or null if none exist.</summary>
     public long? EarliestSoftDeleteTimestamp { get; set; }
 
+    /// <summary>Whether a merge drops every document of this segment.</summary>
+    internal bool HasNothingToKeep => LiveDocCount == 0 && EarliestSoftDeleteTimestamp is null;
+
     /// <summary>
     /// The format version of each codec file of the segment, by file name after the segment ID (ADR067).
     /// Null for segments written before it was recorded.

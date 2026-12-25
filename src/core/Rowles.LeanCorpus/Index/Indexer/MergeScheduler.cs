@@ -281,7 +281,7 @@ internal static class MergeScheduler
         => (current.DelGeneration == captured.DelGeneration
                 && current.LiveDocCount == captured.LiveDocCount
                 && current.EarliestSoftDeleteTimestamp == captured.EarliestSoftDeleteTimestamp)
-            || (current.LiveDocCount == 0 && current.EarliestSoftDeleteTimestamp is null);
+            || current.HasNothingToKeep;
 
     /// <summary>
     /// Deletes a completed destination that was never adopted. No commit or reader references it, so
