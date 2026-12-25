@@ -9,7 +9,7 @@
 
 - Opening an index to search no longer reads all of it. The structure of every file is checked at once, and the contents of files over 64 KB in the background. Damage found that way is reported, and searches continue. Set `FileCheckMode` to `OnOpen` for the old behaviour, which falls back to an older commit. Opening a writer still checks everything. ([ef6914ba9](https://github.com/jordansrowles/LeanCorpus/commit/ef6914ba9))
 - A deep index check now also reads norms, numeric range and spatial files, and counts the terms in the term dictionary, so a wrongly written file is found even when its checksum is valid. It uses the new codes `LLIDX056` to `LLIDX058`. Index migration checks its output this way. ([b0ce86183](https://github.com/jordansrowles/LeanCorpus/commit/b0ce86183))
-- A deep index check now also compares each shape record's stored bounds, dimension and centroid with its shapes. Spatial searches and aggregations use these values without reading the shapes. ([8bc77ff73](https://github.com/jordansrowles/LeanCorpus/commit/8bc77ff73))
+- A deep index check now also compares each shape record's stored bounds, dimension and centroid with its shapes. Spatial searches and aggregations use these values without reading the shapes. ([8bc77ff73](https://github.com/jordansrowles/LeanCorpus/commit/8bc77ff73), [0a45d55da](https://github.com/jordansrowles/LeanCorpus/commit/0a45d55da))
 
 ### Fixed
 
@@ -94,6 +94,7 @@
 - Fixed geographic circle searches missing points and shapes that lie exactly on the circle, or within a hair of it. ([d1c984280](https://github.com/jordansrowles/LeanCorpus/commit/d1c984280))
 - Fixed sorting by geographic distance returning the wrong nearest documents when they are within about a metre of each other. ([d1c984280](https://github.com/jordansrowles/LeanCorpus/commit/d1c984280))
 - Fixed damaged numbers, text and postings being read as wrong values in some places instead of being reported as damaged. ([96e51c97e](https://github.com/jordansrowles/LeanCorpus/commit/96e51c97e))
+- Fixed a facet request with an offset and a limit close to `int.MaxValue`, and search sessions with a `MaximumCursorBytes` above 1 GiB, failing with an overflow. ([6e820db6b](https://github.com/jordansrowles/LeanCorpus/commit/6e820db6b))
 - Fixed valid polygons with holes being refused when indexed or searched for, when holes were close to each other's slanted sides or shared a corner of the outline. ([976379814](https://github.com/jordansrowles/LeanCorpus/commit/976379814))
 - Fixed the outline of some polygons with holes, or across the Date Line, being recorded wrongly, which affects `Contains` searches with a circle. Such shapes that are already indexed need indexing again. ([976379814](https://github.com/jordansrowles/LeanCorpus/commit/976379814))
 - Fixed geographic coordinates moving by about a centimetre when encoded a second time, so that a point exactly on the edge of a rectangle or polygon could be missed. ([2e186ee56](https://github.com/jordansrowles/LeanCorpus/commit/2e186ee56))
