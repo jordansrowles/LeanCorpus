@@ -6,6 +6,9 @@ using Rowles.LeanCorpus.Search;
 using Rowles.LeanCorpus.Search.Simd;
 using Rowles.LeanCorpus.Search.Parsing;
 using Rowles.LeanCorpus.Search.Highlighting;
+using Rowles.LeanCorpus.Index.Indexer;
+using Rowles.LeanCorpus.Search.Queries;
+using Rowles.LeanCorpus.Search.Searcher;
 using Rowles.LeanCorpus.Store;
 
 namespace Rowles.LeanCorpus.Tests.Core.Index;
@@ -356,6 +359,99 @@ public sealed class IndexSnapshotTests : IDisposable
         writer.ReleaseSnapshot(snapshot);
         // Second release should not throw
         writer.ReleaseSnapshot(snapshot);
+    }
+
+    [Theory(DisplayName = "Snapshot: Never holds a replaced document beside its replacement")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Snapshot_AppliesWaitingDeletes(bool committedFirst)
+    {
+        using var directory = new MMapDirectory(_dir);
+        using var writer = new IndexWriter(directory, new IndexWriterConfig());
+        writer.AddDocument(CreateDocument("replaced"));
+        writer.AddDocument(CreateDocument("deleted"));
+        writer.AddDocument(CreateDocument("kept"));
+        if (committedFirst)
+            writer.Commit();
+        writer.UpdateDocument("body", "replaced", CreateDocument("replacement"));
+        writer.DeleteDocuments(new TermQuery("body", "deleted"));
+
+        var snapshot = writer.CreateSnapshot();
+        using (var searcher = new IndexSearcher(directory, snapshot.Segments))
+        {
+            Assert.Equal(2, searcher.Count(new MatchAllDocsQuery()));
+            Assert.Equal(1, searcher.Count(new TermQuery("body", "replacement")));
+            Assert.Equal(1, searcher.Count(new TermQuery("body", "kept")));
+        }
+
+        writer.ReleaseSnapshot(snapshot);
+        writer.Commit();
+        using var committed = new IndexSearcher(directory);
+        Assert.Equal(2, committed.Count(new MatchAllDocsQuery()));
+    }
+
+    [Theory(DisplayName = "Dispose: Waits for a refresh or snapshot that has begun")]
+    [InlineData("refresh")]
+    [InlineData("snapshot")]
+    [InlineData("release")]
+    public void Dispose_WaitsForRunningViews(string view)
+    {
+        using var directory = new MMapDirectory(_dir);
+        var writer = new IndexWriter(directory, new IndexWriterConfig(), TimeSpan.FromMilliseconds(50));
+        writer.AddDocument(CreateDocument("text"));
+        writer.Commit();
+        var held = writer.CreateSnapshot();
+        writer.DeleteDocuments(new TermQuery("body", "text"));
+
+        Exception? failure = null;
+        var running = new Thread(() => failure = Record.Exception(() =>
+        {
+            switch (view)
+            {
+                case "refresh": _ = writer.GetNrtSegments(); break;
+                case "snapshot": _ = writer.CreateSnapshot(); break;
+                default: writer.ReleaseSnapshot(held); break;
+            }
+        }));
+
+        // This thread holds the lock that the view needs, so the view has begun but cannot go on.
+        lock (writer.WriteLock)
+        {
+            running.Start();
+            Assert.True(SpinWait.SpinUntil(() => running.ThreadState.HasFlag(ThreadState.WaitSleepJoin), TimeSpan.FromSeconds(30)));
+            Assert.Throws<TimeoutException>(writer.Dispose);
+            Assert.True(writer.WriteLockOwned);
+        }
+
+        running.Join();
+        Assert.Null(failure);
+        writer.Dispose();
+        Assert.False(writer.WriteLockOwned);
+    }
+
+    [Fact(DisplayName = "Release Snapshot: After closing, leaves the files of the next writer alone")]
+    public void ReleaseSnapshot_AfterClosing_DeletesNothing()
+    {
+        using var directory = new MMapDirectory(_dir);
+        var closed = new IndexWriter(directory, new IndexWriterConfig());
+        closed.AddDocument(CreateDocument("deleted"));
+        closed.AddDocument(CreateDocument("kept"));
+        closed.Commit();
+        var snapshot = closed.CreateSnapshot();
+        closed.Dispose();
+
+        using (var next = new IndexWriter(directory, new IndexWriterConfig()))
+        {
+            next.DeleteDocuments(new TermQuery("body", "deleted"));
+            // Writes which documents are deleted to a file that no commit names yet.
+            _ = next.GetNrtSegments();
+            closed.ReleaseSnapshot(snapshot);
+            next.Commit();
+        }
+
+        using var searcher = new IndexSearcher(directory);
+        Assert.Equal(1, searcher.Count(new MatchAllDocsQuery()));
+        Assert.Equal(1, searcher.Count(new TermQuery("body", "kept")));
     }
 
     private static LeanDocument CreateDocument(string body)

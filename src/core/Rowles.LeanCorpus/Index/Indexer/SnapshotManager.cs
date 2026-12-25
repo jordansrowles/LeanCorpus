@@ -24,12 +24,7 @@ internal static class SnapshotManager
     {
         lock (writer.WriteLock)
         {
-            writer.ThrowIfIndexingFailedWithCause();
-            DwptManager.FlushDwptPool(writer);
-            DwptManager.WaitForPendingFlushes(writer);
-            // Every buffered document is now published, so the whole queue can be applied and a
-            // near-real-time reader never sees a replaced document beside its replacement.
-            writer.ApplyAllPendingDeletes();
+            PublishPendingChanges(writer);
             return writer.CommittedSegments.Select(static segment => segment.DeepCopy()).ToList().AsReadOnly();
         }
     }
@@ -38,10 +33,7 @@ internal static class SnapshotManager
     {
         lock (writer.WriteLock)
         {
-            writer.ThrowIfIndexingFailedWithCause();
-            DwptManager.FlushDwptPool(writer);
-            DwptManager.WaitForPendingFlushes(writer);
-
+            PublishPendingChanges(writer);
             var snapshot = new IndexSnapshot(
                 writer.CommitGeneration,
                 writer.CommittedSegments);
@@ -51,13 +43,25 @@ internal static class SnapshotManager
         }
     }
 
-    public static void ReleaseSnapshot(IndexWriter writer, IndexSnapshot snapshot)
+    /// <summary>
+    /// Publishes every buffered document, then applies the whole queue of deletes, so that a view never holds a
+    /// replaced document beside its replacement. The caller holds the write lock.
+    /// </summary>
+    private static void PublishPendingChanges(IndexWriter writer)
     {
-        ArgumentNullException.ThrowIfNull(snapshot);
+        writer.ThrowIfIndexingFailedWithCause();
+        DwptManager.FlushDwptPool(writer);
+        DwptManager.WaitForPendingFlushes(writer);
+        writer.ApplyAllPendingDeletes();
+    }
+
+    public static void ReleaseSnapshot(IndexWriter writer, IndexSnapshot snapshot, bool deleteUnusedFiles)
+    {
         lock (writer.WriteLock)
         {
             writer.HeldSnapshots.Remove(snapshot);
-            CommitManager.PruneDeletionGenerations(writer);
+            if (deleteUnusedFiles)
+                CommitManager.PruneDeletionGenerations(writer);
         }
     }
 

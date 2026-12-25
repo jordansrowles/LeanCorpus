@@ -505,18 +505,48 @@ public sealed partial class IndexWriter : IDisposable
     public IReadOnlyList<SegmentInfo> GetNrtSegments()
     {
         ThrowIfClosingOrDisposed();
-        return SnapshotManager.GetNrtSegments(this);
+        ThrowIfIndexingFailedWithCause();
+        // Applying deletes writes files, so closing must wait for this before another writer may open.
+        EnterIndexingOperation();
+        try
+        {
+            return SnapshotManager.GetNrtSegments(this);
+        }
+        finally
+        {
+            ExitIndexingOperation();
+        }
     }
 
     public IndexSnapshot CreateSnapshot()
     {
         ThrowIfClosingOrDisposed();
-        return SnapshotManager.CreateSnapshot(this);
+        ThrowIfIndexingFailedWithCause();
+        EnterIndexingOperation();
+        try
+        {
+            return SnapshotManager.CreateSnapshot(this);
+        }
+        finally
+        {
+            ExitIndexingOperation();
+        }
     }
 
     public void ReleaseSnapshot(IndexSnapshot snapshot)
     {
-        SnapshotManager.ReleaseSnapshot(this, snapshot);
+        ArgumentNullException.ThrowIfNull(snapshot);
+        // Once the writer is closing, the files may belong to another writer, which looks after them.
+        bool open = _indexingOperations.TryEnter();
+        try
+        {
+            SnapshotManager.ReleaseSnapshot(this, snapshot, deleteUnusedFiles: open);
+        }
+        finally
+        {
+            if (open)
+                ExitIndexingOperation();
+        }
     }
 
     public IndexBackupManifest CreateBackupManifest(IndexSnapshot snapshot)

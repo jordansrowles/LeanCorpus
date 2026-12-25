@@ -65,8 +65,8 @@ Resolution:
 - When a segment is published while deletes are queued, the writer retains its per-document numbers
   in memory and filters each delete per document. A segment published with no queued delete retains
   nothing: every later delete is later than all its documents.
-- A complete application (commit, prepare, compact, force merge and `GetNrtSegments`) first flushes
-  and publishes every buffered document, so no document older than a queued delete remains outside
+- A complete application (commit, prepare, compact, force merge, `GetNrtSegments` and, since 4.3.0,
+  `CreateSnapshot`) first flushes and publishes every buffered document, so no document older than a queued delete remains outside
   the segment set. It applies the whole queue, clears it and releases every retained number.
 - A background merge does not apply queued deletes. When its output is adopted under the write
   lock, the writer gives each kept document the admission number its source recorded, through the
@@ -102,6 +102,8 @@ next commit, whether the prepared one is published or rolled back:
 
 `GetNrtSegments` already flushed and published every buffered document. It now also applies the
 queued deletes, so a near-real-time reader never shows a replaced document beside its replacement.
+Since 4.3.0 `CreateSnapshot` does the same. Both write files, so closing the writer waits for them
+as it does for a commit, and releasing a snapshot of a closed writer deletes nothing.
 
 ### 2. Deletes by query match like search
 
@@ -201,3 +203,4 @@ feature, to be proposed in its own issue if it is wanted.
 | 2026-12-12 | Amended | PR review: queries are evaluated over the whole index, merges carry admission numbers instead of applying deletes to their sources, ranked queries are rejected after rewriting, and hard deletes precede soft deletes across term and query deletes. | #167 |
 | 2026-12-22 | Amended | Adoption carries deletes applied to the sources during a merge instead of rejecting it (ADR036). | 4.3.0 |
 | 2026-12-25 | Amended | An update queues its delete once its document is accepted, and changes made after preparing a commit survive its rollback. | 4.3.0 |
+| 2026-12-25 | Amended | `CreateSnapshot` applies queued deletes, and closing waits for snapshots and refreshes. | 4.3.0 |

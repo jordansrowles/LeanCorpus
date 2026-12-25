@@ -27,16 +27,8 @@ internal sealed class OperationDrain : ILifetimeLeaseOwner
 
     internal Scope Enter(object owner)
     {
-        while (true)
-        {
-            int state = Volatile.Read(ref _state);
-            ObjectDisposedException.ThrowIf(state < 0, owner);
-            if (state == int.MaxValue)
-                throw new InvalidOperationException("Too many concurrent operations are active.");
-
-            if (Interlocked.CompareExchange(ref _state, state + 1, state) == state)
-                return new Scope(this);
-        }
+        EnterCore(owner);
+        return new Scope(this);
     }
 
     internal LifetimeLease Acquire(object owner)
@@ -46,17 +38,21 @@ internal sealed class OperationDrain : ILifetimeLeaseOwner
         return new LifetimeLease(this, measured ? s_measuredLeaseToken : s_leaseToken);
     }
 
-    private void EnterCore(object owner)
+    private void EnterCore(object owner) => ObjectDisposedException.ThrowIf(!TryEnter(), owner);
+
+    /// <summary>Starts an operation, which the caller must end, unless disposal has begun.</summary>
+    internal bool TryEnter()
     {
         while (true)
         {
             int state = Volatile.Read(ref _state);
-            ObjectDisposedException.ThrowIf(state < 0, owner);
+            if (state < 0)
+                return false;
             if (state == int.MaxValue)
                 throw new InvalidOperationException("Too many concurrent operations are active.");
 
             if (Interlocked.CompareExchange(ref _state, state + 1, state) == state)
-                return;
+                return true;
         }
     }
 

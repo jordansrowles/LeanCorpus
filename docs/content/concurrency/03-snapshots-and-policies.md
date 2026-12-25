@@ -33,6 +33,8 @@ The snapshot exposes:
 
 The segment list and nested metadata collections are read-only. Each descriptor preserves the captured segment metadata, including codec byte counts, sequence-number bounds, soft-delete timestamps and vector-field details.
 
+A snapshot also holds what has not been committed yet: documents added so far are in it, and waiting deletes and updates are applied. Commit first when it must match a commit exactly, as a backup does.
+
 Always release in `finally`. An unreleased snapshot retains files until the writer is disposed.
 
 ```mermaid
