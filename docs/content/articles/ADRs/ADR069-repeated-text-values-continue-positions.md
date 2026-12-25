@@ -1,0 +1,61 @@
+---
+adr: ADR069
+title: "Repeated text values continue positions with a gap"
+date: 2026-12-25
+status: Accepted
+version-added: v4.3.0
+summary: "The values of a repeated text field share one increasing position sequence with 100 free positions between values. Offsets stay relative to each value."
+areas: [indexing, search, compatibility]
+relates-to: [ADR031, ADR043, ADR044, ADR068]
+---
+
+# ADR069: Repeated text values continue positions with a gap
+
+- **Date:** 2026-12-25
+- **Status:** Accepted
+
+## Context
+
+A document may hold several `TextField` values with one name. Up to 4.2.2 every
+value started again at position 0. The postings buffer needs positions that do
+not decrease, so a document with the values `red apple` and `apple pie` was
+refused after some of its terms were buffered. That stopped the writer and lost
+every document since the last commit.
+
+Documents that were accepted had overlapping positions, so a phrase could match
+words from two values.
+
+## Decision
+
+The first token of a later value continues from the last position of the field in
+the same document, plus a gap of 100 and its own increment. A value without
+tokens changes nothing. The gap is a constant, not a setting.
+
+Offsets stay relative to their own value. A highlighter receives the text of one
+value, and offsets into a joined text would not fit it.
+
+## Rationale
+
+Lucene continues positions in the same way and has a gap of 0 by default. Then
+the values `New York` and `City Hall` match the phrase `"york city"`, which no
+value contains. Elasticsearch uses 100 by default for that reason. It is larger
+than the slop of ordinary phrases and adds about one byte to a stored position in
+a later value.
+
+Refusing the document before indexing would keep the other documents, but
+repeated text values are a supported feature.
+
+## Consequences
+
+- Every combination of values can be indexed.
+- A phrase, span or interval query with a slop below 100 does not match across
+  values.
+- Segments written earlier keep their overlapping positions. Phrases can still
+  match across values there until the documents are indexed again. The files are
+  valid, so there is no format change, marker or migration.
+
+## Changes
+
+| Date | Type | Change | Reference |
+| --- | --- | --- | --- |
+| 2026-12-25 | Accepted | Original decision accepted. | 4.3.0 |

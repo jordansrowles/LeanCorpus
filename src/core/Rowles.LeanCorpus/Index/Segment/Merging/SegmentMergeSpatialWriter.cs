@@ -27,6 +27,8 @@ internal static class SegmentMergeSpatialWriter
     internal static void AccumulateSource(SegmentMergeDocumentMap.Source source, State ctx)
     {
         var (segInfo, docIdMap, reader) = source;
+        if (segInfo.HasNothingToKeep)
+            return;
         // Dimensions, coordinate kinds and cross-file coverage were proven by the planner.
         var packedFieldNames = reader.GetPackedBkdFieldNames();
         IReadOnlyList<string> shapeDocValuesFieldNames = reader.GetShapeDocValuesFieldNames();

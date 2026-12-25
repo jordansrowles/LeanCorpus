@@ -81,9 +81,13 @@ internal static class SegmentMergePlanner
         {
             SpatialFieldKind? mergedKind = null;
             string? firstSegmentId = null;
-            foreach (SegmentInfo segment in segments)
+            // Segments with nothing to keep come last: none of their values reach the output, so they only name the
+            // kind of a field that no other segment has.
+            foreach (SegmentInfo segment in segments.OrderBy(static segment => segment.HasNothingToKeep))
             {
                 segment.Validate();
+                if (segment.HasNothingToKeep && mergedKind.HasValue)
+                    break;
                 SegmentReader reader = readers[segment.SegmentId];
                 SpatialPointFieldResolution resolution = SpatialPointFieldCompatibility.Resolve(reader, fieldName);
                 if (resolution == SpatialPointFieldResolution.None)
@@ -646,6 +650,8 @@ internal static class SegmentMergePlanner
         var shapeKinds = new Dictionary<string, SpatialFieldKind>(StringComparer.Ordinal);
         foreach (SegmentInfo segment in segments)
         {
+            if (segment.HasNothingToKeep)
+                continue;
             SegmentReader reader = readers[segment.SegmentId];
             foreach (string field in reader.GetPackedBkdFieldNames())
             {

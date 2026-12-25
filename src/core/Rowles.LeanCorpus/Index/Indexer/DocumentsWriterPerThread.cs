@@ -79,6 +79,13 @@ internal sealed class DocumentsWriterPerThread : IDisposable
     private long _nextBlockSequence;
     private readonly SpanPostingTokenSink _spanPostingSink;
     private readonly CountingTokenSink _countingTokenSink = new();
+
+    /// <summary>Positions left free between two values of one text field, so that a phrase does not match across them.</summary>
+    internal const int RepeatedValuePositionGap = 100;
+
+    // The last position of each text field, and the document it belongs to. Another value of the field in the same
+    // document continues from there.
+    private readonly Dictionary<string, (int DocId, int Position)> _lastTextPositions = new(StringComparer.Ordinal);
     private long _estimatedRamBytes;
     private long _packedBkdAllocatedBytes;
     private long _preparedSpatialAllocatedBytes;
@@ -176,6 +183,7 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         PackedBkdFields = new(StringComparer.Ordinal);
         ShapeDocValuesFields = new(StringComparer.Ordinal);
         SpatialFieldKinds = new(StringComparer.Ordinal);
+        _lastTextPositions.Clear();
         FieldNames = new(StringComparer.Ordinal);
         DocTokenCounts = new(StringComparer.Ordinal);
         FieldBoosts = new(StringComparer.Ordinal);
@@ -337,6 +345,29 @@ internal sealed class DocumentsWriterPerThread : IDisposable
     {
         ValidateTokenBudget(doc);
         ValidateSpatialFieldKinds(doc);
+        ValidateFieldBoosts(doc);
+    }
+
+    /// <summary>
+    /// Refuses a document that repeats a field with two boosts. The buffer keeps one boost for each field and document,
+    /// and a conflict found while indexing would stop the writer.
+    /// </summary>
+    private static void ValidateFieldBoosts(LeanDocument doc)
+    {
+        for (int i = 1; i < doc.Fields.Count; i++)
+        {
+            IField field = doc.Fields[i];
+            if (field.Boost == 1.0f)
+                continue;
+
+            for (int j = 0; j < i; j++)
+            {
+                float earlier = doc.Fields[j].Boost;
+                if (earlier != 1.0f && Math.Abs(earlier - field.Boost) > 1e-6f && doc.Fields[j].Name == field.Name)
+                    throw new InvalidOperationException(
+                        $"Document field '{field.Name}' was indexed multiple times with conflicting boosts ({earlier} and {field.Boost}). Use one consistent boost per field per document.");
+            }
+        }
     }
 
     private void ValidateSpatialFieldKinds(LeanDocument doc)
@@ -760,11 +791,17 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         }
         var analyser = _fieldAnalysers.GetValueOrDefault(fieldName, _analyser);
         int budget = _config.MaxTokensPerDocument;
-        _spanPostingSink.Reset(fieldName, docId, indexOptions, budget, _config.TokenBudgetPolicy);
+        int previousPosition = _lastTextPositions.TryGetValue(fieldName, out var last) && last.DocId == docId
+            ? last.Position + RepeatedValuePositionGap
+            : -1;
+        _spanPostingSink.Reset(fieldName, docId, previousPosition, indexOptions, budget, _config.TokenBudgetPolicy);
         if (filtered is null)
             analyser.Analyse(input, _spanPostingSink);
         else
             filtered.Analyse(analyser, _spanPostingSink);
+        // A value without tokens leaves the position of the value before it.
+        if (_spanPostingSink.AcceptedCount > 0)
+            _lastTextPositions[fieldName] = (docId, _spanPostingSink.LastPosition);
         AddTokenCount(fieldName, docId, _spanPostingSink.AcceptedCount);
         FieldNames.Add(fieldName);
     }
@@ -952,17 +989,7 @@ internal sealed class DocumentsWriterPerThread : IDisposable
             FieldBoosts[fieldName] = fieldMap;
         }
 
-        if (fieldMap.TryGetValue(docId, out var existingBoost))
-        {
-            if (Math.Abs(existingBoost - boost) > 1e-6f)
-            {
-                throw new InvalidOperationException(
-                    $"Document field '{fieldName}' was indexed multiple times with conflicting boosts ({existingBoost} and {boost}). Use one consistent boost per field per document.");
-            }
-
-            return;
-        }
-
+        // Validation has refused documents with two boosts for one field.
         fieldMap[docId] = boost;
     }
 
@@ -996,13 +1023,14 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         }
 
         public int AcceptedCount { get; private set; }
+        public int LastPosition => _position;
 
-        public void Reset(string fieldName, int docId, FieldIndexOptions indexOptions, int budget,
+        public void Reset(string fieldName, int docId, int previousPosition, FieldIndexOptions indexOptions, int budget,
             TokenBudgetPolicy budgetPolicy)
         {
             _fieldName = fieldName;
             _docId = docId;
-            _position = -1;
+            _position = previousPosition;
             _fieldIndexOptions = indexOptions;
             _budget = budget;
             _budgetPolicy = budgetPolicy;

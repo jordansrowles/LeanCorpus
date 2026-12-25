@@ -53,6 +53,8 @@
              Link="Foundation\Infrastructure\HistoricalIndexFixtures.cs" />
     <Compile Include="..\Rowles.LeanCorpus.Tests.Shared\Fixtures\Release311Fixture.cs"
              Link="Foundation\Infrastructure\Release311Fixture.cs" />
+    <Compile Include="..\Rowles.LeanCorpus.Tests.Shared\Infrastructure\AllocationMeter.cs"
+             Link="Foundation\Infrastructure\AllocationMeter.cs" />
     <Compile Include="..\Rowles.LeanCorpus.Tests.Shared\Infrastructure\MaterialisingTokenSink.cs"
              Link="Foundation\Infrastructure\MaterialisingTokenSink.cs" />
     <Compile Include="..\Rowles.LeanCorpus.Tests.Shared\Metamorphic\MetamorphicRelations.cs"

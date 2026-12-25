@@ -2,7 +2,7 @@
 adr: ADR034
 title: "Shape values use stable Packed BKD primitives and document-level relations"
 date: 2026-09-24
-last-updated: 2026-09-24
+last-updated: 2026-12-25
 status: Accepted
 version-added: 4.0.0
 summary: "Freeze the shape primitive bytes, value identity, field metadata, tessellation boundary and Geo/XY document relation semantics."
@@ -33,7 +33,8 @@ kind is one of `GeoPoint`, `XYPoint`, `GeoShape` or `XYShape`, and a field name
 has at most one kind per segment. Older segment metadata without this list
 deserialises as an empty list. A query validates any recorded kind before
 interpreting the field bytes. Merge rejects conflicting recorded kinds before
-writing the merged segment. Point and shape data remain distinguishable without
+writing the merged segment. Background merges offer the merge policy only segments
+whose kinds agree, and a segment with no document to keep never conflicts. Point and shape data remain distinguishable without
 changing the generic Packed BKD field directory.
 
 Every occurrence of a shape field name in a document has a 0-based value
@@ -163,3 +164,4 @@ search-session identity does not depend on runtime object hashes.
 | --- | --- | --- | --- |
 | 2026-09-24 | Accepted | Original decision accepted. | `18582944b` |
 | 2026-09-24 | Amended | Separated optional shape DocValues operational metadata under ADR035 from primitive bytes and relation semantics. | `47abc8185` |
+| 2026-12-25 | Clarified | Background merges keep segments of different kinds apart instead of failing. | 4.3.0 |

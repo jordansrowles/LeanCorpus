@@ -1,0 +1,147 @@
+using Rowles.LeanCorpus.Analysis;
+using Rowles.LeanCorpus.Document;
+using Rowles.LeanCorpus.Document.Fields;
+using Rowles.LeanCorpus.Index.Indexer;
+using Rowles.LeanCorpus.Search.XY;
+using Rowles.LeanCorpus.Store;
+using Rowles.LeanCorpus.Tests.Shared.Fixtures;
+
+namespace Rowles.LeanCorpus.Tests.Core.Index;
+
+/// <summary>The writer decides when to flush from a running total of what its buffers hold.</summary>
+[Category(TestCategory.Integration)]
+[Area(TestArea.Index)]
+[Scope(TestScope.Mutation)]
+public sealed class BufferMemoryTests(TestDirectoryFixture fixture) : IClassFixture<TestDirectoryFixture>
+{
+    private static readonly Dictionary<string, Func<int, IField>> s_fields = new(StringComparer.Ordinal)
+    {
+        ["text, few words"] = static i => new TextField("field", "one two three four", stored: false),
+        ["text, new words"] = static i => new TextField("field", $"w{i} x{i} y{i} z{i}", stored: false),
+        ["text, stored"] = static i => new TextField("field", $"one two three four {i} " + new string('a', 200)),
+        ["string"] = static i => new StringField("field", $"value {i}", stored: false),
+        ["string, stored"] = static i => new StringField("field", $"value {i}"),
+        ["number"] = static i => new NumericField("field", i, stored: false),
+        ["number, stored"] = static i => new NumericField("field", i),
+        ["long"] = static i => new Int64Field("field", i, stored: false),
+        ["stored"] = static i => new StoredField("field", $"value {i}"),
+        ["binary"] = static i => new BinaryField("field", new byte[100]),
+        ["address"] = static i => new InetAddressField("field", new System.Net.IPAddress(i)),
+        ["vector"] = static i => new VectorField("other vector", new float[32]),
+        ["geo point"] = static i => new GeoPointField("place", i % 90, i % 180),
+        ["xy point"] = static i => new XYPointField("point", i, i),
+        ["xy shape"] = static i => new XYShapeField("shape", new XYRectangle(i, i, i + 1, i + 1)),
+    };
+
+    public static TheoryData<string> Kinds => [.. s_fields.Keys];
+
+    [Theory(DisplayName = "Buffer Memory: The running total equals the buffers after every operation")]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void RunningTotal_EqualsTheBuffers(int seed)
+    {
+        var random = new Random(seed); // NOSONAR: S2245, repeatable test data.
+        using var directory = NewDirectory();
+        var config = new IndexWriterConfig
+        {
+            DurableCommits = false, MergePolicy = NoMergePolicy.Instance, MaxTokensPerDocument = 50, TokenBudgetPolicy = TokenBudgetPolicy.Reject
+        };
+        using var writer = new IndexWriter(directory, config);
+        AssertTotal(writer, "open");
+        for (int step = 0; step < 300; step++)
+        {
+            int operation = random.Next(10);
+            switch (operation)
+            {
+                case 0:
+                    writer.AddDocumentBlock([Any(random), Any(random), Any(random)]);
+                    break;
+                case 1:
+                    writer.AddDocumentsConcurrent([.. Enumerable.Range(0, 20).Select(_ => Any(random))]);
+                    break;
+                case 2:
+                    writer.UpdateDocument("field", "one", Any(random));
+                    break;
+                case 3:
+                    // Refused after its shape has been prepared in a counted buffer.
+                    LeanDocument refused = Document(s_fields["xy shape"](step), new VectorField("vector", new float[32 + 1]));
+                    if (step % 2 == 0)
+                        Assert.Throws<ArgumentException>(() => writer.AddDocument(refused));
+                    else
+                        Assert.Throws<ArgumentException>(() => writer.AddDocumentBlock([Any(random), refused]));
+                    break;
+                case 4:
+                    Assert.Throws<TokenBudgetExceededException>(() => writer.AddDocument(Document(
+                        s_fields["xy shape"](step), new TextField("field", string.Join(' ', Enumerable.Repeat("long", 60))))));
+                    break;
+                case 5 when random.Next(4) == 0:
+                    writer.Commit();
+                    break;
+                default:
+                    writer.AddDocument(Any(random));
+                    break;
+            }
+            AssertTotal(writer, $"step {step}, operation {operation}");
+        }
+        writer.Commit();
+        AssertTotal(writer, "last commit");
+        Assert.Equal(0, writer.PendingFlushBytes);
+    }
+
+    [Theory(DisplayName = "Buffer Memory: The shared limit causes flushes for every field type")]
+    [MemberData(nameof(Kinds))]
+    public void SharedLimit_CausesFlushes(string kind)
+    {
+        const int limit = 1024 * 1024;
+        using var directory = NewDirectory();
+        var config = new IndexWriterConfig
+        {
+            RamBufferSizeMB = 1, RamPerThreadHardLimitMB = 0, MaxBufferedDocs = 0, DurableCommits = false, MergePolicy = NoMergePolicy.Instance
+        };
+        using var writer = new IndexWriter(directory, config);
+        long counted = 0;
+        long largest = 0;
+        for (int i = 0; i < 200_000 && counted < 3 * limit; i++)
+        {
+            long before = writer.ActiveDwptBytes;
+            // One type is added in blocks only, which must check the limit as well.
+            if (kind == "string" || i % 50 == 0)
+                writer.AddDocumentBlock([Document(s_fields[kind](i)), Document(s_fields[kind](i))]);
+            else
+                writer.AddDocument(Document(s_fields[kind](i)));
+            counted += Math.Max(0, writer.ActiveDwptBytes - before);
+            largest = Math.Max(largest, writer.ActiveDwptBytes + writer.PendingFlushBytes);
+        }
+        Assert.True(counted >= 3 * limit, $"Only {counted} bytes were counted.");
+        // Buffers grow by doubling, so one document can pass the limit by a buffer.
+        Assert.InRange(largest, limit / 2, 3 * limit);
+        writer.Commit();
+        Assert.True(Directory.GetFiles(directory.DirectoryPath, "*.seg").Length >= 3);
+    }
+
+    private static void AssertTotal(IndexWriter writer, string when)
+        => Assert.Equal((when, writer.DwptPool!.Sum(static buffer => buffer.EstimatedRamBytes)), (when, writer.ActiveDwptBytes));
+
+    private static LeanDocument Any(Random random)
+    {
+        string kind = s_fields.Keys.ElementAt(random.Next(s_fields.Count));
+        // One name for each type: a field has one meaning in an index.
+        return Document(new VectorField("vector", new float[32]), s_fields[kind](random.Next(1_000)));
+    }
+
+    private static LeanDocument Document(params IField[] fields)
+    {
+        var document = new LeanDocument();
+        foreach (IField field in fields)
+            document.Add(field);
+        return document;
+    }
+
+    private MMapDirectory NewDirectory()
+    {
+        string path = Path.Combine(fixture.Path, Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(path);
+        return new MMapDirectory(path);
+    }
+}
