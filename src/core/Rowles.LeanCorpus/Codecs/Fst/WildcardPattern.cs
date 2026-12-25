@@ -105,4 +105,64 @@ internal static class WildcardPattern
         tokens.Add(new Token(TokenKind.Literal, literal.ToString(), rawEnd));
         literal.Clear();
     }
+
+    /// <summary>Tests whether a whole term matches the pattern, without building an automaton.</summary>
+    internal static bool Matches(ReadOnlySpan<char> term, ReadOnlySpan<char> pattern)
+    {
+        int t = 0, p = 0;
+        int starT = -1, starP = -1;
+
+        while (t < term.Length)
+        {
+            if (p < pattern.Length && pattern[p] == '*')
+            {
+                starP = ++p;
+                starT = t;
+                continue;
+            }
+
+            if (p < pattern.Length && TryMatchElement(term, t, pattern, p, out int termWidth, out int patternWidth))
+            {
+                t += termWidth;
+                p += patternWidth;
+                continue;
+            }
+
+            if (starP >= 0)
+            {
+                // Retry after the star consumes one more whole scalar value.
+                p = starP;
+                starT += ScalarWidth(term, starT);
+                t = starT;
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        while (p < pattern.Length && pattern[p] == '*')
+            p++;
+
+        return p == pattern.Length;
+    }
+
+    private static bool TryMatchElement(
+        ReadOnlySpan<char> term, int t, ReadOnlySpan<char> pattern, int p, out int termWidth, out int patternWidth)
+    {
+        termWidth = ScalarWidth(term, t);
+        if (pattern[p] == '?')
+        {
+            patternWidth = 1;
+            return true;
+        }
+
+        int literalStart = p;
+        if (pattern[p] == '\\' && p + 1 < pattern.Length)
+            literalStart = p + 1;
+
+        int literalWidth = ScalarWidth(pattern, literalStart);
+        patternWidth = literalStart - p + literalWidth;
+        return literalWidth == termWidth && pattern.Slice(literalStart, literalWidth).SequenceEqual(term.Slice(t, termWidth));
+    }
 }

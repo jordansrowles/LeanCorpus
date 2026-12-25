@@ -310,7 +310,7 @@ internal sealed class TermDictionaryReader : IDisposable
         foreach (var (key, output) in _fst.EnumerateWithPrefix(qualifier))
         {
             checkResources?.Invoke();
-            if (Search.Queries.WildcardQuery.Matches(Encoding.UTF8.GetString(key.AsSpan(qualifier.Length)), pattern))
+            if (WildcardPattern.Matches(Encoding.UTF8.GetString(key.AsSpan(qualifier.Length)), pattern))
                 yield return (key, output);
         }
     }
