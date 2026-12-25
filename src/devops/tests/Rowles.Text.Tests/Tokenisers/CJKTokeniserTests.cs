@@ -615,29 +615,18 @@ public sealed class CJKTokeniserTests
         // scratch space is thread-local and the runner owns its worker threads.
         long allocated = await Task.Factory.StartNew(() =>
         {
-            MeasureBatch();
-
-            // The runtime can allocate once on this thread, for example to refill a trimmed buffer pool.
-            // A tokeniser that allocates does so in every batch, so the lowest batch still shows it.
-            long lowest = long.MaxValue;
-            for (int batch = 0; batch < 5; batch++)
-            {
-                sink.Reset();
-                lowest = Math.Min(lowest, MeasureBatch());
-            }
-
-            return lowest;
+            RunBatch();
+            return AllocationMeter.Lowest(RunBatch);
         }, TestContext.Current.CancellationToken, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
         Assert.Equal(400, sink.Count);
         Assert.Equal(0, allocated);
 
-        long MeasureBatch()
+        void RunBatch()
         {
-            long before = GC.GetAllocatedBytesForCurrentThread();
+            sink.Reset();
             for (int i = 0; i < 100; i++)
                 tokeniser.Tokenise(Input, sink);
-            return GC.GetAllocatedBytesForCurrentThread() - before;
         }
     }
 
