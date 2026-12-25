@@ -60,8 +60,10 @@ public sealed class SegmentFileRecordTests(TestDirectoryFixture fixture) : IClas
         Assert.Equal(1, searcher.Search(new TermQuery("body", "first"), 5).TotalHits);
     }
 
-    [Fact(DisplayName = "File records: An older commit is opened when the newest one's segment metadata has changed")]
-    public void ChangedMetadata_FallsBackToTheOlderCommit()
+    [Theory(DisplayName = "File records: An older commit is opened when the newest one's segment metadata has changed")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ChangedMetadata_FallsBackToTheOlderCommit(bool malformed)
     {
         string path = Path.Combine(fixture.Path, Guid.NewGuid().ToString("N"));
         using var directory = new MMapDirectory(path);
@@ -75,14 +77,27 @@ public sealed class SegmentFileRecordTests(TestDirectoryFixture fixture) : IClas
         }
 
         string metadata = Path.Combine(path, "seg_1.seg");
-        File.WriteAllText(metadata, File.ReadAllText(metadata).Replace("\"body\"", "\"bodx\"", StringComparison.Ordinal));
+        string text = File.ReadAllText(metadata);
+        File.WriteAllText(metadata, malformed ? text[..(text.Length / 2)] : text.Replace("\"body\"", "\"bodx\"", StringComparison.Ordinal));
 
         var recovered = IndexRecovery.RecoverLatestCommit(path, cleanupOrphans: false);
         Assert.NotNull(recovered);
         Assert.True(recovered.WasFallback);
-        using var searcher = new IndexSearcher(directory);
-        Assert.Equal(1, searcher.Search(new TermQuery("body", "first"), 5).TotalHits);
-        Assert.Equal(0, searcher.Search(new TermQuery("body", "second"), 5).TotalHits);
+        using (var searcher = new IndexSearcher(directory))
+        {
+            Assert.Equal(1, searcher.Search(new TermQuery("body", "first"), 5).TotalHits);
+            Assert.Equal(0, searcher.Search(new TermQuery("body", "second"), 5).TotalHits);
+        }
+
+        using (var writer = new IndexWriter(directory, config))
+        {
+            writer.AddDocument(CreateDocument(2, "third"));
+            writer.Commit();
+        }
+
+        using var repaired = new IndexSearcher(directory);
+        Assert.Equal(1, repaired.Search(new TermQuery("body", "first"), 5).TotalHits);
+        Assert.Equal(1, repaired.Search(new TermQuery("body", "third"), 5).TotalHits);
     }
 
     [Fact(DisplayName = "File records: An older index opens, and its next commit records its metadata checksums")]

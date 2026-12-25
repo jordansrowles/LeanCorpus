@@ -60,6 +60,80 @@ public sealed class ReaderManagerAndMultiReaderTests : IDisposable
         Assert.Equal(0, lease.Reader.Generation);
     }
 
+    [Fact(DisplayName = "Reader manager: A failed refresh is reported while other threads can use the manager")]
+    public void RefreshFailed_IsRaisedWithoutALock()
+    {
+        using var manager = new ReaderManager<TestReader>(
+            () => new TestReader(0), _ => throw new InvalidDataException("broken reader"), TimeSpan.FromHours(1));
+        int reports = 0;
+        bool free = false;
+        manager.RefreshFailed += (_, _) =>
+        {
+            if (Interlocked.Increment(ref reports) != 1)
+                return;
+            var other = new Thread(() => manager.MaybeRefresh()) { IsBackground = true };
+            other.Start();
+            free = other.Join(TimeSpan.FromSeconds(10));
+        };
+
+        Assert.False(manager.MaybeRefresh());
+        Assert.True(free, "The event was raised under the refresh lock.");
+        Assert.Equal(2, reports);
+    }
+
+    [Fact(DisplayName = "Reader manager: A reader that fails to close is reported and does not stop refreshes")]
+    public void ReaderThatFailsToClose_IsReported()
+    {
+        var failure = new IOException("cannot close");
+        int generation = 0;
+        using var manager = new ReaderManager<FailingReader>(
+            () => new FailingReader(failure), _ => new FailingReader(null), TimeSpan.FromHours(1));
+        manager.RefreshFailed += (_, args) => generation += ReferenceEquals(args.Exception, failure) ? 1 : 100;
+
+        Assert.True(manager.MaybeRefresh());
+        Assert.Equal(1, generation);
+        Assert.Same(failure, manager.LastRefreshError);
+        Assert.Equal(1, manager.GetDiagnostics().ActiveReaders);
+        Assert.True(manager.MaybeRefresh());
+        Assert.Equal(2, manager.GetDiagnostics().Refreshes);
+    }
+
+    [Fact(DisplayName = "Reader manager: A matching reader is found while refreshes replace it")]
+    public void TryAcquire_FindsAReaderDuringRefreshes()
+    {
+        int generation = 0;
+        using var manager = new ReaderManager<TestReader>(
+            () => new TestReader(0), _ => new TestReader(Interlocked.Increment(ref generation)), TimeSpan.FromHours(1));
+        using var stop = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+        var refreshes = new Thread(() =>
+        {
+            while (!stop.IsCancellationRequested)
+                manager.MaybeRefresh();
+        }) { IsBackground = true };
+        refreshes.Start();
+
+        int missed = 0;
+        while (!stop.IsCancellationRequested)
+        {
+            if (manager.TryAcquire(static _ => true, out var lease))
+                lease.Dispose();
+            else
+                missed++;
+        }
+
+        refreshes.Join();
+        Assert.Equal(0, missed);
+    }
+
+    private sealed class FailingReader(Exception? failure) : IDisposable
+    {
+        public void Dispose()
+        {
+            if (failure is not null)
+                throw failure;
+        }
+    }
+
     [Fact]
     public void ReaderManagerCanLeaseARetiredReaderWhileItIsStillRetained()
     {

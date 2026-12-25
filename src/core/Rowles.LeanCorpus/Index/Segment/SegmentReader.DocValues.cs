@@ -856,7 +856,7 @@ internal sealed partial class SegmentReaderState
     internal void VisitNumericCompanionPoints(string field, Action<int, double> visitor)
     {
         var bkd = EnsureBkdReader();
-        RequireCompanionPoints(_bkdFailure);
+        RequireCompanionPoints(".bkd", _bkdFailure);
         string companion = NumericPointFields.Companion(field);
         if (bkd is not null && bkd.HasField(companion))
             bkd.VisitRange(companion, double.NegativeInfinity, double.PositiveInfinity, visitor);
@@ -866,15 +866,17 @@ internal sealed partial class SegmentReaderState
     internal void VisitInt64CompanionPoints(string field, Action<int, long> visitor)
     {
         var bkd = EnsureInt64BkdReader();
-        RequireCompanionPoints(_int64BkdFailure);
+        RequireCompanionPoints(".bkdl", _int64BkdFailure);
         string companion = NumericPointFields.Companion(field);
         if (bkd is not null && bkd.HasField(companion))
             bkd.VisitRange(companion, long.MinValue, long.MaxValue, visitor);
     }
 
     // Segments without recorded versions are older than companion points, so everything can be rebuilt.
-    private void RequireCompanionPoints(Exception? failure)
+    private void RequireCompanionPoints(string suffix, Exception? failure)
     {
+        if (_info.RecordsFile(suffix) && !_files.Exists(suffix))
+            throw new FileNotFoundException($"Segment '{_info.SegmentId}' has lost its '{suffix}' file, which can hold the only copy of some values.", _info.SegmentId + suffix);
         if (failure is not null && _info.HasFormatVersions)
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
     }

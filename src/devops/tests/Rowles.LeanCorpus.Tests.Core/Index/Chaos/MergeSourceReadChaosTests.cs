@@ -13,9 +13,11 @@ namespace Rowles.LeanCorpus.Tests.Core.Index.Chaos;
 public sealed class MergeSourceReadChaosTests(ChaosDirectoryFixture fixture) : IClassFixture<ChaosDirectoryFixture>
 {
     [Theory(DisplayName = "Merges: Points that cannot be read for a moment are not dropped")]
-    [InlineData(".bkd")]
-    [InlineData(".bkdl")]
-    public void UnreadablePoints_StopTheMerge(string suffix)
+    [InlineData(".bkd", false)]
+    [InlineData(".bkdl", false)]
+    [InlineData(".bkd", true)]
+    [InlineData(".bkdl", true)]
+    public void UnreadablePoints_StopTheMerge(string suffix, bool missing)
     {
         string root = Directory.CreateDirectory(Path.Combine(fixture.Path, Guid.NewGuid().ToString("N"))).FullName;
         using (var writer = new IndexWriter(new MMapDirectory(root), ChaosIndexes.Config()))
@@ -32,9 +34,19 @@ public sealed class MergeSourceReadChaosTests(ChaosDirectoryFixture fixture) : I
             ChaosIndexes.Add(writer, "other");
             writer.Commit();
 
-            using var plan = new StorageFaultPlan(root, new StorageRule(FileOperation.Open, StorageEffect.Fail, suffix));
-            Assert.ThrowsAny<IOException>(() => writer.ForceMerge(1));
-            Assert.True(plan.HitCount(0) > 0);
+            if (missing)
+            {
+                string points = Path.Combine(root, "seg_0" + suffix);
+                File.Move(points, points + ".away");
+                Assert.ThrowsAny<IOException>(() => writer.ForceMerge(1));
+                File.Move(points + ".away", points);
+            }
+            else
+            {
+                using var plan = new StorageFaultPlan(root, new StorageRule(FileOperation.Open, StorageEffect.Fail, suffix));
+                Assert.ThrowsAny<IOException>(() => writer.ForceMerge(1));
+                Assert.True(plan.HitCount(0) > 0);
+            }
         }
 
         using (var writer = new IndexWriter(new MMapDirectory(root), ChaosIndexes.Config()))
