@@ -9,18 +9,18 @@ using Rowles.LeanCorpus.Index.Indexer;
 using Rowles.LeanCorpus.Search;
 using Rowles.LeanCorpus.Search.Queries;
 
-[assembly: NativeLibrary("lc")]
+[assembly: NativeLibrary("lc", Strip = "LeanCorpus")]
 [assembly: NativeStatusMap(typeof(Rowles.LeanCorpus.Search.Parsing.QueryParseException), 100, "parse")]
 [assembly: NativeStatusMap(typeof(Rowles.LeanCorpus.Store.WriteLockException), 101, "locked")]
 [assembly: NativeStatusMap(typeof(Rowles.LeanCorpus.Codecs.CodecKit.CodecFileException), (int)NativeStatus.Corrupt)]
 #if LC_WHOLE_ENGINE
-[assembly: NativeProjectAssembly(typeof(LeanCorpusIndexHandle))]
+[assembly: NativeProjectAssembly(typeof(LeanCorpusIndexHandle), SkipUndecided = true)]
 #elif LC_PUBLIC_ENGINE
 [assembly: NativeProjectAssembly(typeof(LeanCorpusIndexHandle), Except = ["Rowles.LeanCorpus.Codecs", "Rowles.LeanCorpus.Store", "Rowles.LeanCorpus.Util", "Rowles.LeanCorpus.Linq"])]
 #endif
 
 // The engine knows nothing about this file. Each line below turns one engine type into C functions.
-[assembly: NativeProject(typeof(LeanCorpusIndexHandle), "lc_index", Only = ["Open", "Exists", "Commit", "Refresh", "Path", "Mode"], ClosedBy = "lc_index_close")]
+[assembly: NativeProject(typeof(LeanCorpusIndexHandle), "lc_index", Only = ["Exists", "Commit", "Refresh", "Path", "Mode"], ClosedBy = "lc_index_close")]
 [assembly: NativeProject(typeof(LeanCorpusIndexOpenOptions), "lc_open_options")]
 [assembly: NativeProject(typeof(IndexWriterConfig), "lc_writer_config")]
 [assembly: NativeProject(typeof(IAnalyser), "lc_analyser", Only = [])]
@@ -78,3 +78,40 @@ using Rowles.LeanCorpus.Search.Queries;
 [assembly: NativeContract("lc_field_analysers_get", Owns = false)]
 [assembly: NativeProject(typeof(IReadOnlyList<(string, int)>), "lc_suggestions", Only = [])]
 [assembly: NativeContract("lc_searcher_suggest", Owns = true)]
+
+#if LC_PUBLIC_ENGINE
+// The rest of the public API. The generator only asks about results that could be disposed; it copies or lends the others safely.
+// New objects and leases belong to the caller.
+[assembly: NativeContract("lc_index_acquire_searcher_default", Owns = true)]
+[assembly: NativeContract("lc_index_enter_operation", Owns = true)]
+[assembly: NativeContract("lc_index_enter_operation_with_allow_faulted_writer", Owns = true)]
+[assembly: NativeContract("lc_index_open_inspector", Owns = true)]
+[assembly: NativeContract("lc_index_operation_acquire_searcher", Owns = true)]
+[assembly: NativeContract("lc_searcher_manager_acquire_lease", Owns = true)]
+[assembly: NativeContract("lc_search_session_manager_open_session", Owns = true)]
+[assembly: NativeContract("lc_slow_query_log_to_file", Owns = true)]
+[assembly: NativeContract("lc_analyser_factory_create_with_lexicon", Owns = true)]
+[assembly: NativeContract("lc_analyser_factory_create_owned_japanese_analyser", Owns = true)]
+[assembly: NativeContract("lc_analysis_identity_assign", Owns = true, Meaning = "wraps the analyser; keep the original alive")]
+[assembly: NativeContract("lc_i_thread_local_analyser_create_thread_local_analyser", Owns = true)]
+[assembly: NativeContract("lc_analysers_analyser_create_thread_local_analyser", Owns = true)]
+[assembly: NativeContract("lc_analyser_factory_create_with_language_code_stemmer", Owns = true)]
+[assembly: NativeContract("lc_icu_analyser_create_thread_local_analyser", Owns = true)]
+[assembly: NativeContract("lc_keyword_analyser_create_thread_local_analyser", Owns = true)]
+[assembly: NativeContract("lc_language_analyser_create_thread_local_analyser", Owns = true)]
+[assembly: NativeContract("lc_owned_japanese_analyser_create_thread_local_analyser", Owns = true)]
+[assembly: NativeContract("lc_simple_analyser_create_thread_local_analyser", Owns = true)]
+[assembly: NativeContract("lc_standard_analyser_create_thread_local_analyser", Owns = true)]
+[assembly: NativeContract("lc_stemmed_analyser_create_thread_local_analyser", Owns = true)]
+[assembly: NativeContract("lc_stemmer_analyser_create_thread_local_analyser", Owns = true)]
+[assembly: NativeContract("lc_whitespace_analyser_create_thread_local_analyser", Owns = true)]
+// Parts of another object, which still owns them.
+[assembly: NativeContract("lc_index_operation_get_writer", Owns = false, Meaning = "valid until the operation is freed")]
+[assembly: NativeContract("lc_searcher_lease_get_searcher", Owns = false, Meaning = "valid until the lease is freed")]
+[assembly: NativeContract("lc_searcher_manager_acquire", Owns = false, Meaning = "return with lc_searcher_manager_release")]
+[assembly: NativeContract("lc_field_mapping_get_analyser", Owns = false)]
+[assembly: NativeContract("lc_writer_config_get_metrics", Owns = false)]
+[assembly: NativeContract("lc_index_searcher_get_metrics", Owns = false)]
+[assembly: NativeContract("lc_index_searcher_config_get_metrics", Owns = false)]
+[assembly: NativeContract("lc_index_searcher_config_get_slow_query_log", Owns = false)]
+#endif

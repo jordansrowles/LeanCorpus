@@ -39,7 +39,7 @@ internal sealed class NativeSearcher(SearcherLease lease) : IDisposable
 internal static unsafe class Exports
 {
     /// <summary>Gets the ABI version: major in the high 16 bits, minor in the low 16 bits.</summary>
-    [NativeExport("lc_abi_version")] public static uint AbiVersion() => 0u << 16 | 1;
+    [NativeExport("lc_abi_version")] public static uint AbiVersion() => 0u << 16 | 2;
 
     /// <summary>
     /// Closes an index: refuses new work, then waits for running calls and open searchers. Returns LC_STATUS_TIMEOUT
@@ -55,6 +55,18 @@ internal static unsafe class Exports
         NativeHandles.Release(index, dispose: false);
     }
 
+    /// <summary>Opens or creates an index. Options may be null to open an existing one. Returns LC_STATUS_NOT_FOUND when there is no index to open, whether or not the folder exists.</summary>
+    [NativeExport("lc_index_open", Replaces = "Rowles.LeanCorpus.Index.LeanCorpusIndexHandle.Open")]
+    public static LeanCorpusIndexHandle IndexOpen(string path, LeanCorpusIndexOpenOptions? options)
+    {
+        var creation = options?.Creation ?? LeanCorpusIndexCreation.OpenExisting;
+        bool cannotCreate = creation == LeanCorpusIndexCreation.OpenExisting
+            || creation == LeanCorpusIndexCreation.OpenOrCreate && options!.Mode == LeanCorpusIndexOpenMode.ReadOnly;
+        // The engine reports an empty folder as invalid data, which would reach C as a corrupt index.
+        if (cannotCreate && !LeanCorpusIndexHandle.Exists(path)) throw new FileNotFoundException($"There is no index at '{path}'.");
+        return LeanCorpusIndexHandle.Open(path, options);
+    }
+
     /// <summary>Adds one document.</summary>
     [NativeExport("lc_index_add")] public static void IndexAdd(LeanCorpusIndexHandle index, LeanDocument document)
     {
@@ -62,11 +74,11 @@ internal static unsafe class Exports
         operation.Writer.AddDocument(document);
     }
 
-    /// <summary>Adds many documents in one call: UTF-8 JSON objects separated by line breaks. Returns how many were added. Mapping may be null; by default the engine indexes strings as exact values, not as text.</summary>
-    [NativeExport("lc_index_add_json_lines")] public static long IndexAddJsonLines(LeanCorpusIndexHandle index, ReadOnlySpan<byte> json, JsonMappingOptions? mapping)
+    /// <summary>Adds many documents in one call: UTF-8 JSON objects separated by line breaks. Added is stored on failure too: the documents before the bad line stay in the index. Mapping may be null; by default the engine indexes strings as exact values, not as text.</summary>
+    [NativeExport("lc_index_add_json_lines")] public static void IndexAddJsonLines(LeanCorpusIndexHandle index, ReadOnlySpan<byte> json, JsonMappingOptions? mapping, [NativeProgress] out long added)
     {
+        added = 0;
         using var operation = index.EnterOperation();
-        long added = 0;
         while (!json.IsEmpty)
         {
             int end = json.IndexOf((byte)'\n');
@@ -78,7 +90,6 @@ internal static unsafe class Exports
             operation.Writer.AddDocument(JsonDocumentMapper.FromJson(parsed.RootElement, mapping));
             added++;
         }
-        return added;
     }
 
     /// <summary>Deletes the documents that match a query.</summary>
@@ -108,8 +119,8 @@ internal static unsafe class Exports
             MaxResultBytes = options.MaxResultBytes > 0 ? options.MaxResultBytes : long.MaxValue,
             CancellationToken = cancel
         });
-        // ScoreDoc and lc_hit are both { int, float }.
-        MemoryMarshal.Cast<ScoreDoc, NativeHit>(found.ScoreDocs).CopyTo(hits);
+        // Copied by name, so a change to the engine's ScoreDoc can never shift what C reads.
+        for (int i = 0; i < found.ScoreDocs.Length; i++) hits[i] = new NativeHit { DocId = found.ScoreDocs[i].DocId, Score = found.ScoreDocs[i].Score };
         return new NativeSearchResult { TotalHits = found.TotalHits, HitCount = found.ScoreDocs.Length, IsPartial = found.IsPartial ? 1 : 0 };
     }
 

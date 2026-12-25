@@ -49,7 +49,7 @@ int main(int argc, char **argv) {
     /* Projected options with init-only setters. */
     lc_open_options *options; lc_writer_config *config; lc_index *index;
     OK(lc_open_options_new(&options, E));
-    OK(lc_open_options_set_creation(options, LC_LEAN_CORPUS_INDEX_CREATION_OPEN_OR_CREATE, E));
+    OK(lc_open_options_set_creation(options, LC_INDEX_CREATION_OPEN_OR_CREATE, E));
     OK(lc_writer_config_new(&config, E));
     OK(lc_writer_config_set_ram_buffer_size_mb(config, 64, E));
     OK(lc_open_options_set_writer_config(options, config, E));

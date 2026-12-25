@@ -54,6 +54,9 @@ public static class SemanticLock
                 // If a direct path appears later, propagate the stronger evidence to descendants.
                 if (node.ViaDispatch.TryGetValue(symbol, out bool previous) && (!previous || indirect)) continue;
                 node.ViaDispatch[symbol] = indirect;
+                // The end of any call can dispose an object that was freed meanwhile. That belongs to the free function,
+                // which reaches the same code, so following it here would blame every export for every Dispose.
+                if (method.Name == "Unpin" && method.DeclaringType?.FullName == "NativeAbi.NativeHandles") continue;
                 foreach (var edge in node.Possible) pending.Push((edge, true));
                 foreach (var edge in node.Direct) pending.Push((edge, indirect));
             }

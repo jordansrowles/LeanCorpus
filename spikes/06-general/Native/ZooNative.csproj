@@ -10,6 +10,8 @@
     <RuntimeIdentifiers>linux-x64</RuntimeIdentifiers>
     <CppCompilerAndLinker>gcc</CppCompilerAndLinker>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../04-native/Support/*.cs" LinkBase="Support" />

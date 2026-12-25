@@ -7,6 +7,8 @@
     <RootNamespace>NativeAbi</RootNamespace>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <DisableRuntimeMarshalling>true</DisableRuntimeMarshalling>
+    <!-- Without this the compiler drops the comments on hand-written functions, and the header loses them. -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591;CS0649</NoWarn>
     <PublishAot>true</PublishAot>
     <NativeLib>Shared</NativeLib>
@@ -36,4 +38,7 @@
     <AdditionalFiles Include="../../../artifacts/bin/Rowles.LeanCorpus/release_net10.0/Rowles.LeanCorpus.xml" />
     <AdditionalFiles Include="native-abi.lock" Condition="Exists('native-abi.lock') And '$(LcWholeEngine)$(LcPublicEngine)' == ''" />
   </ItemGroup>
+  <Target Name="RequireSixtyFourBit" BeforeTargets="CoreCompile" Condition="$(RuntimeIdentifier.EndsWith('-x86')) Or $(RuntimeIdentifier.EndsWith('-arm'))">
+    <Error Text="A handle holds a slot and a generation, which needs a 64-bit platform." />
+  </Target>
 </Project>

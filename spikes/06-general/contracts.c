@@ -30,6 +30,16 @@ static void count(int amount, int expected) {
     OK(zoo_free(cancel, NULL));
 }
 
+// Frees the ticket that the running call is using, then reuses its slot.
+static int32_t free_ticket(void *context, int32_t value) {
+    zoo_ticket *next;
+    OK(zoo_free(*(zoo_ticket **)context, NULL));
+    assert(zoo_free(*(zoo_ticket **)context, NULL) == ZOO_STATUS_INVALID_HANDLE);
+    OK(zoo_ticket_new(&next, NULL));
+    OK(zoo_free(next, NULL));
+    return value;
+}
+
 int main(void) {
     int32_t food = 17, remainder = 9;
     assert(zoo_feed_divide(&food, -3, &remainder, NULL) == ZOO_STATUS_INVALID_ARGUMENT);
@@ -70,6 +80,15 @@ int main(void) {
     assert(closed);
     OK(zoo_free(alias, NULL));
     OK(zoo_free(owner, NULL));
+    // Freed during a call: still open until that call returns, closed straight after.
+    OK(zoo_ticket_new(&owner, NULL));
+    OK(zoo_ticket_alias(owner, &alias, NULL));
+    OK(zoo_ticket_visit(owner, 1, free_ticket, &owner, &closed, NULL));
+    assert(!closed);
+    OK(zoo_ticket_get_closed(alias, &closed, NULL));
+    assert(closed);
+    assert(zoo_ticket_get_closed(owner, &closed, NULL) == ZOO_STATUS_INVALID_HANDLE);
+    OK(zoo_free(alias, NULL));
     count(42, ZOO_STATUS_OK);
     count(-1, ZOO_STATUS_INVALID_ARGUMENT);
     count(42, ZOO_STATUS_CANCELLED);

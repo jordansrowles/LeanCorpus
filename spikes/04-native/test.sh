@@ -7,7 +7,8 @@ one() {
     for lang in "gcc -std=c11" "g++ -std=c++17 -x c++"; do echo '#include "leancorpus.h"' > $t/h.c; $lang -Wall -Wextra -pedantic -Werror -I$out/abi-$v -fsyntax-only $t/h.c || echo "$v header FAILED: $lang"; done
     gcc -std=c11 -O1 -Wall -Wextra -Werror -pthread -I$out/abi-$v tests/smoke.c -o $t/smoke $so -Wl,-rpath,$(dirname $so) || { echo "$v C FAILED to build"; return 1; }
     run() { local n=$1; shift; "$@" > $t/$n.log 2>&1; local rc=$?; echo "$v $n rc=$rc: $(tail -1 $t/$n.log | cut -c1-150)"; return $rc; }
-    run c timeout 100 $t/smoke $t/ix-c & { run python timeout 100 python3 tests/smoke.py $so $t/ix-py && run fork timeout 100 python3 tests/fork.py $so $t/ix-py; } & run java timeout 100 $java --enable-native-access=ALL-UNNAMED tests/Smoke.java $so $t/ix-java &
+    gcc -std=c11 -O1 -Wall -Wextra -Werror -pthread -I$out/abi-$v tests/lifetime.c -o $t/lifetime $so -Wl,-rpath,$(dirname $so) || { echo "$v lifetime FAILED to build"; return 1; }
+    mkdir $t/ix-life; run lifetime timeout 100 $t/lifetime $t/ix-life & run c timeout 100 $t/smoke $t/ix-c & { run python timeout 100 python3 tests/smoke.py $so $t/ix-py && run fork timeout 100 python3 tests/fork.py $so $t/ix-py; } & run java timeout 100 $java --enable-native-access=ALL-UNNAMED tests/Smoke.java $so $t/ix-java &
     local bad=0 j; for j in $(jobs -p); do wait $j || bad=1; done
     [ $bad = 0 ] && rm -rf $t; return $bad
 }

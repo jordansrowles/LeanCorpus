@@ -10,7 +10,7 @@
 static double us(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e6 + t.tv_nsec / 1e3; }
 static int cmp(const void *a, const void *b) { double x = *(double *)a, y = *(double *)b; return x < y ? -1 : x > y; }
 int main(int argc, char **argv) {
-    lc_open_options *o; lc_index *ix; OK(lc_open_options_new(&o, E)); OK(lc_open_options_set_creation(o, LC_LEAN_CORPUS_INDEX_CREATION_OPEN_OR_CREATE, E));
+    lc_open_options *o; lc_index *ix; OK(lc_open_options_new(&o, E)); OK(lc_open_options_set_creation(o, LC_INDEX_CREATION_OPEN_OR_CREATE, E));
     OK(lc_index_open(argv[1], LC_NTS, o, &ix, E));
     if (argc > 2) {
         enum { N = 200000 }; char *json = malloc(N * 160L), *w = json; unsigned r = 42;

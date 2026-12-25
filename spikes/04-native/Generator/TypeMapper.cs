@@ -15,6 +15,10 @@ namespace NativeAbi.Generator
         public readonly SortedDictionary<string, INamedTypeSymbol> UsedEnums = new SortedDictionary<string, INamedTypeSymbol>(StringComparer.Ordinal);
         public readonly Dictionary<string, (bool? Owns, string Meaning)> Contracts = new Dictionary<string, (bool?, string)>();
         public bool RequireOwnership;
+        /// <summary>A word left out of C type names.</summary>
+        public string Strip;
+        /// <summary>Every type that something disposable derives from or implements.</summary>
+        public HashSet<ITypeSymbol> DisposableBases = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
         public readonly string Prefix;
         public readonly SortedSet<string> UsedHandles = new SortedSet<string>(StringComparer.Ordinal);
 
@@ -75,11 +79,27 @@ namespace NativeAbi.Generator
         public string EnumName(INamedTypeSymbol e)
         {
             // The support code's own enums are Native* in C#; C does not need the word.
-            var plain = Nested(e);
+            var plain = Plain(e, Strip);
             var name = Prefix + Snake(e.ContainingNamespace?.Name == "NativeAbi" && plain.StartsWith("Native", StringComparison.Ordinal) ? plain.Substring(6) : plain);
             return UsedEnums.TryGetValue(name, out var other) && !SymbolEqualityComparer.Default.Equals(other, e) ? Prefix + Snake(e.ContainingNamespace.Name + "_" + plain) : name;
         }
         public static string Nested(INamedTypeSymbol t) => t.ContainingType is null ? t.Name : Nested(t.ContainingType) + "_" + t.Name;
+
+        public static string Plain(INamedTypeSymbol t, string strip)
+        {
+            var name = Nested(t);
+            var rest = string.IsNullOrEmpty(strip) ? name : name.Replace(strip, "");
+            return rest.Length > 0 && char.IsLetter(rest[0]) ? rest : name;
+        }
+
+        public static bool Disposes(ITypeSymbol t) => t.AllInterfaces.Concat(new[] { t }).Any(i => i.Name == "IDisposable" || i.Name == "IAsyncDisposable");
+
+        /// <summary>
+        /// Whether freeing a handle to this type could dispose something. If not, owned and borrowed mean the same.
+        /// Types outside the scanned assemblies count as disposable unless they are sealed and plainly are not.
+        /// </summary>
+        public bool CanDispose(ITypeSymbol t) => Disposes(t)
+            || t is INamedTypeSymbol { IsSealed: false, IsValueType: false } && (t.ContainingNamespace.ToDisplayString().StartsWith("System", StringComparison.Ordinal) || DisposableBases.Contains(t.OriginalDefinition));
 
         private string ToManaged(ITypeSymbol t, string expression)
         {
@@ -103,6 +123,9 @@ namespace NativeAbi.Generator
             UsedHandles.Add(c);
             return true;
         }
+
+        /// <summary>Lists are always copied into a list handle of their own, so only these can alias an engine object.</summary>
+        public bool IsHandle(ITypeSymbol t) => t.SpecialType == SpecialType.System_Object || _handles.ContainsKey(t);
 
         private static bool TryElement(ITypeSymbol t, out ITypeSymbol element, out string shape)
         {
@@ -149,6 +172,18 @@ namespace NativeAbi.Generator
                 && p.Type.TypeKind != TypeKind.Enum && p.Type.SpecialType != SpecialType.System_IntPtr)
             {
                 bool input = p.RefKind == RefKind.Ref;
+                if (p.GetAttributes().Any(a => a.AttributeClass?.Name == "NativeProgressAttribute"))
+                {
+                    if (input) return "progress must be an out parameter";
+                    m = new Marshalled
+                    {
+                        First = $"if ({name} == null) throw new global::System.ArgumentNullException(nameof({name})); *{name} = default; {Cs(p.Type)} v_{name} = default;",
+                        Argument = "out v_" + name,
+                        Always = "*" + name + " = " + FromManaged(p.Type, "v_" + name) + "; "
+                    };
+                    m.Parameters.Add(new NativeParameter { CType = c + "*", CsType = cs + "*", Name = name });
+                    return null;
+                }
                 var local = "v_" + name;
                 m = new Marshalled
                 {

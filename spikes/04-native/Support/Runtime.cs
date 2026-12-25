@@ -14,7 +14,56 @@ namespace NativeAbi;
 internal static class NativeHandles
 {
     private const int ChunkBits = 10, ChunkSize = 1 << ChunkBits, MaxChunks = 1 << 14;
-    private struct Slot { public object? Target; public uint Generation; public bool Owns; }
+    private struct Slot { public object? Target; public Hold? Hold; public uint Generation; }
+
+    /// <summary>Counts the handle and the calls using it. The object is disposed when the last of them is finished.</summary>
+    private sealed class Hold(IDisposable target)
+    {
+        private int _count = 1;
+        private volatile bool _abandoned;
+
+        public bool TryEnter()
+        {
+            int count = Volatile.Read(ref _count);
+            while (count > 0)
+            {
+                int seen = Interlocked.CompareExchange(ref _count, count + 1, count);
+                if (seen == count) return true;
+                count = seen;
+            }
+            return false;
+        }
+
+        public void Abandon() => _abandoned = true;
+        public void Exit() { if (Interlocked.Decrement(ref _count) == 0 && !_abandoned) target.Dispose(); }
+    }
+
+    [ThreadStatic] private static Hold?[]? t_held;
+    [ThreadStatic] private static int t_count;
+
+    /// <summary>Every export that reads handles calls this first, then <see cref="Unpin"/> with the result.</summary>
+    public static int Mark() => t_count;
+
+    /// <summary>Lets go of the handles read since the mark. Calls can nest when a callback calls back into the library.</summary>
+    public static void Unpin(int mark)
+    {
+        while (t_count > mark)
+        {
+            var hold = t_held![--t_count]!;
+            t_held[t_count] = null;
+            // The free call has already returned, and the call that is ending did not fail, so nobody can be told.
+            try { hold.Exit(); } catch (Exception) { }
+        }
+    }
+
+    private static bool Keep(Hold hold)
+    {
+        if (!hold.TryEnter()) return false;
+        var held = t_held ??= new Hold?[8];
+        if (t_count == held.Length) { Array.Resize(ref held, t_count * 2); t_held = held; }
+        held[t_count++] = hold;
+        return true;
+    }
     private static readonly Slot[]?[] Chunks = new Slot[]?[MaxChunks];
     private static readonly Stack<int> Free = new();
     private static readonly Lock Gate = new();
@@ -36,7 +85,7 @@ internal static class NativeHandles
             }
             ref Slot slot = ref Chunks[index >> ChunkBits]![index & (ChunkSize - 1)];
             if (slot.Generation == 0) slot.Generation = 1;
-            slot.Owns = owns;
+            slot.Hold = owns && target is IDisposable disposable ? new Hold(disposable) : null;
             Volatile.Write(ref slot.Target, target);
             _live++;
             return (nint)(((ulong)slot.Generation << 32) | (uint)(index + 1));
@@ -46,44 +95,51 @@ internal static class NativeHandles
     public static nint AddList<T>(IEnumerable<T>? items) =>
         items is null ? 0 : Add(new NativeList(items.Select(static item => (object?)item).ToArray()), true);
 
-    private static bool TryRead(nint handle, out object? target)
+    private static bool TryRead(nint handle, out object? target, out Hold? hold)
     {
         target = null;
+        hold = null;
         ulong bits = (ulong)handle;
         uint index = (uint)bits - 1, generation = (uint)(bits >> 32);
         if ((uint)bits == 0 || generation == 0 || index >> ChunkBits >= MaxChunks || Chunks[index >> ChunkBits] is not { } chunk) return false;
         ref Slot slot = ref chunk[index & (ChunkSize - 1)];
         // Read the target first: Release raises the generation before it clears or reuses the slot.
         target = Volatile.Read(ref slot.Target);
+        hold = Volatile.Read(ref slot.Hold);
         return target is not null && Volatile.Read(ref slot.Generation) == generation;
     }
 
     public static T Get<T>(nint handle, string name)
     {
         if (handle == 0) throw new ArgumentNullException(name);
-        if (!TryRead(handle, out var target)) throw new NativeHandleException($"'{name}' is not an open handle. It may already have been freed.");
+        if (!TryRead(handle, out var target, out var hold) || hold is not null && !Keep(hold))
+            throw new NativeHandleException($"'{name}' is not an open handle. It may already have been freed.");
         return target is T typed ? typed : throw new NativeHandleException($"'{name}' is a {target!.GetType().Name}, not a {typeof(T).Name}.");
     }
 
     public static T? GetOptional<T>(nint handle, string name) where T : class => handle == 0 ? null : Get<T>(handle, name);
 
+    /// <summary>Reads a handle without holding it.</summary>
+    public static object? Peek(nint handle) => TryRead(handle, out var target, out _) ? target : null;
+
+    /// <summary>Closes a handle at once. An owned object is disposed when the last call using it returns.</summary>
     public static void Release(nint handle, bool dispose)
     {
         if (handle == 0) return;
-        object? target;
-        bool owns;
+        Hold? hold;
         lock (Gate)
         {
-            if (!TryRead(handle, out target)) throw new NativeHandleException("The handle is not open. It may already have been freed.");
+            if (!TryRead(handle, out _, out hold)) throw new NativeHandleException("The handle is not open. It may already have been freed.");
             int index = (int)(uint)handle - 1;
             ref Slot slot = ref Chunks[index >> ChunkBits]![index & (ChunkSize - 1)];
-            owns = slot.Owns;
             Volatile.Write(ref slot.Generation, slot.Generation == uint.MaxValue ? 1 : slot.Generation + 1);
             Volatile.Write(ref slot.Target, null);
+            Volatile.Write(ref slot.Hold, null);
             Free.Push(index);
             _live--;
         }
-        if (dispose && owns) (target as IDisposable)?.Dispose();
+        if (!dispose) hold?.Abandon();
+        hold?.Exit();
     }
 }
 
@@ -288,10 +344,10 @@ internal static unsafe class NativeCommon
     /// <summary>Gets the number of handles that have not been freed. Use it in tests to find leaks.</summary>
     [NativeExport("~live_handles")] public static int LiveHandles() => NativeHandles.Live;
 
-    /// <summary>Frees any handle. A null handle is ignored. Types that need an orderly shutdown refuse, and name the function to use.</summary>
+    /// <summary>Frees any handle. A null handle is ignored. Does not wait: calls already using it finish normally, and the object is released after the last one. Types that need an orderly shutdown refuse, and name the function to use.</summary>
     [NativeExport("~free")] public static void Free(nint handle)
     {
-        if (handle != 0 && NativeHooks.ClosedBy(NativeHandles.Get<object>(handle, "handle")) is { } close)
+        if (handle != 0 && NativeHandles.Peek(handle) is { } target && NativeHooks.ClosedBy(target) is { } close)
             throw new InvalidOperationException($"Release this handle with {close}, which can report a failure.");
         NativeHandles.Release(handle, dispose: true);
     }

@@ -53,6 +53,7 @@ namespace NativeAbi.Generator
         {
             var library = (string)compilation.Assembly.GetAttributes().FirstOrDefault(a => a.AttributeClass?.Name == "NativeLibraryAttribute")?.ConstructorArguments[0].Value;
             if (library == null) { context.ReportDiagnostic(Diagnostic.Create(NoLibrary, null)); return; }
+            var strip = compilation.Assembly.GetAttributes().First(a => a.AttributeClass?.Name == "NativeLibraryAttribute").NamedArguments.FirstOrDefault(x => x.Key == "Strip").Value.Value as string;
             string Named(object raw) => ((string)raw).Replace("~", library + "_");
             var closedBy = new List<(INamedTypeSymbol Type, string Function)>();
             var statuses = new List<(INamedTypeSymbol Type, int Status, string Name)>();
@@ -61,6 +62,7 @@ namespace NativeAbi.Generator
             var projected = new List<(INamedTypeSymbol Type, string Name, ImmutableHashSet<string> Members)>();
             // Named types come first, so the whole-assembly form only adds the rest and lifts any member filter.
             var whole = compilation.Assembly.GetAttributes().Any(a => a.AttributeClass?.Name == "NativeProjectAssemblyAttribute");
+            var undecided = compilation.Assembly.GetAttributes().Any(a => a.AttributeClass?.Name == "NativeProjectAssemblyAttribute" && a.NamedArguments.Any(x => x.Key == "SkipUndecided" && x.Value.Value is true));
             foreach (var a in compilation.Assembly.GetAttributes().OrderBy(a => a.AttributeClass?.Name == "NativeProjectAssemblyAttribute" ? 1 : 0))
             {
                 if (a.AttributeClass?.Name == "NativeProjectAttribute")
@@ -87,7 +89,7 @@ namespace NativeAbi.Generator
                         if (hidden.Any(x => space == x || space.StartsWith(x + ".", StringComparison.Ordinal))) continue;
                         if (type.TypeKind == TypeKind.Enum || type.TypeKind == TypeKind.Delegate || type.IsGenericType || type.IsRefLikeType || type.IsStatic && type.GetMembers().Length == 0) continue;
                         if (typeof(Attribute).Name == type.BaseType?.Name || IsObsolete(type)) continue;
-                        var name = library + "_" + TypeMapper.Snake(TypeMapper.Nested(type));
+                        var name = library + "_" + TypeMapper.Snake(TypeMapper.Plain(type, strip));
                         if (!used.Add(name)) { name = library + "_" + TypeMapper.Snake(type.ContainingNamespace.Name) + "_" + TypeMapper.Snake(TypeMapper.Nested(type)); if (!used.Add(name)) continue; }
                         handles[type] = name;
                         projected.Add((type, name, null));
@@ -95,6 +97,7 @@ namespace NativeAbi.Generator
                 }
             }
             var written = new List<(IMethodSymbol Method, string Symbol)>();
+            var replaced = new HashSet<string>(StringComparer.Ordinal);
             var structTypes = new List<(INamedTypeSymbol Type, string Name)>();
             foreach (var type in AllTypes(compilation.Assembly.GlobalNamespace, publicOnly: false))
             {
@@ -111,10 +114,17 @@ namespace NativeAbi.Generator
                 {
                     var e = m.GetAttributes().FirstOrDefault(x => x.AttributeClass?.Name == "NativeExportAttribute");
                     if (e != null) written.Add((m, Named(e.ConstructorArguments[0].Value)));
+                    if (e?.NamedArguments.FirstOrDefault(x => x.Key == "Replaces").Value.Value is string old) replaced.Add(old);
                 }
             }
 
-            var mapper = new TypeMapper(library, handles, structs) { RequireOwnership = !whole };
+            var mapper = new TypeMapper(library, handles, structs) { RequireOwnership = !undecided, Strip = strip };
+            foreach (var assembly in compilation.SourceModule.ReferencedAssemblySymbols.Where(a => !a.Name.StartsWith("System", StringComparison.Ordinal) && !a.Name.StartsWith("Microsoft", StringComparison.Ordinal)).Concat(new[] { compilation.Assembly }))
+                foreach (var type in AllTypes(assembly.GlobalNamespace, publicOnly: false).Where(TypeMapper.Disposes))
+                {
+                    for (var t = type.BaseType; t != null; t = t.BaseType) mapper.DisposableBases.Add(t.OriginalDefinition);
+                    foreach (var i in type.AllInterfaces) mapper.DisposableBases.Add(i.OriginalDefinition);
+                }
             foreach (var a in compilation.Assembly.GetAttributes().Where(x => x.AttributeClass?.Name == "NativeContractAttribute"))
             {
                 var name = Named(a.ConstructorArguments[0].Value);
@@ -146,7 +156,8 @@ namespace NativeAbi.Generator
             // Name every candidate first: locked names win, then the shortest overload takes the plain name.
             foreach (var (type, prefix, only) in projected)
             {
-                var candidates = Members(type, handles).Where(m => only == null || only.Contains(m is IMethodSymbol { MethodKind: MethodKind.Constructor } ? "new" : m.Name)).ToList();
+                var candidates = Members(type, handles).Where(m => only == null || only.Contains(m is IMethodSymbol { MethodKind: MethodKind.Constructor } ? "new" : m.Name))
+                    .Where(m => !replaced.Contains(m.ContainingType.ToDisplayString() + "." + m.Name)).ToList();
                 foreach (var group in candidates.GroupBy(m => BaseName(prefix, m)).OrderBy(g => g.Key, StringComparer.Ordinal))
                 {
                     foreach (var member in group.OrderBy(m => (m as IMethodSymbol)?.Parameters.Length ?? 0).ThenBy(m => m.GetDocumentationCommentId(), StringComparer.Ordinal))
@@ -179,7 +190,7 @@ namespace NativeAbi.Generator
                 }
             }
 
-            if (!whole)
+            if (!undecided)
                 foreach (var unused in mapper.Contracts.Keys.Where(k => exports.All(e => e.Symbol != k)))
                     context.ReportDiagnostic(Diagnostic.Create(Unsupported, null, unused, "contract without an export"));
 
@@ -211,6 +222,7 @@ namespace NativeAbi.Generator
             {
                 mapper.TryPlain(pair.Value.EnumUnderlyingType, out var c, out var cs);
                 void Report(DiagnosticDescriptor rule, params object[] arguments) => context.ReportDiagnostic(Diagnostic.Create(rule, null, arguments));
+                if (lockByIdentity.TryGetValue(pair.Value.GetDocumentationCommentId(), out var old) && old.Symbol != pair.Key) Report(TypeBroken, old.Symbol, "its C name is now " + pair.Key);
                 var extra = pair.Key == library + "_status" ? statuses.Where(x => x.Name != null).Select(x => (x.Name, (decimal)x.Status)) : Enumerable.Empty<(string, decimal)>();
                 return EnumContract.Create(pair.Key, pair.Value, c, cs, extra, Locked(pair.Value.GetDocumentationCommentId()), w => Report(TypeBroken, pair.Key, w), w => Report(TypeGrew, pair.Key, w), () => Report(Renumbered, pair.Key));
             }).ToList();
@@ -320,6 +332,8 @@ namespace NativeAbi.Generator
                 before.Append("        var self_ = global::NativeAbi.NativeHandles.Get<" + TypeMapper.Cs(self) + ">(self, \"self\");\n");
             }
             var after = new StringBuilder();
+            var first = "";
+            var always = "";
             var arguments = new List<string>();
             foreach (var p in method.Parameters)
             {
@@ -328,24 +342,27 @@ namespace NativeAbi.Generator
                 native.AddRange(m.Parameters);
                 if (m.Before.Length > 0) before.Append("        " + m.Before + "\n");
                 after.Append(m.After);
+                first += m.First.Length == 0 ? "" : "        " + m.First + "\n";
+                always += m.Always;
                 arguments.Add(m.Argument);
             }
             mapper.Contracts.TryGetValue(symbol, out var contract);
             if (contract.Owns.HasValue) owns = contract.Owns.Value;
             var why = mapper.TryReturn(returns ?? method.ReturnType, owns, new HashSet<string>(native.Select(n => n.Name)), out var r);
             if (why != null) return why;
-            if (r.Handle && method.MethodKind != MethodKind.Constructor && !contract.Owns.HasValue)
-                return "declare handle ownership";
+            // Only ask where the answer matters. If the type becomes disposable later, this fails until someone decides.
+            bool undecided = r.Handle && method.MethodKind != MethodKind.Constructor && !contract.Owns.HasValue;
+            if (undecided && Handles(returns ?? method.ReturnType).Any(t => mapper.IsHandle(t) && mapper.CanDispose(t))) return "declare handle ownership";
             if (contract.Owns.HasValue && (!r.Handle || method.MethodKind == MethodKind.Constructor))
                 return "ownership applies only to non-constructor handle results";
             var terms = new List<string>();
-            if (r.Handle) terms.Add(owns ? "owned" : "borrowed");
+            if (r.Handle && !undecided) terms.Add(owns ? "owned" : "borrowed");
             if (contract.Meaning != null) terms.Add("meaning=" + SymbolDisplay.FormatLiteral(contract.Meaning, true));
             foreach (var p in method.Parameters)
             {
                 if (p.HasExplicitDefaultValue)
                     terms.Add(p.Name + "=" + (p.ExplicitDefaultValue == null ? "default" : SymbolDisplay.FormatPrimitive(p.ExplicitDefaultValue, true, false)));
-                if (p.RefKind == RefKind.Ref || p.RefKind == RefKind.Out) terms.Add(p.Name + "=" + p.RefKind);
+                if (p.RefKind == RefKind.Ref || p.RefKind == RefKind.Out) terms.Add(p.Name + "=" + p.RefKind + (p.GetAttributes().Any(a => a.AttributeClass?.Name == "NativeProgressAttribute") ? ", stored on failure too" : ""));
                 if (p.Type.TypeKind == TypeKind.Delegate) terms.Add(p.Name + "=synchronous");
             }
             var detail = string.Join(", ", terms);
@@ -357,23 +374,28 @@ namespace NativeAbi.Generator
             var forward = string.Join(", ", native.Select(n => n.Name));
             var expression = string.Format(call.Replace("{0}", "\u0001"), new object[0]).Replace("\u0001", string.Join(", ", arguments));
             var isVoid = r.Parameters.Count == 0;
+            // Handles read by the body are held until it returns, so freeing one on another thread cannot dispose it mid-call.
+            var holds = native.Any(n => n.CsType == "nint" || n.CsType == "nint*");
+            var work = "        " + (isVoid ? "" : "var returned_ = ") + expression + ";\n" + (isVoid ? "" : "        " + r.Store + "\n") + (after.Length == 0 ? "" : "        " + after + "\n");
+            if (always.Length > 0) work = "        try\n        {\n" + work + "        }\n        finally { " + always + "}\n";
             // The export frame holds no buffers and never inlines the body: dotnet/runtime #136201 aborts the
             // process when the first call into the library lands in a frame with a stack cookie.
             var cs = extra
                 + "    [global::System.Runtime.InteropServices.UnmanagedCallersOnly(EntryPoint = \"" + symbol + "\", CallConvs = [typeof(global::System.Runtime.CompilerServices.CallConvCdecl)])]\n"
                 + "    public static int " + symbol + "(" + csParameters + (native.Count > 0 ? ", " : "") + "nint* error)\n    {\n"
-                + "        if (error != null) *error = 0;\n        if (global::NativeAbi.NativeProcess.Forked) return 14;\n        try { body_" + symbol + "(" + forward + "); return 0; }\n"
-                + "        catch (global::System.Exception exception) { return global::NativeAbi.NativeErrors.Capture(exception, error); }\n    }\n"
+                + "        if (error != null) *error = 0;\n        if (global::NativeAbi.NativeProcess.Forked) return 14;\n        " + (holds ? "int mark = global::NativeAbi.NativeHandles.Mark();\n        " : "") + "try { body_" + symbol + "(" + forward + "); return 0; }\n"
+                + "        catch (global::System.Exception exception) { return global::NativeAbi.NativeErrors.Capture(exception, error); }\n" + (holds ? "        finally { global::NativeAbi.NativeHandles.Unpin(mark); }\n" : "") + "    }\n"
                 + "    [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]\n"
                 + "    private static void body_" + symbol + "(" + csParameters + ")\n    {\n"
-                + (r.Check.Length > 0 ? "        " + r.Check + "\n" : "") + before
-                + "        " + (isVoid ? "" : "var returned_ = ") + expression + ";\n" + (isVoid ? "" : "        " + r.Store + "\n") + (after.Length == 0 ? "" : "        " + after + "\n") + "    }\n";
+                + first + (r.Check.Length > 0 ? "        " + r.Check + "\n" : "") + before + work + "    }\n";
             var signature = "int32_t " + symbol + "(" + string.Concat(native.Select(n => (n.CType.Contains("$") ? n.CType.Replace("$", n.Name) : n.CType + " " + n.Name) + ", ")) + mapper.Prefix + "error** error)";
             exports.Add(new Export { Symbol = symbol, Identity = identity, CSignature = signature + (detail.Length == 0 ? "" : " | " + detail),
                 CsCode = cs, Origin = origin, Header = Summary(documented ?? method)
                 + (detail.Length == 0 ? "" : "/* " + detail.Replace("*/", "* /") + " */\n") + (mapper.Prefix + "api ").ToUpperInvariant() + signature + ";\n" });
             return null;
         }
+
+        private static IEnumerable<ITypeSymbol> Handles(ITypeSymbol t) => t is INamedTypeSymbol { IsTupleType: true } tuple ? tuple.TupleElements.Select(e => e.Type) : new[] { t };
 
         private static string Summary(ISymbol symbol)
         {
@@ -396,7 +418,7 @@ namespace NativeAbi.Generator
         private static string Header(string library, TypeMapper mapper, List<StructContract> structs, List<EnumContract> enums, List<Export> exports)
         {
             var up = library.ToUpperInvariant();
-            var h = new StringBuilder(("/* Generated from the managed API. Do not edit. */\n#ifndef ~NATIVE_H\n#define ~NATIVE_H\n\n#include <stdbool.h>\n#include <stddef.h>\n#include <stdint.h>\n\n#if defined(_WIN32)\n#define ~API __declspec(dllimport)\n#else\n#define ~API\n#endif\n#ifdef __cplusplus\n#define ~ASSERT static_assert\nextern \"C\" {\n#else\n#define ~ASSERT _Static_assert\n#endif\n\n/** Pass as a string length when the text ends with a zero byte. */\n#define ~NTS SIZE_MAX\n\n").Replace("~", up + "_"));
+            var h = new StringBuilder(("/* Generated from the managed API. Do not edit. */\n#ifndef ~NATIVE_H\n#define ~NATIVE_H\n\n#include <stdbool.h>\n#include <stddef.h>\n#include <stdint.h>\n\n#if UINTPTR_MAX != UINT64_MAX\n#error \"This library needs a 64-bit platform.\"\n#endif\n\n#if defined(_WIN32)\n#define ~API __declspec(dllimport)\n#else\n#define ~API\n#endif\n#ifdef __cplusplus\n#define ~ASSERT static_assert\nextern \"C\" {\n#else\n#define ~ASSERT _Static_assert\n#endif\n\n/** Pass as a string length when the text ends with a zero byte. */\n#define ~NTS SIZE_MAX\n\n").Replace("~", up + "_"));
             foreach (var name in mapper.UsedHandles.Concat(new[] { mapper.Prefix + "error", mapper.Prefix + "object" }).Distinct().OrderBy(n => n, StringComparer.Ordinal)) h.Append("typedef struct " + name + " " + name + ";\n");
             h.Append("\n");
             foreach (var e in enums) h.Append(Summary(e.Type)).Append(e.Header());
