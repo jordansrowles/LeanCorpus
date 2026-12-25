@@ -27,16 +27,19 @@ internal static class SegmentMergeDocValuesWriter
         internal Dictionary<string, IReadOnlyList<double>?[]> SortedNumericDocValues { get; } = new(StringComparer.Ordinal);
         internal Dictionary<string, IReadOnlyList<long>?[]> Int64SortedDocValues { get; } = new(StringComparer.Ordinal);
         internal Dictionary<string, IReadOnlyList<byte[]>?[]> BinaryDocValues { get; } = new(StringComparer.Ordinal);
-        internal ParentBitSet? ParentBitSet { get; set; }
+        internal ParentBitSet? ParentBitSet { get; }
+        internal bool HasChildren { get; set; }
 
-        internal State(int totalDocs) => TotalDocs = totalDocs;
+        internal State(int totalDocs, bool hasBlocks = false)
+        {
+            TotalDocs = totalDocs;
+            ParentBitSet = hasBlocks ? new ParentBitSet(totalDocs) : null;
+        }
     }
 
     internal static void AccumulateSource(SegmentMergeDocumentMap.Source source, State ctx)
     {
         var (segInfo, docIdMap, reader) = source;
-        var segParentBitSet = reader.GetParentBitSet();
-
         var segFieldLengths = reader.FileExists(".fln")
             ? FieldLengthReader.TryRead(reader.OpenInput(".fln"), segInfo.DocCount)
                 ?? new Dictionary<string, int[]>(StringComparer.Ordinal)
@@ -56,16 +59,35 @@ internal static class SegmentMergeDocValuesWriter
         AccumulateInt64SortedNumericDocValuesColumns(reader, docIdMap, ctx);
         AccumulateBinaryDocValuesColumns(reader, docIdMap, ctx);
 
-        for (int oldDocId = 0; oldDocId < segInfo.DocCount; oldDocId++)
-        {
-            int remapDocId = docIdMap[oldDocId];
-            if (remapDocId < 0) continue;
+        MarkBlocks(reader.GetParentBitSet(), docIdMap, ctx);
+    }
 
-            if (segParentBitSet is not null && segParentBitSet.IsParent(oldDocId))
+    /// <summary>
+    /// Marks every document except the children of a block that is kept. A document without a parent becomes a block of
+    /// its own, or it would join the next block.
+    /// </summary>
+    private static void MarkBlocks(ParentBitSet? source, int[] docIdMap, State ctx)
+    {
+        if (ctx.ParentBitSet is not { } merged)
+            return;
+
+        int parent = -1;
+        bool hasMoreParents = source is not null;
+        for (int oldDocId = 0; oldDocId < docIdMap.Length; oldDocId++)
+        {
+            if (hasMoreParents && parent < oldDocId)
             {
-                ctx.ParentBitSet ??= new ParentBitSet(ctx.TotalDocs);
-                ctx.ParentBitSet.Set(remapDocId);
+                parent = source!.NextParent(oldDocId);
+                hasMoreParents = parent >= 0;
             }
+
+            int newDocId = docIdMap[oldDocId];
+            if (newDocId < 0)
+                continue;
+            if (parent > oldDocId && docIdMap[parent] >= 0)
+                ctx.HasChildren = true;
+            else
+                merged.Set(newDocId);
         }
     }
 
@@ -115,11 +137,9 @@ internal static class SegmentMergeDocValuesWriter
     {
         foreach (string field in numericFields)
         {
+            // Ordinary fields can have such names too. Their companion points are copied like any others.
             if (IsGeoCoordinate(reader, field))
-            {
                 ctx.GeoCoordinateFields.Add(field);
-                continue;
-            }
 
             reader.VisitNumericCompanionPoints(field, (oldDocId, value) => AddMapped(ctx.NumericCompanionPoints, field, docIdMap, oldDocId, value));
         }
@@ -555,7 +575,8 @@ internal static class SegmentMergeDocValuesWriter
 
     private static void WriteParentBitSet(State ctx, string basePath)
     {
-        ctx.ParentBitSet?.WriteTo(basePath + ".pbs");
+        if (ctx.HasChildren)
+            ctx.ParentBitSet!.WriteTo(basePath + ".pbs");
     }
 
     private static void WriteNumericIndex(string filePath, Dictionary<string, Dictionary<int, double>> numericIndex)

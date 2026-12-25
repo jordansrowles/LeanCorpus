@@ -501,4 +501,32 @@ public sealed class BlockPostingsEnumTests : IDisposable
         }
         Assert.Equal(BlockPostingsEnum.NoMoreDocs, pe.NextDoc());
     }
+
+    /// <summary>
+    /// Verifies document numbers that overflow in the last block are refused, even when later ones wrap back to valid numbers.
+    /// </summary>
+    [Theory(DisplayName = "Tail Block: Overflowing Doc IDs Are Refused")]
+    [InlineData(int.MaxValue, 1, 0)]
+    [InlineData(int.MaxValue, int.MaxValue, 5)]
+    [InlineData(5, int.MaxValue, int.MaxValue)]
+    public void TailBlock_OverflowingDocIds_AreRefused(int first, int second, int third)
+    {
+        string path = Path.Combine(_tempDir, "tail.doc");
+        long start, skip;
+        using (var output = new IndexOutput(path))
+        {
+            start = output.Position;
+            foreach (int value in new[] { 3, first, second, third, 0, 0, 0 }) // The count, the gaps and the frequencies.
+                output.WriteVarInt(value);
+            skip = output.Position;
+            output.WriteInt32(0);
+        }
+
+        using var input = new IndexInput(path);
+        Assert.Throws<InvalidDataException>(() =>
+        {
+            using var postings = BlockPostingsEnum.Create(input, start, skip, 3);
+            postings.NextDoc();
+        });
+    }
 }

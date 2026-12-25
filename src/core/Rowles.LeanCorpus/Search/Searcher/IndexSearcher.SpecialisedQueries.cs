@@ -7,6 +7,7 @@ using Rowles.LeanCorpus.Codecs.Postings;
 using Rowles.LeanCorpus.Codecs.Vectors;
 using Rowles.LeanCorpus.Document.Fields;
 using Rowles.LeanCorpus.Search.Geo;
+using Rowles.LeanCorpus.Search.Geo.Internal;
 using Rowles.LeanCorpus.Search.Searcher.Internal;
 using Rowles.LeanCorpus.Search.XY;
 using Rowles.LeanCorpus.Util;
@@ -2150,30 +2151,17 @@ public sealed partial class IndexSearcher
             || double.IsInfinity(query.CentreLat) || double.IsInfinity(query.CentreLon))
             return false;
 
-        const double earthRadiusMetres = 6_371_000.0;
-        double angularRadius = Math.Min(query.RadiusMetres / earthRadiusMetres, Math.PI);
-        if (angularRadius >= Math.PI || query.CentreLat < -90 || query.CentreLat > 90
-            || query.CentreLon < -180 || query.CentreLon > 180)
-        {
-            bounds = new GeoQueryBounds(-90, 90,
-                new GeoLongitudeRange(-180, 180), default, 1);
-            return true;
-        }
-
-        double centreLatitudeRadians = DegreesToRadians(query.CentreLat);
-        double minimumLatitude = Math.Max(-90, query.CentreLat - RadiansToDegrees(angularRadius));
-        double maximumLatitude = Math.Min(90, query.CentreLat + RadiansToDegrees(angularRadius));
-        bool reachesPole = query.CentreLat + RadiansToDegrees(angularRadius) >= 90
-            || query.CentreLat - RadiansToDegrees(angularRadius) <= -90;
-        if (reachesPole)
+        bool centreIsValid = query.CentreLat is >= -90 and <= 90 && query.CentreLon is >= -180 and <= 180;
+        var (latitudeDelta, longitudeDelta) = centreIsValid ? GeoCircleBounds.Reach(query.CentreLat, query.RadiusMetres) : (180, 180);
+        double minimumLatitude = Math.Max(-90, query.CentreLat - latitudeDelta);
+        double maximumLatitude = Math.Min(90, query.CentreLat + latitudeDelta);
+        if (longitudeDelta >= 180)
         {
             bounds = new GeoQueryBounds(minimumLatitude, maximumLatitude,
                 new GeoLongitudeRange(-180, 180), default, 1);
             return true;
         }
 
-        double longitudeRatio = Math.Sin(angularRadius) / Math.Cos(centreLatitudeRadians);
-        double longitudeDelta = RadiansToDegrees(Math.Asin(Math.Clamp(longitudeRatio, -1, 1)));
         double west = query.CentreLon - longitudeDelta;
         double east = query.CentreLon + longitudeDelta;
         if (west < -180)
@@ -2196,9 +2184,6 @@ public sealed partial class IndexSearcher
 
         return true;
     }
-
-    private static double DegreesToRadians(double degrees) => degrees * (Math.PI / 180.0);
-    private static double RadiansToDegrees(double radians) => radians * (180.0 / Math.PI);
 
     private readonly record struct GeoLongitudeRange(double Minimum, double Maximum);
 

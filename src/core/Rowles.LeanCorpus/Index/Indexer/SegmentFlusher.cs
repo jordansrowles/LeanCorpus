@@ -66,6 +66,7 @@ internal static class SegmentFlusher
             LiveDocCount = docCount,
             CommitGeneration = commitGeneration,
             PositionContract = SegmentInfo.CurrentPositionContract,
+            MarksEveryBlock = true,
             FieldNames = fieldNames,
             SpatialFields = source.SpatialFieldKinds
                 .OrderBy(static pair => pair.Key, StringComparer.Ordinal)
@@ -505,12 +506,21 @@ internal static class SegmentFlusher
 
         var basePath = Path.Combine(directoryPath, segId);
 
-        // Parent bitset
-        if (snapshot.ParentDocIds is { Count: > 0 })
+        // Every document is marked except the children, so one added on its own is a block of its own.
+        if (snapshot.Blocks is { Count: > 0 } blocks)
         {
             var pbs = new ParentBitSet(snapshot.DocCount);
-            foreach (var pid in snapshot.ParentDocIds)
-                pbs.Set(pid);
+            int next = 0;
+            foreach (var (first, parent) in blocks)
+            {
+                for (; next < first; next++)
+                    pbs.Set(next);
+                pbs.Set(parent);
+                next = parent + 1;
+            }
+
+            for (; next < snapshot.DocCount; next++)
+                pbs.Set(next);
             pbs.WriteTo(basePath + ".pbs");
         }
 
@@ -914,6 +924,16 @@ internal static class SegmentFlusher
         if (fieldCount == 1 && sortTypes[0] == SortFieldType.Numeric && !descFlags[0])
         {
             Array.Sort(numericKeys[0], perm);
+
+            // Equal numbers stay in the order they were added, as in the general sort below.
+            for (int start = 0, end; start < n; start = end)
+            {
+                end = start + 1;
+                while (end < n && numericKeys[0][end].CompareTo(numericKeys[0][start]) == 0)
+                    end++;
+                Array.Sort(perm, start, end - start);
+            }
+
             return perm;
         }
         Array.Sort(perm, (a, b) =>
@@ -977,10 +997,6 @@ internal static class SegmentFlusher
             return SelectNumericValue(multiValues, field.Selector);
         }
 
-        if (source.NumericDocValues.TryGetValue(field.FieldName, out var values)
-            && docId < values.Count)
-            return values[docId];
-
         if (source.NumericIndex.TryGetValue(field.FieldName, out var indexedValues)
             && indexedValues.TryGetValue(docId, out var indexedValue))
             return indexedValue;
@@ -997,10 +1013,6 @@ internal static class SegmentFlusher
             return SelectInt64Value(multiValues, field.Selector);
         }
 
-        if (source.Int64DocValues.TryGetValue(field.FieldName, out var values)
-            && docId < values.Count)
-            return values[docId];
-
         if (source.Int64Index.TryGetValue(field.FieldName, out var indexedValues)
             && indexedValues.TryGetValue(docId, out var indexedValue))
             return indexedValue;
@@ -1010,10 +1022,6 @@ internal static class SegmentFlusher
 
     private static string? ResolveStringSortValue(DwptFlushSnapshot source, SortField field, int docId)
     {
-        if (source.SortedDocValues.TryGetValue(field.FieldName, out var values)
-            && docId < values.Count)
-            return values[docId];
-
         if (source.SortedSetDocValues.TryGetValue(field.FieldName, out var sortedValues)
             && sortedValues.TryGetValue(docId, out var multiValues)
             && multiValues.Count > 0)
@@ -1022,6 +1030,11 @@ internal static class SegmentFlusher
                 ? multiValues.Max(StringComparer.Ordinal)
                 : multiValues.Min(StringComparer.Ordinal);
         }
+
+        if (source.SortedDocValues.TryGetValue(field.FieldName, out var values)
+            && docId < values.Count
+            && values[docId] is { } single)
+            return single;
 
         if (source.BinaryDocValues.TryGetValue(field.FieldName, out var binaryValues)
             && binaryValues.TryGetValue(docId, out var binaryValuesForDoc)
@@ -1227,19 +1240,6 @@ internal static class SegmentFlusher
             foreach (var (fieldName, docMap) in newOuter)
                 buffer.Vectors[fieldName] = docMap;
         }
-
-        if (buffer.ParentDocIds is { Count: > 0 } parentDocIds)
-        {
-            var remapped = new HashSet<int>(parentDocIds.Count);
-            foreach (var oldDocId in parentDocIds)
-            {
-                if ((uint)oldDocId < (uint)inversePerm.Length)
-                    remapped.Add(inversePerm[oldDocId]);
-            }
-            parentDocIds.Clear();
-            foreach (var newDocId in remapped)
-                parentDocIds.Add(newDocId);
-        }
     }
 
     private static void RemapStoredFields(DwptFlushSnapshot buffer, int[] sortPerm, int n)
@@ -1284,7 +1284,8 @@ internal static class SegmentFlusher
             {
                 var field = keysBuf[idx];
                 var old = buffer.DocTokenCounts[field];
-                var reordered = new int[old.Length];
+                // A field that only early documents have is shorter than the segment.
+                var reordered = new int[n];
                 for (int i = 0; i < n; i++)
                 {
                     int oldDoc = sortPerm[i];

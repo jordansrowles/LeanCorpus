@@ -2,7 +2,7 @@
 adr: ADR005
 title: "Each DWPT flushes its own segment"
 date: 2026-06-16
-last-updated: 2026-09-21
+last-updated: 2026-12-25
 status: Accepted
 version-added: 2.0.0
 summary: "Flush each document-writing thread directly to its own segment."
@@ -64,13 +64,13 @@ publishes completed `SegmentInfo` instances in submission order. The existing
 - `AddDocumentsConcurrent`, ordinary `AddDocument`, and concurrent async ingestion use the
   same DWPT and coordinator pipeline. `FlushDwptPool` submits remaining owned batches and
   commit, mutation, merge, snapshot, and dispose boundaries drain the required work.
-- `DocumentsWriterPerThread.StoredFieldNameToId` exposed. `ParentDocIds` added (null).
+- `DocumentsWriterPerThread.StoredFieldNameToId` exposed.
 - Flush execution is bounded by `MaxConcurrentFlushes`; accepted detached work reaches a
   terminal success or writer-poisoning failure even when shutdown begins.
 - Throughput is equivalent to the old path. The sequential `AddDocument` remains baseline.
   The primary benefit is maintainability: no double-buffering, no merge phase, no remapping.
-- A minimum-document threshold of 128 skips HNSW graph construction on segments where
-  brute-force scan is cheaper than graph traversal.
+- A flush builds a vector graph only when that is turned on, for any field with at least two vectors in the segment
+  ([ADR052](ADR052-float32-vector-graph.md)). There is no minimum number of documents.
 
 ## Changes
 
@@ -79,3 +79,4 @@ publishes completed `SegmentInfo` instances in submission order. The existing
 | 2026-06-16 | Accepted | Original decision accepted. | `12861186e` |
 | 2026-09-14 | Amended | Detached DWPT batches moved to bounded flush coordination and ordered publication. | `38f7aefdc`, `84ba35bf4` |
 | 2026-09-21 | Amended | Pooled postings snapshots gained explicit ownership transfer and bounded arena cleanup. | `e57a2163f`, `b277de218` |
+| 2026-12-25 | Clarified | Removed a field that no longer exists and the old minimum of 128 documents for a vector graph. | 4.3.0 |

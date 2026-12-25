@@ -102,7 +102,20 @@ Treat a block as one logical indexing unit. Replacing only a child can break the
 2. add the complete replacement block;
 3. commit both changes together.
 
+Merging removes the remaining children of a parent that has been deleted. Until then they can still match ordinary queries, but never a block join.
+
 Test deletion and merge behaviour with multiple neighbouring blocks. The parent marker file is part of the segment and is remapped during merges.
+
+## Mixing blocks and single documents
+
+Documents added with `AddDocument` can share an index with blocks. They are never children of a block, and deleting a parent does not affect them.
+
+Versions before 4.3 did not record which documents were added on their own. In segments written by those versions:
+
+- a block join can return the next parent for a document that was added on its own;
+- when a parent is deleted, merging keeps the live documents in front of it, including its children. Delete the children as well if they should go.
+
+Index the documents again to remove both limits.
 
 ## Limitations
 

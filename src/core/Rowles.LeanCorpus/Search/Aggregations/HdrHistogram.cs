@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 
 namespace Rowles.LeanCorpus.Search.Aggregations;
@@ -56,12 +57,14 @@ public sealed class HdrHistogram
     {
         if (percentile is < 0 or > 100 || double.IsNaN(percentile)) throw new ArgumentOutOfRangeException(nameof(percentile));
         if (TotalCount == 0) return 0;
-        long target = Math.Max(1, (long)Math.Ceiling(percentile / 100d * TotalCount));
+        // Uses the percentile as written. In binary, 55% of 100 comes out just above 55, which would be the next rank.
+        decimal share = decimal.Parse(percentile.ToString(CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture);
+        long target = Math.Max(1, (long)decimal.Ceiling(share * TotalCount / 100m));
         long cumulative = 0;
         foreach (var bucket in _counts)
         {
             cumulative += bucket.Value;
-            if (cumulative >= target) return bucket.Key;
+            if (cumulative >= target) return Math.Max(bucket.Key, Min); // A bucket is named after its lowest value.
         }
         return Max;
     }

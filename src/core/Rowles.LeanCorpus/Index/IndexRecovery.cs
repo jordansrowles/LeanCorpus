@@ -22,7 +22,8 @@ public static class IndexRecovery
     /// </summary>
     /// <param name="directoryPath">The index directory.</param>
     /// <param name="cleanupOrphans">
-    /// When <c>true</c> (writer-side recovery), deletes orphan segment files and stale temp files.
+    /// When <c>true</c>, deletes orphan segment files and stale temp files, unless a writer has the index open: its
+    /// unpublished files look like orphans. The write lock is held meanwhile, so no writer can open the index.
     /// When <c>false</c> (reader-side polling), only inspects the directory and never mutates it —
     /// reader threads must not race the writer by deleting in-flight segment files.
     /// </param>
@@ -31,7 +32,30 @@ public static class IndexRecovery
         string directoryPath,
         bool cleanupOrphans = true,
         CodecCatalog? catalog = null)
-        => RecoverLatestCommit(directoryPath, cleanupOrphans, catalog, beforeMutation: null);
+    {
+        if (!cleanupOrphans || !FileOpenRetry.DirectoryExists(directoryPath))
+            return RecoverLatestCommit(directoryPath, cleanupOrphans: false, catalog, beforeMutation: null);
+
+        string lockPath = Path.Combine(directoryPath, "write.lock");
+        Stream writeLock;
+        try
+        {
+            writeLock = FileOpenRetry.OpenWriteLock(lockPath);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return RecoverLatestCommit(directoryPath, cleanupOrphans: false, catalog, beforeMutation: null);
+        }
+
+        try
+        {
+            return RecoverLatestCommit(directoryPath, cleanupOrphans: true, catalog, beforeMutation: null);
+        }
+        finally
+        {
+            FileOpenRetry.ReleaseWriteLock(writeLock, lockPath);
+        }
+    }
 
     /// <summary>
     /// Selects the latest commit for a searcher. Unless the mode is <see cref="FileCheckMode.OnOpen"/>, only the
@@ -40,6 +64,8 @@ public static class IndexRecovery
     internal static RecoveryResult? RecoverForSearch(string directoryPath, CodecCatalog catalog, FileCheckMode mode)
         => RecoverLatestCommit(directoryPath, cleanupOrphans: false, catalog, beforeMutation: null,
             structureOnly: mode != FileCheckMode.OnOpen);
+
+    private const string PreparedSuffix = ".pending";
 
     /// <summary>Files up to this size are always read in full.</summary>
     internal const int FullyReadBytes = 64 * 1024;
@@ -90,9 +116,9 @@ public static class IndexRecovery
             {
                 var (generation, file) = existingCommits[index];
                 committed = TryLoadCommit(directoryPath, file, generation, catalog, wasFallback: index > 0, out var rejection);
-                StopIfUndecidable(directoryPath, rejection, trace);
                 if (rejection is not null)
                     (committedRejections ??= []).Add(rejection);
+                StopIfUndecidable(directoryPath, rejection, trace, forWriting: true, committedRejections);
                 if (committed is not null)
                     break;
             }
@@ -105,7 +131,7 @@ public static class IndexRecovery
                     && !FileOpenRetry.FileExists(Path.Combine(directoryPath, $"segments_{generation}")))
                 {
                     var candidate = TryLoadCommit(directoryPath, pending, generation, catalog, wasFallback: false, out var pendingRejection);
-                    StopIfUndecidable(directoryPath, pendingRejection, trace);
+                    StopIfUndecidable(directoryPath, pendingRejection, trace, forWriting: false, pendingRejection is null ? null : [pendingRejection]);
                     if (candidate is null)
                         continue;
                     using var directory = new MMapDirectory(directoryPath);
@@ -134,25 +160,38 @@ public static class IndexRecovery
         }
 
         var commitFiles = FindCommitFiles(directoryPath);
-        activity?.SetTag("index.recovery.commit_count", commitFiles.Count);
-        if (commitFiles.Count == 0)
-            return null;
-
-        // Try each commit from newest to oldest
         List<CommitRejection>? rejections = null;
+        // Try each commit from newest to oldest
         for (int commitIndex = 0; commitIndex < commitFiles.Count; commitIndex++)
         {
             var (generation, filePath) = commitFiles[commitIndex];
             var result = TryLoadCommit(directoryPath, filePath, generation, catalog, wasFallback: commitIndex > 0, out var rejection, structureOnly);
             if (rejection is not null)
             {
+                // Without the write lock, a writer may have published a newer commit since the files were listed and
+                // deleted what this one needs. That is no damage, and an older commit must not be chosen instead.
+                if (!cleanupOrphans && FindCommitFiles(directoryPath) is { Count: > 0 } latest && latest[0].Generation > commitFiles[0].Generation)
+                {
+                    commitFiles = latest;
+                    rejections = null;
+                    commitIndex = -1;
+                    continue;
+                }
+
                 RecordRejection(activity, rejection);
-                StopIfUndecidable(directoryPath, rejection, trace);
+                StopIfUndecidable(directoryPath, rejection, trace, forWriting: cleanupOrphans);
                 (rejections ??= []).Add(rejection);
             }
             if (result is not null)
+            {
+                activity?.SetTag("index.recovery.commit_count", commitFiles.Count);
                 return Select(result, rejections, directoryPath, cleanupOrphans, catalog, activity);
+            }
         }
+
+        activity?.SetTag("index.recovery.commit_count", commitFiles.Count);
+        if (commitFiles.Count == 0)
+            return null;
 
         // Commit files exist but none validated. The index is corrupt: refuse to open
         // silently as an empty index, which would mask data loss.
@@ -183,15 +222,24 @@ public static class IndexRecovery
 
     // A mapping failure means the file was never examined. Falling back would select an older commit
     // on a resource limit and, on the writer side, delete the newer commit's segments as orphans.
-    private static void StopIfUndecidable(string directoryPath, CommitRejection? rejection, RecoveryTrace trace)
+    // A writer also stops when a file could not be read. It would publish its next commit over the
+    // newer one, which may be readable again by then.
+    private static void StopIfUndecidable(string directoryPath, CommitRejection? rejection, RecoveryTrace trace, bool forWriting,
+        List<CommitRejection>? unrecorded = null)
     {
-        if (rejection is not { Reason: RecoveryRejectionReason.MappingFailed })
+        if (rejection is null || (rejection.Reason is not RecoveryRejectionReason.MappingFailed
+                && !(forWriting && rejection.Reason is RecoveryRejectionReason.AccessDenied or RecoveryRejectionReason.IoError)))
             return;
 
-        trace.RefusalOutcome = "mapping_failed";
+        trace.RefusalOutcome = rejection.ReasonTag;
+        foreach (CommitRejection rejected in unrecorded ?? [])
+            RecordRejection(trace.Activity, rejected);
         throw new IOException(
             $"Index at '{directoryPath}' could not be validated: {rejection.Describe()}. No commit was selected and no "
-            + "files were changed. Release other searchers or free memory and retry.",
+            + "files were changed. "
+            + (rejection.Reason is RecoveryRejectionReason.MappingFailed
+                ? "Release other searchers or free memory and retry."
+                : "Check that the file can be read and retry."),
             rejection.Exception);
     }
 
@@ -212,9 +260,6 @@ public static class IndexRecovery
     }
 
     /// <summary>
-    /// Enumerates all segments_N files, sorted by generation descending.
-    /// </summary>
-    /// <summary>
     /// Returns the highest commit generation named by a <c>segments_N</c> file, or 0 when there is none.
     /// Reads only the directory listing: the commit itself may still be invalid.
     /// </summary>
@@ -226,26 +271,30 @@ public static class IndexRecovery
         return newest;
     }
 
-    private static List<(int Generation, string FilePath)> FindCommitFiles(string directoryPath)
+    /// <summary>
+    /// Lists the commit files, newest first. A folder is not listed at a single moment: when a writer publishes a commit
+    /// and deletes the one before it in the meantime, the list can miss both. So that an index in use never looks empty,
+    /// a list without any commit is made again.
+    /// </summary>
+    internal static List<(int Generation, string FilePath)> FindCommitFiles(string directoryPath, bool includePrepared = false)
     {
-        var result = new List<(int, string)>();
-        if (!FileOpenRetry.DirectoryExists(directoryPath))
-            return result;
-
-        foreach (var file in FileOpenRetry.GetFiles(directoryPath, "segments_*"))
+        const int maxAttempts = 5;
+        var result = new List<(int Generation, string FilePath)>();
+        for (int attempt = 0; attempt < maxAttempts && result.Count == 0 && FileOpenRetry.DirectoryExists(directoryPath); attempt++)
         {
-            var fileName = Path.GetFileName(file);
-            // Skip temp files and pending commit files
-            if (fileName.EndsWith(".tmp", StringComparison.Ordinal) ||
-                fileName.EndsWith(".pending", StringComparison.Ordinal))
-                continue;
-            var genStr = fileName.AsSpan("segments_".Length);
-            if (int.TryParse(genStr, out int gen))
-                result.Add((gen, file));
+            foreach (var file in FileOpenRetry.GetFiles(directoryPath, "segments_*"))
+            {
+                var fileName = Path.GetFileName(file);
+                if (includePrepared && fileName.EndsWith(PreparedSuffix, StringComparison.Ordinal))
+                    fileName = fileName[..^PreparedSuffix.Length];
+                // The names of temporary and prepared files do not end in a number.
+                if (int.TryParse(fileName.AsSpan("segments_".Length), out int generation))
+                    result.Add((generation, file));
+            }
         }
 
         // Sort descending by generation (newest first)
-        result.Sort((a, b) => b.Item1.CompareTo(a.Item1));
+        result.Sort(static (left, right) => right.Generation.CompareTo(left.Generation));
         return result;
     }
 
@@ -316,7 +365,7 @@ public static class IndexRecovery
                 WasFallback = wasFallback
             };
         }
-        catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is JsonException or IOException or InvalidDataException or UnauthorizedAccessException)
         {
             return Reject(out rejection, generation, Classify(exception), MappedFileName(exception) ?? currentFile, exception: exception);
         }
@@ -346,8 +395,11 @@ public static class IndexRecovery
             string segId = segInfo.SegmentId;
             var basePath = Path.Combine(directoryPath, segId);
 
-            if (!Segment.DeletionStateValidator.Validate(basePath, segInfo).IsValid)
-                return new SegmentRejection(RecoveryRejectionReason.InvalidData, currentFile, "deletion state is invalid", null);
+            var deletions = Segment.DeletionStateValidator.Validate(basePath, segInfo);
+            if (!deletions.IsValid)
+                return new SegmentRejection(
+                    deletions.Exception is { } unread ? Classify(unread) : RecoveryRejectionReason.InvalidData,
+                    currentFile, "deletion state is invalid", deletions.Exception);
 
             using var directory = new MMapDirectory(directoryPath);
             using Segment.ISegmentFileSource source = segInfo.IsCompoundFile
@@ -656,7 +708,16 @@ public static class IndexRecovery
                 string segmentPath = Path.Combine(directoryPath, segmentId + ".seg");
                 if (!FileOpenRetry.FileExists(segmentPath))
                     continue;
-                segmentInfo = Segment.SegmentInfo.ReadFrom(segmentPath);
+                try
+                {
+                    segmentInfo = Segment.SegmentInfo.ReadFrom(segmentPath);
+                }
+                catch (Exception exception) when (exception is IOException or InvalidDataException or JsonException or UnauthorizedAccessException)
+                {
+                    // Its commit was just rejected, or is an older one. All its files stay.
+                    Diagnostics.LeanCorpusActivitySource.TraceSwallowed(exception, "obsolete deletion generation cleanup");
+                    continue;
+                }
             }
 
             var protectedGenerations = new HashSet<int?> { segmentInfo.DelGeneration };
@@ -696,7 +757,7 @@ public static class IndexRecovery
         Segment.SegmentInfo segmentInfo)
     {
         var generations = new HashSet<int?>();
-        foreach (var (generation, commitPath) in FindCommitFiles(directoryPath))
+        foreach (var (generation, commitPath) in FindCommitFiles(directoryPath, includePrepared: true))
         {
             try
             {

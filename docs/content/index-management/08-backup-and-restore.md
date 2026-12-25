@@ -27,6 +27,8 @@ var options = new IndexBackupOptions
 };
 ```
 
+With `OverwriteBackupDirectory = true`, the previous backup stays usable until the new one is complete. The new files are written to a `.new.<id>.tmp` directory inside the backup directory and then moved into place, so there must be room for both backups. If the backup fails or is cancelled, the previous one is kept. If the process stops during the final move, the backup directory has no manifest: the previous files are then in `.retired.<id>.tmp`, and running the backup again replaces both.
+
 Every index file is checked against its checksum before anything is copied. A damaged file stops the backup with an `InvalidDataException` that names it.
 
 ## Incremental backups
@@ -57,6 +59,10 @@ var chain = new[]
 var manifest = IndexBackup.ValidateBackup(chain);
 IndexBackup.Restore(chain, "/srv/search/index-restored");
 ```
+
+An incremental backup refuses to overwrite a directory that holds an earlier backup of its
+own chain, or one that might be, also when that backup is in a directory further inside. Use
+another directory, or delete the old backup first if it is not needed.
 
 Restoring one incremental directory by itself is rejected because it does not contain
 the inherited files. Parent checksums, chain depth, file lengths, and CRCs are validated
@@ -115,7 +121,7 @@ var manifest = IndexBackup.ValidateBackup("/srv/backups/index-2026-07-26");
 Console.WriteLine($"Generation {manifest.CommitGeneration} is complete.");
 ```
 
-Validation checks the manifest, expected files, lengths, and checksums. Run it after transport to another storage system, not only at creation time.
+Validation checks the manifest, expected files, lengths, and checksums. It does not open the index; restore does that before it replaces anything. Run it after transport to another storage system, not only at creation time.
 
 ## Restore
 
@@ -135,9 +141,11 @@ var restore = IndexBackup.Restore(
 Console.WriteLine($"Restored {restore.RestoredFiles.Count} files.");
 ```
 
+The restored copy is checked before it is moved into place. If the check finds an error, restore throws an `InvalidDataException` that describes it and leaves the target as it was. Set `ValidateAfterRestore = false` only to recover what is left of a damaged backup, into an empty directory.
+
 Avoid restoring over a directory in use by a writer or searcher. Restoring to a fresh sibling directory gives you a clear rollback path and avoids mixed generations.
 
-With `OverwriteTargetDirectory = true`, restore stages the backup in a sibling `<target>.restore.<id>.tmp` directory, moves the existing target aside to `<target>.retired.<id>.tmp`, then moves the staged copy into place and persists the parent directory. If that move or the directory barrier fails, restore attempts to put the previous target back and persist the parent directory. If rollback also fails, the exception reports both failures and identifies the target and retired paths. Stop writers and verify both locations before retrying or deleting either copy. The retired copy is deleted after a successful swap; if that clean-up fails, the retired directory stays beside the target and can be removed by hand.
+With `OverwriteTargetDirectory = true`, restore stages the backup in a sibling `<target>.restore.<id>.tmp` directory, moves the existing target aside to `<target>.retired.<id>.tmp`, then moves the staged copy into place and persists the parent directory. If that move or the directory barrier fails, restore attempts to put the previous target back and persist the parent directory. If rollback also fails, the exception reports both failures and identifies the target and retired paths. Stop writers and verify both locations before retrying or deleting either copy. If the process stops between the two moves, there is no target directory: rename the `.retired.<id>.tmp` directory back to the target name before you start anything that would create a new index there. The retired copy is deleted after a successful swap; if that clean-up fails, the retired directory stays beside the target and can be removed by hand.
 
 ## Backup policy
 

@@ -3,42 +3,47 @@ using System.Globalization;
 using System.Text;
 using System.Threading;
 using Rowles.LeanCorpus.Search.Geo;
+using Rowles.LeanCorpus.Search.Ranking;
 using Rowles.LeanCorpus.Search.Spatial.Internal;
 using Rowles.LeanCorpus.Search.XY;
 
 namespace Rowles.LeanCorpus.Search.Searcher;
 
 /// <summary>
-/// Thread-safe query result cache. Entries are keyed by (Query, topN) and
-/// invalidated when the commit generation changes. Uses
-/// <see cref="ConcurrentDictionary{TKey,TValue}"/> with generation-swap eviction:
-/// readers are lock-free on the common path, and when the soft entry cap is
-/// exceeded the entire dictionary is swapped for a fresh one via
-/// <see cref="Interlocked.CompareExchange(ref object,object,object)"/>.
+/// Thread-safe query result cache. Entries are keyed by the query, the requested number of results and the searcher
+/// that answered. Reads are lock-free. When the soft entry cap is exceeded, or the cache is invalidated, the whole
+/// table is replaced by an empty one.
 /// </summary>
 /// <remarks>
 /// <para>
-/// Invalidation contract: the cache is keyed against a single commit generation.
-/// Callers must invoke <see cref="Invalidate"/> (or assign a fresh cache) whenever
-/// the underlying searcher is swapped to a newer commit, otherwise stale results
-/// may be returned.
+/// An <see cref="IndexSearcher"/> only reuses results that it stored itself, so a searcher that is still finishing a
+/// search after a refresh cannot answer for its replacement. Results that <see cref="Put(Query, int, TopDocs)"/>
+/// stores directly belong to no searcher: call <see cref="Invalidate"/> when the index they came from changes.
 /// </para>
 /// <para>
-/// Recommended placement: hold one cache per <see cref="SearcherManager"/> rather
-/// than per <see cref="IndexSearcher"/>, and call <see cref="Invalidate"/> from the
-/// refresh hook.
+/// A result is copied when it is stored and when it is returned, so callers may change what they receive.
 /// </para>
 /// </remarks>
 public sealed class QueryCache
 {
     internal static string CreateQueryFingerprint(Query query) => QueryFingerprint.Create(query);
+
+    /// <summary>
+    /// Describes a query in a way that stays the same in another process. A query that can only be told apart by its
+    /// hash code is described by its type and field, as hash codes of text change from one process to the next.
+    /// </summary>
+    internal static string DescribeQuery(Query query)
+    {
+        string fingerprint = QueryFingerprint.Create(query);
+        return fingerprint.Contains(QueryFingerprint.HashMarker, StringComparison.Ordinal)
+            ? $"{query.GetType().Name}|{query.Field}"
+            : fingerprint;
+    }
+
     private readonly int _maxEntries;
-    private volatile ConcurrentDictionary<CacheKey, CacheEntry> _map;
-    private readonly Lock _swapLock = new();
-    private long _generation;
+    private volatile Table _table;
     private long _hits;
     private long _misses;
-    private int _approxCount;
 
     /// <summary>
     /// Initialises a new <see cref="QueryCache"/> with the specified maximum entry count.
@@ -49,7 +54,7 @@ public sealed class QueryCache
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(maxEntries, 1);
         _maxEntries = maxEntries;
-        _map = new ConcurrentDictionary<CacheKey, CacheEntry>(Environment.ProcessorCount, maxEntries);
+        _table = new Table(maxEntries);
     }
 
     /// <summary>Total cache hits since creation.</summary>
@@ -58,8 +63,8 @@ public sealed class QueryCache
     /// <summary>Total cache misses since creation.</summary>
     public long Misses => Interlocked.Read(ref _misses);
 
-    /// <summary>Approximate number of cached entries.</summary>
-    public int Count => Volatile.Read(ref _approxCount);
+    /// <summary>Number of cached entries.</summary>
+    public int Count => _table.Count;
 
     /// <summary>
     /// Tries to retrieve a cached result. Returns null on miss.
@@ -71,16 +76,15 @@ public sealed class QueryCache
     /// <summary>Tries to retrieve a result using an additional immutable result identity.</summary>
     /// <remarks>Use this for result-affecting profile, ruleset, or pipeline identities.</remarks>
     public TopDocs? TryGet(Query query, int topN, string resultIdentity)
+        => TryGet(query, topN, resultIdentity, stages: null, searcher: 0);
+
+    internal TopDocs? TryGet(Query query, int topN, string resultIdentity, RankingStageComparison? stages, long searcher)
     {
         ArgumentNullException.ThrowIfNull(resultIdentity);
-        var key = CreateKey(query, topN, resultIdentity);
-        var map = _map;
-        long gen = Interlocked.Read(ref _generation);
-
-        if (map.TryGetValue(key, out var entry) && entry.Generation == gen)
+        if (_table.TryGet(CreateKey(query, topN, resultIdentity, stages, searcher)) is { } result)
         {
             Interlocked.Increment(ref _hits);
-            return entry.Result;
+            return Copy(result);
         }
 
         Interlocked.Increment(ref _misses);
@@ -89,87 +93,72 @@ public sealed class QueryCache
 
     /// <summary>
     /// Stores a query result in the cache. If the soft entry cap is exceeded,
-    /// the entire dictionary is swapped for a fresh one.
+    /// the entire table is swapped for an empty one.
     /// </summary>
     public void Put(Query query, int topN, TopDocs result)
         => Put(query, topN, result, string.Empty);
 
     /// <summary>Stores a result using an additional immutable result identity.</summary>
     public void Put(Query query, int topN, TopDocs result, string resultIdentity)
+        => Put(query, topN, result, resultIdentity, stages: null, searcher: 0);
+
+    internal void Put(Query query, int topN, TopDocs result, string resultIdentity, RankingStageComparison? stages, long searcher)
     {
         ArgumentNullException.ThrowIfNull(result);
         ArgumentNullException.ThrowIfNull(resultIdentity);
-        var key = CreateKey(query, topN, resultIdentity);
-        long gen = Interlocked.Read(ref _generation);
-        var entry = new CacheEntry(key, result, gen);
+        var table = _table;
+        table.Set(CreateKey(query, topN, resultIdentity, stages, searcher), Copy(result));
 
-        var map = _map;
-        bool isNew = !map.ContainsKey(key);
-        map[key] = entry; // AddOrUpdate semantics via indexer
-        int newCount = isNew ? Interlocked.Increment(ref _approxCount) : Volatile.Read(ref _approxCount);
-
-        if (newCount > _maxEntries)
-            EvictGeneration(map);
+        // Only the first thread to see the full table replaces it.
+        if (table.Count > _maxEntries && _table == table)
+            Interlocked.CompareExchange(ref _table, new Table(_maxEntries), table);
     }
 
-    /// <summary>
-    /// Invalidates all cached entries by bumping the generation.
-    /// Lazy invalidation: stale entries are skipped on next access.
-    /// </summary>
-    public void Invalidate()
-    {
-        Interlocked.Increment(ref _generation);
-    }
+    /// <summary>Releases all cached entries. The hit and miss counters keep their values.</summary>
+    public void Invalidate() => _table = new Table(_maxEntries);
 
     /// <summary>Clears all entries and resets counters.</summary>
     public void Clear()
     {
-        SwapMap(new ConcurrentDictionary<CacheKey, CacheEntry>(
-            Environment.ProcessorCount, _maxEntries));
-        Interlocked.Increment(ref _generation);
+        Invalidate();
         Interlocked.Exchange(ref _hits, 0);
         Interlocked.Exchange(ref _misses, 0);
-        Volatile.Write(ref _approxCount, 0);
     }
 
-    private void EvictGeneration(ConcurrentDictionary<CacheKey, CacheEntry> mapToEvict)
-    {
-        lock (_swapLock)
-        {
-            if (_map != mapToEvict)
-                return; // Another thread already swapped.
-
-            if (_approxCount <= _maxEntries)
-                return; // Shrank below threshold concurrently.
-
-            var fresh = new ConcurrentDictionary<CacheKey, CacheEntry>(
-                Environment.ProcessorCount, _maxEntries);
-            SwapMap(fresh);
-            Volatile.Write(ref _approxCount, 0);
-        }
-    }
-
-    private void SwapMap(ConcurrentDictionary<CacheKey, CacheEntry> fresh)
-    {
-        Interlocked.Exchange(ref _map, fresh);
-    }
+    private static TopDocs Copy(TopDocs result)
+        => result.ScoreDocs is { Length: > 0 } scoreDocs
+            ? new TopDocs(result.TotalHits, [.. scoreDocs], result.IsPartial)
+            : result;
 
     // Some fingerprints identify a query, or part of one, only by its 32-bit hash code. Two different queries can
     // share that, so the key then holds the query as well and compares it.
-    private static CacheKey CreateKey(Query query, int topN, string resultIdentity)
+    private static CacheKey CreateKey(Query query, int topN, string resultIdentity, RankingStageComparison? stages, long searcher)
     {
         string fingerprint = QueryFingerprint.Create(query);
         bool identifiedByHash = fingerprint.Contains(QueryFingerprint.HashMarker, StringComparison.Ordinal);
-        return new CacheKey(fingerprint, topN, resultIdentity, identifiedByHash ? query : null);
+        return new CacheKey(fingerprint, topN, resultIdentity, identifiedByHash ? query : null, stages, searcher);
     }
 
-    private readonly record struct CacheKey(string QueryFingerprint, int TopN, string ResultIdentity, Query? Query);
+    private readonly record struct CacheKey(
+        string QueryFingerprint, int TopN, string ResultIdentity, Query? Query, RankingStageComparison? Stages, long Searcher);
 
-    private sealed class CacheEntry(CacheKey key, TopDocs result, long generation)
+    /// <summary>Results with their number, which is counted here because a concurrent dictionary locks to count.</summary>
+    private sealed class Table(int capacity)
     {
-        public CacheKey Key { get; } = key;
-        public TopDocs Result { get; } = result;
-        public long Generation { get; } = generation;
+        private readonly ConcurrentDictionary<CacheKey, TopDocs> _results = new(Environment.ProcessorCount, capacity);
+        private int _count;
+
+        internal int Count => Volatile.Read(ref _count);
+
+        internal TopDocs? TryGet(in CacheKey key) => _results.GetValueOrDefault(key);
+
+        internal void Set(in CacheKey key, TopDocs result)
+        {
+            if (_results.TryAdd(key, result))
+                Interlocked.Increment(ref _count);
+            else
+                _results[key] = result;
+        }
     }
 
     private static class QueryFingerprint
@@ -369,7 +358,7 @@ public sealed class QueryCache
                     }
                     break;
                 case CombinedFieldsQuery cfq:
-                    builder.Append("|msm=").Append(cfq.MinimumShouldMatch);
+                    builder.Append("|msm=").Append(cfq.MinimumShouldMatch).Append("|fields=").Append(cfq.Fields.Count);
                     foreach (var field in cfq.Fields) AppendPart(builder, field);
                     foreach (var term in cfq.Terms) AppendPart(builder, term);
                     foreach (var fieldWeight in cfq.FieldWeights.OrderBy(static pair => pair.Key, StringComparer.Ordinal))

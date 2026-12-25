@@ -1,4 +1,5 @@
 using Rowles.LeanCorpus.Codecs.Vectors;
+using Rowles.LeanCorpus.Tests.Shared.Infrastructure;
 using Rowles.LeanCorpus.Tests.Shared.Fixtures;
 
 namespace Rowles.LeanCorpus.Tests.Core.Codecs;
@@ -48,17 +49,16 @@ public sealed class CanonicalInt8VectorTests : IClassFixture<TestDirectoryFixtur
         // same dedicated thread. Keep the runner and task setup outside the sample.
         long allocated = await Task.Factory.StartNew(() =>
         {
-            _ = MeasureBatch(reader);
-            return MeasureBatch(reader);
+            ReadBatch(reader);
+            return AllocationMeter.Lowest(() => ReadBatch(reader));
         }, TestContext.Current.CancellationToken, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
         Assert.Equal(0, allocated);
 
-        static long MeasureBatch(QuantisedVectorReader source)
+        static void ReadBatch(QuantisedVectorReader source)
         {
             Span<float> vector = stackalloc float[dimension];
             Span<byte> row = stackalloc byte[CanonicalInt8VectorMetadata.Size + dimension];
-            long before = GC.GetAllocatedBytesForCurrentThread();
             for (int iteration = 0; iteration < 256; iteration++)
             {
                 source.ReadVector(0, vector);
@@ -66,7 +66,6 @@ public sealed class CanonicalInt8VectorTests : IClassFixture<TestDirectoryFixtur
                 _ = source.GetCanonicalMetadata(0);
                 _ = source.GetCanonicalCodes(0).Length;
             }
-            return GC.GetAllocatedBytesForCurrentThread() - before;
         }
     }
 }

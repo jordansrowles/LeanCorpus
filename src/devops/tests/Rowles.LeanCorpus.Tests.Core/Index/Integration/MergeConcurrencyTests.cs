@@ -234,6 +234,173 @@ public sealed class MergeConcurrencyTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(Enumerable.Range(0, 21), IdsInDocOrder(path).Order());
     }
 
+    [Theory(DisplayName = "Merge Throttle: An Update That Waits For A Merge Does Not Hold It Up")]
+    [InlineData("by term")]
+    [InlineData("by query")]
+    [InlineData("in a batch")]
+    public async Task ThrottledUpdate_LetsTheMergeFinish(string update)
+    {
+        string path = SubDir("throttled-update-" + update);
+        // Any running merge reaches the limit.
+        var config = new IndexWriterConfig { MergePolicy = new TieredMergePolicy(2), MaxPendingMergeBytes = 1 };
+        using var directory = new MMapDirectory(path);
+        using var writer = new IndexWriter(directory, config);
+        await using var schedule = new DeterministicSchedule<WriterSyncPoint>(writer, TimeSpan.FromSeconds(30));
+        schedule.Pause(new(WriterSyncPoint.MergeCheckpoint));
+        using var registration = writer.RegisterSyncSink((in WriterSyncContext context) =>
+        {
+            if (context.Point == WriterSyncPoint.MergeCheckpoint && context.Detail == "stored")
+                schedule.Hit(context.Owner, context.Point);
+        });
+        for (int id = 0; id < 2; id++)
+        {
+            await writer.AddDocumentAsync(Doc(id), TestContext.Current.CancellationToken);
+            await writer.CommitAsync(TestContext.Current.CancellationToken);
+        }
+        await schedule.WaitAsync(new(WriterSyncPoint.MergeCheckpoint), TestContext.Current.CancellationToken);
+
+        var updating = Task.Run(() =>
+        {
+            if (update == "by term")
+                writer.UpdateDocument("id", "0", Doc(5));
+            else if (update == "by query")
+                writer.UpdateDocuments(new TermQuery("id", "0"), Doc(5));
+            else
+                writer.UpdateDocuments("id", [("0", Doc(5))]);
+        }, TestContext.Current.CancellationToken);
+        await Assert.ThrowsAsync<TimeoutException>(() => updating.WaitAsync(TimeSpan.FromMilliseconds(500), TestContext.Current.CancellationToken));
+
+        // The merge and other writes need the lock that the update used to hold while it waited.
+        // A thread of its own, so that the time does not include waiting for a free one while other tests run.
+        await Task.Factory.StartNew(writer.Commit, TestContext.Current.CancellationToken, TaskCreationOptions.LongRunning, TaskScheduler.Default)
+            .WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+        schedule.Resume(new(WriterSyncPoint.MergeCheckpoint));
+        await updating.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+        writer.WaitForMerges(TestContext.Current.CancellationToken);
+        await writer.CommitAsync(TestContext.Current.CancellationToken);
+        Assert.Equal([1, 5], IdsInDocOrder(path).Order());
+    }
+
+    [Theory(DisplayName = "Merge Concurrency: A merge that starts while a commit is prepared never doubles documents")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MergeStartedDuringPrepare_LeavesEveryDocumentOnce(bool rollBack)
+    {
+        var token = TestContext.Current.CancellationToken;
+        string path = SubDir("merge-during-prepare-" + rollBack);
+        var policy = new SwitchedMergePolicy();
+        using var directory = new MMapDirectory(path);
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { MergePolicy = policy });
+        await using var schedule = new DeterministicSchedule<WriterSyncPoint>(writer, TimeSpan.FromSeconds(30));
+        schedule.Pause(new(WriterSyncPoint.MergeStarting));
+        using var registration = writer.RegisterSyncSink((in WriterSyncContext context) =>
+        {
+            if (context.Point == WriterSyncPoint.MergeStarting)
+                schedule.Hit(context.Owner, context.Point);
+        });
+        for (int id = 0; id < 2; id++)
+        {
+            await writer.AddDocumentAsync(Doc(id), token);
+            await writer.CommitAsync(token);
+        }
+        await writer.AddDocumentAsync(Doc(2), token);
+        PrepareCommitWhileAMergeStarts(writer, policy);
+        await schedule.WaitAsync(new(WriterSyncPoint.MergeStarting), token);
+
+        schedule.Resume(new(WriterSyncPoint.MergeStarting));
+        writer.WaitForMerges(token);
+        if (rollBack)
+            writer.Rollback();
+        await writer.CommitAsync(token);
+        Assert.Equal(rollBack ? [0, 1] : [0, 1, 2], IdsInDocOrder(path).Order());
+
+        // The next commit and merge work as usual.
+        await writer.AddDocumentAsync(Doc(3), token);
+        await writer.CommitAsync(token);
+        writer.ForceMerge(1);
+        Assert.Equal(rollBack ? [0, 1, 3] : [0, 1, 2, 3], IdsInDocOrder(path).Order());
+    }
+
+    [Theory(DisplayName = "Merge Concurrency: A rollback during a merge keeps the published documents")]
+    [InlineData("a document added")]
+    [InlineData("every document deleted")]
+    [InlineData("every soft delete made permanent")]
+    public async Task RollbackDuringAMerge_KeepsThePublishedDocuments(string change)
+    {
+        var token = TestContext.Current.CancellationToken;
+        string path = SubDir("rollback-during-merge-" + change);
+        var policy = new SwitchedMergePolicy();
+        using var directory = new MMapDirectory(path);
+        using var writer = new IndexWriter(directory, new IndexWriterConfig
+        {
+            MergePolicy = policy, SoftDeletesEnabled = true, SoftDeleteRetentionSeconds = 3600,
+        });
+        await using var schedule = new DeterministicSchedule<WriterSyncPoint>(writer, TimeSpan.FromSeconds(30));
+        schedule.Pause(new(WriterSyncPoint.MergeStarting));
+        using var registration = writer.RegisterSyncSink((in WriterSyncContext context) =>
+        {
+            if (context.Point == WriterSyncPoint.MergeStarting)
+                schedule.Hit(context.Owner, context.Point);
+        });
+        bool soft = change == "every soft delete made permanent";
+        for (int id = 0; id < 2; id++)
+        {
+            await writer.AddDocumentAsync(Doc(id), token);
+            await writer.CommitAsync(token);
+            if (soft)
+                writer.SoftDeleteDocuments(new TermQuery("id", id.ToString(CultureInfo.InvariantCulture)));
+        }
+        await writer.CommitAsync(token);
+
+        if (change == "a document added")
+        {
+            await writer.AddDocumentAsync(Doc(2), token);
+        }
+        else
+        {
+            writer.DeleteDocuments(new TermQuery("id", "0"));
+            writer.DeleteDocuments(new TermQuery("id", "1"));
+        }
+        // Puts the change in the segments the merge reads.
+        writer.GetNrtSegments();
+        PrepareCommitWhileAMergeStarts(writer, policy);
+        await schedule.WaitAsync(new(WriterSyncPoint.MergeStarting), token);
+
+        writer.Rollback();
+        schedule.Resume(new(WriterSyncPoint.MergeStarting));
+        writer.WaitForMerges(token);
+        await writer.CommitAsync(token);
+
+        Assert.Equal(soft ? [] : [0, 1], IdsInDocOrder(path).Order());
+        Assert.Equal((2, soft ? 0 : 2), (writer.CommittedSegments.Sum(static segment => segment.DocCount), writer.CommittedSegments.Sum(static segment => segment.LiveDocCount)));
+        string[] kept = [.. writer.CommittedSegments.Select(static segment => segment.SegmentId)];
+        Assert.All(Directory.GetFiles(path, "seg_*"), file => Assert.Contains(kept, id => SegmentReader.IsSegmentFile(id, Path.GetFileName(file))));
+    }
+
+    // Holds the preparing thread between its wait for merges and the locks, and starts a merge there, as another
+    // thread's commit can.
+    private static void PrepareCommitWhileAMergeStarts(IndexWriter writer, SwitchedMergePolicy policy)
+    {
+        var preparing = new Thread(() => writer.PrepareCommit()) { IsBackground = true };
+        lock (writer.MergeIoLock)
+        {
+            preparing.Start();
+            Assert.True(SpinWait.SpinUntil(() => (preparing.ThreadState & System.Threading.ThreadState.WaitSleepJoin) != 0, TimeSpan.FromSeconds(20)));
+            policy.Enabled = true;
+            MergeScheduler.ScheduleBackgroundMerge(writer);
+            policy.Enabled = false;
+        }
+        Assert.True(preparing.Join(TimeSpan.FromSeconds(20)));
+    }
+
+    private sealed class SwitchedMergePolicy : IMergePolicy
+    {
+        public volatile bool Enabled;
+
+        public IReadOnlyList<SegmentInfo> FindMerges(IReadOnlyList<SegmentInfo> segments, IReadOnlySet<string> protectedSegmentIds)
+            => Enabled ? segments.Where(segment => !protectedSegmentIds.Contains(segment.SegmentId)).ToArray() : [];
+    }
+
     private static LeanDocument Doc(int id)
     {
         var document = new LeanDocument();

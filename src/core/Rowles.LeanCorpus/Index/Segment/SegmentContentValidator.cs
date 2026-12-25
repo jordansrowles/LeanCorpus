@@ -2,6 +2,7 @@ using Rowles.LeanCorpus.Codecs.Bkd;
 using Rowles.LeanCorpus.Codecs.CodecKit;
 using Rowles.LeanCorpus.Codecs.DocValues;
 using Rowles.LeanCorpus.Codecs.PackedBkd;
+using Rowles.LeanCorpus.Codecs.ShapeDocValues;
 using Rowles.LeanCorpus.Codecs.TermDictionary;
 using Rowles.LeanCorpus.Store;
 
@@ -21,6 +22,7 @@ internal static class SegmentContentValidator
         (".bkd", IndexCheckIssueCodes.NumericIndexReadFailure, ValidateDoubleTree),
         (".bkdl", IndexCheckIssueCodes.NumericIndexReadFailure, ValidateInt64Tree),
         (".pbkd", IndexCheckIssueCodes.SpatialIndexReadFailure, ValidatePackedTree),
+        (".dvg", IndexCheckIssueCodes.SpatialIndexReadFailure, ValidateShapes),
     ];
 
     /// <summary>Validates norms, numeric range files and spatial trees.</summary>
@@ -131,6 +133,18 @@ internal static class SegmentContentValidator
     {
         using var reader = PackedBkdReader.Open(input);
         reader.DeepValidate(documentCount);
+    }
+
+    private static void ValidateShapes(IndexInput input, int documentCount)
+    {
+        using var reader = ShapeDocValuesReader.Open(input);
+        reader.DeepValidate();
+        foreach (string field in reader.FieldNames)
+        {
+            int documents = reader.GetFieldMetadata(field).MaxDoc;
+            if (documents != documentCount)
+                throw new InvalidDataException($"field '{field}' has shapes for {documents} documents, expected {documentCount}.");
+        }
     }
 
     private static void RequireDocument(string field, int docId, int documentCount)

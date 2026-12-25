@@ -55,6 +55,90 @@ public sealed class ApproximationPrimitiveTests
         Assert.Equal(18, new HyperLogLogPlusPlus(18).Precision);
     }
 
+    [Fact(DisplayName = "HLL++: Every Published Estimate Less Its Bias Is A Whole Cardinality")]
+    public void HyperLogLogPlusPlus_EveryEstimateLessItsBiasIsAWholeCardinality()
+    {
+        for (int precision = 4; precision <= 18; precision++)
+        {
+            ReadOnlySpan<double> estimates = HyperLogLogPlusPlusData.RawEstimates(precision);
+            ReadOnlySpan<double> biases = HyperLogLogPlusPlusData.Biases(precision);
+            Assert.Equal(estimates.Length, biases.Length);
+            Assert.InRange(estimates.Length, 79, 201);
+            // The authors measured evenly spaced cardinalities up to five times the registers, so one wrong number shows.
+            double step = Math.Max(1, 5d * (1 << precision) / 200);
+            double previous = 0;
+            for (int i = 0; i < estimates.Length; i++)
+            {
+                double cardinality = estimates[i] - biases[i];
+                string where = $"precision {precision}, entry {i}: {estimates[i]} less {biases[i]}";
+                Assert.True(Math.Abs(cardinality - Math.Round(cardinality)) < 1e-6, where);
+                // The spacing is rounded, and the first cardinality of the larger tables is 1.
+                if (i > 0)
+                    Assert.True(Math.Abs(cardinality - previous - step) < 1.01, where);
+                else
+                    Assert.Equal(1, Math.Round(cardinality));
+                previous = cardinality;
+            }
+        }
+    }
+
+    [Fact(DisplayName = "HLL++: Known Registers Give The Published Formula")]
+    public void HyperLogLogPlusPlus_KnownRegistersGiveThePublishedFormula()
+    {
+        for (int precision = 4; precision <= 18; precision++)
+        {
+            double registers = 1 << precision;
+            double alpha = precision switch { 4 => 0.673, 5 => 0.697, 6 => 0.709, _ => 0.7213 / (1 + (1.079 / registers)) };
+
+            // Above five times the registers the estimate is not corrected.
+            Assert.Equal(1, WithRanks(precision, 10, 10).Estimate() / (alpha * registers * 1024), 1e-9);
+
+            // Below it, the bias is taken off.
+            double raw = alpha * registers / ((0.25 + 0.125) / 2);
+            Assert.InRange(raw / registers, 3.5, 4.5);
+            Assert.Equal(1, WithRanks(precision, 2, 3).Estimate() / (raw - HyperLogLogPlusPlusData.EstimateBias(precision, raw)), 1e-9);
+        }
+    }
+
+    /// <summary>A sketch whose even registers hold one rank and whose odd registers hold another.</summary>
+    private static HyperLogLogPlusPlus WithRanks(int precision, int even, int odd)
+    {
+        var sketch = new HyperLogLogPlusPlus(precision);
+        for (ulong register = 0; register < 1UL << precision; register++)
+            sketch.AddHash((register << (64 - precision)) | (1UL << (64 - precision - (register % 2 == 0 ? even : odd))));
+        _ = sketch.GetRegisterForTesting(0);
+        return sketch;
+    }
+
+    [Theory(DisplayName = "HLL++: Average Estimates Have No Bias")]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    [InlineData(9)]
+    public void HyperLogLogPlusPlus_AverageEstimatesHaveNoBias(int precision)
+    {
+        const int trials = 400;
+        int registers = 1 << precision;
+        // Counts below, inside and above the range the bias tables correct.
+        foreach (double load in new[] { 1.5, 2.5, 4, 8 })
+        {
+            int cardinality = (int)(registers * load);
+            double sum = 0;
+            for (ulong trial = 0; trial < trials; trial++)
+            {
+                var sketch = new HyperLogLogPlusPlus(precision);
+                for (ulong i = 0; i < (ulong)cardinality; i++)
+                    sketch.AddHash(Mix((trial * 1_000_003) + i));
+                _ = sketch.GetRegisterForTesting(0);
+                sum += sketch.Estimate();
+            }
+            double error = (sum / trials / cardinality) - 1;
+            double allowed = 4 * new HyperLogLogPlusPlus(precision).ExpectedRelativeError / Math.Sqrt(trials);
+            Assert.True(Math.Abs(error) < allowed + 0.01, $"{cardinality} values: average error {error:P2}, allowed {allowed + 0.01:P2}");
+        }
+    }
+
     [Fact(DisplayName = "HLL++: Sparse Encoding Uses Corrected Dense Index And Rank")]
     public void HyperLogLogPlusPlus_SparseEncodingReconstructsDenseRegisters()
     {

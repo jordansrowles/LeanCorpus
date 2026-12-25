@@ -71,6 +71,21 @@ public sealed class StableSearchSessionTests : IDisposable
     }
 
     [Fact]
+    public void MaximumCursorBytesCanBeUnlimited()
+    {
+        using var directory = new MMapDirectory(_path);
+        using var searchers = new SearcherManager(directory);
+        using var sessions = new SearchSessionManager(searchers, new SearchSessionOptions { MaximumCursorBytes = int.MaxValue });
+        using var session = sessions.OpenSession();
+        var query = new TermQuery("body", "common");
+        var first = session.Search(query, 2);
+        var second = session.Search(query, 2, cursor: first.NextCursor);
+
+        Assert.Equal(2, second.Results.ScoreDocs.Length);
+        Assert.Empty(first.Results.ScoreDocs.Select(hit => hit.DocId).Intersect(second.Results.ScoreDocs.Select(hit => hit.DocId)));
+    }
+
+    [Fact]
     public void SessionRemainsStableAcrossCommitDeleteAndRefresh()
     {
         using var directory = new MMapDirectory(_path);

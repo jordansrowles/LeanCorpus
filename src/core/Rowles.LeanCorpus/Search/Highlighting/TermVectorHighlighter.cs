@@ -62,16 +62,10 @@ public sealed class TermVectorHighlighter : IHighlighter
         if (allTerms.Count == 0)
             return Truncate(text, maxSnippetLength);
 
-        // Collect matches from term vectors.
+        // Collect matches from term vectors, leaving out phrase terms that are not part of their phrase.
         var matches = CollectMatches(text, termVectors, allTerms, fieldQuery, out bool hasOffsets);
         if (!hasOffsets)
             return Fallback(text, allTerms, maxSnippetLength);
-
-        if (matches.Count == 0)
-            return Truncate(text, maxSnippetLength);
-
-        // Validate phrase-position constraints.
-        ValidatePhraseMatches(matches, termVectors, fieldQuery);
 
         if (matches.Count == 0)
             return Truncate(text, maxSnippetLength);
@@ -111,6 +105,10 @@ public sealed class TermVectorHighlighter : IHighlighter
     {
         var matches = new List<Match>();
         hasOffsets = false;
+        var phrasePositions = FindPhrasePositions(termVectors, fieldQuery);
+        var standalone = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var field in fieldQuery.Fields)
+            standalone.UnionWith(fieldQuery.GetTerms(field).Where(term => fieldQuery.GetPhrasePositions(field, term) is null));
 
         foreach (var entry in termVectors)
         {
@@ -126,26 +124,9 @@ public sealed class TermVectorHighlighter : IHighlighter
 
             hasOffsets = true;
 
-            // Determine phrase positions for this term (across all fields).
-            HashSet<int>? combinedPhrasePositions = null;
-            float weight = 0.0f;
-            foreach (var field in fieldQuery.Fields)
-            {
-                var pp = fieldQuery.GetPhrasePositions(field, entry.Term);
-                if (pp is not null)
-                {
-                    combinedPhrasePositions ??= [];
-                    combinedPhrasePositions.UnionWith(pp);
-                }
-                else
-                {
-                    // If ANY field has this term as non-phrase, treat as non-phrase.
-                    if (fieldQuery.GetTerms(field).Contains(entry.Term))
-                        combinedPhrasePositions = null;
-                }
-            }
-
-            bool isPhrase = combinedPhrasePositions is not null;
+            // A term that is also searched on its own is marked everywhere.
+            HashSet<int>? allowed = null;
+            bool everywhere = standalone.Contains(entry.Term) || !phrasePositions.TryGetValue(entry.Term, out allowed);
 
             for (int p = 0; p < entry.StartOffsets.Length; p++)
             {
@@ -154,113 +135,99 @@ public sealed class TermVectorHighlighter : IHighlighter
                 if (charStart < 0 || charEnd <= charStart || charEnd > text.Length)
                     continue;
 
-                // If this is a phrase-constrained term, filter positions.
-                if (isPhrase)
-                {
-                    // The term vector position must match one of the required phrase positions.
-                    // Store the required positions for later validation.
-                    // We'll keep the match now and validate in Step 2.
-                }
+                if (!everywhere && !allowed!.Contains(entry.Positions[p]))
+                    continue;
 
-                matches.Add(new Match(charStart, charEnd, entry.Positions[p], weight, isPhrase));
+                matches.Add(new Match(charStart, charEnd));
             }
         }
 
         return matches;
     }
 
-    // -- Step 2: Validate phrase-position constraints --
+    // -- Step 2: Find the phrases --
 
-    private static void ValidatePhraseMatches(
-        List<Match> matches,
-        IReadOnlyList<TermVectorEntry> termVectors,
-        FieldQuery fieldQuery)
+    /// <summary>The positions at which each phrase term is part of a whole phrase.</summary>
+    private static Dictionary<string, HashSet<int>> FindPhrasePositions(
+        IReadOnlyList<TermVectorEntry> termVectors, FieldQuery fieldQuery)
     {
-        // Determine the maximum phrase length across all fields.
-        int maxPhraseLength = 0;
-        foreach (var field in fieldQuery.Fields)
-            maxPhraseLength = Math.Max(maxPhraseLength, fieldQuery.GetMaxPhraseLength(field));
-
-        if (maxPhraseLength < 2)
-            return;
-
-        // Build a position-to-terms map for O(1) window checks.
-        var posToTerms = new Dictionary<int, HashSet<string>>();
-        foreach (var m in matches)
+        var found = new Dictionary<string, HashSet<int>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var phrase in fieldQuery.Phrases)
         {
-            if (!posToTerms.TryGetValue(m.Position, out var set))
+            foreach (string term in phrase.Terms.SelectMany(static terms => terms))
+                found.TryAdd(term, []);
+
+            // Where each word would put the start of the phrase. The words belong together when these starts are
+            // the same or, for a phrase with slop, no further apart than the slop.
+            var words = new List<PhraseWord>();
+            for (int place = 0; place < phrase.Terms.Length; place++)
             {
-                set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                posToTerms[m.Position] = set;
+                foreach (var entry in termVectors)
+                {
+                    if (entry.Positions is null || !phrase.Terms[place].Contains(entry.Term, StringComparer.OrdinalIgnoreCase))
+                        continue;
+                    foreach (int position in entry.Positions)
+                        words.Add(new PhraseWord((long)position - phrase.Positions[place], place, position, entry.Term));
+                }
+            }
+            words.Sort(static (a, b) => a.Start.CompareTo(b.Start));
+            // Only a loose phrase that repeats a term could count one word of the text for two places.
+            bool mayShareWords = phrase.Slop > 0
+                && phrase.Terms.Sum(static terms => terms.Length)
+                    > phrase.Terms.SelectMany(static terms => terms).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+
+            int first = 0;
+            while (first < words.Count)
+            {
+                int end = first;
+                while (end < words.Count && words[end].Start - words[first].Start <= phrase.Slop)
+                    end++;
+                var window = words.GetRange(first, end - first);
+                if (window.Select(static word => word.Place).Distinct().Count() == phrase.Terms.Length)
+                {
+                    foreach (var word in window)
+                    {
+                        if (!mayShareWords || CanFillEveryPlace(window, word, phrase.Terms.Length))
+                            found[word.Term].Add(word.Position);
+                    }
+                }
+
+                long start = words[first].Start;
+                while (first < words.Count && words[first].Start == start)
+                    first++;
             }
         }
-        // We can't recover the term text from Match, so we build a parallel lookup.
-        var posToPhraseTerms = new Dictionary<int, HashSet<string>>();
-        for (int i = 0; i < matches.Count; i++)
-        {
-            var m = matches[i];
-            if (!m.IsPhrase) continue;
-            if (!posToPhraseTerms.TryGetValue(m.Position, out var set))
-            {
-                set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                posToPhraseTerms[m.Position] = set;
-            }
-        }
 
-        // Fill the term sets from term vectors.
-        foreach (var entry in termVectors)
-        {
-            if (entry.Positions is null) continue;
-            for (int p = 0; p < entry.Positions.Length; p++)
-            {
-                int pos = entry.Positions[p];
-                if (posToTerms.TryGetValue(pos, out var set))
-                    set.Add(entry.Term);
-                if (posToPhraseTerms.TryGetValue(pos, out var ps))
-                    ps.Add(entry.Term);
-            }
-        }
-
-        // For each phrase-flagged match, verify it participates in a complete phrase window.
-        for (int i = matches.Count - 1; i >= 0; i--)
-        {
-            var m = matches[i];
-            if (!m.IsPhrase)
-                continue;
-
-            int pos = m.Position;
-            bool valid = false;
-
-            // Try every possible window start that includes this position.
-            int windowStart = Math.Max(0, pos - maxPhraseLength + 1);
-            int windowEnd = pos;
-            for (int ws = windowStart; ws <= windowEnd && !valid; ws++)
-            {
-                valid = IsPhraseWindowSatisfied(ws, maxPhraseLength, posToPhraseTerms);
-            }
-
-            if (!valid)
-            {
-                matches.RemoveAt(i);
-                posToTerms.Remove(pos);
-                posToPhraseTerms.Remove(pos);
-            }
-        }
+        return found;
     }
 
-    /// <summary>
-    /// Returns true if every position in the window [start, start+length) has at least one
-    /// phrase-constrained matching term.
-    /// </summary>
-    private static bool IsPhraseWindowSatisfied(
-        int start, int length, Dictionary<int, HashSet<string>> posToPhraseTerms)
+    /// <summary>Whether every place of a phrase can have its own word when one word is given its place.</summary>
+    private static bool CanFillEveryPlace(List<PhraseWord> window, PhraseWord given, int places)
     {
-        for (int i = 0; i < length; i++)
+        var placeOf = new Dictionary<(int Position, string Term), int> { [(given.Position, given.Term)] = given.Place };
+        for (int place = 0; place < places; place++)
         {
-            if (!posToPhraseTerms.ContainsKey(start + i))
+            if (place != given.Place && !TryFill(place, []))
                 return false;
         }
         return true;
+
+        // Takes a free word, or one whose own place can be given another word instead.
+        bool TryFill(int place, HashSet<(int Position, string Term)> tried)
+        {
+            foreach (var word in window)
+            {
+                var key = (word.Position, word.Term);
+                if (word.Place != place || !tried.Add(key))
+                    continue;
+                if (!placeOf.TryGetValue(key, out int taken) || (taken != given.Place && TryFill(taken, tried)))
+                {
+                    placeOf[key] = place;
+                    return true;
+                }
+            }
+            return false;
+        }
     }
 
     // -- Step 3: Boundary scan --
@@ -399,8 +366,10 @@ public sealed class TermVectorHighlighter : IHighlighter
 
     // -- helpers --
 
-    private readonly record struct Match(
-        int CharStart, int CharEnd, int Position, float Weight, bool IsPhrase);
+    private readonly record struct Match(int CharStart, int CharEnd);
+
+    /// <summary>A word that can stand at one place of a phrase, and where that puts the start of the phrase.</summary>
+    private readonly record struct PhraseWord(long Start, int Place, int Position, string Term);
 
     private static string Truncate(string text, int maxLength)
     {

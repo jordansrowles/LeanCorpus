@@ -128,7 +128,7 @@ Position
 :   A token's ordinal place in a field. Phrase, span and intervals queries match on positions.
 
 Position gap
-:   The step left in positions when a filter removes a token, such as a stop word, so `said the government` does not match the phrase `"said government"`.
+:   The step left in positions when a filter removes a token, such as a stop word, so `said the government` does not match the phrase `"said government"`. Two values of one text field are 100 positions apart by default (`RepeatedValuePositionGap`).
 
 Stop words
 :   Common words removed by `StopWordFilter`. See [Stop words and the token budget](../analysis/05-stop-words-and-token-budget.md).

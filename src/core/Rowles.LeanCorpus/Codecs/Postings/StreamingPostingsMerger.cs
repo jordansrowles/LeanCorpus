@@ -54,7 +54,7 @@ internal static class StreamingPostingsMerger
             }
 
             // Write the current streaming header and sequential v4 term records.
-            using var posOutput = new IndexOutput(posOutputPath, dropPageCache: true);
+            using var posOutput = new IndexOutput(posOutputPath);
             var descriptor = (catalog ?? CodecCatalog.Default).GetFile("leancorpus.postings.data");
             using var frame = CodecFileWriter.Begin(posOutput, descriptor);
             var bodyOutput = frame.Output;
@@ -193,7 +193,7 @@ internal static class StreamingPostingsMerger
 
             frame.Complete();
             // Metadata offsets are absolute file positions, so no rekeying is needed.
-            TermDictionaryWriter.Write(dicOutputPath, sortedTerms, offsets, dropPageCache: true, catalog: catalog);
+            TermDictionaryWriter.Write(dicOutputPath, sortedTerms, offsets, catalog: catalog);
             return new Result(sortedTerms, offsets);
         }
         finally
@@ -334,12 +334,19 @@ internal static class StreamingPostingsMerger
             var enumv = BlockPostingsEnum.Create(_pos, docStart, skipOffset, count);
             oldIds = ArrayPool<int>.Shared.Rent(count);
             freqs = ArrayPool<int>.Shared.Rent(count);
-            int idx = 0;
-            while (enumv.NextDoc() != BlockPostingsEnum.NoMoreDocs)
+            try
             {
-                oldIds[idx] = enumv.DocId;
-                freqs[idx] = hasFreqs ? enumv.Freq : 1;
-                idx++;
+                int idx = 0;
+                while (enumv.NextDoc() != BlockPostingsEnum.NoMoreDocs)
+                {
+                    oldIds[idx] = enumv.DocId;
+                    freqs[idx] = hasFreqs ? enumv.Freq : 1;
+                    idx++;
+                }
+            }
+            finally
+            {
+                enumv.Dispose();
             }
 
             _decodedHasPositions = hasPositions;

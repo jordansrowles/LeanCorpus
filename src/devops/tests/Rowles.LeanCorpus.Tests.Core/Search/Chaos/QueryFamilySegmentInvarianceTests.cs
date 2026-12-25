@@ -45,6 +45,7 @@ public sealed class QueryFamilySegmentInvarianceTests
     [InlineData("regexp-prefix")]
     [InlineData("regexp-contains")]
     [InlineData("regexp-fallback")]
+    [InlineData("term-range")]
     [InlineData("fuzzy")]
     [InlineData("span-or")]
     [InlineData("span-near")]
@@ -110,6 +111,7 @@ public sealed class QueryFamilySegmentInvarianceTests
             "regexp-prefix" => new RegexpQuery("body", "mark.*"),
             "regexp-contains" => new RegexpQuery("body", ".*nation.*"),
             "regexp-fallback" => new RegexpQuery("body", "[gm].*t"),
+            "term-range" => new TermRangeQuery("body", "economy", "nations"),
             "fuzzy" => new FuzzyQuery("body", "econmic", 1),
             "span-or" => new SpanOrQuery(new SpanTermQuery("body", "market"), new SpanTermQuery("body", "reform")),
             "span-near" => new SpanNearQuery([new SpanTermQuery("body", "government"), new SpanTermQuery("body", "reform")], 2, inOrder: false),

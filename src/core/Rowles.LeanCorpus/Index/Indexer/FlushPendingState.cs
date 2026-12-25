@@ -8,6 +8,7 @@ namespace Rowles.LeanCorpus.Index.Indexer;
 internal sealed class FlushPendingState
 {
     private DwptFlushSnapshot? _snapshot;
+    private int _claimed;
 
     /// <summary>Segment ordinal assigned to this flush.</summary>
     internal int SegmentOrdinal { get; }
@@ -65,6 +66,28 @@ internal sealed class FlushPendingState
     /// <see cref="FlushCoordinator"/> when this state enters active execution.
     /// </summary>
     internal Task<SegmentInfo>? ExecutionTask { get; set; }
+
+    /// <summary>
+    /// Offers the physical flush to the thread pool. A caller that has to wait for it runs it with
+    /// <see cref="RunIfNotStarted"/> instead when no pool thread has taken it yet.
+    /// </summary>
+    internal void Queue(Func<SegmentInfo> execute)
+    {
+        ExecutionTask = new Task<SegmentInfo>(execute);
+        ThreadPool.UnsafeQueueUserWorkItem(static state => state.RunIfNotStarted(), this, preferLocal: true);
+    }
+
+    /// <summary>
+    /// Runs the queued flush on this thread unless another has taken it. Returns whether it ran. A failure is kept in
+    /// <see cref="ExecutionTask"/>.
+    /// </summary>
+    internal bool RunIfNotStarted()
+    {
+        if (ExecutionTask is not { IsCompleted: false } task || Interlocked.Exchange(ref _claimed, 1) != 0)
+            return false;
+        task.RunSynchronously(TaskScheduler.Default);
+        return true;
+    }
 
     /// <summary>Whether the result has been published into writer state.</summary>
     internal bool Published { get; set; }

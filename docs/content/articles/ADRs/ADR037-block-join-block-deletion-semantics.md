@@ -4,7 +4,7 @@ title: "Block joins preserve parent boundaries across deletion and merge"
 date: 2026-09-26
 status: Accepted
 version-added: vNext
-last-updated: 2026-11-20
+last-updated: 2026-12-24
 summary: "Treat each parent and its preceding children as one merge unit when the parent will not be retained."
 areas: [indexing, search, merging]
 relates-to: [ADR049]
@@ -39,16 +39,27 @@ without Must, at least `max(1, minimum)` must match. Matches from different
 children of one parent are never combined to satisfy a minimum. Top-level and
 nested block-join queries use the same segment matcher.
 
-During merge, each parent and the documents since the previous parent marker
-form one block. If the parent is live or is a soft-deleted document retained by
+Blocks and documents added on their own can share a segment. In a segment that
+has blocks, every document except a child carries a marker, so a document added
+on its own is a block of one and never joins the block after it. Each marker and
+the documents since the previous marker form one block. `MarksEveryBlock` in the
+segment metadata records that the markers follow this rule.
+
+During merge, if the parent is live or is a soft-deleted document retained by
 the configured retention window, preserve its structural parent marker. The
 retained soft-deleted parent remains hidden from search. If a hard-deleted
 parent or an expired soft-deleted parent will be omitted, omit its entire block,
 including otherwise-live children. Documents outside a marked block continue
 to follow normal document-level merge retention.
 
-The existing `.pbs` representation remains unchanged; no structural tombstone
-or additional persisted format is introduced.
+Segments written before 4.3 mark only parents, so a document in front of a
+parent may be its child or may have been added on its own. When such a parent is
+omitted, its live preceding documents are kept as blocks of one. Merging never
+turns an uncertain block into a certain one: the output has `MarksEveryBlock`
+only when every source with blocks has it.
+
+The `.pbs` representation remains unchanged; no structural tombstone or
+additional persisted file is introduced.
 
 ## Rationale
 
@@ -70,7 +81,14 @@ while leaving the postings and parent bitset formats intact.
 - Soft-deleted retained parents preserve boundaries but remain invisible to
   search results.
 - Merges may discard live children when their parent is no longer retained.
-- The `.pbs` and commit formats do not change.
+- Merges never discard a document that was added on its own.
+- Children of a parent deleted from a segment written before 4.3 stay as ordinary
+  documents until the application deletes them.
+- Block joins over a segment written before 4.3 can still return the next parent
+  for a document that was added on its own. Indexing the documents again corrects
+  this.
+- The `.pbs` and commit formats do not change. Older 4.x versions ignore the new
+  metadata and can read the segments.
 
 ## Changes
 
@@ -78,3 +96,4 @@ while leaving the postings and parent bitset formats intact.
 | --- | --- | --- | --- |
 | 2026-09-26 | Accepted | Original decision accepted. | `f03538876` |
 | 2026-11-20 | Amended | Boolean child queries follow general Must, Should, MustNot and minimum-Should rules; nested block join shares the segment matcher. | `#121` |
+| 2026-12-24 | Amended | Documents added on their own beside blocks carry a marker, and merging older segments keeps every live document whose block is uncertain. | `#208` |

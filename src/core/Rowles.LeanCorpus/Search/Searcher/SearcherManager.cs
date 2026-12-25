@@ -49,10 +49,7 @@ public sealed class SearcherManager : IDisposable
         try
         {
             if (_config.SearcherConfig.EnableQueryCache)
-            {
                 _queryCache = new QueryCache(_config.SearcherConfig.QueryCacheMaxEntries);
-                _config.SearcherConfig.SharedCache = _queryCache;
-            }
 
             _readerManager = new ReaderManager<IndexSearcher>(
                 OpenInitialSearcher,
@@ -143,7 +140,7 @@ public sealed class SearcherManager : IDisposable
 
     private IndexSearcher OpenSearcher(Index.IndexRecovery.RecoveryResult? validatedCommit)
     {
-        var searcher = new IndexSearcher(_directory, _config.SearcherConfig, _writerSimilarity, validatedCommit);
+        var searcher = new IndexSearcher(_directory, _config.SearcherConfig, _writerSimilarity, validatedCommit, _queryCache);
 
         // The searcher opens a newer commit when a merge removed the validated one's files in the meantime.
         var commit = searcher.OpenedCommit;

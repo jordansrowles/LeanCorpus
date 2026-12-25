@@ -407,6 +407,57 @@ public sealed class BackgroundFileCheckTests(BackgroundFileCheckTests.IndexFixtu
         Assert.True(searcher.FileChecker!.Wait(Patience));
     }
 
+    [Theory(DisplayName = "File check: A callback may use the manager while the manager lets go of the searcher")]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Callback_MayUseTheManagerWhileItReleasesTheSearcher(bool refresh, bool dispose)
+    {
+        string path = indices.Copy();
+        using var writer = new IndexWriter(new MMapDirectory(path), new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance });
+        FlipBodyByte(LargeFile(path, ".pos"), 0.5);
+        using var called = new ManualResetEventSlim();
+        using var releasing = new ManualResetEventSlim();
+        SearcherManager? manager = null;
+        int calls = 0;
+        var config = new IndexSearcherConfig
+        {
+            FileDamaged = _ =>
+            {
+                if (Interlocked.Increment(ref calls) != 1)
+                    return;
+                called.Set();
+                releasing.Wait(Patience);
+                // Long enough for the other thread to be waiting for this one.
+                Thread.Sleep(300);
+                manager!.GetDiagnostics();
+                Record.Exception(() => manager.MaybeRefresh());
+                if (dispose)
+                    manager.Dispose();
+            },
+        };
+        manager = new SearcherManager(new MMapDirectory(path), new SearcherManagerConfig { SearcherConfig = config, RefreshInterval = TimeSpan.FromHours(1) });
+        Assert.True(called.Wait(Patience));
+        if (refresh)
+        {
+            writer.AddDocument(new LeanDocument());
+            writer.Commit();
+        }
+
+        var release = new Thread(() =>
+        {
+            releasing.Set();
+            if (refresh)
+                manager.MaybeRefresh();
+            else
+                manager.Dispose();
+        }) { IsBackground = true };
+        release.Start();
+
+        Assert.True(release.Join(TimeSpan.FromSeconds(20)), "The manager and the callback wait for each other.");
+        manager.Dispose();
+    }
+
     private static void OpenAndWait(string path, IndexSearcherConfig config)
     {
         using var directory = new MMapDirectory(path);

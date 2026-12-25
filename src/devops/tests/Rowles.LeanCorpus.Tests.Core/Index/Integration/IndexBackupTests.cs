@@ -383,6 +383,68 @@ public sealed class IndexBackupTests : IClassFixture<TestDirectoryFixture>
             : []);
     }
 
+    /// <summary>
+    /// A backup can hold a damaged index and still match its own checksums, for example when an earlier version
+    /// copied an index that was already damaged.
+    /// </summary>
+    [Theory(DisplayName = "IndexBackup: A backup of a damaged index does not replace a working one")]
+    [InlineData("no files", false)]
+    [InlineData("no commit", false)]
+    [InlineData("no commit", true)]
+    [InlineData("missing segment file", false)]
+    [InlineData("missing segment file", true)]
+    [InlineData("damaged commit", false)]
+    [InlineData("damaged commit", true)]
+    [InlineData("damaged segment file", false)]
+    [InlineData("damaged segment file", true)]
+    public void IndexBackup_RestoreOfDamagedIndex_KeepsTheWorkingTarget(string damage, bool chain)
+    {
+        string name = $"damaged_{damage.Replace(' ', '_')}_{chain}";
+        string backupPath = Path.Combine(_fixture.Path, name + "_backup");
+        var backup = IndexBackup.Backup(CreateIndex(name), backupPath, cancellationToken: TestContext.Current.CancellationToken);
+        string targetPath = CreateIndexWithTwoCommits(name + "_target");
+        var before = Directory.GetFiles(targetPath).ToDictionary(static file => file, File.ReadAllBytes);
+
+        string manifestPath = Path.Combine(backupPath, IndexBackup.ManifestFileName);
+        var manifest = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(manifestPath))!;
+        var files = manifest["Files"]!.AsArray();
+        var segmentFile = files.First(static file => ((string)file!["FileName"]!).EndsWith(".dic", StringComparison.Ordinal))!;
+        var commitFile = files.First(static file => (bool)file!["IsCommitFile"]!)!;
+        switch (damage)
+        {
+            case "no files": files.Clear(); break;
+            case "no commit": files.Remove(commitFile); break;
+            case "missing segment file": files.Remove(segmentFile); break;
+            case "damaged commit": Damage(commitFile); break;
+            default: Damage(segmentFile); break;
+        }
+        File.WriteAllText(manifestPath, manifest.ToJsonString());
+
+        var options = new IndexRestoreOptions { OverwriteTargetDirectory = true };
+        var error = Record.Exception(() => chain
+            ? IndexBackup.Restore([backupPath], targetPath, options, TestContext.Current.CancellationToken)
+            : IndexBackup.Restore(backupPath, targetPath, options, TestContext.Current.CancellationToken));
+
+        Assert.True(Directory.GetFiles(targetPath).Order().SequenceEqual(before.Keys.Order()), $"The working index was replaced by [{string.Join(' ', Directory.GetFiles(targetPath).Select(Path.GetFileName))}]");
+        Assert.All(before, static file => Assert.Equal(file.Value, File.ReadAllBytes(file.Key)));
+        Assert.IsType<InvalidDataException>(error);
+        Assert.Equal(damage is not ("no files" or "no commit"), error.Data[nameof(IndexCheckResult)] is IndexCheckResult { IsHealthy: false });
+        Assert.Empty(Directory.GetDirectories(_fixture.Path, name + "_target.*.tmp"));
+        using var directory = new MMapDirectory(targetPath);
+        using var searcher = new IndexSearcher(directory);
+        Assert.Equal(2, searcher.Search(new TermQuery("body", "generation"), 10, TestContext.Current.CancellationToken).TotalHits);
+        Assert.Equal(1, backup.Manifest.CommitGeneration);
+
+        void Damage(System.Text.Json.Nodes.JsonNode entry)
+        {
+            string path = Path.Combine(backupPath, (string)entry["FileName"]!);
+            byte[] bytes = File.ReadAllBytes(path);
+            bytes[bytes.Length / 2] ^= 0x10;
+            File.WriteAllBytes(path, bytes);
+            entry["Crc32"] = Crc32.Compute(bytes);
+        }
+    }
+
     [Theory(DisplayName = "IndexBackup: Restore Rejects Unsafe Manifest File Name")]
     [InlineData("../")]
     [InlineData("..\\")]
@@ -519,6 +581,66 @@ public sealed class IndexBackupTests : IClassFixture<TestDirectoryFixture>
             Assert.Equal(snapshot.CommitGeneration, result.Manifest.CommitGeneration);
             Assert.Equal("segments_1", result.Manifest.CommitFileName);
             Assert.DoesNotContain(result.Manifest.Files, file => file.FileName == "segments_2");
+        }
+        finally
+        {
+            writer.ReleaseSnapshot(snapshot);
+            writer.Dispose();
+        }
+    }
+
+    [Theory(DisplayName = "IndexWriter: A snapshot with an unpublished delete cannot be backed up")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BackupSnapshot_RefusesAnUnpublishedDelete(bool deletedBefore)
+    {
+        string path = Path.Combine(_fixture.Path, "snapshot_pending_delete_" + deletedBefore);
+        Directory.CreateDirectory(path);
+        string backupPath = path + "_backup";
+        using var directory = new MMapDirectory(path);
+        using var writer = new IndexWriter(directory, new IndexWriterConfig());
+        writer.AddDocument(CreateDocument("first", 1));
+        writer.AddDocument(CreateDocument("second", 2));
+        writer.AddDocument(CreateDocument("third", 3));
+        if (deletedBefore)
+            writer.DeleteDocuments(new TermQuery("body", "third"));
+        writer.Commit();
+
+        // The segments are the same as in the commit; only the deleted documents differ.
+        writer.DeleteDocuments(new TermQuery("body", "first"));
+        var snapshot = writer.CreateSnapshot();
+        Assert.Throws<InvalidOperationException>(() => writer.CreateBackupManifest(snapshot));
+        Assert.Throws<InvalidOperationException>(() => writer.BackupSnapshot(snapshot, backupPath, cancellationToken: TestContext.Current.CancellationToken));
+        Assert.False(Directory.Exists(backupPath));
+        writer.ReleaseSnapshot(snapshot);
+
+        writer.Commit();
+        var published = writer.CreateSnapshot();
+        Assert.Equal(2, writer.CreateBackupManifest(published).CommitGeneration);
+        writer.BackupSnapshot(published, backupPath, cancellationToken: TestContext.Current.CancellationToken);
+        writer.ReleaseSnapshot(published);
+        using var backup = new MMapDirectory(backupPath);
+        using var searcher = new IndexSearcher(backup);
+        Assert.Equal((0, 1), (searcher.Count(new TermQuery("body", "first")), searcher.Count(new TermQuery("body", "second"))));
+    }
+
+    [Fact(DisplayName = "IndexWriter: Backup Snapshot Follows Its Options")]
+    public void BackupSnapshot_FollowsItsOptions()
+    {
+        CreateIndexWithTwoCommits("snapshot_backup_options", out var snapshot, out var writer);
+        string backupPath = Path.Combine(_fixture.Path, "snapshot_backup_options_output");
+        try
+        {
+            var token = TestContext.Current.CancellationToken;
+            var withStats = writer.BackupSnapshot(snapshot, backupPath, cancellationToken: token);
+            Assert.Contains(withStats.Manifest.Files, static file => file.FileName == "stats_1.json");
+
+            // The folder has a backup already.
+            Assert.Throws<InvalidOperationException>(() => writer.BackupSnapshot(snapshot, backupPath, cancellationToken: token));
+            var withoutStats = writer.BackupSnapshot(snapshot, backupPath,
+                new IndexBackupOptions { OverwriteBackupDirectory = true, IncludeCommitStats = false }, token);
+            Assert.DoesNotContain(withoutStats.Manifest.Files, static file => file.FileName == "stats_1.json");
+            Assert.Equal("segments_1", withoutStats.Manifest.CommitFileName);
         }
         finally
         {

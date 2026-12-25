@@ -95,7 +95,9 @@ var near = new SpanNearQuery(
     inOrder: true);
 ```
 
-Set `inOrder: false` when either order is acceptable.
+Slop is the number of positions in the whole match that no clause fills. "machine a b learning" has two, so it needs a slop of at least 2. With three or more clauses the gaps are added together.
+
+Set `inOrder: false` when any order is acceptable. The spans can then also overlap, so two terms at the same position are a match.
 
 `ComplexPhraseQueryParser.InOrder` has a narrower scope: it controls ordering
 only for multi-slot flat-alternative complex phrases. It defaults to `true`;
@@ -104,7 +106,7 @@ slot is returned as `SpanOrQuery` and has no ordering relationship.
 
 ## `SpanNotQuery`
 
-Return include spans only from documents without an excluded span:
+Return the included spans that don't overlap an excluded span:
 
 ```csharp
 var included = new SpanNearQuery(
@@ -118,7 +120,7 @@ var excluded = new SpanTermQuery("body", "deprecated");
 var query = new SpanNotQuery(included, excluded);
 ```
 
-The current implementation applies exclusion to the whole document.
+An excluded term elsewhere in the document doesn't stop it from matching.
 
 ## Span boundaries and containment
 

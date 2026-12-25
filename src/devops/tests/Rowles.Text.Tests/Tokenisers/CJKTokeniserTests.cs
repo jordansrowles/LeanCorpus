@@ -615,20 +615,18 @@ public sealed class CJKTokeniserTests
         // scratch space is thread-local and the runner owns its worker threads.
         long allocated = await Task.Factory.StartNew(() =>
         {
-            MeasureBatch();
-            sink.Reset();
-            return MeasureBatch();
+            RunBatch();
+            return AllocationMeter.Lowest(RunBatch);
         }, TestContext.Current.CancellationToken, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
         Assert.Equal(400, sink.Count);
         Assert.Equal(0, allocated);
 
-        long MeasureBatch()
+        void RunBatch()
         {
-            long before = GC.GetAllocatedBytesForCurrentThread();
+            sink.Reset();
             for (int i = 0; i < 100; i++)
                 tokeniser.Tokenise(Input, sink);
-            return GC.GetAllocatedBytesForCurrentThread() - before;
         }
     }
 

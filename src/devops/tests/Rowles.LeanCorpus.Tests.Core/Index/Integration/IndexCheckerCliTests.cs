@@ -235,6 +235,29 @@ public sealed class IndexCheckerCliTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(string.Empty, restoreError.ToString());
     }
 
+    [Fact(DisplayName = "IndexCheckerCli: Restore of a damaged index returns one and keeps the target")]
+    public void IndexCheckerCli_RestoreDamagedIndex_ReturnsOneAndKeepsTheTarget()
+    {
+        string backupPath = Path.Combine(_fixture.Path, "cli-restore-damaged-backup");
+        string targetPath = CreateIndex("cli_restore_damaged_target");
+        string[] before = [.. Directory.GetFiles(targetPath).Order()];
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        Assert.Equal(0, IndexCheckerCli.Run(["backup", CreateIndex("cli_restore_damaged"), backupPath], output, error));
+        string manifestPath = Path.Combine(backupPath, Rowles.LeanCorpus.Index.Backup.IndexBackup.ManifestFileName);
+        var manifest = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(manifestPath))!;
+        var files = manifest["Files"]!.AsArray();
+        files.Remove(files.First(static file => ((string)file!["FileName"]!).EndsWith(".dic", StringComparison.Ordinal)));
+        File.WriteAllText(manifestPath, manifest.ToJsonString());
+
+        int exitCode = IndexCheckerCli.Run(["restore", backupPath, targetPath, "--overwrite"], output, error);
+
+        Assert.Equal(1, exitCode);
+        Assert.Contains("the target was not changed", error.ToString(), StringComparison.Ordinal);
+        Assert.Contains(".dic", error.ToString(), StringComparison.Ordinal);
+        Assert.Equal(before, Directory.GetFiles(targetPath).Order());
+    }
+
     [Fact(DisplayName = "IndexCheckerCli: Restore Corrupt Backup Returns Two")]
     public void IndexCheckerCli_RestoreCorruptBackup_ReturnsTwo()
     {

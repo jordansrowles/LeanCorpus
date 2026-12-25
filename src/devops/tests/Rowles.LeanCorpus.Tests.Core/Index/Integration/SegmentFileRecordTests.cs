@@ -40,6 +40,41 @@ public sealed class SegmentFileRecordTests(TestDirectoryFixture fixture) : IClas
         Assert.Equal(2, searcher.Stats.LiveDocCount);
     }
 
+    [Fact(DisplayName = "File records: A recorded file that is missing is found, and stops a backup and a restore")]
+    public void MissingRecordedFile_StopsBackupAndRestore()
+    {
+        string source = Build(compound: false), backup = source + "-backup", target = Build(compound: false);
+        IndexBackup.Backup(source, backup, cancellationToken: TestContext.Current.CancellationToken);
+        string manifestPath = Path.Combine(backup, IndexBackup.ManifestFileName), manifest = File.ReadAllText(manifestPath);
+        string[] before = [.. Directory.GetFiles(target).Order(StringComparer.Ordinal)];
+        string[] recorded = [.. Assert.Single(IndexRecovery.RecoverLatestCommit(source, cleanupOrphans: false)!.SegmentInfos).FormatVersions!.Keys];
+        Assert.Contains(".dvs", recorded);
+
+        foreach (string file in recorded.Select(static suffix => "seg_0" + suffix))
+        {
+            // A backup whose manifest has lost the file as well.
+            var changed = JsonNode.Parse(manifest)!;
+            var files = changed["Files"]!.AsArray();
+            files.Remove(files.Single(entry => (string)entry!["FileName"]! == file));
+            File.WriteAllText(manifestPath, changed.ToJsonString());
+            var error = Record.Exception(() => IndexBackup.Restore(backup, target, new IndexRestoreOptions { OverwriteTargetDirectory = true }, TestContext.Current.CancellationToken));
+            Assert.True(error is InvalidDataException, $"{file}: {error}");
+            Assert.Equal(before, Directory.GetFiles(target).Order(StringComparer.Ordinal));
+
+            // An index that has lost the file.
+            string kept = Path.Combine(source, file), away = kept + ".away";
+            File.Move(kept, away);
+            using (var directory = new MMapDirectory(source))
+            {
+                var issue = Assert.Single(IndexValidator.Check(directory).DetailedIssues, issue => issue.Code == IndexCheckIssueCodes.RequiredFileMissing);
+                Assert.Equal(file, issue.FileName);
+            }
+            error = Record.Exception(() => IndexBackup.Backup(source, $"{source}-{file}", cancellationToken: TestContext.Current.CancellationToken));
+            Assert.True(error is FileNotFoundException, $"{file}: {error}");
+            File.Move(away, kept);
+        }
+    }
+
     [Fact(DisplayName = "File records: Segment metadata that still parses but has changed is refused")]
     public void ChangedMetadata_IsRefused()
     {
@@ -58,6 +93,46 @@ public sealed class SegmentFileRecordTests(TestDirectoryFixture fixture) : IClas
         File.WriteAllText(metadata, text);
         using var searcher = new IndexSearcher(directory);
         Assert.Equal(1, searcher.Search(new TermQuery("body", "first"), 5).TotalHits);
+    }
+
+    [Theory(DisplayName = "File records: An older commit is opened when the newest one's segment metadata has changed")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ChangedMetadata_FallsBackToTheOlderCommit(bool malformed)
+    {
+        string path = Path.Combine(fixture.Path, Guid.NewGuid().ToString("N"));
+        using var directory = new MMapDirectory(path);
+        var config = new IndexWriterConfig { UseCompoundFile = false, MergePolicy = NoMergePolicy.Instance, DeletionPolicy = new KeepLastNCommitsPolicy(2) };
+        using (var writer = new IndexWriter(directory, config))
+        {
+            writer.AddDocument(CreateDocument(0, "first"));
+            writer.Commit();
+            writer.AddDocument(CreateDocument(1, "second"));
+            writer.Commit();
+        }
+
+        string metadata = Path.Combine(path, "seg_1.seg");
+        string text = File.ReadAllText(metadata);
+        File.WriteAllText(metadata, malformed ? text[..(text.Length / 2)] : text.Replace("\"body\"", "\"bodx\"", StringComparison.Ordinal));
+
+        var recovered = IndexRecovery.RecoverLatestCommit(path, cleanupOrphans: false);
+        Assert.NotNull(recovered);
+        Assert.True(recovered.WasFallback);
+        using (var searcher = new IndexSearcher(directory))
+        {
+            Assert.Equal(1, searcher.Search(new TermQuery("body", "first"), 5).TotalHits);
+            Assert.Equal(0, searcher.Search(new TermQuery("body", "second"), 5).TotalHits);
+        }
+
+        using (var writer = new IndexWriter(directory, config))
+        {
+            writer.AddDocument(CreateDocument(2, "third"));
+            writer.Commit();
+        }
+
+        using var repaired = new IndexSearcher(directory);
+        Assert.Equal(1, repaired.Search(new TermQuery("body", "first"), 5).TotalHits);
+        Assert.Equal(1, repaired.Search(new TermQuery("body", "third"), 5).TotalHits);
     }
 
     [Fact(DisplayName = "File records: An older index opens, and its next commit records its metadata checksums")]

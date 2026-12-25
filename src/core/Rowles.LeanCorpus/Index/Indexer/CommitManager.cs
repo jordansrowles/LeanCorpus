@@ -24,6 +24,8 @@ internal static class CommitManager
         lock (writer.MergeIoLock)
         lock (writer.WriteLock)
         {
+            // The writer may have failed while this waited, with only part of a change left in it.
+            writer.ThrowIfIndexingFailedWithCause();
             if (writer.PreparedGeneration >= 0)
             {
                 var publishContext = StartDiagnostics(writer, CommitOperation.PublishPreparedCommit, writer.PreparedGeneration);
@@ -124,6 +126,9 @@ internal static class CommitManager
         var pendingPath = Path.Combine(dirPath, $"segments_{writer.PreparedGeneration}.pending");
         var finalPath = Path.Combine(dirPath, $"segments_{writer.PreparedGeneration}");
 
+        // Files may have gone since the commit was prepared, and publishing lets the last commit be deleted.
+        RequireFiles(writer, writer.StagedSegments);
+
         context.Reach(StoreCheckpoint.BeforeCommitPublication);
         context.BeginPhase(CommitPhase.Publication);
         var publishedCommit = FileOpenRetry.Move(pendingPath, finalPath, overwrite: false);
@@ -136,9 +141,12 @@ internal static class CommitManager
         // back over the commit file that readers can already observe.
         writer.CommitGeneration = writer.PreparedGeneration;
         writer.ContentToken = writer.PreparedContentToken;
-        writer.ContentChangedSinceCommit = false;
+        // ContentChangedSinceCommit already tells whether anything changed after preparing. The next commit needs it,
+        // or readers would take that commit for this one.
         writer.PreparedGeneration = -1;
         writer.PreparedSegments = null;
+        writer.StagedSegments = [];
+        writer.ForgetDeletesSincePrepare();
 
         try
         {
@@ -214,7 +222,7 @@ internal static class CommitManager
     {
         if (writer.DeleteQueue.Count == 0)
         {
-            writer.SegmentDeleteFilters.Clear();
+            writer.ApplyAllPendingDeletes();
             return;
         }
 
@@ -249,7 +257,7 @@ internal static class CommitManager
             FieldAnalysisIdentities = writer.AnalysisIdentities.Snapshot()
         };
         var commitJson = JsonSerializer.Serialize(commitData, LeanCorpusJsonContext.Default.CommitData);
-        RecordWrittenFiles(writer, segmentIds);
+        RecordWrittenFiles(writer, segmentIds, RequireCommittedFiles(writer));
 
         var fileContent = CommitFileFormat.Wrap(commitJson);
         context?.EndPhase(CommitPhase.MetadataPreparation);
@@ -283,10 +291,24 @@ internal static class CommitManager
     }
 
     /// <summary>
+    /// Refuses to publish a commit that could not be opened because one of its files has gone. The last commit stays.
+    /// Returns the names of the files in the directory.
+    /// </summary>
+    private static HashSet<string> RequireCommittedFiles(IndexWriter writer) => RequireFiles(writer, writer.CommittedSegments);
+
+    private static HashSet<string> RequireFiles(IndexWriter writer, IReadOnlyList<SegmentInfo> segments)
+    {
+        var fileNames = writer.Directory.ListAll().ToHashSet(StringComparer.Ordinal);
+        foreach (var segment in segments)
+            SegmentStructureValidator.RequireFiles(segment, fileNames);
+        return fileNames;
+    }
+
+    /// <summary>
     /// Records the files of segments this writer produced as checked. Their checksums were worked out from
     /// the bytes as they were written, so no searcher needs to read them again (ADR066).
     /// </summary>
-    private static void RecordWrittenFiles(IndexWriter writer, List<string> segmentIds)
+    private static void RecordWrittenFiles(IndexWriter writer, List<string> segmentIds, HashSet<string> fileNames)
     {
         var added = segmentIds.Where(segmentId => !writer.CheckedSegmentIds.Contains(segmentId))
             .ToHashSet(StringComparer.Ordinal);
@@ -296,7 +318,7 @@ internal static class CommitManager
 
         writer.CheckedSegmentIds.UnionWith(added);
         var directory = writer.Directory;
-        foreach (string fileName in directory.ListAll())
+        foreach (string fileName in fileNames)
         {
             if (!BelongsToCommittedSegment(fileName, added))
                 continue;
@@ -390,9 +412,7 @@ internal static class CommitManager
         {
             if (length < 0)
             {
-                // The file was removed after the dirty snapshot; see the catch below.
-                DirtyFileTracker.MarkSynced(dirtyFile);
-                context?.RecordMissing(requested: false);
+                SkipMissing(dirtyFile, requested: false);
                 continue;
             }
 
@@ -412,12 +432,18 @@ internal static class CommitManager
             }
             catch (IOException) when (!FileOpenRetry.FileExists(dirtyFile.Path))
             {
-                // Failed merge cleanup and external fault-injection tests can remove
-                // a process-written file after the dirty snapshot was taken. It is no
-                // longer publishable data, so discard only the observed dirty version.
-                DirtyFileTracker.MarkSynced(dirtyFile);
-                context?.RecordMissing(requested: true);
+                SkipMissing(dirtyFile, requested: true);
             }
+        }
+
+        // Failed merge cleanup and external fault-injection tests can remove a process-written
+        // file after the dirty snapshot was taken. Unless the commit needs it, discard only the
+        // observed dirty version.
+        void SkipMissing(DirtyFileTracker.DirtyFile dirtyFile, bool requested)
+        {
+            RequireCommittedFiles(writer);
+            DirtyFileTracker.MarkSynced(dirtyFile);
+            context?.RecordMissing(requested);
         }
 
         context?.EndPhase(CommitPhase.DataFilePersistence);
@@ -633,6 +659,7 @@ internal static class CommitManager
         lock (writer.MergeIoLock)
         lock (writer.WriteLock)
         {
+            writer.ThrowIfIndexingFailedWithCause();
             if (writer.PreparedGeneration >= 0)
                 throw new InvalidOperationException(
                     "Cannot compact while a prepared commit is pending. Call Commit() or Rollback() first.");
@@ -735,6 +762,7 @@ internal static class CommitManager
         lock (writer.MergeIoLock)
         lock (writer.WriteLock)
         {
+            writer.ThrowIfIndexingFailedWithCause();
             if (writer.PreparedGeneration >= 0)
                 throw new InvalidOperationException(
                     "Cannot force-merge while a prepared commit is pending. Call Commit() or Rollback() first.");
@@ -1004,6 +1032,7 @@ internal static class CommitManager
         lock (writer.MergeIoLock)
         lock (writer.WriteLock)
         {
+            writer.ThrowIfIndexingFailedWithCause();
             var (rollbackSegments, rollbackContentToken) = CapturePublishedState(writer);
             return RunWithDiagnostics(writer, CommitOperation.PrepareCommit, (w, context) =>
             {
@@ -1030,6 +1059,8 @@ internal static class CommitManager
                 w.PreparedSegments = rollbackSegments;
                 w.PreparedContentToken = w.ContentToken;
                 w.PreparedRollbackContentToken = rollbackContentToken;
+                w.StagedSegments = [.. w.CommittedSegments.Select(static segment => segment.DeepCopy())];
+                w.KeepDeletesSincePrepare();
 
                 return gen;
             });
@@ -1065,6 +1096,10 @@ internal static class CommitManager
         }
     }
 
+    /// <summary>
+    /// Returns to the last published commit, keeping every change made after the abandoned one was prepared. An update
+    /// is a delete and a document, so keeping only one of them would lose data.
+    /// </summary>
     public static void RollbackPrepared(IndexWriter writer)
     {
         var directoryPath = writer.Directory.DirectoryPath;
@@ -1092,21 +1127,33 @@ internal static class CommitManager
             var rollbackIds = new HashSet<string>(
                 rollbackSegments.Select(static s => s.SegmentId),
                 StringComparer.Ordinal);
-            foreach (var seg in writer.CommittedSegments)
-            {
-                if (pendingRemoved && !rollbackIds.Contains(seg.SegmentId))
-                    DeleteSegmentFiles(seg.SegmentId, writer.Directory, writer.Config.CodecCatalog);
-            }
+            var stagedIds = writer.StagedSegments.Select(static segment => segment.SegmentId).ToHashSet(StringComparer.Ordinal);
+            var addedSincePrepare = writer.CommittedSegments
+                .Where(segment => !stagedIds.Contains(segment.SegmentId))
+                .ToList();
+            if (pendingRemoved)
+                writer.ObsoleteMergeSegments.UnionWith(stagedIds.Except(rollbackIds, StringComparer.Ordinal));
 
             writer.CommittedSegments.Clear();
             writer.CommittedSegments.AddRange(rollbackSegments);
+            writer.CommittedSegments.AddRange(addedSincePrepare);
+            writer.ContentChangedSinceCommit = writer.RequeueDeletesSincePrepare() || addedSincePrepare.Count > 0;
         }
 
         writer.ContentToken = writer.PreparedRollbackContentToken;
-        writer.ContentChangedSinceCommit = false;
         writer.PreparedGeneration = -1;
         writer.PreparedSegments = null;
-        PruneDeletionGenerations(writer);
+        writer.StagedSegments = [];
+        try
+        {
+            CleanupObsoleteMergeSegments(writer);
+            PruneDeletionGenerations(writer);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // The rollback is complete. The next commit removes what is left.
+            Diagnostics.LeanCorpusActivitySource.TraceSwallowed(exception, "rollback file cleanup");
+        }
     }
 
     private static SegmentInfo CloneSegmentInfo(SegmentInfo segment) => segment.DeepCopy();
@@ -1117,6 +1164,10 @@ internal static class CommitManager
             writer.Directory.DirectoryPath,
             cleanupOrphans: false,
             writer.Config.CodecCatalog);
+        // Recovery falls back to an older commit when the newest cannot be read. Rolling back to that would drop the
+        // changes of the newest.
+        if ((recovery?.Generation ?? 0) < writer.CurrentCommitGeneration)
+            throw new IOException($"The published commit segments_{writer.CurrentCommitGeneration} could not be read, so no commit was prepared. Try again.");
         if (recovery is null)
             return ([], 0);
 

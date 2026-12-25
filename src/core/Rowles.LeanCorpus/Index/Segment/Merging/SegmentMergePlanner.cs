@@ -81,9 +81,13 @@ internal static class SegmentMergePlanner
         {
             SpatialFieldKind? mergedKind = null;
             string? firstSegmentId = null;
-            foreach (SegmentInfo segment in segments)
+            // Segments with nothing to keep come last: none of their values reach the output, so they only name the
+            // kind of a field that no other segment has.
+            foreach (SegmentInfo segment in segments.OrderBy(static segment => segment.HasNothingToKeep))
             {
                 segment.Validate();
+                if (segment.HasNothingToKeep && mergedKind.HasValue)
+                    break;
                 SegmentReader reader = readers[segment.SegmentId];
                 SpatialPointFieldResolution resolution = SpatialPointFieldCompatibility.Resolve(reader, fieldName);
                 if (resolution == SpatialPointFieldResolution.None)
@@ -331,8 +335,9 @@ internal static class SegmentMergePlanner
         SegmentInfo segment,
         long softDeleteCutoff)
     {
+        // Without a mark on every block, a live document in front of the parent may not be its child, so it stays.
         ParentBitSet? parentBitSet = reader.GetParentBitSet();
-        if (parentBitSet is null)
+        if (parentBitSet is null || !segment.MarksEveryBlock)
             return [];
 
         var droppedBlocks = new List<DocIdRange>();
@@ -424,11 +429,6 @@ internal static class SegmentMergePlanner
                         && sortedNumericValues.Count > 0)
                         return MergeSortValue.Numeric(SegmentFlusher.SelectNumericValue(
                             sortedNumericValues, _field.Selector));
-                    if (_reader.HasNumericDocValues(_field.FieldName))
-                    {
-                        _reader.TryGetNumericValue(_field.FieldName, oldDocId, out double docValue);
-                        return MergeSortValue.Numeric(docValue);
-                    }
                     if (_reader.TryGetNumericValue(_field.FieldName, oldDocId, out double numericValue))
                         return MergeSortValue.Numeric(numericValue);
                     if (TryGetStoredSortValue(_reader, _field.FieldName, oldDocId, storedFieldFilter, out var numericStored))
@@ -447,11 +447,6 @@ internal static class SegmentMergePlanner
                         && sortedInt64Values.Count > 0)
                         return MergeSortValue.Int64(SegmentFlusher.SelectInt64Value(
                             sortedInt64Values, _field.Selector));
-                    if (_reader.HasInt64DocValues(_field.FieldName))
-                    {
-                        _reader.TryGetInt64Value(_field.FieldName, oldDocId, out long docValue);
-                        return MergeSortValue.Int64(docValue);
-                    }
                     if (_reader.TryGetInt64Value(_field.FieldName, oldDocId, out long int64Value))
                         return MergeSortValue.Int64(int64Value);
                     if (TryGetStoredSortValue(_reader, _field.FieldName, oldDocId, storedFieldFilter, out var int64Stored))
@@ -466,18 +461,9 @@ internal static class SegmentMergePlanner
                     return MergeSortValue.Int64(0);
 
                 case SortFieldType.String:
-                    if (_reader.HasSortedDocValues(_field.FieldName))
-                    {
-                        return MergeSortValue.String(
-                            _reader.TryGetSortedDocValue(_field.FieldName, oldDocId, out var value)
-                                ? value
-                                : null);
-                    }
-                    if (_reader.TryGetSortedSetDocValues(_field.FieldName, oldDocId, out var sortedSetValues)
-                        && sortedSetValues.Count > 0)
-                        return MergeSortValue.String(_field.Selector == SortValueSelector.Max
-                            ? sortedSetValues[^1]
-                            : sortedSetValues[0]);
+                    if (_reader.TryGetSortedSetBoundaryValue(_field.FieldName, oldDocId, _field.Selector == SortValueSelector.Max, out string text)
+                        || _reader.TryGetSortedDocValue(_field.FieldName, oldDocId, out text))
+                        return MergeSortValue.String(text);
                     if (_reader.TryGetBinaryDocValues(_field.FieldName, oldDocId, out var binaryValues)
                         && binaryValues.Count > 0)
                         return MergeSortValue.String(System.Text.Encoding.UTF8.GetString(binaryValues[0]));
@@ -681,6 +667,8 @@ internal static class SegmentMergePlanner
         var shapeKinds = new Dictionary<string, SpatialFieldKind>(StringComparer.Ordinal);
         foreach (SegmentInfo segment in segments)
         {
+            if (segment.HasNothingToKeep)
+                continue;
             SegmentReader reader = readers[segment.SegmentId];
             foreach (string field in reader.GetPackedBkdFieldNames())
             {

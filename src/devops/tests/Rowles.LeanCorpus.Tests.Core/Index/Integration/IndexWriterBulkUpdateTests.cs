@@ -3,6 +3,8 @@ using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Document.Fields;
 using Rowles.LeanCorpus.Index;
 using Rowles.LeanCorpus.Index.Indexer;
+using Rowles.LeanCorpus.Search.Queries;
+using Rowles.LeanCorpus.Search.Searcher;
 using Rowles.LeanCorpus.Store;
 using Rowles.LeanCorpus.Tests.Shared.Fixtures;
 
@@ -95,6 +97,56 @@ public sealed class IndexWriterBulkUpdateTests : IClassFixture<TestDirectoryFixt
         MergePolicy = NoMergePolicy.Instance,
         Metrics = metrics,
     };
+
+    [Theory(DisplayName = "Replacement Updates: A refused batch changes nothing and the writer goes on")]
+    [InlineData("repeated term")]
+    [InlineData("null term")]
+    [InlineData("null document")]
+    [InlineData("vector of another length")]
+    [InlineData("bad field name")]
+    [InlineData("null batch")]
+    public void RefusedBatch_ChangesNothing(string fault)
+    {
+        string path = NewPath("refused-" + fault.Replace(' ', '-'));
+        using (var directory = new MMapDirectory(path))
+        using (var writer = new IndexWriter(directory, CreateConfig(new CountingMetricsCollector())))
+        {
+            for (int id = 0; id < 2; id++)
+                writer.AddDocument(WithVector(CreateDocument(id, "original"), 3));
+            writer.Commit();
+
+            // The first update is good, so a batch applied one by one would already have changed it.
+            var good = ("doc-0", CreateDocument(0, "replacement"));
+            Action update = fault switch
+            {
+                "repeated term" => () => writer.UpdateDocuments("id", [good, ("doc-0", CreateDocument(1, "replacement"))]),
+                "null term" => () => writer.UpdateDocuments("id", [good, (null!, CreateDocument(1, "replacement"))]),
+                "null document" => () => writer.UpdateDocuments("id", [good, ("doc-1", null!)]),
+                "vector of another length" => () => writer.UpdateDocuments("id", [good, ("doc-1", WithVector(CreateDocument(1, "replacement"), 4))]),
+                "bad field name" => () => writer.UpdateDocuments("", [good]),
+                _ => () => writer.UpdateDocuments("id", null!),
+            };
+            Assert.ThrowsAny<ArgumentException>(update);
+            writer.UpdateDocuments("id", []);
+            Assert.Equal((2, 0), Counts(writer.GetNrtSegments()));
+
+            writer.UpdateDocuments("id", [("doc-1", CreateDocument(1, "replacement"))]);
+            writer.Commit();
+        }
+
+        using var committed = new MMapDirectory(path);
+        using var searcher = new IndexSearcher(committed);
+        Assert.Equal((1, 1), (searcher.Count(new TermQuery("body", "original")), searcher.Count(new TermQuery("body", "replacement"))));
+
+        static (int Live, int Deleted) Counts(IReadOnlyList<SegmentInfo> segments)
+            => (segments.Sum(static segment => segment.LiveDocCount), segments.Sum(static segment => segment.DocCount - segment.LiveDocCount));
+    }
+
+    private static LeanDocument WithVector(LeanDocument document, int length)
+    {
+        document.Add(new VectorField("vector", Enumerable.Repeat(1f, length).ToArray()));
+        return document;
+    }
 
     private static LeanDocument CreateDocument(int id, string body)
     {

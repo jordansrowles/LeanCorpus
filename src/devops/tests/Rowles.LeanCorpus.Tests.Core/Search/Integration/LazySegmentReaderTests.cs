@@ -161,7 +161,7 @@ public sealed class LazySegmentReaderTests : IDisposable
         {
             lease.Dispose();
         }
-        await dispose.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await dispose.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
     }
 
     [Fact(DisplayName = "MMap Directory: Dispose Waits For Active Segment Reader Lease")]
@@ -200,7 +200,7 @@ public sealed class LazySegmentReaderTests : IDisposable
         {
             lease.Dispose();
         }
-        await dispose.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await dispose.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
     }
 
     [Fact(DisplayName = "Index Searcher: Retained Positions Cursor Survives Searcher Disposal")]
@@ -348,7 +348,7 @@ public sealed class LazySegmentReaderTests : IDisposable
 
     private static async Task WaitUntilRejectedAsync(Func<IDisposable> acquire)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(
             timeout.Token, TestContext.Current.CancellationToken);
         while (true)

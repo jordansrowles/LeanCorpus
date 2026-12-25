@@ -18,12 +18,7 @@ public sealed class DateRange
         UpperBound = upperBound;
         IncludeLower = includeLower;
         IncludeUpper = includeUpper;
-        EncodedRange = new Int64Range(
-            Label,
-            lowerBound?.ToUnixTimeMilliseconds(),
-            upperBound?.ToUnixTimeMilliseconds(),
-            includeLower,
-            includeUpper);
+        EncodedRange = new Int64Range(Label, lowerBound, upperBound, includeLower, includeUpper);
     }
 
     /// <summary>Gets the bucket label.</summary>

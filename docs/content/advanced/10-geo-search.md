@@ -87,9 +87,11 @@ fallback. Shape fields are distinct from point fields.
 
 Distance sorting follows the same per-segment kind rule. Documents with the
 other point kind keep their query membership and `TotalHits`, but their sort
-distance is missing and they follow documents with a distance. A merge rejects
-different spatial kinds for the same field before it writes a destination
-segment; legacy Geo and modern Geo can still merge together.
+distance is missing and they follow documents with a distance. Background
+merges only combine segments whose kinds agree, and legacy Geo and modern Geo
+agree. `ForceMerge` and `Compact` reject different kinds for the same field
+before they write a destination segment. To repair such an index, replace every
+document of the segments with the wrong kind, commit, and merge again.
 
 ## XY points
 

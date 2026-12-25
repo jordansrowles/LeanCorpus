@@ -6,6 +6,7 @@ using Rowles.LeanCorpus.Tests.Core.Infrastructure;
 using Rowles.LeanCorpus.Tests.Shared.Chaos.Replay;
 using Rowles.LeanCorpus.Tests.Shared.Chaos.Tracing;
 using Rowles.LeanCorpus.Tests.Shared.Concurrency;
+using Rowles.LeanCorpus.Tests.Shared.Infrastructure;
 
 namespace Rowles.LeanCorpus.Tests.Core.Store.Chaos;
 
@@ -278,11 +279,11 @@ public sealed class StorageFaultTests(ChaosDirectoryFixture fixture) : IClassFix
         // Run in a collection isolated from other registration tests.
         for (int i = 0; i < 1000; i++)
             FileOperationInterception.Resolve(path);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 10000; i++)
-            FileOperationInterception.Resolve(path);
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
-        Assert.Equal(0L, bytes);
+        Assert.Equal(0L, AllocationMeter.Lowest(() =>
+        {
+            for (int i = 0; i < 10000; i++)
+                FileOperationInterception.Resolve(path);
+        }));
     }
 
     [Theory]

@@ -315,8 +315,9 @@ public sealed class IndexStatsPersistenceTests : IDisposable
         var firstSegmentStatsPath = SegmentStats.GetStatsPath(_dir, "seg_0");
         Assert.True(File.Exists(firstSegmentStatsPath));
 
-        File.Delete(Path.Combine(_dir, "seg_0.dic"));
-        File.Delete(Path.Combine(_dir, "seg_0.pos"));
+        // The files have to exist for the commit, and reading them would fail.
+        File.WriteAllBytes(Path.Combine(_dir, "seg_0.dic"), [0]);
+        File.WriteAllBytes(Path.Combine(_dir, "seg_0.pos"), [0]);
 
         writer.AddDocument(CreateDoc("beta"));
         writer.Commit();

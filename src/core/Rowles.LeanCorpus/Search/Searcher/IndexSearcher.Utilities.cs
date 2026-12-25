@@ -377,7 +377,7 @@ public sealed partial class IndexSearcher
         bool startsNewTerm = input.Length > 0 && char.IsWhiteSpace(input[^1]);
         string prefix = startsNewTerm ? string.Empty : tokens[^1];
         int contextCount = startsNewTerm ? tokens.Count : tokens.Count - 1;
-        var candidates = SuggestCore(prefix, field, Math.Max(64, topN * 8), allowedDocIds: null);
+        var candidates = SuggestCore(prefix, field, (int)Math.Clamp(topN * 8L, 64, int.MaxValue), allowedDocIds: null);
         if (contextCount == 0)
         {
             if (candidates.Count <= topN)
@@ -618,15 +618,14 @@ public sealed partial class IndexSearcher
     /// </summary>
     public TopDocs SearchWithCollapse(Query query, int topN, CollapseField collapse)
     {
-        int candidateN = Math.Min(_totalDocCount, topN * 10);
         var sideCollector = new CollapseSideCollector(collapse, topN);
-        var (results, _) = SearchWithSideCollector(query, candidateN, sideCollector);
+        var (results, _) = SearchWithSideCollector(query, topN: 0, sideCollector);
         if (results.TotalHits == 0) return TopDocs.Empty;
         return sideCollector.ToTopDocs();
     }
 
 
-    private static string ResolveCollapseValue(Index.Segment.SegmentReader reader, string fieldName, int localDocId)
+    private static string? ResolveCollapseValue(Index.Segment.SegmentReader reader, string fieldName, int localDocId)
     {
         if (reader.TryGetSortedDocValue(fieldName, localDocId, out string value))
             return value;
@@ -637,7 +636,7 @@ public sealed partial class IndexSearcher
         if (reader.TryGetBinaryDocValues(fieldName, localDocId, out var binaryValues) && binaryValues.Count > 0)
             return System.Text.Encoding.UTF8.GetString(binaryValues[0]);
 
-        return "__null__";
+        return null;
     }
 
     private int ResolveReaderIndex(int globalDocId)
@@ -678,6 +677,7 @@ public sealed partial class IndexSearcher
         }
 
         var query = BuildMoreLikeThisQuery(terms, p.BoostByScore);
+        query.Boost = mlt.Boost;
         return SearchMoreLikeThis(query, mlt.DocId, topN, sideCollector);
     }
 
@@ -701,7 +701,7 @@ public sealed partial class IndexSearcher
         // Bounded min-heap (priority = score). We keep the smallest score at the
         // top so we can evict the weakest candidate when the heap exceeds MaxQueryTerms.
         int capacity = p.MaxQueryTerms;
-        var heap = new PriorityQueue<(float Score, string Field, string Term), float>(capacity);
+        var heap = new PriorityQueue<(float Score, string Field, string Term), float>(Math.Min(capacity, 256));
 
         // Reusable buffer for stack-like qualified term construction (avoids per-term string alloc).
         char[]? qtRented = null;
@@ -1030,6 +1030,7 @@ public sealed partial class IndexSearcher
         private readonly CollapseField _collapse;
         private readonly int _topN;
         private readonly Dictionary<string, ScoreDoc> _bestPerGroup = new(StringComparer.Ordinal);
+        private ScoreDoc? _bestWithoutValue;
 
         public CollapseSideCollector(CollapseField collapse, int topN)
         {
@@ -1039,29 +1040,23 @@ public sealed partial class IndexSearcher
 
         public void Collect(int globalDocId, float score, Index.Segment.SegmentReader reader, int localDocId)
         {
-            string groupValue = ResolveCollapseValue(reader, _collapse.FieldName, localDocId);
+            string? groupValue = ResolveCollapseValue(reader, _collapse.FieldName, localDocId);
+            ScoreDoc? existing = groupValue is null ? _bestWithoutValue : _bestPerGroup.TryGetValue(groupValue, out var best) ? best : null;
+            bool replace = existing is not { } current
+                || (_collapse.Mode == CollapseMode.TopScore ? score > current.Score : score < current.Score);
+            if (!replace)
+                return;
 
-            if (!_bestPerGroup.TryGetValue(groupValue, out var existing))
-            {
-                _bestPerGroup[groupValue] = new ScoreDoc(globalDocId, score);
-            }
+            if (groupValue is null)
+                _bestWithoutValue = new ScoreDoc(globalDocId, score);
             else
-            {
-                bool replace = _collapse.Mode == CollapseMode.TopScore
-                    ? score > existing.Score
-                    : score < existing.Score;
-                if (replace)
-                    _bestPerGroup[groupValue] = new ScoreDoc(globalDocId, score);
-            }
+                _bestPerGroup[groupValue] = new ScoreDoc(globalDocId, score);
         }
 
         public TopDocs ToTopDocs()
         {
-            var collapsed = _bestPerGroup.Values
-                .OrderByDescending(sd => sd.Score)
-                .Take(_topN)
-                .ToArray();
-            return new TopDocs(_bestPerGroup.Count, collapsed);
+            ScoreDoc[] groups = _bestWithoutValue is { } withoutValue ? [.. _bestPerGroup.Values, withoutValue] : [.. _bestPerGroup.Values];
+            return new TopDocs(groups.Length, [.. groups.OrderByDescending(static hit => hit.Score).ThenBy(static hit => hit.DocId).Take(_topN)]);
         }
     }
 

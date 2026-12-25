@@ -68,6 +68,99 @@ public sealed class FieldLengthCorruptionTests : IDisposable
         Assert.Throws<InvalidDataException>(() => IndexRecovery.RecoverLatestCommit(_path, cleanupOrphans: false));
     }
 
+    [Theory(DisplayName = "Field lengths: Numbers of every size are read exactly, wherever they lie in the file")]
+    [InlineData(0, 40)]
+    [InlineData(1, 1_100_000)]
+    [InlineData(2, 700_000)]
+    [InlineData(3, 700_000)]
+    [InlineData(4, 300_000)]
+    [InlineData(5, 300_000)]
+    public void NumbersOfEverySize_AreReadExactly(int bytes, int documents)
+    {
+        var random = new Random(bytes); // NOSONAR: S2245, repeatable test data, not security.
+        int[] sizes = [0, 0x7F, 0x80, 0x3FFF, 0x4000, 0x1F_FFFF, 0x20_0000, 0xFFF_FFFF, 0x1000_0000, int.MaxValue];
+        var lengths = new int[documents];
+        for (int document = 1; document < documents; document++)
+        {
+            // Runs of small numbers are read eight at a time. The first number is a single byte, so that later ones
+            // lie across the places where the reader goes on to the next part of the file.
+            lengths[document] = bytes == 0 || document % 101 == 0 ? sizes[random.Next(sizes.Length)] : sizes[(bytes - 1) * 2] + random.Next(100);
+        }
+
+        foreach (int padding in new[] { 0, 1, 20 })
+        {
+            string file = Path.Combine(_path, "sizes.fln");
+            FieldLengthWriter.Write(file, new Dictionary<string, int[]>
+            {
+                ["body"] = [.. lengths, .. new int[padding]],
+                ["title"] = [.. Enumerable.Repeat(3, documents + padding)],
+            }.Where(field => padding > 0 || field.Key == "body").ToDictionary());
+            if (padding > 0)
+            {
+                // Only zeros may follow the segment's own documents.
+                Assert.Throws<InvalidDataException>(() => FieldLengthReader.TryRead(file, documents));
+                FieldLengthWriter.Write(file, new Dictionary<string, int[]> { ["body"] = [.. lengths, .. new int[padding]] });
+            }
+            FieldLengthReader.Validate(new IndexInput(file), documents);
+            Assert.True(lengths.AsSpan().SequenceEqual(FieldLengthReader.TryRead(file, documents)!["body"]));
+        }
+    }
+
+    [Fact(DisplayName = "Field lengths: Numbers that end too soon are refused at once")]
+    public void NumbersThatEndTooSoon_AreRefused()
+    {
+        string file = Path.Combine(_path, "short.fln");
+        CodecFileWriter.WriteAtomically(file, CodecCatalog.Default.GetFile("leancorpus.field-lengths.data"), false, output =>
+        {
+            output.WriteInt32(1);
+            output.WriteInt32(4);
+            output.WriteBytes("body"u8);
+            // Ten bytes could hold ten numbers, but these are five of two bytes each.
+            output.WriteInt32(10);
+            for (int number = 0; number < 5; number++)
+                output.Write7BitEncodedInt(300);
+        });
+        // A thread of its own, so that the time does not include waiting for a free one while other tests run.
+        Exception? failure = null;
+        var reading = new Thread(() => failure = Record.Exception(() => FieldLengthReader.TryRead(file, 10))) { IsBackground = true };
+        reading.Start();
+        Assert.True(reading.Join(TimeSpan.FromSeconds(30)), "The reader did not stop.");
+        Assert.IsType<InvalidDataException>(failure);
+    }
+
+    [Theory(DisplayName = "Field lengths: A malformed or missing number is refused at any place")]
+    [InlineData("8000")]
+    [InlineData("80")]
+    [InlineData("FF")]
+    [InlineData("818000")]
+    [InlineData("FFFFFFFF0F")]
+    [InlineData("FFFFFFFF7F")]
+    [InlineData("")]
+    public void MalformedNumber_IsRefusedAnywhere(string hex)
+    {
+        byte[] malformed = Convert.FromHexString(hex);
+        for (int before = 0; before < 20; before++)
+        {
+            foreach (int after in new[] { 0, 1, 7, 8, 20 })
+            {
+                // A number that is only cut short by the end of the file is a different, valid one when more follow.
+                if (after > 0 && malformed.Length < 2)
+                    continue;
+                string file = Path.Combine(_path, "malformed.fln");
+                CodecFileWriter.WriteAtomically(file, CodecCatalog.Default.GetFile("leancorpus.field-lengths.data"), false, output =>
+                {
+                    output.WriteInt32(1);
+                    output.WriteInt32(4);
+                    output.WriteBytes("body"u8);
+                    output.WriteInt32(before + 1 + after);
+                    output.WriteBytes([.. Enumerable.Repeat((byte)5, before), .. malformed, .. Enumerable.Repeat((byte)5, after)]);
+                });
+                Assert.Throws<InvalidDataException>(() => FieldLengthReader.TryRead(file, before + 1 + after));
+                Assert.Throws<InvalidDataException>(() => FieldLengthReader.Validate(new IndexInput(file), before + 1 + after));
+            }
+        }
+    }
+
     [Theory]
     [InlineData(1, "canonical")]
     [InlineData(2, "canonical")]

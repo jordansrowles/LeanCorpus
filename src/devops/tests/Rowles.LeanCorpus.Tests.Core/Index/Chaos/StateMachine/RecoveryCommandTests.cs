@@ -43,6 +43,18 @@ public sealed partial class RecoveryCommandTests
             Assert.Equal(2, fired);
     }
 
+    [Theory(DisplayName = "Recovery: Several damaged or missing commits in a row are passed over")]
+    [InlineData("Add()", "Commit()", "Add()", "Commit()", "Corrupt()", "Corrupt()")]
+    [InlineData("Add()", "Commit()", "Add()", "Commit()", "Corrupt()", "Delete()")]
+    [InlineData("Add()", "Commit()", "Add()", "Commit()", "Delete()", "Corrupt()")]
+    [InlineData("Add()", "Commit()", "Corrupt()", "Add()", "Commit()", "Corrupt()", "Add()", "Commit()", "Restart()")]
+    public void DamagedCommitsInARowArePassedOver(params string[] commands)
+        => Run(new ChaosReplayEnvelope(1, new("recovery", "commands", "damaged-in-a-row"), [], [])
+        {
+            Kind = ChaosReplayKind.Recovery,
+            Commands = commands
+        });
+
     // The list shrinks by removing commands, the inner arrays by simplifying each command.
     [Property(MaxTest = 12, EndSize = 10, Parallelism = 1)]
     public void GeneratedCommandsPreserveEveryDurableCommit(List<byte[]> encoded)
@@ -147,6 +159,7 @@ public sealed partial class RecoveryCommandTests
 
     private sealed class Harness : IDisposable
     {
+        private const string DamagedCommit = "{corrupt commit";
         private readonly StateMachineTestDirectory _directory = new();
         private readonly string _root;
         private DurabilityOracle _oracle = null!;
@@ -251,23 +264,21 @@ public sealed partial class RecoveryCommandTests
             var latest = IndexRecovery.RecoverLatestCommit(_root, cleanupOrphans: false)
                 ?? throw new InvalidDataException("The command index unexpectedly has no commit.");
             if (corrupt)
-                File.WriteAllText(latest.CommitFilePath, "{corrupt commit");
+                File.WriteAllText(latest.CommitFilePath, DamagedCommit);
             else
                 File.Delete(latest.CommitFilePath);
+            // Commits damaged earlier stay on disk, and recovery reports each one it passes, newest first.
+            int[] damaged = Directory.GetFiles(_root, "segments_*").Where(static path => Path.GetExtension(path).Length == 0)
+                .OrderByDescending(Generation).TakeWhile(static path => File.ReadAllText(path) == DamagedCommit).Select(Generation).ToArray();
+            Assert.Equal(corrupt, damaged.Contains(latest.Generation));
             var record = RecoveryProbe.Recover(_root, path => IndexRecovery.RecoverLatestCommit(path, cleanupOrphans: true));
             Assert.Equal("selected", record.Outcome);
-            if (corrupt)
-            {
-                var rejection = Assert.Single(record.Rejections);
-                Assert.Equal(latest.Generation, rejection.Generation);
-                Assert.Equal("invalid_data", rejection.Reason);
-            }
-            else
-            {
-                Assert.Empty(record.Rejections);
-            }
+            Assert.Equal(damaged, record.Rejections.Select(static rejection => rejection.Generation));
+            Assert.All(record.Rejections, static rejection => Assert.Equal("invalid_data", rejection.Reason));
             Open();
             return model.Fallback(invalidLatestCommitPresent: corrupt);
+
+            static int Generation(string path) => int.Parse(Path.GetFileName(path)["segments_".Length..], System.Globalization.CultureInfo.InvariantCulture);
         }
 
         internal void AssertCommitted(IReadOnlyDictionary<string, ModelDocument> expected)

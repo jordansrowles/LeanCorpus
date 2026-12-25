@@ -32,6 +32,8 @@ foreach (var r in results)
 | `AggregationType.TDigestPercentiles` | Approximate double percentiles via t-digest |
 | `AggregationType.HdrPercentiles` | Approximate non-negative Int64 percentiles via an HDR-style logarithmic histogram |
 
+Every type also fills in `Count`, `Min`, `Max`, `Sum` and `Avg`.
+
 Histogram results expose buckets through `AggregationResult.Buckets`. They retain
 bucket counts while matching documents are collected, rather than buffering raw
 observations. Non-finite values are rejected for histograms, and a requested
@@ -40,12 +42,12 @@ clamping an observation into a false bucket.
 
 The field must be a numeric doc-values field (`NumericField`).
 
-`Stats.Count` counts observed values, not documents: a multi-valued document
-contributes each numeric value. `Cardinality` instead counts distinct values.
+`Count` counts observed values, not documents: a multi-valued document
+contributes each numeric value. `EstimatedCardinality` counts distinct values.
 Cardinality uses a deterministic 64-bit hash and sparse-to-dense register
 storage. The default precision is 14, with an expected relative standard error
 of about 0.81%. Set `CardinalityPrecision` from 4 to 18 to trade memory for
-accuracy. Results identify this implementation as `hll-style-sparse-dense`.
+accuracy. Results identify this implementation as `hll++`.
 
 Use `TDigestPercentiles` for finite double distributions and tail percentiles;
 set `Percentiles` as values from 0 to 100 and `TDigestCompression` from 20 to

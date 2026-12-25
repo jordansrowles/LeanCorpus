@@ -42,7 +42,8 @@ public sealed class IndexBackupManifestTests : IClassFixture<TestDirectoryFixtur
             CommitGeneration = 1,
             ContentToken = 0,
             CreatedAtUtc = DateTimeOffset.UtcNow,
-            CommitFileName = "segments_1",
+            // The first file stands in for the commit.
+            CommitFileName = entries[0].FileName,
             Files = entries
         };
     }

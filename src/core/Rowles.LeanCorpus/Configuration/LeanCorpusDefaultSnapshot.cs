@@ -57,6 +57,7 @@ internal sealed record IndexWriterDefaultsSnapshot
     internal DefaultOverride<int> BKDMaxLeafSize { get; init; } = DefaultOverride<int>.Unset;
     internal DefaultOverride<int> AnalyserInternCacheSize { get; init; } = DefaultOverride<int>.Unset;
     internal DefaultOverride<int> MaxTokensPerDocument { get; init; } = DefaultOverride<int>.Unset;
+    internal DefaultOverride<int> RepeatedValuePositionGap { get; init; } = DefaultOverride<int>.Unset;
     internal DefaultOverride<TokenBudgetPolicy> TokenBudgetPolicy { get; init; } = DefaultOverride<TokenBudgetPolicy>.Unset;
     internal DefaultOverride<int> MergeThreshold { get; init; } = DefaultOverride<int>.Unset;
     internal DefaultOverride<int> MergeThrottleSegments { get; init; } = DefaultOverride<int>.Unset;

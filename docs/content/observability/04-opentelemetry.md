@@ -28,7 +28,7 @@ conventions and how sampling applies.
 
 A file check adds an `index.file_damaged` event for each damaged file, with `index.segment_id`, `index.file_name` and `exception.message`.
 
-Recovery adds an `index.recovery.commit_rejected` event for each commit it does not select, with `index.commit_generation`, `index.recovery.reason`, `index.file_name`, `exception.type` and `exception.message`. The outcome is `selected`, `empty`, `corrupt` or `mapping_failed`.
+Recovery adds an `index.recovery.commit_rejected` event for each commit it does not select, with `index.commit_generation`, `index.recovery.reason`, `index.file_name`, `exception.type` and `exception.message`. The outcome is `selected`, `empty`, `corrupt`, `mapping_failed`, `access_denied` or `io_error`.
 
 Activities are only allocated when a listener samples them. The table lists the main spans; the
 activity inventory lists all of them.
@@ -40,7 +40,8 @@ activity inventory lists all of them.
 The `index.recovery` counters report commits that recovery rejected (tag
 `reason`: `missing_file`, `invalid_data`, `mapping_failed`, `access_denied` or
 `io_error`), recoveries that selected an older commit, and recoveries that
-refused to open the index (tag `outcome`: `corrupt` or `mapping_failed`).
+refused to open the index (tag `outcome`: `corrupt`, `mapping_failed`,
+`access_denied` or `io_error`).
 
 `leancorpus.index.file_check.files` counts files the background check examined
 (tag `outcome`: `valid`, `damaged` or `unreadable`).

@@ -43,8 +43,8 @@ public sealed class IndexOutput : IDisposable, ISequentialIndexOutput
     /// </param>
     /// <param name="dropPageCache">
     /// When <c>true</c> and running on Linux, <see cref="Dispose"/> calls <c>posix_fadvise(FADV_DONTNEED)</c>
-    /// to release written pages from the page cache after closing. This prevents merge output
-    /// from evicting hot search data from the cache. No effect on Windows or macOS. Defaults to <c>false</c>.
+    /// to release written pages from the page cache after closing. Do not use it for index files: searches read them
+    /// next, and would wait for the disk. No effect on Windows or macOS. Defaults to <c>false</c>.
     /// </param>
     /// <param name="preallocationSize">
     /// Expected final file size used to reserve storage before large sequential writes. The logical

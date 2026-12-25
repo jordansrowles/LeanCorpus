@@ -532,19 +532,8 @@ public sealed partial class IndexSearcher
                     // aggregation side collectors must see every live match.
                     && !collector.HasSideCollector
                     // Block-max upper bounds are computed without clause boosts.
-                    && AllClauseBoostsAreOne(shouldBoosts!, shouldCount);
-                if (useWand)
-                {
-                    for (int i = 0; i < shouldCount; i++)
-                    {
-                        // Block limits do not include field boosts.
-                        if (!localShouldEnums[i].HasBlockMetadata || shouldFieldBoosts![i] is not null)
-                        {
-                            useWand = false;
-                            break;
-                        }
-                    }
-                }
+                    && AllClauseBoostsAreOne(shouldBoosts!, shouldCount)
+                    && HaveUsableBlockLimits(localShouldEnums, shouldFieldBoosts!, shouldCount);
 
                 if (useWand)
                 {
@@ -1231,6 +1220,22 @@ public sealed partial class IndexSearcher
             // Exactly one is the only boost that leaves block-max bounds valid, so compare the
             // bit pattern rather than a tolerance.
             if (BitConverter.SingleToInt32Bits(boosts[i]) != OneBits)
+                return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Whether every term has score limits for its blocks. The limits do not include field boosts. Not inlined, because
+    /// the same test inside the query loop's method made the compiled loop about 3% slower for every OR query.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool HaveUsableBlockLimits(PostingsEnum[] postings, float[]?[] fieldBoosts, int count)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            if (!postings[i].HasBlockMetadata || fieldBoosts[i] is not null)
                 return false;
         }
 

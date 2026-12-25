@@ -470,6 +470,27 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
         writer.Commit();
     }
 
+    [Theory(DisplayName = "A commit cannot miss documents that another thread is handing over to a flush")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AutomaticFlush_IsSubmittedBeforeTheBufferIsReleased(bool atDocumentLimit)
+    {
+        using var writer = new IndexWriter(new MMapDirectory(SubDir($"{nameof(AutomaticFlush_IsSubmittedBeforeTheBufferIsReleased)}{atDocumentLimit}")),
+            new IndexWriterConfig
+            {
+                IndexingConcurrency = 1,
+                MaxBufferedDocs = atDocumentLimit ? 2 : 0,
+                MaxQueuedBytes = atDocumentLimit ? 0 : 1,
+            });
+        bool? held = null;
+        using var hooks = new WriterTestHooks(writer) { FlushSubmissionReserved = () => held ??= Monitor.IsEntered(writer.DwptPool![0]) };
+
+        writer.AddDocument(Document("one", "first"));
+        writer.AddDocument(Document("two", "second"));
+
+        Assert.True(held, "Between leaving the buffer and reaching the queue, the documents were in neither.");
+    }
+
     [Fact(Timeout = 30_000)]
     public async Task CoordinatorSubmission_ReservesOrderAtomicallyWithPendingQueueInsertion()
     {

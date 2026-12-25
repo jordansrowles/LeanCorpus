@@ -1,4 +1,5 @@
 using Rowles.LeanCorpus.Search.Geo;
+using Rowles.LeanCorpus.Search.Geo.Internal;
 using Rowles.LeanCorpus.Search.XY;
 
 namespace Rowles.LeanCorpus.Search.Spatial.Internal;
@@ -322,26 +323,16 @@ internal static class SpatialGeometryRelations
         GeoCircle circle,
         IReadOnlyList<ShapeVertex> polygon)
     {
-        const double earthRadiusMetres = 6_371_000d;
-        const double radiansToDegrees = 180d / Math.PI;
-        const double degreesToRadians = Math.PI / 180d;
-
         double minX = polygon.Min(static vertex => vertex.X);
         double maxX = polygon.Max(static vertex => vertex.X);
         double minY = polygon.Min(static vertex => vertex.Y);
         double maxY = polygon.Max(static vertex => vertex.Y);
-        double angularRadius = circle.RadiusMetres / earthRadiusMetres;
-        double angularRadiusDegrees = angularRadius * radiansToDegrees;
-        if (circle.Latitude + angularRadiusDegrees < minY
-            || circle.Latitude - angularRadiusDegrees > maxY)
+        var (latitudeRadius, longitudeRadius) = GeoCircleBounds.Reach(circle.Latitude, circle.RadiusMetres);
+        if (circle.Latitude + latitudeRadius < minY || circle.Latitude - latitudeRadius > maxY)
             return false;
-
-        if (circle.Latitude + angularRadiusDegrees >= 90
-            || circle.Latitude - angularRadiusDegrees <= -90)
+        if (longitudeRadius >= 180)
             return true;
 
-        double longitudeRatio = Math.Sin(angularRadius) / Math.Cos(circle.Latitude * degreesToRadians);
-        double longitudeRadius = Math.Asin(Math.Clamp(longitudeRatio, -1, 1)) * radiansToDegrees;
         for (int world = -1; world <= 1; world++)
         {
             double centre = circle.Longitude + (world * 360d);

@@ -34,6 +34,18 @@ internal static class DwptManager
         finally { writer.ExitIndexingOperation(); }
     }
 
+    /// <summary>
+    /// Adds a document that replaces others. <paramref name="queueDelete"/> runs once nothing can refuse the document
+    /// any more, so a refused one deletes nothing and leaves the writer usable. The caller holds
+    /// <see cref="IndexWriter.WriteLock"/>, so no commit can come between the delete and the document, and a later
+    /// failure is recorded before a waiting commit can go on.
+    /// </summary>
+    internal static void ReplaceDocument(IndexWriter writer, LeanDocument doc, Action queueDelete)
+    {
+        Debug.Assert(writer.WriteLock.IsHeldByCurrentThread, "ReplaceDocument requires the caller to hold writer.WriteLock.");
+        AddDocumentCore(writer, doc, abortOnFatalFailure: true, out _, queueDelete);
+    }
+
     internal static void ValidateDocumentBatch(IndexWriter writer, IReadOnlyList<LeanDocument> documents)
     {
         ArgumentNullException.ThrowIfNull(documents);
@@ -56,7 +68,8 @@ internal static class DwptManager
         IndexWriter writer,
         LeanDocument doc,
         bool abortOnFatalFailure,
-        out bool mutationStarted)
+        out bool mutationStarted,
+        Action? beforeAdmission = null)
     {
         bool acquired = false;
         mutationStarted = false;
@@ -90,6 +103,7 @@ internal static class DwptManager
                         writer.DeleteQueue.Count * 96L);
                     writer.ValidateVectorDimensions(doc);
                     mutationStarted = true;
+                    beforeAdmission?.Invoke();
                     dwpt.AddPrevalidatedDocument(doc, preparedSpatialShapes);
                 }
                 finally
@@ -107,8 +121,9 @@ internal static class DwptManager
 
             EvaluateAutomaticFlush(writer, dwpt, observedDwptBytes, observedDocCount);
 
-            if (writer.ShouldThrottleForMerge())
-                writer.ThrottleMerge();
+            // A merge needs the write lock to finish, so a caller that holds the lock waits after releasing it.
+            if (!writer.WriteLock.IsHeldByCurrentThread)
+                writer.ThrottleForMerge();
         }
         catch (Exception ex)
         {
@@ -398,17 +413,15 @@ internal static class DwptManager
     /// </summary>
     private static void DetachAtPerDwptLimit(IndexWriter writer, DocumentsWriterPerThread dwpt, long hardLimit)
     {
-        DwptFlushSnapshot snapshot;
         lock (dwpt)
         {
             if (dwpt.DocCount == 0
                 || !ReachesPerDwptLimit(writer.Config, hardLimit, dwpt.EstimatedRamBytes, dwpt.DocCount))
                 return;
 
-            snapshot = DetachFlushSnapshot(writer, dwpt);
+            // Under the monitor, or a commit in between would find the documents neither here nor queued.
+            writer.FlushCoordinator.Submit(DetachFlushSnapshot(writer, dwpt), writer.CommitGeneration);
         }
-
-        writer.FlushCoordinator.Submit(snapshot, writer.CommitGeneration);
     }
 
     /// <summary>
@@ -452,7 +465,6 @@ internal static class DwptManager
         if (largest is null)
             return false;
 
-        DwptFlushSnapshot snapshot;
         lock (largest)
         {
             if (largest.DocCount == 0)
@@ -464,10 +476,10 @@ internal static class DwptManager
             if (flushInFlight && largest.EstimatedRamBytes < minimumBytesWhileFlushing)
                 return false;
 
-            snapshot = DetachFlushSnapshot(writer, largest);
+            // Under the monitor, or a commit in between would find the documents neither here nor queued.
+            writer.FlushCoordinator.Submit(DetachFlushSnapshot(writer, largest), writer.CommitGeneration);
         }
 
-        writer.FlushCoordinator.Submit(snapshot, writer.CommitGeneration);
         return true;
     }
 

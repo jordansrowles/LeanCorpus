@@ -134,7 +134,7 @@ public sealed class FacetsCollector
             return FacetBucketHelpers.Page(all, accumulator.Offset, accumulator.Limit);
         }
 
-        int capacity = checked(accumulator.Offset + accumulator.Limit);
+        int capacity = (int)Math.Min((long)accumulator.Offset + accumulator.Limit, totalBucketCount);
         var worstFirst = Comparer<FacetBucket>.Create((left, right) => comparer.Compare(right, left));
         var candidates = new PriorityQueue<FacetBucket, FacetBucket>(worstFirst);
         foreach (var (value, count) in accumulator.EnumerateBuckets())

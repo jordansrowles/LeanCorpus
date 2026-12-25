@@ -57,6 +57,13 @@ public sealed class DateHistogramInterval
     /// <summary>Gets whether this interval uses calendar arithmetic.</summary>
     public bool IsCalendar => CalendarInterval is not null;
 
+    private static readonly long s_firstMillisecond = DateTimeOffset.MinValue.ToUnixTimeMilliseconds();
+    private static readonly long s_lastMillisecond = DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
+
+    /// <summary>
+    /// Gets the bucket of a date. The first and last buckets are cut short where they would pass the first or last
+    /// millisecond that a <see cref="DateTimeOffset"/> can hold.
+    /// </summary>
     internal (long StartUnixMilliseconds, long EndUnixMilliseconds) GetBucket(long unixMilliseconds)
     {
         if (FixedInterval is { } fixedInterval)
@@ -67,7 +74,7 @@ public sealed class DateHistogramInterval
             if (remainder < 0)
                 quotient--;
             long fixedStart = checked(quotient * width);
-            return (fixedStart, checked(fixedStart + width));
+            return (Math.Max(fixedStart, s_firstMillisecond), Math.Min(checked(fixedStart + width), s_lastMillisecond));
         }
 
         var instant = DateTimeOffset.FromUnixTimeMilliseconds(unixMilliseconds);
@@ -80,17 +87,25 @@ public sealed class DateHistogramInterval
             DateHistogramCalendarInterval.Year => new DateTimeOffset(instant.Year, 1, 1, 0, 0, 0, TimeSpan.Zero),
             _ => throw new InvalidOperationException("A date histogram interval must be fixed or calendar-based.")
         };
-        DateTimeOffset end = CalendarInterval switch
+        long startMilliseconds = start.ToUnixTimeMilliseconds();
+        long end = CalendarInterval switch
         {
-            DateHistogramCalendarInterval.Day => start.AddDays(1),
-            DateHistogramCalendarInterval.Week => start.AddDays(7),
-            DateHistogramCalendarInterval.Month => start.AddMonths(1),
-            DateHistogramCalendarInterval.Quarter => start.AddMonths(3),
-            DateHistogramCalendarInterval.Year => start.AddYears(1),
+            DateHistogramCalendarInterval.Day => startMilliseconds + MillisecondsPerDay,
+            DateHistogramCalendarInterval.Week => startMilliseconds + (7 * MillisecondsPerDay),
+            DateHistogramCalendarInterval.Month => AddMonths(start, 1),
+            DateHistogramCalendarInterval.Quarter => AddMonths(start, 3),
+            DateHistogramCalendarInterval.Year => AddMonths(start, 12),
             _ => throw new InvalidOperationException("A date histogram interval must be fixed or calendar-based.")
         };
-        return (start.ToUnixTimeMilliseconds(), end.ToUnixTimeMilliseconds());
+        return (startMilliseconds, Math.Min(end, s_lastMillisecond));
     }
+
+    private const long MillisecondsPerDay = TimeSpan.TicksPerDay / TimeSpan.TicksPerMillisecond;
+
+    private static long AddMonths(DateTimeOffset start, int months)
+        => start.Year == DateTimeOffset.MaxValue.Year && start.Month + months > 12
+            ? s_lastMillisecond
+            : start.AddMonths(months).ToUnixTimeMilliseconds();
 
     private static DateTimeOffset StartOfWeek(DateTimeOffset instant)
     {

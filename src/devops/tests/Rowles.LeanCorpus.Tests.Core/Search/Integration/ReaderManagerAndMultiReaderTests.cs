@@ -60,6 +60,80 @@ public sealed class ReaderManagerAndMultiReaderTests : IDisposable
         Assert.Equal(0, lease.Reader.Generation);
     }
 
+    [Fact(DisplayName = "Reader manager: A failed refresh is reported while other threads can use the manager")]
+    public void RefreshFailed_IsRaisedWithoutALock()
+    {
+        using var manager = new ReaderManager<TestReader>(
+            () => new TestReader(0), _ => throw new InvalidDataException("broken reader"), TimeSpan.FromHours(1));
+        int reports = 0;
+        bool free = false;
+        manager.RefreshFailed += (_, _) =>
+        {
+            if (Interlocked.Increment(ref reports) != 1)
+                return;
+            var other = new Thread(() => manager.MaybeRefresh()) { IsBackground = true };
+            other.Start();
+            free = other.Join(TimeSpan.FromSeconds(10));
+        };
+
+        Assert.False(manager.MaybeRefresh());
+        Assert.True(free, "The event was raised under the refresh lock.");
+        Assert.Equal(2, reports);
+    }
+
+    [Fact(DisplayName = "Reader manager: A reader that fails to close is reported and does not stop refreshes")]
+    public void ReaderThatFailsToClose_IsReported()
+    {
+        var failure = new IOException("cannot close");
+        int generation = 0;
+        using var manager = new ReaderManager<FailingReader>(
+            () => new FailingReader(failure), _ => new FailingReader(null), TimeSpan.FromHours(1));
+        manager.RefreshFailed += (_, args) => generation += ReferenceEquals(args.Exception, failure) ? 1 : 100;
+
+        Assert.True(manager.MaybeRefresh());
+        Assert.Equal(1, generation);
+        Assert.Same(failure, manager.LastRefreshError);
+        Assert.Equal(1, manager.GetDiagnostics().ActiveReaders);
+        Assert.True(manager.MaybeRefresh());
+        Assert.Equal(2, manager.GetDiagnostics().Refreshes);
+    }
+
+    [Fact(DisplayName = "Reader manager: A matching reader is found while refreshes replace it")]
+    public void TryAcquire_FindsAReaderDuringRefreshes()
+    {
+        int generation = 0;
+        using var manager = new ReaderManager<TestReader>(
+            () => new TestReader(0), _ => new TestReader(Interlocked.Increment(ref generation)), TimeSpan.FromHours(1));
+        using var stop = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+        var refreshes = new Thread(() =>
+        {
+            while (!stop.IsCancellationRequested)
+                manager.MaybeRefresh();
+        }) { IsBackground = true };
+        refreshes.Start();
+
+        int missed = 0;
+        while (!stop.IsCancellationRequested)
+        {
+            if (manager.TryAcquire(static _ => true, out var lease))
+                lease.Dispose();
+            else
+                missed++;
+        }
+
+        refreshes.Join();
+        Assert.Equal(0, missed);
+    }
+
+    private sealed class FailingReader(Exception? failure) : IDisposable
+    {
+        public void Dispose()
+        {
+            if (failure is not null)
+                throw failure;
+        }
+    }
+
     [Fact]
     public void ReaderManagerCanLeaseARetiredReaderWhileItIsStillRetained()
     {
@@ -166,6 +240,91 @@ public sealed class ReaderManagerAndMultiReaderTests : IDisposable
                 catch (ObjectDisposedException) { return; }
                 await Task.Delay(1, TestContext.Current.CancellationToken);
             }
+        }
+    }
+
+    [Theory(DisplayName = "Reader manager: Disposal returns only after a refresh in progress has closed its reader")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Disposal_WaitsForAReaderThatARefreshCloses(bool published)
+    {
+        using var refreshing = new ManualResetEventSlim();
+        using var closing = new ManualResetEventSlim();
+        using var mayClose = new ManualResetEventSlim();
+        ReaderManager<SlowReader>? manager = null;
+        // A refresh that publishes closes the old reader. One that is overtaken by disposal closes the new one.
+        SlowReader old = new(published ? Close : null), replacement = new(published ? null : Close);
+        manager = new ReaderManager<SlowReader>(() => old, _ =>
+        {
+            refreshing.Set();
+            if (!published)
+            {
+                while (!IsClosing(manager!))
+                    Thread.Yield();
+            }
+            return replacement;
+        }, TimeSpan.FromHours(1));
+        var refresh = new Thread(() => manager.MaybeRefresh()) { IsBackground = true };
+        refresh.Start();
+        Assert.True(refreshing.Wait(TimeSpan.FromSeconds(10)));
+        if (published)
+            Assert.True(closing.Wait(TimeSpan.FromSeconds(10)));
+
+        var dispose = new Thread(manager.Dispose) { IsBackground = true };
+        dispose.Start();
+        Assert.True(closing.Wait(TimeSpan.FromSeconds(10)));
+        Assert.False(dispose.Join(200), "Disposal returned while a reader was still open.");
+        mayClose.Set();
+
+        Assert.True(dispose.Join(TimeSpan.FromSeconds(10)));
+        Assert.True(old.Closed);
+        Assert.True(replacement.Closed);
+        Assert.True(refresh.Join(TimeSpan.FromSeconds(10)));
+
+        void Close()
+        {
+            closing.Set();
+            mayClose.Wait(TimeSpan.FromSeconds(10));
+        }
+
+        static bool IsClosing(ReaderManager<SlowReader> manager)
+        {
+            try { manager.AcquireLease().Dispose(); }
+            catch (ObjectDisposedException) { return true; }
+            return false;
+        }
+    }
+
+    [Theory(DisplayName = "Reader manager: A refresh or a closing reader may dispose the manager")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Disposal_FromInsideARefresh_ClosesEverything(bool whileClosing)
+    {
+        ReaderManager<SlowReader>? manager = null;
+        SlowReader old = new(whileClosing ? () => manager!.Dispose() : null), replacement = new(null);
+        manager = new ReaderManager<SlowReader>(() => old, _ =>
+        {
+            if (!whileClosing)
+                manager!.Dispose();
+            return replacement;
+        }, TimeSpan.FromHours(1));
+        var refresh = new Thread(() => manager.MaybeRefresh()) { IsBackground = true };
+        refresh.Start();
+
+        Assert.True(refresh.Join(TimeSpan.FromSeconds(10)), "The manager waits for itself.");
+        Assert.True(old.Closed);
+        Assert.True(replacement.Closed);
+    }
+
+    private sealed class SlowReader(Action? beforeClosing) : IDisposable
+    {
+        private volatile bool _closed;
+        public bool Closed => _closed;
+
+        public void Dispose()
+        {
+            beforeClosing?.Invoke();
+            _closed = true;
         }
     }
 
