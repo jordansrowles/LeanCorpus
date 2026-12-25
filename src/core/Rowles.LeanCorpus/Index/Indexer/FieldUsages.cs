@@ -13,7 +13,8 @@ internal static class FieldUsages
     /// <summary>
     /// The declared usages a writer works with: every field the config schema maps or the index has
     /// recorded, with config mappings taking precedence, and index sort fields always including
-    /// <see cref="FieldUsage.Sort"/>.
+    /// <see cref="FieldUsage.Sort"/>. An index sort field that is neither mapped nor recorded starts from the
+    /// schema's default usage.
     /// </summary>
     internal static Dictionary<string, FieldUsage> Declare(
         IndexSchema? schema,
@@ -35,7 +36,10 @@ internal static class FieldUsages
             {
                 if (string.IsNullOrEmpty(sortField.FieldName))
                     continue;
-                declared[sortField.FieldName] = declared.GetValueOrDefault(sortField.FieldName) | FieldUsage.Sort;
+                FieldUsage usage = declared.TryGetValue(sortField.FieldName, out FieldUsage known)
+                    ? known
+                    : schema?.DefaultUsage ?? FieldUsage.None;
+                declared[sortField.FieldName] = usage | FieldUsage.Sort;
             }
         }
 
