@@ -126,6 +126,9 @@ internal static class CommitManager
         var pendingPath = Path.Combine(dirPath, $"segments_{writer.PreparedGeneration}.pending");
         var finalPath = Path.Combine(dirPath, $"segments_{writer.PreparedGeneration}");
 
+        // Files may have gone since the commit was prepared, and publishing lets the last commit be deleted.
+        RequireFiles(writer, writer.StagedSegments);
+
         context.Reach(StoreCheckpoint.BeforeCommitPublication);
         context.BeginPhase(CommitPhase.Publication);
         var publishedCommit = FileOpenRetry.Move(pendingPath, finalPath, overwrite: false);
@@ -142,7 +145,7 @@ internal static class CommitManager
         // or readers would take that commit for this one.
         writer.PreparedGeneration = -1;
         writer.PreparedSegments = null;
-        writer.StagedSegmentIds.Clear();
+        writer.StagedSegments = [];
         writer.ForgetDeletesSincePrepare();
 
         try
@@ -291,10 +294,12 @@ internal static class CommitManager
     /// Refuses to publish a commit that could not be opened because one of its files has gone. The last commit stays.
     /// Returns the names of the files in the directory.
     /// </summary>
-    private static HashSet<string> RequireCommittedFiles(IndexWriter writer)
+    private static HashSet<string> RequireCommittedFiles(IndexWriter writer) => RequireFiles(writer, writer.CommittedSegments);
+
+    private static HashSet<string> RequireFiles(IndexWriter writer, IReadOnlyList<SegmentInfo> segments)
     {
         var fileNames = writer.Directory.ListAll().ToHashSet(StringComparer.Ordinal);
-        foreach (var segment in writer.CommittedSegments)
+        foreach (var segment in segments)
             SegmentStructureValidator.RequireFiles(segment, fileNames);
         return fileNames;
     }
@@ -1054,8 +1059,7 @@ internal static class CommitManager
                 w.PreparedSegments = rollbackSegments;
                 w.PreparedContentToken = w.ContentToken;
                 w.PreparedRollbackContentToken = rollbackContentToken;
-                w.StagedSegmentIds.Clear();
-                w.StagedSegmentIds.UnionWith(w.CommittedSegments.Select(static segment => segment.SegmentId));
+                w.StagedSegments = [.. w.CommittedSegments.Select(static segment => segment.DeepCopy())];
                 w.KeepDeletesSincePrepare();
 
                 return gen;
@@ -1123,11 +1127,12 @@ internal static class CommitManager
             var rollbackIds = new HashSet<string>(
                 rollbackSegments.Select(static s => s.SegmentId),
                 StringComparer.Ordinal);
+            var stagedIds = writer.StagedSegments.Select(static segment => segment.SegmentId).ToHashSet(StringComparer.Ordinal);
             var addedSincePrepare = writer.CommittedSegments
-                .Where(segment => !writer.StagedSegmentIds.Contains(segment.SegmentId))
+                .Where(segment => !stagedIds.Contains(segment.SegmentId))
                 .ToList();
             if (pendingRemoved)
-                writer.ObsoleteMergeSegments.UnionWith(writer.StagedSegmentIds.Except(rollbackIds, StringComparer.Ordinal));
+                writer.ObsoleteMergeSegments.UnionWith(stagedIds.Except(rollbackIds, StringComparer.Ordinal));
 
             writer.CommittedSegments.Clear();
             writer.CommittedSegments.AddRange(rollbackSegments);
@@ -1138,7 +1143,7 @@ internal static class CommitManager
         writer.ContentToken = writer.PreparedRollbackContentToken;
         writer.PreparedGeneration = -1;
         writer.PreparedSegments = null;
-        writer.StagedSegmentIds.Clear();
+        writer.StagedSegments = [];
         try
         {
             CleanupObsoleteMergeSegments(writer);

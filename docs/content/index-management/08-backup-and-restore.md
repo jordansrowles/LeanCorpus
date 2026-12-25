@@ -61,8 +61,8 @@ IndexBackup.Restore(chain, "/srv/search/index-restored");
 ```
 
 An incremental backup refuses to overwrite a directory that holds an earlier backup of its
-own chain, or one that might be. Use another directory, or delete the old backup first if it
-is not needed.
+own chain, or one that might be, also when that backup is in a directory further inside. Use
+another directory, or delete the old backup first if it is not needed.
 
 Restoring one incremental directory by itself is rejected because it does not contain
 the inherited files. Parent checksums, chain depth, file lengths, and CRCs are validated

@@ -224,6 +224,32 @@ public sealed class MigrationCrashTests(ChaosDirectoryFixture fixture) : IClassF
         AssertKept(staging, mine);
     }
 
+    [Theory(DisplayName = "Migration staging: A staged migration in a directory of another owner is neither used nor removed")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StagedMigrationOfAnotherOwner_IsLeftAlone(bool olderVersion)
+    {
+        string index = Interrupt($"unowned-{olderVersion}", FileOperation.Move, afterPublication: false, out string staging);
+        // A complete staged migration, but in a directory that no longer has the mark of the one that wrote the marker.
+        File.Delete(Assert.Single(Directory.GetFiles(staging, "migration_owner_*")));
+        string mine = Occupy(staging, occupied: true)!;
+        if (olderVersion)
+        {
+            // Older versions left no mark, and a directory whose name the caller chose may be anybody's.
+            string chosen = Path.Combine(Path.GetDirectoryName(staging)!, "chosen");
+            Directory.Move(staging, chosen);
+            mine = Path.Combine(chosen, Path.GetRelativePath(staging, mine));
+            staging = chosen;
+            IndexMigrationRecovery.WriteMarker(index, IndexMigrationRecovery.GetState(index) with { StagingDirectory = staging, StagingOwner = null }, durable: false);
+        }
+        string[] before = [.. Directory.GetFileSystemEntries(staging).Order(StringComparer.Ordinal)];
+
+        Assert.NotEqual(staging, Migrate(index).StagingDirectory);
+
+        Assert.Equal(before, Directory.GetFileSystemEntries(staging).Order(StringComparer.Ordinal));
+        Assert.Equal("mine", File.ReadAllText(mine));
+    }
+
     [Fact(DisplayName = "Migration staging: From an older version, only a directory with a generated name is removed")]
     public void UnclaimedDirectory_IsRemovedOnlyWithAGeneratedName()
     {

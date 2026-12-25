@@ -38,6 +38,9 @@ index, so a change affects only documents indexed afterwards. LeanCorpus and the
 Server have the same default, so the same documents give the same phrase results
 in both.
 
+A position never exceeds `int.MaxValue - 1`. Words that would lie further out share
+that position, so an analyser with very large increments cannot stop the writer.
+
 Offsets stay relative to their own value. A highlighter receives the text of one
 value, and offsets into a joined text would not fit it.
 
@@ -68,3 +71,4 @@ repeated text values are a supported feature.
 | --- | --- | --- | --- |
 | 2026-12-25 | Accepted | Original decision accepted. | 4.3.0 |
 | 2026-12-25 | Amended | The gap is a setting instead of a constant. | 4.3.0 |
+| 2026-12-25 | Amended | Positions stop at a maximum instead of overflowing. | 4.3.0 |

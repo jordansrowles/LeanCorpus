@@ -229,6 +229,34 @@ public sealed class IndexBackupOverwriteTests : IDisposable
         Assert.Equal(length, IndexBackup.ValidateBackup(chain).ChainDepth);
     }
 
+    [Theory(DisplayName = "Backup chain: An incremental backup does not overwrite a folder that holds one it depends on")]
+    [InlineData("full")]
+    [InlineData("older/full")]
+    public void Incremental_OverAFolderHoldingAnEarlierLink_IsRefused(string inside)
+    {
+        string index = Path.Combine(_root, "index"), week = Path.Combine(_root, "week");
+        string[] chain = [Path.Combine(week, inside), Path.Combine(_root, "monday")];
+        Directory.CreateDirectory(week);
+        File.WriteAllText(Path.Combine(week, "notes.txt"), "mine");
+        for (int i = 0; i < chain.Length; i++)
+        {
+            AddDocument(index, i + 1);
+            IndexBackup.Backup(index, chain[i], new IndexBackupOptions { PreviousBackupDirectoryPath = i == 0 ? null : chain[0] }, TestContext.Current.CancellationToken);
+        }
+        string[] before = ReadFolder(week);
+
+        var error = Assert.Throws<InvalidOperationException>(() => IndexBackup.Backup(index, week, new IndexBackupOptions
+        {
+            OverwriteBackupDirectory = true,
+            PreviousBackupDirectoryPath = chain[1],
+        }, TestContext.Current.CancellationToken));
+
+        Assert.Contains(Path.GetFullPath(chain[0]), error.Message, StringComparison.Ordinal);
+        Assert.Equal(before, ReadFolder(week));
+        IndexBackup.Restore(chain, Path.Combine(_root, "restored"), cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal(2, CountDocuments(Path.Combine(_root, "restored")));
+    }
+
     [Fact(DisplayName = "Backup chain: A weekly rotation can reuse the folders of the week before")]
     public void Incremental_WeeklyRotation_ReusesFolders()
     {
