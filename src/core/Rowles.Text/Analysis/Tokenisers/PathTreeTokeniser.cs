@@ -16,45 +16,36 @@ public sealed class PathTreeTokeniser : IShareableSpanTokeniser
     {
         if (input.IsEmpty) return;
         int rootEnd = ConsumeRoot(input, out _);
-        int offset = rootEnd;
+        if (SuffixMode) EmitSuffix(input, rootEnd, sink);
+        else EmitForward(input, rootEnd, sink);
+    }
 
-        Span<int> ss = stackalloc int[64];
-        Span<int> se = stackalloc int[64];
-        int n = 0;
-        while (offset < input.Length)
+    void EmitForward(ReadOnlySpan<char> input, int offset, ISpanTokenSink sink)
+    {
+        int depth = 0;
+        while (true)
         {
-            if (IsSep(input[offset])) { offset++; continue; }
-            ss[n] = offset;
+            while (offset < input.Length && IsSep(input[offset])) offset++;
+            if (offset == input.Length) return;
             while (offset < input.Length && !IsSep(input[offset])) offset++;
-            se[n] = offset;
-            n++;
-        }
-        if (n == 0) return;
-
-        if (SuffixMode) EmitSuffix(input, ss, se, n, sink);
-        else EmitForward(input, ss, se, n, sink);
-    }
-
-    void EmitForward(ReadOnlySpan<char> input, Span<int> ss, Span<int> se, int n, ISpanTokenSink sink)
-    {
-        int depth = -1;
-        for (int i = 0; i < n; i++)
-        {
-            depth++;
-            int e = se[i];
-            Emit(input[..e], 0, e, depth, sink);
+            Emit(input[..offset], 0, offset, depth++, sink);
         }
     }
 
-    void EmitSuffix(ReadOnlySpan<char> input, Span<int> ss, Span<int> se, int n, ISpanTokenSink sink)
+    // Walks back from the end. The token for the first component also takes the root.
+    void EmitSuffix(ReadOnlySpan<char> input, int rootEnd, ISpanTokenSink sink)
     {
-        int last = n - 1, depth = -1;
-        for (int i = last; i >= 0; i--)
+        int end = input.Length;
+        while (end > rootEnd && IsSep(input[end - 1])) end--;
+        int depth = 0;
+        for (int next = end; next > rootEnd;)
         {
-            depth++;
-            int s = i == 0 ? 0 : ss[i];
-            int e = se[last];
-            Emit(input[s..e], s, e, depth, sink);
+            int start = next;
+            while (start > rootEnd && !IsSep(input[start - 1])) start--;
+            next = start;
+            while (next > rootEnd && IsSep(input[next - 1])) next--;
+            if (next == rootEnd) start = 0;
+            Emit(input[start..end], start, end, depth++, sink);
         }
     }
 

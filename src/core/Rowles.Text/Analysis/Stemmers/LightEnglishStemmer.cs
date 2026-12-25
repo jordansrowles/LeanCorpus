@@ -26,7 +26,7 @@ public sealed class LightEnglishStemmer : IShareableSpanStemmer
     public string Stem(string word)
     {
         ArgumentNullException.ThrowIfNull(word);
-        Span<char> buf = stackalloc char[word.Length];
+        Span<char> buf = word.Length <= 128 ? stackalloc char[word.Length] : new char[word.Length];
         int len = Stem(word.AsSpan(), buf);
         return new string(buf[..len]);
     }

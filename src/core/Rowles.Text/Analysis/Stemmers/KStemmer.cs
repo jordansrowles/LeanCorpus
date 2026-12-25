@@ -426,6 +426,9 @@ public sealed class KStemmer : IShareableSpanStemmer
             return false;
         }
 
+        // One buffer for every candidate, on the heap for a long word: a token can be as long as its text.
+        Span<char> candBuf = len <= 128 ? stackalloc char[len] : new char[len];
+
         for (int i = 0; i < candidateRules.Length; i++)
         {
             var rule = candidateRules[i];
@@ -438,10 +441,6 @@ public sealed class KStemmer : IShareableSpanStemmer
 
             var root = word[..rootLength];
 
-            // Build candidate in a stackalloc buffer.
-#pragma warning disable CA2014 // stackalloc in loop — bounded by word length (<128 typically)
-            Span<char> candBuf = stackalloc char[len];
-#pragma warning restore CA2014
             root.CopyTo(candBuf);
             int candLen = rootLength;
 
