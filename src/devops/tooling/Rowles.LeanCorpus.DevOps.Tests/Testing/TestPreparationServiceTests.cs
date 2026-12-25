@@ -8,7 +8,7 @@ namespace Rowles.LeanCorpus.DevOps.Tests.Testing;
 public sealed class TestPreparationServiceTests
 {
     [Fact]
-    public async Task CiResolvesAndRunsPreparedMtpApphostWithoutRestoreOrBuild()
+    public async Task CiResolvesPreparedMtpApphostWithoutRestoreOrBuild()
     {
         using var checkout = TemporaryCheckout.Create();
         var target = MtpTarget(checkout.ProjectPath);

@@ -141,11 +141,17 @@ public sealed class SortedNumericDocValuesTests : IDisposable
             [fieldName] = [[1.0], [2.0]]
         }, 2);
 
-        long offset = BitsPerValueByteOffset(path, fieldName, docCount: 2) + 1; // first packed byte
-        var bytes = File.ReadAllBytes(path);
-        File.WriteAllBytes(path, bytes.AsSpan(0, (int)offset).ToArray());
+        // Keep the frame sound and end its body before the packed values, so only the body reader can notice.
+        int packedStart = (int)(BitsPerValueByteOffset(path, fieldName, docCount: 2) + 1 - ComputeBodyOffset(path));
+        var descriptor = CodecCatalog.Default.GetFile("leancorpus.doc-values.sorted-numeric");
+        byte[] body;
+        using (var input = new IndexInput(path))
+        using (var frame = CodecFileReader.Open(input, descriptor))
+            body = frame.ReadBody();
+        CodecFileWriter.WriteAtomically(path, descriptor, durable: false, output => output.WriteBytes(body.AsSpan(0, packedStart)));
 
-        Assert.Throws<CodecFileException>(() => SortedNumericDocValuesReader.Read(path));
+        var error = Assert.Throws<CodecFileException>(() => SortedNumericDocValuesReader.Read(path));
+        Assert.Contains("packed values extends beyond the codec body", error.Message, StringComparison.Ordinal);
     }
 
     private static long BitsPerValueByteOffset(string path, string fieldName, int docCount)

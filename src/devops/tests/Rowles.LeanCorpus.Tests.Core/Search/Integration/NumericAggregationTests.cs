@@ -286,24 +286,21 @@ public class NumericAggregationTests : IDisposable
         Assert.True(double.IsNaN(stats.Avg));
     }
 
-    /// <summary>
-    /// Verifies the Rating Stats: Avg Is Correct scenario.
-    /// </summary>
     [Fact(DisplayName = "Rating Stats: Avg Is Correct")]
     public void RatingStats_AvgIsCorrect()
     {
         IndexProducts();
         using var searcher = new IndexSearcher(new MMapDirectory(_dir));
 
-        var (results, aggs) = searcher.SearchWithAggregations(
+        var (_, aggs) = searcher.SearchWithAggregations(
             new TermQuery("name", "product"), 100,
             new AggregationRequest("r", "rating"));
 
-        if (aggs.Length > 0 && aggs[0].Count > 0)
-        {
-            // Rating values: 1,2,3,4,5,1,2,3,4,5 → avg = 3.0
-            Assert.Equal(aggs[0].Sum / aggs[0].Count, aggs[0].Avg, 4);
-        }
+        // The ratings are 1, 2, 3, 4, 5, 1, 2, 3, 4, 5.
+        var rating = Assert.Single(aggs);
+        Assert.Equal(10, rating.Count);
+        Assert.Equal(30, rating.Sum, 9);
+        Assert.Equal(3, rating.Avg, 9);
     }
 
     /// <summary>

@@ -57,7 +57,7 @@ public sealed class LeanCorpusIndexHandle : IDisposable, IAsyncDisposable
 
         string fullPath = System.IO.Path.GetFullPath(path);
         bool directoryExists = IndexDirectoryProbe.Exists(fullPath);
-        bool committed = directoryExists && IndexDirectoryProbe.HasCommit(fullPath);
+        bool committed = directoryExists && IndexRecovery.FindCommitFiles(fullPath).Count > 0;
         bool create = !committed && options.Creation is LeanCorpusIndexCreation.CreateNew or LeanCorpusIndexCreation.OpenOrCreate;
         switch (options.Creation)
         {
@@ -81,6 +81,13 @@ public sealed class LeanCorpusIndexHandle : IDisposable, IAsyncDisposable
                 ? options.WriterConfig ?? new IndexWriterConfig()
                 : null;
             runtime = new PhysicalIndexRuntime(fullPath, writerConfig, options.SearcherConfig);
+            if (create && IndexRecovery.FindCommitFiles(fullPath).Count > 0)
+            {
+                // Another opener committed before this one had the writer lock, so nothing here is this call's to remove.
+                create = false;
+                if (options.Creation == LeanCorpusIndexCreation.CreateNew)
+                    throw new IOException($"The directory '{fullPath}' already contains a committed LeanCorpus index.");
+            }
             if (create)
             {
                 IndexDirectoryProbe.BeforeFirstCommit?.Invoke(fullPath);
@@ -130,7 +137,7 @@ public sealed class LeanCorpusIndexHandle : IDisposable, IAsyncDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         string fullPath = System.IO.Path.GetFullPath(path);
-        return IndexDirectoryProbe.Exists(fullPath) && IndexDirectoryProbe.HasCommit(fullPath);
+        return IndexDirectoryProbe.Exists(fullPath) && IndexRecovery.FindCommitFiles(fullPath).Count > 0;
     }
 
     /// <summary>Admits an operation that may write, commit, refresh and search until it is disposed.</summary>

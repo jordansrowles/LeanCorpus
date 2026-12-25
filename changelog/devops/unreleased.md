@@ -2,6 +2,8 @@
 
 ## Added
 
+- Mutate a whole part of Core, or `Rowles.Text`, with `./devops stryker run --area <name>`. Narrow it to files or folders with `--file`, set the number of workers with `--concurrency`, and include the chaos tests with `--chaos`. (#124)
+
 - Compare published releases with `./devops benchmark release`. It runs the same scenarios against each selected LeanCorpus and Rowles.Text package, with Lucene.NET first and last as a drift control, and resumes after an interruption. Scenarios that a package is known to fail are listed in `release-matrix.json` and reported with their reason, and a cell stops after an hour.
 
 - Build a 500,000-document Wikipedia reference with `./devops dataforge reference build -Tier 500k`. Its first records are identical to the existing 20k reference.
@@ -48,6 +50,8 @@
 - `./devops fixtures` generates a frozen LeanCorpus 4.1.0 postings fixture (loose and compound) from the published package, pinned by package and assembly hash, as the exact-migration oracle for postings version 5. ([7e3904d3e](https://github.com/jordansrowles/LeanCorpus/commit/7e3904d3e54bf0f9e61ac31d421fee7226b65ec7))
 
 ## Changed
+
+- The macOS jobs in Build and Release qualification are off by default, because hosted macOS runners are often not allocated. Tick `macos` when dispatching, or set the repository variable `LEANCORPUS_MACOS_CI` to `true`.
 
 - Chinese benchmark setup supplies the existing historical dictionary explicitly after removal of the factory fallback; the recorded input file and hash are unchanged.
 

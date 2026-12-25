@@ -18,7 +18,7 @@ LeanCorpus is a full-text search library for .NET. It runs inside your applicati
 <h2 class="lc-install-label">.NET CLI</h2>
 
 ```bash
-dotnet add package LeanCorpus --version 4.2.1
+dotnet add package LeanCorpus --version 4.3.0
 ```
 
 </section>
@@ -28,7 +28,7 @@ dotnet add package LeanCorpus --version 4.2.1
 <h2 class="lc-install-label">PowerShell</h2>
 
 ```powershell
-NuGet\Install-Package LeanCorpus -Version 4.2.1
+NuGet\Install-Package LeanCorpus -Version 4.3.0
 ```
 
 Visual Studio Package Manager Console.
@@ -40,7 +40,7 @@ Visual Studio Package Manager Console.
 <h2 class="lc-install-label">Paket</h2>
 
 ```bash
-paket add LeanCorpus --version 4.2.1
+paket add LeanCorpus --version 4.3.0
 ```
 
 </section>
@@ -50,7 +50,7 @@ paket add LeanCorpus --version 4.2.1
 <h2 class="lc-install-label">PackageReference</h2>
 
 ```xml
-<PackageReference Include="LeanCorpus" Version="4.2.1" />
+<PackageReference Include="LeanCorpus" Version="4.3.0" />
 ```
 
 Add to your project file.
@@ -731,7 +731,7 @@ vary; published packages show their NuGet versions.
 | **[LeanCorpus](getting-started/01-installation.md)** | [![LeanCorpus NuGet version](https://img.shields.io/nuget/v/LeanCorpus?style=flat)](https://www.nuget.org/packages/LeanCorpus/) | Full-text and vector indexing and search. |
 | **[Rowles.Text](analysis/08-rowles-text.md)** | [![Rowles.Text NuGet version](https://img.shields.io/nuget/v/Rowles.Text?style=flat)](https://www.nuget.org/packages/Rowles.Text/) | Standalone tokenisation, analysis and stemming. |
 | **[LeanCorpus.SourceGen](getting-started/04-source-generated-mapping.md)** | [![LeanCorpus.SourceGen NuGet version](https://img.shields.io/nuget/v/LeanCorpus.SourceGen?style=flat)](https://www.nuget.org/packages/LeanCorpus.SourceGen/) | Source-generated document maps, schemas and typed query helpers. |
-| **[LeanCorpus.Options](https://www.nuget.org/packages/LeanCorpus.Options/1.0.0-preview.1)** | 1.0.0-preview.1 | Configuration binding and validated per-index settings. |
+| **[LeanCorpus.Options](https://www.nuget.org/packages/LeanCorpus.Options/1.0.0-preview.2)** | 1.0.0-preview.2 | Configuration binding and validated per-index settings. |
 | **[LeanCorpus.DI](https://www.nuget.org/packages/LeanCorpus.DI/1.0.0-preview.1)** | 1.0.0-preview.1 | Dependency injection, named indexes and managed index lifetimes. |
 
 </div>
@@ -821,7 +821,7 @@ Hosting, services and infrastructure used to run the Community Server.
 
 **Branches**
 
-![Live](https://img.shields.io/badge/Live-4.2.1-512BD4) ![Main](https://img.shields.io/badge/Main-4.2.1-512BD4) ![vNext](https://img.shields.io/badge/vNext-5.0.0-512BD4)
+![Live](https://img.shields.io/badge/Live-4.3.0-512BD4) ![Main](https://img.shields.io/badge/Main-4.3.0-512BD4) ![vNext](https://img.shields.io/badge/vNext-5.0.0-512BD4)
 
 </div>
 

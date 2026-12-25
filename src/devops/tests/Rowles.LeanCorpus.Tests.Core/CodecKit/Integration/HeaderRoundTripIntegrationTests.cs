@@ -116,63 +116,53 @@ public sealed class HeaderRoundTripIntegrationTests : IClassFixture<TestDirector
         Assert.Throws<InvalidDataException>(() => new IndexSearcher(dir));
     }
 
-    [Fact(DisplayName = "Corrupt VarInt bodyLen in .pos (truncated) → IndexSearcher throws")]
-    public void CorruptPosVarInt_Truncated_Throws()
+    [Theory(DisplayName = "A cut-off .pos file is refused by name when opening")]
+    [InlineData(0)]
+    [InlineData(4)]
+    [InlineData(-1)]
+    public void TruncatedPos_IsRefused(int keep)
     {
-        var dir = new MMapDirectory(SubDir("corrupt_pos_varint"));
-        var config = new IndexWriterConfig
-        {
-            DefaultAnalyser = new Analyser(new Tokeniser())
-        };
-
-        using (var writer = new IndexWriter(dir, config))
+        var dir = new MMapDirectory(SubDir($"truncated_pos_{keep}"));
+        using (var writer = new IndexWriter(dir, new IndexWriterConfig { DefaultAnalyser = new Analyser(new Tokeniser()) }))
         {
             var doc = new LeanDocument();
-            doc.Add(new TextField("body", "varint corruption test"));
+            doc.Add(new TextField("body", "truncation test"));
             writer.AddDocument(doc);
             writer.Commit();
         }
 
-        var posFiles = Directory.GetFiles(dir.DirectoryPath, "*.pos");
-        Assert.NotEmpty(posFiles);
-        byte[] bytes = File.ReadAllBytes(posFiles[0]);
-        // Keep version, truncate VarInt by removing everything after byte 2
-        Array.Resize(ref bytes, 0); // No bytes at all — missing version byte for v2
-        File.WriteAllBytes(posFiles[0], bytes);
+        string file = Assert.Single(Directory.GetFiles(dir.DirectoryPath, "*.pos"));
+        byte[] bytes = File.ReadAllBytes(file);
+        File.WriteAllBytes(file, bytes[..(keep < 0 ? bytes.Length + keep : keep)]);
 
-        Assert.ThrowsAny<Exception>(() => new IndexSearcher(dir));
+        var exception = Assert.Throws<InvalidDataException>(() => new IndexSearcher(dir));
+        Assert.Contains(Path.GetFileName(file), exception.Message, StringComparison.Ordinal);
     }
 
     [Fact(DisplayName = "Files produced during merge have correct headers")]
     public void MergedFiles_HaveCorrectHeaders()
     {
         var dir = new MMapDirectory(SubDir("merge_headers"));
-        var config = new IndexWriterConfig
+        var config = new IndexWriterConfig { DefaultAnalyser = new Analyser(new Tokeniser()), MaxBufferedDocs = 2 };
+        using var writer = new IndexWriter(dir, config);
+        for (int i = 0; i < 10; i++)
         {
-            DefaultAnalyser = new Analyser(new Tokeniser()),
-            MaxBufferedDocs = 2,
-        };
-
-        using (var writer = new IndexWriter(dir, config))
-        {
-            for (int i = 0; i < 10; i++)
-            {
-                var doc = new LeanDocument();
-                doc.Add(new TextField("body", $"merge document {i} for codec header verification"));
-                writer.AddDocument(doc);
-            }
-            writer.Commit();
-
+            var doc = new LeanDocument();
+            doc.Add(new TextField("body", $"merge document {i} for codec header verification"));
+            writer.AddDocument(doc);
         }
 
-        // All .pos files should have valid headers
-        var posFiles = Directory.GetFiles(dir.DirectoryPath, "*.pos");
-        Assert.NotEmpty(posFiles);
-        foreach (var posFile in posFiles)
-        {
-            using var input = new IndexInput(posFile);
-            using var frame = CodecFileReader.Open(input, CodecCatalog.Default.GetFile("leancorpus.postings.data"));
-            Assert.Equal(CodecConstants.PostingsVersion, frame.Metadata.FormatVersion);
-        }
+        writer.Commit();
+        var before = Directory.GetFiles(dir.DirectoryPath, "*.pos").ToHashSet();
+        Assert.True(before.Count > 1, "The merge needs several segments.");
+        writer.ForceMerge(1);
+
+        string merged = Assert.Single(Directory.GetFiles(dir.DirectoryPath, "*.pos"), file => !before.Contains(file));
+        using var input = new IndexInput(merged);
+        using var frame = CodecFileReader.Open(input, CodecCatalog.Default.GetFile("leancorpus.postings.data"));
+        Assert.Equal(CodecConstants.PostingsVersion, frame.Metadata.FormatVersion);
+        frame.ValidateChecksum();
+        using var searcher = new IndexSearcher(dir);
+        Assert.Equal(10, searcher.Search(new TermQuery("body", "header"), 20).TotalHits);
     }
 }

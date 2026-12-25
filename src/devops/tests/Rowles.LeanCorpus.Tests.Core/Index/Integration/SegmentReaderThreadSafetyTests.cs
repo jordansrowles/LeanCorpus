@@ -57,6 +57,8 @@ public sealed class SegmentReaderThreadSafetyTests : IDisposable
         for (int t = 0; t < 5; t++)
             referenceDocFreqs[$"beta{t}"] = searcher.Search(new TermQuery("body", $"beta{t}"), docCount, TestContext.Current.CancellationToken).TotalHits;
 
+        Assert.All(referenceDocFreqs, static pair => Assert.Equal(pair.Key.StartsWith("alpha", StringComparison.Ordinal) ? 15 : 30, pair.Value));
+
         var errors = new System.Collections.Concurrent.ConcurrentBag<string>();
         var exceptions = new System.Collections.Concurrent.ConcurrentBag<Exception>();
 

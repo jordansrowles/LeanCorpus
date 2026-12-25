@@ -218,7 +218,7 @@ public sealed class PackedBkdLifecycleTests
                 var reader = new SegmentReader(directory, info);
                 var gate = new TraversalGate();
                 Task? traversal = null;
-                Task? dispose = null;
+                DedicatedThreadOperation? dispose = null;
                 try
                 {
                     var visitor = new BlockingVisitor(gate);
@@ -229,9 +229,8 @@ public sealed class PackedBkdLifecycleTests
                     await gate.Entered.Task.WaitAsync(
                         TimeSpan.FromSeconds(5),
                         TestContext.Current.CancellationToken);
-                    dispose = Task.Run(reader.Dispose, TestContext.Current.CancellationToken);
-                    await Task.Delay(25, TestContext.Current.CancellationToken);
-                    Assert.False(dispose.IsCompleted);
+                    dispose = new DedicatedThreadOperation(reader.Dispose, "reader-dispose");
+                    dispose.WaitUntilBlocked();
                 }
                 finally
                 {
@@ -239,7 +238,7 @@ public sealed class PackedBkdLifecycleTests
                     if (traversal is not null)
                         await traversal.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
                     if (dispose is not null)
-                        await dispose.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+                        dispose.Dispose();
                     else
                         reader.Dispose();
                 }

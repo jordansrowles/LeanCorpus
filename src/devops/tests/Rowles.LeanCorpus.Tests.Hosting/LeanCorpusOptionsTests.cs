@@ -98,10 +98,9 @@ public sealed class LeanCorpusOptionsTests
             ["LeanCorpus:Indices:one:Writer:DurableCommits"] = "false",
             ["LeanCorpus:Indices:one:Writer:CompressionPolicy"] = "None",
             ["LeanCorpus:Indices:one:Writer:StoredFieldBlockSize"] = "8",
-            ["LeanCorpus:Indices:one:Writer:PostingsSkipInterval"] = "64",
             ["LeanCorpus:Indices:one:Writer:BKDMaxLeafSize"] = "128",
-            ["LeanCorpus:Indices:one:Writer:AnalyserInternCacheSize"] = "77",
             ["LeanCorpus:Indices:one:Writer:MaxTokensPerDocument"] = "1200",
+            ["LeanCorpus:Indices:one:Writer:RepeatedValuePositionGap"] = "0",
             ["LeanCorpus:Indices:one:Writer:TokenBudgetPolicy"] = "Reject",
             ["LeanCorpus:Indices:one:Writer:MergeThreshold"] = "7",
             ["LeanCorpus:Indices:one:Writer:MergeThrottleSegments"] = "11",
@@ -135,10 +134,9 @@ public sealed class LeanCorpusOptionsTests
         Assert.False(writer.DurableCommits);
         Assert.Equal(FieldCompressionPolicy.None, writer.CompressionPolicy);
         Assert.Equal(8, writer.StoredFieldBlockSize);
-        Assert.Equal(64, writer.PostingsSkipInterval);
         Assert.Equal(128, writer.BKDMaxLeafSize);
-        Assert.Equal(77, writer.AnalyserInternCacheSize);
         Assert.Equal(1200, writer.MaxTokensPerDocument);
+        Assert.Equal(0, writer.RepeatedValuePositionGap);
         Assert.Equal(TokenBudgetPolicy.Reject, writer.TokenBudgetPolicy);
         Assert.Equal(7, writer.MergeThreshold);
         Assert.Equal(11, writer.MergeThrottleSegments);
@@ -163,6 +161,9 @@ public sealed class LeanCorpusOptionsTests
             ["LeanCorpus:Indices:one:Searcher:ParallelSearch"] = "true",
             ["LeanCorpus:Indices:one:Searcher:MaxConcurrency"] = "3",
             ["LeanCorpus:Indices:one:Searcher:EnableBlockMaxWand"] = "true",
+            ["LeanCorpus:Indices:one:Searcher:FileCheckMode"] = "OnOpen",
+            ["LeanCorpus:Indices:one:Searcher:FileCheckMegabytesPerSecond"] = "55",
+            ["LeanCorpus:Indices:one:Searcher:DamagedFilePolicy"] = "FailSearches",
             ["LeanCorpus:Indices:one:Searcher:MaxCachedSegmentReaders"] = "44",
             ["LeanCorpus:Indices:one:Searcher:MaxCachedSegmentReaderBytes"] = "7000000",
             ["LeanCorpus:Indices:one:Searcher:EnableQueryCache"] = "true",
@@ -183,6 +184,9 @@ public sealed class LeanCorpusOptionsTests
         Assert.True(searcher.ParallelSearch);
         Assert.Equal(3, searcher.MaxConcurrency);
         Assert.True(searcher.EnableBlockMaxWand);
+        Assert.Equal(Rowles.LeanCorpus.Index.FileCheckMode.OnOpen, searcher.FileCheckMode);
+        Assert.Equal(55, searcher.FileCheckMegabytesPerSecond);
+        Assert.Equal(Rowles.LeanCorpus.Index.DamagedFilePolicy.FailSearches, searcher.DamagedFilePolicy);
         Assert.Equal(44, searcher.MaxCachedSegmentReaders);
         Assert.Equal(7000000L, searcher.MaxCachedSegmentReaderBytes);
         Assert.True(searcher.EnableQueryCache);
@@ -207,10 +211,13 @@ public sealed class LeanCorpusOptionsTests
         using ServiceProvider services = Build(new Dictionary<string, string?>
         {
             [$"LeanCorpus:Indices:one:{key}"] = value,
+            ["LeanCorpus:Indices:two:Writer:MaxQueuedDocs"] = "27",
         });
         var catalogue = services.GetRequiredService<ILeanCorpusIndexOptionsCatalogue>();
         var error = Assert.Throws<OptionsValidationException>(() => catalogue.Get("one"));
         Assert.Contains("LeanCorpus:Indices:one", error.Message, StringComparison.Ordinal);
+        // A valid index beside it is unaffected.
+        Assert.Equal(27, catalogue.Get("two").Writer.MaxQueuedDocs);
     }
 
     [Fact]

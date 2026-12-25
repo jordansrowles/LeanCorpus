@@ -7,6 +7,7 @@ using Rowles.LeanCorpus.Codecs.Postings;
 using Rowles.LeanCorpus.Codecs.Vectors;
 using Rowles.LeanCorpus.Document.Fields;
 using Rowles.LeanCorpus.Search.Geo;
+using Rowles.LeanCorpus.Search.Geo.Internal;
 using Rowles.LeanCorpus.Search.Searcher.Internal;
 using Rowles.LeanCorpus.Search.XY;
 using Rowles.LeanCorpus.Util;
@@ -437,9 +438,12 @@ public sealed partial class IndexSearcher
         float score = query.Boost;
         reader.TryGetFieldBoosts(query.Field, out var fieldBoosts);
         var localCollector = collector;
+        // A repeated field can match through several values: collect each document once (ADR065).
+        HashSet<int>? collected = reader.HasNumericCompanionPoints(query.Field) ? [] : null;
         if (reader.VisitNumericRange(query.Field, query.Min, query.Max, (docId, value) =>
         {
-            if (IsWithinRange(value, query.Min, query.Max, query.IncludeMin, query.IncludeMax))
+            if (IsWithinRange(value, query.Min, query.Max, query.IncludeMin, query.IncludeMax)
+                && (collected is null || collected.Add(docId)))
                 localCollector.Collect(docBase + docId, ApplyFieldBoost(fieldBoosts, docId, score));
         }))
         {
@@ -447,22 +451,16 @@ public sealed partial class IndexSearcher
             return;
         }
 
+        // A field that is only stored. Its numbers were written the same way whatever the machine's language.
         var fieldSet = new HashSet<string> { query.Field };
         for (int docId = 0; docId < reader.MaxDoc; docId++)
         {
             if (!reader.IsLive(docId))
                 continue;
 
-            if (reader.TryGetNumericValue(query.Field, docId, out var numericValue))
-            {
-                if (IsWithinRange(
-                        numericValue, query.Min, query.Max, query.IncludeMin, query.IncludeMax))
-                    collector.Collect(docBase + docId, ApplyFieldBoost(fieldBoosts, docId, score));
-                continue;
-            }
-
             var stored = reader.GetStoredFields(docId, fieldSet);
-            if (stored.TryGetValue(query.Field, out var values) && values.Count > 0 && double.TryParse(values[0], out var val))
+            if (stored.TryGetValue(query.Field, out var values) && values.Count > 0 && double.TryParse(
+                values[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var val))
             {
                 if (IsWithinRange(val, query.Min, query.Max, query.IncludeMin, query.IncludeMax))
                     localCollector.Collect(docBase + docId, ApplyFieldBoost(fieldBoosts, docId, score));
@@ -477,9 +475,11 @@ public sealed partial class IndexSearcher
         int docBase = reader.DocBase;
         float score = Math.Abs(query.Boost - 1.0f) > 1e-6f ? query.Boost : 1.0f;
         var localCollector = collector;
+        HashSet<int>? collected = reader.HasInt64CompanionPoints(query.Field) ? [] : null;
         if (reader.VisitInt64Range(query.Field, query.Min, query.Max, (docId, value) =>
         {
-            if (IsWithinRange(value, query.Min, query.Max, query.IncludeMin, query.IncludeMax))
+            if (IsWithinRange(value, query.Min, query.Max, query.IncludeMin, query.IncludeMax)
+                && (collected is null || collected.Add(docId)))
                 localCollector.Collect(docBase + docId, ApplyFieldBoost(reader, docId, query.Field, score));
         }))
         {
@@ -493,16 +493,9 @@ public sealed partial class IndexSearcher
             if (!reader.IsLive(docId))
                 continue;
 
-            if (reader.TryGetInt64Value(query.Field, docId, out var int64Value))
-            {
-                if (IsWithinRange(
-                        int64Value, query.Min, query.Max, query.IncludeMin, query.IncludeMax))
-                    collector.Collect(docBase + docId, ApplyFieldBoost(reader, docId, query.Field, score));
-                continue;
-            }
-
             var stored = reader.GetStoredFields(docId, intFieldSet);
-            if (stored.TryGetValue(query.Field, out var values) && values.Count > 0 && long.TryParse(values[0], out var val))
+            if (stored.TryGetValue(query.Field, out var values) && values.Count > 0 && long.TryParse(
+                values[0], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var val))
             {
                 if (IsWithinRange(val, query.Min, query.Max, query.IncludeMin, query.IncludeMax))
                     localCollector.Collect(docBase + docId, ApplyFieldBoost(reader, docId, query.Field, score));
@@ -902,40 +895,44 @@ public sealed partial class IndexSearcher
     private void ExecuteTermRangeQuery(TermRangeQuery query, SegmentReader reader,
         Dictionary<(string Field, string Term), int> globalDFs, ref TopNCollector collector)
     {
-        var fieldPrefix = $"{query.Field}\x00";
-        var matchingTerms = reader.GetTermsInRange(fieldPrefix, query.LowerTerm, query.UpperTerm,
-            query.IncludeLower, query.IncludeUpper);
+        if (!TryGetSharedExpansion(query, reader, out var matchingTerms))
+        {
+            matchingTerms = reader.GetTermsInRange($"{query.Field}\x00", query.LowerTerm, query.UpperTerm,
+                query.IncludeLower, query.IncludeUpper);
+        }
         if (matchingTerms.Count == 0) return;
 
         float boost = query.Boost;
         float avgDocLength = Stats.GetAvgFieldLength(query.Field);
-        int docBase = reader.DocBase;
         var fieldLengths = reader.GetFieldLengthsForQuery(query.Field);
         reader.TryGetFieldBoosts(query.Field, out var fieldBoosts);
+        // Collect a document with several terms in the range once, with its scores summed (ADR048).
+        var scores = EnsureScratch(ref t_patternScores, reader.MaxDoc);
+        var seen = EnsureScratch(ref t_patternSeen, reader.MaxDoc);
+        var docIds = EnsureScratch(ref t_patternDocIds, reader.MaxDoc);
+        int docCount = 0;
 
-        foreach (var (qualifiedTerm, postingsOffset) in matchingTerms)
+        try
         {
-            using var postings = reader.GetPostingsEnumAtOffset(postingsOffset);
-            if (postings.IsExhausted) continue;
-
-            var termPart = qualifiedTerm.AsSpan(query.Field.Length + 1).ToString();
-            int docFreq = globalDFs.GetValueOrDefault((query.Field, termPart), postings.DocFreq);
-            long collectionFreq = RequiresCollectionStatistics(query.Field)
-                ? GetGlobalCollectionFreq(qualifiedTerm)
-                : 0;
-            var (f1, f2, f3) = ComputeTermFactors(docFreq, avgDocLength, collectionFreq, query.Field);
-
-            while (postings.MoveNextUnchecked(out int docId, out int tf))
+            foreach (var (qualifiedTerm, postingsOffset) in matchingTerms)
             {
-                if (!reader.IsLive(docId)) continue;
+                using var postings = reader.GetPostingsEnumAtOffset(postingsOffset);
+                if (postings.IsExhausted) continue;
 
-                int docLength = fieldLengths is not null && (uint)docId < (uint)fieldLengths.Value.Length
-                    ? fieldLengths.Value.Span[docId] : 1;
-                float score = ScoreTerm(f1, f2, f3, tf, docLength, query.Field);
-                score *= boost;
-                score = ApplyFieldBoost(fieldBoosts, docId, score);
-                collector.Collect(docBase + docId, score);
+                int docFreq = GlobalDocFreq(globalDFs, query.Field, qualifiedTerm, postings.DocFreq);
+                long collectionFreq = RequiresCollectionStatistics(query.Field)
+                    ? GetGlobalCollectionFreq(qualifiedTerm)
+                    : 0;
+                var (f1, f2, f3) = ComputeTermFactors(docFreq, avgDocLength, collectionFreq, query.Field);
+                AccumulatePostingsScores(reader, postings, f1, f2, f3, query.Field,
+                    fieldLengths, fieldBoosts, boost, scores, seen, docIds, ref docCount);
             }
+
+            CollectAccumulatedScores(scores, docIds, docCount, reader.DocBase, ref collector);
+        }
+        finally
+        {
+            ClearAccumulatedScores(scores, seen, docIds, docCount);
         }
     }
 
@@ -2154,30 +2151,17 @@ public sealed partial class IndexSearcher
             || double.IsInfinity(query.CentreLat) || double.IsInfinity(query.CentreLon))
             return false;
 
-        const double earthRadiusMetres = 6_371_000.0;
-        double angularRadius = Math.Min(query.RadiusMetres / earthRadiusMetres, Math.PI);
-        if (angularRadius >= Math.PI || query.CentreLat < -90 || query.CentreLat > 90
-            || query.CentreLon < -180 || query.CentreLon > 180)
-        {
-            bounds = new GeoQueryBounds(-90, 90,
-                new GeoLongitudeRange(-180, 180), default, 1);
-            return true;
-        }
-
-        double centreLatitudeRadians = DegreesToRadians(query.CentreLat);
-        double minimumLatitude = Math.Max(-90, query.CentreLat - RadiansToDegrees(angularRadius));
-        double maximumLatitude = Math.Min(90, query.CentreLat + RadiansToDegrees(angularRadius));
-        bool reachesPole = query.CentreLat + RadiansToDegrees(angularRadius) >= 90
-            || query.CentreLat - RadiansToDegrees(angularRadius) <= -90;
-        if (reachesPole)
+        bool centreIsValid = query.CentreLat is >= -90 and <= 90 && query.CentreLon is >= -180 and <= 180;
+        var (latitudeDelta, longitudeDelta) = centreIsValid ? GeoCircleBounds.Reach(query.CentreLat, query.RadiusMetres) : (180, 180);
+        double minimumLatitude = Math.Max(-90, query.CentreLat - latitudeDelta);
+        double maximumLatitude = Math.Min(90, query.CentreLat + latitudeDelta);
+        if (longitudeDelta >= 180)
         {
             bounds = new GeoQueryBounds(minimumLatitude, maximumLatitude,
                 new GeoLongitudeRange(-180, 180), default, 1);
             return true;
         }
 
-        double longitudeRatio = Math.Sin(angularRadius) / Math.Cos(centreLatitudeRadians);
-        double longitudeDelta = RadiansToDegrees(Math.Asin(Math.Clamp(longitudeRatio, -1, 1)));
         double west = query.CentreLon - longitudeDelta;
         double east = query.CentreLon + longitudeDelta;
         if (west < -180)
@@ -2200,9 +2184,6 @@ public sealed partial class IndexSearcher
 
         return true;
     }
-
-    private static double DegreesToRadians(double degrees) => degrees * (Math.PI / 180.0);
-    private static double RadiansToDegrees(double radians) => radians * (180.0 / Math.PI);
 
     private readonly record struct GeoLongitudeRange(double Minimum, double Maximum);
 

@@ -173,9 +173,6 @@ public sealed class HnswEndToEndTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(1, results.ScoreDocs[0].DocId);
     }
 
-    /// <summary>
-    /// Verifies the HNSW Search: Recall Against Flat Baseline scenario.
-    /// </summary>
     [Fact(DisplayName = "Exact vector search matches the flat cosine oracle")]
     public void ExactVectorSearch_MatchesFlatBaseline()
     {
@@ -184,8 +181,6 @@ public sealed class HnswEndToEndTests : IClassFixture<TestDirectoryFixture>
         {
             BuildHnswOnFlush = false,
             NormaliseVectors = true,
-            HnswBuildConfig = new HnswBuildConfig { M = 16, M0 = 32, EfConstruction = 100 },
-            HnswSeed = 1337L,
         };
 
         const int n = 300;
@@ -205,23 +200,32 @@ public sealed class HnswEndToEndTests : IClassFixture<TestDirectoryFixture>
 
         var query = BuildRandomVectors(1, dim, seed: 99)[0];
         const int topK = 10;
-
-        // Compute exact ground truth via flat cosine.
         var truth = Enumerable.Range(0, n)
-            .Select(i => (DocId: i, Score: VectorQuery.CosineSimilarity(query, vectors[i])))
-            .OrderByDescending(t => t.Score)
+            .Select(i => (DocId: i, Score: Cosine(query, vectors[i])))
+            .OrderByDescending(static t => t.Score)
             .Take(topK)
-            .Select(t => t.DocId)
-            .ToHashSet();
+            .ToArray();
 
         using var searcher = new IndexSearcher(dir);
         var results = searcher.Search(new VectorQuery("embedding", query, topK: topK, efSearch: 100), topK, TestContext.Current.CancellationToken);
 
-        Assert.True(results.TotalHits > 0, "HNSW search returned no hits.");
-        var found = results.ScoreDocs.Select(sd => sd.DocId).ToHashSet();
-        int overlap = found.Intersect(truth).Count();
-        double recall = overlap / (double)topK;
-        Assert.Equal(1d, recall);
+        Assert.Equal(truth.Select(static t => t.DocId), results.ScoreDocs.Select(static hit => hit.DocId));
+        for (int i = 0; i < topK; i++)
+            Assert.Equal(truth[i].Score, results.ScoreDocs[i].Score, 5);
+
+        // Written out in full rather than shared with the product.
+        static double Cosine(float[] a, float[] b)
+        {
+            double dot = 0, lengthA = 0, lengthB = 0;
+            for (int i = 0; i < a.Length; i++)
+            {
+                dot += (double)a[i] * b[i];
+                lengthA += (double)a[i] * a[i];
+                lengthB += (double)b[i] * b[i];
+            }
+
+            return dot / Math.Sqrt(lengthA * lengthB);
+        }
     }
 
     /// <summary>

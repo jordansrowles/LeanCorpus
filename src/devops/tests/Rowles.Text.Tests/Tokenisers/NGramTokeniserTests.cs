@@ -98,13 +98,9 @@ public sealed class NGramTokeniserTests
         var fromSink = Collect(tok, "abcd");
         var fromEnum = CollectEnum(tok, "abcd");
 
-        Assert.Equal(fromSink.Count, fromEnum.Count);
-        for (int i = 0; i < fromSink.Count; i++)
-        {
-            Assert.Equal(fromSink[i].Text, fromEnum[i].Text);
-            Assert.Equal(fromSink[i].StartOffset, fromEnum[i].StartOffset);
-            Assert.Equal(fromSink[i].EndOffset, fromEnum[i].EndOffset);
-        }
+        (string, int, int)[] expected = [("ab", 0, 2), ("abc", 0, 3), ("bc", 1, 3), ("bcd", 1, 4), ("cd", 2, 4)];
+        Assert.Equal(expected, fromSink.Select(static token => (token.Text, token.StartOffset, token.EndOffset)));
+        Assert.Equal(expected, fromEnum.Select(static token => (token.Text, token.StartOffset, token.EndOffset)));
     }
 
     // ----- splitOnWhitespace = true -----

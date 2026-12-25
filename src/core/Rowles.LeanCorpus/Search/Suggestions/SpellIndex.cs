@@ -43,7 +43,9 @@ public sealed class SpellIndex
             foreach (var (qualifiedTerm, offset) in allTerms)
             {
                 var bareTerm = qualifiedTerm[(field.Length + 1)..];
-                int df = reader.ReadDocFreqAtOffset(offset);
+                int df = reader.HasDeletions ? CountLiveDocuments(reader, offset) : reader.ReadDocFreqAtOffset(offset);
+                if (df == 0)
+                    continue;
 
                 if (termDocFreqs.TryGetValue(bareTerm, out int existing))
                     termDocFreqs[bareTerm] = existing + df;
@@ -67,6 +69,18 @@ public sealed class SpellIndex
         }
 
         return new SpellIndex(terms, docFreqs, BuildTrigramIndex(terms));
+    }
+
+    private static int CountLiveDocuments(Index.Segment.SegmentReader reader, long postingsOffset)
+    {
+        using var postings = reader.GetPostingsEnumAtOffset(postingsOffset);
+        int count = 0;
+        while (postings.MoveNextUnchecked(out int docId, out _))
+        {
+            if (reader.IsLive(docId))
+                count++;
+        }
+        return count;
     }
 
     /// <summary>
@@ -200,7 +214,13 @@ public sealed class SpellIndex
                 }
             }
 
-            results.Sort(static (a, b) => b.Score.CompareTo(a.Score));
+            results.Sort(static (a, b) =>
+            {
+                int order = b.Score.CompareTo(a.Score);
+                if (order == 0)
+                    order = a.EditDistance.CompareTo(b.EditDistance);
+                return order != 0 ? order : string.CompareOrdinal(a.Term, b.Term);
+            });
             if (results.Count > topN)
                 results.RemoveRange(topN, results.Count - topN);
 

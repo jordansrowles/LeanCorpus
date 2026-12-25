@@ -335,6 +335,10 @@ public sealed class GeoQueryTests : IDisposable
     {
         double lat = 51.5074;
         int encoded = GeoEncodingUtils.EncodeLat(lat);
+        // The 180 degree range is spread evenly over the 32-bit integers.
+        Assert.Equal(1229014435, encoded);
+        Assert.Equal(int.MinValue, GeoEncodingUtils.EncodeLat(-90));
+        Assert.Equal(int.MaxValue, GeoEncodingUtils.EncodeLat(90));
         double decoded = GeoEncodingUtils.DecodeLat(encoded);
         Assert.InRange(decoded, lat - 0.001, lat + 0.001);
     }
@@ -347,6 +351,10 @@ public sealed class GeoQueryTests : IDisposable
     {
         double lon = -0.1278;
         int encoded = GeoEncodingUtils.EncodeLon(lon);
+        // The 360 degree range is spread evenly over the 32-bit integers.
+        Assert.Equal(-1524714, encoded);
+        Assert.Equal(int.MinValue, GeoEncodingUtils.EncodeLon(-180));
+        Assert.Equal(int.MaxValue, GeoEncodingUtils.EncodeLon(180));
         double decoded = GeoEncodingUtils.DecodeLon(encoded);
         Assert.InRange(decoded, lon - 0.001, lon + 0.001);
     }

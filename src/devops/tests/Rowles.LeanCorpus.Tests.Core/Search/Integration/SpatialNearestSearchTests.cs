@@ -261,9 +261,10 @@ public sealed class SpatialNearestSearchTests : IDisposable
         TopDocs nearest = searcher.Search(query, 6, distance);
         TopDocs exhaustive = searcher.Search(query, 6, [distance, SortField.DocId]);
 
-        Assert.Equal(exhaustive.TotalHits, nearest.TotalHits);
-        Assert.Equal(exhaustive.ScoreDocs.Select(static hit => hit.DocId), nearest.ScoreDocs.Select(static hit => hit.DocId));
-        Assert.Equal(6, nearest.ScoreDocs.Length);
+        // Three documents are 0.01 degrees away, then one 0.02, one on another continent and one with no place.
+        Assert.Equal([1, 3, 4, 0, 5, 2], nearest.ScoreDocs.Select(static hit => hit.DocId));
+        Assert.Equal([1, 3, 4, 0, 5, 2], exhaustive.ScoreDocs.Select(static hit => hit.DocId));
+        Assert.Equal((6, 6), (exhaustive.TotalHits, nearest.TotalHits));
     }
 
     [Fact]

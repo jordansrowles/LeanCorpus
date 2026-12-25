@@ -66,7 +66,7 @@ internal sealed class SearchCursorCodec
 
     internal SearchCursorData Decode(string token)
     {
-        if (string.IsNullOrWhiteSpace(token) || token.Length > checked(_maximumBytes * 2)) throw Invalid("Cursor token is empty or oversized.");
+        if (string.IsNullOrWhiteSpace(token) || token.Length > 2L * _maximumBytes) throw Invalid("Cursor token is empty or oversized.");
         var parts = token.Split('.');
         if (parts.Length != (_key is null ? 1 : 2)) throw Invalid("Cursor integrity format is invalid.");
         byte[] payload;

@@ -42,6 +42,12 @@ internal static class HyperLogLogPlusPlusData
 
     internal static double Threshold(int precision) => Thresholds[precision - 4];
 
+    /// <summary>The mean raw estimates measured for rising cardinalities.</summary>
+    internal static ReadOnlySpan<double> RawEstimates(int precision) => RawEstimateData[precision - 4];
+
+    /// <summary>How far each raw estimate is above the cardinality it was measured for.</summary>
+    internal static ReadOnlySpan<double> Biases(int precision) => BiasData[precision - 4];
+
     internal static double EstimateBias(int precision, double estimate)
     {
         ReadOnlySpan<double> raw = RawEstimateData[precision - 4];

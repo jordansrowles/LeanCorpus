@@ -43,6 +43,14 @@ internal sealed class NumericColumn<T>(bool storeDocValues) where T : unmanaged,
         Append(document, value);
     }
 
+    /// <summary>Gets the last value added so far, if the most recent document is <paramref name="document"/>.</summary>
+    internal bool TryGetLatest(int document, out T value)
+    {
+        bool found = Count > 0 && _documents[^1] == document;
+        value = found ? _values[^1] : default;
+        return found;
+    }
+
     private void Append(int document, T value)
     {
         if (Count == 0 || _documents[^1] != document)

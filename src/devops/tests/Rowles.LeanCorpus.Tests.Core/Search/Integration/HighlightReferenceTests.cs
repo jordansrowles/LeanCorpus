@@ -1,0 +1,163 @@
+using System.Text.RegularExpressions;
+using Rowles.LeanCorpus.Analysis;
+using Rowles.LeanCorpus.Codecs.TermVectors;
+using Rowles.LeanCorpus.Document;
+using Rowles.LeanCorpus.Document.Fields;
+using Rowles.LeanCorpus.Index.Indexer;
+using Rowles.LeanCorpus.Search;
+using Rowles.LeanCorpus.Search.Highlighting;
+using Rowles.LeanCorpus.Search.Queries;
+using Rowles.LeanCorpus.Search.Searcher;
+using Rowles.LeanCorpus.Store;
+using Rowles.LeanCorpus.Tests.Shared.Fixtures;
+
+namespace Rowles.LeanCorpus.Tests.Core.Search;
+
+/// <summary>
+/// Marked words compared with the words that make the document match: a word searched on its own is marked everywhere,
+/// and a word of a phrase only where the whole phrase stands.
+/// </summary>
+[Category(TestCategory.Integration)]
+[Area(TestArea.Search)]
+[Scope(TestScope.Mutation)]
+public sealed class HighlightReferenceTests(TestDirectoryFixture fixture) : IClassFixture<TestDirectoryFixture>
+{
+    private static readonly string[] s_words = ["red", "apple", "pie", "one", "two"];
+
+    [Theory(DisplayName = "Highlight: Term vectors mark the words that make a document match")]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void TermVectors_MarkTheMatchingWords(int seed)
+    {
+        var random = new Random(seed); // NOSONAR: S2245, repeatable test data.
+        string[][] texts = [.. Enumerable.Range(0, 40).Select(_ => Words(random, random.Next(1, 12)))];
+        using MMapDirectory directory = Index(texts);
+        using var searcher = new IndexSearcher(directory);
+        var reader = Assert.Single(searcher.GetSegmentReaders());
+        var highlighter = new TermVectorHighlighter("[", "]");
+        int marked = 0;
+        for (int round = 0; round < 60; round++)
+        {
+            // Up to three phrases of different lengths, and sometimes a word on its own.
+            var phrases = Enumerable.Range(0, random.Next(1, 4)).Select(_ => (Terms: Words(random, random.Next(2, 5)), Slop: Math.Max(0, random.Next(-3, 4)))).ToArray();
+            string? alone = random.Next(3) == 0 ? s_words[random.Next(s_words.Length)] : null;
+            var builder = new BooleanQuery.Builder();
+            foreach (var (terms, slop) in phrases)
+                builder.Add(new PhraseQuery("text", slop, terms), Occur.Should);
+            if (alone is not null)
+                builder.Add(new TermQuery("text", alone), Occur.Should);
+            BooleanQuery query = builder.Build();
+            HashSet<int> found = [.. searcher.Search(query, 100, TestContext.Current.CancellationToken).ScoreDocs.Select(static hit => hit.DocId)];
+
+            for (int document = 0; document < texts.Length; document++)
+            {
+                string[] words = texts[document];
+                var expected = new SortedSet<int>(Enumerable.Range(0, words.Length).Where(i => words[i] == alone));
+                foreach (var (terms, slop) in phrases)
+                    AddPhrases(words, terms, slop, [], expected);
+                string expectedText = string.Join(' ', words.Select((word, i) => expected.Contains(i) ? $"[{word}]" : word));
+
+                List<TermVectorEntry> vectors = reader.GetTermVectors(document)!["text"];
+                string where = $"{string.Join(" or ", phrases.Select(static phrase => $"\"{string.Join(' ', phrase.Terms)}\"~{phrase.Slop}"))} or {alone}: ";
+                Assert.Equal(where + expectedText, where + highlighter.GetBestFragment(string.Join(' ', words), query, vectors));
+                Assert.True((expected.Count > 0) == found.Contains(document), $"{where}{expectedText} is{(found.Contains(document) ? "" : " not")} found.");
+                marked += expected.Count;
+            }
+        }
+        Assert.True(marked > 500, $"Only {marked} words were marked.");
+    }
+
+    [Fact(DisplayName = "Highlight: Every query the plain highlighter understands is marked with term vectors")]
+    public void EveryQueryThePlainHighlighterUnderstands_IsMarked()
+    {
+        using MMapDirectory directory = Index([["red", "apple", "pie"]]);
+        using var searcher = new IndexSearcher(directory);
+        List<TermVectorEntry> vectors = Assert.Single(searcher.GetSegmentReaders()).GetTermVectors(0)!["text"];
+        var term = new TermQuery("text", "apple");
+        var best = new DisjunctionMaxQuery();
+        best.Add(term);
+        Query[] queries =
+        [
+            term, new BooleanQuery.Builder().Add(term, Occur.Must).Add(new TermQuery("text", "red"), Occur.MustNot).Build(),
+            new PhraseQuery("text", "apple"), new MultiPhraseQuery("text", [["apple", "pear"]]), new PrefixQuery("text", "apple"),
+            new WildcardQuery("text", "apple"), new FuzzyQuery("text", "apple"), new TermInSetQuery("text", "apple", "pear"),
+            new SynonymQuery("text", "apple", "pear"), new CombinedFieldsQuery(["text"], ["apple"]), new ConstantScoreQuery(term), best,
+            new FunctionScoreQuery(term, "boost"),
+        ];
+        foreach (Query query in queries)
+        {
+            string name = query.GetType().Name;
+            Assert.Equal((name, "red [apple] pie"), (name, new Highlighter("[", "]").GetBestFragment("red apple pie", query)));
+            Assert.Equal((name, "red [apple] pie"), (name, new TermVectorHighlighter("[", "]").GetBestFragment("red apple pie", query, vectors)));
+        }
+    }
+
+    [Theory(DisplayName = "Highlight: A snippet is a piece of the text with only whole words marked")]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Snippet_IsAPieceOfTheText(int seed)
+    {
+        var random = new Random(seed); // NOSONAR: S2245, repeatable test data.
+        string[][] texts = [.. Enumerable.Range(0, 20).Select(_ => Words(random, random.Next(20, 80)).Select(word => random.Next(4) == 0 ? word : $"other{random.Next(9)}").ToArray())];
+        using MMapDirectory directory = Index(texts);
+        using var searcher = new IndexSearcher(directory);
+        var reader = Assert.Single(searcher.GetSegmentReaders());
+        foreach (IHighlighter highlighter in new IHighlighter[] { new Highlighter("[", "]"), new TermVectorHighlighter("[", "]"), new HybridHighlighter("[", "]") })
+        {
+            for (int document = 0; document < texts.Length; document++)
+            {
+                string text = string.Join(' ', texts[document]);
+                foreach (int length in new[] { 10, 40, 100, 1_000 })
+                {
+                    string word = s_words[random.Next(s_words.Length)];
+                    string snippet = highlighter.GetBestFragment(text, new TermQuery("text", word), reader.GetTermVectors(document)!["text"], length);
+                    string where = $"{highlighter.GetType().Name}, '{word}', {length}: {snippet}";
+                    string plain = Regex.Replace(snippet, @"^\.\.\.|\.\.\.$|[\[\]]", "", RegexOptions.None, TimeSpan.FromSeconds(5));
+                    Assert.True(text.Contains(plain, StringComparison.Ordinal) && plain.Length <= length, where);
+                    Assert.Equal(!text.StartsWith(plain, StringComparison.Ordinal), snippet.StartsWith("...", StringComparison.Ordinal));
+                    Assert.True(snippet.Contains($"[{word}]", StringComparison.Ordinal) == texts[document].Contains(word), where);
+                    Assert.Empty(Regex.Matches(snippet, @"\[([^\]]*)\]", RegexOptions.None, TimeSpan.FromSeconds(5)).Where(match => match.Groups[1].Value != word));
+                }
+            }
+        }
+    }
+
+    /// <summary>Tries every choice of a word for each place, and adds the choices that lie close enough.</summary>
+    private static void AddPhrases(string[] words, string[] terms, int slop, int[] chosen, SortedSet<int> matching)
+    {
+        if (chosen.Length == terms.Length)
+        {
+            var starts = chosen.Select(static (position, place) => position - place).ToArray();
+            if (starts.Max() - starts.Min() <= slop)
+                matching.UnionWith(chosen);
+            return;
+        }
+        for (int i = 0; i < words.Length; i++)
+        {
+            if (words[i] == terms[chosen.Length] && !chosen.Contains(i))
+                AddPhrases(words, terms, slop, [.. chosen, i], matching);
+        }
+    }
+
+    private static string[] Words(Random random, int count)
+        => [.. Enumerable.Range(0, count).Select(_ => s_words[random.Next(s_words.Length)])];
+
+    private MMapDirectory Index(string[][] texts)
+    {
+        string path = Path.Combine(fixture.Path, Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(path);
+        var directory = new MMapDirectory(path);
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { StoreTermVectors = true });
+        foreach (string[] words in texts)
+        {
+            var document = new LeanDocument();
+            document.Add(new TextField("text", string.Join(' ', words), stored: false, boost: 1,
+                indexOptions: FieldIndexOptions.DocsAndFreqsAndPositionsAndOffsets));
+            writer.AddDocument(document);
+        }
+        writer.Commit();
+        return directory;
+    }
+}

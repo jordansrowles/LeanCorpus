@@ -31,7 +31,7 @@ internal static class NormsReader
                 1 => ReadV1Body(input),
                 _ => throw new NotSupportedException($"Unsupported norms version: {version}")
             };
-            frame?.ValidateChecksum();
+            FinishBody(input, frame);
             return result;
         }
     }
@@ -105,8 +105,17 @@ internal static class NormsReader
             results.Add((fieldName, norms, boosts));
         }
 
-        frame?.ValidateChecksum();
+        FinishBody(input, frame);
         return results;
+    }
+
+    private static void FinishBody(IndexInput input, CodecBodyReadSession? frame)
+    {
+        if (frame is null)
+            return;
+        if (input.Position > frame.BodyStart + frame.BodyLength)
+            throw new InvalidDataException("Invalid norms file: the last field extends beyond the data body.");
+        frame.ValidateChecksum();
     }
 
     private static NormsData ReadV1Body(IndexInput input)

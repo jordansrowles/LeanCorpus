@@ -19,24 +19,24 @@ Versions marked *unreleased* are in development and can change before release.
 
 ### Release lines
 
-| | 3.1.1 | 4.0.x | 4.1.0 | 4.2 | 5.0 |
-|---|---|---|---|---|---|
-| Status | Previous major | Superseded by 4.1 | Superseded by 4.2 | Current release | In development (`vnext`), unreleased |
-| Target frameworks | `net10.0`, `net11.0` | `net10.0`, `net11.0` | `net10.0`, `net11.0` | `net10.0`, `net11.0` | `net10.0`, `net11.0` |
-| Native AOT | Core, Rowles.Text and compression | Core, Rowles.Text and compression | Core, Rowles.Text, compression and language packs | As 4.1.0, plus `LeanCorpus.Options` and `LeanCorpus.DI` | As 4.2 |
+| | 3.1.1 | 4.0.x | 4.1.0 | 4.2 | 4.3 | 5.0 |
+|---|---|---|---|---|---|---|
+| Status | Previous major | Superseded by 4.1 | Superseded by 4.2 | Superseded by 4.3 | Current release | In development (`vnext`), unreleased |
+| Target frameworks | `net10.0`, `net11.0` | `net10.0`, `net11.0` | `net10.0`, `net11.0` | `net10.0`, `net11.0` | `net10.0`, `net11.0` | `net10.0`, `net11.0` |
+| Native AOT | Core, Rowles.Text and compression | Core, Rowles.Text and compression | Core, Rowles.Text, compression and language packs | As 4.1.0, plus `LeanCorpus.Options` and `LeanCorpus.DI` | As 4.2 | As 4.2 |
 
 ### Packages
 
-| Package | 3.1.1 | 4.0.x | 4.1.0 | 4.2 | 5.0 |
-|---|---|---|---|---|---|
-| `LeanCorpus` | 3.1.1 | 4.0.0 to 4.0.2 | 4.1.0 | 4.2.0 to 4.2.1 | 5.0.0, unreleased |
-| `Rowles.Text` | 1.0.0 | 2.0.0 | 2.1.0 | 2.1.0 | 3.0.0, unreleased |
-| `LeanCorpus.Compression.LZ4`, `.Snappy`, `.Zstandard` | 1.0.1 | 2.0.0 | 2.0.0 | 2.0.0 | 3.0.0, unreleased |
-| `LeanCorpus.SourceGen` | 1.1.0 | 1.1.0 | 1.1.0 | 1.1.0 | 1.1.0; the 5.0 field usage support is unreleased |
-| `LeanCorpus.Chinese`, `.Japanese`, `.Korean`, `.SouthEastAsian` | Not available | Not available | 1.0.0 | 1.0.0 | 1.0.0 |
-| `LeanCorpus.Options` | Not available | Not available | Not available | 1.0.0-preview.1 | Unreleased |
-| `LeanCorpus.DI` | Not available | Not available | Not available | 1.0.0-preview.1 | Unreleased |
-| `LeanCorpus.OrchardCore.Search` | Not available | Not available | Not available | 1.0.0-preview.2 | Unreleased |
+| Package | 3.1.1 | 4.0.x | 4.1.0 | 4.2 | 4.3 | 5.0 |
+|---|---|---|---|---|---|---|
+| `LeanCorpus` | 3.1.1 | 4.0.0 to 4.0.2 | 4.1.0 | 4.2.0 to 4.2.2 | 4.3.0 | 5.0.0, unreleased |
+| `Rowles.Text` | 1.0.0 | 2.0.0 | 2.1.0 | 2.1.0 | 2.1.1 | 3.0.0, unreleased |
+| `LeanCorpus.Compression.LZ4`, `.Snappy`, `.Zstandard` | 1.0.1 | 2.0.0 | 2.0.0 | 2.0.0 | 2.0.0 | 3.0.0, unreleased |
+| `LeanCorpus.SourceGen` | 1.1.0 | 1.1.0 | 1.1.0 | 1.1.0 | 1.1.0 | 1.1.0; the 5.0 field usage support is unreleased |
+| `LeanCorpus.Chinese`, `.Japanese`, `.Korean`, `.SouthEastAsian` | Not available | Not available | 1.0.0 | 1.0.0 | 1.0.0 | 1.0.0 |
+| `LeanCorpus.Options` | Not available | Not available | Not available | 1.0.0-preview.1 | 1.0.0-preview.2 | Unreleased |
+| `LeanCorpus.DI` | Not available | Not available | Not available | 1.0.0-preview.1 | 1.0.0-preview.1 | Unreleased |
+| `LeanCorpus.OrchardCore.Search` | Not available | Not available | Not available | 1.0.0-preview.2 | Not available yet | Unreleased |
 
 - **Rowles.Text** has no package dependency on LeanCorpus. LeanCorpus builds the
   same analysis source into its own assembly
@@ -59,13 +59,14 @@ Versions marked *unreleased* are in development and can change before release.
 
 ### Indexes
 
-| Index written by | 3.1.1 | 4.0.x | 4.1.0 | 4.2 | 5.0 |
-|---|---|---|---|---|---|
-| 3.1.1 | Read and write | Read; migrate before writing | Read; migrate before writing | Read; migrate before writing | Read; migrate before writing |
-| 4.0.x, 4.1.0 or 4.2 | Unsupported | Read and write | Read and write | Read and write | Read; migrate to postings v5 before writing |
-| 5.0 | Unsupported | Unsupported | Unsupported | Unsupported | Read and write |
+| Index written by | 3.1.1 | 4.0.x | 4.1.0 | 4.2 | 4.3 | 5.0 |
+|---|---|---|---|---|---|---|
+| 3.1.1 | Read and write | Read; migrate before writing | Read; migrate before writing | Read; migrate before writing | Read; migrate before writing | Read; migrate before writing |
+| 4.0.x, 4.1.0, 4.2 or 4.3 | Unsupported | Read and write | Read and write | Read and write | Read and write | Read; migrate to postings v5 before writing |
+| 5.0 | Unsupported | Unsupported | Unsupported | Unsupported | Unsupported | Read and write |
 
-4.1 and 4.2 do not change the index format. An index containing `.vgr` vector
+4.1, 4.2 and 4.3 do not change the index format. 4.3 records checksums and file
+versions in an index, which 4.2 ignores. An index containing `.vgr` vector
 graph files needs 4.0 or later. A 3.1.1 index migrates to 5.0 in one pass, so
 an intermediate 4.x migration is not needed.
 

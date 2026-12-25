@@ -167,7 +167,7 @@ internal sealed class PackedBkdReader : IDisposable
     }
 
     /// <summary>Checks the complete checksum, field tree and every encoded leaf.</summary>
-    internal void DeepValidate()
+    internal void DeepValidate(int documentCount = int.MaxValue)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         List<(string Name, PackedBkdFieldMetadata Metadata)> fields;
@@ -189,7 +189,7 @@ internal sealed class PackedBkdReader : IDisposable
         {
             using var body = _body.OpenSharedSlice(0, _body.Length);
             using var cursor = new PackedBkdFieldCursor(body, name, metadata, MaximumTreeDepth);
-            cursor.DeepValidate();
+            cursor.DeepValidate(documentCount);
         }
     }
 

@@ -226,21 +226,11 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal([offsets["body\0market"]], offsetsOnly);
     }
 
-    /// <summary>
-    /// Verifies the Wildcard Scan: Trailing Wildcard Equals Prefix Scan scenario.
-    /// </summary>
     [Fact(DisplayName = "Wildcard Scan: Trailing Wildcard Equals Prefix Scan")]
     public void WildcardScan_TrailingWildcard_EqualsPrefixScan()
     {
         var path = DicPath("wildcard_prefix_equivalent");
-        var terms = new List<string>
-        {
-            "body\0government",
-            "body\0governor",
-            "body\0govt",
-            "body\0growth",
-            "title\0government"
-        };
+        var terms = new List<string> { "body\0government", "body\0governor", "body\0govt", "body\0growth", "title\0government" };
         terms.Sort(StringComparer.Ordinal);
         var offsets = new Dictionary<string, long>();
         for (int i = 0; i < terms.Count; i++) offsets[terms[i]] = i;
@@ -248,10 +238,9 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
         WriteDictionary(path, terms, offsets);
         using var reader = TermDictionaryReader.Open(path);
 
-        var wildcardMatches = reader.GetTermsMatching("body\0", "gov*".AsSpan()).Select(x => x.Term).ToArray();
-        var prefixMatches = reader.GetTermsWithPrefix("body\0gov".AsSpan()).Select(x => x.Term).ToArray();
-
-        Assert.Equal(prefixMatches, wildcardMatches);
+        string[] expected = ["body\0government", "body\0governor", "body\0govt"];
+        Assert.Equal(expected, reader.GetTermsMatching("body\0", "gov*".AsSpan()).Select(x => x.Term));
+        Assert.Equal(expected, reader.GetTermsWithPrefix("body\0gov".AsSpan()).Select(x => x.Term));
     }
 
     // ── Fuzzy matching ──────────────────────────────────────────────────────
@@ -289,44 +278,89 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(1, batMatch.Distance);
     }
 
-    /// <summary>
-    /// Verifies the Fuzzy Matches: Large Term Set Prefix Sharing Prunes scenario.
-    /// </summary>
-    [Fact(DisplayName = "Fuzzy Matches: Large Term Set Prefix Sharing Prunes")]
-    public void FuzzyMatches_LargeTermSet_PrefixSharingPrunes()
+    [Fact(DisplayName = "Fuzzy Matches: Terms that can no longer match are not read to the end")]
+    public void FuzzyMatches_LargeTermSet_StopsAtDeadPrefixes()
+    {
+        var path = DicPath("fuzzy_steps");
+        var random = new Random(42); // NOSONAR: S2245, a seeded generator makes the terms reproducible; nothing here is security-sensitive.
+        var terms = new HashSet<string>(StringComparer.Ordinal) { "body\0search" };
+        while (terms.Count < 10_000)
+            terms.Add("body\0" + string.Concat(Enumerable.Range(0, 12).Select(_ => (char)('a' + random.Next(26)))));
+        var sorted = terms.Order(StringComparer.Ordinal).ToList();
+        WriteDictionary(path, sorted, sorted.Select(static (term, i) => (term, i)).ToDictionary(static pair => pair.term, static pair => (long)pair.i));
+        using var reader = TermDictionaryReader.Open(path);
+
+        var pruned = new CountingAutomaton(new LevenshteinAutomaton("search", 1), neverGivesUp: false);
+        var walked = new CountingAutomaton(new LevenshteinAutomaton("search", 1), neverGivesUp: true);
+        Assert.Equal("body\0search", Assert.Single(reader.IntersectAutomaton("body\0", pruned)).Term);
+        Assert.Equal("body\0search", Assert.Single(reader.IntersectAutomaton("body\0", walked)).Term);
+
+        // Reading every term takes over 60,000 steps; at one edit almost every term is dead by its third letter.
+        Assert.True(walked.Steps > 60_000, $"{walked.Steps} steps");
+        Assert.True(pruned.Steps < walked.Steps / 10, $"{pruned.Steps} of {walked.Steps} steps");
+    }
+
+    private sealed class CountingAutomaton(IAutomaton inner, bool neverGivesUp) : IAutomaton
+    {
+        public int Steps { get; private set; }
+        public int Start => inner.Start;
+        public bool IsAccept(int state) => inner.IsAccept(state);
+        public bool CanMatch(int state) => neverGivesUp || inner.CanMatch(state);
+
+        public int Step(int state, byte input)
+        {
+            Steps++;
+            return inner.Step(state, input);
+        }
+    }
+
+    [Fact(DisplayName = "Fuzzy Matches: A large dictionary gives the same matches as comparing every term")]
+    public void FuzzyMatches_LargeTermSet_MatchesEveryTermComparison()
     {
         var path = DicPath("fuzzy_scale");
-        // Generate 10K terms to exercise prefix-sharing + dead-prefix skipping
         var random = new Random(42);
-        var terms = new HashSet<string>();
-        foreach (var w in new[] { "search", "serch", "surch", "seach" })
+        var terms = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var w in new[] { "search", "serch", "surch", "seach", "sea", "research", "searching" })
             terms.Add($"body\0{w}");
         while (terms.Count < 10_000)
         {
-            int len = random.Next(3, 12);
-            var chars = new char[len];
-            for (int i = 0; i < len; i++) chars[i] = (char)('a' + random.Next(26));
+            var chars = new char[random.Next(3, 12)];
+            for (int i = 0; i < chars.Length; i++) chars[i] = (char)('a' + random.Next(26));
             terms.Add($"body\0{new string(chars)}");
         }
-        var sorted = terms.OrderBy(t => t, StringComparer.Ordinal).ToList();
+        var sorted = terms.Order(StringComparer.Ordinal).ToList();
         var offsets = new Dictionary<string, long>();
         for (int i = 0; i < sorted.Count; i++) offsets[sorted[i]] = i;
 
         WriteDictionary(path, sorted, offsets);
         using var reader = TermDictionaryReader.Open(path);
 
-        var matches = reader.GetFuzzyMatches("body\0", "search".AsSpan(), 2);
-        Assert.Contains(matches, m => m.Term == "body\0search" && m.Distance == 0);
-        Assert.Contains(matches, m => m.Term == "body\0serch" && m.Distance == 1);
-        Assert.True(matches.All(m => m.Distance <= 2), "All matches within edit distance 2");
+        foreach (string query in new[] { "search", "hello", "abc" })
+        {
+            var expected = sorted.Select(term => (Term: term, Offset: offsets[term], Distance: EditDistance(query, term[5..])))
+                .Where(static match => match.Distance <= 2)
+                .OrderBy(static match => match.Term, StringComparer.Ordinal);
+            var matches = reader.GetFuzzyMatches("body\0", query.AsSpan(), 2, int.MaxValue, useCache: false, beforeFstIntersection: null);
+            Assert.Equal(expected, matches.OrderBy(static match => match.Term, StringComparer.Ordinal));
+        }
 
-        // Performance: 10K terms should complete quickly with prefix pruning
-        var sw = System.Diagnostics.Stopwatch.StartNew();
-        for (int i = 0; i < 100; i++)
-            reader.GetFuzzyMatches("body\0", "search".AsSpan(), 2);
-        sw.Stop();
-        _output.WriteLine($"100 fuzzy queries over 10K terms: {sw.ElapsedMilliseconds}ms ({sw.ElapsedMilliseconds / 100.0:F2}ms/query)");
-        Assert.True(sw.ElapsedMilliseconds < 2000, $"100 fuzzy queries took {sw.ElapsedMilliseconds}ms (expected < 2000ms)");
+        static int EditDistance(string a, string b)
+        {
+            var row = Enumerable.Range(0, b.Length + 1).ToArray();
+            for (int i = 1; i <= a.Length; i++)
+            {
+                int diagonal = row[0];
+                row[0] = i;
+                for (int j = 1; j <= b.Length; j++)
+                {
+                    int above = row[j];
+                    row[j] = Math.Min(Math.Min(above, row[j - 1]) + 1, diagonal + (a[i - 1] == b[j - 1] ? 0 : 1));
+                    diagonal = above;
+                }
+            }
+
+            return row[^1];
+        }
     }
 
     /// <summary>
@@ -608,59 +642,42 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
 
     // ── FuzzyCacheKey (cache hit / eviction) ─────────────────────────────────
 
-    /// <summary>
-    /// Verifies that a maxEdits==2 result is returned from cache on a repeated call.
-    /// </summary>
     [Fact(DisplayName = "Fuzzy Matches: MaxEdits 2 Result Is Served From Cache On Second Call")]
     public void FuzzyMatches_MaxEdits2_ResultIsServedFromCacheOnSecondCall()
     {
         var path = DicPath("fuzzy_cache_hit");
-        var terms = new List<string> { "body\0hello", "body\0helo", "body\0world" };
-        terms.Sort(StringComparer.Ordinal);
-        var offsets = new Dictionary<string, long>();
-        for (int i = 0; i < terms.Count; i++) offsets[terms[i]] = i;
-
-        WriteDictionary(path, terms, offsets);
+        WriteDictionary(path, ["body\0hello", "body\0helo", "body\0world"],
+            new Dictionary<string, long> { ["body\0hello"] = 0, ["body\0helo"] = 1, ["body\0world"] = 2 });
         using var reader = TermDictionaryReader.Open(path);
 
         var first = reader.GetFuzzyMatches("body\0", "hello".AsSpan(), 2);
-        var second = reader.GetFuzzyMatches("body\0", "hello".AsSpan(), 2);
 
-        Assert.Equal(first.Count, second.Count);
-        foreach (var m in first)
-            Assert.Contains(second, s => s.Term == m.Term && s.Distance == m.Distance);
+        Assert.Equal([("body\0hello", 0L, 0), ("body\0helo", 1L, 1)], first.OrderBy(static match => match.Distance));
+        Assert.Same(first, reader.GetFuzzyMatches("body\0", "hello".AsSpan(), 2));
+        Assert.NotSame(first, reader.GetFuzzyMatches("body\0", "hello".AsSpan(), 1));
     }
 
-    /// <summary>
-    /// Verifies that the fuzzy cache evicts all entries once MaxFuzzyCacheEntries is exceeded,
-    /// and that subsequent calls still return correct results.
-    /// </summary>
     [Fact(DisplayName = "Fuzzy Matches: Cache Evicts When Max Entries Exceeded")]
     public void FuzzyMatches_Cache_EvictsWhenMaxEntriesExceeded()
     {
-        // MaxFuzzyCacheEntries == 128. The 129th unique (fieldPrefix, query, maxEdits, maxExpansions)
-        // key triggers _fuzzyCache.Clear() before inserting the new entry.
         var path = DicPath("fuzzy_cache_evict");
-        var terms = new List<string>();
-        var offsets = new Dictionary<string, long>();
-        for (int i = 0; i < 10; i++)
-        {
-            var t = $"body\0term{i:D2}";
-            terms.Add(t);
-            offsets[t] = i;
-        }
-        terms.Sort(StringComparer.Ordinal);
-
-        WriteDictionary(path, terms, offsets);
+        var terms = Enumerable.Range(0, 10).Select(static i => $"body\0term{i:D2}").ToList();
+        WriteDictionary(path, terms, terms.Select(static (term, i) => (term, i)).ToDictionary(static x => x.term, static x => (long)x.i));
         using var reader = TermDictionaryReader.Open(path);
 
-        for (int i = 0; i < 130; i++)
-        {
-            // 130 distinct query strings → 130 unique FuzzyCacheKey values.
-            var query = $"term{i:D3}";
-            var results = reader.GetFuzzyMatches("body\0", query.AsSpan(), 2);
-            Assert.True(results.All(m => m.Distance <= 2), $"Query {query}: result exceeded maxEdits");
-        }
+        var first = Find(0);
+        Assert.NotEmpty(first);
+        for (int i = 1; i < 128; i++)
+            Find(i);
+        Assert.Same(first, Find(0));
+
+        // The cache holds 128 entries. One more empties it, so the first query is worked out again.
+        Find(128);
+        var again = Find(0);
+        Assert.NotSame(first, again);
+        Assert.Equal(first, again);
+
+        List<(string Term, long Offset, int Distance)> Find(int i) => reader.GetFuzzyMatches("body\0", $"term{i:D3}".AsSpan(), 2);
     }
 
     // ── GetAllTermsForField edge cases ────────────────────────────────────────
@@ -763,17 +780,14 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
 
     // ── Format version in file ──────────────────────────────────────────────
 
-    /// <summary>
-    /// Verifies the Written File: Has Version Three scenario.
-    /// </summary>
-    [Fact(DisplayName = "Written File: Has Version Three")]
-    public void WrittenFile_HasVersionThree()
+    [Fact(DisplayName = "Written File: Has canonical format version one")]
+    public void WrittenFile_HasVersionOne()
     {
         var path = DicPath("version_check");
         WriteDictionary(path, ["body\0test"], new Dictionary<string, long> { ["body\0test"] = 1 });
 
         using var input = new IndexInput(path);
         using var frame = CodecFileReader.Open(input, CodecCatalog.Default.GetFile("leancorpus.term-dictionary.data"));
-        Assert.Equal(CodecConstants.TermDictionaryVersion, frame.Metadata.FormatVersion);
+        Assert.Equal(1, frame.Metadata.FormatVersion);
     }
 }

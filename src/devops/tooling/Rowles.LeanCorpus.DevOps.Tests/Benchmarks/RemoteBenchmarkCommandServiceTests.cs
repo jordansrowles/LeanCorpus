@@ -65,6 +65,9 @@ public sealed class RemoteBenchmarkCommandServiceTests
         Assert.NotNull(remoteRecord);
         Assert.True(remoteRecord.RemoteTerminationConfirmed);
         Assert.Equal("succeeded", remoteRecord.State);
+        Assert.Equal(3, processRunner.Requests.Count);
+        Assert.All(processRunner.Requests, static request => Assert.Contains("jordan@bench", request.Arguments));
+        Assert.All(processRunner.Requests, request => Assert.Contains(runId.ToString(), request.StandardInputText, StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

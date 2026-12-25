@@ -67,6 +67,33 @@ public sealed class IndexCompatibilityTests : IClassFixture<TestDirectoryFixture
     }
 
     [Fact]
+    public void WriterCompatibilityMode_DecidesWhetherAnOlderFormatOpens()
+    {
+        using var directory = CreateIndex("compat_writer_mode");
+        WriteCodecVersion(directory, "*.nrm", CodecConstants.NormsVersion - 1);
+
+        Assert.Throws<InvalidDataException>(() => new IndexWriter(directory, new IndexWriterConfig()));
+
+        using var writer = new IndexWriter(directory, new IndexWriterConfig
+        {
+            CompatibilityMode = IndexOpenCompatibilityMode.UnsafeIgnoreCompatibility,
+        });
+        Assert.NotEmpty(writer.CommittedSegments);
+    }
+
+    [Fact]
+    public void Check_OlderReadableCodec_WhenOlderFormatsNotAllowed_ReturnsMigrationRequired()
+    {
+        using var directory = CreateIndex("compat_not_allowed");
+        WriteCodecVersion(directory, "*.nrm", CodecConstants.NormsVersion - 1);
+
+        var result = IndexCompatibility.Check(directory, new IndexCompatibilityOptions { AllowSupportedOlderFormats = false });
+
+        Assert.Equal(IndexCompatibilityStatus.MigrationRequired, result.Status);
+        Assert.False(result.CanRead);
+    }
+
+    [Fact]
     public void Check_OlderReadableCodec_WhenCurrentFormatsRequired_ReturnsMigrationRequired()
     {
         using var directory = CreateIndex("compat_required");
@@ -247,6 +274,7 @@ public sealed class IndexCompatibilityTests : IClassFixture<TestDirectoryFixture
 
     private static void WriteCodecVersion(MMapDirectory directory, string pattern, int version)
     {
+        OldIndexFormat.RemoveFileRecords(directory.DirectoryPath);
         var path = Directory.GetFiles(directory.DirectoryPath, pattern).Single();
         byte[] body;
         using (var input = new IndexInput(path))

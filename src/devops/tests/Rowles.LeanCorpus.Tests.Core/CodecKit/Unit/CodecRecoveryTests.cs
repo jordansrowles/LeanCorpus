@@ -226,29 +226,18 @@ public sealed class CodecRecoveryTests
     [Fact(DisplayName = "CodecRecovery.ScanFrames: Corrupt byte produces failure, then next offset tried")]
     public void ScanFrames_CorruptByte_ThenNextOffset()
     {
-        // Valid frame (4 bytes) + garbage (1 byte) + valid frame (4 bytes)
-        byte[] data = new byte[9];
-        BitConverter.TryWriteBytes(data.AsSpan(0, 4), 1);   // valid
-        data[4] = 0xFF;                                       // garbage
-        BitConverter.TryWriteBytes(data.AsSpan(5, 4), 2);   // valid
+        // Two checksummed frames with one stray byte between them. A plain integer would decode
+        // from any four bytes, so only a frame that can be refused shows the scan recovering.
+        var codec = Codec.WithChecksum(Codec.Int32LE, ChecksumAlgorithms.Crc32, ChecksumPlacement.Trailer);
+        byte[] first = Codec.EncodeToArray(codec, 1);
+        byte[] second = Codec.EncodeToArray(codec, 2);
+        Assert.Equal(8, first.Length);
 
-        var source = new ReadOnlySequence<byte>(data);
-        IReadOnlyList<FrameScanResult<int>> results = CodecRecovery.ScanFrames(source, Codec.Int32LE);
+        var results = CodecRecovery.ScanFrames(new ReadOnlySequence<byte>([.. first, 0xFF, .. second]), codec);
 
-        // At least 2 results: first frame succeeds, and there's at least one failure
-        Assert.True(results.Count >= 2);
-
-        Assert.True(results[0].Success);
-        Assert.Equal(0, results[0].Offset);
+        Assert.Equal([(0L, true), (8L, false), (9L, true)], results.Select(static r => ((long)r.Offset, r.Success)));
         Assert.Equal(1, results[0].Value);
-
-        // Offsets must be strictly increasing
-        for (int i = 1; i < results.Count; i++)
-            Assert.True(results[i].Offset > results[i - 1].Offset,
-                $"Expected offset[{i}] > offset[{i - 1}], got {results[i].Offset} <= {results[i - 1].Offset}");
-
-        // At least one failure exists (from the corrupt byte)
-        Assert.Contains(results, r => !r.Success);
+        Assert.Equal(2, results[2].Value);
     }
 
     // ═══════════════════════════════════════════════════
@@ -398,24 +387,13 @@ public sealed class CodecRecoveryTests
     [Fact(DisplayName = "CodecRecovery.ScanFrames: Failure advances position by one byte")]
     public void ScanFrames_FailureAdvancesByOne()
     {
-        // 5 bytes: last 4 bytes form a valid frame, first byte is spurious
-        byte[] data = new byte[5];
-        data[0] = 0xFF;                                       // garbage
-        BitConverter.TryWriteBytes(data.AsSpan(1, 4), 42);   // valid at offset 1
+        // Three stray bytes before a checksummed frame: each is refused in turn.
+        var codec = Codec.WithChecksum(Codec.Int32LE, ChecksumAlgorithms.Crc32, ChecksumPlacement.Trailer);
 
-        var source = new ReadOnlySequence<byte>(data);
-        IReadOnlyList<FrameScanResult<int>> results = CodecRecovery.ScanFrames(source, Codec.Int32LE);
+        var results = CodecRecovery.ScanFrames(new ReadOnlySequence<byte>([0xFF, 0xFE, 0xFD, .. Codec.EncodeToArray(codec, 42)]), codec);
 
-        // At least 1 result: the first frame may succeed or fail depending on byte interpretation
-        Assert.True(results.Count >= 1);
-
-        // Offsets must be strictly increasing
-        for (int i = 1; i < results.Count; i++)
-            Assert.True(results[i].Offset > results[i - 1].Offset,
-                $"Expected offset[{i}] > offset[{i - 1}], got {results[i].Offset} <= {results[i - 1].Offset}");
-
-        // At least one failure exists (garbage byte causes issues)
-        Assert.Contains(results, r => !r.Success);
+        Assert.Equal([(0L, false), (1L, false), (2L, false), (3L, true)], results.Select(static r => ((long)r.Offset, r.Success)));
+        Assert.Equal(42, results[3].Value);
     }
 
     // ═══════════════════════════════════════════════════

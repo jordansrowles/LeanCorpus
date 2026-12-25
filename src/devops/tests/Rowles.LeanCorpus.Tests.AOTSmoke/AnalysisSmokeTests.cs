@@ -825,6 +825,7 @@ public class AnalysisSmokeTests
     [Fact]
     public void AnalyserFactory_CreatesAllSupportedLanguages()
     {
+        Assert.Equal("ar de en es fr it ja km ko lo my nl pt ru sk th zh", string.Join(' ', AnalyserFactory.SupportedLanguages.Order(StringComparer.Ordinal)));
         foreach (var lang in AnalyserFactory.SupportedLanguages)
         {
             try

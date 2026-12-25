@@ -1,4 +1,7 @@
+using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Rowles.LeanCorpus.Cli;
 using Rowles.LeanCorpus.Cli.Creation;
 using Rowles.LeanCorpus.Cli.Rendering;
@@ -203,6 +206,13 @@ public sealed class WorkbenchCommandsTests : IClassFixture<TestDirectoryFixture>
         Assert.Empty(diffError.ToString());
         using JsonDocument diff = JsonDocument.Parse(diffOutput.ToString());
         Assert.True(diff.RootElement.GetProperty("LogicalEquivalent").GetBoolean());
+        using (var searcher = new IndexSearcher(new MMapDirectory(destination)))
+            Assert.Equal(8, searcher.Stats.LiveDocCount);
+
+        // The comparison has to be able to fail: another seed gives other documents.
+        string other = Path.Combine(_fixture.Path, "workbench-reproduce-other");
+        Assert.Equal(CliExitCodes.Success, IndexCheckerCli.Run(["create", "preset", "search-small", other, "--seed", "988", "--count", "8"], createOutput, createError));
+        Assert.NotEqual(IndexFingerprinter.Calculate(source).LogicalFingerprint, IndexFingerprinter.Calculate(other).LogicalFingerprint);
     }
 
     [Fact(DisplayName = "Workbench: corruption writes deterministic manifest without changing source")]
@@ -266,23 +276,61 @@ public sealed class WorkbenchCommandsTests : IClassFixture<TestDirectoryFixture>
         string path = Path.Combine(_fixture.Path, "workbench-workload");
         using var createOutput = new StringWriter();
         using var createError = new StringWriter();
-        using var replayOutput = new StringWriter();
-        using var replayError = new StringWriter();
 
         int createExit = IndexCheckerCli.Run(
-            ["create", "workload", path, "--seed", "42", "--count", "8", "--queries", "8", "--json"], createOutput, createError);
-        int replayExit = IndexCheckerCli.Run(["search", "replay", path, "--json"], replayOutput, replayError);
+            ["create", "workload", path, "--seed", "42", "--count", "64", "--queries", "16", "--json"], createOutput, createError);
 
         Assert.Equal(CliExitCodes.Success, createExit);
-        Assert.Equal(CliExitCodes.Success, replayExit);
         Assert.Empty(createError.ToString());
-        Assert.Empty(replayError.ToString());
-        using JsonDocument replay = JsonDocument.Parse(replayOutput.ToString());
-        Assert.Equal(8, replay.RootElement.GetProperty("QueryCount").GetInt32());
-        Assert.Equal(0, replay.RootElement.GetProperty("FailureCount").GetInt32());
-        Assert.Equal(0, replay.RootElement.GetProperty("ResultDifferenceCount").GetInt32());
         Assert.True(File.Exists(Path.Combine(path, "dataset", "manifest.json")));
         Assert.True(File.Exists(Path.Combine(path, "recipe.json")));
+
+        // Work out from the dataset itself which documents each query must find.
+        string[] bodies = [.. File.ReadLines(Path.Combine(path, "dataset", "records.ndjson"))
+            .Select(static line => JsonNode.Parse(line)!["body"]!.GetValue<string>())];
+        Assert.Equal(64, bodies.Length);
+        string expectedPath = Path.Combine(path, "expected.json");
+        JsonArray expected = JsonNode.Parse(File.ReadAllText(expectedPath))!.AsArray();
+        string[] queries = [.. File.ReadLines(Path.Combine(path, "queries.jsonl"))
+            .Select(static line => JsonNode.Parse(line)!["query"]!.GetValue<string>())];
+        Assert.Equal((16, 16), (queries.Length, expected.Count));
+        for (int i = 0; i < queries.Length; i++)
+        {
+            int[] matching = [.. Enumerable.Range(0, 64).Where(doc => Matches(bodies[doc], queries[i]))];
+            int[] recorded = [.. expected[i]!["documentIds"]!.AsArray().Select(static id => id!.GetValue<int>())];
+            Assert.Equal(Math.Min(10, matching.Length), recorded.Length);
+            Assert.Subset(matching.ToHashSet(), recorded.ToHashSet());
+        }
+
+        Assert.Equal((CliExitCodes.Success, 0), Replay());
+        var changed = expected.First(static entry => entry!["documentIds"]!.AsArray().Count > 1)!["documentIds"]!.AsArray();
+        changed.RemoveAt(0);
+        File.WriteAllText(expectedPath, expected.ToJsonString());
+        Assert.Equal((CliExitCodes.ValidationErrors, 1), Replay());
+
+        (int ExitCode, int Differences) Replay()
+        {
+            using var output = new StringWriter();
+            using var error = new StringWriter();
+            int exitCode = IndexCheckerCli.Run(["search", "replay", path, "--json"], output, error);
+            Assert.Empty(error.ToString());
+            using JsonDocument replay = JsonDocument.Parse(output.ToString());
+            Assert.Equal(16, replay.RootElement.GetProperty("QueryCount").GetInt32());
+            Assert.Equal(0, replay.RootElement.GetProperty("FailureCount").GetInt32());
+            return (exitCode, replay.RootElement.GetProperty("ResultDifferenceCount").GetInt32());
+        }
+
+        static bool Matches(string body, string query)
+        {
+            string text = " " + string.Join(' ', Regex.Matches(body.ToLowerInvariant(), "[a-z0-9]+", RegexOptions.None, TimeSpan.FromSeconds(10)).Select(static m => m.Value)) + " ";
+            return query switch
+            {
+                "\"new york\"" => text.Contains(" new york ", StringComparison.Ordinal),
+                "govern*" => text.Contains(" govern", StringComparison.Ordinal),
+                "government AND public" => text.Contains(" government ", StringComparison.Ordinal) && text.Contains(" public ", StringComparison.Ordinal),
+                _ => text.Contains($" {query} ", StringComparison.Ordinal),
+            };
+        }
     }
 
     [Fact(DisplayName = "Workbench: custom schema recipe reproduces logical content")]
@@ -325,6 +373,29 @@ public sealed class WorkbenchCommandsTests : IClassFixture<TestDirectoryFixture>
         Assert.True(diff.RootElement.GetProperty("LogicalEquivalent").GetBoolean());
         Assert.True(File.Exists(Path.Combine(source, ".leancorpus", "schema.json")));
         Assert.True(File.Exists(Path.Combine(source, ".leancorpus", "dataforge-manifest.json")));
+
+        // The diff only says the two agree, so compare the first with the records it was made from.
+        JsonNode[] records = [.. File.ReadLines(Path.Combine(source, ".leancorpus", "dataforge", "records.ndjson"))
+            .Select(static line => JsonNode.Parse(line)!)];
+        Assert.Equal(8, records.Length);
+        using var directory = new MMapDirectory(source);
+        using var searcher = new IndexSearcher(directory);
+        var reader = Assert.Single(searcher.GetSegmentReaders());
+        Assert.Equal(8, reader.MaxDoc);
+        for (int doc = 0; doc < 8; doc++)
+        {
+            var stored = searcher.GetStoredFields(doc);
+            Assert.Equal(records[doc]["title"]!.GetValue<string>(), Assert.Single(stored["title"]));
+            Assert.Equal(records[doc]["category"]!.GetValue<string>(), Assert.Single(stored["category"]));
+            double price = records[doc]["priceMinor"]!.GetValue<double>();
+            Assert.Equal(price, double.Parse(Assert.Single(stored["price"]), CultureInfo.InvariantCulture));
+            Assert.True(reader.TryGetNumericValue("price", doc, out double indexedPrice));
+            Assert.Equal(price, indexedPrice);
+            Assert.Equal(8, reader.GetVector("embedding", doc)!.Length);
+            var place = new GeoDistanceQuery("location", records[doc]["latitudeE6"]!.GetValue<double>() / 1_000_000d,
+                records[doc]["longitudeE6"]!.GetValue<double>() / 1_000_000d, 10);
+            Assert.Contains(searcher.Search(place, 8).ScoreDocs, hit => hit.DocId == doc);
+        }
     }
 
     [Fact(DisplayName = "Workbench: mutation and fixture packaging preserve the source index")]
@@ -334,7 +405,7 @@ public sealed class WorkbenchCommandsTests : IClassFixture<TestDirectoryFixture>
         string destination = Path.Combine(_fixture.Path, "workbench-mutated-copy");
         string package = Path.Combine(_fixture.Path, "workbench-fixture.lcf");
         string unpacked = Path.Combine(_fixture.Path, "workbench-fixture-unpacked");
-        string fingerprint = IndexFingerprinter.Calculate(source).PhysicalFingerprint;
+        string[] before = DescribeFiles(source);
         using var mutateOutput = new StringWriter();
         using var mutateError = new StringWriter();
         using var packOutput = new StringWriter();
@@ -352,10 +423,15 @@ public sealed class WorkbenchCommandsTests : IClassFixture<TestDirectoryFixture>
         Assert.Empty(mutateError.ToString());
         Assert.Empty(packError.ToString());
         Assert.Empty(unpackError.ToString());
-        Assert.Equal(fingerprint, IndexFingerprinter.Calculate(source).PhysicalFingerprint);
+        Assert.Equal(before, DescribeFiles(source));
         Assert.True(File.Exists(Path.Combine(destination, ".leancorpus", "mutation.json")));
-        Assert.True(File.Exists(Path.Combine(unpacked, "segments_1")) || Directory.EnumerateFiles(unpacked).Any());
+        Assert.NotEqual(IndexFingerprinter.Calculate(source).PhysicalFingerprint, IndexFingerprinter.Calculate(destination).PhysicalFingerprint);
+        Assert.Equal(IndexFingerprinter.Calculate(destination).PhysicalFingerprint, IndexFingerprinter.Calculate(unpacked).PhysicalFingerprint);
     }
+
+    private static string[] DescribeFiles(string root)
+        => Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)
+            .Select(file => $"{Path.GetRelativePath(root, file)}={Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(file)))}").ToArray();
 
     [Fact(DisplayName = "Workbench: logical fingerprint includes per-document indexed terms")]
     public void Fingerprint_DistinguishesTermAssignmentsWithoutStoredFields()

@@ -43,22 +43,18 @@ public sealed class PackedIntCodecTests
         }
     }
 
-    /// <summary>
-    /// 128 zeros should produce numBits = 0 and a single-byte output.
-    /// Round-trip must restore all zeros.
-    /// </summary>
     [Fact(DisplayName = "Pack: Unpack All Zeros")]
     public void Pack_Unpack_AllZeros()
     {
         var values = new int[PackedIntCodec.BlockSize];
+        var output = new byte[1 + 32 * 16];
+        output.AsSpan().Fill(0xFF);
 
-        var output = new byte[1 + 32 * 16]; // worst-case buffer
-        int bytesWritten = PackedIntCodec.Pack(values, output);
-
-        Assert.Equal(1, bytesWritten);
+        Assert.Equal(1, PackedIntCodec.Pack(values, output));
         Assert.Equal(0, output[0]);
 
-        var unpacked = new int[PackedIntCodec.BlockSize];
+        // Callers reuse the array, so it holds the last block's values.
+        var unpacked = Enumerable.Repeat(7, PackedIntCodec.BlockSize).ToArray();
         PackedIntCodec.Unpack(ReadOnlySpan<byte>.Empty, numBits: 0, unpacked);
 
         Assert.Equal(values, unpacked);
@@ -280,12 +276,16 @@ public sealed class PackedIntCodecTests
     /// <summary>
     /// Verifies corrupt delta data that overflows during prefix-sum integration is rejected.
     /// </summary>
-    [Fact(DisplayName = "Unpack Delta: Overflow Throws InvalidDataException")]
-    public void UnpackDelta_Overflow_ThrowsInvalidDataException()
+    [Theory(DisplayName = "Unpack Delta: Overflow Throws InvalidDataException")]
+    [InlineData(int.MaxValue, 1, 0)]
+    [InlineData(int.MaxValue, int.MaxValue, 5)]
+    public void UnpackDelta_Overflow_ThrowsInvalidDataException(int first, int second, int third)
     {
+        // The last row wraps past zero again, so the final sum looks valid and only the middle ones do not.
         var deltas = new int[PackedIntCodec.BlockSize];
-        deltas[0] = int.MaxValue;
-        deltas[1] = 1;
+        deltas[0] = first;
+        deltas[1] = second;
+        deltas[2] = third;
         var packed = new byte[1 + 32 * 16];
         int bytesWritten = PackedIntCodec.Pack(deltas, packed);
         int numBits = packed[0];

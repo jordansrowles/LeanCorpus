@@ -499,28 +499,20 @@ public sealed class IndexValidatorGapsTests : IDisposable
         writer.Commit();
         writer.DeleteDocuments(new TermQuery("body", "delete"));
         writer.Commit();
+        var options = new IndexCheckOptions { VerifyLiveDocs = true };
+        Assert.Empty(IndexValidator.Check(mmap, options).DetailedIssues);
 
-        // Corrupt the .del file to record the wrong live count
-        var delFiles = Directory.GetFiles(mmap.DirectoryPath, "*_gen_*.del");
-        if (delFiles.Length == 0)
-            return; // No gen-based del file; skip
+        // A valid file that deletes two documents, where the commit says one is deleted.
+        string delPath = Assert.Single(Directory.GetFiles(mmap.DirectoryPath, "*_gen_*.del"));
+        var twoDeleted = new LiveDocs(3);
+        twoDeleted.Delete(1);
+        twoDeleted.Delete(2);
+        File.Delete(delPath);
+        LiveDocs.Serialise(delPath, twoDeleted);
 
-        var delPath = delFiles[0];
-        var bytes = File.ReadAllBytes(delPath);
-        if (bytes.Length >= 8)
-        {
-            // Overwrite the LiveCount field (bytes 4-7) with a wrong value
-            bytes[4] = 0xFF;
-            bytes[5] = 0xFF;
-            File.WriteAllBytes(delPath, bytes);
-        }
-
-        var result = IndexValidator.Check(mmap,
-            new IndexCheckOptions { VerifyLiveDocs = true });
-
-        Assert.Contains(result.DetailedIssues,
-            i => i.Code == IndexCheckIssueCodes.DeletionLiveCountMismatch
-              || i.Code == IndexCheckIssueCodes.DeletionFileUnreadable);
+        var issue = Assert.Single(IndexValidator.Check(mmap, options).DetailedIssues);
+        Assert.Equal(IndexCheckIssueCodes.DeletionLiveCountMismatch, issue.Code);
+        Assert.Equal(Path.GetFileName(delPath), issue.FileName);
     }
 
     // CheckVectorHeader: invalid magic

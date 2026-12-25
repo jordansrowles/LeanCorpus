@@ -87,6 +87,11 @@ internal static class IndexRepairRecommendations
             IndexCheckIssueCodes.PostingsReadFailure =>
                 ["Restore postings and term dictionary files from backup, rebuild the affected segment, or run codec migration when the postings format is older and supported."],
 
+            IndexCheckIssueCodes.NormsReadFailure or
+            IndexCheckIssueCodes.NumericIndexReadFailure or
+            IndexCheckIssueCodes.SpatialIndexReadFailure =>
+                ["Restore the file from a backup of the same commit, or rebuild the affected segment from source documents."],
+
             IndexCheckIssueCodes.TermVectorsReadFailure =>
                 ["Restore term-vector files from backup, or rebuild the affected segment from source documents."],
 
@@ -99,6 +104,9 @@ internal static class IndexRepairRecommendations
 
             IndexCheckIssueCodes.UnsupportedMigrationPath =>
                 ["Restore from backup or rebuild the affected segment because this build cannot rewrite the old codec format automatically."],
+
+            IndexCheckIssueCodes.OrphanFile =>
+                ["The index does not need this file. Opening the index with a writer removes unused segment files."],
 
             IndexCheckIssueCodes.StaleTemporaryFile =>
                 ["Confirm no writer or migration is running, then remove the stale temporary file."],

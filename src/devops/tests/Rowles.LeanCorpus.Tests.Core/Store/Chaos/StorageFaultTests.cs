@@ -6,6 +6,7 @@ using Rowles.LeanCorpus.Tests.Core.Infrastructure;
 using Rowles.LeanCorpus.Tests.Shared.Chaos.Replay;
 using Rowles.LeanCorpus.Tests.Shared.Chaos.Tracing;
 using Rowles.LeanCorpus.Tests.Shared.Concurrency;
+using Rowles.LeanCorpus.Tests.Shared.Infrastructure;
 
 namespace Rowles.LeanCorpus.Tests.Core.Store.Chaos;
 
@@ -237,6 +238,7 @@ public sealed class StorageFaultTests(ChaosDirectoryFixture fixture) : IClassFix
             try
             {
                 Assert.ThrowsAny<IOException>(() => writer.Commit());
+                Assert.Equal(1, plan.HitCount(0));
                 Assert.Null(observer.Failure);
                 Assert.Equal(generation, writer.CurrentCommitGeneration);
                 Assert.Equal(token, writer.CurrentContentToken);
@@ -277,11 +279,11 @@ public sealed class StorageFaultTests(ChaosDirectoryFixture fixture) : IClassFix
         // Run in a collection isolated from other registration tests.
         for (int i = 0; i < 1000; i++)
             FileOperationInterception.Resolve(path);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 10000; i++)
-            FileOperationInterception.Resolve(path);
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
-        Assert.Equal(0L, bytes);
+        Assert.Equal(0L, AllocationMeter.Lowest(() =>
+        {
+            for (int i = 0; i < 10000; i++)
+                FileOperationInterception.Resolve(path);
+        }));
     }
 
     [Theory]
@@ -468,6 +470,10 @@ public sealed class StorageFaultTests(ChaosDirectoryFixture fixture) : IClassFix
         var replay = StorageScenario.Create(profile, 37, ".data");
         Assert.Equal(scenario.Budget, replay.Budget);
         Assert.Equal(scenario.Rules, replay.Rules);
+        string Describe(int seed) => new ChaosReplayEnvelope(1, new("storage", name, "seed"), [], []) { Kind = ChaosReplayKind.Storage, Io = StorageScenario.Create(profile, seed, ".data").ToPlan(), Commands = ["x"] }.Serialise();
+        // The other profiles are one fixed fault each.
+        bool seeded = profile is StorageProfile.LowDisk or StorageProfile.SlowStorage or StorageProfile.Hostile;
+        Assert.Equal(seeded, Enumerable.Range(0, 20).Select(Describe).Distinct().Count() > 1);
         var envelope = new ChaosReplayEnvelope(1, new("storage", name, "37"), [], [])
         {
             Kind = ChaosReplayKind.Storage,

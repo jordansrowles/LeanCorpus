@@ -112,8 +112,9 @@ public sealed class IndexOpenGuardTests : IClassFixture<TestDirectoryFixture>
         // Write a truncated file: version byte only, no body length.
         File.WriteAllBytes(segPath, [0x01]);
 
-        Assert.ThrowsAny<Exception>(() =>
+        var error = Assert.Throws<InvalidDataException>(() =>
             IndexOpenGuard.EnsureCanOpenSegments(dir, ["seg_0"], IndexOpenCompatibilityMode.Strict, forWriting: true));
+        Assert.Contains("seg_0.dic", error.Message, StringComparison.Ordinal);
     }
 
     [Fact(DisplayName = "EnsureCanOpenSegments: writer rejects unreadable file")]
@@ -124,14 +125,15 @@ public sealed class IndexOpenGuardTests : IClassFixture<TestDirectoryFixture>
 
         var dir = new MMapDirectory(SubDir(nameof(EnsureCanOpenSegments_UnreadableFile_ForWriting_Throws)));
         var segPath = Path.Combine(dir.DirectoryPath, "seg_0.dic");
-        WriteCodecFile(segPath, CodecFormats.TermDictionary, CodecConstants.TermDictionaryVersion, [0x01]);
+        CodecFileWriter.WriteAtomically(segPath, CodecCatalog.Default.GetFile("leancorpus.term-dictionary.data"), durable: false, static body => body.WriteByte(1));
+        IndexOpenGuard.EnsureCanOpenSegments(dir, ["seg_0"], IndexOpenCompatibilityMode.Strict, forWriting: true);
 
         // Make the file unreadable.
         File.SetUnixFileMode(segPath, UnixFileMode.None);
 
         try
         {
-            Assert.ThrowsAny<Exception>(() =>
+            Assert.Throws<UnauthorizedAccessException>(() =>
                 IndexOpenGuard.EnsureCanOpenSegments(dir, ["seg_0"], IndexOpenCompatibilityMode.Strict, forWriting: true));
         }
         finally

@@ -14,6 +14,13 @@ public sealed record IndexMigrationMarker
     /// <summary>Gets the staging directory.</summary>
     public required string StagingDirectory { get; init; }
 
+    /// <summary>
+    /// Identifies the staging directory this migration created, so that no other directory at the same path is removed.
+    /// Null in markers written before 4.3.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonInclude]
+    internal string? StagingOwner { get; init; }
+
     /// <summary>Gets the source commit generation at migration start.</summary>
     public int? SourceCommitGeneration { get; init; }
 

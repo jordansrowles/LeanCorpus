@@ -218,6 +218,7 @@ public sealed class PostingsStorePropertyTests
     {
         byte[] bytes = input.Get;
         var documents = new List<LeanDocument>();
+        var wordsById = new List<string[]>();
         for (int start = 0; start < bytes.Length; start += 4)
         {
             int length = 1 + ByteAt(bytes, start) % 6;
@@ -228,12 +229,34 @@ public sealed class PostingsStorePropertyTests
             document.Add(new StringField("id", documents.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), stored: true));
             document.Add(new TextField("body", string.Join(' ', words)));
             documents.Add(document);
+            wordsById.Add(words);
         }
 
         using var directory = new StateMachineTestDirectory();
         string reference = DescribeConcurrentIndex(directory.CreateChildPath("p1"), documents, 1);
+        Assert.Equal(DescribeExpectedIndex(wordsById), System.Text.RegularExpressions.Regex.Replace(reference, "@[^,\n]+", "", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(10)));
         Assert.Equal(reference, DescribeConcurrentIndex(directory.CreateChildPath("p2"), documents, 2));
         Assert.Equal(reference, DescribeConcurrentIndex(directory.CreateChildPath("p4"), documents, 4));
+    }
+
+    /// <summary>Works out from the words alone what <see cref="DescribeConcurrentIndex"/> must report, without scores.</summary>
+    private static string DescribeExpectedIndex(List<string[]> wordsById)
+    {
+        var lines = new List<string>
+        {
+            $"live={wordsById.Count}",
+            $"bodyLength={wordsById.Sum(static words => words.Length)}",
+        };
+        foreach (string term in ProducerVocabulary.Order(StringComparer.Ordinal))
+        {
+            string[] ids = [.. wordsById.Index()
+                .Where(entry => entry.Item.Contains(term))
+                .Select(static entry => entry.Index.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                .OrderBy(static id => id + "@", StringComparer.Ordinal)];
+            lines.Add($"{term}:{ids.Length}:{string.Join(',', ids)}");
+        }
+
+        return string.Join('\n', lines);
     }
 
     private static string DescribeConcurrentIndex(string path, IReadOnlyList<LeanDocument> documents, int producers)

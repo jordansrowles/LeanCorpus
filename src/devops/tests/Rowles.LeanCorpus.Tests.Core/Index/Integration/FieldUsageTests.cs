@@ -84,6 +84,19 @@ public sealed class FieldUsageTests : IDisposable
 
     #region Enforcement
 
+    [Fact(DisplayName = "Field usage: an index sort field keeps the schema's default usage")]
+    public void IndexSortField_KeepsTheDefaultUsage()
+    {
+        string path = Write(nameof(IndexSortField_KeepsTheDefaultUsage), new IndexSchema { DefaultUsage = FieldUsage.Facet },
+            indexSort: new IndexSort(new SortField(SortFieldType.String, "tag")));
+
+        using var searcher = new IndexSearcher(new MMapDirectory(path));
+        var reader = Assert.Single(searcher.GetSegmentReaders());
+        Assert.Equal(FieldUsage.Sort | FieldUsage.Facet, reader.Info.FieldUsages!["tag"]);
+        Assert.True(reader.HasSortedDocValues("tag"));
+        Assert.True(reader.HasSortedSetDocValues("tag"));
+    }
+
     [Fact(DisplayName = "Field usage: sort, facet, collapse and aggregate refuse undeclared fields")]
     public void UndeclaredFields_AreRefusedByEveryConsumer()
     {
@@ -502,6 +515,7 @@ public sealed class FieldUsageTests : IDisposable
     private string WriteAndEditSegment(string name, Action<JsonObject> edit, bool removeMap = false)
     {
         string path = Write(name, schema: null);
+        OldIndexFormat.RemoveFileRecords(path);
         string segment = Directory.GetFiles(path, "*.seg").Single();
         var json = JsonNode.Parse(File.ReadAllText(segment))!.AsObject();
         string key = json.Select(static pair => pair.Key)

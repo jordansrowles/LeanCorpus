@@ -49,17 +49,22 @@ public sealed class IndexRecoveryStateMachineTests
         harness.AssertCommitted(fallback.History.Latest.Documents);
     }
 
-    [Fact(DisplayName = "Index recovery promotes a prepared pending commit")]
-    public void Recovery_promotes_prepared_commit_after_writer_restart()
+    [Fact(DisplayName = "Index recovery abandons a prepared commit that was never committed")]
+    public void Recovery_abandons_prepared_commit_after_writer_restart()
     {
         using var harness = new IndexRecoveryHarness();
         var model = IndexRecoveryModel.Empty;
-        var document = ModelDocument.Create(0);
+        var committed = ModelDocument.Create(0);
+        var prepared = ModelDocument.Create(1);
 
-        harness.Add(document);
-        model = model.Add(document);
-        harness.PrepareCommitAndReopen();
+        harness.Add(committed);
+        model = model.Add(committed);
+        harness.Commit();
         model = model.Commit();
+        harness.Add(prepared);
+        model = model.Add(prepared);
+        harness.PrepareCommitAndReopen();
+        model = model.Reopen();
 
         var recovery = harness.InspectRecovery();
         Assert.Equal(model.History.Latest.Generation, recovery.Generation);

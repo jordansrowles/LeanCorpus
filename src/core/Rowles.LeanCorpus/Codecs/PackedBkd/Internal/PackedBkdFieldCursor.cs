@@ -109,7 +109,7 @@ internal sealed class PackedBkdFieldCursor : IDisposable
         }
     }
 
-    internal void DeepValidate()
+    internal void DeepValidate(int documentCount)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         byte[] minimum = _metadata.RootMinimum.ToArray();
@@ -127,6 +127,8 @@ internal sealed class PackedBkdFieldCursor : IDisposable
             throw new InvalidDataException($"Packed BKD field '{_fieldName}' tree metadata is inconsistent.");
         if (documents.Count != _metadata.DocumentCount)
             throw new InvalidDataException($"Packed BKD field '{_fieldName}' document count is inconsistent.");
+        if (documents.Any(docId => (uint)docId >= (uint)documentCount))
+            throw new InvalidDataException($"Packed BKD field '{_fieldName}' refers to a document outside the segment.");
     }
 
     public void Dispose()

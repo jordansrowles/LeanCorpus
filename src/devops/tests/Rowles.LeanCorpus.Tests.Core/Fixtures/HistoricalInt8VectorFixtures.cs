@@ -11,6 +11,7 @@ internal static class HistoricalInt8VectorFixtures
 {
     internal static SegmentInfo[] ReplaceFloat32SegmentsWithV3Tag1(string directoryPath, string fieldName)
     {
+        OldIndexFormat.RemoveFileRecords(directoryPath);
         using var directory = new MMapDirectory(directoryPath);
         SegmentInfo[] segments = IndexRecovery.RecoverLatestCommit(directoryPath, cleanupOrphans: false)!
             .SegmentInfos

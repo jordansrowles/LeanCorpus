@@ -18,7 +18,7 @@ permissions:
 jobs:
   stryker:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 340
     steps:
       - uses: actions/checkout@v6
         with:
@@ -30,7 +30,7 @@ jobs:
             11.0.x
       - run: pwsh -NoProfile -File ./devops.ps1 bootstrap
       - name: Run the scoped Core profile
-        timeout-minutes: 160
+        timeout-minutes: 300
         env:
           TARGET: ${{ inputs.file }}
           SERIAL: ${{ inputs.serial }}

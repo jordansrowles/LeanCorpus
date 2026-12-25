@@ -26,6 +26,7 @@ public sealed class AnalysisIdentityTests
         var analyser = lexicon is null ? AnalyserFactory.Create(language) : AnalyserFactory.CreateWithLexicon(language, lexicon);
         string expected = lexicon is null ? AnalyserFactory.GetDefaultAnalysisId(language) : AnalyserFactory.GetAnalysisId(language, lexicon);
 
+        Assert.Contains(lexicon is null ? $"/{language}/" : $"/{language}-lexicon/", expected, StringComparison.Ordinal);
         Assert.Equal(expected, AnalysisIdentity.Of(analyser));
         Assert.Equal(expected, AnalysisIdentity.Of(((IThreadLocalAnalyser)analyser).CreateThreadLocalAnalyser()));
         Assert.IsType<LanguageAnalyser>(analyser);
@@ -96,6 +97,7 @@ public sealed class AnalysisIdentityTests
     [Fact]
     public void Assign_RejectsOverlongAndNullArguments()
     {
+        Assert.Equal(256, AnalysisIdentity.MaxLength);
         Assert.Throws<ArgumentException>(() => AnalysisIdentity.Assign(new StandardAnalyser(), new string('x', AnalysisIdentity.MaxLength + 1)));
         Assert.Equal(AnalysisIdentity.MaxLength, AnalysisIdentity.Of(AnalysisIdentity.Assign(new StandardAnalyser(), new string('x', AnalysisIdentity.MaxLength)))!.Length);
         Assert.Throws<ArgumentNullException>(() => AnalysisIdentity.Assign(new StandardAnalyser(), null!));

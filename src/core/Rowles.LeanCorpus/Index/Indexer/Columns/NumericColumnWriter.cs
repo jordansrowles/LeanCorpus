@@ -15,7 +15,9 @@ internal static class NumericColumnWriter
         if (source.NumericColumns.Count > 0)
         {
             WriteIndex(path + ".num", NumericIndexCodec.DoubleDescriptor, source.NumericColumns, BitConverter.DoubleToInt64Bits);
-            BKDWriter.Write(path + ".bkd", Points(source.NumericColumns), leafSize);
+            var points = Points(source.NumericColumns);
+            SegmentFlusher.AddCompanionPoints(source.NumericExtraPoints, points, docCount);
+            BKDWriter.Write(path + ".bkd", points, leafSize);
             WriteValues(path + ".dvn", DocValuesCodecFiles.Numeric, path + ".dsn", DocValuesCodecFiles.SortedNumeric,
                 source.NumericColumns, docCount, NumericDocValuesWriter.WriteFieldBlock, SortedNumericDocValuesWriter.WritePackedDoubles);
         }
@@ -23,7 +25,9 @@ internal static class NumericColumnWriter
         if (source.Int64Columns.Count > 0)
         {
             WriteIndex(path + ".numl", NumericIndexCodec.Int64Descriptor, source.Int64Columns, static value => value);
-            Int64BKDWriter.Write(path + ".bkdl", Points(source.Int64Columns), leafSize);
+            var points = Points(source.Int64Columns);
+            SegmentFlusher.AddCompanionPoints(source.Int64ExtraPoints, points, docCount);
+            Int64BKDWriter.Write(path + ".bkdl", points, leafSize);
             WriteValues(path + ".dvnl", DocValuesCodecFiles.Int64, path + ".dsnl", DocValuesCodecFiles.Int64SortedNumeric,
                 source.Int64Columns, docCount, Int64DocValuesWriter.WriteFieldBlock, Int64SortedNumericDocValuesWriter.WritePackedInt64s);
         }

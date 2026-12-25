@@ -356,6 +356,9 @@ public sealed class IndexFormatInspectorTests : IClassFixture<TestDirectoryFixtu
 
         var looseFormats = GetLogicalFormats(loose);
         var compoundFormats = GetLogicalFormats(compound);
+        Assert.Contains(looseFormats, static format => format.StartsWith(".dic|", StringComparison.Ordinal));
+        Assert.Contains(looseFormats, static format => format.StartsWith(".pos|", StringComparison.Ordinal));
+        Assert.Contains(looseFormats, static format => format.StartsWith(".fdt|", StringComparison.Ordinal));
         Assert.Equal(looseFormats, compoundFormats);
     }
 

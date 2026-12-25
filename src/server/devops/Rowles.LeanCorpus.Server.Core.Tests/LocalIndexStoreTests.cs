@@ -117,7 +117,8 @@ public sealed class LocalIndexStoreTests
                 new IndexSchema([new IndexFieldDefinition("content", IndexFieldType.Text, true, true)], new Dictionary<string, AnalysisDefinition>()),
                 "rollback-schema", new MutableIndexSettings(TimeSpan.Zero, null, "content", null));
 
-            await Assert.ThrowsAnyAsync<Exception>(async () => await store.CreateAsync(invalid));
+            var failure = await Assert.ThrowsAnyAsync<Exception>(async () => await store.CreateAsync(invalid));
+            Assert.StartsWith("Refresh interval must", Assert.IsType<ArgumentOutOfRangeException>(failure).Message, StringComparison.Ordinal);
             Assert.False(Directory.Exists(path));
             LocalIndexStoreDiagnostics rollback = await store.GetLifecycleDiagnosticsAsync(TestContext.Current.CancellationToken);
             Assert.True(rollback.LastCreateRollbackSucceeded);

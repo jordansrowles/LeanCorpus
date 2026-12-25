@@ -112,11 +112,9 @@ public sealed class IndexSortEqualityTests
     [Fact(DisplayName = "GetHashCode: Different Sorts Typically Have Different Hash Codes")]
     public void GetHashCode_DifferentSorts_TypicallyHaveDifferentHashCodes()
     {
-        var a = new IndexSort(SortField.Numeric("price"));
-        var b = new IndexSort(SortField.String("name"));
-
-        // Not a hard guarantee but should hold in practice
-        Assert.NotEqual(a.GetHashCode(), b.GetHashCode());
+        // Any two may share a hash code, but most of a hundred must not.
+        int distinct = Enumerable.Range(0, 100).Select(static i => new IndexSort(SortField.Numeric($"field{i}")).GetHashCode()).Distinct().Count();
+        Assert.True(distinct > 90, $"Only {distinct} of 100 sorts have their own hash code.");
     }
 
     // ── ToString ─────────────────────────────────────────────────────────────

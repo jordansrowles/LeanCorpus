@@ -50,6 +50,10 @@ public sealed class MultiTermUniqueResultsTests : IClassFixture<TestDirectoryFix
         var second = searcher.Search(new RegexpQuery("body", "governor"), 10, TestContext.Current.CancellationToken);
 
         int docId = both.ScoreDocs[0].DocId;
+        // Six of the eight documents hold each term, and every document has the average length.
+        double termScore = Math.Log(1 + (8 - 6 + 0.5) / (6 + 0.5));
+        Assert.Equal(termScore, first.ScoreDocs[0].Score, 1e-5);
+        Assert.Equal(termScore, second.ScoreDocs[0].Score, 1e-5);
         float expected = first.ScoreDocs.Single(hit => hit.DocId == docId).Score + second.ScoreDocs.Single(hit => hit.DocId == docId).Score;
         Assert.Equal(expected, both.ScoreDocs[0].Score, precision: 4);
     }

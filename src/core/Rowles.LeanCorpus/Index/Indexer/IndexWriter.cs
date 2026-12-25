@@ -46,7 +46,8 @@ public sealed partial class IndexWriter : IDisposable
     private long _preparedContentToken;
     private long _preparedRollbackContentToken;
     private readonly List<SegmentInfo> _committedSegments = [];
-    private readonly PendingDeleteQueue _deleteQueue = new();
+    private PendingDeleteQueue _deleteQueue = new();
+    private PendingDeleteQueue? _deletesSincePrepare;
     private readonly AdmissionSequence _admissionSequence = new();
     private readonly SegmentDeleteFilters _segmentDeleteFilters = new();
     private readonly Dictionary<string, int> _fieldOrdinals = new(StringComparer.Ordinal);
@@ -134,23 +135,17 @@ public sealed partial class IndexWriter : IDisposable
         _shutdownToken = _shutdownCts.Token;
         _flushCoordinator = new FlushCoordinator(this);
 
-        // If using default StandardAnalyser and config has custom stop words or cache size, rebuild it
-        if (config.DefaultAnalyser is StandardAnalyser &&
-            (config.StopWords is not null || config.AnalyserInternCacheSize != 4096))
-        {
-            _defaultAnalyser = new StandardAnalyser(config.AnalyserInternCacheSize, config.StopWords);
-        }
-        else
-        {
-            _defaultAnalyser = config.DefaultAnalyser;
-        }
+        // Stop words configured on the writer replace those of a StandardAnalyser.
+        _defaultAnalyser = config.DefaultAnalyser is StandardAnalyser && config.StopWords is not null
+            ? new StandardAnalyser(stopWords: config.StopWords)
+            : config.DefaultAnalyser;
 
         // Acquire exclusive write lock for this directory
         var lockPath = Path.Combine(directory.DirectoryPath, "write.lock");
         Stream writeLockFile;
         try
         {
-            writeLockFile = FileOpenRetry.Open(lockPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+            writeLockFile = FileOpenRetry.OpenWriteLock(lockPath);
         }
         catch (IOException)
         {
@@ -180,9 +175,7 @@ public sealed partial class IndexWriter : IDisposable
         {
             _backpressureSemaphore?.Dispose();
             _blockAdmissionGate?.Dispose();
-            writeLockFile.Dispose();
-            try { FileOpenRetry.Delete(lockPath); }
-            catch (Exception ex) { Diagnostics.LeanCorpusActivitySource.TraceSwallowed(ex, "constructor write-lock file delete"); }
+            FileOpenRetry.ReleaseWriteLock(writeLockFile, lockPath);
             throw;
         }
 
@@ -234,28 +227,16 @@ public sealed partial class IndexWriter : IDisposable
     /// </remarks>
     public void UpdateDocument(string field, string term, LeanDocument replacement)
     {
+        ValidateDeleteTerm(field, term);
         EnterIndexingOperation();
         try
         {
             ValidateDocument(replacement);
-            bool enteredCore = false;
-            try
-            {
-                // The write lock orders concurrent updates of the same term: the later
-                // update's delete always follows the earlier update's replacement.
-                lock (_writeLock)
-                {
-                    QueueDelete(field, term, isSoftDelete: false);
-                    enteredCore = true;
-                    DwptManager.AddDocument(this, replacement);
-                }
-            }
-            catch
-            {
-                if (enteredCore)
-                    MarkIndexingFailed();
-                throw;
-            }
+            // The write lock orders concurrent updates of the same term: the later
+            // update's delete always follows the earlier update's replacement.
+            lock (_writeLock)
+                DwptManager.ReplaceDocument(this, replacement, () => QueueDelete(field, term, isSoftDelete: false));
+            ThrottleForMerge();
         }
         finally
         {
@@ -285,22 +266,9 @@ public sealed partial class IndexWriter : IDisposable
         {
             ValidateDocument(replacement);
             ValidateDeleteQuery(query);
-            bool enteredCore = false;
-            try
-            {
-                lock (_writeLock)
-                {
-                    QueueQueryDelete(query, isSoftDelete: false);
-                    enteredCore = true;
-                    DwptManager.AddDocument(this, replacement);
-                }
-            }
-            catch
-            {
-                if (enteredCore)
-                    MarkIndexingFailed();
-                throw;
-            }
+            lock (_writeLock)
+                DwptManager.ReplaceDocument(this, replacement, () => QueueQueryDelete(query, isSoftDelete: false));
+            ThrottleForMerge();
         }
         finally
         {
@@ -361,7 +329,7 @@ public sealed partial class IndexWriter : IDisposable
                 {
                     // Admission may have registered a field during the flush barrier.
                     EnsureImportedVectorDimensionsMatch(incomingDimensions);
-                    var merger = new SegmentMerger(_directory, _config.MergePolicy, _config.PostingsSkipInterval,
+                    var merger = new SegmentMerger(_directory, _config.MergePolicy,
                         _config.SoftDeleteRetentionSeconds, _config.HnswBuildConfig,
                         useCompoundFile: _config.UseCompoundFile,
                         destinationVectorQuantisation: _config.VectorQuantisation,
@@ -370,6 +338,7 @@ public sealed partial class IndexWriter : IDisposable
                         FileCatalog = _config.CodecCatalog,
                         StoredFieldCompression = _config.CompressionPolicy,
                         StoredFieldBlockSize = _config.StoredFieldBlockSize,
+                        BKDMaxLeafSize = _config.BKDMaxLeafSize,
                         BuildVectorGraphs = _config.BuildHnswOnFlush,
                         Metrics = _config.Metrics,
                         PackStatistics = CompoundPacks,
@@ -390,7 +359,7 @@ public sealed partial class IndexWriter : IDisposable
                         if (importedUsages is not null)
                             FieldUsages.Adopt(importedUsages);
                         // Imported documents are admitted now: earlier queued deletes do not apply.
-                        if (_deleteQueue.Count > 0)
+                        if (HasOrderedDeletes)
                             _segmentDeleteFilters.MarkResolved(merged.SegmentId, _admissionSequence.Current);
                         foreach (var (fieldName, dimension) in incomingDimensions)
                             _vectorDimensions.TryAdd(fieldName, dimension);
@@ -440,6 +409,10 @@ public sealed partial class IndexWriter : IDisposable
         }
     }
 
+    /// <summary>
+    /// Writes a commit with every change so far, without publishing it. <see cref="Commit"/> publishes it and
+    /// <see cref="Rollback"/> abandons it. Changes made after this call belong to the next commit either way.
+    /// </summary>
     public void PrepareCommit()
     {
         ThrowIfIndexingFailedWithCause();
@@ -454,6 +427,10 @@ public sealed partial class IndexWriter : IDisposable
         }
     }
 
+    /// <summary>
+    /// Abandons the commit written by <see cref="PrepareCommit"/>. Changes made after that call are kept for the next
+    /// commit. Does nothing when no commit is prepared.
+    /// </summary>
     public void Rollback()
     {
         EnterIndexingOperation();
@@ -531,18 +508,48 @@ public sealed partial class IndexWriter : IDisposable
     public IReadOnlyList<SegmentInfo> GetNrtSegments()
     {
         ThrowIfClosingOrDisposed();
-        return SnapshotManager.GetNrtSegments(this);
+        ThrowIfIndexingFailedWithCause();
+        // Applying deletes writes files, so closing must wait for this before another writer may open.
+        EnterIndexingOperation();
+        try
+        {
+            return SnapshotManager.GetNrtSegments(this);
+        }
+        finally
+        {
+            ExitIndexingOperation();
+        }
     }
 
     public IndexSnapshot CreateSnapshot()
     {
         ThrowIfClosingOrDisposed();
-        return SnapshotManager.CreateSnapshot(this);
+        ThrowIfIndexingFailedWithCause();
+        EnterIndexingOperation();
+        try
+        {
+            return SnapshotManager.CreateSnapshot(this);
+        }
+        finally
+        {
+            ExitIndexingOperation();
+        }
     }
 
     public void ReleaseSnapshot(IndexSnapshot snapshot)
     {
-        SnapshotManager.ReleaseSnapshot(this, snapshot);
+        ArgumentNullException.ThrowIfNull(snapshot);
+        // Once the writer is closing, the files may belong to another writer, which looks after them.
+        bool open = _indexingOperations.TryEnter();
+        try
+        {
+            SnapshotManager.ReleaseSnapshot(this, snapshot, deleteUnusedFiles: open);
+        }
+        finally
+        {
+            if (open)
+                ExitIndexingOperation();
+        }
     }
 
     public IndexBackupManifest CreateBackupManifest(IndexSnapshot snapshot)
@@ -655,6 +662,13 @@ public sealed partial class IndexWriter : IDisposable
             catch (TaskSchedulerException) { /* Task was rejected by scheduler during shutdown */ }
         }
         CaptureDisposeFailure(ref failure, _mergeCts.Dispose, "dispose-merge-cancellation");
+        // A prepared commit that was never committed is abandoned, as if Rollback() had been called.
+        CaptureDisposeFailure(ref failure, () =>
+        {
+            lock (_mergeIoLock)
+            lock (_writeLock)
+                CommitManager.RollbackPrepared(this);
+        }, "dispose-rollback-prepared");
         CaptureDisposeFailure(ref failure, () => CommitManager.DiscardUnpublishedMergeOutput(this),
             "dispose-unpublished-merge-output");
 
@@ -667,13 +681,9 @@ public sealed partial class IndexWriter : IDisposable
         CaptureDisposeFailure(ref failure, _shutdownCts.Dispose, "dispose-shutdown-cancellation");
         CaptureDisposeFailure(ref failure, () =>
         {
-            _writeLockFile.Dispose();
+            FileOpenRetry.ReleaseWriteLock(_writeLockFile, Path.Combine(_directory.DirectoryPath, "write.lock"));
             Volatile.Write(ref _writeLockReleased, 1);
         }, "dispose-write-lock-handle");
-
-        var lockPath = Path.Combine(_directory.DirectoryPath, "write.lock");
-        try { FileOpenRetry.Delete(lockPath); }
-        catch (Exception ex) { Diagnostics.LeanCorpusActivitySource.TraceSwallowed(ex, "write-lock file delete"); }
     }
 
     private Exception? WaitForAsyncWriteConsumer()
@@ -928,8 +938,16 @@ public sealed partial class IndexWriter : IDisposable
             Interlocked.Read(ref ReservedMergeBytes) >= _config.MaxPendingMergeBytes;
     }
 
-    internal void ThrottleMerge()
+    /// <summary>
+    /// Waits for a running merge when the segment or merge byte limit is reached. The caller must not hold the write
+    /// lock, which the merge needs to finish.
+    /// </summary>
+    internal void ThrottleForMerge()
     {
+        System.Diagnostics.Debug.Assert(!_writeLock.IsHeldByCurrentThread, "Waiting for a merge while holding the write lock stops the merge.");
+        if (!ShouldThrottleForMerge())
+            return;
+
         // Detached batches are not visible to the merge policy until their
         // physical work has completed and ordered publication has run. This
         // throttle is intentionally the producer-side barrier which makes the
@@ -1239,7 +1257,12 @@ public sealed partial class IndexWriter : IDisposable
     internal ref int PreparedGeneration => ref _preparedGeneration;
     internal ref long PreparedContentToken => ref _preparedContentToken;
     internal ref long PreparedRollbackContentToken => ref _preparedRollbackContentToken;
+    /// <summary>The published segments to return to when the prepared commit is rolled back.</summary>
     internal ref List<SegmentInfo>? PreparedSegments => ref _preparedSegments;
+    /// <summary>The segments of the prepared commit as they were then. Any other segment was added after preparing.</summary>
+    internal IReadOnlyList<SegmentInfo> StagedSegments { get; set; } = [];
+    /// <summary>Segments this writer opened, or whose files it has recorded as checked. Guarded by the write lock.</summary>
+    internal HashSet<string> CheckedSegmentIds { get; } = new(StringComparer.Ordinal);
     internal ref int FlushElection => ref _flushElection;
     internal ref int SemaphoreSlotsHeld => ref _semaphoreSlotsHeld;
     internal ref long ActiveDwptBytes => ref _activeDwptBytes;

@@ -620,7 +620,7 @@ public sealed class AdvancedSearchTests : IClassFixture<TestDirectoryFixture>
             for (int i = 0; i < docsPerThread; i++)
             {
                 var doc = new LeanDocument();
-                doc.Add(new TextField("body", $"thread{t}_doc{i} common"));
+                doc.Add(new TextField("body", $"thread{t}doc{i} common"));
                 writer.AddDocument(doc);
             }
         });
@@ -629,6 +629,11 @@ public sealed class AdvancedSearchTests : IClassFixture<TestDirectoryFixture>
         using var searcher = new IndexSearcher(dir);
         var results = searcher.Search(new TermQuery("body", "common"), 200, TestContext.Current.CancellationToken);
         Assert.Equal(docsPerThread * threadCount, results.TotalHits);
+        for (int t = 0; t < threadCount; t++)
+        {
+            for (int i = 0; i < docsPerThread; i++)
+                Assert.Equal(1, searcher.Search(new TermQuery("body", $"thread{t}doc{i}"), 10, TestContext.Current.CancellationToken).TotalHits);
+        }
     }
 
     // --- Query-Time Analysis ---

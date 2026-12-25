@@ -125,7 +125,10 @@ public sealed class StorageFaultContractTests(ChaosDirectoryFixture fixture) : I
             string replayed = ChaosRoots.CopyFlat(root, Path.Combine(fixture.Path, Guid.NewGuid().ToString("N")));
             oracle.Reconcile(mode, live);
             loaded.Reconcile(mode, replayed);
-            Assert.Equal(Snapshot(live), Snapshot(replayed));
+            // The file was synced under its first name, and the rename and delete were not.
+            string[] expected = mode == PowerLossMode.Normal ? ["renamed=0102"] : ["new=0102", "old=09"];
+            Assert.Equal(expected, Snapshot(live));
+            Assert.Equal(expected, Snapshot(replayed));
         }
         Assert.Throws<ArgumentException>(() => new DurabilityOracle(root, Path.Combine(root, "journal")));
         File.AppendAllText(journal, "unknown\tname\t\t\n");
@@ -217,9 +220,7 @@ public sealed class StorageFaultContractTests(ChaosDirectoryFixture fixture) : I
     [Fact]
     public void SymbolicLinksCannotCarryFaultsOrReconciliationOutsideTheRoot()
     {
-        // Creating links needs privileges on Windows; the traversal check itself is platform independent.
-        if (OperatingSystem.IsWindows())
-            return;
+        // Creating links on Windows needs administrator rights or developer mode, which the validation machines have.
         string root = Root();
         string outside = Root();
         File.WriteAllBytes(Path.Combine(outside, "target"), [7]);

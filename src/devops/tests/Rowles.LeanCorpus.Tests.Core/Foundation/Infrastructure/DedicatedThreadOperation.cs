@@ -38,6 +38,23 @@ internal sealed class DedicatedThreadOperation : IDisposable
             ExceptionDispatchInfo.Capture(_failure).Throw();
     }
 
+    /// <summary>
+    /// Waits until the operation is blocked, so that a test can tell a call that waits from one that has not got there yet.
+    /// Fails if the operation finishes instead.
+    /// </summary>
+    internal void WaitUntilBlocked(string message = "The operation finished instead of waiting.")
+    {
+        long deadline = Environment.TickCount64 + (long)GuardTimeout.TotalMilliseconds;
+        // One sample could be a short wait for a lock on the way, so ask for ten in a row.
+        for (int samples = 0; samples < 10;)
+        {
+            Assert.False(IsCompleted, message);
+            Assert.True(Environment.TickCount64 < deadline, $"Thread '{_thread.Name}' neither finished nor waited.");
+            samples = (_thread.ThreadState & ThreadState.WaitSleepJoin) != 0 ? samples + 1 : 0;
+            Thread.Sleep(5);
+        }
+    }
+
     internal static void WaitFor(ManualResetEventSlim signal, string state)
     {
         if (!signal.Wait(GuardTimeout))

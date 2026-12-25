@@ -15,7 +15,7 @@ public sealed class Lz4CompressionCodecTests
     [Fact(DisplayName = "Lz4CompressionCodec: PolicyByte returns Lz4 policy")]
     public void PolicyByte_IsLz4()
     {
-        Assert.Equal((byte)FieldCompressionPolicy.Lz4, _codec.PolicyByte);
+        Assert.Equal(1, _codec.PolicyByte);
     }
 
     [Fact(DisplayName = "Lz4CompressionCodec: Compress empty span returns empty array")]
@@ -77,6 +77,8 @@ public sealed class Lz4CompressionCodecTests
     {
         byte[] original = "hello world"u8.ToArray();
         byte[] compressed = _codec.Compress(original);
+
+        Assert.Equal(original, _codec.Decompress(compressed, original.Length));
 
         // Claim the original was much larger than it really is.
         Assert.Throws<InvalidDataException>(() => _codec.Decompress(compressed, original.Length + 100));

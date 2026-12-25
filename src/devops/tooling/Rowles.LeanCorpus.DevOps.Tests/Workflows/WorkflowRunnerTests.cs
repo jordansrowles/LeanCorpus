@@ -48,16 +48,18 @@ public sealed class WorkflowRunnerTests
     {
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         var dependentRan = false;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var targets = new[]
         {
             new WorkflowTarget("wait", [], async token =>
             {
+                entered.SetResult();
                 await Task.Delay(Timeout.InfiniteTimeSpan, token);
             }, "wait"),
             new WorkflowTarget("finish", ["wait"], _ => { dependentRan = true; return Task.CompletedTask; }, "finish")
         };
         var run = new WorkflowRunner().RunAsync(targets, ["finish"], cancellationToken: cancellation.Token);
-        await Task.Delay(100, TestContext.Current.CancellationToken);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
         await cancellation.CancelAsync();
 
         var result = await run;

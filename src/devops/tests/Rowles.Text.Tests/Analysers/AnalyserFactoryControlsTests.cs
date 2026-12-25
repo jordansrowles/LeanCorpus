@@ -48,8 +48,9 @@ public sealed class AnalyserFactoryControlsTests
     public void DefaultStemmerOverload_MatchesTheOneArgumentPipeline(string language)
     {
         ISpanStemmer? stemmer = DefaultStemmer(language);
-        foreach (var (code, sentence) in LanguageOutputSnapshotTests.Samples.Where(sample => sample.Language == language))
+        foreach (var (code, sentence) in Samples(language))
         {
+            Assert.NotEmpty(Analyse(AnalyserFactory.Create(code), sentence));
             Assert.Equal(
                 Analyse(AnalyserFactory.Create(code), sentence).Select(Describe),
                 Analyse(AnalyserFactory.Create(code, stemmer), sentence).Select(Describe));
@@ -60,7 +61,7 @@ public sealed class AnalyserFactoryControlsTests
     [MemberData(nameof(Languages))]
     public void NullStemmer_KeepsTheLanguageTokeniserAndStopWords(string language)
     {
-        foreach (var (code, sentence) in LanguageOutputSnapshotTests.Samples.Where(sample => sample.Language == language))
+        foreach (var (code, sentence) in Samples(language))
         {
             var unstemmed = Analyse(AnalyserFactory.Create(code, stemmer: null), sentence);
             var expected = Analyse(new LanguageAnalyser(Tokeniser(code), StopWords.ForLanguage(code), stemmer: null), sentence);
@@ -220,7 +221,8 @@ public sealed class AnalyserFactoryControlsTests
         string[] words = ["generously", "dying", "skies", "news", "cosmos", "communism", "inning", "proceed", "fluently", "gently"];
         var expected = words.Select(porter2.Stem).ToArray();
         var legacy = words.Select(new PorterStemmer().Stem).ToArray();
-        Assert.NotEqual(expected, legacy);
+        Assert.Equal(["gener", "dy", "ski", "new", "cosmo", "commun", "in", "proce", "fluentli", "gentli"], legacy);
+        Assert.Equal(["generous", "die", "sky", "news", "cosmos", "communism", "inning", "proceed", "fluentli", "gentl"], expected);
 
         Assert.Equal(expected, words.Select(new EnglishStemmer().Stem));
         Assert.Equal(expected, Analyse(AnalyserFactory.Create("en"), string.Join(' ', words)).Select(static t => t.Text));
@@ -420,6 +422,23 @@ public sealed class AnalyserFactoryControlsTests
                 language.TryGetProperty("kind", out var kind) ? kind.GetString() : null);
         }
         return result;
+    }
+
+    // The snapshot has no sentence for the languages whose dictionaries ship in a language pack.
+    private static (string Language, string Text)[] Samples(string language)
+    {
+        var samples = LanguageOutputSnapshotTests.Samples.Where(sample => sample.Language == language)
+            .Select(static sample => (sample.Language, sample.Item2)).ToArray();
+        if (samples.Length > 0)
+            return samples;
+        return [(language, language switch
+        {
+            "th" => "สุนัขจิ้งจอก กระโดด",
+            "lo" => "ໝາຈອກ ວ່ອງໄວ",
+            "my" => "ကလေးများ ကြည့်",
+            "km" => "ក្មេង មើល",
+            _ => throw new InvalidOperationException($"No sample sentence for '{language}'."),
+        })];
     }
 
     private static ISpanStemmer? DefaultStemmer(string code) => code switch

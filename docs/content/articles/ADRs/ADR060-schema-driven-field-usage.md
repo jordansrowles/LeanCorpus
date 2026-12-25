@@ -3,7 +3,7 @@ adr: ADR060
 title: "Sort and facet structures follow a persisted, schema-declared field usage"
 date: 2026-12-11
 status: Accepted
-last-updated: 2026-12-11
+last-updated: 2026-12-25
 version-added: v5.0.0
 summary: "Fields declare FieldUsage.Sort and FieldUsage.Facet in IndexWriterConfig.Schema; the writer builds only the doc values those usages need, records the usages per segment and per commit, and the searcher refuses sort, facet, collapse and aggregation on a field a segment wrote without them. 4.x indexes have their usages inferred during migration."
 areas: [indexing, search, compatibility, storage]
@@ -39,7 +39,7 @@ without a recorded declaration would turn that into the normal case.
 
    | Field | `Sort` | `Facet` |
    | --- | --- | --- |
-   | `StringField` | sorted doc values | sorted-set doc values |
+   | `StringField` | sorted doc values, and sorted-set doc values for documents with several values | sorted-set doc values |
    | `Int64Field`, `NumericField` | numeric and sorted-numeric doc values | the same |
 
    Text, stored-only, binary, address, spatial and vector fields keep their own structures and are
@@ -107,3 +107,4 @@ requires reindexing the documents written before the declaration.
 | --- | --- | --- | --- |
 | 2026-12-11 | Accepted | Original decision recorded as built. | #146 |
 | 2026-12-11 | Amended | `AddIndexes` adopts imported usages; post-hoc aggregation is enforced; segment usage records are validated. | #146 |
+| 2026-12-25 | Amended | A sortable string field keeps every value of a document that has several, so a sort can use the lowest or the highest. | 5.0.0 |

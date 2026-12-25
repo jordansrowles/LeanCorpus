@@ -390,7 +390,9 @@ public static class IndexFormatInspector
             var fileName = Path.GetFileName(filePath);
             if (fileName.StartsWith("segments_", StringComparison.OrdinalIgnoreCase) ||
                 fileName.StartsWith("stats_", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(fileName, "write.lock", StringComparison.OrdinalIgnoreCase))
+                string.Equals(fileName, "write.lock", StringComparison.OrdinalIgnoreCase) ||
+                // A complete file that an interrupted write never renamed is left over, not in an unknown format.
+                Segment.SegmentFileSet.IsRegisteredTemporaryFileName(fileName, options.Catalog))
             {
                 continue;
             }
@@ -1114,10 +1116,10 @@ public static class IndexFormatInspector
 
         foreach (var vectorField in segmentInfo.VectorFields)
         {
-            if (string.Equals(filePath, VectorFilePaths.VectorFile(basePath, vectorField.FieldName), StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(filePath, VectorFilePaths.QuantisedVectorFile(basePath, vectorField.FieldName), StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(filePath, VectorFilePaths.HnswFile(basePath, vectorField.FieldName), StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(filePath, VectorFilePaths.GraphFile(basePath, vectorField.FieldName), StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(filePath, VectorFieldFiles.VectorFile(basePath, vectorField), StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(filePath, VectorFieldFiles.QuantisedVectorFile(basePath, vectorField), StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(filePath, VectorFieldFiles.HnswFile(basePath, vectorField), StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(filePath, VectorFieldFiles.GraphFile(basePath, vectorField), StringComparison.OrdinalIgnoreCase))
             {
                 return vectorField.FieldName;
             }

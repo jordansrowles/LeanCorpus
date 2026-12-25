@@ -74,6 +74,8 @@ internal sealed partial class SegmentReaderState : IDisposable
     private TermVectorsReader? _termVectorsReader;
     private Codecs.Bkd.BKDReader? _bkdReader;
     private bool _bkdReaderLoaded;
+    private Exception? _bkdFailure;
+    private Exception? _int64BkdFailure;
     private Codecs.Bkd.Int64BKDReader? _int64BkdReader;
     private bool _int64BkdReaderLoaded;
     private object? _lazyInitLock;
@@ -141,7 +143,7 @@ internal sealed partial class SegmentReaderState : IDisposable
             {
                 if (vf.Quantisation != VectorQuantisation.None)
                 {
-                    var vqPath = VectorFilePaths.QuantisedVectorFile(_basePath, vf.FieldName);
+                    var vqPath = VectorFieldFiles.QuantisedVectorFile(_basePath, vf);
                     string vqName = Path.GetFileName(vqPath);
                     if (_files.Exists(vqName[info.SegmentId.Length..]))
                     {
@@ -152,7 +154,7 @@ internal sealed partial class SegmentReaderState : IDisposable
                 }
                 else
                 {
-                    var perFieldVecPath = VectorFilePaths.VectorFile(_basePath, vf.FieldName);
+                    var perFieldVecPath = VectorFieldFiles.VectorFile(_basePath, vf);
                     string vectorName = Path.GetFileName(perFieldVecPath);
                     if (_files.Exists(vectorName[info.SegmentId.Length..]))
                     {
@@ -628,9 +630,7 @@ internal sealed partial class SegmentReaderState : IDisposable
                 }
                 if (fieldState.Graph is not null)
                 {
-                    string path = VectorFilePaths.HnswFile(_basePath, fieldName);
-                    string extension = Path.GetFileName(path)[_info.SegmentId.Length..];
-                    vectorsBytes += FileBytes(extension) * 2;
+                    vectorsBytes += FileBytes(VectorFileExtension(fieldName, "hnsw")) * 2;
                 }
                 if (fieldState.VectorGraph is { } vectorGraph)
                 {

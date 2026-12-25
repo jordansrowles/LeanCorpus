@@ -50,6 +50,18 @@ public sealed class PositionGapIndexTests : IClassFixture<TestDirectoryFixture>
                 writer.AddDocument(document);
                 writer.Commit();
             }
+
+            using (var directory = new MMapDirectory(path))
+            using (var searcher = new IndexSearcher(directory))
+            {
+                var reader = Assert.Single(searcher.GetSegmentReaders());
+                foreach (var (term, expected) in new[] { ("said", new[] { 0 }), ("government", [1, 3]), ("café", [2]) })
+                {
+                    using var postings = reader.GetPostingsEnumWithPositions(string.Concat("body", "\0", term));
+                    Assert.True(postings.MoveNext());
+                    Assert.Equal(expected, postings.GetCurrentPositions().ToArray());
+                }
+            }
             return File.ReadAllBytes(Assert.Single(Directory.GetFiles(path, "*.pos")));
         }
 

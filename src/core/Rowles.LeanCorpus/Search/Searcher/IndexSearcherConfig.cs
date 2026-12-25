@@ -12,6 +12,8 @@ public sealed class IndexSearcherConfig
     private bool _ownsSlowQueryLog;
     private bool _diagnosticsOwnedByManager;
     private int _slowQueryLogDisposed;
+    private ISimilarity _similarity = Bm25Similarity.Instance;
+    private bool _similarityChosen;
 
     /// <summary>Initialises a configuration and captures the current process-wide defaults.</summary>
     public IndexSearcherConfig()
@@ -32,6 +34,10 @@ public sealed class IndexSearcherConfig
         EnableBlockMaxWand = Effective(defaults.EnableBlockMaxWand, EnableBlockMaxWand);
         MaxCachedSegmentReaders = Effective(defaults.MaxCachedSegmentReaders, MaxCachedSegmentReaders);
         MaxCachedSegmentReaderBytes = Effective(defaults.MaxCachedSegmentReaderBytes, MaxCachedSegmentReaderBytes);
+        MaxExactFacetBuckets = Effective(defaults.MaxExactFacetBuckets, MaxExactFacetBuckets);
+        FileCheckMode = Effective(defaults.FileCheckMode, FileCheckMode);
+        FileCheckMegabytesPerSecond = Effective(defaults.FileCheckMegabytesPerSecond, FileCheckMegabytesPerSecond);
+        DamagedFilePolicy = Effective(defaults.DamagedFilePolicy, DamagedFilePolicy);
         EnableQueryCache = Effective(defaults.QueryCache.Enabled, EnableQueryCache);
         QueryCacheMaxEntries = Effective(defaults.QueryCache.MaxEntries, QueryCacheMaxEntries);
 
@@ -39,7 +45,7 @@ public sealed class IndexSearcherConfig
             return;
 
         if (snapshot.Scoring.SimilarityFactory.IsSet)
-            Similarity = Require(snapshot.Scoring.SimilarityFactory.Value(), nameof(snapshot.Scoring.SimilarityFactory));
+            _similarity = Require(snapshot.Scoring.SimilarityFactory.Value(), nameof(snapshot.Scoring.SimilarityFactory));
         if (snapshot.Scoring.PerFieldSimilarityFactories.Count > 0)
         {
             var similarities = new Dictionary<string, ISimilarity>(
@@ -77,6 +83,15 @@ public sealed class IndexSearcherConfig
         if (EnableQueryCache && QueryCacheMaxEntries < 1)
             throw new ArgumentOutOfRangeException(nameof(QueryCacheMaxEntries), QueryCacheMaxEntries,
                 "QueryCacheMaxEntries must be at least one when query caching is enabled.");
+        if (!Enum.IsDefined(FileCheckMode))
+            throw new ArgumentOutOfRangeException(nameof(FileCheckMode), FileCheckMode, "Unknown file check mode.");
+        if (OperatingSystem.IsBrowser() && FileCheckMode == FileCheckMode.Background)
+            throw new PlatformNotSupportedException("A browser has no thread to check files in the background. Use OnOpen or Off.");
+        if (FileCheckMegabytesPerSecond < 0)
+            throw new ArgumentOutOfRangeException(nameof(FileCheckMegabytesPerSecond), FileCheckMegabytesPerSecond,
+                "FileCheckMegabytesPerSecond must not be negative.");
+        if (!Enum.IsDefined(DamagedFilePolicy))
+            throw new ArgumentOutOfRangeException(nameof(DamagedFilePolicy), DamagedFilePolicy, "Unknown damaged file policy.");
         if (MaxExactFacetBuckets < 1)
             throw new ArgumentOutOfRangeException(nameof(MaxExactFacetBuckets), MaxExactFacetBuckets,
                 "MaxExactFacetBuckets must be at least one.");
@@ -109,8 +124,23 @@ public sealed class IndexSearcherConfig
     /// <summary>Gets or sets the immutable codec catalogue used for compatibility inspection.</summary>
     public CodecCatalog CodecCatalog { get; set; } = CodecCatalog.Default;
 
-    /// <summary>Scoring model. Default: BM25.</summary>
-    public ISimilarity Similarity { get; set; } = Bm25Similarity.Instance;
+    /// <summary>
+    /// Scoring model. Default: BM25. When a <see cref="LeanCorpusIndexHandle"/> opens the index for writing and
+    /// this is not set, searches use the scoring model set on <see cref="Index.Indexer.IndexWriterConfig.Similarity"/>.
+    /// </summary>
+    public ISimilarity Similarity
+    {
+        get => _similarity;
+        set
+        {
+            _similarity = value;
+            _similarityChosen = true;
+        }
+    }
+
+    /// <summary>The scoring model to search with: the one set here, else the writer's, else the default.</summary>
+    internal ISimilarity ResolveSimilarity(ISimilarity? writerSimilarity)
+        => _similarityChosen ? _similarity : writerSimilarity ?? _similarity;
 
     /// <summary>
     /// Optional field-specific scoring models. Fields not present use <see cref="Similarity"/>.
@@ -121,6 +151,24 @@ public sealed class IndexSearcherConfig
     /// Compatibility guardrail applied when opening an index. Defaults to strict mode.
     /// </summary>
     public IndexOpenCompatibilityMode CompatibilityMode { get; set; } = IndexOpenCompatibilityMode.Strict;
+
+    /// <summary>
+    /// When file contents are checked against their checksums. Opening always checks the structure of every
+    /// file. A writer always checks everything. Default: in the background, or when opening in a browser.
+    /// </summary>
+    public FileCheckMode FileCheckMode { get; set; } = OperatingSystem.IsBrowser() ? FileCheckMode.OnOpen : FileCheckMode.Background;
+
+    /// <summary>The most the background check reads each second, in megabytes. Zero means no limit. Default: 100.</summary>
+    public int FileCheckMegabytesPerSecond { get; set; } = 100;
+
+    /// <summary>What to do when the background check finds a damaged file. Default: report it and keep searching.</summary>
+    public DamagedFilePolicy DamagedFilePolicy { get; set; } = DamagedFilePolicy.Report;
+
+    /// <summary>
+    /// Called once for each damaged file the background check finds. It runs on the checking thread, so it
+    /// should return quickly. Default: null.
+    /// </summary>
+    public Action<DamagedFile>? FileDamaged { get; set; }
 
     /// <summary>
     /// Whether to use parallel segment search when multiple segments exist.
@@ -168,13 +216,6 @@ public sealed class IndexSearcherConfig
 
     /// <summary>Maximum distinct buckets permitted for an exact facet request. Default: 100,000.</summary>
     public int MaxExactFacetBuckets { get; set; } = 100_000;
-
-    /// <summary>
-    /// Optional shared query cache. When set, <see cref="IndexSearcher"/> uses this
-    /// cache instead of creating a per-instance one. <see cref="SearcherManager"/>
-    /// sets this to persist the cache across searcher refreshes.
-    /// </summary>
-    internal QueryCache? SharedCache { get; set; }
 
     /// <summary>
     /// Metrics collector for search latency, cache hit/miss, etc.

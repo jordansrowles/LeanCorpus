@@ -228,6 +228,7 @@ public sealed class SpatialPointFieldKindTests : IDisposable
             writer.Commit();
         }
 
+        OldIndexFormat.RemoveFileRecords(unclassifiedPath);
         string metadataPath = Assert.Single(Directory.GetFiles(unclassifiedPath, "seg_*.seg"));
         JsonObject segmentJson = JsonNode.Parse(File.ReadAllText(metadataPath))!.AsObject();
         segmentJson["SpatialFields"] = new JsonArray();

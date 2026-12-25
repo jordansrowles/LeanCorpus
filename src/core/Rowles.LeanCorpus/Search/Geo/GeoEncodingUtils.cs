@@ -44,6 +44,17 @@ public static class GeoEncodingUtils
     internal static void WriteLonSortable(double longitude, Span<byte> destination)
         => SortableCoordinateEncoding.WriteSortableInt32(EncodeLon(longitude), destination);
 
+    /// <summary>Encodes latitude as releases before 4.3 did, where a decoded coordinate could move by a step.</summary>
+    internal static int EncodeLatBefore43(double latitude)
+        => EncodeFloorBefore43(latitude, -90, LatFactor);
+
+    /// <summary>Encodes longitude as releases before 4.3 did, where a decoded coordinate could move by a step.</summary>
+    internal static int EncodeLonBefore43(double longitude)
+        => EncodeFloorBefore43(longitude, -180, LonFactor);
+
+    private static int EncodeFloorBefore43(double value, double min, double factor)
+        => unchecked((int)((long)Math.Clamp(Math.Floor((value - min) * factor), 0, uint.MaxValue) + int.MinValue));
+
     /// <summary>Normalises a longitude to the inclusive [-180, 180] interval.</summary>
     public static double NormaliseLongitude(double longitude)
     {
@@ -58,15 +69,26 @@ public static class GeoEncodingUtils
     private static int EncodeFloor(double value, double min, double max, double factor, string parameterName)
     {
         Validate(value, min, max, parameterName);
-        double scaled = Math.Floor((value - min) * factor);
-        return unchecked((int)((long)Math.Clamp(scaled, 0, uint.MaxValue) + int.MinValue));
+        double scaled = Math.Clamp(Math.Floor((value - min) * factor), 0, uint.MaxValue);
+
+        // The multiplication can land just beside a step, so compare with what the steps decode to. Without this, encoding a
+        // decoded coordinate again could move it by a step.
+        if (scaled < uint.MaxValue && ((scaled + 1) / factor) + min <= value)
+            scaled++;
+        else if (scaled > 0 && (scaled / factor) + min > value)
+            scaled--;
+        return unchecked((int)((long)scaled + int.MinValue));
     }
 
     private static int EncodeCeil(double value, double min, double max, double factor, string parameterName)
     {
         Validate(value, min, max, parameterName);
-        double scaled = Math.Ceiling((value - min) * factor);
-        return unchecked((int)((long)Math.Clamp(scaled, 0, uint.MaxValue) + int.MinValue));
+        double scaled = Math.Clamp(Math.Ceiling((value - min) * factor), 0, uint.MaxValue);
+        if (scaled > 0 && ((scaled - 1) / factor) + min >= value)
+            scaled--;
+        else if (scaled < uint.MaxValue && (scaled / factor) + min < value)
+            scaled++;
+        return unchecked((int)((long)scaled + int.MinValue));
     }
 
     private static void Validate(double value, double min, double max, string parameterName)

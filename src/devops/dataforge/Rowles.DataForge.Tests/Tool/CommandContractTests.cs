@@ -106,6 +106,8 @@ public sealed class CommandContractTests
             Assert.Equal(0, inspected.ExitCode);
             Assert.Contains("Parameter.dimension: 64", inspected.Output, StringComparison.Ordinal);
             Assert.Contains("Parameter.vectorDistribution: Clustered", inspected.Output, StringComparison.Ordinal);
+            Assert.Contains("Parameter.clusterCount: 4", inspected.Output, StringComparison.Ordinal);
+            Assert.Contains("Parameter.queryCount: 2", inspected.Output, StringComparison.Ordinal);
             Assert.Equal(0, Run(root, "verify", outputPath).ExitCode);
             Assert.Equal(0, Run(root, "reproduce", outputPath).ExitCode);
         }
@@ -116,6 +118,14 @@ public sealed class CommandContractTests
         }
     }
 
+    private static System.Text.Json.JsonElement[] ReadRecords(string directory, int expectedCount)
+    {
+        var records = File.ReadAllLines(Path.Combine(directory, "records.ndjson"))
+            .Select(static line => System.Text.Json.JsonDocument.Parse(line).RootElement).ToArray();
+        Assert.Equal(expectedCount, records.Length);
+        return records;
+    }
+
     [Fact]
     public void Hybrid_profile_round_trips_through_manifest_and_reproduction()
     {
@@ -124,9 +134,11 @@ public sealed class CommandContractTests
         try
         {
             var generated = Run(root, "generate", "-Profile", "leancorpus-hybrid", "-Version", "1",
-                "-Seed", "42", "-Count", "16", "-Dimension", "64", "-Output", outputPath);
+                "-Seed", "42", "-Count", "16", "-Dimension", "32", "-Output", outputPath);
             Assert.Equal(0, generated.ExitCode);
-            Assert.Contains("Parameter.dimension: 64", Run(root, "inspect", outputPath).Output, StringComparison.Ordinal);
+            Assert.All(ReadRecords(outputPath, 16), static record =>
+                Assert.Equal(32 * sizeof(float), record.GetProperty("vectorBitsBase64").GetBytesFromBase64().Length));
+            Assert.Contains("Parameter.dimension: 32", Run(root, "inspect", outputPath).Output, StringComparison.Ordinal);
             Assert.Equal(0, Run(root, "verify", outputPath).ExitCode);
             Assert.Equal(0, Run(root, "reproduce", outputPath).ExitCode);
         }
@@ -150,6 +162,11 @@ public sealed class CommandContractTests
             var generated = Run(root, "generate", "-Profile", "leancorpus-stress", "-Mode", mode,
                 "-Count", "12", "-Output", outputPath);
             Assert.Equal(0, generated.ExitCode);
+            Assert.All(ReadRecords(outputPath, 12), record =>
+            {
+                Assert.Equal(mode is "search" or "hybrid", record.TryGetProperty("body", out _));
+                Assert.Equal(mode is "vector" or "hybrid", record.TryGetProperty("vectorBitsBase64", out _));
+            });
             var inspected = Run(root, "inspect", outputPath);
             Assert.Contains("Parameter.mode: " + mode, inspected.Output, StringComparison.Ordinal);
             Assert.Equal(0, Run(root, "verify", outputPath).ExitCode);
@@ -190,6 +207,8 @@ public sealed class CommandContractTests
         var root = RepositoryTemporaryStorage.NewPath("dataforge", "dataforge-text-cli-");
         try
         {
+            Assert.Contains("en", Rowles.DataForge.Workloads.RowlesTextMultilingualProfile.Languages);
+            Assert.True(Rowles.DataForge.Workloads.RowlesTextMultilingualProfile.Languages.Count > 10);
             foreach (var language in Rowles.DataForge.Workloads.RowlesTextMultilingualProfile.Languages)
             {
                 var path = Path.Combine(root, language);

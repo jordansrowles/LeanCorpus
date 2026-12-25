@@ -120,6 +120,8 @@ public sealed class CoverageServiceTests
         Assert.Equal(OutcomeKind.Success, result.CommandResult.Outcome);
         Assert.Equal(RunState.Succeeded, result.Manifest!.State);
         Assert.Equal("5.5.11", result.Manifest.ToolVersions["ReportGenerator"]);
+        // "dotnet tool run" finds the pinned manifest from the working directory.
+        Assert.Equal(checkout.Root, process.Request!.WorkingDirectory);
         Assert.Contains("dotnet", process.Request!.ExecutablePath, StringComparison.Ordinal);
         Assert.Equal(new[] { "tool", "run", "reportgenerator", "--" }, process.Request.Arguments.Take(4));
         Assert.Contains("-reporttypes:Html", process.Request.Arguments);

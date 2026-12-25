@@ -128,6 +128,10 @@ writer.Commit(); // Makes the staged changes visible
 
 Use `PrepareCommit()` when you need atomic visibility: add several documents, stage the commit, then either publish or roll back as a unit. Readers never see a partial batch.
 
+Changes made after `PrepareCommit()` belong to the next commit, whichever way this one ends. `Rollback()` keeps them, including both halves of an update: the old version stays visible until the next `Commit()` publishes the new one. Before 4.3, a rollback could drop those changes.
+
+A prepared commit that is never committed is rolled back. Disposing the writer rolls it back, and after a crash the next writer to open the index discards it, so the index stays at the last commit. Before 4.2.2, the next writer published it.
+
 ## ForceMerge
 
 Reduce the number of segments in the index:
@@ -136,7 +140,11 @@ Reduce the number of segments in the index:
 writer.ForceMerge(maxSegments: 1);
 ```
 
-`ForceMerge` consolidates segments down to `maxSegments`. A single-segment merge eliminates all deleted documents and produces the smallest possible index. Merges are I/O-intensive, so call it during maintenance windows, not on every commit.
+`ForceMerge` consolidates segments down to `maxSegments`. A single-segment merge eliminates all deleted documents and produces the smallest possible index. Merges are I/O-intensive, so call it during maintenance windows, not on every commit. `ForceMerge(1)` and `Compact()` also rewrite an index that is already one segment if that removes deleted documents. Before 4.3 they left it alone, so the space was never reclaimed. Soft-deleted documents are kept until their retention time ends, so they do not cause a rewrite. With a higher `maxSegments`, an index already within the limit is left as it is. Segments in which every document is deleted are removed by the next merge that includes them.
+
+If a background merge cannot write its output, for example because the disk is full, the merge is dropped and tried again after a later commit. The writer stays usable. A merge that finds a missing or damaged file still stops the writer.
+
+Documents can be deleted while a background merge runs. The merge is kept and the deletes move to the merged segment, so those documents stay hidden and a later merge reclaims their space. Before 4.3, such a merge was thrown away and started again.
 
 `ForceMerge` splits the segments into at most `maxSegments` contiguous groups of similar document count and merges the groups concurrently, up to `MaxConcurrentMerges`. Contiguous groups keep global document order. If a held snapshot protects some segments, those segments are left in place and the remaining ones are merged.
 
@@ -150,6 +158,8 @@ writer.ForceMerge(maxSegments: 1);
 ## Background merges and disposal
 
 Background merges run after commits and continue on their own: when a merge's output is adopted, the merge policy is consulted again without waiting for another commit. Merged output is not durable until the next `Commit()`, `ForceMerge` or `Compact`.
+
+The default `TieredMergePolicy(10)` groups segments by size, each tier ten times larger than the one below, and merges ten segments of the lowest full tier. Each byte is therefore rewritten about once per tier, and an index settles at up to about ten segments per tier rather than one. A segment with at least `DeletesPctAllowed` (20%) of its documents deleted is merged with the smallest other segment of its tier or a lower one, so deletes in a small segment never rewrite a large one. Soft-deleted documents that must still be kept do not count as deleted. Before 4.2.2 the policy counted every segment together, so it merged the whole index whenever ten segments existed or any segment passed the deletion limit. Call `ForceMerge` to reach fewer segments.
 
 `Dispose()` does not commit. It cancels running merges, which stop at their next checkpoint, and deletes merge output that no commit references. To keep the result of background merges, wait for them and commit before disposing:
 

@@ -76,13 +76,14 @@ public sealed class SlowQueryLogTests : IClassFixture<TestDirectoryFixture>
 
         var sw = new StringWriter();
         // Very high threshold — nothing should be logged
-        using var log = new SlowQueryLog(thresholdMs: 999_999, sw);
+        var log = new SlowQueryLog(thresholdMs: 999_999, sw);
 
         var config = new IndexSearcherConfig { SlowQueryLog = log };
         using var searcher = new IndexSearcher(mmap, config);
 
-        // Act
+        // Act. Disposing the log writes whatever it still holds.
         searcher.Search(new TermQuery("body", "hello"), 10, TestContext.Current.CancellationToken);
+        log.Dispose();
 
         // Assert
         Assert.Empty(sw.ToString());

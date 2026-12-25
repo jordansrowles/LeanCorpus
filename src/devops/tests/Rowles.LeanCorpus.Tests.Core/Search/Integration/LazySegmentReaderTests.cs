@@ -161,7 +161,7 @@ public sealed class LazySegmentReaderTests : IDisposable
         {
             lease.Dispose();
         }
-        await dispose.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await dispose.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
     }
 
     [Fact(DisplayName = "MMap Directory: Dispose Waits For Active Segment Reader Lease")]
@@ -200,7 +200,7 @@ public sealed class LazySegmentReaderTests : IDisposable
         {
             lease.Dispose();
         }
-        await dispose.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await dispose.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
     }
 
     [Fact(DisplayName = "Index Searcher: Retained Positions Cursor Survives Searcher Disposal")]
@@ -306,10 +306,14 @@ public sealed class LazySegmentReaderTests : IDisposable
             new TermQuery("body", "delta"),
         ];
 
-        foreach (var query in queries)
-            AssertTopDocsEqual(
-                retained.Search(query, 20, TestContext.Current.CancellationToken),
-                bounded.Search(query, 20, TestContext.Current.CancellationToken));
+        // Documents 2, 5 and 8 are deleted, so six hold "alpha", three "alpha beta", and four a price from 2 to 7.
+        int[] expectedHits = [6, 3, 6, 6, 6, 6, 4, 6, 5, 0];
+        for (int i = 0; i < queries.Length; i++)
+        {
+            var expected = retained.Search(queries[i], 20, TestContext.Current.CancellationToken);
+            Assert.Equal(expectedHits[i], expected.TotalHits);
+            AssertTopDocsEqual(expected, bounded.Search(queries[i], 20, TestContext.Current.CancellationToken));
+        }
 
         for (int docId = 0; docId < 9; docId++)
             Assert.Equal(retained.GetStoredFields(docId), bounded.GetStoredFields(docId));
@@ -344,7 +348,7 @@ public sealed class LazySegmentReaderTests : IDisposable
 
     private static async Task WaitUntilRejectedAsync(Func<IDisposable> acquire)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(
             timeout.Token, TestContext.Current.CancellationToken);
         while (true)

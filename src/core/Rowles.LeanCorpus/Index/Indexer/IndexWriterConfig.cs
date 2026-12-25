@@ -47,11 +47,10 @@ public sealed class IndexWriterConfig
         DurableCommits = Effective(defaults.DurableCommits, !OperatingSystem.IsBrowser() && BuiltInDurableCommits);
         CompressionPolicy = Effective(defaults.CompressionPolicy, FieldCompressionPolicy.Deflate);
         StoredFieldBlockSize = Effective(defaults.StoredFieldBlockSize, StoredFieldBlockSize);
-        PostingsSkipInterval = Effective(defaults.PostingsSkipInterval, PostingsSkipInterval);
         BKDMaxLeafSize = Effective(defaults.BKDMaxLeafSize, BKDMaxLeafSize);
-        AnalyserInternCacheSize = Effective(defaults.AnalyserInternCacheSize, AnalyserInternCacheSize);
         MaxTokensPerDocument = Effective(defaults.MaxTokensPerDocument, MaxTokensPerDocument);
         TokenBudgetPolicy = Effective(defaults.TokenBudgetPolicy, TokenBudgetPolicy.Truncate);
+        RepeatedValuePositionGap = Effective(defaults.RepeatedValuePositionGap, RepeatedValuePositionGap);
         MergeThreshold = Effective(defaults.MergeThreshold, MergeThreshold);
         MergeThrottleSegments = Effective(defaults.MergeThrottleSegments, MergeThrottleSegments);
         MaxConcurrentMerges = Effective(defaults.MaxConcurrentMerges, MaxConcurrentMerges);
@@ -99,7 +98,7 @@ public sealed class IndexWriterConfig
         if (defaults.MergePolicyFactory.IsSet)
             MergePolicy = Require(defaults.MergePolicyFactory.Value(), nameof(defaults.MergePolicyFactory));
         if (snapshot.Scoring.SimilarityFactory.IsSet)
-            Similarity = Require(snapshot.Scoring.SimilarityFactory.Value(), nameof(snapshot.Scoring.SimilarityFactory));
+            _similarity = Require(snapshot.Scoring.SimilarityFactory.Value(), nameof(snapshot.Scoring.SimilarityFactory));
         if (snapshot.Diagnostics.MetricsCollectorFactory.IsSet)
             Metrics = Require(snapshot.Diagnostics.MetricsCollectorFactory.Value(), nameof(snapshot.Diagnostics.MetricsCollectorFactory));
     }
@@ -181,8 +180,25 @@ public sealed class IndexWriterConfig
     /// <summary>Deletion policy applied after each commit. Default: keep latest only.</summary>
     public IIndexDeletionPolicy DeletionPolicy { get; set; } = new KeepLatestCommitPolicy();
 
-    /// <summary>Scoring model used by IndexSearcher. Default: BM25.</summary>
-    public ISimilarity Similarity { get; set; } = Bm25Similarity.Instance;
+    private ISimilarity _similarity = Bm25Similarity.Instance;
+
+    /// <summary>
+    /// Scoring model for searches made through the <see cref="LeanCorpusIndexHandle"/> that owns this writer,
+    /// unless <see cref="IndexSearcherConfig.Similarity"/> is set too. Default: BM25. It does not
+    /// change what is written, and a searcher created on its own cannot see it: set the model there instead.
+    /// </summary>
+    public ISimilarity Similarity
+    {
+        get => _similarity;
+        set
+        {
+            _similarity = value;
+            ChosenSimilarity = value;
+        }
+    }
+
+    /// <summary>The scoring model set on this configuration, or null when it still has its default.</summary>
+    internal ISimilarity? ChosenSimilarity { get; private set; }
 
     /// <summary>Whether to store per-position payloads in the postings.</summary>
     public bool StorePayloads { get; set; }
@@ -232,12 +248,6 @@ public sealed class IndexWriterConfig
     public int StoredFieldBlockSize { get; set; } = 16;
 
     /// <summary>
-    /// Skip interval for postings lists. Every N-th doc ID gets a skip pointer for O(log N)
-    /// advance. Must be consistent between write and merge paths. Default: 128.
-    /// </summary>
-    public int PostingsSkipInterval { get; set; } = 128;
-
-    /// <summary>
     /// Segment count threshold that triggers a tiered merge. When the number of segments
     /// at a given size tier reaches this value, the smallest are merged. Default: 10.
     /// When <see cref="MergePolicy"/> is set to a non-default value, this property is ignored.
@@ -281,12 +291,6 @@ public sealed class IndexWriterConfig
     public int BKDMaxLeafSize { get; set; } = 512;
 
     /// <summary>
-    /// Maximum number of entries in the StandardAnalyser token intern cache.
-    /// Larger caches reduce per-token string allocation for repeated terms. Default: 4096.
-    /// </summary>
-    public int AnalyserInternCacheSize { get; set; } = 4096;
-
-    /// <summary>
     /// Custom stop words for the default StandardAnalyser. When <see langword="null"/>,
     /// <see cref="Analysis.StopWords.English"/> (the classic 33-word English list) is used.
     /// Set to <see cref="Analysis.StopWords.EnglishExtended"/> for more aggressive filtering,
@@ -313,6 +317,13 @@ public sealed class IndexWriterConfig
     /// to the original field value. Default: empty (no char filters).
     /// </summary>
     public IReadOnlyList<ICharFilter> CharFilters { get; set; } = [];
+
+    /// <summary>
+    /// Positions left free between two values of one text field in a document, from 0 to 10,000. Default: 100.
+    /// A phrase only matches across two values when its slop is at least this, so 100 keeps ordinary phrases inside
+    /// one value. Use 0 when the values are pieces of one text. Only affects documents indexed from now on.
+    /// </summary>
+    public int RepeatedValuePositionGap { get; set; } = 100;
 
     /// <summary>
     /// Maximum number of tokens allowed per text field per document.
@@ -443,17 +454,14 @@ public sealed class IndexWriterConfig
         StoredFieldsBlockPolicy.ValidateMaximumDocumentCount(
             StoredFieldBlockSize, nameof(StoredFieldBlockSize));
 
-        if (PostingsSkipInterval < 1)
-            throw new ArgumentException("PostingsSkipInterval must be at least 1.", nameof(PostingsSkipInterval));
-
         if (BKDMaxLeafSize < 2)
             throw new ArgumentException("BKDMaxLeafSize must be at least 2.", nameof(BKDMaxLeafSize));
 
-        if (AnalyserInternCacheSize < 0)
-            throw new ArgumentException("AnalyserInternCacheSize must not be negative.", nameof(AnalyserInternCacheSize));
-
         if (MaxTokensPerDocument < 0)
             throw new ArgumentException("MaxTokensPerDocument must not be negative.", nameof(MaxTokensPerDocument));
+
+        if (RepeatedValuePositionGap is < 0 or > 10_000)
+            throw new ArgumentException("RepeatedValuePositionGap must be between 0 and 10,000.", nameof(RepeatedValuePositionGap));
 
         if (MergeThrottleSegments < 0)
             throw new ArgumentException("MergeThrottleSegments must not be negative.", nameof(MergeThrottleSegments));

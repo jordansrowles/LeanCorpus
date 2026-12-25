@@ -58,6 +58,10 @@ public sealed class CodecCatalog
 
     internal static void FreezeDefault(IFieldCompressionCodec[] compressionCodecs)
     {
+        // Codecs can only be registered before the first index opens, so later opens would build the same catalogue.
+        if (Volatile.Read(ref _frozenDefault) is not null)
+            return;
+
         var snapshot = new CodecCatalogBuilder()
             .AddBuiltIns(compressionCodecs)
             .Build();

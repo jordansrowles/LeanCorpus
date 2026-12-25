@@ -65,7 +65,7 @@ The manager opens and validates the replacement before publication. A failed ref
 
 ## Query cache across refresh
 
-When query caching is enabled, the manager owns one shared `QueryCache`. Refresh invalidates its generation so old document IDs cannot be returned, while hit and miss counters continue across replacement searchers.
+When query caching is enabled, the manager owns one `QueryCache` for its searchers. A searcher only reuses results that it stored itself, so old document IDs cannot be returned after a refresh, while hit and miss counters continue across replacement searchers.
 
 ## Refresh failures
 

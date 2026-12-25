@@ -127,6 +127,9 @@ internal sealed class HistogramAggregationState(AggregationRequest request)
     private readonly AggregationRequest _request = request;
     private readonly double _interval = request.HistogramInterval <= 0 ? 10.0 : request.HistogramInterval;
     private readonly SortedDictionary<long, long> _bucketCounts = [];
+
+    // Low enough that neither the distance between two buckets nor the next bucket can overflow.
+    private const double MaxBucketIndex = 1L << 61;
     private long _count;
     private long _minimumBucketIndex = long.MaxValue;
     private long _maximumBucketIndex = long.MinValue;
@@ -170,9 +173,8 @@ internal sealed class HistogramAggregationState(AggregationRequest request)
         {
             cancellationToken.ThrowIfCancellationRequested();
             long index = checked(_minimumBucketIndex + i);
-            double lower = index * _interval;
             _bucketCounts.TryGetValue(index, out long count);
-            buckets[i] = new HistogramBucket(lower, lower + _interval, count);
+            buckets[i] = new HistogramBucket(index * _interval, (index + 1) * _interval, count);
         }
 
         return new AggregationResult
@@ -219,10 +221,16 @@ internal sealed class HistogramAggregationState(AggregationRequest request)
             throw new InvalidOperationException($"Histogram aggregation for field '{_request.Field}' does not accept non-finite values.");
 
         double rawIndex = Math.Floor(value / _interval);
-        if (rawIndex < long.MinValue || rawIndex > long.MaxValue)
+        if (rawIndex <= -MaxBucketIndex || rawIndex >= MaxBucketIndex)
             throw new InvalidOperationException($"Histogram aggregation for field '{_request.Field}' produced an out-of-range bucket index.");
 
-        long bucketIndex = checked((long)rawIndex);
+        // The division rounds, so a value next to a bound can land one bucket away from the bounds that contain it.
+        long bucketIndex = (long)rawIndex;
+        if (value < bucketIndex * _interval)
+            bucketIndex--;
+        else if (value >= (bucketIndex + 1) * _interval)
+            bucketIndex++;
+
         _bucketCounts.TryGetValue(bucketIndex, out long existing);
         _bucketCounts[bucketIndex] = checked(existing + 1);
         _count = checked(_count + 1);
@@ -257,9 +265,11 @@ internal sealed class EmptyAggregationState(AggregationRequest request) : INumer
 
 internal abstract class NumericAggregationStateBase(AggregationRequest request) : INumericAggregationState
 {
+    private readonly StatsAggregationState _stats = new(request);
     protected AggregationRequest Request { get; } = request;
     public void Collect(in NumericDocumentValues values)
     {
+        _stats.Collect(values);
         if (values.IsInt64)
         {
             if (values.Int64Values.Count > 0) foreach (long value in values.Int64Values) Collect(value);
@@ -273,8 +283,22 @@ internal abstract class NumericAggregationStateBase(AggregationRequest request) 
     }
     protected abstract void Collect(long value);
     protected abstract void Collect(double value);
-    public abstract AggregationResult Finish(CancellationToken cancellationToken = default);
-    public abstract void MergeFrom(INumericAggregationState other);
+    public AggregationResult Finish(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Finish(_stats.Finish(cancellationToken));
+    }
+    public void MergeFrom(INumericAggregationState other)
+    {
+        var typed = other as NumericAggregationStateBase
+            ?? throw new ArgumentException("Aggregation states must have the same concrete type.", nameof(other));
+        AggregationMergeCompatibility.EnsureCompatible(Request, typed.Request); // Also compares the aggregation types.
+        MergeSketch(typed);
+        _stats.MergeFrom(typed._stats);
+    }
+    /// <summary>Adds this state's own answer to the count, extrema and sum of the values.</summary>
+    protected abstract AggregationResult Finish(AggregationResult stats);
+    protected abstract void MergeSketch(NumericAggregationStateBase other);
 }
 
 internal sealed class CardinalityAggregationState(AggregationRequest request) : NumericAggregationStateBase(request)
@@ -282,18 +306,12 @@ internal sealed class CardinalityAggregationState(AggregationRequest request) : 
     private readonly HyperLogLogPlusPlus _sketch = new(request.CardinalityPrecision);
     protected override void Collect(long value) => _sketch.Add(value);
     protected override void Collect(double value) => _sketch.Add(value);
-    public override AggregationResult Finish(CancellationToken cancellationToken = default) => new CardinalityAggregationResult
+    protected override AggregationResult Finish(AggregationResult stats) => new CardinalityAggregationResult
     {
-        Name = Request.Name, Field = Request.Field, Algorithm = "hll++",
+        Name = stats.Name, Field = stats.Field, Count = stats.Count, Min = stats.Min, Max = stats.Max, Sum = stats.Sum, Algorithm = "hll++",
         EstimatedCardinality = _sketch.Estimate(), ExpectedRelativeError = _sketch.ExpectedRelativeError
     };
-    public override void MergeFrom(INumericAggregationState other)
-    {
-        var typed = other as CardinalityAggregationState
-            ?? throw new ArgumentException("Aggregation states must have the same concrete type.", nameof(other));
-        AggregationMergeCompatibility.EnsureCompatible(Request, typed.Request);
-        _sketch.MergeFrom(typed._sketch);
-    }
+    protected override void MergeSketch(NumericAggregationStateBase other) => _sketch.MergeFrom(((CardinalityAggregationState)other)._sketch);
 }
 
 internal sealed class TDigestPercentilesAggregationState(AggregationRequest request) : NumericAggregationStateBase(request)
@@ -301,19 +319,12 @@ internal sealed class TDigestPercentilesAggregationState(AggregationRequest requ
     private readonly TDigest _digest = new(request.TDigestCompression);
     protected override void Collect(long value) => _digest.Add(value);
     protected override void Collect(double value) => _digest.Add(value);
-    public override AggregationResult Finish(CancellationToken cancellationToken = default)
+    protected override AggregationResult Finish(AggregationResult stats)
     {
-        cancellationToken.ThrowIfCancellationRequested();
         var values = ValidatePercentiles(Request.Percentiles).Select(percentile => new PercentileValue(percentile, _digest.Quantile(percentile / 100d))).ToArray();
-        return new PercentileAggregationResult { Name = Request.Name, Field = Request.Field, Count = (long)_digest.Count, Algorithm = "t-digest", Percentiles = values };
+        return new PercentileAggregationResult { Name = stats.Name, Field = stats.Field, Count = stats.Count, Min = stats.Min, Max = stats.Max, Sum = stats.Sum, Algorithm = "t-digest", Percentiles = values };
     }
-    public override void MergeFrom(INumericAggregationState other)
-    {
-        var typed = other as TDigestPercentilesAggregationState
-            ?? throw new ArgumentException("Aggregation states must have the same concrete type.", nameof(other));
-        AggregationMergeCompatibility.EnsureCompatible(Request, typed.Request);
-        _digest.MergeFrom(typed._digest);
-    }
+    protected override void MergeSketch(NumericAggregationStateBase other) => _digest.MergeFrom(((TDigestPercentilesAggregationState)other)._digest);
     internal static IReadOnlyList<double> ValidatePercentiles(IReadOnlyList<double> percentiles)
     {
         ArgumentNullException.ThrowIfNull(percentiles);
@@ -328,19 +339,12 @@ internal sealed class HdrPercentilesAggregationState(AggregationRequest request)
     private readonly HdrHistogram _histogram = new(request.HdrHighestTrackableValue, request.HdrSignificantDigits);
     protected override void Collect(long value) => _histogram.RecordValue(value);
     protected override void Collect(double value) => throw new InvalidOperationException("HDR percentile aggregations require an Int64 field; use t-digest for doubles.");
-    public override AggregationResult Finish(CancellationToken cancellationToken = default)
+    protected override AggregationResult Finish(AggregationResult stats)
     {
-        cancellationToken.ThrowIfCancellationRequested();
         var values = TDigestPercentilesAggregationState.ValidatePercentiles(Request.Percentiles).Select(percentile => new PercentileValue(percentile, _histogram.ValueAtPercentile(percentile))).ToArray();
-        return new PercentileAggregationResult { Name = Request.Name, Field = Request.Field, Count = _histogram.TotalCount, Min = _histogram.Min, Max = _histogram.Max, Algorithm = "hdr-style-logarithmic", Percentiles = values };
+        return new PercentileAggregationResult { Name = stats.Name, Field = stats.Field, Count = stats.Count, Min = stats.Min, Max = stats.Max, Sum = stats.Sum, Algorithm = "hdr-style-logarithmic", Percentiles = values };
     }
-    public override void MergeFrom(INumericAggregationState other)
-    {
-        var typed = other as HdrPercentilesAggregationState
-            ?? throw new ArgumentException("Aggregation states must have the same concrete type.", nameof(other));
-        AggregationMergeCompatibility.EnsureCompatible(Request, typed.Request);
-        _histogram.MergeFrom(typed._histogram);
-    }
+    protected override void MergeSketch(NumericAggregationStateBase other) => _histogram.MergeFrom(((HdrPercentilesAggregationState)other)._histogram);
 }
 
 /// <summary>Validates configuration before partial aggregation states are merged.</summary>

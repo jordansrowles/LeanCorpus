@@ -40,20 +40,23 @@ public sealed class ChecksumFuzzTests : IClassFixture<ChaosDirectoryFixture>
             ChecksumPlacement.Header);
 
         byte[] encoded = Codec.EncodeToArray(codec, payload);
-        if (encoded.Length > 5)
-        {
-            // Corrupt a byte in the body (after checksum header)
-            encoded[4] ^= 0xFF;
+        Assert.Equal(payload.Length + 4, encoded.Length);
+        Assert.Equal(payload, Codec.Decode(codec, encoded));
 
-            Assert.Throws<ChecksumMismatchException>(() => Codec.Decode(codec, encoded));
-        }
+        // With no body, the checksum itself is the only byte to damage.
+        encoded[payload.Length == 0 ? 0 : 4] ^= 0xFF;
+        Assert.Throws<ChecksumMismatchException>(() => Codec.Decode(codec, encoded));
     }
 
     [Property]
-    public void DifferentPayloads_DifferentChecksums(byte[] payload1, byte[] payload2)
+    public void DifferentPayloads_DifferentChecksums(byte[] payload1, ushort position, byte change)
     {
-        if (payload1.SequenceEqual(payload2) || payload1.Length != payload2.Length)
+        if (payload1.Length == 0)
             return;
+
+        // CRC32 always detects a change confined to 32 adjacent bits, so one changed byte can never collide.
+        byte[] payload2 = (byte[])payload1.Clone();
+        payload2[position % payload2.Length] ^= change == 0 ? (byte)1 : change;
 
         var codec = Codec.WithChecksum(
             Codec.BytesOwned(payload1.Length),

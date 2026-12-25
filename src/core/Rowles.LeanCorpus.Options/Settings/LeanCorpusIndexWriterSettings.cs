@@ -47,17 +47,14 @@ public sealed class LeanCorpusIndexWriterSettings
     /// <summary>Gets or sets <see cref="IndexWriterConfig.StoredFieldBlockSize"/>.</summary>
     public int? StoredFieldBlockSize { get; set; }
 
-    /// <summary>Gets or sets <see cref="IndexWriterConfig.PostingsSkipInterval"/>.</summary>
-    public int? PostingsSkipInterval { get; set; }
-
     /// <summary>Gets or sets <see cref="IndexWriterConfig.BKDMaxLeafSize"/>.</summary>
     public int? BKDMaxLeafSize { get; set; }
 
-    /// <summary>Gets or sets <see cref="IndexWriterConfig.AnalyserInternCacheSize"/>.</summary>
-    public int? AnalyserInternCacheSize { get; set; }
-
     /// <summary>Gets or sets <see cref="IndexWriterConfig.MaxTokensPerDocument"/>.</summary>
     public int? MaxTokensPerDocument { get; set; }
+
+    /// <summary>Gets or sets <see cref="IndexWriterConfig.RepeatedValuePositionGap"/>.</summary>
+    public int? RepeatedValuePositionGap { get; set; }
 
     /// <summary>Gets or sets <see cref="IndexWriterConfig.TokenBudgetPolicy"/>.</summary>
     public TokenBudgetPolicy? TokenBudgetPolicy { get; set; }
@@ -110,11 +107,10 @@ public sealed class LeanCorpusIndexWriterSettings
         target.DurableCommits = DurableCommits ?? target.DurableCommits;
         target.CompressionPolicy = CompressionPolicy ?? target.CompressionPolicy;
         target.StoredFieldBlockSize = StoredFieldBlockSize ?? target.StoredFieldBlockSize;
-        target.PostingsSkipInterval = PostingsSkipInterval ?? target.PostingsSkipInterval;
         target.BKDMaxLeafSize = BKDMaxLeafSize ?? target.BKDMaxLeafSize;
-        target.AnalyserInternCacheSize = AnalyserInternCacheSize ?? target.AnalyserInternCacheSize;
         target.MaxTokensPerDocument = MaxTokensPerDocument ?? target.MaxTokensPerDocument;
         target.TokenBudgetPolicy = TokenBudgetPolicy ?? target.TokenBudgetPolicy;
+        target.RepeatedValuePositionGap = RepeatedValuePositionGap ?? target.RepeatedValuePositionGap;
         target.MergeThreshold = MergeThreshold ?? target.MergeThreshold;
         target.MergeThrottleSegments = MergeThrottleSegments ?? target.MergeThrottleSegments;
         target.MaxConcurrentMerges = MaxConcurrentMerges ?? target.MaxConcurrentMerges;

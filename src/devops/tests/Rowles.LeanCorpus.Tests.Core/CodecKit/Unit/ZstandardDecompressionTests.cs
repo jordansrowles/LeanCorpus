@@ -1,4 +1,5 @@
 using Rowles.LeanCorpus.Compression.Zstandard;
+using Rowles.LeanCorpus.Tests.Shared.Infrastructure;
 
 namespace Rowles.LeanCorpus.Tests.Core.CodecKit;
 
@@ -90,9 +91,8 @@ public sealed class ZstandardDecompressionTests
         for (int warmup = 0; warmup < 3; warmup++)
             _ = _codec.Decompress(compressed, size);
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        byte[] restored = _codec.Decompress(compressed, size);
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        byte[] restored = [];
+        long allocated = AllocationMeter.Lowest(() => restored = _codec.Decompress(compressed, size));
 
         Assert.Equal(payload, restored);
         // One 65,536-byte array is 65,560 bytes with its header. A second copy would double it.

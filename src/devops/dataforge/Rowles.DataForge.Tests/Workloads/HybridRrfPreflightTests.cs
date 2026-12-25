@@ -64,9 +64,12 @@ public sealed class HybridRrfPreflightTests
     {
         var complete = HybridSearchBenchmarks.FuseReciprocalRanks(DisjointBranches(), K);
         var page = Page(complete, 26, boundaryDocument: 12);
-        page[0] = new ScoreDoc(12, page[0].Score);
+        HybridSearchBenchmarks.CompareFusedOrder("complete-tie", page, complete, 26);
 
-        Assert.Throws<InvalidOperationException>(() => HybridSearchBenchmarks.CompareFusedOrder("complete-tie", page, complete, 26));
+        // A document from far down the list, so nothing is repeated and every score still matches.
+        page[0] = new ScoreDoc(49, page[0].Score);
+        var error = Assert.Throws<InvalidOperationException>(() => HybridSearchBenchmarks.CompareFusedOrder("complete-tie", page, complete, 26));
+        Assert.Contains("tie group at rank 1 differs", error.Message, StringComparison.Ordinal);
     }
 
     /// <summary>

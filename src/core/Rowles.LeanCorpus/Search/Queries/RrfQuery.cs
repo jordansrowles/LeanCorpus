@@ -61,11 +61,15 @@ public sealed class RrfQuery : Query
             }
         }
 
-        // Sort by RRF score descending, then take topN
+        // Sort by RRF score descending, ties by document as in every other search, then take topN
         var sorted = new List<Scoring.ScoreDoc>(scores.Count);
         foreach (var (docId, score) in scores)
             sorted.Add(new Scoring.ScoreDoc(docId, score));
-        sorted.Sort((a, b) => b.Score.CompareTo(a.Score));
+        sorted.Sort(static (a, b) =>
+        {
+            int byScore = b.Score.CompareTo(a.Score);
+            return byScore != 0 ? byScore : a.DocId.CompareTo(b.DocId);
+        });
 
         if (sorted.Count > topN)
             sorted.RemoveRange(topN, sorted.Count - topN);

@@ -46,6 +46,9 @@ without preserving link metadata.
 
 - Incremental backups transfer only changed or new files.
 - Operators must retain the full backup and all deltas needed by a restore.
+  An incremental backup refuses to overwrite a directory that holds one of them.
+- An incremental backup in which every file changed contains everything, and can be
+  validated and restored by itself.
 - Restore validates the complete chain before publishing files.
 - Existing version 1 full manifests remain readable and are treated as standalone
   full backups.

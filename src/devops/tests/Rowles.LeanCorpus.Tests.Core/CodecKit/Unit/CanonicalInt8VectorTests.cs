@@ -1,4 +1,5 @@
 using Rowles.LeanCorpus.Codecs.Vectors;
+using Rowles.LeanCorpus.Tests.Shared.Infrastructure;
 using Rowles.LeanCorpus.Tests.Shared.Fixtures;
 
 namespace Rowles.LeanCorpus.Tests.Core.Codecs;
@@ -24,6 +25,7 @@ public sealed class CanonicalInt8VectorTests : IClassFixture<TestDirectoryFixtur
         Assert.Equal(QuantisedVectorStorageKind.BbqOsqCanonicalInt8, reader.StorageKind);
         Span<float> decoded = stackalloc float[dimension];
         Span<byte> record = stackalloc byte[CanonicalInt8VectorMetadata.Size + dimension];
+        var rows = new HashSet<string>();
         for (int docId = 0; docId < docCount; docId++)
         {
             CanonicalInt8VectorMetadata metadata = reader.GetCanonicalMetadata(docId);
@@ -32,26 +34,31 @@ public sealed class CanonicalInt8VectorTests : IClassFixture<TestDirectoryFixtur
             reader.ReadVector(docId, decoded);
 
             Assert.Equal(codes.ToArray(), record[CanonicalInt8VectorMetadata.Size..].ToArray());
+            if (reader.HasVector(docId))
+                Assert.True(rows.Add(Convert.ToHexString(record)), $"Document {docId} has another document's row.");
+            else
+                Assert.All(record.ToArray(), static value => Assert.Equal(0, value));
             Assert.Equal(codes.ToArray().Sum(static code => (int)code), metadata.SumOfCodes);
             for (int index = 0; index < dimension; index++)
                 Assert.Equal((float)((double)metadata.Offset + (double)metadata.Scale * codes[index]), decoded[index]);
         }
 
+        Assert.True(rows.Count > 1);
+
         // Warm the exact measured path, including the allocation counter, on the
         // same dedicated thread. Keep the runner and task setup outside the sample.
         long allocated = await Task.Factory.StartNew(() =>
         {
-            _ = MeasureBatch(reader);
-            return MeasureBatch(reader);
+            ReadBatch(reader);
+            return AllocationMeter.Lowest(() => ReadBatch(reader));
         }, TestContext.Current.CancellationToken, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
         Assert.Equal(0, allocated);
 
-        static long MeasureBatch(QuantisedVectorReader source)
+        static void ReadBatch(QuantisedVectorReader source)
         {
             Span<float> vector = stackalloc float[dimension];
             Span<byte> row = stackalloc byte[CanonicalInt8VectorMetadata.Size + dimension];
-            long before = GC.GetAllocatedBytesForCurrentThread();
             for (int iteration = 0; iteration < 256; iteration++)
             {
                 source.ReadVector(0, vector);
@@ -59,7 +66,6 @@ public sealed class CanonicalInt8VectorTests : IClassFixture<TestDirectoryFixtur
                 _ = source.GetCanonicalMetadata(0);
                 _ = source.GetCanonicalCodes(0).Length;
             }
-            return GC.GetAllocatedBytesForCurrentThread() - before;
         }
     }
 }

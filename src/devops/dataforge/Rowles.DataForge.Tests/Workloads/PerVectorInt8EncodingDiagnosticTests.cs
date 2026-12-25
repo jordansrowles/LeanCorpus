@@ -47,6 +47,26 @@ public sealed class PerVectorInt8EncodingDiagnosticTests
             Path.Combine(diagnosticDirectory, "leancorpus-per-vector-int8-diagnostic.json"),
             JsonSerializer.Serialize(results, new JsonSerializerOptions { WriteIndented = true }));
         Assert.Equal(4, results.candidates.Length);
+        Assert.All(results.candidates, static candidate =>
+        {
+            Assert.InRange(candidate.MeanRecallAt10, 0.7, 1);
+            Assert.InRange(candidate.MeanRecallAt100, 0.9, 1);
+        });
+
+        // Each value may move by half a step of its encoding, plus rounding in the arithmetic.
+        AssertWithin(global, 1.01f / 255f);
+        AssertWithin(globalSymmetric, 0.51f / 127f);
+        AssertWithin(rowAffine, 1.01f / 255f);
+        AssertWithin(rowSymmetric, 0.51f / 127f);
+
+        void AssertWithin(float[][] decoded, float tolerance)
+        {
+            for (int row = 0; row < decoded.Length; row++)
+            {
+                for (int i = 0; i < decoded[row].Length; i++)
+                    Assert.True(MathF.Abs(decoded[row][i] - normalisedRecords[row].Vector[i]) <= tolerance, $"Row {row}, component {i}.");
+            }
+        }
     }
 
     private static CandidateResult Measure(string name, BenchmarkVectorDataset dataset, float[][] decoded)

@@ -53,7 +53,7 @@ Callers should not need to reproduce long `dotnet` command lines or know which g
 | `corpus` | Prepare managed benchmark datasets | `./devops corpus gutenberg --book-count 200` |
 | `fixtures` | List or generate pinned historical fixtures | `./devops fixtures list`; `./devops fixtures generate --version 3.1.1 --scenario migration` |
 | `snowball` | Managed: regenerate the Snowball stemmer ports and analysis identities from the pinned sources, verify the committed output, or download the pinned French and Italian word lists | `./devops snowball verify`; `./devops snowball fetch-data`; `./devops snowball generate --accept-fingerprints`; `./devops snowball generate --code-only` |
-| `stryker` | Run scoped Core mutation diagnostics locally | `./devops stryker list` |
+| `stryker` | Run scoped Core and `Rowles.Text` mutation diagnostics locally | `./devops stryker list`; `./devops stryker run --area Store` |
 | `lexicon` | Managed: download the pinned upstream lexicon sources (verifying each SHA-256), compile the MeCab dictionaries, and write the language pack data under `artifacts/lexicons/packs` (ADR056) | `./devops lexicon build`; `./devops lexicon build --pack Rowles.LeanCorpus.Korean` |
 | `data` | Deprecated compatibility routes for corpus and historical fixture workflows | `./devops data gutenberg --book-count 200`; `./devops data fixtures --list` |
 | `dataforge` | Managed apphost: run DataForge generation, reference and qualification commands; `--help` resolves locally without launching the tool | `./devops dataforge --help`; `./devops dataforge qualify` |
@@ -231,6 +231,7 @@ Run these from the repository root. Use a path printed by the first command.
 ./devops stryker run --file Index/CommitFileFormat.cs --dry-run
 ./devops stryker run --file Index/CommitFileFormat.cs --serial
 ./devops stryker run --all
+./devops stryker run --area Store
 ```
 
 The SDK fetches Stryker.NET 5.2.0 on demand. Listing and previewing do not
@@ -467,6 +468,8 @@ The repository variable `CI_PR_PROFILE` controls rollout. The default `observe` 
 ### Integration and release
 
 Build runs on pushes to main and vnext, or by manual dispatch. Its reusable jobs also serve PRs and release qualification. Only eligible main Build runs can supply the existing deployment workflow.
+
+The macOS jobs (DevOps foundation and platform smoke) are off by default, because hosted macOS runners are often not allocated. Tick `macos` when dispatching Build or Release qualification to include them, or set the repository variable `LEANCORPUS_MACOS_CI` to `true` to run them on every Build.
 
 In **Release qualification**, select a branch or tag and supply its full commit SHA. A mismatch stops the run. The workflow runs integration, repeated chaos, admission, operation drain and deterministic scheduling tests on Linux and Windows and one Ubuntu mutation job in parallel. Deselect mutation to record an explicit opt-out. Inspect `qualification.json`, `validation.json`, the test run manifests and the mutation reports. A missing requested report or a cancelled required job prevents a passing result.
 

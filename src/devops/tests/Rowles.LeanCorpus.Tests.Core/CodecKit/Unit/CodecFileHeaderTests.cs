@@ -253,7 +253,7 @@ public sealed class CodecFileHeaderTests : IDisposable
         using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
         using (var reader = new BinaryReader(fs, System.Text.Encoding.UTF8, leaveOpen: false))
         {
-            Assert.ThrowsAny<Exception>(() =>
+            Assert.Throws<InvalidDataException>(() =>
                 CodecFileHeader.Read(reader, CodecFormats.TermDictionary));
         }
     }
@@ -265,7 +265,7 @@ public sealed class CodecFileHeaderTests : IDisposable
         File.WriteAllBytes(path, []);
 
         using var input = new IndexInput(path);
-        Assert.ThrowsAny<Exception>(() =>
+        Assert.Throws<InvalidDataException>(() =>
             CodecFileHeader.Read(input, CodecFormats.TermDictionary));
     }
 
@@ -282,7 +282,7 @@ public sealed class CodecFileHeaderTests : IDisposable
         using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
         using (var reader = new BinaryReader(fs, System.Text.Encoding.UTF8, leaveOpen: false))
         {
-            Assert.ThrowsAny<Exception>(() =>
+            Assert.Throws<EndOfStreamException>(() =>
                 CodecFileHeader.ReadVersion(reader, CodecFormats.TermDictionary));
         }
     }

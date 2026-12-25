@@ -27,6 +27,8 @@ internal static class SegmentMergeSpatialWriter
     internal static void AccumulateSource(SegmentMergeDocumentMap.Source source, State ctx)
     {
         var (segInfo, docIdMap, reader) = source;
+        if (segInfo.HasNothingToKeep)
+            return;
         // Dimensions, coordinate kinds and cross-file coverage were proven by the planner.
         var packedFieldNames = reader.GetPackedBkdFieldNames();
         IReadOnlyList<string> shapeDocValuesFieldNames = reader.GetShapeDocValuesFieldNames();
@@ -86,14 +88,14 @@ internal static class SegmentMergeSpatialWriter
         }
     }
 
-    internal static void Write(SegmentMergePlan plan, SegmentMergeDocValuesWriter.State columns, State ctx)
+    internal static void Write(SegmentMergePlan plan, SegmentMergeDocValuesWriter.State columns, State ctx, int maxLeafSize)
     {
-        WriteBkdTree(columns, plan.BasePath);
+        WriteBkdTree(columns, plan.BasePath, maxLeafSize);
         WritePackedBkdTree(ctx, plan.BasePath);
         WriteShapeDocValues(ctx, plan.BasePath);
     }
 
-    private static void WriteBkdTree(SegmentMergeDocValuesWriter.State ctx, string basePath)
+    private static void WriteBkdTree(SegmentMergeDocValuesWriter.State ctx, string basePath, int maxLeafSize)
     {
         if (ctx.NumericFields.Count > 0)
         {
@@ -105,7 +107,8 @@ internal static class SegmentMergeSpatialWriter
                     points.Add((value, docId));
                 bkdData[field] = points;
             }
-            BKDWriter.Write(basePath + ".bkd", bkdData);
+            AddCompanionPoints(ctx.NumericFields, ctx.SortedNumericDocValues, ctx.NumericCompanionPoints, ctx.GeoCoordinateFields, bkdData);
+            BKDWriter.Write(basePath + ".bkd", bkdData, maxLeafSize);
         }
 
         if (ctx.Int64Fields.Count > 0)
@@ -118,7 +121,62 @@ internal static class SegmentMergeSpatialWriter
                     points.Add((value, docId));
                 int64BkdData[field] = points;
             }
-            Int64BKDWriter.Write(basePath + ".bkdl", int64BkdData);
+            AddCompanionPoints(ctx.Int64Fields, ctx.Int64SortedDocValues, ctx.Int64CompanionPoints, ctx.GeoCoordinateFields, int64BkdData);
+            Int64BKDWriter.Write(basePath + ".bkdl", int64BkdData, maxLeafSize);
+        }
+    }
+
+    /// <summary>
+    /// Writes the earlier values of repeated numeric fields as companion points (ADR065). A document keeps the
+    /// companion points copied from its source segment, which are complete even when only some of its values have doc
+    /// values. A document without any takes them from its multi-valued doc values, less one occurrence of its scalar
+    /// value, which repairs segments written before companion points existed.
+    /// </summary>
+    private static void AddCompanionPoints<T>(
+        Dictionary<string, Dictionary<int, T>> scalarFields,
+        Dictionary<string, IReadOnlyList<T>?[]> multiValued,
+        Dictionary<string, List<(int DocId, T Value)>> copied,
+        HashSet<string> geoCoordinateFields,
+        Dictionary<string, List<(T Value, int DocId)>> bkdData)
+        where T : struct
+    {
+        var comparer = EqualityComparer<T>.Default;
+        foreach (var (field, scalarValues) in scalarFields)
+        {
+            var points = new List<(T Value, int DocId)>();
+            var copiedDocuments = new HashSet<int>();
+            if (copied.TryGetValue(field, out var copiedPoints))
+            {
+                foreach (var (docId, value) in copiedPoints)
+                {
+                    points.Add((value, docId));
+                    copiedDocuments.Add(docId);
+                }
+            }
+
+            // The coordinates of a point keep only the last point, as its other half would be missing.
+            if (!geoCoordinateFields.Contains(field) && multiValued.TryGetValue(field, out var columns))
+            {
+                for (int docId = 0; docId < columns.Length; docId++)
+                {
+                    if (columns[docId] is not { Count: > 1 } values || copiedDocuments.Contains(docId)
+                        || !scalarValues.TryGetValue(docId, out T last))
+                        continue;
+                    bool skippedLast = false;
+                    foreach (T value in values)
+                    {
+                        if (!skippedLast && comparer.Equals(value, last))
+                        {
+                            skippedLast = true;
+                            continue;
+                        }
+                        points.Add((value, docId));
+                    }
+                }
+            }
+
+            if (points.Count > 0)
+                bkdData[NumericPointFields.Companion(field)] = points;
         }
     }
 

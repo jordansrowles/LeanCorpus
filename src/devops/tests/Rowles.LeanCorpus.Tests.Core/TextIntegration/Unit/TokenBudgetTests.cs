@@ -74,6 +74,11 @@ public sealed class TokenBudgetTests : IClassFixture<TestDirectoryFixture>
         var doc = new LeanDocument();
         doc.Add(new TextField("body", "one two three"));
 
+        // Exactly at the budget is accepted.
+        var atBudget = new LeanDocument();
+        atBudget.Add(new TextField("body", "one two"));
+        writer.AddDocument(atBudget);
+
         // Act & Assert
         var ex = Assert.Throws<TokenBudgetExceededException>(
             () => writer.AddDocument(doc));
@@ -129,6 +134,11 @@ public sealed class TokenBudgetTests : IClassFixture<TestDirectoryFixture>
 
         var doc = new LeanDocument();
         doc.Add(new TextField("body", "abc"));
+
+        // One two-character gram is exactly the budget and is accepted.
+        var atBudget = new LeanDocument();
+        atBudget.Add(new TextField("body", "ab"));
+        writer.AddDocument(atBudget);
 
         var ex = Assert.Throws<TokenBudgetExceededException>(
             () => writer.AddDocument(doc));

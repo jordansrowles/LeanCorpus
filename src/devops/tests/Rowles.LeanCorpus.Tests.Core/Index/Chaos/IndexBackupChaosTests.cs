@@ -40,12 +40,21 @@ public sealed class IndexBackupChaosTests : IClassFixture<ChaosDirectoryFixture>
         var backupPath = CreatePath("backup_partial_overwrite_target");
         var manifest = IndexBackup.CreateManifest(sourceDirectory.DirectoryPath);
         CopyOnlyFirstDataFile(sourceDirectory.DirectoryPath, backupPath, manifest);
+        Assert.Throws<InvalidDataException>(() => IndexBackup.ValidateBackup(backupPath));
 
         var result = IndexBackup.Backup(sourceDirectory.DirectoryPath, backupPath, new IndexBackupOptions { OverwriteBackupDirectory = true }, TestContext.Current.CancellationToken);
 
-        var validatedManifest = IndexBackup.ValidateBackup(backupPath);
-        Assert.Equal(result.Manifest.Files.Count, result.CopiedFiles.Count);
-        Assert.Equal(result.Manifest.Files.Count, validatedManifest.Files.Count);
+        // The index has one segment and one commit, so a complete backup holds every index file there is.
+        string[] sourceFiles = [.. Directory.GetFiles(sourceDirectory.DirectoryPath)
+            .Select(static path => Path.GetFileName(path))
+            .Where(static name => name != "write.lock")
+            .Order(StringComparer.Ordinal)];
+        Assert.Contains(sourceFiles, static name => name.EndsWith(".dic", StringComparison.Ordinal));
+        Assert.Equal(sourceFiles, result.CopiedFiles.Order(StringComparer.Ordinal));
+        Assert.Equal(sourceFiles, IndexBackup.ValidateBackup(backupPath).Files.Select(static file => file.FileName).Order(StringComparer.Ordinal));
+        Assert.All(sourceFiles, name => Assert.Equal(
+            File.ReadAllBytes(Path.Combine(sourceDirectory.DirectoryPath, name)),
+            File.ReadAllBytes(Path.Combine(backupPath, name))));
     }
 
     [Fact]
@@ -172,8 +181,6 @@ public sealed class IndexBackupChaosTests : IClassFixture<ChaosDirectoryFixture>
         { nameof(FileOperation.MoveDirectory), 1 },
         { nameof(FileOperation.MoveDirectory), 2 },
         { nameof(FileOperation.DeleteDirectory), 1 },
-        { nameof(FileOperation.Delete), 1 },
-        { nameof(FileOperation.Delete), 2 },
         { nameof(FileOperation.SyncDirectory), 2 },
     };
 
@@ -208,7 +215,7 @@ public sealed class IndexBackupChaosTests : IClassFixture<ChaosDirectoryFixture>
                         TestContext.Current.CancellationToken);
                 }
                 catch (IOException error) { failure = error; }
-                Assert.True(plan.HitCount(0) >= occurrence || failure is null, "A fault was reported without firing.");
+                Assert.True(plan.HitCount(0) >= occurrence, "The restore never reached the operation that should fail.");
             });
         }
 

@@ -1,4 +1,4 @@
-﻿using System.Text.Json.Nodes;
+using System.Text.Json.Nodes;
 using System.Text.Json;
 using Rowles.LeanCorpus.DevOps.Configuration;
 using Rowles.LeanCorpus.DevOps.Repository;
@@ -626,6 +626,12 @@ public sealed class ConfigurationLoaderTests
         var configuration = root.Load();
 
         Assert.Contains("core", configuration.TestSuites.Keys);
+
+        codeAreas["data"]!["store"]!["Targets"]![0] = "core:UndeclaredArea";
+        File.WriteAllText(codeAreasPath, codeAreas.ToJsonString());
+        var error = Assert.Throws<InvalidDataException>(() => root.Load());
+        Assert.Contains("code-areas.json", error.Message, StringComparison.Ordinal);
+        Assert.Contains("UndeclaredArea", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]

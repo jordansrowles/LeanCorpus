@@ -51,12 +51,15 @@ public sealed class MultilingualProfileTests
         var profile = new RowlesTextMultilingualProfile();
         var shortRecords = profile.Generate(Options(language, 32)).ToArray();
         var longPrefix = profile.Generate(Options(language, 256)).Take(32).ToArray();
+        Assert.Equal(32, shortRecords.Length);
         Assert.Equal(shortRecords, longPrefix);
+        var strict = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
         Assert.All(shortRecords.Skip(1), record =>
         {
             Assert.StartsWith(RowlesTextMultilingualProfile.GetBaseSentence(language), record.Text, StringComparison.Ordinal);
             Assert.Contains(record.Id, record.Text, StringComparison.Ordinal);
-            Assert.All(record.Text.EnumerateRunes(), static rune => Assert.True(System.Text.Rune.IsValid(rune.Value)));
+            // Fails on half of a surrogate pair, which enumerating runes would replace without a word.
+            Assert.True(strict.GetByteCount(record.Text) >= record.Text.Length);
         });
     }
 

@@ -113,6 +113,9 @@ public sealed class IndexWriterVectorImportAuditTests : IDisposable
         Directory.CreateDirectory(Path.Combine(targetPath, "seg_0.seg"));
         var failure = Record.Exception(() => writer.AddIndexes(source));
         Assert.True(failure is IOException or UnauthorizedAccessException, failure?.ToString() ?? "Import unexpectedly succeeded.");
+        // Windows reports only that access was denied, without the path.
+        if (!OperatingSystem.IsWindows())
+            Assert.Contains("seg_0.seg", failure!.Message, StringComparison.Ordinal);
         writer.AddDocument(CreateVectorDocument([1f, 0f], "target dimension two"));
         writer.Commit();
         using var searcher = new IndexSearcher(new MMapDirectory(targetPath));

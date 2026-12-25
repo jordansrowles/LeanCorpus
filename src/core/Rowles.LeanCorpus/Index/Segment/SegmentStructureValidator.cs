@@ -22,24 +22,44 @@ internal static class SegmentStructureValidator
         foreach (VectorFieldInfo vector in info.VectorFields)
         {
             string vectorFileName = Path.GetFileName(vector.Quantisation == VectorQuantisation.None
-                ? VectorFilePaths.VectorFile(info.SegmentId, vector.FieldName)
-                : VectorFilePaths.QuantisedVectorFile(info.SegmentId, vector.FieldName));
+                ? VectorFieldFiles.VectorFile(info.SegmentId, vector)
+                : VectorFieldFiles.QuantisedVectorFile(info.SegmentId, vector));
             RequirePresentFile(source, vectorFileName, $"Segment '{info.SegmentId}' is missing vector file '{vectorFileName}'.");
 
             if (vector.HasHnsw)
             {
-                string hnswFileName = Path.GetFileName(VectorFilePaths.HnswFile(info.SegmentId, vector.FieldName));
+                string hnswFileName = Path.GetFileName(VectorFieldFiles.HnswFile(info.SegmentId, vector));
                 RequirePresentFile(source, hnswFileName, $"Segment '{info.SegmentId}' is missing HNSW file '{hnswFileName}'.");
             }
 
             if (vector.HasGraph)
             {
-                string graphFileName = Path.GetFileName(VectorFilePaths.GraphFile(info.SegmentId, vector.FieldName));
+                string graphFileName = Path.GetFileName(VectorFieldFiles.GraphFile(info.SegmentId, vector));
                 RequirePresentFile(source, graphFileName, $"Segment '{info.SegmentId}' is missing vector graph file '{graphFileName}'.");
             }
         }
 
         DeletionStateValidator.RequireFileIfSelected(info, source.EnumerateFiles());
+    }
+
+    /// <summary>
+    /// Checks by name that every file of a segment is in the directory, without opening any. The container of a
+    /// compound segment stands for the files packed into it.
+    /// </summary>
+    internal static void RequireFiles(SegmentInfo segment, IReadOnlySet<string> fileNames)
+    {
+        // A newer deletion file can have replaced the recorded one, so only the selected one counts.
+        IEnumerable<string> suffixes = segment.IsCompoundFile
+            ? [".cfs"]
+            : RequiredCodecExtensions.Concat((segment.FormatVersions?.Keys ?? Enumerable.Empty<string>())
+                .Where(static suffix => !suffix.EndsWith(".del", StringComparison.Ordinal)));
+        foreach (string fileName in suffixes.Append(".seg").Select(suffix => segment.SegmentId + suffix))
+        {
+            if (!fileNames.Contains(fileName))
+                throw new FileNotFoundException($"Segment file is missing: '{fileName}'.", fileName);
+        }
+
+        DeletionStateValidator.RequireFileIfSelected(new SegmentDescriptor(segment), fileNames);
     }
 
     private static void RequireNonEmptyFile(ISegmentFileSource source, string fileName)

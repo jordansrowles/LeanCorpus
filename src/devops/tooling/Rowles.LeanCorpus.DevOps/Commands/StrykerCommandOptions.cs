@@ -6,4 +6,7 @@ internal sealed record StrykerCommandOptions(
     string? File = null,
     bool All = false,
     bool Serial = false,
-    bool DryRun = false);
+    bool DryRun = false,
+    string? Area = null,
+    int? Concurrency = null,
+    bool Chaos = false);

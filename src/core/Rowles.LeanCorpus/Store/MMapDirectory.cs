@@ -316,6 +316,7 @@ public sealed class MMapDirectory : LeanDirectory, IDisposable
     internal (int FileLeases, int PendingDeletes) GetFileResourceSnapshot() => _fileLifetimes.GetResourceSnapshot();
     internal void CompletePendingDeletes() => _fileLifetimes.CompletePendingDeletes();
     internal FileLifetimeRegistry.DirectoryState FileLifetimeStateForTesting => _fileLifetimes;
+    internal CheckedFileRecord CheckedFiles => _fileLifetimes.CheckedFiles;
 
     internal LifetimeLease AcquireOperationLease() => _operations.Acquire(this);
 

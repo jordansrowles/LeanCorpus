@@ -119,48 +119,161 @@ public sealed class TwoPhaseCommitTests : IClassFixture<TestDirectoryFixture>
         Assert.NotEmpty(segFiles);
     }
 
-    [Fact(DisplayName = "Two-phase: Crash after PrepareCommit recovers data")]
-    public void CrashAfterPrepareCommit_RecoversData()
+    [Fact(DisplayName = "Two-phase: Closing the writer after PrepareCommit abandons the batch")]
+    public void DisposeAfterPrepareCommit_AbandonsTheBatch()
+    {
+        var subDir = SubDir("twophase_dispose_prepared");
+        using (var writer = new IndexWriter(new MMapDirectory(subDir), new IndexWriterConfig()))
+        {
+            writer.AddDocument(CreateDoc("body", "kept"));
+            writer.Commit();
+            writer.AddDocument(CreateDoc("body", "staged"));
+            writer.PrepareCommit();
+        }
+
+        Assert.Empty(System.IO.Directory.GetFiles(subDir, "segments_*.pending"));
+        AssertHits(subDir, kept: 1, staged: 0);
+
+        // The next writer must not publish it either.
+        using (var writer = new IndexWriter(new MMapDirectory(subDir), new IndexWriterConfig()))
+            writer.Commit();
+        AssertHits(subDir, kept: 1, staged: 0);
+    }
+
+    [Fact(DisplayName = "Two-phase: A crash after PrepareCommit abandons the batch")]
+    public void CrashAfterPrepareCommit_AbandonsTheBatch()
     {
         var subDir = SubDir("twophase_crash");
-
-        // Phase 1: PrepareCommit then "crash" (dispose without Commit).
+        var crashImage = SubDir("twophase_crash_image");
         using (var writer = new IndexWriter(new MMapDirectory(subDir), new IndexWriterConfig()))
         {
-            writer.AddDocument(CreateDoc("body", "recovered data"));
+            writer.AddDocument(CreateDoc("body", "kept"));
+            writer.Commit();
+            writer.AddDocument(CreateDoc("body", "staged"));
             writer.PrepareCommit();
-            // No Commit — simulate crash.
+
+            // The files as a crash at this point leaves them: prepared, never committed or rolled back.
+            foreach (var file in System.IO.Directory.GetFiles(subDir))
+            {
+                if (System.IO.Path.GetFileName(file) != "write.lock")
+                    System.IO.File.Copy(file, System.IO.Path.Combine(crashImage, System.IO.Path.GetFileName(file)));
+            }
         }
 
-        // Phase 2: Open a new writer — recovery should promote the .pending file.
-        using (var writer = new IndexWriter(new MMapDirectory(subDir), new IndexWriterConfig()))
+        Assert.NotEmpty(System.IO.Directory.GetFiles(crashImage, "segments_*.pending"));
+        AssertHits(crashImage, kept: 1, staged: 0);
+
+        using (var writer = new IndexWriter(new MMapDirectory(crashImage), new IndexWriterConfig()))
         {
-            // The prepared data should be visible.
-            writer.Commit(); // publish it (or it may have already been promoted by recovery)
-
-            var segFiles = System.IO.Directory.GetFiles(subDir, "segments_*")
-                .Where(f => !f.EndsWith(".pending", StringComparison.Ordinal)).ToArray();
-            Assert.NotEmpty(segFiles);
+            Assert.False(writer.HasPreparedCommit);
+            writer.Commit();
         }
+
+        Assert.Empty(System.IO.Directory.GetFiles(crashImage, "segments_*.pending"));
+        AssertHits(crashImage, kept: 1, staged: 0);
+    }
+
+    private static void AssertHits(string path, int kept, int staged)
+    {
+        using var searcher = new Rowles.LeanCorpus.Search.Searcher.IndexSearcher(new MMapDirectory(path));
+        Assert.Equal(kept, searcher.Search(new Rowles.LeanCorpus.Search.Queries.TermQuery("body", "kept"), 10, TestContext.Current.CancellationToken).TotalHits);
+        Assert.Equal(staged, searcher.Search(new Rowles.LeanCorpus.Search.Queries.TermQuery("body", "staged"), 10, TestContext.Current.CancellationToken).TotalHits);
     }
 
     [Fact(DisplayName = "Two-phase: Double PrepareCommit overwrites previous")]
     public void DoublePrepareCommit_OverwritesPrevious()
     {
-        var dir = new MMapDirectory(SubDir("twophase_double"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        var path = SubDir("twophase_double");
+        using var writer = new IndexWriter(new MMapDirectory(path), new IndexWriterConfig());
 
-        writer.AddDocument(CreateDoc("body", "first"));
+        writer.AddDocument(CreateDoc("body", "kept"));
         writer.PrepareCommit();
-
-        writer.AddDocument(CreateDoc("body", "second"));
+        writer.AddDocument(CreateDoc("body", "staged"));
         writer.PrepareCommit();
+        Assert.Single(System.IO.Directory.GetFiles(path, "segments_*.pending"));
 
         writer.Commit();
 
-        // Should have one .seg file with 2 docs.
-        var segFiles = System.IO.Directory.GetFiles(SubDir("twophase_double"), "*.seg");
-        Assert.NotEmpty(segFiles);
+        Assert.Equal(1, writer.CurrentCommitGeneration);
+        Assert.Empty(System.IO.Directory.GetFiles(path, "segments_*.pending"));
+        AssertHits(path, kept: 1, staged: 1);
+    }
+
+    /// <summary>
+    /// Everything that follows publication (removing old commits and deletion files, merging, removing merged
+    /// segments, honouring snapshots) must be the same whether or not the commit was prepared first.
+    /// </summary>
+    [Theory(DisplayName = "Two-phase: Cleanup, merging and snapshots work as they do for a plain commit")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Commit_CleansUpAndMerges(bool prepareFirst)
+    {
+        const int documents = 12;
+        var path = SubDir($"twophase_lifecycle_{prepareFirst}");
+        var config = new IndexWriterConfig { MergePolicy = new TieredMergePolicy(3) };
+        using (var writer = new IndexWriter(new MMapDirectory(path), config))
+        {
+            Add(0);
+            Commit();
+            var snapshot = writer.CreateSnapshot();
+            for (int id = 1; id < documents; id++)
+            {
+                Add(id);
+                if (id % 3 == 0)
+                    writer.DeleteDocuments(new TermQuery("id", $"doc-{id - 1}"));
+                Commit();
+            }
+
+            // The snapshot still opens the first commit, which would otherwise be gone by now.
+            Assert.True(System.IO.File.Exists(System.IO.Path.Combine(path, "segments_1")));
+            using (var old = new IndexSearcher(new MMapDirectory(path), snapshot.Segments))
+                Assert.Equal(["doc-0"], Ids(old));
+
+            writer.ReleaseSnapshot(snapshot);
+            Add(documents);
+            Commit();
+            // Publishes any merge that the last commit started.
+            Commit();
+
+            string[] segments = [.. writer.CommittedSegments.Select(static segment => segment.SegmentId).Order(StringComparer.Ordinal)];
+            Assert.InRange(segments.Length, 1, 6);
+            Assert.Equal(segments, FileNames("*.seg").Select(static name => name[..^".seg".Length]).Order(StringComparer.Ordinal));
+            Assert.Equal([$"segments_{writer.CurrentCommitGeneration}"], FileNames("segments_*"));
+            Assert.All(segments, segment => Assert.InRange(FileNames(segment + "_gen_*.del").Length, 0, 1));
+
+            void Add(int id) => writer.AddDocument(CreateDocWithId($"doc-{id}"));
+
+            void Commit()
+            {
+                if (prepareFirst)
+                {
+                    writer.PrepareCommit();
+                    Assert.True(writer.HasPreparedCommit);
+                }
+
+                writer.Commit();
+                Assert.False(writer.HasPreparedCommit);
+                writer.WaitForMerges(TestContext.Current.CancellationToken);
+            }
+        }
+
+        using var searcher = new IndexSearcher(new MMapDirectory(path));
+        Assert.Equal(["doc-0", "doc-1", "doc-10", "doc-11", "doc-12", "doc-3", "doc-4", "doc-6", "doc-7", "doc-9"], Ids(searcher));
+
+        string[] FileNames(string pattern) => [.. System.IO.Directory.GetFiles(path, pattern).Select(static file => System.IO.Path.GetFileName(file))];
+
+        static string[] Ids(IndexSearcher searcher) =>
+        [
+            .. searcher.Search(new MatchAllDocsQuery(), 100, TestContext.Current.CancellationToken).ScoreDocs
+                .Select(hit => searcher.GetStoredFields(hit.DocId)["id"][0]).Order(StringComparer.Ordinal),
+        ];
+    }
+
+    private static LeanDocument CreateDocWithId(string id)
+    {
+        var doc = CreateDoc("body", "kept");
+        doc.Add(new StringField("id", id, stored: true));
+        return doc;
     }
 
     [Fact(DisplayName = "Two-phase: HasPreparedCommit reflects state correctly")]
@@ -215,26 +328,18 @@ public sealed class TwoPhaseCommitTests : IClassFixture<TestDirectoryFixture>
     [Fact(DisplayName = "Two-phase: PrepareCommit includes pending deletions")]
     public void PrepareCommit_IncludesPendingDeletions()
     {
-        var dir = new MMapDirectory(SubDir("twophase_del"));
-        var config = new IndexWriterConfig { MaxBufferedDocs = 2 };
-        using var writer = new IndexWriter(dir, config);
+        var path = SubDir("twophase_del");
+        using var writer = new IndexWriter(new MMapDirectory(path), new IndexWriterConfig { MaxBufferedDocs = 2 });
 
-        writer.AddDocument(CreateDoc("id", "doc-1", "body", "alice"));
-        writer.AddDocument(CreateDoc("id", "doc-2", "body", "bob"));
+        writer.AddDocument(CreateDoc("body", "kept"));
+        writer.AddDocument(CreateDoc("body", "staged"));
         writer.Commit();
 
-        writer.DeleteDocuments(new Rowles.LeanCorpus.Search.Queries.TermQuery("id", "doc-1"));
+        writer.DeleteDocuments(new TermQuery("body", "staged"));
         writer.PrepareCommit();
+        AssertHits(path, kept: 1, staged: 1);
         writer.Commit();
-
-        // doc-1 should be deleted.
-        var segFiles = System.IO.Directory.GetFiles(SubDir("twophase_del"), "*.seg");
-        Assert.NotEmpty(segFiles);
-
-        using var reader = new Rowles.LeanCorpus.Index.Segment.SegmentReader(dir,
-            Rowles.LeanCorpus.Index.Segment.SegmentInfo.ReadFrom(segFiles[0]));
-        // maxDoc includes deleted docs in Lucene-style segment readers
-        Assert.True(reader.MaxDoc >= 1);
+        AssertHits(path, kept: 1, staged: 0);
     }
 
     private static LeanDocument CreateDoc(params string[] fieldPairs)

@@ -3,6 +3,7 @@ adr: ADR057
 title: "Maintenance merges publish before reclaiming, and disposal cancels merges and removes unpublished output"
 date: 2026-12-02
 status: Accepted
+last-updated: 2026-12-22
 version-added: v4.1.0
 summary: "ForceMerge and Compact publish a commit before any segment it replaces is deleted; merges check cancellation between and inside stages, so Dispose stops them promptly, deletes partial and unpublished merge output, and WaitForMerges is the public barrier for background merges."
 areas: [indexing, durability, merging]
@@ -45,12 +46,19 @@ Issue #139 and its follow-up #145 found four lifecycle faults in `IndexWriter`:
    `OperationCanceledException`, and the merger deletes the files it owns for that output.
 4. **Disposal removes unpublished merge output.** After running merges stop, `Dispose` deletes merge
    output adopted since the last published commit, and merge sources made obsolete since then, unless
-   a retained commit or held snapshot references them. With a prepared commit pending it deletes
-   nothing and leaves the files to reopen recovery. Flushed but uncommitted segments remain reopen
+   a retained commit or held snapshot references them. A prepared commit still pending is rolled
+   back first, as `Rollback()` would; reopen recovery discards any pending marker left by a crash. Flushed but uncommitted segments remain reopen
    recovery's responsibility, as before.
 5. **`IndexWriter.WaitForMerges(CancellationToken)`** blocks until no background merge is running,
    including merges scheduled while it waits. Cancelling the wait does not cancel the merges.
    Merged output is still unpublished until the next commit, `ForceMerge` or `Compact`.
+6. **Maintenance reclaims every document it can.** `ForceMerge(1)` and `Compact` rewrite an index that is
+   already one segment when that drops at least one document. Any merge whose sources hold no live or
+   retained document removes the sources without a replacement.
+7. **A merge that cannot write its output does not stop the writer.** An ordinary I/O error or denied
+   access costs only that merge: its partial output is deleted, the sources stay, and the next commit
+   schedules a merge again. A missing source file, damaged contents or any other error still stops the
+   writer, because it means the index or the merge code is at fault.
 
 ## Rationale
 
@@ -76,3 +84,5 @@ for an unspecified time.
 | Date | Type | Change | Reference |
 | --- | --- | --- | --- |
 | 2026-12-02 | Accepted | Original decision recorded. | #145 |
+| 2026-12-22 | Amended | Decision 4: with a prepared commit pending, `Dispose` rolls it back first, then removes unpublished merge output as usual. Reopen recovery discards a leftover pending marker instead of publishing it. | 4.2.2 |
+| 2026-12-22 | Amended | Reclaim deletes from a lone segment, drop segments with nothing left to keep, and keep the writer usable when a merge cannot write its output. | 4.3.0 |

@@ -20,6 +20,24 @@ internal static class SpatialPointFieldCompatibility
         return ResolveExplicit(info.SpatialFields, fieldName);
     }
 
+    /// <summary>
+    /// Gets a field's kind without opening the segment. Older segments record only the two coordinate fields of a Geo point.
+    /// </summary>
+    internal static bool TryGetKind(SegmentInfo info, string fieldName, out SpatialFieldKind kind)
+    {
+        foreach (SpatialFieldInfo field in info.SpatialFields)
+        {
+            if (string.Equals(field.FieldName, fieldName, StringComparison.Ordinal))
+            {
+                kind = field.Kind;
+                return true;
+            }
+        }
+
+        kind = SpatialFieldKind.GeoPoint;
+        return info.FieldNames.Contains(fieldName + "_lat") && info.FieldNames.Contains(fieldName + "_lon");
+    }
+
     internal static SpatialPointFieldResolution Resolve(SegmentDescriptor info, string fieldName)
     {
         ArgumentNullException.ThrowIfNull(info);

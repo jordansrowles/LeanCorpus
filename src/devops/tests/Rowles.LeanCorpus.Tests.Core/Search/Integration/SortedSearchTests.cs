@@ -101,7 +101,7 @@ public sealed class SortedSearchTests : IClassFixture<TestDirectoryFixture>
     }
 
     /// <summary>
-    /// Verifies string sorting uses the minimum sorted-set value when single-valued DocValues are absent.
+    /// Verifies string sorting uses the minimum sorted-set value.
     /// </summary>
     [Fact(DisplayName = "Search: Sort By Multi Valued String Uses Minimum Value")]
     public void Search_SortByMultiValuedString_UsesMinimumValue()
@@ -125,9 +125,6 @@ public sealed class SortedSearchTests : IClassFixture<TestDirectoryFixture>
             writer.Commit();
         }
 
-        foreach (var pathToDelete in Directory.GetFiles(path, "seg_*.dvs"))
-            File.Delete(pathToDelete);
-
         using var searcher = new IndexSearcher(dir);
         var results = searcher.Search(new TermQuery("body", "item"), 10, SortField.String("tag"));
 
@@ -135,7 +132,7 @@ public sealed class SortedSearchTests : IClassFixture<TestDirectoryFixture>
     }
 
     /// <summary>
-    /// Verifies numeric sorting uses the minimum sorted-numeric value when single-valued DocValues are absent.
+    /// Verifies numeric sorting uses the minimum sorted-numeric value.
     /// </summary>
     [Fact(DisplayName = "Search: Sort By Multi Valued Numeric Uses Minimum Value")]
     public void Search_SortByMultiValuedNumeric_UsesMinimumValue()
@@ -158,9 +155,6 @@ public sealed class SortedSearchTests : IClassFixture<TestDirectoryFixture>
             writer.AddDocument(doc2);
             writer.Commit();
         }
-
-        foreach (var pathToDelete in Directory.GetFiles(path, "seg_*.dvn").Concat(Directory.GetFiles(path, "seg_*.num")))
-            File.Delete(pathToDelete);
 
         using var searcher = new IndexSearcher(dir);
         var results = searcher.Search(new TermQuery("body", "item"), 10, SortField.Numeric("rank"));
@@ -188,12 +182,6 @@ public sealed class SortedSearchTests : IClassFixture<TestDirectoryFixture>
             doc2.Add(new NumericField("rank", 10));
             writer.AddDocument(doc2);
             writer.Commit();
-        }
-
-        foreach (var pathToDelete in Directory.GetFiles(path, "seg_*.dvn")
-                     .Concat(Directory.GetFiles(path, "seg_*.num")))
-        {
-            File.Delete(pathToDelete);
         }
 
         using var searcher = new IndexSearcher(dir);

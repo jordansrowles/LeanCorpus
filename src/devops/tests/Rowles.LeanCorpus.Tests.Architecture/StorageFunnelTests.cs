@@ -18,10 +18,9 @@ public sealed class StorageFunnelTests
     [
         new("Store/FileOpenRetry.cs", null, null, null, "The funnel itself."),
         new("Store/MMapDirectory.cs", null, "System.IO.Directory", "CreateDirectory", "Directory bootstrap precedes the writer and any observer."),
-        // The 5.0 probe creates the root before an owner exists and reacquires the exclusive lock
-        // to undo a failed open. Preserve its fail-fast semantics.
+        // The 5.0 probe creates the root before an owner exists, and deletes only what it created
+        // when it undoes a failed open.
         new("Store/IndexDirectoryProbe.cs", "Create", "System.IO.Directory", "CreateDirectory", "The probe creates the root before any owner exists."),
-        new("Store/IndexDirectoryProbe.cs", "DeleteOwned", "System.IO.FileStream", ".ctor", "The probe reacquires its exclusive lock without retry to undo a failed open."),
         new("Store/IndexDirectoryProbe.cs", "DeleteOwned", "System.IO.File", "Delete", "The probe deletes its own lock file while holding it."),
         new("Store/IndexDirectoryProbe.cs", "DeleteIfEmpty", "System.IO.Directory", "Delete", "The probe removes a root it created and left empty."),
     ];

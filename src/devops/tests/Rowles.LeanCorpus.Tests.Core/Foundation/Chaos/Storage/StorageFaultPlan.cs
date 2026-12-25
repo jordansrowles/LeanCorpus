@@ -26,6 +26,9 @@ internal sealed class StorageFaultPlan : IFileOperationObserver, IDisposable
     internal int OpenStreams { get; private set; }
     internal DeterministicSchedule<FileOperation>? Schedule { get; set; }
 
+    /// <summary>When set, every operation from a chosen one onwards fails, as if the machine had stopped.</summary>
+    internal StorageStop? Stop { get; init; }
+
     internal StorageFaultPlan(string root, params StorageRule[] rules)
         : this(root, null, null, rules) { }
 
@@ -63,7 +66,7 @@ internal sealed class StorageFaultPlan : IFileOperationObserver, IDisposable
     {
         lock (_gate)
         {
-            if (_disposed || (_remaining is null && Durability is null &&
+            if (_disposed || (_remaining is null && Durability is null && Stop is null &&
                 !_rules.Any(r => r.Operation is FileOperation.Write or FileOperation.Read or FileOperation.Flush &&
                     path.EndsWith(r.Suffix, StringComparison.Ordinal))))
                 return stream;
@@ -141,6 +144,7 @@ internal sealed class StorageFaultPlan : IFileOperationObserver, IDisposable
         {
             if (_disposed)
                 return null;
+            Stop?.Hit();
             for (int i = 0; i < _rules.Length; i++)
             {
                 var rule = _rules[i];

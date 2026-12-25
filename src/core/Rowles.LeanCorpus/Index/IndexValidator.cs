@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Index.Segment;
 using Rowles.LeanCorpus.Codecs;
 using Rowles.LeanCorpus.Codecs.CodecKit;
 using Rowles.LeanCorpus.Codecs.Hnsw;
@@ -73,7 +74,35 @@ public static class IndexValidator
         for (int i = 0; i < commitData.Segments.Count; i++)
             CheckSegment(dirPath, commitData.Segments[i], commitData.GetSegmentState(i), options, result);
 
+        if (options.IncludeOrphans)
+            ReportOrphanFiles(formatInventory, commits, result);
         return result;
+    }
+
+    // The inventory covers the newest commit only. A deletion policy may keep older commits, and the files of
+    // their segments are still in use.
+    private static void ReportOrphanFiles(
+        IndexFormatInventory inventory, IReadOnlyList<(int Generation, string FilePath)> commits, IndexCheckResult result)
+    {
+        var keptSegments = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (generation, commitPath) in commits.Skip(1))
+        {
+            if (IndexFileInspector.TryReadCommit(commitPath, generation, new IndexCheckResult()) is { } older)
+                keptSegments.UnionWith(older.Segments);
+        }
+
+        foreach (var orphan in inventory.OrphanFiles)
+        {
+            if (keptSegments.Any(segment => SegmentReader.IsSegmentFile(segment, orphan.FileName)))
+                continue;
+            result.AddIssue(
+                IndexCheckSeverity.Info,
+                IndexCheckIssueCodes.OrphanFile,
+                $"File '{orphan.FileName}' is not used by any readable commit.",
+                orphan.FileName,
+                orphan.SegmentId,
+                true);
+        }
     }
 
     private static void CheckMigrationMarker(string dirPath, IndexCheckResult result)
@@ -185,6 +214,8 @@ public static class IndexValidator
                 false);
         }
 
+        CheckFormatVersions(dirPath, info, options.Catalog, result);
+
         if (info.IsCompoundFile)
         {
             result.DocumentsChecked += Math.Max(info.DocCount, 0);
@@ -220,6 +251,42 @@ public static class IndexValidator
             {
                 result.AddIssue(issue);
             }
+        }
+    }
+
+    private static void CheckFormatVersions(string dirPath, SegmentInfo info, CodecCatalog catalog, IndexCheckResult result)
+    {
+        if (info.FormatVersions is null)
+            return;
+        string container = info.SegmentId + ".cfs";
+        try
+        {
+            using var directory = new MMapDirectory(dirPath);
+            using ISegmentFileSource files = info.IsCompoundFile
+                ? new CompoundSegmentFileSource(directory, info.SegmentId)
+                : new LooseSegmentFileSource(directory, info.SegmentId);
+            var fileNames = files.EnumerateFiles().ToHashSet(StringComparer.Ordinal);
+            // The checks that follow report the files that every segment has. A newer deletion file can have replaced the recorded one.
+            foreach (string suffix in info.FormatVersions.Keys.Where(suffix => !fileNames.Contains(info.SegmentId + suffix)
+                && !RequiredExtensions.Contains(suffix) && !suffix.EndsWith(".del", StringComparison.Ordinal)))
+            {
+                result.AddIssue(IndexCheckSeverity.Error, IndexCheckIssueCodes.RequiredFileMissing,
+                    $"Segment '{info.SegmentId}' is missing file '{info.SegmentId + suffix}', which it was written with.",
+                    info.IsCompoundFile ? container : info.SegmentId + suffix, info.SegmentId, false);
+            }
+
+            foreach (string fileName in fileNames.Where(name => info.FormatVersions.ContainsKey(name[info.SegmentId.Length..])))
+            {
+                using var input = files.OpenInput(fileName);
+                if (SegmentFormatVersions.FindMismatch(info, fileName, input) is { } mismatch)
+                    result.AddIssue(IndexCheckSeverity.Error, IndexCheckIssueCodes.CodecSemanticValidationFailure,
+                        $"Index file '{fileName}' is damaged: {mismatch}.", info.IsCompoundFile ? container : fileName, info.SegmentId, false);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException)
+        {
+            // The checks that follow report files that are missing, empty or unreadable.
+            Diagnostics.LeanCorpusActivitySource.TraceSwallowed(exception, "format version check");
         }
     }
 
@@ -434,8 +501,8 @@ public static class IndexValidator
         foreach (var vectorField in info.VectorFields)
         {
             var vectorPath = vectorField.Quantisation == VectorQuantisation.None
-                ? VectorFilePaths.VectorFile(basePath, vectorField.FieldName)
-                : VectorFilePaths.QuantisedVectorFile(basePath, vectorField.FieldName);
+                ? VectorFieldFiles.VectorFile(basePath, vectorField)
+                : VectorFieldFiles.QuantisedVectorFile(basePath, vectorField);
             if (!FileOpenRetry.FileExists(vectorPath))
             {
                 result.AddIssue(
@@ -452,7 +519,7 @@ public static class IndexValidator
 
             if (vectorField.HasHnsw)
             {
-                var hnswPath = VectorFilePaths.HnswFile(basePath, vectorField.FieldName);
+                var hnswPath = VectorFieldFiles.HnswFile(basePath, vectorField);
                 if (!FileOpenRetry.FileExists(hnswPath))
                 {
                     result.AddIssue(
@@ -470,7 +537,7 @@ public static class IndexValidator
 
             if (vectorField.HasGraph)
             {
-                var graphPath = VectorFilePaths.GraphFile(basePath, vectorField.FieldName);
+                var graphPath = VectorFieldFiles.GraphFile(basePath, vectorField);
                 if (!FileOpenRetry.FileExists(graphPath))
                 {
                     result.AddIssue(
@@ -579,6 +646,12 @@ public static class IndexValidator
         }
     }
 
+    /// <summary>
+    /// Returns whether a deep check should report an exception as damage. Contents that make no sense can fail in many
+    /// ways, and one unreadable file should not stop the check of the others.
+    /// </summary>
+    private static bool IsReadFailure(Exception exception) => exception is not OutOfMemoryException;
+
     private static void RunDeepChecks(
         string directoryPath,
         string basePath,
@@ -591,7 +664,11 @@ public static class IndexValidator
         if (options.Deep || options.VerifyStoredFields)
             ValidateStoredFieldsDeep(basePath, info, options.Catalog, result);
         if (options.Deep || options.VerifyPostings)
-            ValidatePostingsDeep(directoryPath, info, result);
+        {
+            // Postings are found through the dictionary, so there is no use reading them through a damaged one.
+            if (SegmentContentValidator.ValidateTermDictionary(directoryPath, info, result))
+                ValidatePostingsDeep(directoryPath, info, result);
+        }
         if (options.Deep || options.VerifyVectors)
             ValidateVectorsDeep(basePath, info, result);
         if (options.Deep || options.VerifyHnsw)
@@ -600,7 +677,10 @@ public static class IndexValidator
             ValidateVectorGraphsDeep(Path.GetDirectoryName(basePath)!, info, info.SegmentId + "_v_*.vgr", result);
         }
         if (options.Deep)
+        {
+            SegmentContentValidator.Validate(directoryPath, info, result);
             ValidateTermVectorsDeep(directoryPath, info, result);
+        }
     }
 
     private static void RunCompoundDeepChecks(
@@ -614,7 +694,11 @@ public static class IndexValidator
         if (options.Deep || options.VerifyStoredFields)
             ValidateCompoundStoredFieldsDeep(directoryPath, info, options.Catalog, result);
         if (options.Deep || options.VerifyPostings)
-            ValidatePostingsDeep(directoryPath, info, result);
+        {
+            // Postings are found through the dictionary, so there is no use reading them through a damaged one.
+            if (SegmentContentValidator.ValidateTermDictionary(directoryPath, info, result))
+                ValidatePostingsDeep(directoryPath, info, result);
+        }
         if (options.Deep || options.VerifyVectors)
             ValidateCompoundVectorsDeep(directoryPath, info, result);
         if (options.Deep || options.VerifyHnsw)
@@ -623,7 +707,10 @@ public static class IndexValidator
             ValidateVectorGraphsDeep(directoryPath, info, info.SegmentId + ".cfs", result);
         }
         if (options.Deep)
+        {
+            SegmentContentValidator.Validate(directoryPath, info, result);
             ValidateTermVectorsDeep(directoryPath, info, result);
+        }
     }
 
     private static void ValidateCompoundDocValuesDeep(
@@ -637,7 +724,7 @@ public static class IndexValidator
             using var reader = new SegmentReader(directory, info);
             reader.ValidateDocValuesDocumentCounts();
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or EndOfStreamException or InvalidOperationException)
+        catch (Exception ex) when (IsReadFailure(ex))
         {
             result.AddIssue(
                 IndexCheckSeverity.Error,
@@ -662,7 +749,7 @@ public static class IndexValidator
             for (int docId = 0; docId < info.DocCount; docId++)
                 reader.GetStoredFieldValues(docId);
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or EndOfStreamException or InvalidOperationException)
+        catch (Exception ex) when (IsReadFailure(ex))
         {
             result.AddIssue(
                 IndexCheckSeverity.Error,
@@ -693,7 +780,7 @@ public static class IndexValidator
                 }
             }
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or EndOfStreamException or InvalidOperationException)
+        catch (Exception ex) when (IsReadFailure(ex))
         {
             result.AddIssue(
                 IndexCheckSeverity.Error,
@@ -720,7 +807,7 @@ public static class IndexValidator
                     throw new InvalidDataException($"HNSW graph for field '{vectorField.FieldName}' is missing.");
             }
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or EndOfStreamException or InvalidOperationException)
+        catch (Exception ex) when (IsReadFailure(ex))
         {
             result.AddIssue(
                 IndexCheckSeverity.Error,
@@ -755,7 +842,7 @@ public static class IndexValidator
             {
                 foreach (var vectorField in info.VectorFields)
                 {
-                    string graphFileName = Path.GetFileName(VectorFilePaths.GraphFile(info.SegmentId, vectorField.FieldName));
+                    string graphFileName = Path.GetFileName(VectorFieldFiles.GraphFile(info.SegmentId, vectorField));
                     if (!vectorField.HasGraph || source.FileExists(graphFileName))
                         continue;
                     missing = true;
@@ -777,7 +864,7 @@ public static class IndexValidator
             {
                 if (!vectorField.HasGraph || reader.TryValidateVectorGraph(vectorField.FieldName, out _, out string? reason))
                     continue;
-                string fileName = Path.GetFileName(VectorFilePaths.GraphFile(info.SegmentId, vectorField.FieldName));
+                string fileName = Path.GetFileName(VectorFieldFiles.GraphFile(info.SegmentId, vectorField));
                 result.AddIssue(
                     IndexCheckSeverity.Error,
                     IndexCheckIssueCodes.VectorGraphReadFailure,
@@ -787,7 +874,7 @@ public static class IndexValidator
                     false);
             }
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or EndOfStreamException or InvalidOperationException)
+        catch (Exception ex) when (IsReadFailure(ex))
         {
             result.AddIssue(
                 IndexCheckSeverity.Error,
@@ -811,7 +898,7 @@ public static class IndexValidator
             for (int docId = 0; docId < info.DocCount; docId++)
                 reader.GetTermVectors(docId);
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or EndOfStreamException or InvalidOperationException)
+        catch (Exception ex) when (IsReadFailure(ex))
         {
             result.AddIssue(
                 IndexCheckSeverity.Error,
@@ -861,7 +948,7 @@ public static class IndexValidator
                 }
             }
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or EndOfStreamException)
+        catch (Exception ex) when (IsReadFailure(ex))
         {
             result.AddIssue(
                 IndexCheckSeverity.Error,
@@ -886,7 +973,7 @@ public static class IndexValidator
             for (int docId = 0; docId < info.DocCount; docId++)
                 reader.ReadDocument(docId);
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or EndOfStreamException or InvalidOperationException)
+        catch (Exception ex) when (IsReadFailure(ex))
         {
             result.AddIssue(
                 IndexCheckSeverity.Error,
@@ -921,7 +1008,7 @@ public static class IndexValidator
                 }
             }
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or EndOfStreamException)
+        catch (Exception ex) when (IsReadFailure(ex))
         {
             result.AddIssue(
                 IndexCheckSeverity.Error,
@@ -938,8 +1025,8 @@ public static class IndexValidator
         foreach (var vectorField in info.VectorFields)
         {
             var vectorPath = vectorField.Quantisation == VectorQuantisation.None
-                ? VectorFilePaths.VectorFile(basePath, vectorField.FieldName)
-                : VectorFilePaths.QuantisedVectorFile(basePath, vectorField.FieldName);
+                ? VectorFieldFiles.VectorFile(basePath, vectorField)
+                : VectorFieldFiles.QuantisedVectorFile(basePath, vectorField);
             string fileName = Path.GetFileName(vectorPath);
             try
             {
@@ -949,7 +1036,7 @@ public static class IndexValidator
                     if (reader.HasVector(vectorField.FieldName, docId))
                         _ = reader.GetVector(vectorField.FieldName, docId);
             }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or EndOfStreamException)
+            catch (Exception ex) when (IsReadFailure(ex))
             {
                 result.AddIssue(
                     IndexCheckSeverity.Error,
@@ -969,7 +1056,7 @@ public static class IndexValidator
             if (!vectorField.HasHnsw)
                 continue;
 
-            var hnswPath = VectorFilePaths.HnswFile(basePath, vectorField.FieldName);
+            var hnswPath = VectorFieldFiles.HnswFile(basePath, vectorField);
             string fileName = Path.GetFileName(hnswPath);
             try
             {
@@ -978,7 +1065,7 @@ public static class IndexValidator
                 if (reader.GetHnswGraph(vectorField.FieldName) is null)
                     throw new InvalidDataException("Declared HNSW graph is missing.");
             }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or EndOfStreamException)
+            catch (Exception ex) when (IsReadFailure(ex))
             {
                 result.AddIssue(
                     IndexCheckSeverity.Error,

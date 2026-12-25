@@ -386,20 +386,26 @@ public sealed class CodecReadSession : IDisposable
     }
 
     /// <summary>Streams over the body and verifies the stored checksum without materialising it.</summary>
-    public void ValidateChecksum()
+    public void ValidateChecksum() => ValidateChecksum(pacer: null);
+
+    /// <summary>Verifies the stored checksum in steps that the pacer can slow down or cancel.</summary>
+    internal void ValidateChecksum(FileReadPacer? pacer)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var accumulator = CodecWriteSession.CreateAccumulator(Metadata.ChecksumAlgorithm);
         long originalPosition = _input.Position;
         try
         {
-            _input.Seek(Metadata.BodyStart);
+            long position = Metadata.BodyStart;
             long remaining = Metadata.BodyLength;
             while (remaining > 0)
             {
                 int count = (int)Math.Min(64 * 1024, remaining);
-                accumulator.Append(_input.BorrowSpan(count));
+                // One session per step: another thread closing the input waits for a step, not the whole file.
+                using (var session = _input.BeginReadSession())
+                    accumulator.Append(session.BorrowSpan(count, ref position));
                 remaining -= count;
+                pacer?.Advance(count);
             }
             ValidateChecksum(accumulator.GetChecksum());
         }

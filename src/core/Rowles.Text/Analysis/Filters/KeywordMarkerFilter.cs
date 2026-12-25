@@ -3,8 +3,13 @@ using System.Collections.Frozen;
 namespace Rowles.LeanCorpus.Analysis.Filters;
 
 /// <summary>
-/// Identifies tokens that should be treated as keywords by compatible analysers.
+/// Names the words that stemmers should leave unchanged.
 /// </summary>
+/// <remarks>
+/// Pass this filter to the stemmer it should affect, such as <see cref="PorterStemmerFilter"/> or
+/// <see cref="StemTokenFilter"/>. It passes every token through unchanged, so adding it to a filter chain
+/// without giving it to the stemmer protects nothing.
+/// </remarks>
 public sealed class KeywordMarkerFilter : ISpanTokenFilter
 {
     private readonly FrozenSet<string> _keywords;

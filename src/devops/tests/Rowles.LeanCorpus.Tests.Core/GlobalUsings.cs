@@ -53,6 +53,7 @@ global using Rowles.LeanCorpus.Search.Suggestions;
 global using Rowles.LeanCorpus.Serialisation;
 global using Rowles.LeanCorpus.Store;
 global using Rowles.LeanCorpus.Tests.Metadata;
+global using Rowles.LeanCorpus.Tests.Core.Foundation;
 global using Rowles.LeanCorpus.Tests.Shared.Fixtures;
 global using Rowles.LeanCorpus.Tests.Shared.Infrastructure;
 global using Rowles.LeanCorpus.Tests.Shared.Metamorphic;

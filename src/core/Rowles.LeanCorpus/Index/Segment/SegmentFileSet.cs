@@ -210,7 +210,7 @@ internal sealed class SegmentFileSet
             && file.DeletionGeneration != selectedGeneration;
     }
 
-    private static bool TryGetOwnerCandidate(string fileName, [NotNullWhen(true)] out string? segmentId)
+    internal static bool TryGetOwnerCandidate(string fileName, [NotNullWhen(true)] out string? segmentId)
     {
         int boundary = fileName.Length;
         int dot = fileName.IndexOf('.');

@@ -57,6 +57,8 @@ public sealed class AdditionalSimilarityTests
         var (f1, f2) = sim.PrecomputeFactors(N, Df, AvgDl);
         float precomputed = sim.ScorePrecomputed(f1, f2, Tf, Dl);
         Assert.Equal(direct, precomputed, 1e-6f);
+        // ln(1 + 170.5 / 30.5) * (11 / 11.3 + 1)
+        Assert.Equal(3.721097f, precomputed, 1e-5f);
     }
 
     [Fact]
@@ -108,6 +110,8 @@ public sealed class AdditionalSimilarityTests
         var (f1, f2) = sim.PrecomputeFactors(N, Df, AvgDl);
         float precomputed = sim.ScorePrecomputed(f1, f2, Tf, Dl);
         Assert.Equal(direct, precomputed, 1e-6f);
+        // ln(1 + 170.5 / 30.5) * (11 / 11.3 + 0.5 * 5 / 6)
+        Assert.Equal(2.621176f, precomputed, 1e-5f);
     }
 
     [Fact]
@@ -151,6 +155,7 @@ public sealed class AdditionalSimilarityTests
     {
         var sim = TfIdfAugmentedSimilarity.Instance;
         var (idf, k) = sim.PrecomputeFactors(N, Df, AvgDl);
+        Assert.Equal(2.864330f, idf, 1e-5f); // 1 + ln(200 / 31)
         float score = sim.ScorePrecomputed(idf, k, 0, Dl);
 
         // tf_aug = K = 0.5, score = 0.5 * idf / sqrt(dl)
@@ -166,6 +171,8 @@ public sealed class AdditionalSimilarityTests
         var (f1, f2) = sim.PrecomputeFactors(N, Df, AvgDl);
         float precomputed = sim.ScorePrecomputed(f1, f2, Tf, Dl);
         Assert.Equal(direct, precomputed, 1e-6f);
+        // (0.5 + 0.5 * 5 / 5.5) * (1 + ln(200 / 31)) / sqrt(100)
+        Assert.Equal(0.273413f, precomputed, 1e-5f);
     }
 
     [Fact]
@@ -224,6 +231,8 @@ public sealed class AdditionalSimilarityTests
         var (f1, f2) = sim.PrecomputeFactors(N, Df, AvgDl);
         float precomputed = sim.ScorePrecomputed(f1, f2, Tf, Dl);
         Assert.Equal(direct, precomputed, 1e-6f);
+        // sqrt(5) * (1 + ln(200 / 31)) / (0.8 + 0.2 * 100 / 15)
+        Assert.Equal(3.002267f, precomputed, 1e-5f);
     }
 
     [Fact]
@@ -264,6 +273,7 @@ public sealed class AdditionalSimilarityTests
     {
         var sim = TfIdfDoubleNormSimilarity.Instance;
         var (idf, sDivAvgDl) = sim.PrecomputeFactors(N, Df, AvgDl);
+        Assert.Equal(2.864330f, idf, 1e-5f); // 1 + ln(200 / 31)
         float score = sim.ScorePrecomputed(idf, sDivAvgDl, 0, Dl);
 
         // tf_norm = K = 0.5
@@ -281,6 +291,8 @@ public sealed class AdditionalSimilarityTests
         var (f1, f2) = sim.PrecomputeFactors(N, Df, AvgDl);
         float precomputed = sim.ScorePrecomputed(f1, f2, Tf, Dl);
         Assert.Equal(direct, precomputed, 1e-6f);
+        // (0.5 + 0.5 * 5 / 5.5) * (1 + ln(200 / 31)) / (0.8 + 0.2 * 100 / 15)
+        Assert.Equal(1.281625f, precomputed, 1e-5f);
     }
 
     [Fact]

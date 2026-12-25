@@ -492,26 +492,19 @@ public sealed class FSTAutomatonTests : IClassFixture<TestDirectoryFixture>
     {
         var automaton = new LevenshteinAutomaton("hello", 1);
 
-        // Step through for "xyzzy" — should end in dead state (-1)
-        int state = automaton.Start;
-        foreach (byte b in System.Text.Encoding.UTF8.GetBytes("xyzzy"))
+        int dead = Walk("xyzzy");
+        Assert.False(automaton.CanMatch(dead));
+        Assert.False(automaton.IsAccept(dead));
+        Assert.Equal(int.MaxValue, automaton.MinDistance(dead));
+        Assert.Equal(int.MaxValue, automaton.MinDistance(-1));
+
+        foreach (var (word, distance) in new[] { ("hello", 0), ("helo", 1), ("hallo", 1), ("helloo", 1) })
         {
-            if (state < 0) break;
-            state = automaton.Step(state, b);
+            int state = Walk(word);
+            Assert.True(automaton.IsAccept(state), word);
+            Assert.Equal(distance, automaton.MinDistance(state));
         }
 
-        // Should be dead
-        Assert.True(state < 0 || !automaton.CanMatch(state));
-
-        // MinDistance on -1 returns int.MaxValue
-        int dist = automaton.MinDistance(-1);
-        Assert.Equal(int.MaxValue, dist);
-
-        // MinDistance on a dead (non-negative but non-matching) state also returns int.MaxValue
-        if (state >= 0)
-        {
-            Assert.False(automaton.CanMatch(state));
-            Assert.Equal(int.MaxValue, automaton.MinDistance(state));
-        }
+        int Walk(string word) => System.Text.Encoding.UTF8.GetBytes(word).Aggregate(automaton.Start, automaton.Step);
     }
 }

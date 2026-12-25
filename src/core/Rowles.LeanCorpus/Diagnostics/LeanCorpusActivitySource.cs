@@ -18,6 +18,7 @@ internal static class LeanCorpusActivitySource
     internal const string Merge = "leancorpus.index.merge";
     internal const string FormatInspect = "leancorpus.index.format.inspect";
     internal const string Recovery = "leancorpus.index.recovery";
+    internal const string FileCheck = "leancorpus.index.file_check";
     internal const string RuntimeClose = "leancorpus.index.runtime.close";
     internal const string CodecMigrationPlan = "leancorpus.index.codec_migration.plan";
     internal const string CodecMigrationMigrate = "leancorpus.index.codec_migration.migrate";
@@ -52,6 +53,20 @@ internal static class LeanCorpusActivitySource
                     { "operation.context", context }
                 }));
         }
+    }
+
+    /// <summary>Records a file whose contents do not match its checksum on the current file check span.</summary>
+    internal static void TraceFileDamaged(Index.DamagedFile file)
+    {
+        Debug.WriteLine($"LeanCorpus found damage in {file.FileName}: {file.Reason}");
+        Activity.Current?.AddEvent(new ActivityEvent(
+            "index.file_damaged",
+            tags: new ActivityTagsCollection
+            {
+                { "index.segment_id", file.SegmentId },
+                { "index.file_name", file.FileName },
+                { "exception.message", file.Reason }
+            }));
     }
 
     /// <summary>Records a terminal filesystem operation failure without changing its exception.</summary>

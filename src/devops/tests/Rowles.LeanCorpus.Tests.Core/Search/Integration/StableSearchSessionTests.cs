@@ -36,6 +36,56 @@ public sealed class StableSearchSessionTests : IDisposable
     }
 
     [Fact]
+    public void MaximumRetainedGenerationsRefusesSessionsOnMoreCommits()
+    {
+        using var directory = new MMapDirectory(_path);
+        using var searchers = new SearcherManager(directory);
+        using var sessions = new SearchSessionManager(searchers, new SearchSessionOptions { MaximumRetainedGenerations = 1 });
+        using var first = sessions.OpenSession();
+        using var sameCommit = sessions.OpenSession();
+
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        {
+            Add(writer, 99);
+            writer.Commit();
+        }
+        Assert.True(searchers.MaybeRefresh());
+
+        AssertFailure(SearchSessionFailureReason.ResourceLimit, () => sessions.OpenSession());
+    }
+
+    [Fact]
+    public void MaximumCursorBytesRefusesLongerCursors()
+    {
+        using var directory = new MMapDirectory(_path);
+        using var searchers = new SearcherManager(directory);
+        using var small = new SearchSessionManager(searchers, new SearchSessionOptions { MaximumCursorBytes = 256 });
+        using var normal = new SearchSessionManager(searchers);
+        using var smallSession = small.OpenSession();
+        using var normalSession = normal.OpenSession();
+        var query = new TermQuery("body", "common");
+        string ranking = new('r', 300);
+
+        Assert.NotNull(normalSession.Search(query, 2, rankingIdentity: ranking).NextCursor);
+        AssertFailure(SearchSessionFailureReason.InvalidCursor, () => smallSession.Search(query, 2, rankingIdentity: ranking));
+    }
+
+    [Fact]
+    public void MaximumCursorBytesCanBeUnlimited()
+    {
+        using var directory = new MMapDirectory(_path);
+        using var searchers = new SearcherManager(directory);
+        using var sessions = new SearchSessionManager(searchers, new SearchSessionOptions { MaximumCursorBytes = int.MaxValue });
+        using var session = sessions.OpenSession();
+        var query = new TermQuery("body", "common");
+        var first = session.Search(query, 2);
+        var second = session.Search(query, 2, cursor: first.NextCursor);
+
+        Assert.Equal(2, second.Results.ScoreDocs.Length);
+        Assert.Empty(first.Results.ScoreDocs.Select(hit => hit.DocId).Intersect(second.Results.ScoreDocs.Select(hit => hit.DocId)));
+    }
+
+    [Fact]
     public void SessionRemainsStableAcrossCommitDeleteAndRefresh()
     {
         using var directory = new MMapDirectory(_path);
@@ -119,9 +169,18 @@ public sealed class StableSearchSessionTests : IDisposable
         using var directory = new MMapDirectory(_path); using var searchers = new SearcherManager(directory);
         using var sessions = new SearchSessionManager(searchers, new SearchSessionOptions { CursorIntegrityKey = Enumerable.Range(0, 32).Select(static i => (byte)i).ToArray() });
         using var session = sessions.OpenSession(); var query = new TermQuery("body", "common"); var page = session.Search(query, 2);
-        string token = page.NextCursor!; char replacement = token[^1] == 'a' ? 'b' : 'a'; string altered = token[..^1] + replacement;
-        AssertFailure(SearchSessionFailureReason.IntegrityFailure, () => session.Search(query, 2, altered));
-        Assert.Equal(1, sessions.GetDiagnostics().IntegrityFailures);
+        string token = page.NextCursor!;
+
+        // The first character of each part carries only payload or signature bits, so the altered
+        // token is still canonical and only the signature comparison can reject it.
+        int signature = token.IndexOf('.') + 1;
+        foreach (int index in new[] { 0, signature })
+        {
+            string altered = token[..index] + (token[index] == 'a' ? 'b' : 'a') + token[(index + 1)..];
+            AssertFailure(SearchSessionFailureReason.IntegrityFailure, () => session.Search(query, 2, altered));
+        }
+        Assert.Equal(2, sessions.GetDiagnostics().IntegrityFailures);
+        Assert.NotEmpty(session.Search(query, 2, token).Results.ScoreDocs);
     }
 
     [Fact]
@@ -132,7 +191,9 @@ public sealed class StableSearchSessionTests : IDisposable
         using var sessions = new SearchSessionManager(searchers, new SearchSessionOptions { MaximumLifetime = TimeSpan.FromMinutes(1), MaximumConcurrentSessions = 1, TimeProvider = time });
         using var first = sessions.OpenSession();
         AssertFailure(SearchSessionFailureReason.ResourceLimit, () => sessions.OpenSession());
-        time.Advance(TimeSpan.FromMinutes(2));
+        time.Advance(TimeSpan.FromMinutes(1) - TimeSpan.FromTicks(1));
+        first.Search(new TermQuery("body", "common"), 2);
+        time.Advance(TimeSpan.FromTicks(1));
         AssertFailure(SearchSessionFailureReason.Expired, () => first.Search(new TermQuery("body", "common"), 2));
         Assert.Equal(1, sessions.GetDiagnostics().Expired);
     }
@@ -206,13 +267,25 @@ public sealed class StableSearchSessionTests : IDisposable
     {
         using var directory = new MMapDirectory(_path); using var searchers = new SearcherManager(directory); using var sessions = new SearchSessionManager(searchers);
         using var session = sessions.OpenSession(); var query = new TermQuery("body", "common");
-        var searches = Enumerable.Range(0, 16).Select(index => Task.Run(() =>
+        int hits = session.Search(query, 2).Results.ScoreDocs.Length;
+        Assert.True(hits > 0);
+
+        // Close only once every task is searching, and let each one search until it is told the session has closed.
+        using var allSearching = new CountdownEvent(8);
+        var searches = Enumerable.Range(0, 8).Select(_ => Task.Factory.StartNew(() =>
         {
-            _ = index;
-            try { _ = session.Search(query, 2); }
-            catch (SearchSessionException ex) when (ex.Reason == SearchSessionFailureReason.Closed) { }
-        })).ToArray();
-        sessions.Close(session.Id); await Task.WhenAll(searches);
+            for (int count = 0; ; count++)
+            {
+                try { Assert.Equal(hits, session.Search(query, 2).Results.ScoreDocs.Length); }
+                catch (SearchSessionException ex) when (ex.Reason == SearchSessionFailureReason.Closed) { return count; }
+                if (count == 0)
+                    allSearching.Signal();
+            }
+        }, TestContext.Current.CancellationToken, TaskCreationOptions.LongRunning, TaskScheduler.Default)).ToArray();
+        Assert.True(allSearching.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+        sessions.Close(session.Id);
+
+        Assert.All(await Task.WhenAll(searches).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken), static count => Assert.True(count > 0));
         Assert.Equal(0, sessions.GetDiagnostics().ActiveSessions);
     }
 

@@ -65,6 +65,7 @@ internal static class SegmentFlusher
             LiveDocCount = docCount,
             CommitGeneration = commitGeneration,
             PositionContract = SegmentInfo.CurrentPositionContract,
+            MarksEveryBlock = true,
             FieldNames = fieldNames,
             FieldUsages = source.FieldUsages,
             SpatialFields = source.SpatialFieldKinds
@@ -172,9 +173,12 @@ internal static class SegmentFlusher
         // Vectors
         if (source.Vectors.Count > 0)
         {
+            var vectorFieldNames = source.Vectors.Keys.ToArray();
             foreach (var (fieldName, perField) in source.Vectors)
             {
                 if (perField.Count == 0) continue;
+                string? fileStem = Codecs.Vectors.VectorFilePaths.DisambiguatedStem(fieldName, vectorFieldNames);
+                string stem = fileStem ?? Codecs.Vectors.VectorFilePaths.Sanitise(fieldName);
 
                 int dimension = 0;
                 foreach (var v in perField.Values)
@@ -200,7 +204,7 @@ internal static class SegmentFlusher
 
                 if (quantisation == VectorQuantisation.None)
                 {
-                    var vecPath = Codecs.Vectors.VectorFilePaths.VectorFile(basePath, fieldName);
+                    var vecPath = Codecs.Vectors.VectorFilePaths.ForStem(basePath, stem, "vec");
                     Codecs.Vectors.VectorWriter.WriteField(vecPath, docCount, dimension, perField, quantisation);
                 }
                 else if (quantisation == VectorQuantisation.Int8)
@@ -212,7 +216,7 @@ internal static class SegmentFlusher
                 {
                     // Unreachable while Int8 creation is retired (EnsureCanCreate above), kept for the
                     // catalogue lifecycle to decide. Int8 never receives a graph.
-                    var vqPath = Codecs.Vectors.VectorFilePaths.QuantisedVectorFile(basePath, fieldName);
+                    var vqPath = Codecs.Vectors.VectorFilePaths.ForStem(basePath, stem, "vq");
                     Codecs.Vectors.QuantisedVectorWriter.WriteInt8(vqPath, docCount, dimension, perField);
                 }
 
@@ -236,7 +240,7 @@ internal static class SegmentFlusher
                         config.HnswSeed ?? Codecs.Hnsw.VectorGraphBuilder.DefaultSeed, config.NormaliseVectors);
                     if (graph is not null)
                     {
-                        Codecs.Hnsw.VectorGraphWriter.Write(Codecs.Vectors.VectorFilePaths.GraphFile(basePath, fieldName), graph);
+                        Codecs.Hnsw.VectorGraphWriter.Write(Codecs.Vectors.VectorFilePaths.ForStem(basePath, stem, "vgr"), graph);
                         graphSw.Stop();
                         config.Metrics.RecordHnswBuild(graphSw.Elapsed, docIds.Length);
                         hasGraph = true;
@@ -254,6 +258,7 @@ internal static class SegmentFlusher
                     Normalised = config.NormaliseVectors,
                     Quantisation = quantisation,
                     HasGraph = hasGraph,
+                    FileStem = fileStem,
                 });
             }
 
@@ -401,12 +406,21 @@ internal static class SegmentFlusher
 
         var basePath = Path.Combine(directoryPath, segId);
 
-        // Parent bitset
-        if (snapshot.ParentDocIds is { Count: > 0 })
+        // Every document is marked except the children, so one added on its own is a block of its own.
+        if (snapshot.Blocks is { Count: > 0 } blocks)
         {
             var pbs = new ParentBitSet(snapshot.DocCount);
-            foreach (var pid in snapshot.ParentDocIds)
-                pbs.Set(pid);
+            int next = 0;
+            foreach (var (first, parent) in blocks)
+            {
+                for (; next < first; next++)
+                    pbs.Set(next);
+                pbs.Set(parent);
+                next = parent + 1;
+            }
+
+            for (; next < snapshot.DocCount; next++)
+                pbs.Set(next);
             pbs.WriteTo(basePath + ".pbs");
         }
 
@@ -438,6 +452,8 @@ internal static class SegmentFlusher
 
         segment.TotalBytes = totalBytes;
         segment.CodecBytes = codecBytes;
+        segment.FormatVersions = SegmentFormatVersions.Read(
+            directoryPath, segment.SegmentId, segment.IsCompoundFile, catalog ?? CodecCatalog.Default);
         segment.WriteTo(Path.Combine(directoryPath, segment.SegmentId + ".seg"));
     }
 
@@ -803,6 +819,16 @@ internal static class SegmentFlusher
         if (fieldCount == 1 && sortTypes[0] == SortFieldType.Numeric && !descFlags[0])
         {
             Array.Sort(numericKeys[0], perm);
+
+            // Equal numbers stay in the order they were added, as in the general sort below.
+            for (int start = 0, end; start < n; start = end)
+            {
+                end = start + 1;
+                while (end < n && numericKeys[0][end].CompareTo(numericKeys[0][start]) == 0)
+                    end++;
+                Array.Sort(perm, start, end - start);
+            }
+
             return perm;
         }
         Array.Sort(perm, (a, b) =>
@@ -826,6 +852,37 @@ internal static class SegmentFlusher
         return perm;
     }
 
+    /// <summary>Writes the earlier values of repeated numeric fields under their companion entries (ADR065).</summary>
+    internal static void AddCompanionPoints<T>(
+        Dictionary<string, List<(int DocId, T Value)>> extras,
+        Dictionary<string, List<(T Value, int DocId)>> bkdData,
+        int docCount)
+    {
+        foreach (var (field, extraPoints) in extras)
+        {
+            var points = new List<(T Value, int DocId)>(extraPoints.Count);
+            foreach (var (docId, value) in extraPoints)
+            {
+                if (docId < docCount)
+                    points.Add((value, docId));
+            }
+            if (points.Count > 0)
+                bkdData[Index.Segment.NumericPointFields.Companion(field)] = points;
+        }
+    }
+
+    private static void RemapExtraPoints<T>(Dictionary<string, List<(int DocId, T Value)>> extras, int[] inversePerm)
+    {
+        foreach (var points in extras.Values)
+        {
+            for (int i = 0; i < points.Count; i++)
+            {
+                var (oldDoc, value) = points[i];
+                points[i] = (oldDoc < inversePerm.Length ? inversePerm[oldDoc] : oldDoc, value);
+            }
+        }
+    }
+
     private static double ResolveNumericSortValue(DwptFlushSnapshot source, SortField field, int docId)
     {
         if (source.NumericColumns.TryGetValue(field.FieldName, out var column)
@@ -846,10 +903,6 @@ internal static class SegmentFlusher
 
     private static string? ResolveStringSortValue(DwptFlushSnapshot source, SortField field, int docId)
     {
-        if (source.SortedDocValues.TryGetValue(field.FieldName, out var values)
-            && docId < values.Count)
-            return values[docId];
-
         if (source.SortedSetDocValues.TryGetValue(field.FieldName, out var sortedValues)
             && sortedValues.TryGetValue(docId, out var multiValues)
             && multiValues.Count > 0)
@@ -858,6 +911,11 @@ internal static class SegmentFlusher
                 ? multiValues.Max(StringComparer.Ordinal)
                 : multiValues.Min(StringComparer.Ordinal);
         }
+
+        if (source.SortedDocValues.TryGetValue(field.FieldName, out var values)
+            && docId < values.Count
+            && values[docId] is { } single)
+            return single;
 
         if (source.BinaryDocValues.TryGetValue(field.FieldName, out var binaryValues)
             && binaryValues.TryGetValue(docId, out var binaryValuesForDoc)
@@ -991,6 +1049,9 @@ internal static class SegmentFlusher
         RemapMultiValuedDocValues(buffer.SortedSetDocValues, sortPerm, n);
         RemapMultiValuedDocValues(buffer.BinaryDocValues, sortPerm, n);
 
+        RemapExtraPoints(buffer.NumericExtraPoints, inversePerm);
+        RemapExtraPoints(buffer.Int64ExtraPoints, inversePerm);
+
         foreach (var packedField in buffer.PackedBkdFields.Values)
             packedField.RemapDocumentIds(inversePerm);
 
@@ -1014,19 +1075,6 @@ internal static class SegmentFlusher
             buffer.Vectors.Clear();
             foreach (var (fieldName, docMap) in newOuter)
                 buffer.Vectors[fieldName] = docMap;
-        }
-
-        if (buffer.ParentDocIds is { Count: > 0 } parentDocIds)
-        {
-            var remapped = new HashSet<int>(parentDocIds.Count);
-            foreach (var oldDocId in parentDocIds)
-            {
-                if ((uint)oldDocId < (uint)inversePerm.Length)
-                    remapped.Add(inversePerm[oldDocId]);
-            }
-            parentDocIds.Clear();
-            foreach (var newDocId in remapped)
-                parentDocIds.Add(newDocId);
         }
     }
 
@@ -1072,7 +1120,8 @@ internal static class SegmentFlusher
             {
                 var field = keysBuf[idx];
                 var old = buffer.DocTokenCounts[field];
-                var reordered = new int[old.Length];
+                // A field that only early documents have is shorter than the segment.
+                var reordered = new int[n];
                 for (int i = 0; i < n; i++)
                 {
                     int oldDoc = sortPerm[i];
