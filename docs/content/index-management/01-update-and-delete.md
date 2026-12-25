@@ -68,6 +68,21 @@ documents. The replacement is not deleted even when it matches the query.
 To replace many documents identified by distinct terms in one call, use
 `UpdateDocuments(field, updates)`.
 
+## When a document cannot be indexed
+
+An analyser, tokeniser, filter or character filter can throw part way through a document. The exception reaches the
+caller, that document is left out, and the writer goes on with everything else it holds:
+
+- `AddDocumentBlock` leaves out the whole block, so no child joins another parent.
+- `UpdateDocument` and `UpdateDocuments` delete nothing, so the old version stays.
+- `UpdateDocuments(field, updates)`, `AddDocuments` and the asynchronous methods keep the documents before the failed
+  one. `AddDocumentsConcurrent` can also keep some of those after it.
+
+The words already read from the document take up space until the next merge, as those of a deleted document do.
+
+If the writer itself fails, for example because a segment cannot be written, it cannot be used again: dispose it and open
+a new one, which starts from the last commit.
+
 ## Sequence numbers (deprecated)
 
 `IndexWriterConfig.TrackSequenceNumbers`, `IndexWriter.NextSequenceNumber` and the segment

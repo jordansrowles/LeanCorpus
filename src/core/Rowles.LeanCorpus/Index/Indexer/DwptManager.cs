@@ -35,8 +35,8 @@ internal static class DwptManager
     }
 
     /// <summary>
-    /// Adds a document that replaces others. <paramref name="queueDelete"/> runs once nothing can refuse the document
-    /// any more, so a refused one deletes nothing and leaves the writer usable. The caller holds
+    /// Adds a document that replaces others. <paramref name="queueDelete"/> runs once the document is in the buffer and
+    /// just before it is counted, so one that is refused or fails deletes nothing. The caller holds
     /// <see cref="IndexWriter.WriteLock"/>, so no commit can come between the delete and the document, and a later
     /// failure is recorded before a waiting commit can go on.
     /// </summary>
@@ -87,6 +87,7 @@ internal static class DwptManager
             var dwpt = EnterDwpt(writer, pool);
             long observedDwptBytes;
             int observedDocCount;
+            int docsBefore = 0;
             try
             {
                 writer.ThrowIfIndexingFailed();
@@ -102,9 +103,16 @@ internal static class DwptManager
                         Volatile.Read(ref writer.PendingFlushBytes),
                         writer.DeleteQueue.Count * 96L);
                     writer.ValidateVectorDimensions(doc);
+                    docsBefore = dwpt.DocCount;
                     mutationStarted = true;
-                    beforeAdmission?.Invoke();
-                    dwpt.AddPrevalidatedDocument(doc, preparedSpatialShapes);
+                    dwpt.AddPrevalidatedDocument(doc, preparedSpatialShapes, beforeAdmission);
+                }
+                catch when (mutationStarted && dwpt.LastFailureContained)
+                {
+                    mutationStarted = false;
+                    ReleaseFailedDocuments(writer, dwpt, docsBefore, acquired ? 1 : 0);
+                    acquired = false;
+                    throw;
                 }
                 finally
                 {
@@ -183,6 +191,7 @@ internal static class DwptManager
             var dwpt = EnterDwpt(writer, pool);
             long observedDwptBytes;
             int observedDocCount;
+            int docsBefore = 0;
             try
             {
                 writer.ThrowIfIndexingFailed();
@@ -198,8 +207,16 @@ internal static class DwptManager
                         Volatile.Read(ref writer.PendingFlushBytes),
                         writer.DeleteQueue.Count * 96L);
                     writer.ValidateVectorDimensions(block);
+                    docsBefore = dwpt.DocCount;
                     mutationStarted = true;
                     dwpt.AddPrevalidatedDocumentBlock(block, preparedSpatialShapes);
+                }
+                catch when (mutationStarted && dwpt.LastFailureContained)
+                {
+                    mutationStarted = false;
+                    ReleaseFailedDocuments(writer, dwpt, docsBefore, acquired);
+                    acquired = 0;
+                    throw;
                 }
                 finally
                 {
@@ -335,6 +352,13 @@ internal static class DwptManager
             }
         }
     }
+
+    /// <summary>
+    /// Gives back the admission slots that a failed document or block no longer needs. A document that stays in the
+    /// buffer, even as a failed one, keeps its slot until the buffer is flushed.
+    /// </summary>
+    private static void ReleaseFailedDocuments(IndexWriter writer, DocumentsWriterPerThread dwpt, int docsBefore, int acquired)
+        => ReleaseBackpressure(writer, docsBefore + acquired - dwpt.DocCount);
 
     private static void ReleaseBackpressure(IndexWriter writer, int count)
     {

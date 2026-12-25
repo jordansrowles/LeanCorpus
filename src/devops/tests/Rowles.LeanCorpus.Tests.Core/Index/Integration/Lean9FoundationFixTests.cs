@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using Rowles.LeanCorpus.Analysis;
 using Rowles.LeanCorpus.Analysis.Analysers;
 using Rowles.LeanCorpus.Document;
@@ -174,13 +175,15 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
     {
         // The first failure closes the writer to documents that have not started, so both must be under way before either fails.
         using var lowEntered = new ManualResetEventSlim();
+        var owner = new StrongBox<IndexWriter>();
         using var writer = new IndexWriter(new MMapDirectory(SubDir(nameof(ConcurrentFatalFailure_IsUnwrappedAndPoisonsBeforeReconciliation))),
             new IndexWriterConfig
             {
                 IndexingConcurrency = 4,
-                DefaultAnalyser = new ThrowingAnalyser(lowEntered),
+                DefaultAnalyser = new ThrowingAnalyser(lowEntered, owner),
                 MaxBufferedDocs = 100
             });
+        owner.Value = writer;
 
         var failure = Assert.Throws<InvalidOperationException>(() => writer.AddDocumentsConcurrent([
             Document("one", "ordinary"),
@@ -201,7 +204,8 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
         using var ordinaryEntered = new ManualResetEventSlim();
         using var releaseOrdinary = new ManualResetEventSlim();
         using var fatalEntered = new ManualResetEventSlim();
-        var analyser = new BlockingFailureAnalyser(ordinaryEntered, releaseOrdinary, fatalEntered);
+        var owner = new StrongBox<IndexWriter>();
+        var analyser = new BlockingFailureAnalyser(ordinaryEntered, releaseOrdinary, fatalEntered, owner);
         using var writer = new IndexWriter(new MMapDirectory(SubDir(nameof(ConcurrentFatalFailure_WaitsForAlreadyAdmittedProducerBeforeAbort))),
             new IndexWriterConfig
             {
@@ -209,6 +213,7 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
                 DefaultAnalyser = analyser,
                 MaxBufferedDocs = 100
             });
+        owner.Value = writer;
         Assert.Equal(2, writer.DwptPool!.Length);
 
         Task ordinary = StartBlockingProducer(() => writer.AddDocument(Document("ordinary", "ordinary")));
@@ -249,7 +254,8 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
         using var ordinaryEntered = new ManualResetEventSlim();
         using var releaseOrdinary = new ManualResetEventSlim();
         using var fatalEntered = new ManualResetEventSlim();
-        var analyser = new BlockingFailureAnalyser(ordinaryEntered, releaseOrdinary, fatalEntered);
+        var owner = new StrongBox<IndexWriter>();
+        var analyser = new BlockingFailureAnalyser(ordinaryEntered, releaseOrdinary, fatalEntered, owner);
         using var writer = new IndexWriter(new MMapDirectory(SubDir(nameof(OrdinaryFatalFailure_WaitsForAlreadyAdmittedProducerBeforeAbort))),
             new IndexWriterConfig
             {
@@ -257,6 +263,7 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
                 DefaultAnalyser = analyser,
                 MaxBufferedDocs = 100
             });
+        owner.Value = writer;
         Assert.Equal(2, writer.DwptPool!.Length);
 
         Task ordinary = StartBlockingProducer(() => writer.AddDocument(Document("ordinary", "ordinary")));
@@ -295,13 +302,15 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
     public async Task SimultaneousFatalOperations_DoNotDeadlockAndAbortOnce()
     {
         using var barrier = new Barrier(2);
+        var owner = new StrongBox<IndexWriter>();
         using var writer = new IndexWriter(new MMapDirectory(SubDir(nameof(SimultaneousFatalOperations_DoNotDeadlockAndAbortOnce))),
             new IndexWriterConfig
             {
                 IndexingConcurrency = 2,
-                DefaultAnalyser = new SimultaneousFatalAnalyser(barrier),
+                DefaultAnalyser = new SimultaneousFatalAnalyser(barrier, owner),
                 MaxBufferedDocs = 100
             });
+        owner.Value = writer;
 
         Task first = Task.Run(() => writer.AddDocumentsConcurrent([Document("first", "fatal-one")]), TestContext.Current.CancellationToken);
         Task second = Task.Run(() => writer.AddDocumentsConcurrent([Document("second", "fatal-two")]), TestContext.Current.CancellationToken);
@@ -623,14 +632,16 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
     {
         using var fatalEntered = new ManualResetEventSlim();
         using var releaseFatal = new ManualResetEventSlim();
+        var owner = new StrongBox<IndexWriter>();
         using var writer = new IndexWriter(new MMapDirectory(SubDir(nameof(FatalReconciliation_ReleasesBackpressureForAlreadyAdmittedProducer))),
             new IndexWriterConfig
             {
                 IndexingConcurrency = 2,
                 MaxQueuedDocs = 1,
                 MaxBufferedDocs = 100,
-                DefaultAnalyser = new BackpressureFailureAnalyser(fatalEntered, releaseFatal)
+                DefaultAnalyser = new BackpressureFailureAnalyser(fatalEntered, releaseFatal, owner)
             });
+        owner.Value = writer;
 
         Task fatal = StartBlockingProducer(() => writer.AddDocument(Document("fatal", "fatal")));
         await WaitForSignalAsync(fatalEntered, TestContext.Current.CancellationToken);
@@ -1130,7 +1141,24 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
         }
     }
 
-    private sealed class ThrowingAnalyser(ManualResetEventSlim lowEntered) : IThreadLocalAnalyser
+    /// <summary>
+    /// Makes the buffer this thread is adding to refuse a word. The words before it cannot be taken back, so the writer
+    /// has to stop. A failure of the analyser alone costs only its own document.
+    /// </summary>
+    private static void FailFatally(IndexWriter writer, ISpanTokenSink sink, string message)
+    {
+        writer.DwptPool!.Single(Monitor.IsEntered).Postings.Freeze();
+        try
+        {
+            sink.Add("word", 0, 4);
+        }
+        catch (InvalidOperationException exception)
+        {
+            throw new InvalidOperationException(message, exception);
+        }
+    }
+
+    private sealed class ThrowingAnalyser(ManualResetEventSlim lowEntered, StrongBox<IndexWriter> owner) : IThreadLocalAnalyser
     {
         public void Analyse(ReadOnlySpan<char> input, ISpanTokenSink sink)
         {
@@ -1139,11 +1167,11 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
             else if (input.SequenceEqual("fatal-high") && !lowEntered.Wait(TimeSpan.FromSeconds(10)))
                 throw new TimeoutException("The lower document did not start.");
             if (input.StartsWith("fatal"))
-                throw new InvalidOperationException(input.ToString());
+                FailFatally(owner.Value!, sink, input.ToString());
             sink.Add(input, 0, input.Length);
         }
 
-        public IAnalyser CreateThreadLocalAnalyser() => new ThrowingAnalyser(lowEntered);
+        public IAnalyser CreateThreadLocalAnalyser() => new ThrowingAnalyser(lowEntered, owner);
     }
 
     private sealed class BlockingFailureAnalyser : IThreadLocalAnalyser
@@ -1151,12 +1179,15 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
         private readonly ManualResetEventSlim _ordinaryEntered;
         private readonly ManualResetEventSlim _releaseOrdinary;
         private readonly ManualResetEventSlim _fatalEntered;
+        private readonly StrongBox<IndexWriter> _owner;
 
         public BlockingFailureAnalyser(
             ManualResetEventSlim ordinaryEntered,
             ManualResetEventSlim releaseOrdinary,
-            ManualResetEventSlim fatalEntered)
+            ManualResetEventSlim fatalEntered,
+            StrongBox<IndexWriter> owner)
         {
+            _owner = owner;
             _ordinaryEntered = ordinaryEntered;
             _releaseOrdinary = releaseOrdinary;
             _fatalEntered = fatalEntered;
@@ -1173,7 +1204,7 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
             else if (input.SequenceEqual("fatal".AsSpan()))
             {
                 _fatalEntered.Set();
-                throw new InvalidOperationException("fatal");
+                FailFatally(_owner.Value!, sink, "fatal");
             }
 
             sink.Add(input, 0, input.Length);
@@ -1182,16 +1213,19 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
         public IAnalyser CreateThreadLocalAnalyser() => new BlockingFailureAnalyser(
             _ordinaryEntered,
             _releaseOrdinary,
-            _fatalEntered);
+            _fatalEntered,
+            _owner);
     }
 
     private sealed class BackpressureFailureAnalyser : IThreadLocalAnalyser
     {
         private readonly ManualResetEventSlim _fatalEntered;
         private readonly ManualResetEventSlim _releaseFatal;
+        private readonly StrongBox<IndexWriter> _owner;
 
-        public BackpressureFailureAnalyser(ManualResetEventSlim fatalEntered, ManualResetEventSlim releaseFatal)
+        public BackpressureFailureAnalyser(ManualResetEventSlim fatalEntered, ManualResetEventSlim releaseFatal, StrongBox<IndexWriter> owner)
         {
+            _owner = owner;
             _fatalEntered = fatalEntered;
             _releaseFatal = releaseFatal;
         }
@@ -1203,20 +1237,21 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
                 _fatalEntered.Set();
                 if (!_releaseFatal.Wait(TimeSpan.FromSeconds(10)))
                     throw new TimeoutException("The test did not release the fatal producer.");
-                throw new InvalidOperationException("fatal");
+                FailFatally(_owner.Value!, sink, "fatal");
             }
 
             sink.Add(input, 0, input.Length);
         }
 
-        public IAnalyser CreateThreadLocalAnalyser() => new BackpressureFailureAnalyser(_fatalEntered, _releaseFatal);
+        public IAnalyser CreateThreadLocalAnalyser() => new BackpressureFailureAnalyser(_fatalEntered, _releaseFatal, _owner);
     }
 
     private sealed class SimultaneousFatalAnalyser : IThreadLocalAnalyser
     {
         private readonly Barrier _barrier;
+        private readonly StrongBox<IndexWriter> _owner;
 
-        public SimultaneousFatalAnalyser(Barrier barrier) => _barrier = barrier;
+        public SimultaneousFatalAnalyser(Barrier barrier, StrongBox<IndexWriter> owner) => (_barrier, _owner) = (barrier, owner);
 
         public void Analyse(ReadOnlySpan<char> input, ISpanTokenSink sink)
         {
@@ -1224,13 +1259,13 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
             {
                 if (!_barrier.SignalAndWait(TimeSpan.FromSeconds(10)))
                     throw new TimeoutException("The simultaneous fatal operations did not both reach analysis.");
-                throw new InvalidOperationException(input.ToString());
+                FailFatally(_owner.Value!, sink, input.ToString());
             }
 
             sink.Add(input, 0, input.Length);
         }
 
-        public IAnalyser CreateThreadLocalAnalyser() => new SimultaneousFatalAnalyser(_barrier);
+        public IAnalyser CreateThreadLocalAnalyser() => new SimultaneousFatalAnalyser(_barrier, _owner);
     }
 
     private sealed class UnsupportedAnalyser : IAnalyser

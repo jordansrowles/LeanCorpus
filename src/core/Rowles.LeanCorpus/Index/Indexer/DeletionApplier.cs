@@ -125,6 +125,19 @@ internal static class DeletionApplier
     }
 
     /// <summary>
+    /// Deletes the documents of a new segment whose analysis failed. <paramref name="inversePerm"/> maps their buffer
+    /// document IDs to those of the segment when an index sort moved them.
+    /// </summary>
+    internal static void DeleteFailedDocuments(
+        string basePath, SegmentInfo segment, List<int> failedDocs, int[]? inversePerm, int commitGeneration)
+    {
+        var liveDocs = new LiveDocs(segment.DocCount);
+        foreach (int docId in failedDocs)
+            liveDocs.Delete(inversePerm is null ? docId : inversePerm[docId]);
+        WriteNextGeneration(basePath, segment, liveDocs, commitGeneration);
+    }
+
+    /// <summary>
     /// Carries deletes applied to a merge's sources while it ran into its completed output, through
     /// the merge's document map (ADR036). <paramref name="current"/> holds the writer's state of each
     /// source; a source whose state still matches the one the merge read is skipped.

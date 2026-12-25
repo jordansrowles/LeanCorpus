@@ -195,7 +195,8 @@ public sealed partial class IndexWriter : IDisposable
     /// <remarks>
     /// When <see cref="IndexWriterConfig.TokenBudgetPolicy"/> is
     /// <see cref="Analysis.TokenBudgetPolicy.Reject"/>, a token-budget failure rejects
-    /// only this document and does not make the writer unusable.
+    /// only this document and does not make the writer unusable. The same holds when an analyser or
+    /// character filter throws: the exception reaches the caller, and the document is left out.
     /// </remarks>
     public void AddDocument(LeanDocument doc)
         => DwptManager.AddDocument(this, doc);
@@ -214,7 +215,8 @@ public sealed partial class IndexWriter : IDisposable
 
     /// <summary>Adds an adjacent child-parent document block.</summary>
     /// <remarks>
-    /// Token-budget validation is atomic for the complete block. Document blocks are
+    /// The block is added as a whole or not at all, also when an analyser throws part way through one
+    /// of its documents. Document blocks are
     /// not supported when <see cref="IndexWriterConfig.IndexSort"/> is configured,
     /// because physical sorting would break the adjacency required by block joins.
     /// </remarks>

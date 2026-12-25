@@ -14,6 +14,9 @@ public sealed partial class IndexWriter
     /// <see cref="WriteLock"/>. Hard deletes always win over soft deletes for the same document.
     /// </summary>
     private void QueueDelete(string field, string term, bool isSoftDelete)
+        => QueueDeleteAt(_admissionSequence.Next(), field, term, isSoftDelete);
+
+    private void QueueDeleteAt(long sequence, string field, string term, bool isSoftDelete)
     {
         Debug.Assert(_writeLock.IsHeldByCurrentThread, "QueueDelete requires the caller to hold the write lock.");
         int ordinal = GetFieldOrdinal(field);
@@ -21,7 +24,6 @@ public sealed partial class IndexWriter
         byte[] prefixUtf8 = _deleteQueue.GetPrefix(ordinal)
             ?? System.Text.Encoding.UTF8.GetBytes(field + '\0');
 
-        long sequence = _admissionSequence.Next();
         _deletesSincePrepare?.Queue(ordinal, termUtf8, prefixUtf8, isSoftDelete, sequence);
         if (_deleteQueue.Queue(ordinal, termUtf8, prefixUtf8, isSoftDelete, sequence))
             _contentChangedSinceCommit = true;

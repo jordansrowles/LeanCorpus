@@ -526,11 +526,14 @@ internal static class SegmentFlusher
 
         CompleteSegment(segInfo, config, directoryPath, packStatistics, checkpoints);
 
+        if (snapshot.FailedDocs is { Count: > 0 } failedDocs)
+            DeletionApplier.DeleteFailedDocuments(basePath, segInfo, failedDocs, inversePerm, commitGeneration);
+
         SegmentStats segmentStats;
         using (var statisticsDirectory = new MMapDirectory(directoryPath))
         using (var statisticsReader = new SegmentReader(statisticsDirectory, segInfo, config.CodecCatalog))
             segmentStats = SegmentStats.FromSegmentReader(statisticsReader);
-        segmentStats.WriteTo(SegmentStats.GetStatsPath(directoryPath, segId));
+        segmentStats.WriteTo(SegmentStats.GetStatsPath(directoryPath, segId, segInfo.DelGeneration));
 
         return segInfo;
     }
