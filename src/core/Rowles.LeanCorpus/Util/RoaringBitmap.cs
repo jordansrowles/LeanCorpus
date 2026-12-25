@@ -900,17 +900,13 @@ public sealed class RoaringBitmap : IEnumerable<int>
         public override Container Add(ushort value)
         {
             if (Contains(value)) return this;
-            // For simplicity, convert to array container and add
-            var ac = ToArrayContainer();
-            return ac.Add(value);
+            return Expand().Add(value);
         }
 
         public override Container Remove(ushort value)
         {
             if (!Contains(value)) return this;
-            // For simplicity, convert to array container and remove
-            var ac = ToArrayContainer();
-            return ac.Remove(value);
+            return Expand().Remove(value);
         }
 
         public override IEnumerable<ushort> Enumerate()
@@ -924,12 +920,13 @@ public sealed class RoaringBitmap : IEnumerable<int>
             }
         }
 
-        private ArrayContainer ToArrayContainer()
+        /// <summary>The same values as a list, or as bits when there are too many for a list.</summary>
+        private Container Expand()
         {
-            var ac = new ArrayContainer();
+            Container expanded = new ArrayContainer();
             foreach (ushort v in Enumerate())
-                ac.Add(v);
-            return (ArrayContainer)ac; // safe cast — we won't exceed 4096 in a run container used here
+                expanded = expanded.Add(v);
+            return expanded;
         }
 
         public static RunContainer FromSortedValues(ReadOnlySpan<ushort> sorted)
