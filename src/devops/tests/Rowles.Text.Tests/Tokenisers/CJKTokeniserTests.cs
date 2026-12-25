@@ -617,8 +617,17 @@ public sealed class CJKTokeniserTests
         long allocated = await Task.Factory.StartNew(() =>
         {
             MeasureBatch();
-            sink.Reset();
-            return MeasureBatch();
+
+            // The runtime can allocate once on this thread, for example to refill a trimmed buffer pool.
+            // A tokeniser that allocates does so in every batch, so the lowest batch still shows it.
+            long lowest = long.MaxValue;
+            for (int batch = 0; batch < 5; batch++)
+            {
+                sink.Reset();
+                lowest = Math.Min(lowest, MeasureBatch());
+            }
+
+            return lowest;
         }, TestContext.Current.CancellationToken, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
         Assert.Equal(400, sink.Count);

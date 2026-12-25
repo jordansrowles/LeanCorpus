@@ -589,6 +589,66 @@ public sealed class IndexBackupTests : IClassFixture<TestDirectoryFixture>
         }
     }
 
+    [Theory(DisplayName = "IndexWriter: A snapshot with an unpublished delete cannot be backed up")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BackupSnapshot_RefusesAnUnpublishedDelete(bool deletedBefore)
+    {
+        string path = Path.Combine(_fixture.Path, "snapshot_pending_delete_" + deletedBefore);
+        Directory.CreateDirectory(path);
+        string backupPath = path + "_backup";
+        using var directory = new MMapDirectory(path);
+        using var writer = new IndexWriter(directory, new IndexWriterConfig());
+        writer.AddDocument(CreateDocument("first", 1));
+        writer.AddDocument(CreateDocument("second", 2));
+        writer.AddDocument(CreateDocument("third", 3));
+        if (deletedBefore)
+            writer.DeleteDocuments(new TermQuery("body", "third"));
+        writer.Commit();
+
+        // The segments are the same as in the commit; only the deleted documents differ.
+        writer.DeleteDocuments(new TermQuery("body", "first"));
+        var snapshot = writer.CreateSnapshot();
+        Assert.Throws<InvalidOperationException>(() => writer.CreateBackupManifest(snapshot));
+        Assert.Throws<InvalidOperationException>(() => writer.BackupSnapshot(snapshot, backupPath, cancellationToken: TestContext.Current.CancellationToken));
+        Assert.False(Directory.Exists(backupPath));
+        writer.ReleaseSnapshot(snapshot);
+
+        writer.Commit();
+        var published = writer.CreateSnapshot();
+        Assert.Equal(2, writer.CreateBackupManifest(published).CommitGeneration);
+        writer.BackupSnapshot(published, backupPath, cancellationToken: TestContext.Current.CancellationToken);
+        writer.ReleaseSnapshot(published);
+        using var backup = new MMapDirectory(backupPath);
+        using var searcher = new IndexSearcher(backup);
+        Assert.Equal((0, 1), (searcher.Count(new TermQuery("body", "first")), searcher.Count(new TermQuery("body", "second"))));
+    }
+
+    [Fact(DisplayName = "IndexWriter: Backup Snapshot Follows Its Options")]
+    public void BackupSnapshot_FollowsItsOptions()
+    {
+        CreateIndexWithTwoCommits("snapshot_backup_options", out var snapshot, out var writer);
+        string backupPath = Path.Combine(_fixture.Path, "snapshot_backup_options_output");
+        try
+        {
+            var token = TestContext.Current.CancellationToken;
+            var withStats = writer.BackupSnapshot(snapshot, backupPath, cancellationToken: token);
+            Assert.Contains(withStats.Manifest.Files, static file => file.FileName == "stats_1.json");
+
+            // The folder has a backup already.
+            Assert.Throws<InvalidOperationException>(() => writer.BackupSnapshot(snapshot, backupPath, cancellationToken: token));
+            var withoutStats = writer.BackupSnapshot(snapshot, backupPath,
+                new IndexBackupOptions { OverwriteBackupDirectory = true, IncludeCommitStats = false }, token);
+            Assert.DoesNotContain(withoutStats.Manifest.Files, static file => file.FileName == "stats_1.json");
+            Assert.Equal("segments_1", withoutStats.Manifest.CommitFileName);
+        }
+        finally
+        {
+            writer.ReleaseSnapshot(snapshot);
+            writer.Dispose();
+        }
+    }
+
     private string CreateIndex(string name)
         => CreateIndexAtPath(Path.Combine(_fixture.Path, name));
 
