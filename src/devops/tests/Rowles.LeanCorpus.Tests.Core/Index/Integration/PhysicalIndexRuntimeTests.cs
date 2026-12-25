@@ -95,7 +95,8 @@ public sealed class PhysicalIndexRuntimeTests
         try
         {
             Task closing = runtime.CloseAsync().AsTask();
-            Assert.False(closing.IsCompleted);
+            // A close that waits for nothing takes a few milliseconds.
+            Assert.NotSame(closing, await Task.WhenAny(closing, Task.Delay(500, TestContext.Current.CancellationToken)));
             Assert.Equal(1, runtime.GetDiagnostics().ActiveOperations);
             Assert.Throws<ObjectDisposedException>(() => runtime.EnterOperation());
             runtime.Writer.AddDocument(Document("admitted"));

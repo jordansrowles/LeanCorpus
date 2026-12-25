@@ -89,9 +89,47 @@ public sealed class Stage2IndexTests : IClassFixture<TestDirectoryFixture>
             }
         }
 
-        var commitFiles = Directory.GetFiles(dir.DirectoryPath, "segments_*");
-        Assert.True(commitFiles.Length <= 2, $"Expected ≤2 commit files, got {commitFiles.Length}");
+        Assert.Equal(["segments_4", "segments_5", "stats_4.json", "stats_5.json"], CommitAndStatsFiles(dir.DirectoryPath));
     }
+
+    [Fact(DisplayName = "Keep Last N Commits Policy: A held snapshot keeps its commit and statistics, and other files stay")]
+    public void KeepLastNCommitsPolicy_KeepsTheCommitOfAHeldSnapshot()
+    {
+        using var dir = new MMapDirectory(SubDir("del_policy_n_snapshot"));
+        string[] others = ["segments_old", "stats_notes.json"];
+        foreach (string name in others)
+            File.WriteAllText(Path.Combine(dir.DirectoryPath, name), "not a commit");
+        using var writer = new IndexWriter(dir, new IndexWriterConfig { DeletionPolicy = new KeepLastNCommitsPolicy(1), MergePolicy = NoMergePolicy.Instance });
+
+        CommitOne("first");
+        var snapshot = writer.CreateSnapshot();
+        CommitOne("second");
+        CommitOne("third");
+        // Every commit still names the segment of the snapshot.
+        Assert.Equal(["segments_1", "segments_2", "segments_3", "segments_old", "stats_1.json", "stats_2.json", "stats_3.json", "stats_notes.json"],
+            CommitAndStatsFiles(dir.DirectoryPath));
+
+        writer.ReleaseSnapshot(snapshot);
+        CommitOne("fourth");
+        Assert.Equal(["segments_4", "segments_old", "stats_4.json", "stats_notes.json"], CommitAndStatsFiles(dir.DirectoryPath));
+
+        void CommitOne(string body)
+        {
+            var doc = new LeanDocument();
+            doc.Add(new TextField("body", body));
+            writer.AddDocument(doc);
+            writer.Commit();
+        }
+    }
+
+    [Fact(DisplayName = "Keep Last N Commits Policy: At least one commit must be kept")]
+    public void KeepLastNCommitsPolicy_RejectsZero()
+        => Assert.Throws<ArgumentOutOfRangeException>(() => new KeepLastNCommitsPolicy(0));
+
+    private static string[] CommitAndStatsFiles(string path)
+        => [.. Directory.GetFiles(path).Select(static file => Path.GetFileName(file))
+            .Where(static name => name.StartsWith("segments_", StringComparison.Ordinal) || name.StartsWith("stats_", StringComparison.Ordinal))
+            .Order(StringComparer.Ordinal)];
 
     // ── S2-1: Background Merge ──────────────────────────────────────────────
 

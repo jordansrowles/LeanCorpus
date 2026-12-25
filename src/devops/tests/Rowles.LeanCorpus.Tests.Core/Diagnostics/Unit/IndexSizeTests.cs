@@ -69,27 +69,38 @@ public class IndexSizeTests : IDisposable
         Assert.True(seg.FileSizes.ContainsKey(".dic") || seg.FileSizes.ContainsKey(".seg"));
     }
 
-    /// <summary>
-    /// Verifies the Calculate: Total Equals Sum scenario.
-    /// </summary>
-    [Fact(DisplayName = "Calculate: Total Equals Sum")]
-    public void Calculate_TotalEqualsSum()
+    [Fact(DisplayName = "Calculate: Totals Match The Files On Disk")]
+    public void Calculate_TotalsMatchTheFilesOnDisk()
     {
-        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig());
+        // Vector, deletion and statistics files all belong to the one segment; the lock file belongs to none.
+        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { UseCompoundFile = false });
         for (int i = 0; i < 5; i++)
         {
             var doc = new LeanDocument();
             doc.Add(new TextField("body", $"document number {i} with some words"));
+            doc.Add(new VectorField("embedding", new ReadOnlyMemory<float>([1f, i])));
             writer.AddDocument(doc);
         }
         writer.Commit();
-        writer.Dispose();
+        writer.DeleteDocuments(new TermQuery("body", "3"));
+        writer.Commit();
+        Assert.NotEmpty(Directory.GetFiles(_dir, "*_v_*"));
+        Assert.NotEmpty(Directory.GetFiles(_dir, "*_gen_*.del"));
 
         var report = IndexSizeCalculator.Calculate(_dir);
 
-        long segTotal = report.Segments.Sum(s => s.TotalSizeBytes);
-        long otherTotal = report.CommitFileSizeBytes + report.StatsFileSizeBytes;
-        Assert.Equal(report.TotalSizeBytes, segTotal + otherTotal);
+        var segment = Assert.Single(report.Segments);
+        Assert.Equal("seg_0", segment.SegmentName);
+        long segmentBytes = BytesOf(segment.SegmentName + ".*") + BytesOf(segment.SegmentName + "_*");
+        long commitBytes = BytesOf("segments_*");
+        long statsBytes = BytesOf("stats_*");
+        Assert.True(segmentBytes > 0 && commitBytes > 0 && statsBytes > 0);
+        Assert.Equal(segmentBytes, segment.TotalSizeBytes);
+        Assert.Equal(commitBytes, report.CommitFileSizeBytes);
+        Assert.Equal(statsBytes, report.StatsFileSizeBytes);
+        Assert.Equal(BytesOf("*"), report.TotalSizeBytes);
+
+        long BytesOf(string pattern) => Directory.GetFiles(_dir, pattern).Sum(static file => new FileInfo(file).Length);
     }
 
     /// <summary>

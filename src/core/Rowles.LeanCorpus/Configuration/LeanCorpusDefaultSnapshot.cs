@@ -57,6 +57,7 @@ internal sealed record IndexWriterDefaultsSnapshot
     internal DefaultOverride<int> BKDMaxLeafSize { get; init; } = DefaultOverride<int>.Unset;
     internal DefaultOverride<int> AnalyserInternCacheSize { get; init; } = DefaultOverride<int>.Unset;
     internal DefaultOverride<int> MaxTokensPerDocument { get; init; } = DefaultOverride<int>.Unset;
+    internal DefaultOverride<int> RepeatedValuePositionGap { get; init; } = DefaultOverride<int>.Unset;
     internal DefaultOverride<TokenBudgetPolicy> TokenBudgetPolicy { get; init; } = DefaultOverride<TokenBudgetPolicy>.Unset;
     internal DefaultOverride<int> MergeThreshold { get; init; } = DefaultOverride<int>.Unset;
     internal DefaultOverride<int> MergeThrottleSegments { get; init; } = DefaultOverride<int>.Unset;
@@ -102,8 +103,12 @@ internal sealed record IndexSearcherDefaultsSnapshot
     internal DefaultOverride<bool> ParallelSearch { get; init; } = DefaultOverride<bool>.Unset;
     internal DefaultOverride<int> MaxConcurrency { get; init; } = DefaultOverride<int>.Unset;
     internal DefaultOverride<bool> EnableBlockMaxWand { get; init; } = DefaultOverride<bool>.Unset;
+    internal DefaultOverride<FileCheckMode> FileCheckMode { get; init; } = DefaultOverride<FileCheckMode>.Unset;
+    internal DefaultOverride<int> FileCheckMegabytesPerSecond { get; init; } = DefaultOverride<int>.Unset;
+    internal DefaultOverride<DamagedFilePolicy> DamagedFilePolicy { get; init; } = DefaultOverride<DamagedFilePolicy>.Unset;
     internal DefaultOverride<int> MaxCachedSegmentReaders { get; init; } = DefaultOverride<int>.Unset;
     internal DefaultOverride<long> MaxCachedSegmentReaderBytes { get; init; } = DefaultOverride<long>.Unset;
+    internal DefaultOverride<int> MaxExactFacetBuckets { get; init; } = DefaultOverride<int>.Unset;
     internal QueryCacheDefaultsSnapshot QueryCache { get; init; } = QueryCacheDefaultsSnapshot.BuiltIn;
 
     internal static IndexSearcherDefaultsSnapshot BuiltIn { get; } = new();

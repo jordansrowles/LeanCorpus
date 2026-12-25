@@ -21,8 +21,9 @@ public sealed class StoredFieldsBoundaryIntegrationTests : IClassFixture<TestDir
         var document = CreateBoundaryDocument();
         Assert.Equal(StoredFieldsBlockPolicy.MaximumRawBytes,
             StoredFieldsBlockEncoder.GetDictionaryDocumentRawLength(document, new(StringComparer.Ordinal), []));
+        var codec = new SentinelCompressionCodec();
         var catalogue = new CodecCatalogBuilder().AddBuiltIns()
-            .ReplaceCompressionCodec(new SentinelCompressionCodec()).Build();
+            .ReplaceCompressionCodec(codec).Build();
         string path = Path.Combine(_fixture.Path, $"stored-boundary-{Guid.NewGuid():N}");
         StoredFieldsWriter.Write(path + ".fdt", path + ".fdx", 1, _ => document, catalog: catalogue);
 
@@ -48,7 +49,25 @@ public sealed class StoredFieldsBoundaryIntegrationTests : IClassFixture<TestDir
         var values = reader.ReadDocumentValues(0);
         Assert.True(values["payload"][0].IsBinary);
         Assert.True(document["payload"][0].BinaryValue!.AsSpan().SequenceEqual(values["payload"][0].BinaryValue));
+        Assert.Equal(1, codec.Decompressions);
         Assert.Equal(5, CodecConstants.StoredFieldsVersion);
+    }
+
+    [Fact(DisplayName = "Stored Fields: a codec that makes a block larger is used to read it back")]
+    public void ExpandingCodecRoundTrips()
+    {
+        var document = new Dictionary<string, List<StoredFieldValue>>(StringComparer.Ordinal)
+        {
+            ["payload"] = [StoredFieldValue.FromBinary([1, 2, 3, 4, 5, 6, 7, 8])]
+        };
+        var codec = new SentinelCompressionCodec();
+        var catalogue = new CodecCatalogBuilder().AddBuiltIns().ReplaceCompressionCodec(codec).Build();
+        string path = Path.Combine(_fixture.Path, $"stored-expanding-{Guid.NewGuid():N}");
+        StoredFieldsWriter.Write(path + ".fdt", path + ".fdx", 1, _ => document, catalog: catalogue);
+
+        using var reader = StoredFieldsReader.Open(path + ".fdt", path + ".fdx", catalogue);
+        Assert.Equal(document["payload"][0].BinaryValue!, reader.ReadDocumentValues(0)["payload"][0].BinaryValue!);
+        Assert.Equal(1, codec.Decompressions);
     }
 
     private static Dictionary<string, List<StoredFieldValue>> CreateBoundaryDocument()
@@ -68,6 +87,7 @@ public sealed class StoredFieldsBoundaryIntegrationTests : IClassFixture<TestDir
     private sealed class SentinelCompressionCodec : IFieldCompressionCodec
     {
         private const byte Sentinel = 0xA7;
+        public int Decompressions { get; private set; }
         public byte PolicyByte => (byte)FieldCompressionPolicy.Deflate;
 
         public byte[] Compress(ReadOnlySpan<byte> data)
@@ -82,6 +102,7 @@ public sealed class StoredFieldsBoundaryIntegrationTests : IClassFixture<TestDir
         {
             if (data.Length != checked(originalLength + 1) || data[^1] != Sentinel)
                 throw new InvalidDataException("Sentinel codec length or sentinel is invalid.");
+            Decompressions++;
             return data[..originalLength].ToArray();
         }
     }

@@ -2,7 +2,7 @@
 
 ## Added
 
-- Mutate a whole part of Core, or `Rowles.Text`, with `./devops stryker run --area <name>`. Narrow it to files or folders with `--file`, and set the number of workers with `--concurrency`. (#124)
+- Mutate a whole part of Core, or `Rowles.Text`, with `./devops stryker run --area <name>`. Narrow it to files or folders with `--file`, set the number of workers with `--concurrency`, and include the chaos tests with `--chaos`. (#124)
 
 - Compare published releases with `./devops benchmark release`. It runs the same scenarios against each selected LeanCorpus and Rowles.Text package, with Lucene.NET first and last as a drift control, and resumes after an interruption. Scenarios that a package is known to fail are listed in `release-matrix.json` and reported with their reason, and a cell stops after an hour.
 
@@ -44,6 +44,8 @@
 - `./devops benchmark` collects and schema-checks Store evidence records that benchmarks write under `store-evidence/`, lists them as run artifacts, and fails the run on a malformed record. ([1a54c6ac1](https://github.com/jordansrowles/LeanCorpus/commit/1a54c6ac164c7ab617e08ec032e8e8d55af897d2))
 
 ## Changed
+
+- The macOS jobs in Build and Release qualification are off by default, because hosted macOS runners are often not allocated. Tick `macos` when dispatching, or set the repository variable `LEANCORPUS_MACOS_CI` to `true`.
 
 - The homepage groups build, NuGet, download, framework, AOT, documentation and changelog badges, with explicit Live, Main and vNext version badges.
 

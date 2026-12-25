@@ -37,6 +37,8 @@ public sealed class GoldenProfileTests
 
             Assert.Equal(result.Identity.GetCanonicalBytes(), verified.Identity.GetCanonicalBytes());
             Assert.True(reproduced.IsReproduced);
+            string recordsHash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(Path.Combine(directory, "records.ndjson"))));
+            Assert.Equal(recordsHash, result.Manifest.ContentSha256);
             Assert.Equal(result.Manifest.ContentSha256, reproduced.Manifest.ContentSha256);
             Assert.Equal("dataforge-golden", result.Identity.ProfileId);
         }

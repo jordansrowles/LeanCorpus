@@ -70,15 +70,16 @@ public sealed class WikipediaTextNormaliserTests
     {
         var samples = new[]
         {
-            "Plain text with spaces",
-            "== A heading ==\nA paragraph with ''markup'' and &amp; entity",
-            "第一段落\n\nمرحبا بالعالم",
-            "<p>one</p><p>two</p>"
+            ("Plain text with spaces", "Plain text with spaces"),
+            ("== A heading ==\nA paragraph with ''markup'' and &amp; entity", "A heading\nA paragraph with markup and & entity"),
+            ("第一段落\n\nمرحبا بالعالم", "第一段落\n\nمرحبا بالعالم"),
+            ("<p>one</p><p>two</p>", "one\n\ntwo")
         };
 
-        foreach (var sample in samples)
+        foreach (var (sample, expected) in samples)
         {
             var normalised = WikipediaTextNormaliserV1.Normalise(sample);
+            Assert.Equal(expected, normalised);
             Assert.Equal(normalised, WikipediaTextNormaliserV1.Normalise(sample));
             Assert.Equal(normalised, WikipediaTextNormaliserV1.Normalise(normalised));
             Assert.DoesNotContain('\r', normalised);
@@ -119,6 +120,10 @@ public sealed class WikipediaTextNormaliserTests
             var normalised = WikipediaTextNormaliserV1.Normalise(value);
             Assert.Equal(normalised, WikipediaTextNormaliserV1.Normalise(value));
             Assert.Equal(normalised, WikipediaTextNormaliserV1.Normalise(normalised));
+            foreach (string hidden in new[] { "hidden", "inner", "row", "citation", "{{", "[[", "'''", "<", "&amp;" })
+                Assert.DoesNotContain(hidden, normalised, StringComparison.Ordinal);
+            foreach (var (markup, visible) in new[] { ("visible label", "visible label"), ("external label", "external label"), ("'''bold'''", "bold and italic"), ("Heading", "Heading"), ("plain text", "plain text"), ("Zażółć", "Zażółć 東京 مرحبا &") })
+                Assert.Equal(value.Contains(markup, StringComparison.Ordinal), normalised.Contains(visible, StringComparison.Ordinal));
             Assert.DoesNotContain('\r', normalised);
             Assert.Equal(normalised, utf8.GetString(utf8.GetBytes(normalised)));
         }

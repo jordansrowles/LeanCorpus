@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+using System.Runtime.Intrinsics;
 using System.Text;
 using Rowles.LeanCorpus.Codecs.CodecKit;
 using Rowles.LeanCorpus.Document.Fields;
@@ -61,28 +63,15 @@ internal static class FieldLengthReader
                 long encodedMinimum = documentCount;
                 long followingRecords = checked((fieldCount - field - 1L) * minimumRecordBytes);
                 RequireBytes(body, checked(encodedMinimum + followingRecords));
-                // Validate legacy VarInts before allocating their decoded Int32 array.
-                long valuesStart = body.Position;
-                for (int document = 0; document < documentCount; document++)
-                {
-                    int value = ReadValue(body);
-                    if (value < 0)
-                        throw new InvalidDataException("Field lengths must be non-negative.");
-                    if (document >= expectedDocumentCount && value != 0)
-                        throw new InvalidDataException("Legacy field-length padding must be zero.");
-                }
-                long valuesEnd = body.Position;
                 int[] lengths = [];
                 if (materialise)
                 {
                     if (valueBytes > (long)Array.MaxLength * sizeof(int))
                         throw new InvalidDataException("Field-length array exceeds the supported representation.");
+                    // The body holds at least one byte for each of these documents, which bounds the array.
                     lengths = new int[expectedDocumentCount];
-                    body.Seek(valuesStart);
-                    for (int document = 0; document < expectedDocumentCount; document++)
-                        lengths[document] = ReadValue(body);
-                    body.Seek(valuesEnd);
                 }
+                ReadValues(body, documentCount, expectedDocumentCount, lengths);
                 result.Add(name, lengths);
             }
             if (body.Position != body.Length)
@@ -93,6 +82,66 @@ internal static class FieldLengthReader
         catch (Exception exception) when (exception is ArgumentException or OverflowException or EndOfStreamException or FormatException or CodecFileException)
         {
             throw new InvalidDataException("Invalid field-length metadata.", exception);
+        }
+    }
+
+    /// <summary>
+    /// Checks every encoded value and stores the owning segment's ones in <paramref name="lengths"/>, unless that is
+    /// empty. Opening a searcher runs this over every document, so values of one and two bytes are read straight from
+    /// the mapped file. <see cref="ReadValue"/> reads the others and reports anything malformed.
+    /// </summary>
+    private static void ReadValues(IndexInput body, int documentCount, int expectedDocumentCount, Span<int> lengths)
+    {
+        const int blockBytes = 1 << 20;
+        int document = 0;
+        while (document < documentCount)
+        {
+            RequireBytes(body, 1);
+            long blockStart = body.Position;
+            ReadOnlySpan<byte> block = body.BorrowSpan((int)Math.Min(blockBytes, body.Length - blockStart));
+            int offset = 0;
+            while (document < documentCount && offset < block.Length)
+            {
+                if (expectedDocumentCount - document >= sizeof(ulong) && block.Length - offset >= sizeof(ulong)
+                    && BinaryPrimitives.ReadUInt64LittleEndian(block[offset..]) is var eight && (eight & 0x8080_8080_8080_8080) == 0)
+                {
+                    if (!lengths.IsEmpty)
+                    {
+                        var (lower, upper) = Vector128.Widen(Vector128.WidenLower(Vector128.CreateScalar(eight).AsByte()));
+                        lower.AsInt32().CopyTo(lengths[document..]);
+                        upper.AsInt32().CopyTo(lengths[(document + 4)..]);
+                    }
+                    document += sizeof(ulong);
+                    offset += sizeof(ulong);
+                    continue;
+                }
+
+                int value = block[offset];
+                if (value < 0x80)
+                {
+                    offset++;
+                }
+                else if (offset + 1 < block.Length && block[offset + 1] is > 0 and < 0x80)
+                {
+                    value = (value & 0x7F) | (block[offset + 1] << 7);
+                    offset += 2;
+                }
+                else
+                {
+                    body.Seek(blockStart + offset);
+                    value = ReadValue(body);
+                    offset = (int)(body.Position - blockStart);
+                }
+
+                if (value < 0)
+                    throw new InvalidDataException("Field lengths must be non-negative.");
+                if (document >= expectedDocumentCount && value != 0)
+                    throw new InvalidDataException("Legacy field-length padding must be zero.");
+                if (!lengths.IsEmpty && document < expectedDocumentCount)
+                    lengths[document] = value;
+                document++;
+            }
+            body.Seek(blockStart + offset);
         }
     }
 

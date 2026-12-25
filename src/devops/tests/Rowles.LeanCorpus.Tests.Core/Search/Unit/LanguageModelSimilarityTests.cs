@@ -102,6 +102,8 @@ public sealed class LanguageModelSimilarityTests
         ISimilarity bm25 = Bm25Similarity.Instance;
         var (f1, f2, f3) = bm25.PrecomputeLmFactors(200, 30, 15f, 5000, 1_000_000);
         var (ef1, ef2) = bm25.PrecomputeFactors(200, 30, 15f);
+        Assert.Equal(1.885578f, f1, 1e-5f); // ln(1 + 170.5 / 30.5)
+        Assert.Equal(0.06f, f2, 1e-6f); // 1.2 * 0.75 / 15
         Assert.Equal(ef1, f1);
         Assert.Equal(ef2, f2);
         Assert.Equal(0f, f3);
@@ -114,6 +116,8 @@ public sealed class LanguageModelSimilarityTests
         var (f1, f2) = bm25.PrecomputeFactors(200, 30, 15f);
         float classic = bm25.ScorePrecomputed(f1, f2, 3, 50);
         float lm = bm25.ScoreLmPrecomputed(f1, f2, 0.1f, 3, 50);
+        // ln(1 + 170.5 / 30.5) * 3 * 2.2 / (3 + 0.3 + 0.06 * 50)
+        Assert.Equal(1.975368f, lm, 1e-5f);
         Assert.Equal(classic, lm, 1e-6f);
     }
 

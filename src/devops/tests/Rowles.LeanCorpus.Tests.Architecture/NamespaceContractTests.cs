@@ -164,9 +164,12 @@ public sealed class NamespaceContractTests
 
     private static void AssertImplementations(Type contract, string namespaceSegment)
     {
-        var failures = ArchitectureContext.CoreAssembly.GetTypes()
+        var implementations = ArchitectureContext.CoreAssembly.GetTypes()
             .Where(static type => !type.IsInterface && !type.IsAbstract)
             .Where(type => Implements(type, contract))
+            .ToArray();
+        Assert.NotEmpty(implementations);
+        var failures = implementations
             .Where(type => !NamespaceSegments.Contains(type.Namespace, namespaceSegment))
             .Select(static type => type.FullName ?? type.Name);
 

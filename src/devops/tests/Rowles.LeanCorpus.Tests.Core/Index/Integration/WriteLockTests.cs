@@ -64,6 +64,40 @@ public sealed class WriteLockTests : IClassFixture<TestDirectoryFixture>
     }
 
     /// <summary>
+    /// A writer removes its lock file when it closes. Another that opened the file just before must not take the
+    /// removed file for the lock.
+    /// </summary>
+    [Fact(DisplayName = "Write Lock: Writers opening and closing at the same time never overlap")]
+    public void WriteLock_OpeningAndClosingTogether_NeverOverlaps()
+    {
+        string path = Path.Combine(SubDir("lock_overlap"), "write.lock");
+        int held = 0, overlaps = 0, taken = 0;
+        long end = Environment.TickCount64 + 1_000;
+        var threads = Enumerable.Range(0, 6).Select(_ => new Thread(() =>
+        {
+            while (Environment.TickCount64 < end)
+            {
+                Stream writeLock;
+                try { writeLock = FileOpenRetry.OpenWriteLock(path); }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { continue; }
+                if (Interlocked.Increment(ref held) > 1)
+                    Interlocked.Increment(ref overlaps);
+                Interlocked.Increment(ref taken);
+                Thread.SpinWait(300);
+                Interlocked.Decrement(ref held);
+                FileOpenRetry.ReleaseWriteLock(writeLock, path);
+            }
+        })).ToArray();
+        foreach (var thread in threads)
+            thread.Start();
+        foreach (var thread in threads)
+            thread.Join();
+
+        Assert.True(taken > 0);
+        Assert.True(overlaps == 0, $"{overlaps} of {taken} locks were taken while another was held.");
+    }
+
+    /// <summary>
     /// Verifies the Write Lock: Failed Second Writer Does Not Release First Writer Lock scenario.
     /// </summary>
     [Fact(DisplayName = "Write Lock: Failed Second Writer Does Not Release First Writer Lock")]

@@ -53,6 +53,10 @@ public abstract class Query : IEquatable<Query>
         visitor.VisitLeaf(this);
     }
 
+    /// <summary>Whether another query has exactly the same boost.</summary>
+    private protected bool HasSameBoost(Query other)
+        => BitConverter.SingleToInt32Bits(Boost) == BitConverter.SingleToInt32Bits(other.Boost);
+
     /// <summary>Helper to combine boost into a hash code.</summary>
     protected int CombineBoost(int hash) => HashCode.Combine(hash, Boost);
 }

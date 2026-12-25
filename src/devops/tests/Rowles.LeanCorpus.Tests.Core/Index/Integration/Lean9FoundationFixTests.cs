@@ -172,11 +172,13 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
     [Fact]
     public void ConcurrentFatalFailure_IsUnwrappedAndPoisonsBeforeReconciliation()
     {
+        // The first failure closes the writer to documents that have not started, so both must be under way before either fails.
+        using var lowEntered = new ManualResetEventSlim();
         using var writer = new IndexWriter(new MMapDirectory(SubDir(nameof(ConcurrentFatalFailure_IsUnwrappedAndPoisonsBeforeReconciliation))),
             new IndexWriterConfig
             {
                 IndexingConcurrency = 4,
-                DefaultAnalyser = new ThrowingAnalyser(),
+                DefaultAnalyser = new ThrowingAnalyser(lowEntered),
                 MaxBufferedDocs = 100
             });
 
@@ -315,24 +317,36 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
     [Fact]
     public void MaintainedBuiltInAnalysers_SatisfyConcurrentOwnershipContract()
     {
-        IAnalyser[] analysers =
+        (IAnalyser Analyser, string Term)[] analysers =
         [
-            new StemmedAnalyser(),
-            StemmerAnalyser.Porter(),
-            new IcuAnalyser(),
-            AnalyserFactory.Create("de")
+            (new StemmedAnalyser(), "laufen"),
+            (StemmerAnalyser.Porter(), "laufen"),
+            (new IcuAnalyser(), "laufen"),
+            (AnalyserFactory.Create("de"), "lauf")
         ];
 
         for (int i = 0; i < analysers.Length; i++)
         {
-            using var writer = new IndexWriter(new MMapDirectory(SubDir($"built_in_{i}")), new IndexWriterConfig
+            var (analyser, term) = analysers[i];
+            var owner = Assert.IsAssignableFrom<IThreadLocalAnalyser>(analyser);
+            IAnalyser[] owned = [owner.CreateThreadLocalAnalyser(), owner.CreateThreadLocalAnalyser()];
+            Assert.NotSame(owned[0], owned[1]);
+            Assert.DoesNotContain(analyser, owned);
+
+            using var directory = new MMapDirectory(SubDir($"built_in_{i}"));
+            using (var writer = new IndexWriter(directory, new IndexWriterConfig
             {
                 IndexingConcurrency = 2,
-                DefaultAnalyser = analysers[i],
+                DefaultAnalyser = analyser,
                 MaxBufferedDocs = 100
-            });
-            writer.AddDocumentsConcurrent([Document("one", "laufen"), Document("two", "laufen")]);
-            writer.Commit();
+            }))
+            {
+                writer.AddDocumentsConcurrent([Document("one", "laufen"), Document("two", "laufen")]);
+                writer.Commit();
+            }
+
+            using var searcher = new IndexSearcher(directory);
+            Assert.Equal(2, searcher.Search(new TermQuery("body", term), 10, TestContext.Current.CancellationToken).TotalHits);
         }
     }
 
@@ -456,6 +470,27 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
         writer.Commit();
     }
 
+    [Theory(DisplayName = "A commit cannot miss documents that another thread is handing over to a flush")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AutomaticFlush_IsSubmittedBeforeTheBufferIsReleased(bool atDocumentLimit)
+    {
+        using var writer = new IndexWriter(new MMapDirectory(SubDir($"{nameof(AutomaticFlush_IsSubmittedBeforeTheBufferIsReleased)}{atDocumentLimit}")),
+            new IndexWriterConfig
+            {
+                IndexingConcurrency = 1,
+                MaxBufferedDocs = atDocumentLimit ? 2 : 0,
+                MaxQueuedBytes = atDocumentLimit ? 0 : 1,
+            });
+        bool? held = null;
+        using var hooks = new WriterTestHooks(writer) { FlushSubmissionReserved = () => held ??= Monitor.IsEntered(writer.DwptPool![0]) };
+
+        writer.AddDocument(Document("one", "first"));
+        writer.AddDocument(Document("two", "second"));
+
+        Assert.True(held, "Between leaving the buffer and reaching the queue, the documents were in neither.");
+    }
+
     [Fact(Timeout = 30_000)]
     public async Task CoordinatorSubmission_ReservesOrderAtomicallyWithPendingQueueInsertion()
     {
@@ -493,12 +528,13 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
             TestContext.Current.CancellationToken);
         Assert.True(firstSubmissionEntered.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
 
-        Task second = Task.Run(() => secondOrdinal = writer.FlushCoordinator.Submit(CreateBatch("second"), writer.CommitGeneration),
-            TestContext.Current.CancellationToken);
-        Assert.False(second.Wait(TimeSpan.FromMilliseconds(100)), "A later submitter passed the reserved-order boundary.");
+        using var second = new DedicatedThreadOperation(
+            () => secondOrdinal = writer.FlushCoordinator.Submit(CreateBatch("second"), writer.CommitGeneration), "second-submission");
+        second.WaitUntilBlocked("A later submitter passed the reserved-order boundary.");
 
         releaseFirstSubmission.Set();
-        await Task.WhenAll(first, second).WaitAsync(TestContext.Current.CancellationToken);
+        await first.WaitAsync(TestContext.Current.CancellationToken);
+        second.Join();
         Assert.Equal(0, firstOrdinal);
         Assert.Equal(1, secondOrdinal);
         writer.Commit();
@@ -653,7 +689,7 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
     }
 
     [Fact(Timeout = 30_000)]
-    public async Task RetainedMemoryPressure_WaitsForPhysicalFlushProgress()
+    public void RetainedMemoryPressure_WaitsForPhysicalFlushProgress()
     {
         using var firstFlushEntered = new ManualResetEventSlim();
         using var releaseFlush = new SemaphoreSlim(0);
@@ -686,18 +722,18 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
         long pendingBytes = Volatile.Read(ref writer.PendingFlushBytes);
         config.MaxQueuedBytes = activeBytes + (pendingBytes / 4);
 
-        Task add = Task.Run(() => writer.AddDocument(Document("four", "retained")), TestContext.Current.CancellationToken);
-        Assert.False(add.Wait(TimeSpan.FromMilliseconds(100)), "Producer advanced despite retained flush memory exceeding its budget.");
+        using var add = new DedicatedThreadOperation(() => writer.AddDocument(Document("four", "retained")), "fourth-add");
+        add.WaitUntilBlocked("Producer advanced despite retained flush memory exceeding its budget.");
 
         for (int i = 0; i < 3; i++)
         {
             releaseFlush.Release();
             Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref completed) == i + 1, TimeSpan.FromSeconds(10)));
-            Assert.False(add.Wait(TimeSpan.FromMilliseconds(100)), "Producer resumed before retained memory fell below its budget.");
+            add.WaitUntilBlocked("Producer resumed before retained memory fell below its budget.");
         }
 
         releaseFlush.Release();
-        await add.WaitAsync(TestContext.Current.CancellationToken);
+        add.Join();
         Assert.Equal(0, Volatile.Read(ref writer.PendingFlushBytes));
     }
 
@@ -1094,16 +1130,20 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
         }
     }
 
-    private sealed class ThrowingAnalyser : IThreadLocalAnalyser
+    private sealed class ThrowingAnalyser(ManualResetEventSlim lowEntered) : IThreadLocalAnalyser
     {
         public void Analyse(ReadOnlySpan<char> input, ISpanTokenSink sink)
         {
+            if (input.SequenceEqual("fatal-low"))
+                lowEntered.Set();
+            else if (input.SequenceEqual("fatal-high") && !lowEntered.Wait(TimeSpan.FromSeconds(10)))
+                throw new TimeoutException("The lower document did not start.");
             if (input.StartsWith("fatal"))
                 throw new InvalidOperationException(input.ToString());
             sink.Add(input, 0, input.Length);
         }
 
-        public IAnalyser CreateThreadLocalAnalyser() => new ThrowingAnalyser();
+        public IAnalyser CreateThreadLocalAnalyser() => new ThrowingAnalyser(lowEntered);
     }
 
     private sealed class BlockingFailureAnalyser : IThreadLocalAnalyser

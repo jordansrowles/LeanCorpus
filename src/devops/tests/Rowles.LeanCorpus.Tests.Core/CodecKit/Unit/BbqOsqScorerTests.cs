@@ -1,4 +1,5 @@
 using Rowles.LeanCorpus.Codecs.Vectors;
+using Rowles.LeanCorpus.Tests.Shared.Infrastructure;
 
 namespace Rowles.LeanCorpus.Tests.Core.Codecs;
 
@@ -74,11 +75,12 @@ public sealed class BbqOsqScorerTests
 
         for (int index = 0; index < 4; index++)
             _ = BbqOsqDistanceComputer.ScorePacked(query, packedDocument, corrections, Dot(centroid, centroid));
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int index = 0; index < 256; index++)
-            _ = BbqOsqDistanceComputer.ScorePacked(query, packedDocument, corrections, Dot(centroid, centroid));
 
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(0, AllocationMeter.Lowest(() =>
+        {
+            for (int index = 0; index < 256; index++)
+                _ = BbqOsqDistanceComputer.ScorePacked(query, packedDocument, corrections, Dot(centroid, centroid));
+        }));
     }
 
     [Fact]

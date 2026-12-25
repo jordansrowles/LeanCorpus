@@ -37,7 +37,8 @@ changes segment frequency and arena lifetime, but not the postings file format.
 | `FieldAnalysers` | empty | Per-field analyser overrides. |
 | `CharFilters` | empty | Character filters applied before tokenisation. |
 | `StopWords` | `null` | Optional index-wide stop-word set. |
-| `AnalyserInternCacheSize` | `4,096` | Bound for analyser string interning. |
+| `AnalyserInternCacheSize` | `4,096` | Has no effect: the analyser no longer creates strings to cache. Obsolete, removed in 5.0. |
+| `RepeatedValuePositionGap` | `100` | Positions between two values of one text field, from `0` to `10,000`. A phrase needs at least this slop to match across values; `0` treats them as one text. Affects documents indexed from then on. |
 | `Schema` | `null` | Optional `IndexSchema`; set it when field validation is required. |
 
 Index-time and query-time analysis must agree for exact term matching. A schema catches accidental type or option changes before they become mixed segment behaviour.
@@ -46,10 +47,10 @@ Index-time and query-time analysis must agree for exact term matching. A schema 
 
 | Setting | Default | Guidance |
 |---|---:|---|
-| `Similarity` | BM25 | Index-time scoring metadata and default search scoring model. |
+| `Similarity` | BM25 | Scoring model for searches through the `LeanCorpusIndexHandle` that owns the writer, unless the searcher sets its own. Does not change what is written. |
 | `CompressionPolicy` | `Deflate` | Stored-field block compression. |
 | `StoredFieldBlockSize` | `16` | Maximum documents per block; a 1 MiB raw-byte target can flush sooner. |
-| `PostingsSkipInterval` | `128` | Skip-data interval for postings. |
+| `PostingsSkipInterval` | `128` | Has no effect: postings use fixed blocks of 128 documents. Obsolete, removed in 5.0. |
 | `StorePayloads` | `false` | Persists token payloads where analysis supplies them. |
 | `StoreTermVectors` | `false` | Persists per-document term vectors. |
 | `NormaliseVectors` | `true` | Normalises vectors at index time for cosine search. |
@@ -158,7 +159,7 @@ by the caller retain caller ownership.
 
 | Setting | Default | Guidance |
 |---|---:|---|
-| `Similarity` | BM25 | Search-time scoring model. Keep it compatible with indexed norms. |
+| `Similarity` | BM25 | Search-time scoring model. If not set, a `LeanCorpusIndexHandle` uses the one set on its writer. |
 | `CompatibilityMode` | `Strict` | Applies index-open format guardrails. |
 | `ParallelSearch` | `false` | Searches segments in parallel. Useful for expensive multi-segment workloads, but adds scheduling overhead. |
 | `MaxConcurrency` | `-1` | Automatic concurrency when parallel search is enabled. |
@@ -166,7 +167,12 @@ by the caller retain caller ownership.
 | `QueryCacheMaxEntries` | `1,024` | Soft entry cap. The current cache generation is replaced when the cap is exceeded. |
 | `MaxCachedSegmentReaders` | `256` | Bound for lazily opened segment readers. |
 | `MaxCachedSegmentReaderBytes` | `268435456` (256 MiB) | Estimated budget for what heavy segment-reader states hold in memory. Memory-mapped files are not counted. Active operations and cursors may temporarily exceed it until their leases end. |
+| `MaxExactFacetBuckets` | `100,000` | Largest number of distinct values an exact facet request may count. |
 | `EnableBlockMaxWand` | `false` | Enables score-bound skipping for supported top-N queries. |
+| `FileCheckMode` | `Background` (`OnOpen` in a browser) | When file contents are checked against their checksums: in the background after opening, all when opening, or `Off`. See [Checking file contents](../index-management/03-validation-recovery.md#checking-file-contents). |
+| `FileCheckMegabytesPerSecond` | `100` | Speed limit of the background check. `0` means no limit. |
+| `DamagedFilePolicy` | `Report` | `FailSearches` makes searches fail once a file they need is found to be damaged. |
+| `FileDamaged` | `null` | Called once for each damaged file, on the checking thread. |
 | `Metrics` | null collector | Search metrics destination. |
 | `SlowQueryLog` | `null` | Optional structured slow-query logger. |
 | `SearchAnalytics` | `null` | Optional query analytics collector. |

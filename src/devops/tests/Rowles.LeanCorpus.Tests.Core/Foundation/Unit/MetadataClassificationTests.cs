@@ -49,25 +49,18 @@ public sealed class MetadataClassificationTests
     [Fact]
     public void Property_tests_are_classified_by_technique()
     {
-        var offenders = new List<string>();
-        foreach (var type in typeof(MetadataClassificationTests).Assembly.GetTypes())
-        {
-            if (!HasTestMethod(type))
-                continue;
+        var types = typeof(MetadataClassificationTests).Assembly.GetTypes();
+        var propertyTests = types.Where(static type => type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static)
+            .Any(static method => method.IsDefined(typeof(PropertyAttribute), inherit: true))).ToArray();
+        var stateMachines = types.Where(static type => type.Name.EndsWith("StateMachineTests", StringComparison.Ordinal)).ToArray();
+        Assert.True(propertyTests.Length > 5 && stateMachines.Length > 0, "The search for property and state machine tests found too few.");
 
-            bool hasPropertyTest = type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static)
-                .Any(static method => method.GetCustomAttributes(inherit: true).Any(static attribute => attribute is PropertyAttribute));
-            bool hasPropertyBasedTrait = type.GetCustomAttributes<TechniqueAttribute>()
-                .Any(static attribute => attribute.Technique == TestTechnique.PropertyBased);
-            if (hasPropertyTest && !hasPropertyBasedTrait)
-                offenders.Add($"{type.FullName}: missing Technique=PropertyBased.");
+        var offenders = Missing(propertyTests, TestTechnique.PropertyBased).Concat(Missing(stateMachines, TestTechnique.StateMachine)).ToArray();
+        Assert.True(offenders.Length == 0, string.Join(Environment.NewLine, offenders));
 
-            if (type.Name.EndsWith("StateMachineTests", StringComparison.Ordinal) &&
-                !type.GetCustomAttributes<TechniqueAttribute>().Any(static attribute => attribute.Technique == TestTechnique.StateMachine))
-                offenders.Add($"{type.FullName}: missing Technique=StateMachine.");
-        }
-
-        Assert.True(offenders.Count == 0, string.Join(Environment.NewLine, offenders));
+        static IEnumerable<string> Missing(Type[] types, TestTechnique technique) => types
+            .Where(type => type.GetCustomAttributes<TechniqueAttribute>().All(attribute => attribute.Technique != technique))
+            .Select(type => $"{type.FullName}: missing Technique={technique}.");
     }
 
     [Fact]

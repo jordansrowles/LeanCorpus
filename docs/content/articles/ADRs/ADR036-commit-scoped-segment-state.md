@@ -2,7 +2,7 @@
 adr: ADR036
 title: "Commit-scoped state defines segment liveness at publication"
 date: 2026-09-26
-last-updated: 2026-10-13
+last-updated: 2026-12-22
 status: Accepted
 version-added: vNext
 summary: "Persist deletion generation and other mutable liveness state in each commit so commit publication is the only visibility boundary."
@@ -43,7 +43,10 @@ including after rollback when an older reader still selects the abandoned state.
 An existing generation is never overwritten. Background merges capture deep
 copies of segment state and file snapshot leases while holding the writer lock,
 then compare that captured state with current writer state before installing
-their result. They retain the selected files until the merge completes or is
+their result. Deletes a source gained meanwhile are carried into the output
+through the merge's document map, as a new deletion generation of the output.
+The output is rejected if a source is gone, or if a delete the merge acted on
+was undone, because the merge may already have dropped that document. They retain the selected files until the merge completes or is
 cancelled, while commit remains independent of merge execution.
 
 Older commit records without per-segment state remain readable by using the
@@ -84,3 +87,4 @@ state there is the narrower ownership boundary.
 | --- | --- | --- | --- |
 | 2026-09-26 | Accepted | Original decision accepted. | `f03538876` |
 | 2026-10-13 | Amended | Deletion generations became independent of commit generations and merges retained deep captured segment state. | `793d1b49f` |
+| 2026-12-22 | Amended | A merge is kept when its sources gain deletes while it runs: the deletes move to its output instead of rejecting it. | 4.3.0 |

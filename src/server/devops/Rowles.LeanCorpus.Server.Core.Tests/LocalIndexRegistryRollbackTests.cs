@@ -27,7 +27,8 @@ public sealed class LocalIndexRegistryRollbackTests
             Exception failure = await Assert.ThrowsAnyAsync<Exception>(async () =>
                 await registry.CreateAsync(registration, TestContext.Current.CancellationToken));
 
-            Assert.IsNotType<AggregateException>(failure);
+            // A folder stands where the registry file belongs, so only saving the registry can fail.
+            Assert.True(failure is IOException or UnauthorizedAccessException, failure.ToString());
             Assert.False(registry.TryGet(registration.Name, out _));
             Assert.False(Directory.Exists(physicalPath));
             Assert.Empty(Directory.EnumerateFiles(root));

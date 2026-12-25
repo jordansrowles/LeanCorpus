@@ -85,9 +85,12 @@ public sealed class StoreInstrumentTests : IDisposable
         File.WriteAllBytes(Path.Combine(_dir, "leased.bin"), new byte[64]);
         var input = directory.OpenInput("leased.bin");
 
+        // Measurements arrive on the thread that makes them, so other tests' deletes can be told apart.
+        int thread = Environment.CurrentManagedThreadId;
         directory.DeleteFile("leased.bin");
         Assert.True(File.Exists(Path.Combine(_dir, "leased.bin")));
-        Assert.Contains(_measurements, static m => m.Instrument == "leancorpus.store.deletes.deferred");
+        Assert.Single(_measurements, m => m.Thread == thread && m.Instrument == "leancorpus.store.deletes.deferred");
+        Assert.DoesNotContain(_measurements, m => m.Thread == thread && m.Is("leancorpus.store.deletes", "result", "deleted"));
 
         _listener.RecordObservableInstruments();
         Assert.Contains(_measurements, static m => m.Instrument == "leancorpus.store.deletes.pending" && m.Value >= 1);
@@ -96,7 +99,7 @@ public sealed class StoreInstrumentTests : IDisposable
 
         input.Dispose();
         Assert.False(File.Exists(Path.Combine(_dir, "leased.bin")));
-        Assert.Contains(_measurements, static m => m.Is("leancorpus.store.deletes", "result", "deleted"));
+        Assert.Single(_measurements, m => m.Thread == thread && m.Is("leancorpus.store.deletes", "result", "deleted"));
     }
 
     [Fact(DisplayName = "Store Instruments: A Disposal That Waits For An Operation Records The Wait")]
@@ -161,6 +164,8 @@ public sealed class StoreInstrumentTests : IDisposable
 
     private sealed record Measurement(string Instrument, double Value, KeyValuePair<string, object?>[] Tags)
     {
+        internal int Thread { get; } = Environment.CurrentManagedThreadId;
+
         internal bool Is(string instrument, string tag, string value)
             => Instrument == instrument && Tags.Any(pair => pair.Key == tag && Equals(pair.Value, value));
 

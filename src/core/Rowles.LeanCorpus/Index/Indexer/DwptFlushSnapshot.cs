@@ -23,6 +23,8 @@ internal sealed class DwptFlushSnapshot : IDisposable
     internal required List<string> StoredFieldIdToName { get; init; }
     internal required Dictionary<string, Dictionary<int, double>> NumericIndex { get; init; }
     internal required Dictionary<string, Dictionary<int, long>> Int64Index { get; init; }
+    internal required Dictionary<string, List<(int DocId, double Value)>> NumericExtraPoints { get; init; }
+    internal required Dictionary<string, List<(int DocId, long Value)>> Int64ExtraPoints { get; init; }
     internal required Dictionary<string, Dictionary<int, ReadOnlyMemory<float>>> Vectors { get; init; }
     internal required Dictionary<string, PackedBkdFieldBuffer> PackedBkdFields { get; init; }
     internal required Dictionary<string, ShapeDocValuesFieldBuffer> ShapeDocValuesFields { get; init; }
@@ -35,7 +37,7 @@ internal sealed class DwptFlushSnapshot : IDisposable
     internal required Dictionary<string, Dictionary<int, List<long>>> Int64SortedDocValues { get; init; }
     internal required Dictionary<string, Dictionary<int, List<byte[]>>> BinaryDocValues { get; init; }
     internal required PostingsStore Postings { get; init; }
-    internal HashSet<int>? ParentDocIds { get; init; }
+    internal List<(int First, int Parent)>? Blocks { get; init; }
 
     /// <summary>Admission number of each document, by pre-sort local document ID.</summary>
     internal required List<long> DocSequences { get; init; }
@@ -66,6 +68,8 @@ internal sealed class DwptFlushSnapshot : IDisposable
             StoredFieldIdToName = new List<string>(dwpt.StoredFieldIdToName),
             NumericIndex = dwpt.NumericIndex,
             Int64Index = dwpt.Int64Index,
+            NumericExtraPoints = dwpt.NumericExtraPoints,
+            Int64ExtraPoints = dwpt.Int64ExtraPoints,
             Vectors = dwpt.Vectors,
             PackedBkdFields = dwpt.PackedBkdFields,
             ShapeDocValuesFields = dwpt.ShapeDocValuesFields,
@@ -78,7 +82,7 @@ internal sealed class DwptFlushSnapshot : IDisposable
             Int64SortedDocValues = dwpt.Int64SortedDocValues,
             BinaryDocValues = dwpt.BinaryDocValues,
             Postings = dwpt.Postings,
-            ParentDocIds = dwpt.ParentDocIds,
+            Blocks = dwpt.Blocks,
             DocSequences = dwpt.DocSequences,
         };
 

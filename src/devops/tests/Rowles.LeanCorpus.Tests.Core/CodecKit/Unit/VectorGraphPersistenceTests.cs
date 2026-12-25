@@ -41,6 +41,7 @@ public sealed class VectorGraphPersistenceTests : IClassFixture<TestDirectoryFix
         var actual = new List<VectorGraphHit>();
         built.Search(query, source, 10, 40, null, long.MaxValue, expected);
         read.Search(query, source, 10, 40, null, long.MaxValue, actual);
+        Assert.Equal(10, expected.Count);
         Assert.Equal(expected, actual);
     }
 
@@ -51,7 +52,11 @@ public sealed class VectorGraphPersistenceTests : IClassFixture<TestDirectoryFix
         using var first = Build(vectors, Config, seed: 5, normalised: true);
         using var second = Build(vectors, Config, seed: 5, normalised: true);
 
-        Assert.Equal(File.ReadAllBytes(Write(first, "same_a.vgr")), File.ReadAllBytes(Write(second, "same_b.vgr")));
+        byte[] written = File.ReadAllBytes(Write(first, "same_a.vgr"));
+        Assert.Equal(written, File.ReadAllBytes(Write(second, "same_b.vgr")));
+
+        using var other = Build(vectors, Config, seed: 6, normalised: true);
+        Assert.NotEqual(written, File.ReadAllBytes(Write(other, "other.vgr")));
     }
 
     [Theory(DisplayName = "Format: The v1 File Has Locked Golden Bytes")]
@@ -96,7 +101,8 @@ public sealed class VectorGraphPersistenceTests : IClassFixture<TestDirectoryFix
         bytes[bytes.Length / 2] ^= 0x5A;
         File.WriteAllBytes(path, bytes);
 
-        Assert.ThrowsAny<Exception>(() => Open(path, vectors, normalised: true).Dispose());
+        var error = Assert.Throws<CodecFileException>(() => Open(path, vectors, normalised: true).Dispose());
+        Assert.Equal(CodecFileErrorCode.ChecksumMismatch, error.ErrorCode);
     }
 
     [Fact(DisplayName = "Corruption: A Structurally Valid Body Change Fails The Checksum")]
@@ -181,7 +187,7 @@ public sealed class VectorGraphPersistenceTests : IClassFixture<TestDirectoryFix
         byte[] bytes = File.ReadAllBytes(path);
         File.WriteAllBytes(path, bytes[..(bytes.Length - 40)]);
 
-        Assert.ThrowsAny<Exception>(() => Open(path, vectors, normalised: true).Dispose());
+        Assert.Throws<CodecFileException>(() => Open(path, vectors, normalised: true).Dispose());
     }
 
     [Fact(DisplayName = "Corruption: Mismatched Field Contract Is Rejected")]

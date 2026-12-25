@@ -1,11 +1,11 @@
 using Rowles.LeanCorpus.Search.Scoring;
 using Rowles.LeanCorpus.Tests.Core.Infrastructure;
+using Rowles.LeanCorpus.Tests.Core.Infrastructure.Chaos.Storage;
 
 namespace Rowles.LeanCorpus.Tests.Core.Stats;
 
 /// <summary>
-/// Chaos tests for <see cref="IndexStats.WriteTo"/> covering the catch and finally blocks
-/// that fire when the destination file is locked or read-only.
+/// Chaos tests for <see cref="IndexStats.WriteTo"/> when the statistics file cannot be replaced.
 /// </summary>
 [Category(TestCategory.Chaos)]
 [Area(TestArea.Diagnostics)]
@@ -23,59 +23,34 @@ public sealed class IndexStatsChaosTests : IClassFixture<ChaosDirectoryFixture>
         fieldLengthSums: new(StringComparer.Ordinal) { ["body"] = 400L });
 
     /// <summary>
-    /// When the destination file exists and is read-only, <see cref="File.Move"/> throws
-    /// <see cref="UnauthorizedAccessException"/>. The when-clause <c>File.Exists(path)</c>
-    /// is true, so the catch block fires silently and the method returns without throwing.
-    /// The finally block then deletes the tmp file.
+    /// On Windows a reader holding the old file makes the final move fail. The failure is injected
+    /// here because other platforms allow the move.
     /// </summary>
-    [Fact(DisplayName = "IndexStats.WriteTo: ReadOnly Destination Fires UnauthorisedException Catch And Cleans Up Tmp")]
-    public void WriteTo_ReadOnlyDestination_FiresUnauthorisedCatchAndCleansTmp()
+    [Theory(DisplayName = "IndexStats.WriteTo: a refused move keeps the previous statistics")]
+    [InlineData(nameof(StorageEffect.Deny))]
+    [InlineData(nameof(StorageEffect.Fail))]
+    public void WriteTo_RefusedMove_KeepsThePreviousStatistics(string effect)
     {
-        var path = Path.Combine(_fixture.Path, $"stats_ro_{Guid.NewGuid():N}.json");
-
-        // Write once so the file exists.
+        string root = Path.Combine(_fixture.Path, $"stats_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        string path = Path.Combine(root, "stats.json");
         BuildStats().WriteTo(path);
+        var next = new IndexStats(60, 60, new(StringComparer.Ordinal), new(StringComparer.Ordinal), new(StringComparer.Ordinal));
 
-        // Make the destination read-only so File.Move will fail.
-        File.SetAttributes(path, FileAttributes.ReadOnly);
-        try
+        // Refuse every attempt, because Windows tries again after an access denial.
+        StorageRule[] rules = [.. Enumerable.Range(1, 20).Select(attempt =>
+            new StorageRule(FileOperation.Move, Enum.Parse<StorageEffect>(effect), "stats.json", Occurrence: attempt))];
+        using (var plan = new StorageFaultPlan(root, rules))
         {
-            // Must not throw; the catch block absorbs the UnauthorisedException.
-            var exception = Record.Exception(() => BuildStats().WriteTo(path));
-            Assert.Null(exception);
-
-            // The original stats file must still be present (the catch kept it).
-            Assert.True(File.Exists(path));
-
-            // Other tests share this directory and may have an active stats write.
-            var tmpFiles = Directory.GetFiles(_fixture.Path, Path.GetFileName(path) + ".*.tmp");
-            Assert.Empty(tmpFiles);
+            next.WriteTo(path);
+            Assert.True(plan.HitCount(0) > 0, "The move was not refused.");
         }
-        finally
-        {
-            File.SetAttributes(path, FileAttributes.Normal);
-        }
+
+        Assert.Equal(50, IndexStats.TryLoadFrom(path)!.TotalDocCount);
+        Assert.Equal([path], Directory.GetFiles(root));
+
+        next.WriteTo(path);
+        Assert.Equal(60, IndexStats.TryLoadFrom(path)!.TotalDocCount);
     }
 
-    /// <summary>
-    /// When the destination file is held open for exclusive read, <see cref="File.Move"/> throws
-    /// <see cref="IOException"/>. The when-clause fires and the method returns without throwing.
-    /// </summary>
-    [Fact(DisplayName = "IndexStats.WriteTo: File Locked For Read Fires IOException Catch")]
-    public void WriteTo_FileLockedForRead_FiresIoExceptionCatch()
-    {
-        var path = Path.Combine(_fixture.Path, $"stats_locked_{Guid.NewGuid():N}.json");
-
-        // Write once so the file exists.
-        BuildStats().WriteTo(path);
-
-        // Hold the file open so File.Move fails with IOException.
-        using var hold = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
-
-        var exception = Record.Exception(() => BuildStats().WriteTo(path));
-        Assert.Null(exception);
-
-        // The file must still be reachable.
-        Assert.True(File.Exists(path));
-    }
 }

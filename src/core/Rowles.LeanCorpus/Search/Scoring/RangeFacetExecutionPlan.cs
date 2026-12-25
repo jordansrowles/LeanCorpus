@@ -64,8 +64,7 @@ internal sealed class NumericRangeExecutionPlan
             int middle = low + ((high - low) >> 1);
             var range = _byLowerBound[middle].Range;
             if (range.LowerBound is null
-                || Compare(value, range.LowerBound.Value) > 0
-                || (Compare(value, range.LowerBound.Value) == 0 && range.IncludeLower))
+                || NumericRange.Compare(value, range.LowerBound.Value) is var comparison && (comparison > 0 || (comparison == 0 && range.IncludeLower)))
             {
                 candidate = middle;
                 low = middle + 1;
@@ -110,15 +109,6 @@ internal sealed class NumericRangeExecutionPlan
                 return false;
         }
         return true;
-    }
-
-    private static int Compare(long value, double boundary)
-    {
-        if (boundary > 9_223_372_036_854_775_808d)
-            return -1;
-        if (boundary < -9_223_372_036_854_775_808d)
-            return 1;
-        return ((decimal)value).CompareTo((decimal)boundary);
     }
 
     private readonly record struct Entry(int OriginalIndex, NumericRange Range);

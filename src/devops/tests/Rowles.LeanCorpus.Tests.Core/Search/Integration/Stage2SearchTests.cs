@@ -79,6 +79,8 @@ public sealed class Stage2SearchTests : IClassFixture<TestDirectoryFixture>
         float full = sim.Score(termFreq: 3, docLength: 50, avgDocLength: 80f, totalDocCount: 1000, docFreq: 5);
         var (factor1, factor2) = sim.PrecomputeFactors(1000, 5, 80f);
         float precomputed = sim.ScorePrecomputed(factor1, factor2, termFreq: 3, docLength: 50);
+        // sqrt(3) * (1 + ln(1000 / 6)) / sqrt(50)
+        Assert.Equal(1.498107f, full, precision: 4);
         Assert.Equal(full, precomputed, precision: 4);
     }
 
@@ -225,11 +227,15 @@ public sealed class Stage2SearchTests : IClassFixture<TestDirectoryFixture>
         writer.Commit();
 
         using var searcher = new IndexSearcher(dir);
-        var q = new SpanNearQuery(
-            [new SpanTermQuery("body", "quick"), new SpanTermQuery("body", "lazy")],
-            slop: 1, inOrder: true);
-        var results = searcher.Search(q, 10, TestContext.Current.CancellationToken);
-        Assert.Equal(0, results.TotalHits);
+
+        // One word, "brown", lies between the two terms.
+        Assert.Equal(1, Hits("fox", slop: 1));
+        Assert.Equal(0, Hits("fox", slop: 0));
+        Assert.Equal(0, Hits("lazy", slop: 1));
+
+        int Hits(string second, int slop) => searcher.Search(
+            new SpanNearQuery([new SpanTermQuery("body", "quick"), new SpanTermQuery("body", second)], slop, inOrder: true),
+            10, TestContext.Current.CancellationToken).TotalHits;
     }
 
     /// <summary>

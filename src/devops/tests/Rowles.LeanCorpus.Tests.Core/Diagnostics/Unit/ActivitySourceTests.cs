@@ -230,40 +230,49 @@ public sealed class ActivityListenerProcessStateCollection
 [Area(TestArea.Diagnostics)]
 public sealed class ActivitySourceNoListenerTests
 {
-    /// <summary>
-    /// Verifies the No Listener: Produces No Activities scenario.
-    /// </summary>
-    [Fact(DisplayName = "No Listener: Produces No Activities")]
-    public void NoListener_ProducesNoActivities()
+    [Fact(DisplayName = "Disposed listener: receives no more activities")]
+    public void DisposedListener_ReceivesNoMoreActivities()
     {
+        // Other tests write at the same time, so only activities started under this one count.
+        using var root = new Activity("test").Start();
         var captured = new ConcurrentBag<Activity>();
         var listener = new ActivityListener
         {
             ShouldListenTo = static source => source.Name == "Rowles.LeanCorpus",
             Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
-            ActivityStopped = captured.Add
+            ActivityStopped = activity =>
+            {
+                if (activity.TraceId == root.TraceId)
+                    captured.Add(activity);
+            }
         };
         ActivitySource.AddActivityListener(listener);
-        listener.Dispose();
 
-        // Other process-wide listeners, such as the shared test telemetry fixture, may still be
-        // attached; the contract is that a disposed listener receives nothing.
-
-        var noListenPath = RepositoryTemporaryStorage.NewPath("tests", "act_nolisten_");
-        Directory.CreateDirectory(noListenPath);
+        var path = RepositoryTemporaryStorage.NewPath("tests", "act_nolisten_");
+        Directory.CreateDirectory(path);
         try
         {
-            using var writer = new IndexWriter(new MMapDirectory(noListenPath), new IndexWriterConfig());
-            var doc = new LeanDocument();
-            doc.Add(new TextField("body", "no listener test"));
-            writer.AddDocument(doc);
-            writer.Commit();
+            using var writer = new IndexWriter(new MMapDirectory(path), new IndexWriterConfig());
+            WriteAndCommit(writer);
+            int before = captured.Count;
+            Assert.True(before > 0, "The listener received nothing while it was attached.");
+
+            listener.Dispose();
+            WriteAndCommit(writer);
+            Assert.Equal(before, captured.Count);
         }
         finally
         {
-            TestDirectoryFixture.TryDeleteDirectory(noListenPath);
+            listener.Dispose();
+            TestDirectoryFixture.TryDeleteDirectory(path);
         }
 
-        Assert.Empty(captured);
+        static void WriteAndCommit(IndexWriter writer)
+        {
+            var doc = new LeanDocument();
+            doc.Add(new TextField("body", "listener test"));
+            writer.AddDocument(doc);
+            writer.Commit();
+        }
     }
 }

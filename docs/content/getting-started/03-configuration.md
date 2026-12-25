@@ -26,16 +26,17 @@ var config = new IndexWriterConfig
 | `MaxBufferedDocs` | `10_000` | Doc count before flush |
 | `MaxQueuedDocs` | `20_000` | Caps documents admitted into DWPT buffers; producers trigger a flush snapshot and wait when full |
 | `DefaultAnalyser` | `StandardAnalyser` | Analyser for fields without a mapping |
-| `Similarity` | `Bm25Similarity.Instance` | Scoring model |
+| `Similarity` | `Bm25Similarity.Instance` | Scoring model for searches through the `LeanCorpusIndexHandle` that owns the writer |
 | `DeletionPolicy` | `KeepLatestCommitPolicy` | Which old commits survive |
 | `DurableCommits` | `true` | `fsync` before declaring commit successful |
 | `CompressionPolicy` | `Deflate` | Stored field compression |
 | `StoredFieldBlockSize` | `16` | Maximum docs per block; a 1 MiB raw-byte target can flush sooner |
-| `PostingsSkipInterval` | `128` | Postings skip-list frequency |
+| `PostingsSkipInterval` | `128` | Has no effect. Obsolete, removed in 5.0 |
 | `MergeThreshold` | `10` | Segments of a similar size that trigger a merge |
 | `BKDMaxLeafSize` | `512` | BKD tree leaf capacity |
 | `MaxTokensPerDocument` | `0` (unlimited) | Token cap per document |
 | `TokenBudgetPolicy` | `Truncate` | What happens when the cap is hit |
+| `RepeatedValuePositionGap` | `100` | Positions between two values of one text field |
 | `StoreTermVectors` | `false` | Whether to persist term vectors |
 | `Metrics` | `NullMetricsCollector.Instance` | Metrics backend |
 
@@ -100,7 +101,7 @@ created. `LeanCorpusDefaults.Reset()` restores the built-in values for future
 objects.
 
 Writer defaults such as `CompressionPolicy`, `StoredFieldBlockSize`,
-`PostingsSkipInterval`, `VectorQuantisation`, HNSW build parameters,
+`VectorQuantisation`, HNSW build parameters,
 `TrackSequenceNumbers` (deprecated, removed in 5.0), and `SoftDeletesEnabled` affect newly written segment
 representation or persisted metadata. New vectors use Float32, while new Int8,
 BBQ and `.hnsw` graph writes are retired; selecting Int8 or BBQ is rejected.

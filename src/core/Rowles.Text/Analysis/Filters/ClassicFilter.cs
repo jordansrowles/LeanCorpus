@@ -77,15 +77,18 @@ public sealed class ClassicFilter : ISpanTokenFilter
             return;
         }
 
-        // We need a buffer. Compute output length.
-        int outputLength = checkSpan.Length;
-        if (isAcronym)
+        // Only an acronym loses its periods: "example.com's" becomes "example.com".
+        if (!isAcronym)
         {
-            foreach (char c in checkSpan)
-            {
-                if (c == '.')
-                    outputLength--;
-            }
+            sink.Add(checkSpan, startOffset, endOffset, type, positionIncrement, payload);
+            return;
+        }
+
+        int outputLength = checkSpan.Length;
+        foreach (char c in checkSpan)
+        {
+            if (c == '.')
+                outputLength--;
         }
 
         // Sink the transformed text.

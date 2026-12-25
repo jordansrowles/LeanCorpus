@@ -47,6 +47,7 @@ public sealed class AllocationRegressionTests : IClassFixture<TestDirectoryFixtu
         const int docCount = 500;
         const int warmup = 200;
         const int measured = 100;
+        int matching = 0;
         var dir = new MMapDirectory(SubDir("alloc_bool_must"));
         var rng = new Random(42);
         string[] pool = ["alpha", "beta", "gamma", "delta", "epsilon"];
@@ -56,7 +57,9 @@ public sealed class AllocationRegressionTests : IClassFixture<TestDirectoryFixtu
             for (int i = 0; i < docCount; i++)
             {
                 var doc = new LeanDocument();
-                var words = Enumerable.Range(0, 8).Select(_ => pool[rng.Next(pool.Length)]);
+                string[] words = Enumerable.Range(0, 8).Select(_ => pool[rng.Next(pool.Length)]).ToArray();
+                if (words.Contains("alpha") && words.Contains("beta"))
+                    matching++;
                 doc.Add(new TextField("body", string.Join(" ", words)));
                 writer.AddDocument(doc);
             }
@@ -90,6 +93,8 @@ public sealed class AllocationRegressionTests : IClassFixture<TestDirectoryFixtu
         _output.WriteLine($"  Total hits:     {searcher.Search(query, 25, TestContext.Current.CancellationToken).TotalHits}");
 
         // Budget: ≤ 16 KB per query — v3 block codec uses constant-size block buffers
+        Assert.InRange(matching, 1, docCount);
+        Assert.Equal(matching, searcher.Search(query, docCount, TestContext.Current.CancellationToken).TotalHits);
         Assert.True(avgBytes <= 16384,
             $"BooleanQuery Must streaming path allocated {avgBytes:F0} bytes/query, budget is 16384 bytes");
     }
@@ -104,6 +109,7 @@ public sealed class AllocationRegressionTests : IClassFixture<TestDirectoryFixtu
         const int docCount = 500;
         const int warmup = 200;
         const int measured = 100;
+        int matching = 0;
         var dir = new MMapDirectory(SubDir("alloc_bool_should"));
         var rng = new Random(42);
         string[] pool = ["red", "green", "blue", "yellow", "orange"];
@@ -113,7 +119,9 @@ public sealed class AllocationRegressionTests : IClassFixture<TestDirectoryFixtu
             for (int i = 0; i < docCount; i++)
             {
                 var doc = new LeanDocument();
-                var words = Enumerable.Range(0, 8).Select(_ => pool[rng.Next(pool.Length)]);
+                string[] words = Enumerable.Range(0, 8).Select(_ => pool[rng.Next(pool.Length)]).ToArray();
+                if (words.Any(static word => word is "red" or "green" or "blue"))
+                    matching++;
                 doc.Add(new TextField("body", string.Join(" ", words)));
                 writer.AddDocument(doc);
             }
@@ -148,6 +156,8 @@ public sealed class AllocationRegressionTests : IClassFixture<TestDirectoryFixtu
         _output.WriteLine($"  Total hits:     {searcher.Search(query, 25, TestContext.Current.CancellationToken).TotalHits}");
 
         // Budget: ≤ 16 KB per query — v3 block codec uses constant-size block buffers
+        Assert.InRange(matching, 1, docCount);
+        Assert.Equal(matching, searcher.Search(query, docCount, TestContext.Current.CancellationToken).TotalHits);
         Assert.True(avgBytes <= 16384,
             $"BooleanQuery Should streaming path allocated {avgBytes:F0} bytes/query, budget is 16384 bytes");
     }
@@ -162,6 +172,7 @@ public sealed class AllocationRegressionTests : IClassFixture<TestDirectoryFixtu
         const int docCount = 500;
         const int warmup = 200;
         const int measured = 100;
+        int matching = 0;
         var dir = new MMapDirectory(SubDir("alloc_phrase"));
         var rng = new Random(42);
         string[] pool = ["quick", "brown", "fox", "jumps", "over", "lazy", "dog"];
@@ -171,7 +182,9 @@ public sealed class AllocationRegressionTests : IClassFixture<TestDirectoryFixtu
             for (int i = 0; i < docCount; i++)
             {
                 var doc = new LeanDocument();
-                var words = Enumerable.Range(0, 10).Select(_ => pool[rng.Next(pool.Length)]);
+                string[] words = Enumerable.Range(0, 10).Select(_ => pool[rng.Next(pool.Length)]).ToArray();
+                if (words.Zip(words.Skip(1)).Any(static pair => pair is ("quick", "brown")))
+                    matching++;
                 doc.Add(new TextField("body", string.Join(" ", words)));
                 writer.AddDocument(doc);
             }
@@ -202,6 +215,8 @@ public sealed class AllocationRegressionTests : IClassFixture<TestDirectoryFixtu
         _output.WriteLine($"  Total hits:     {searcher.Search(query, 25, TestContext.Current.CancellationToken).TotalHits}");
 
         // Budget: ≤ 16 KB per query — v3 block codec uses constant-size block buffers
+        Assert.InRange(matching, 1, docCount);
+        Assert.Equal(matching, searcher.Search(query, docCount, TestContext.Current.CancellationToken).TotalHits);
         Assert.True(avgBytes <= 16384,
             $"PhraseQuery allocated {avgBytes:F0} bytes/query, budget is 16384 bytes");
     }
@@ -216,6 +231,7 @@ public sealed class AllocationRegressionTests : IClassFixture<TestDirectoryFixtu
         const int docCount = 500;
         const int warmup = 200;
         const int measured = 100;
+        int matching = 0;
         var dir = new MMapDirectory(SubDir("alloc_wildcard"));
         var rng = new Random(42);
         string[] pool = ["benchmark", "benchpress", "benchtop", "searchable", "searching",
@@ -226,7 +242,9 @@ public sealed class AllocationRegressionTests : IClassFixture<TestDirectoryFixtu
             for (int i = 0; i < docCount; i++)
             {
                 var doc = new LeanDocument();
-                var words = Enumerable.Range(0, 8).Select(_ => pool[rng.Next(pool.Length)]);
+                string[] words = Enumerable.Range(0, 8).Select(_ => pool[rng.Next(pool.Length)]).ToArray();
+                if (words.Any(static word => word.StartsWith("bench", StringComparison.Ordinal)))
+                    matching++;
                 doc.Add(new TextField("body", string.Join(" ", words)));
                 writer.AddDocument(doc);
             }
@@ -257,6 +275,8 @@ public sealed class AllocationRegressionTests : IClassFixture<TestDirectoryFixtu
         _output.WriteLine($"  Total hits:     {searcher.Search(query, 25, TestContext.Current.CancellationToken).TotalHits}");
 
         // Budget: ≤ 50 KB per query — regression guard (was 402 KB, target <15 KB)
+        Assert.InRange(matching, 1, docCount);
+        Assert.Equal(matching, searcher.Search(query, docCount, TestContext.Current.CancellationToken).TotalHits);
         Assert.True(avgBytes <= 51200,
             $"WildcardQuery allocated {avgBytes:F0} bytes/query, budget is 51200 bytes");
     }
@@ -312,6 +332,7 @@ public sealed class AllocationRegressionTests : IClassFixture<TestDirectoryFixtu
         _output.WriteLine($"  Avg latency:    {avgUs:F1} µs/query");
         _output.WriteLine($"  Total hits:     {searcher.Search(query, 25, TestContext.Current.CancellationToken).TotalHits}");
 
+        Assert.Equal(20, searcher.Search(query, 25, TestContext.Current.CancellationToken).TotalHits);
         Assert.True(avgBytes <= 102400,
             $"WildcardQuery allocated {avgBytes:F0} bytes/query, budget is 102400 bytes");
     }
@@ -326,6 +347,7 @@ public sealed class AllocationRegressionTests : IClassFixture<TestDirectoryFixtu
         const int docCount = 500;
         const int warmup = 200;
         const int measured = 100;
+        int matching = 0;
         var dir = new MMapDirectory(SubDir("alloc_fuzzy"));
         var rng = new Random(42);
         string[] pool = ["benchmark", "benchpress", "benchtop", "searchable", "searching",
@@ -336,7 +358,9 @@ public sealed class AllocationRegressionTests : IClassFixture<TestDirectoryFixtu
             for (int i = 0; i < docCount; i++)
             {
                 var doc = new LeanDocument();
-                var words = Enumerable.Range(0, 8).Select(_ => pool[rng.Next(pool.Length)]);
+                string[] words = Enumerable.Range(0, 8).Select(_ => pool[rng.Next(pool.Length)]).ToArray();
+                if (words.Contains("benchmark"))
+                    matching++;
                 doc.Add(new TextField("body", string.Join(" ", words)));
                 writer.AddDocument(doc);
             }
@@ -367,6 +391,8 @@ public sealed class AllocationRegressionTests : IClassFixture<TestDirectoryFixtu
         _output.WriteLine($"  Total hits:     {searcher.Search(query, 25, TestContext.Current.CancellationToken).TotalHits}");
 
         // Budget: ≤ 50 KB per query — regression guard (was 402 KB, target <15 KB)
+        Assert.InRange(matching, 1, docCount);
+        Assert.Equal(matching, searcher.Search(query, docCount, TestContext.Current.CancellationToken).TotalHits);
         Assert.True(avgBytes <= 51200,
             $"FuzzyQuery allocated {avgBytes:F0} bytes/query, budget is 51200 bytes");
     }
@@ -383,6 +409,7 @@ public sealed class AllocationRegressionTests : IClassFixture<TestDirectoryFixtu
         const int docCount = 500;
         const int warmup = 200;
         const int measured = 100;
+        int matching1 = 0, matching2 = 0;
         var dir = new MMapDirectory(SubDir("alloc_fuzzy_high_edit"));
         var rng = new Random(42);
         string[] pool = ["search", "serve", "seven", "select", "simple",
@@ -394,7 +421,11 @@ public sealed class AllocationRegressionTests : IClassFixture<TestDirectoryFixtu
             for (int i = 0; i < docCount; i++)
             {
                 var doc = new LeanDocument();
-                var words = Enumerable.Range(0, 8).Select(_ => pool[rng.Next(pool.Length)]);
+                string[] words = Enumerable.Range(0, 8).Select(_ => pool[rng.Next(pool.Length)]).ToArray();
+                if (words.Any(static word => word is "search" or "serve"))
+                    matching1++;
+                if (words.Contains("vector"))
+                    matching2++;
                 doc.Add(new TextField("body", string.Join(" ", words)));
                 writer.AddDocument(doc);
             }
@@ -426,6 +457,8 @@ public sealed class AllocationRegressionTests : IClassFixture<TestDirectoryFixtu
         _output.WriteLine($"FuzzyQuery high-edit short terms over {docCount} docs:");
         _output.WriteLine($"  Avg allocation: {avgBytes:F0} bytes/query");
 
+        Assert.Equal(matching1, searcher.Search(query1, docCount, TestContext.Current.CancellationToken).TotalHits);
+        Assert.Equal(matching2, searcher.Search(query2, docCount, TestContext.Current.CancellationToken).TotalHits);
         Assert.True(avgBytes <= 51200,
             $"FuzzyQuery (high-edit short term) allocated {avgBytes:F0} bytes/query, budget is 51200 bytes");
     }
@@ -479,6 +512,7 @@ public sealed class AllocationRegressionTests : IClassFixture<TestDirectoryFixtu
         const int docCount = 500;
         const int warmup = 200;
         const int measured = 100;
+        int matching = 0;
         var dir = new MMapDirectory(SubDir("alloc_term"));
         var rng = new Random(42);
         string[] pool = ["alpha", "beta", "gamma", "delta", "epsilon"];
@@ -488,7 +522,9 @@ public sealed class AllocationRegressionTests : IClassFixture<TestDirectoryFixtu
             for (int i = 0; i < docCount; i++)
             {
                 var doc = new LeanDocument();
-                var words = Enumerable.Range(0, 8).Select(_ => pool[rng.Next(pool.Length)]);
+                string[] words = Enumerable.Range(0, 8).Select(_ => pool[rng.Next(pool.Length)]).ToArray();
+                if (words.Contains("alpha"))
+                    matching++;
                 doc.Add(new TextField("body", string.Join(" ", words)));
                 writer.AddDocument(doc);
             }
@@ -513,8 +549,54 @@ public sealed class AllocationRegressionTests : IClassFixture<TestDirectoryFixtu
         _output.WriteLine($"  Avg allocation: {avgBytes:F0} bytes/query");
         _output.WriteLine($"  Avg latency:    {sw.Elapsed.TotalMicroseconds / measured:F1} µs/query");
 
+        Assert.InRange(matching, 1, docCount);
+        Assert.Equal(matching, searcher.Search(query, docCount, TestContext.Current.CancellationToken).TotalHits);
         Assert.True(avgBytes <= 4096,
             $"TermQuery allocated {avgBytes:F0} bytes/query, budget is 4096 bytes");
+    }
+
+    /// <summary>
+    /// Verifies that counting expanded terms across segments costs one read for each match, not a lookup of every
+    /// term in every segment, and that phrases return the buffers they rent.
+    /// </summary>
+    [Theory(DisplayName = "Many Segments: Low Allocation Per Query")]
+    [InlineData("prefix", 1_500_000)]
+    [InlineData("wildcard", 1_500_000)]
+    [InlineData("phrase", 90_000)]
+    public void ManySegments_LowAllocationPerQuery(string family, int budget)
+    {
+        const int segments = 40, wordsPerSegment = 25;
+        using var directory = new MMapDirectory(SubDir($"alloc_segments_{family}"));
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance }))
+        {
+            for (int segment = 0; segment < segments; segment++)
+            {
+                var document = new LeanDocument();
+                document.Add(new TextField("body", "river bridge " + string.Join(' ',
+                    Enumerable.Range(0, wordsPerSegment).Select(word => $"har{(char)('a' + word)}{segment}s"))));
+                writer.AddDocument(document);
+                writer.Commit();
+            }
+        }
+
+        using var searcher = new IndexSearcher(directory);
+        Query query = family switch
+        {
+            "prefix" => new PrefixQuery("body", "har"),
+            "wildcard" => new WildcardQuery("body", "har*s"),
+            _ => new PhraseQuery("body", "river", "bridge")
+        };
+        for (int i = 0; i < 20; i++)
+            Assert.Equal(segments, searcher.Search(query, 10, TestContext.Current.CancellationToken).TotalHits);
+
+        const int measured = 50;
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < measured; i++)
+            searcher.Search(query, 10, TestContext.Current.CancellationToken);
+        long average = (GC.GetAllocatedBytesForCurrentThread() - before) / measured;
+
+        _output.WriteLine($"{family}: {average} bytes/query");
+        Assert.True(average <= budget, $"{family} allocated {average} bytes/query, budget is {budget} bytes");
     }
 
     /// <summary>
@@ -568,6 +650,7 @@ public sealed class AllocationRegressionTests : IClassFixture<TestDirectoryFixtu
         _output.WriteLine($"  Avg allocation: {avgBytes:F0} bytes/query");
         _output.WriteLine($"  Avg latency:    {sw.Elapsed.TotalMicroseconds / measured:F1} µs/query");
 
+        Assert.Equal(blockCount, searcher.Search(query, 10, TestContext.Current.CancellationToken).TotalHits);
         Assert.True(avgBytes <= 520_000,
             $"BlockJoinQuery allocated {avgBytes:F0} bytes/query, budget is 520,000 bytes");
     }
@@ -617,6 +700,8 @@ public sealed class AllocationRegressionTests : IClassFixture<TestDirectoryFixtu
 
         // Budget: <= 6 KB per query -- SpellIndex is cached after first call;
         // subsequent queries only allocate the overlap array (ArrayPool) and result list.
+        var suggestions = Rowles.LeanCorpus.Search.Suggestions.DidYouMeanSuggester.Suggest(searcher, "body", "serch", maxEdits: 2, topN: 5);
+        Assert.Equal("search", suggestions[0].Term);
         Assert.True(avgBytes <= 6_000,
             $"DidYouMean allocated {avgBytes:F0} bytes/query, budget is 6,000 bytes");
     }

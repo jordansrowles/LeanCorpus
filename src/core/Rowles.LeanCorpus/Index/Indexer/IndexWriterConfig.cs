@@ -47,11 +47,16 @@ public sealed class IndexWriterConfig
         DurableCommits = Effective(defaults.DurableCommits, !OperatingSystem.IsBrowser() && BuiltInDurableCommits);
         CompressionPolicy = Effective(defaults.CompressionPolicy, FieldCompressionPolicy.Deflate);
         StoredFieldBlockSize = Effective(defaults.StoredFieldBlockSize, StoredFieldBlockSize);
+#pragma warning disable CS0618 // The ignored postings skip interval stays accepted until 5.0.
         PostingsSkipInterval = Effective(defaults.PostingsSkipInterval, PostingsSkipInterval);
+#pragma warning restore CS0618
         BKDMaxLeafSize = Effective(defaults.BKDMaxLeafSize, BKDMaxLeafSize);
+#pragma warning disable CS0618 // The ignored analyser cache size stays accepted until 5.0.
         AnalyserInternCacheSize = Effective(defaults.AnalyserInternCacheSize, AnalyserInternCacheSize);
+#pragma warning restore CS0618
         MaxTokensPerDocument = Effective(defaults.MaxTokensPerDocument, MaxTokensPerDocument);
         TokenBudgetPolicy = Effective(defaults.TokenBudgetPolicy, TokenBudgetPolicy.Truncate);
+        RepeatedValuePositionGap = Effective(defaults.RepeatedValuePositionGap, RepeatedValuePositionGap);
         MergeThreshold = Effective(defaults.MergeThreshold, MergeThreshold);
         MergeThrottleSegments = Effective(defaults.MergeThrottleSegments, MergeThrottleSegments);
         MaxConcurrentMerges = Effective(defaults.MaxConcurrentMerges, MaxConcurrentMerges);
@@ -102,7 +107,7 @@ public sealed class IndexWriterConfig
         if (defaults.MergePolicyFactory.IsSet)
             MergePolicy = Require(defaults.MergePolicyFactory.Value(), nameof(defaults.MergePolicyFactory));
         if (snapshot.Scoring.SimilarityFactory.IsSet)
-            Similarity = Require(snapshot.Scoring.SimilarityFactory.Value(), nameof(snapshot.Scoring.SimilarityFactory));
+            _similarity = Require(snapshot.Scoring.SimilarityFactory.Value(), nameof(snapshot.Scoring.SimilarityFactory));
         if (snapshot.Diagnostics.MetricsCollectorFactory.IsSet)
             Metrics = Require(snapshot.Diagnostics.MetricsCollectorFactory.Value(), nameof(snapshot.Diagnostics.MetricsCollectorFactory));
     }
@@ -184,8 +189,25 @@ public sealed class IndexWriterConfig
     /// <summary>Deletion policy applied after each commit. Default: keep latest only.</summary>
     public IIndexDeletionPolicy DeletionPolicy { get; set; } = new KeepLatestCommitPolicy();
 
-    /// <summary>Scoring model used by IndexSearcher. Default: BM25.</summary>
-    public ISimilarity Similarity { get; set; } = Bm25Similarity.Instance;
+    private ISimilarity _similarity = Bm25Similarity.Instance;
+
+    /// <summary>
+    /// Scoring model for searches made through the <see cref="LeanCorpusIndexHandle"/> that owns this writer,
+    /// unless <see cref="IndexSearcherConfig.Similarity"/> is set too. Default: BM25. It does not
+    /// change what is written, and a searcher created on its own cannot see it: set the model there instead.
+    /// </summary>
+    public ISimilarity Similarity
+    {
+        get => _similarity;
+        set
+        {
+            _similarity = value;
+            ChosenSimilarity = value;
+        }
+    }
+
+    /// <summary>The scoring model set on this configuration, or null when it still has its default.</summary>
+    internal ISimilarity? ChosenSimilarity { get; private set; }
 
     /// <summary>Whether to store per-position payloads in the postings.</summary>
     public bool StorePayloads { get; set; }
@@ -235,9 +257,10 @@ public sealed class IndexWriterConfig
     public int StoredFieldBlockSize { get; set; } = 16;
 
     /// <summary>
-    /// Skip interval for postings lists. Every N-th doc ID gets a skip pointer for O(log N)
-    /// advance. Must be consistent between write and merge paths. Default: 128.
+    /// Has no effect. Postings are written in fixed blocks of 128 documents, each with its own skip data.
     /// </summary>
+    [RemoveIn("5.0.0")]
+    [Obsolete("Postings are written in fixed blocks of 128 documents, so this setting has no effect. It will be removed in 5.0.")]
     public int PostingsSkipInterval { get; set; } = 128;
 
     /// <summary>
@@ -284,9 +307,11 @@ public sealed class IndexWriterConfig
     public int BKDMaxLeafSize { get; set; } = 512;
 
     /// <summary>
-    /// Maximum number of entries in the StandardAnalyser token intern cache.
-    /// Larger caches reduce per-token string allocation for repeated terms. Default: 4096.
+    /// Has no effect. The analyser passes tokens on without creating strings, so there is no cache to size.
+    /// Default: 4096.
     /// </summary>
+    [RemoveIn("5.0.0")]
+    [Obsolete("The analyser creates no strings to cache, so this setting has no effect. It will be removed in 5.0.")]
     public int AnalyserInternCacheSize { get; set; } = 4096;
 
     /// <summary>
@@ -316,6 +341,13 @@ public sealed class IndexWriterConfig
     /// to the original field value. Default: empty (no char filters).
     /// </summary>
     public IReadOnlyList<ICharFilter> CharFilters { get; set; } = [];
+
+    /// <summary>
+    /// Positions left free between two values of one text field in a document, from 0 to 10,000. Default: 100.
+    /// A phrase only matches across two values when its slop is at least this, so 100 keeps ordinary phrases inside
+    /// one value. Use 0 when the values are pieces of one text. Only affects documents indexed from now on.
+    /// </summary>
+    public int RepeatedValuePositionGap { get; set; } = 100;
 
     /// <summary>
     /// Maximum number of tokens allowed per text field per document.
@@ -456,17 +488,24 @@ public sealed class IndexWriterConfig
         StoredFieldsBlockPolicy.ValidateMaximumDocumentCount(
             StoredFieldBlockSize, nameof(StoredFieldBlockSize));
 
+#pragma warning disable CS0618 // The ignored postings skip interval stays accepted until 5.0.
         if (PostingsSkipInterval < 1)
             throw new ArgumentException("PostingsSkipInterval must be at least 1.", nameof(PostingsSkipInterval));
+#pragma warning restore CS0618
 
         if (BKDMaxLeafSize < 2)
             throw new ArgumentException("BKDMaxLeafSize must be at least 2.", nameof(BKDMaxLeafSize));
 
+#pragma warning disable CS0618 // The ignored analyser cache size stays accepted until 5.0.
         if (AnalyserInternCacheSize < 0)
             throw new ArgumentException("AnalyserInternCacheSize must not be negative.", nameof(AnalyserInternCacheSize));
+#pragma warning restore CS0618
 
         if (MaxTokensPerDocument < 0)
             throw new ArgumentException("MaxTokensPerDocument must not be negative.", nameof(MaxTokensPerDocument));
+
+        if (RepeatedValuePositionGap is < 0 or > 10_000)
+            throw new ArgumentException("RepeatedValuePositionGap must be between 0 and 10,000.", nameof(RepeatedValuePositionGap));
 
         if (MergeThrottleSegments < 0)
             throw new ArgumentException("MergeThrottleSegments must not be negative.", nameof(MergeThrottleSegments));

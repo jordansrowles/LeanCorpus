@@ -28,6 +28,16 @@ doc.Add(new StringField("tenant", "acme", stored: false, boost: 1, storeDocValue
 ```
 Turn it off for fields you never sort, facet, collapse, or aggregate on. The inverted index still serves queries; only column-store operations are affected.
 
+## Repeated numeric fields
+
+Add a `NumericField` or `Int64Field` more than once to give a document several values. `JsonDocumentMapper` does this
+for a JSON array of numbers. Range and set queries match the document through any of its values and return it once.
+Sorting and single-value reads use the last value added; aggregations and facets see every value.
+
+Before 4.3, range and set queries matched only the last value. An index written by an earlier release gains the
+other values when its segments are merged, for example by `ForceMerge`, provided the field stored doc values. A field
+indexed with `storeDocValues: false` must be indexed again.
+
 ## Index a document
 
 ```csharp
@@ -56,6 +66,22 @@ writer.AddDocument(doc);
 - **Stored**: available via `IndexSearcher.GetStoredFields(docId)`.
 
 A field can be both. Vectors and stored-only fields live in `.vec` and `.fdt`, not the inverted index.
+
+## Several values in one field
+
+Add a field more than once to give a document several values. All of them are
+stored, and a term query matches a document when any value has the term.
+
+Text values keep their own words together: positions leave a gap of 100 between
+two values, so a phrase matches inside one value and not across two. The values
+`Duke of York` and `City Road` do not match the phrase `"york city"`. Character
+offsets are relative to their own value. Boosts other than 1 must be the same for
+all values of a field.
+
+Set `IndexWriterConfig.RepeatedValuePositionGap` to `0` when the values are pieces
+of one text and phrases should match across them, or to more than `256`, the
+largest phrase slop, so that no phrase query can. Changing it affects only
+documents indexed afterwards.
 
 ## Geo points
 

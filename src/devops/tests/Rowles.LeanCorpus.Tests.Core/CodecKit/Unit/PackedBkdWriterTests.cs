@@ -262,23 +262,20 @@ public sealed class PackedBkdWriterTests
         }
     }
 
-    [Fact(DisplayName = "Packed BKD cancellation removes spill artefacts")]
-    public void Writer_CancellationCleansSpillArtifacts()
+    [Fact(DisplayName = "Packed BKD writes nothing when already cancelled")]
+    public void Writer_AlreadyCancelled_WritesNothing()
     {
         string directory = PackedBkdTestSupport.CreateDirectory();
         try
         {
-            string path = Path.Combine(directory, "cancelled.pbkd");
             using var buffer = PackedBkdTestSupport.CreateBuffer(reverse: false);
             using var cancellation = new CancellationTokenSource();
             cancellation.Cancel();
             Assert.Throws<OperationCanceledException>(() => PackedBkdWriter.Write(
-                path,
+                Path.Combine(directory, "cancelled.pbkd"),
                 new Dictionary<string, PackedBkdFieldBuffer> { ["location"] = buffer },
                 new PackedBkdBuildOptions(1024, directory, ForceSpill: true, CancellationToken: cancellation.Token)));
-            Assert.False(File.Exists(path));
-            Assert.Empty(Directory.EnumerateFiles(directory, "*.spill"));
-            Assert.Empty(Directory.EnumerateFiles(directory, "*.leaf"));
+            Assert.Empty(Directory.EnumerateFileSystemEntries(directory));
         }
         finally
         {
@@ -304,10 +301,11 @@ public sealed class PackedBkdWriterTests
             File.WriteAllBytes(blockedPath, [1]);
             string path = Path.Combine(directory, "failed.pbkd");
             using var buffer = PackedBkdTestSupport.CreateBuffer(reverse: false);
-            Assert.ThrowsAny<IOException>(() => PackedBkdWriter.Write(
+            var error = Assert.ThrowsAny<IOException>(() => PackedBkdWriter.Write(
                 path,
                 new Dictionary<string, PackedBkdFieldBuffer> { ["location"] = buffer },
                 new PackedBkdBuildOptions(1024, blockedPath, ForceSpill: true)));
+            Assert.Contains(blockedPath, error.Message, StringComparison.Ordinal);
             Assert.False(File.Exists(path));
             Assert.Equal(10, buffer.Count);
             buffer.Append(buffer.Records[..8], 10);

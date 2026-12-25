@@ -47,17 +47,22 @@ public sealed class LeanCorpusIndexWriterSettings
     /// <summary>Gets or sets <see cref="IndexWriterConfig.StoredFieldBlockSize"/>.</summary>
     public int? StoredFieldBlockSize { get; set; }
 
-    /// <summary>Gets or sets <see cref="IndexWriterConfig.PostingsSkipInterval"/>.</summary>
+    /// <summary>Has no effect. Postings are written in fixed blocks of 128 documents.</summary>
+    [Obsolete("Postings are written in fixed blocks of 128 documents, so this setting has no effect. It will be removed in 5.0.")]
     public int? PostingsSkipInterval { get; set; }
 
     /// <summary>Gets or sets <see cref="IndexWriterConfig.BKDMaxLeafSize"/>.</summary>
     public int? BKDMaxLeafSize { get; set; }
 
-    /// <summary>Gets or sets <see cref="IndexWriterConfig.AnalyserInternCacheSize"/>.</summary>
+    /// <summary>Has no effect. The analyser creates no strings to cache.</summary>
+    [Obsolete("The analyser creates no strings to cache, so this setting has no effect. It will be removed in 5.0.")]
     public int? AnalyserInternCacheSize { get; set; }
 
     /// <summary>Gets or sets <see cref="IndexWriterConfig.MaxTokensPerDocument"/>.</summary>
     public int? MaxTokensPerDocument { get; set; }
+
+    /// <summary>Gets or sets <see cref="IndexWriterConfig.RepeatedValuePositionGap"/>.</summary>
+    public int? RepeatedValuePositionGap { get; set; }
 
     /// <summary>Gets or sets <see cref="IndexWriterConfig.TokenBudgetPolicy"/>.</summary>
     public TokenBudgetPolicy? TokenBudgetPolicy { get; set; }
@@ -110,11 +115,16 @@ public sealed class LeanCorpusIndexWriterSettings
         target.DurableCommits = DurableCommits ?? target.DurableCommits;
         target.CompressionPolicy = CompressionPolicy ?? target.CompressionPolicy;
         target.StoredFieldBlockSize = StoredFieldBlockSize ?? target.StoredFieldBlockSize;
+#pragma warning disable CS0618 // The ignored postings skip interval stays accepted until 5.0.
         target.PostingsSkipInterval = PostingsSkipInterval ?? target.PostingsSkipInterval;
+#pragma warning restore CS0618
         target.BKDMaxLeafSize = BKDMaxLeafSize ?? target.BKDMaxLeafSize;
+#pragma warning disable CS0618 // The ignored analyser cache size stays accepted until 5.0.
         target.AnalyserInternCacheSize = AnalyserInternCacheSize ?? target.AnalyserInternCacheSize;
+#pragma warning restore CS0618
         target.MaxTokensPerDocument = MaxTokensPerDocument ?? target.MaxTokensPerDocument;
         target.TokenBudgetPolicy = TokenBudgetPolicy ?? target.TokenBudgetPolicy;
+        target.RepeatedValuePositionGap = RepeatedValuePositionGap ?? target.RepeatedValuePositionGap;
         target.MergeThreshold = MergeThreshold ?? target.MergeThreshold;
         target.MergeThrottleSegments = MergeThrottleSegments ?? target.MergeThrottleSegments;
         target.MaxConcurrentMerges = MaxConcurrentMerges ?? target.MaxConcurrentMerges;

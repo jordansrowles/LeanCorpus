@@ -2,7 +2,7 @@
 adr: ADR007
 title: "Background merges must never block Commit"
 date: 2026-06-18
-last-updated: 2026-07-09
+last-updated: 2026-12-25
 status: Accepted
 version-added: 2.0.0
 summary: "Keep background merges independent from Commit."
@@ -62,12 +62,12 @@ system operated without it for the entire development cycle.
   is deleted.
 - `CommitCore` calls `ScheduleBackgroundMerge` (async).
 - `IndexWriter.ThrottleMerge` schedules a background merge and blocks until it
-  completes, used by `AddDocument`/`AddDocumentAsync` when
-  `MergeThrottleSegments` is configured.
-- A reader that opens an index while a background merge is deleting segment files
-  may encounter `FileNotFoundException` on Windows. This is a pre-existing condition
-  that `cce9af27` attempted but failed to fix properly. A proper cross-platform fix
-  (segment reference counting in `MMapDirectory`) is deferred.
+  completes. Every write that adds a document uses it when `MergeThrottleSegments` or
+  `MaxPendingMergeBytes` is reached, after releasing the write lock: the merge needs that lock to finish.
+- A reader can open an index while a background merge deletes segment files. File leases keep the files a
+  reader has selected, on every platform ([ADR011](ADR011-lazy-segment-reader-lifetimes.md)), and a reader that
+  meets a newer commit starts again from it ([ADR054](ADR054-recovery-classifies-commit-rejections.md)). At the time of this
+  decision that could fail with `FileNotFoundException` on Windows.
 - `MergeScheduler.MergeIfNeeded` was removed in favour of `ScheduleBackgroundMerge`
   plus `Task.Wait` in `IndexWriter.ThrottleMerge`, avoiding duplicated merge logic.
 - The five state wrapper classes (`CommitState`, `BackpressureState`, `MergeState`,
@@ -80,3 +80,5 @@ system operated without it for the entire development cycle.
 | --- | --- | --- | --- |
 | 2026-06-18 | Accepted | Original decision accepted. | `52ec050f3` |
 | 2026-07-09 | Clarified | Commit remains asynchronous with respect to merges; merge throttling waits only on the explicit ingestion path. | `1b7a7b3a8` |
+| 2026-12-25 | Clarified | File leases now protect a reader that opens during a merge. | 4.3.0 |
+| 2026-12-25 | Corrected | Updates wait for a merge only after releasing the write lock. | 4.3.0 |

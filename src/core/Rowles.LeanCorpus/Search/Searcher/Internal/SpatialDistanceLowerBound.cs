@@ -10,6 +10,9 @@ internal static class SpatialDistanceLowerBound
     private const double EarthRadiusMetres = 6_371_000.0;
     private const double GeoSafetyMarginMetres = 0.01;
 
+    // Distances to nearly the opposite side of the world are only accurate to about a quarter of a metre.
+    private const double GeoOppositeSafetyMarginMetres = 1;
+
     internal static double GeoMetres(
         double originLatitude,
         double originLongitude,
@@ -38,21 +41,24 @@ internal static class SpatialDistanceLowerBound
         double originLatitudeRadians = originLatitude * (Math.PI / 180.0);
         double minimumLatitudeRadians = minimumLat * (Math.PI / 180.0);
         double maximumLatitudeRadians = maximumLat * (Math.PI / 180.0);
-        double sineOrigin = Math.Sin(originLatitudeRadians);
-        double cosineTerm = Math.Cos(originLatitudeRadians) * Math.Cos(longitudeDifference);
-        double optimumLatitude = Math.Atan2(sineOrigin, cosineTerm);
-        double maximumDot = Math.Max(
-            EvaluateLatitudeDot(minimumLatitudeRadians, sineOrigin, cosineTerm),
-            EvaluateLatitudeDot(maximumLatitudeRadians, sineOrigin, cosineTerm));
+        double cosineOrigin = Math.Cos(originLatitudeRadians);
+        double halfLongitudeSine = Math.Sin(longitudeDifference / 2);
+        double longitudeTerm = cosineOrigin * halfLongitudeSine * halfLongitudeSine;
+        double optimumLatitude = Math.Atan2(Math.Sin(originLatitudeRadians), cosineOrigin * Math.Cos(longitudeDifference));
+        double minimumHaversine = Math.Min(
+            EvaluateHaversine(minimumLatitudeRadians, originLatitudeRadians, longitudeTerm),
+            EvaluateHaversine(maximumLatitudeRadians, originLatitudeRadians, longitudeTerm));
         for (int revolution = -1; revolution <= 1; revolution++)
         {
             double candidateLatitude = optimumLatitude + revolution * (2 * Math.PI);
             if (candidateLatitude >= minimumLatitudeRadians && candidateLatitude <= maximumLatitudeRadians)
-                maximumDot = Math.Max(maximumDot, EvaluateLatitudeDot(candidateLatitude, sineOrigin, cosineTerm));
+                minimumHaversine = Math.Min(minimumHaversine, EvaluateHaversine(candidateLatitude, originLatitudeRadians, longitudeTerm));
         }
 
-        double centralAngle = Math.Acos(Math.Clamp(maximumDot, -1.0, 1.0));
-        return Math.Max(0, centralAngle * EarthRadiusMetres - GeoSafetyMarginMetres);
+        minimumHaversine = Math.Clamp(minimumHaversine, 0, 1);
+        double centralAngle = 2 * Math.Atan2(Math.Sqrt(minimumHaversine), Math.Sqrt(1 - minimumHaversine));
+        double margin = centralAngle < 3.14 ? GeoSafetyMarginMetres : GeoOppositeSafetyMarginMetres;
+        return Math.Max(0, centralAngle * EarthRadiusMetres - margin);
     }
 
     internal static double XYSquared(
@@ -80,8 +86,12 @@ internal static class SpatialDistanceLowerBound
     private static int DecodeSortableInt(uint sortable)
         => unchecked((int)(sortable ^ 0x8000_0000u));
 
-    private static double EvaluateLatitudeDot(double latitude, double sineOrigin, double cosineTerm)
-        => sineOrigin * Math.Sin(latitude) + cosineTerm * Math.Cos(latitude);
+    // The same formula as the distance itself. The cosine of the angle would be too imprecise for points close together.
+    private static double EvaluateHaversine(double latitude, double originLatitude, double longitudeTerm)
+    {
+        double halfLatitudeSine = Math.Sin((latitude - originLatitude) / 2);
+        return halfLatitudeSine * halfLatitudeSine + longitudeTerm * Math.Cos(latitude);
+    }
 
     private static double MinimumCircularDistance(double longitude, double minimum, double maximum)
     {

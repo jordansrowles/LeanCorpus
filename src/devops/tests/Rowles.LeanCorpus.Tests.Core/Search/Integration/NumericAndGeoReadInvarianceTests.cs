@@ -69,7 +69,7 @@ public sealed class NumericAndGeoReadInvarianceTests : IClassFixture<TestDirecto
         { 0, 180, 200_000 },     // centred on the dateline
         { 89, 0, 300_000 },      // near the north pole
         { -89, 90, 300_000 },    // near the south pole
-        { 45, -177, 500_000 },   // reaches a multi-valued document across the dateline
+        { 45, -177, 700_000 },   // reaches a multi-valued document across the dateline
         { 51.5, -0.1, 400_000 }
     };
 
@@ -78,8 +78,9 @@ public sealed class NumericAndGeoReadInvarianceTests : IClassFixture<TestDirecto
     public void GeoDistance_MatchesOracle(double lat, double lon, double radius)
     {
         var expected = Enumerable.Range(0, Points.Length)
-            .Where(i => Points[i].Min(p => GeoEncodingUtils.HaversineDistance(lat, lon, p.Lat, p.Lon)) <= radius)
+            .Where(i => Points[i].Min(p => DistanceByVectors(lat, lon, p.Lat, p.Lon)) <= radius)
             .Select(Id).Order(StringComparer.Ordinal).ToArray();
+        Assert.NotEmpty(expected);
         foreach (int segments in new[] { 1, 4, Points.Length })
         {
             using var directory = Build("geo_distance_" + segments, segments);
@@ -87,6 +88,22 @@ public sealed class NumericAndGeoReadInvarianceTests : IClassFixture<TestDirecto
             var actual = Ids(searcher, new GeoDistanceQuery("location", lat, lon, radius));
             Assert.True(expected.SequenceEqual(actual),
                 $"{segments} segments: expected [{string.Join(",", expected)}], got [{string.Join(",", actual)}]");
+        }
+    }
+
+    /// <summary>The angle between two directions from the Earth's centre, which shares no formula with the product.</summary>
+    private static double DistanceByVectors(double lat1, double lon1, double lat2, double lon2)
+    {
+        var (x1, y1, z1) = Direction(lat1, lon1);
+        var (x2, y2, z2) = Direction(lat2, lon2);
+        double crossX = (y1 * z2) - (z1 * y2), crossY = (z1 * x2) - (x1 * z2), crossZ = (x1 * y2) - (y1 * x2);
+        double cross = Math.Sqrt((crossX * crossX) + (crossY * crossY) + (crossZ * crossZ));
+        return 6_371_000 * Math.Atan2(cross, (x1 * x2) + (y1 * y2) + (z1 * z2));
+
+        static (double X, double Y, double Z) Direction(double lat, double lon)
+        {
+            double phi = double.DegreesToRadians(lat), lambda = double.DegreesToRadians(lon);
+            return (Math.Cos(phi) * Math.Cos(lambda), Math.Cos(phi) * Math.Sin(lambda), Math.Sin(phi));
         }
     }
 

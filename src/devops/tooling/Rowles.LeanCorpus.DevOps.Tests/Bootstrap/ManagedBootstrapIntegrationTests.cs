@@ -295,6 +295,7 @@ public sealed class ManagedBootstrapIntegrationTests : IClassFixture<ManagedBoot
 
         await Task.Delay(250, TestContext.Current.CancellationToken);
         Assert.False(running.HasExited);
+        Assert.False(File.Exists(checkout.ExecutablePath), "The host was promoted while a reader was still live.");
 
         File.Delete(readerPath);
         var result = await running.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);

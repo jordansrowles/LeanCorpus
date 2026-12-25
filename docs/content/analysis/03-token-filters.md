@@ -26,7 +26,7 @@ The example normalises before checking stop words and stems only the surviving t
 | `LowercaseFilter` | Lowercases token text. Place before case-sensitive dictionaries. |
 | `AccentFoldingFilter` | Canonically decomposes text, removes non-spacing-mark scalars and recomposes it; not general ASCII transliteration. |
 | `DecimalDigitFilter` | Converts Unicode decimal digits to their ASCII equivalents. |
-| `ClassicFilter` | Removes English possessives and periods from uppercase acronyms such as `U.S.A.`. |
+| `ClassicFilter` | Removes English possessives, and periods from uppercase acronyms such as `U.S.A.`. Other periods, as in `example.com`, stay. |
 | `PatternReplaceFilter` | Applies a regular expression replacement to each token. Accepts a pattern and replacement, or a compiled `Regex`. |
 | `ReverseStringFilter` | Reverses Unicode scalars, not grapheme clusters, for suffix-oriented indexing. Query analysis must mirror it. |
 | `TruncateTokenFilter` | Limits token text to `maxLength` Unicode scalars and preserves incoming UTF-16 source offsets. Truncation can create collisions. |
@@ -60,7 +60,7 @@ For `WiFi4Schools_test`, this can emit component terms and same-position alterna
 | `UniqueTokenFilter` | Removes duplicate token text from one analysed stream. |
 | `LimitTokenCountFilter` | Emits at most `maxTokenCount` tokens. Prefer the writer token budget when the requirement is a document-wide safety policy. |
 
-Removing tokens must preserve meaningful position increments. Test phrase queries after adding a selection filter.
+A removed token leaves a gap, so a phrase does not match across it. Before 4.3, `LengthFilter`, `KeepWordFilter` and `TypeTokenFilter` closed the gap; reindex to correct the positions of fields that use them.
 
 ## Stemming and protected terms
 
@@ -69,7 +69,7 @@ Removing tokens must preserve meaningful position increments. Test phrase querie
 | `PorterStemmerFilter` | Applies Porter stemming. Can share a `KeywordMarkerFilter`. |
 | `StemTokenFilter` | Wraps another `ISpanStemmer`. Can share a keyword marker. |
 | `HunspellStemFilter` | Uses a `HunspellDictionary`; `injectAlternates` controls whether alternatives are emitted. |
-| `KeywordMarkerFilter` | Marks supplied terms so compatible stemmers leave them unchanged. |
+| `KeywordMarkerFilter` | Names terms that stemmers leave unchanged. Pass it to the stemmer: on its own in a chain it does nothing. |
 
 ```csharp
 var protectedTerms = new KeywordMarkerFilter(

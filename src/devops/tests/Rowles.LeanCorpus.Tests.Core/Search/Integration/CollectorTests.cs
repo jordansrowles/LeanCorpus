@@ -137,12 +137,14 @@ public sealed class CollectorTests : IDisposable
         // Count via Count() should match TotalHits from Search().
         int count = searcher.Count(new TermQuery("body", "document"));
         int totalHits = searcher.Search(new TermQuery("body", "document"), 10, TestContext.Current.CancellationToken).TotalHits;
-        Assert.Equal(totalHits, count);
+        Assert.Equal(200, totalHits);
+        Assert.Equal(200, count);
 
         // Same for range query.
         int rangeCount = searcher.Count(new RangeQuery("val", 0.0, 99.0));
         int rangeHits = searcher.Search(new RangeQuery("val", 0.0, 99.0), 10, TestContext.Current.CancellationToken).TotalHits;
-        Assert.Equal(rangeHits, rangeCount);
+        Assert.Equal(100, rangeHits);
+        Assert.Equal(100, rangeCount);
     }
 
     [Fact(DisplayName = "Search(ICollector): Custom collector receives all hits")]
@@ -188,7 +190,8 @@ public sealed class CollectorTests : IDisposable
         // CountCollector is a struct; hold as ICollector so the box is updated in-place.
         ICollector cc = new CountCollector();
         searcher.Search(new TermQuery("body", "target"), cc);
-        Assert.Equal(searcher.Count(new TermQuery("body", "target")), ((CountCollector)cc).TotalHits);
+        Assert.Equal(25, ((CountCollector)cc).TotalHits);
+        Assert.Equal(25, searcher.Count(new TermQuery("body", "target")));
     }
 
     [Fact(DisplayName = "Search(ICollector): BooleanQuery through collector")]

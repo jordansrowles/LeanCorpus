@@ -32,7 +32,8 @@ internal sealed class DocumentsWriterPerThread : IDisposable
     /// <summary>Stored-field name-to-ID mapping transferred to a detached flush snapshot.</summary>
     internal Dictionary<string, int> StoredFieldNameToId => _storedFieldNameToId;
 
-    internal HashSet<int>? ParentDocIds;
+    /// <summary>The first child and the parent of each document block, in document order.</summary>
+    internal List<(int First, int Parent)>? Blocks;
 
     // Stored fields as a flat struct-of-arrays buffer (mirrors the main writer).
     // StoredDocStarts[d] = start index into StoredFieldIds/StoredValues for doc d.
@@ -44,6 +45,9 @@ internal sealed class DocumentsWriterPerThread : IDisposable
 
     internal Dictionary<string, Dictionary<int, double>> NumericIndex = new();
     internal Dictionary<string, Dictionary<int, long>> Int64Index = new();
+    // Earlier values of a repeated numeric field, written as companion points (ADR065). The index maps above keep the last.
+    internal Dictionary<string, List<(int DocId, double Value)>> NumericExtraPoints = new(StringComparer.Ordinal);
+    internal Dictionary<string, List<(int DocId, long Value)>> Int64ExtraPoints = new(StringComparer.Ordinal);
     internal Dictionary<string, List<double>> NumericDocValues = new(StringComparer.Ordinal);
     internal Dictionary<string, List<long>> Int64DocValues = new(StringComparer.Ordinal);
     internal Dictionary<string, List<string?>> SortedDocValues = new(StringComparer.Ordinal);
@@ -74,6 +78,10 @@ internal sealed class DocumentsWriterPerThread : IDisposable
     private long _nextBlockSequence;
     private readonly SpanPostingTokenSink _spanPostingSink;
     private readonly CountingTokenSink _countingTokenSink = new();
+
+    // The last position of each text field, and the document it belongs to. Another value of the field in the same
+    // document continues from there.
+    private readonly Dictionary<string, (int DocId, int Position)> _lastTextPositions = new(StringComparer.Ordinal);
     private long _estimatedRamBytes;
     private long _packedBkdAllocatedBytes;
     private long _preparedSpatialAllocatedBytes;
@@ -149,6 +157,8 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         _storedFieldNameToId = new(StringComparer.Ordinal);
         NumericIndex = new();
         Int64Index = new();
+        NumericExtraPoints = new(StringComparer.Ordinal);
+        Int64ExtraPoints = new(StringComparer.Ordinal);
         NumericDocValues = new(StringComparer.Ordinal);
         Int64DocValues = new(StringComparer.Ordinal);
         SortedDocValues = new(StringComparer.Ordinal);
@@ -160,10 +170,11 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         PackedBkdFields = new(StringComparer.Ordinal);
         ShapeDocValuesFields = new(StringComparer.Ordinal);
         SpatialFieldKinds = new(StringComparer.Ordinal);
+        _lastTextPositions.Clear();
         FieldNames = new(StringComparer.Ordinal);
         DocTokenCounts = new(StringComparer.Ordinal);
         FieldBoosts = new(StringComparer.Ordinal);
-        ParentDocIds = null;
+        Blocks = null;
         DocCount = 0;
         DocSequences = [];
         _estimatedRamBytes = 0;
@@ -321,6 +332,30 @@ internal sealed class DocumentsWriterPerThread : IDisposable
     {
         ValidateTokenBudget(doc);
         ValidateSpatialFieldKinds(doc);
+        ValidateFieldBoosts(doc);
+    }
+
+    /// <summary>
+    /// Refuses a document that repeats a field with two boosts. The buffer keeps one boost for each field and document,
+    /// and a conflict found while indexing would stop the writer.
+    /// </summary>
+    private static void ValidateFieldBoosts(LeanDocument doc)
+    {
+        for (int i = 1; i < doc.Fields.Count; i++)
+        {
+            IField field = doc.Fields[i];
+            if (field.Boost == 1.0f) // NOSONAR S1244: exactly 1 means no boost, and is not kept
+                continue;
+
+            for (int j = 0; j < i; j++)
+            {
+                float earlier = doc.Fields[j].Boost;
+                if (earlier != 1.0f // NOSONAR S1244: exactly 1 means no boost
+                    && Math.Abs(earlier - field.Boost) > 1e-6f && doc.Fields[j].Name == field.Name)
+                    throw new InvalidOperationException(
+                        $"Document field '{field.Name}' was indexed multiple times with conflicting boosts ({earlier} and {field.Boost}). Use one consistent boost per field per document.");
+            }
+        }
     }
 
     private void ValidateSpatialFieldKinds(LeanDocument doc)
@@ -560,8 +595,9 @@ internal sealed class DocumentsWriterPerThread : IDisposable
                         GeoPointDocValues.GetFieldName(gf.Name),
                         localDocId,
                         geoPointDocValue);
-                    IndexNumericField(gf.LatFieldName, gf.Latitude, localDocId, gf.StoreDocValues);
-                    IndexNumericField(gf.LonFieldName, gf.Longitude, localDocId, gf.StoreDocValues);
+                    // Latitude and longitude points cannot be paired across repeats, so a repeated point keeps only the last.
+                    IndexNumericField(gf.LatFieldName, gf.Latitude, localDocId, gf.StoreDocValues, keepEarlierValues: false);
+                    IndexNumericField(gf.LonFieldName, gf.Longitude, localDocId, gf.StoreDocValues, keepEarlierValues: false);
                     if (gf.IsStored)
                     {
                         AppendStored(gf.Name, StoredFieldValue.FromString(gf.Value), storeDocValues: gf.StoreDocValues);
@@ -657,15 +693,10 @@ internal sealed class DocumentsWriterPerThread : IDisposable
                 throw new ArgumentException("Prepared spatial document count does not match the document block.", nameof(preparedSpatialShapes));
             // A block takes contiguous numbers, so a delete precedes or follows all of it.
             _nextBlockSequence = SequenceSource?.Reserve(block.Count) ?? 0;
+            int first = DocCount;
             for (int i = 0; i < block.Count; i++)
-            {
                 AddDocumentCore(block[i], preparedSpatialShapes[i]);
-                if (i == block.Count - 1)
-                {
-                    ParentDocIds ??= [];
-                    ParentDocIds.Add(DocCount - 1);
-                }
-            }
+            (Blocks ??= []).Add((first, DocCount - 1));
         }
         finally
         {
@@ -753,14 +784,24 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         }
         var analyser = _fieldAnalysers.GetValueOrDefault(fieldName, _analyser);
         int budget = _config.MaxTokensPerDocument;
-        _spanPostingSink.Reset(fieldName, docId, indexOptions, budget, _config.TokenBudgetPolicy);
+        int previousPosition = _lastTextPositions.TryGetValue(fieldName, out var last) && last.DocId == docId
+            ? AddPositionGap(last.Position)
+            : -1;
+        _spanPostingSink.Reset(fieldName, docId, previousPosition, indexOptions, budget, _config.TokenBudgetPolicy);
         if (filtered is null)
             analyser.Analyse(input, _spanPostingSink);
         else
             filtered.Analyse(analyser, _spanPostingSink);
+        // A value without tokens leaves the position of the value before it.
+        if (_spanPostingSink.AcceptedCount > 0)
+            _lastTextPositions[fieldName] = (docId, _spanPostingSink.LastPosition);
         AddTokenCount(fieldName, docId, _spanPostingSink.AcceptedCount);
         FieldNames.Add(fieldName);
     }
+
+    // Past a billion positions the gap is left out, so that it can never be what makes a position overflow.
+    private int AddPositionGap(int position)
+        => position > 1_000_000_000 ? position : position + _config.RepeatedValuePositionGap;
 
     private CharFilterResult ApplyCharFilters(string source)
     {
@@ -810,7 +851,7 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         _estimatedRamBytes += value.Length * 2 + 16;
     }
 
-    private void IndexNumericField(string fieldName, double value, int docId, bool storeDocValues = true)
+    private void IndexNumericField(string fieldName, double value, int docId, bool storeDocValues = true, bool keepEarlierValues = true)
     {
         FieldNames.Add(fieldName);
         if (!NumericIndex.TryGetValue(fieldName, out var fieldMap))
@@ -818,6 +859,8 @@ internal sealed class DocumentsWriterPerThread : IDisposable
             fieldMap = new Dictionary<int, double>();
             NumericIndex[fieldName] = fieldMap;
         }
+        if (keepEarlierValues && fieldMap.TryGetValue(docId, out double earlier))
+            AddExtraPoint(NumericExtraPoints, fieldName, docId, earlier);
         fieldMap[docId] = value;
 
         if (storeDocValues)
@@ -851,6 +894,14 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         values.Add(value);
     }
 
+    private void AddExtraPoint<T>(Dictionary<string, List<(int DocId, T Value)>> extras, string fieldName, int docId, T value)
+    {
+        if (!extras.TryGetValue(fieldName, out var points))
+            extras[fieldName] = points = [];
+        points.Add((docId, value));
+        _estimatedRamBytes += 16;
+    }
+
     private void AddSortedNumericDocValue(string fieldName, int docId, double value)
     {
         if (!SortedNumericDocValues.TryGetValue(fieldName, out var fieldMap))
@@ -876,6 +927,8 @@ internal sealed class DocumentsWriterPerThread : IDisposable
             fieldMap = new Dictionary<int, long>();
             Int64Index[fieldName] = fieldMap;
         }
+        if (fieldMap.TryGetValue(docId, out long earlier))
+            AddExtraPoint(Int64ExtraPoints, fieldName, docId, earlier);
         fieldMap[docId] = value;
 
         if (storeDocValues)
@@ -947,17 +1000,7 @@ internal sealed class DocumentsWriterPerThread : IDisposable
             FieldBoosts[fieldName] = fieldMap;
         }
 
-        if (fieldMap.TryGetValue(docId, out var existingBoost))
-        {
-            if (Math.Abs(existingBoost - boost) > 1e-6f)
-            {
-                throw new InvalidOperationException(
-                    $"Document field '{fieldName}' was indexed multiple times with conflicting boosts ({existingBoost} and {boost}). Use one consistent boost per field per document.");
-            }
-
-            return;
-        }
-
+        // Validation has refused documents with two boosts for one field.
         fieldMap[docId] = boost;
     }
 
@@ -977,6 +1020,9 @@ internal sealed class DocumentsWriterPerThread : IDisposable
 
     private sealed class SpanPostingTokenSink : ISpanTokenSink
     {
+        // The end of a word is one past its position.
+        private const int MaxPosition = int.MaxValue - 1;
+
         private readonly DocumentsWriterPerThread _owner;
         private string _fieldName = string.Empty;
         private int _docId;
@@ -991,13 +1037,14 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         }
 
         public int AcceptedCount { get; private set; }
+        public int LastPosition => _position;
 
-        public void Reset(string fieldName, int docId, FieldIndexOptions indexOptions, int budget,
+        public void Reset(string fieldName, int docId, int previousPosition, FieldIndexOptions indexOptions, int budget,
             TokenBudgetPolicy budgetPolicy)
         {
             _fieldName = fieldName;
             _docId = docId;
-            _position = -1;
+            _position = previousPosition;
             _fieldIndexOptions = indexOptions;
             _budget = budget;
             _budgetPolicy = budgetPolicy;
@@ -1030,7 +1077,9 @@ internal sealed class DocumentsWriterPerThread : IDisposable
             int increment = positionIncrement > 0 ? positionIncrement : 0;
             if (_position < 0 && increment == 0)
                 increment = 1;
-            _position += increment;
+            // Several values can add up to more than fits. Words that far out share the last position instead of
+            // failing after part of the document was added, which would cost every uncommitted document.
+            _position = (int)Math.Min((long)_position + increment, MaxPosition);
 
             _owner.Postings.Add(_fieldName, text, _docId, _position, _fieldIndexOptions,
                 payload, startOffset, endOffset);

@@ -12,8 +12,8 @@ Install either package independently, or both to configure named indexes through
 
 ```sh
 dotnet add package LeanCorpus.DI --version 1.0.0-preview.1
-dotnet add package LeanCorpus.Options --version 1.0.0-preview.1
-dotnet add package LeanCorpus --version 4.2.2
+dotnet add package LeanCorpus.Options --version 1.0.0-preview.2
+dotnet add package LeanCorpus --version 4.3.0
 ```
 
 Reference LeanCorpus directly as shown to get the latest fixes.

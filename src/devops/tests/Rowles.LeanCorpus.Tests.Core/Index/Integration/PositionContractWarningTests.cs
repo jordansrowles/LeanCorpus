@@ -30,6 +30,8 @@ public sealed class PositionContractWarningTests : IDisposable
             writer.Commit();
         }
         if (legacy)
+            OldIndexFormat.RemoveFileRecords(_path);
+        if (legacy)
             foreach (string file in Directory.GetFiles(_path, "*.seg"))
             {
                 var json = JsonNode.Parse(File.ReadAllText(file))!.AsObject();
@@ -102,8 +104,10 @@ public sealed class PositionContractWarningTests : IDisposable
         var explanation = searcher.Explain(new TermQuery("body", "said"), 0);
         Assert.NotNull(explanation);
         Assert.Equal(legacy, explanation.Details.Any(detail => detail.Description.Contains("LLIDX052", StringComparison.Ordinal)));
-        Assert.Equal(searcher.Search(new TermQuery("body", "said"), 10, TestContext.Current.CancellationToken).ScoreDocs[0].Score,
-            explanation.Score);
+
+        // Both documents hold the word once and are of average length, so BM25 leaves only ln(1 + 0.5 / 2.5).
+        Assert.Equal(MathF.Log(1.2f), explanation.Score, 5);
+        Assert.Equal(MathF.Log(1.2f), searcher.Search(new TermQuery("body", "said"), 10, TestContext.Current.CancellationToken).ScoreDocs[0].Score, 5);
     }
 
     [Fact]

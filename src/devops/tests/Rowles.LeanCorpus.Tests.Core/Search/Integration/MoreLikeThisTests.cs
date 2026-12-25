@@ -85,22 +85,30 @@ public class MoreLikeThisTests : IDisposable
         Assert.DoesNotContain(results.ScoreDocs, sd => sd.DocId == 0);
     }
 
-    /// <summary>
-    /// Verifies the More Like This: Respects Max Query Terms scenario.
-    /// </summary>
-    [Fact(DisplayName = "More Like This: Respects Max Query Terms")]
-    public void MoreLikeThis_RespectsMaxQueryTerms()
+    [Theory(DisplayName = "More Like This: Respects Max Query Terms")]
+    [InlineData(1, new[] { 1 })]
+    [InlineData(2, new[] { 1, 2 })]
+    [InlineData(3, new[] { 1, 2, 3 })]
+    public void MoreLikeThis_RespectsMaxQueryTerms(int maxQueryTerms, int[] expected)
     {
-        IndexCorpus();
-        using var searcher = new IndexSearcher(new MMapDirectory(_dir));
-
-        var results = searcher.MoreLikeThis(0, ["body"], 10,
-            new MoreLikeThisParameters
+        // Each other document shares one word with the first, which uses the words three times, twice and once.
+        using (var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { StoreTermVectors = true }))
+        {
+            foreach (string body in new[] { "zebra zebra zebra quokka quokka lemur", "zebra", "quokka", "lemur", "heron" })
             {
-                MinTermFreq = 1, MinDocFreq = 1, MinWordLength = 2, MaxQueryTerms = 2
-            });
+                var document = new LeanDocument();
+                document.Add(new TextField("body", body));
+                writer.AddDocument(document);
+            }
 
-        Assert.True(results.TotalHits >= 0);
+            writer.Commit();
+        }
+
+        using var searcher = new IndexSearcher(new MMapDirectory(_dir));
+        var results = searcher.MoreLikeThis(0, ["body"], 10,
+            new MoreLikeThisParameters { MinTermFreq = 1, MinDocFreq = 1, MaxQueryTerms = maxQueryTerms });
+
+        Assert.Equal(expected, results.ScoreDocs.Select(static hit => hit.DocId).Order());
     }
 
     /// <summary>

@@ -389,7 +389,9 @@ public static class IndexFormatInspector
             var fileName = Path.GetFileName(filePath);
             if (fileName.StartsWith("segments_", StringComparison.OrdinalIgnoreCase) ||
                 fileName.StartsWith("stats_", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(fileName, "write.lock", StringComparison.OrdinalIgnoreCase))
+                string.Equals(fileName, "write.lock", StringComparison.OrdinalIgnoreCase) ||
+                // A complete file that an interrupted write never renamed is left over, not in an unknown format.
+                Segment.SegmentFileSet.IsRegisteredTemporaryFileName(fileName, options.Catalog))
             {
                 continue;
             }

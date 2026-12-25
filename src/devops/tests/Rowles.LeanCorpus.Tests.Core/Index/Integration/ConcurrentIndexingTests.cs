@@ -241,6 +241,8 @@ public sealed class ConcurrentIndexingTests : IDisposable
         var singleScores = IndexAndScoreSingleThreaded(singlePath, docs);
         var concurrentScores = IndexAndScoreConcurrent(concurrentPath, docs);
 
+        Assert.Equal(DocCount, singleScores.Count);
+        Assert.True(singleScores.Values.Distinct().Count() > 1, "Every document has the same score, so lengths play no part.");
         Assert.Equal(singleScores.Count, concurrentScores.Count);
         foreach (var (id, score) in singleScores)
         {
@@ -513,6 +515,8 @@ public sealed class ConcurrentIndexingTests : IDisposable
             cts.Cancel();
             await Task.WhenAll(readers);
         }
+
+        Assert.Empty(errors);
     }
 
     /// <summary>

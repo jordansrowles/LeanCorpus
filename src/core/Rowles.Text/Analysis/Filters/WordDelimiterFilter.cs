@@ -93,8 +93,8 @@ public sealed class WordDelimiterFilter : ISpanTokenFilter
     {
         ArgumentNullException.ThrowIfNull(sink);
 
+        var offsets = new PartOffsets(startOffset, endOffset, text.Length);
         ReadOnlySpan<char> working = text;
-        int workingEndOffset = endOffset;
 
         // Strip trailing English possessive.
         if (StemEnglishPossessive && working.Length > 1)
@@ -102,12 +102,10 @@ public sealed class WordDelimiterFilter : ISpanTokenFilter
             if (working.EndsWith("'s".AsSpan()) || working.EndsWith("'S".AsSpan()))
             {
                 working = working[..^2];
-                workingEndOffset -= 2;
             }
             else if (working[^1] == '\'')
             {
                 working = working[..^1];
-                workingEndOffset--;
             }
         }
 
@@ -139,8 +137,7 @@ public sealed class WordDelimiterFilter : ISpanTokenFilter
             {
                 if (GenerateNumberParts)
                 {
-                    EmitPart(working, relStart, relEnd, startOffset + relStart,
-                        startOffset + relEnd,
+                    EmitPart(working, relStart, relEnd, offsets,
                         emittedAny ? 0 : positionIncrement, sink);
                     emittedAny = true;
                 }
@@ -152,8 +149,7 @@ public sealed class WordDelimiterFilter : ISpanTokenFilter
             {
                 if (GenerateWordParts)
                 {
-                    EmitPart(working, relStart, relEnd, startOffset + relStart,
-                        startOffset + relEnd,
+                    EmitPart(working, relStart, relEnd, offsets,
                         emittedAny ? 0 : positionIncrement, sink);
                     emittedAny = true;
                 }
@@ -166,14 +162,14 @@ public sealed class WordDelimiterFilter : ISpanTokenFilter
         // Flush concatenation runs.
         if (CatenateWords && wordRunIndices.Count > 1)
         {
-            EmitCatenatedParts(working, parts, wordRunIndices, startOffset,
+            EmitCatenatedParts(working, parts, wordRunIndices, offsets,
                 emittedAny ? 0 : positionIncrement, sink);
             emittedAny = true;
         }
 
         if (CatenateNumbers && numberRunIndices.Count > 1)
         {
-            EmitCatenatedParts(working, parts, numberRunIndices, startOffset,
+            EmitCatenatedParts(working, parts, numberRunIndices, offsets,
                 emittedAny ? 0 : positionIncrement, sink);
             emittedAny = true;
         }
@@ -183,7 +179,7 @@ public sealed class WordDelimiterFilter : ISpanTokenFilter
             var allIndices = new List<int>(parts.Count);
             for (int i = 0; i < parts.Count; i++)
                 allIndices.Add(i);
-            EmitCatenatedParts(working, parts, allIndices, startOffset,
+            EmitCatenatedParts(working, parts, allIndices, offsets,
                 emittedAny ? 0 : positionIncrement, sink);
             emittedAny = true;
         }
@@ -200,12 +196,25 @@ public sealed class WordDelimiterFilter : ISpanTokenFilter
             sink.Add(text, startOffset, endOffset, type, positionIncrement, payload);
     }
 
+    /// <summary>
+    /// Places the parts of a token in the source text. A token that is longer than its place in the text, such as a
+    /// synonym or a shingle, is not there character by character, so its parts get the offsets of the whole token.
+    /// </summary>
+    private readonly struct PartOffsets(int startOffset, int endOffset, int textLength)
+    {
+        private readonly bool _isSourceText = textLength <= endOffset - startOffset;
+
+        public int Start(int relStart) => _isSourceText ? startOffset + relStart : startOffset;
+
+        public int End(int relEnd) => _isSourceText ? startOffset + relEnd : endOffset;
+    }
+
     private static void EmitPart(
         ReadOnlySpan<char> source, int relStart, int relEnd,
-        int absStart, int absEnd,
+        PartOffsets offsets,
         int posInc, ISpanTokenSink sink)
     {
-        sink.Add(source[relStart..relEnd], absStart, absEnd,
+        sink.Add(source[relStart..relEnd], offsets.Start(relStart), offsets.End(relEnd),
             Token.DefaultType, posInc, null);
     }
 
@@ -213,7 +222,7 @@ public sealed class WordDelimiterFilter : ISpanTokenFilter
         ReadOnlySpan<char> source,
         List<(int RelStart, int RelEnd, bool IsNumber)> parts,
         List<int> indices,
-        int startOffset,
+        PartOffsets offsets,
         int posInc,
         ISpanTokenSink sink)
     {
@@ -222,8 +231,7 @@ public sealed class WordDelimiterFilter : ISpanTokenFilter
         if (indices.Count == 1)
         {
             var (relStart, relEnd, _) = parts[indices[0]];
-            sink.Add(source[relStart..relEnd], startOffset + relStart,
-                startOffset + relEnd, Token.DefaultType, posInc, null);
+            EmitPart(source, relStart, relEnd, offsets, posInc, sink);
             return;
         }
 
@@ -250,8 +258,8 @@ public sealed class WordDelimiterFilter : ISpanTokenFilter
             pos += span.Length;
         }
 
-        int absStart = startOffset + parts[indices[0]].RelStart;
-        int absEnd = startOffset + parts[indices[^1]].RelEnd;
+        int absStart = offsets.Start(parts[indices[0]].RelStart);
+        int absEnd = offsets.End(parts[indices[^1]].RelEnd);
         sink.Add(buf, absStart, absEnd, Token.DefaultType, posInc, null);
 
         if (rented is not null)

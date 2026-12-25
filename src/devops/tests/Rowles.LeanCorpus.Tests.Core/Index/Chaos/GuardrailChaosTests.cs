@@ -15,11 +15,16 @@ public sealed class GuardrailChaosTests : IClassFixture<ChaosDirectoryFixture>
 
     public GuardrailChaosTests(ChaosDirectoryFixture fixture) => _fixture = fixture;
 
-    [Property(MaxTest = 8)]
-    public void FutureTermDictionaryVersions_AreAlwaysRejected(PositiveInt delta)
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(127)]
+    [InlineData(128)]
+    [InlineData(255)]
+    public void FutureTermDictionaryVersions_AreAlwaysRejected(int version)
     {
         using var directory = ChaosIndexFactory.CreateSimpleIndex(_fixture.Path, "future_guardrail");
-        var version = CodecConstants.TermDictionaryVersion + 1 + delta.Get % Math.Max(1, byte.MaxValue - CodecConstants.TermDictionaryVersion - 1);
+        Assert.Equal(1, CodecConstants.TermDictionaryVersion);
         WriteCodecVersion(Directory.GetFiles(directory.DirectoryPath, "*.dic").Single(), version);
 
         var result = IndexCompatibility.Check(directory);

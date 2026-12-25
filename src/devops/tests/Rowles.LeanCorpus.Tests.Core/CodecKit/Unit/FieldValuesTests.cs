@@ -57,6 +57,7 @@ public sealed class FieldValuesTests
         var decoded = Codec.Decode(codec, encoded);
 
         Assert.Null(decoded.MaybeNull);
+        Assert.Equal("text", Codec.Decode(codec, Codec.EncodeToArray(codec, new NullableFieldRecord("text"))).MaybeNull);
     }
 
     [Fact(DisplayName = "FieldValues: Indexer throws ArgumentException for unknown field name")]

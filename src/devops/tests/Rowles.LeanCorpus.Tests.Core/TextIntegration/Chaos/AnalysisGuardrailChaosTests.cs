@@ -29,7 +29,9 @@ SET UTF-8
 FLAG long
 """;
 
-        Assert.Throws<NotSupportedException>(() => HunspellDictionary.Parse(aff, "1\nplay\n"));
+        var exception = Assert.Throws<NotSupportedException>(() => HunspellDictionary.Parse(aff, "1\nplay\n"));
+        Assert.Contains("short-form Hunspell flags", exception.Message, StringComparison.Ordinal);
+        Assert.NotNull(HunspellDictionary.Parse("SET UTF-8\n", "1\nplay\n"));
     }
 
     [Fact(DisplayName = "Analysis Expansion: Token Budget Rejects Runaway Alternates")]

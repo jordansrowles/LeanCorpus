@@ -143,7 +143,8 @@ public sealed class SimdIntersectionTests
         int intersectCount = SimdIntersection.IntersectCount(a, b);
 
         // Assert
-        Assert.Equal(intersectLength, intersectCount);
+        Assert.Equal([2, 3, 5, 13, 21, 34], result[..intersectLength]);
+        Assert.Equal(6, intersectCount);
     }
 
     /// <summary>

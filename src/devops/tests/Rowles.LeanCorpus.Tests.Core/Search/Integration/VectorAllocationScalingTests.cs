@@ -24,8 +24,9 @@ public sealed class VectorAllocationScalingTests(TestDirectoryFixture fixture) :
         long large = Measure(8_000, graph);
 
         // Eight times the vectors. Anything proportional to the vectors visited, even 4 bytes each
-        // (28 kB for the extra 7,000), breaks this bound; fixed per-query structures do not.
-        Assert.True(large <= small + 16 * 1024, $"1,000 vectors: {small} bytes; 8,000 vectors: {large} bytes.");
+        // (28 kB for the extra 7,000) or 1 byte each (7 kB), breaks this bound; fixed per-query
+        // structures do not.
+        Assert.True(large <= small + 4 * 1024, $"1,000 vectors: {small} bytes; 8,000 vectors: {large} bytes.");
     }
 
     private long Measure(int documentCount, bool graph)

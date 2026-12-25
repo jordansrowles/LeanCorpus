@@ -22,6 +22,7 @@ public sealed class MigrationRecoveryChaosTests : IClassFixture<ChaosDirectoryFi
         Directory.CreateDirectory(sourcePath);
         Directory.CreateDirectory(stagingPath);
         File.WriteAllText(System.IO.Path.Combine(stagingPath, "leftover.tmp"), "pending migration data");
+        MigrationStaging.Claim(stagingPath, StagingOwner);
         IndexMigrationRecovery.WriteMarker(sourcePath, CreateMarker(IndexMigrationState.Prepared, sourcePath, stagingPath), durable: false);
 
         IndexMigrationRecovery.RollBack(sourcePath);
@@ -47,6 +48,7 @@ public sealed class MigrationRecoveryChaosTests : IClassFixture<ChaosDirectoryFi
         using var directory = ChaosIndexFactory.CreateSimpleIndex(_fixture.Path, "rollback_in_progress_source");
         var stagingPath = System.IO.Path.Combine(_fixture.Path, "rollback_in_progress_staging");
         CopyDirectoryFiles(directory.DirectoryPath, stagingPath);
+        MigrationStaging.Claim(stagingPath, StagingOwner);
         IndexMigrationRecovery.WriteMarker(directory.DirectoryPath, CreateMarker(IndexMigrationState.InProgress, directory.DirectoryPath, stagingPath), durable: false);
 
         IndexMigrationRecovery.RollBack(directory.DirectoryPath);
@@ -122,6 +124,8 @@ public sealed class MigrationRecoveryChaosTests : IClassFixture<ChaosDirectoryFi
         Assert.True(results.TotalHits > 0);
     }
 
+    private const string StagingOwner = "this-migration";
+
     private static IndexMigrationMarker CreateMarker(IndexMigrationState state, string sourcePath, string stagingPath)
     {
         var now = DateTimeOffset.UtcNow;
@@ -130,6 +134,7 @@ public sealed class MigrationRecoveryChaosTests : IClassFixture<ChaosDirectoryFi
             State = state,
             SourceDirectory = sourcePath,
             StagingDirectory = stagingPath,
+            StagingOwner = StagingOwner,
             SourceCommitGeneration = 1,
             CreatedAtUtc = now,
             UpdatedAtUtc = now,

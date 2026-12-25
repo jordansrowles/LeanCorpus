@@ -71,7 +71,8 @@ public sealed class CompressionCodecParityTests
         var codec = CompressionCodecRegistry.Get(policy);
         var compressed = codec.Compress(payload);
 
-        Assert.ThrowsAny<Exception>(() => codec.Decompress(compressed, payload.Length + 1));
+        Assert.Equal(payload, codec.Decompress(compressed, payload.Length));
+        Assert.Throws(ShortOutputError(policy), () => codec.Decompress(compressed, payload.Length + 1));
     }
 
     [Theory]
@@ -81,8 +82,13 @@ public sealed class CompressionCodecParityTests
         var payload = CreatePayload(4 * 1024);
         var codec = CompressionCodecRegistry.Get(policy);
 
-        Assert.ThrowsAny<Exception>(() => codec.Decompress([], payload.Length));
+        Assert.Equal(payload, codec.Decompress(codec.Compress(payload), payload.Length));
+        Assert.Throws(ShortOutputError(policy), () => codec.Decompress([], payload.Length));
     }
+
+    /// <summary>The stream based codecs run out of input; the others compare lengths.</summary>
+    private static Type ShortOutputError(FieldCompressionPolicy policy)
+        => policy is FieldCompressionPolicy.Deflate or FieldCompressionPolicy.Brotli ? typeof(EndOfStreamException) : typeof(InvalidDataException);
 
     [Fact]
     public void Lz4Decompress_EmptyPayloadWithCompressedBytes_Throws()
@@ -130,7 +136,7 @@ public sealed class CompressionCodecParityTests
     [Theory]
     [InlineData(FieldCompressionPolicy.Lz4)]
     [InlineData(FieldCompressionPolicy.Zstandard)]
-    public void Compress_ConcurrentCallers_ProduceSameBytesAsSequentialCalls(FieldCompressionPolicy policy)
+    public async Task Compress_ConcurrentCallers_ProduceSameBytesAsSequentialCalls(FieldCompressionPolicy policy)
     {
         // Pooled scratch is rented and returned inside each call, so concurrent callers of
         // different sizes must never see another caller's bytes.
@@ -141,8 +147,17 @@ public sealed class CompressionCodecParityTests
         var expected = payloads.Select(payload => codec.Compress(payload)).ToArray();
 
         var actual = new byte[payloads.Length * 8][];
-        Parallel.For(0, actual.Length, new ParallelOptions { MaxDegreeOfParallelism = 8 }, index =>
-            actual[index] = codec.Compress(payloads[index % payloads.Length]));
+        // Real threads that start each round together, so that calls overlap whatever the thread pool does.
+        using var round = new Barrier(8);
+        var workers = Enumerable.Range(0, 8).Select(worker => Task.Factory.StartNew(() =>
+        {
+            for (int index = worker; index < actual.Length; index += 8)
+            {
+                round.SignalAndWait(TestContext.Current.CancellationToken);
+                actual[index] = codec.Compress(payloads[index % payloads.Length]);
+            }
+        }, TestContext.Current.CancellationToken, TaskCreationOptions.LongRunning, TaskScheduler.Default)).ToArray();
+        await Task.WhenAll(workers);
 
         for (int index = 0; index < actual.Length; index++)
         {

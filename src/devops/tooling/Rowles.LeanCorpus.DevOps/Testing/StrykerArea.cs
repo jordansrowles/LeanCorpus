@@ -20,6 +20,7 @@ internal sealed record StrykerArea(string Name, string TestProject, string Proje
     /// </summary>
     internal static IReadOnlyList<string> SlowCoreTests { get; } =
     [
+        "BackgroundFileCheckTests.ChangedBit_Anywhere_IsFound",
         "LazySegmentReaderTests.Constructor_ManyMinimalSegments_LoadsNoHeavyReaderStates",
         "MetadataClassificationTests.Test_namespace_primary_area_and_category_match_its_metadata",
         "SegmentMergerTests.ForceMerge_KeepsTermsMatchingMoreThan4096Blocks",
@@ -85,7 +86,7 @@ internal sealed record StrykerArea(string Name, string TestProject, string Proje
     /// <summary>Core areas named after a source folder. <c>Other</c> takes everything outside them.</summary>
     internal static IReadOnlyList<StrykerArea> All { get; } =
     [
-        // Chaos tests are left out: they are slow, and random input makes a verdict change between runs.
+        // Chaos tests are left out unless asked for: they are slow, and random input makes a verdict change between runs.
         Core("Store", "(Area=Store|Area=CodecKit)&Category!=Chaos"),
         Core("Index", "(Area=Index|Area=Store)&Category!=Chaos"),
         Core("Codecs", "(Area=CodecKit|Area=Index)&Category!=Chaos"),
@@ -93,6 +94,16 @@ internal sealed record StrykerArea(string Name, string TestProject, string Proje
         Core(OtherName, "Area!=Store&Area!=Index&Area!=CodecKit&Area!=Search&Category!=Chaos"),
         new("Text", "src/devops/tests/Rowles.Text.Tests", "Rowles.Text.csproj", "src/core/Rowles.Text", Except(SlowTextTests))
     ];
+
+    private const string WithoutChaos = "&Category!=Chaos";
+
+    /// <summary>
+    /// The same area with its chaos tests, or null when it has none to add. Store also takes the Index tests,
+    /// because the crash and power loss tests that judge its file code are there.
+    /// </summary>
+    internal StrykerArea? WithChaos() => TestFilter.Contains(WithoutChaos, StringComparison.Ordinal)
+        ? this with { TestFilter = TestFilter.Replace(WithoutChaos, "", StringComparison.Ordinal).Replace("(Area=Store|", "(Area=Index|Area=Store|", StringComparison.Ordinal) }
+        : null;
 
     internal static IEnumerable<string> Names => All.Select(static area => area.Name);
 

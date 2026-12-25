@@ -55,8 +55,9 @@ public sealed class DataForgeQualificationServiceTests
         Assert.DoesNotContain(runner.Executed, step => step.Group.StartsWith("wikipedia-", StringComparison.Ordinal));
         var commands = summary.RootElement.GetProperty("commands").EnumerateArray().ToArray();
         Assert.Contains(commands, command => command.GetProperty("status").GetString() == "Blocked");
-        Assert.All(commands.Where(command => command.GetProperty("group").GetString() is "wikipedia-smoke" or "wikipedia-benchmarks"),
-            command => Assert.Equal("Skipped", command.GetProperty("status").GetString()));
+        var wikipedia = commands.Where(command => command.GetProperty("group").GetString() is "wikipedia-smoke" or "wikipedia-benchmarks").ToArray();
+        Assert.Equal(12, wikipedia.Length);
+        Assert.All(wikipedia, command => Assert.Equal("Skipped", command.GetProperty("status").GetString()));
     }
 
     [Fact]

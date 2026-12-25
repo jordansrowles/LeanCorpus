@@ -478,7 +478,8 @@ public sealed class BlockMaxWandScorerTests
             var wandWithMN = searcherWand.Search(qWithMustNot, 10, TestContext.Current.CancellationToken);
             var scalarWithMN = searcherScalar.Search(qWithMustNot, 10, TestContext.Current.CancellationToken);
 
-            Assert.Equal(wandNoMN.TotalHits, wandWithMN.TotalHits);
+            Assert.Equal(2, wandNoMN.TotalHits);
+            Assert.Equal(2, wandWithMN.TotalHits);
             AssertEquivalentResults(scalarWithMN, wandWithMN);
         }
         finally { Directory.Delete(dir, true); }
@@ -531,13 +532,14 @@ public sealed class BlockMaxWandScorerTests
         Directory.CreateDirectory(dir);
         try
         {
-            var storeDir = new MMapDirectory(dir);
-
-            using (var writer = new IndexWriter(storeDir, new IndexWriterConfig { MaxBufferedDocs = 10 }))
+            using var storeDir = new MMapDirectory(dir);
+            using (var writer = new IndexWriter(storeDir, new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance }))
             {
-                writer.AddDocument(Doc("alpha beta"));
-                writer.AddDocument(Doc("alpha gamma"));
-                writer.AddDocument(Doc("beta gamma"));
+                // Every third document is deleted.
+                for (int i = 0; i < 3_000; i++)
+                    writer.AddDocument(Doc((i % 2 == 0 ? "alpha" : "beta") + (i % 3 == 0 ? " gamma" : "") + (i % 500 == 1 ? " alpha beta alpha" : "")));
+                writer.Commit();
+                writer.DeleteDocuments(new TermQuery("body", "gamma"));
                 writer.Commit();
             }
 
@@ -545,23 +547,19 @@ public sealed class BlockMaxWandScorerTests
                 .Add(new TermQuery("body", "alpha"), Occur.Should)
                 .Add(new TermQuery("body", "beta"), Occur.Should)
                 .Build();
-
-            // Open searcher, delete doc, then reopen
-            using (var searcher = new IndexSearcher(storeDir, new IndexSearcherConfig { EnableBlockMaxWand = true }))
-            {
-                using var writer = new IndexWriter(storeDir, new IndexWriterConfig { MaxBufferedDocs = 10 });
-                writer.DeleteDocuments(new TermQuery("body", "gamma"));
-                writer.Commit();
-            }
-
             using var searcherWand = new IndexSearcher(storeDir, new IndexSearcherConfig { EnableBlockMaxWand = true });
             using var searcherScalar = new IndexSearcher(storeDir);
 
             var wandResults = searcherWand.Search(q, 10, TestContext.Current.CancellationToken);
             var scalarResults = searcherScalar.Search(q, 10, TestContext.Current.CancellationToken);
 
+            Assert.True(searcherWand.BlockMaxWandSegmentSearches > 0, "WAND did not run.");
+            Assert.True(searcherWand.BlockMaxWandBlocksSkipped > 0, "WAND skipped nothing.");
+            Assert.Equal(0, searcherScalar.BlockMaxWandSegmentSearches);
             AssertEquivalentResults(scalarResults, wandResults);
-            Assert.True(wandResults.TotalHits < 3);
+            Assert.Equal(2_000, wandResults.TotalHits);
+            Assert.Equal(10, wandResults.ScoreDocs.Length);
+            Assert.DoesNotContain(wandResults.ScoreDocs, static hit => hit.DocId % 3 == 0);
         }
         finally { Directory.Delete(dir, true); }
     }

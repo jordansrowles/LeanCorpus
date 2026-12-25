@@ -67,8 +67,7 @@ string.
 | `(a b)` | Grouping |
 | `prefix*` | Prefix query |
 | `wild?card` | Wildcard query |
-| `fuzzy~` | Fuzzy (default 2 edits) |
-| `fuzzy~1` | Fuzzy with explicit edits |
+| `fuzzy~1` | Fuzzy, with 0, 1 or 2 edits. The number is required |
 | `term^2.5` | Boost |
 | `[a TO z]` | Inclusive text range |
 | `{a TO z}` | Exclusive text range |

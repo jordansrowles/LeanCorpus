@@ -80,14 +80,21 @@ public sealed class QueryParserTests
         var fuzzyParser = new QueryParser("body", new KeywordAnalyser(), QueryParserOptions.Default with { MaxFuzzyEdits = 1 });
         var phraseParser = new QueryParser("body", new KeywordAnalyser(), QueryParserOptions.Default with { MaxPhraseSlop = 1 });
 
-        Assert.Throws<QueryParseException>(() => tokenParser.Parse("one two three"));
-        Assert.Throws<QueryParseException>(() => depthParser.Parse("((one))"));
-        Assert.Throws<QueryParseException>(() => syntaxNodeParser.Parse("one"));
-        Assert.Throws<QueryParseException>(() => clauseParser.Parse("one OR two"));
-        Assert.Throws<QueryParseException>(() => wildcardParser.Parse("long*"));
-        Assert.Throws<QueryParseException>(() => regexpParser.Parse("/long/"));
-        Assert.Throws<QueryParseException>(() => fuzzyParser.Parse("term~2"));
-        Assert.Throws<QueryParseException>(() => phraseParser.Parse("\"term\"~2"));
+        AssertLimit(tokenParser, "one", "one two three", "token");
+        AssertLimit(depthParser, "(one)", "((one))", "depth");
+        Assert.Contains("syntax-node", Assert.Throws<QueryParseException>(() => syntaxNodeParser.Parse("one")).Message, StringComparison.OrdinalIgnoreCase);
+        AssertLimit(clauseParser, "one", "one OR two", "clause");
+        AssertLimit(wildcardParser, "lo*", "long*", "wildcard");
+        AssertLimit(regexpParser, "/lon/", "/long/", "regular-expression");
+        AssertLimit(fuzzyParser, "term~1", "term~2", "uzzy");
+        AssertLimit(phraseParser, "\"term\"~1", "\"term\"~2", "slop");
+
+        static void AssertLimit(QueryParser parser, string accepted, string rejected, string limit)
+        {
+            Assert.NotNull(parser.Parse(accepted));
+            var exception = Assert.Throws<QueryParseException>(() => parser.Parse(rejected));
+            Assert.Contains(limit, exception.Message, StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     [Fact(DisplayName = "Parse: All parser variants accept the shared options object")]
@@ -552,7 +559,8 @@ public sealed class QueryParserTests
         var query = Assert.IsType<PhraseQuery>(
             _parser.Parse($"\"quick fox\"~{PhraseQuery.MaximumSlop}"));
 
-        Assert.Equal(PhraseQuery.MaximumSlop, query.Slop);
+        Assert.Equal(256, PhraseQuery.MaximumSlop);
+        Assert.Equal(256, query.Slop);
     }
 
     [Theory(DisplayName = "Parse: Invalid phrase slop throws at its marker")]

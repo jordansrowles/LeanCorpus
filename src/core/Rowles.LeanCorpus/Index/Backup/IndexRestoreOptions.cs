@@ -13,7 +13,12 @@ public sealed class IndexRestoreOptions
     /// </summary>
     public bool OverwriteTargetDirectory { get; set; }
 
-    /// <summary>Gets or sets whether the restored index is validated after restore. Defaults to <c>true</c>.</summary>
+    /// <summary>
+    /// Gets or sets whether the restored index is checked before it replaces the target. Defaults to <c>true</c>.
+    /// If the check finds an error, restore throws an <see cref="InvalidDataException"/> and leaves the target as it was.
+    /// The exception's <see cref="Exception.Data"/> holds the <see cref="IndexCheckResult"/> under that type's name.
+    /// Turn this off only to recover what is left of a damaged backup, into an empty directory.
+    /// </summary>
     public bool ValidateAfterRestore { get; set; } = true;
 
     /// <summary>Gets or sets whether commit statistics are restored when present in the manifest. Defaults to <c>true</c>.</summary>

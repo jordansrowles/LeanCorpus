@@ -366,15 +366,17 @@ public struct BlockPostingsEnum : IDisposable
         int prevDocId = _currentBlockIndex > 0 && _currentBlockIndex <= _skipCount
             ? _skipEntries[_currentBlockIndex - 1].LastDocId : 0;
 
+        int signs = 0;
         for (int i = 0; i < tailCount; i++)
         {
             int delta = reader.ReadVarIntFast(ref _cursorPosition);
             prevDocId += delta;
+            signs |= prevDocId;
             _docIdBlock[i] = prevDocId;
         }
 
-        // Validate monotonically increasing doc IDs (catches overflow from corrupt data)
-        if (tailCount > 0 && _docIdBlock[tailCount - 1] < 0)
+        // The numbers overflowed if any sum is negative, even if later ones have wrapped back.
+        if (signs < 0)
             throw new InvalidDataException(
                 "Postings data is corrupt: doc ID delta overflow in tail block.");
 

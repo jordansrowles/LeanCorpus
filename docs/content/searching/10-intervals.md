@@ -33,7 +33,7 @@ var query = new IntervalsQuery(
 var results = searcher.Search(query, topN: 20);
 ```
 
-`MaxGaps` counts gaps across the combined interval. Use `0` for adjacency.
+`MaxGaps` counts the positions in the combined interval that no source fills. Use `0` for adjacency. `SpanNearQuery` counts its slop in the same way.
 
 ## Alternatives
 

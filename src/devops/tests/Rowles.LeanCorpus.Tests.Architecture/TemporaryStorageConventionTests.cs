@@ -217,14 +217,18 @@ public sealed class TemporaryStorageScannerTests
     {
         var violations = Scan("""
             using static System.IO.Path;
-            class Sample
+            class Local
             {
                 string GetTempPath() => "local";
                 string Run() => GetTempPath();
             }
+            class Imported
+            {
+                string Run() => GetTempPath();
+            }
             """);
 
-        Assert.Empty(violations);
+        Assert.Equal(["Imported.Run"], violations.Select(static violation => violation.Member));
     }
 
     [Fact]

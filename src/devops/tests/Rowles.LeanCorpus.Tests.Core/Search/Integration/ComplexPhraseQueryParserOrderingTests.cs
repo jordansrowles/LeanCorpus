@@ -122,9 +122,9 @@ public sealed class ComplexPhraseQueryParserOrderingTests : IClassFixture<TestDi
     }
 
     [Fact]
-    public void Search_UnorderedAlternativesWithZeroSlopAllowReversedSlots()
+    public void Search_UnorderedAlternativesWithZeroSlopAllowAnyOrder()
     {
-        AssertMatches(inOrder: false, slop: 0, "ordered", "ordered-alt", "reversed", "reversed-alt");
+        AssertMatches(inOrder: false, slop: 0, "ordered", "ordered-alt", "reversed", "reversed-alt", "partial-swap");
     }
 
     [Fact]

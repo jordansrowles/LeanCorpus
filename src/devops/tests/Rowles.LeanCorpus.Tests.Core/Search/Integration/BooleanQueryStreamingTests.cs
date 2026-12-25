@@ -511,9 +511,6 @@ public sealed class BooleanQueryStreamingTests : IClassFixture<TestDirectoryFixt
         Assert.DoesNotContain(1, docIds);
     }
 
-    /// <summary>
-    /// Verifies the WAND path excludes deleted documents when block-max skipping is enabled.
-    /// </summary>
     [Fact(DisplayName = "WAND Deleted Docs: Excluded From Results")]
     public void Wand_DeletedDocs_ExcludedFromResults()
     {
@@ -540,9 +537,9 @@ public sealed class BooleanQueryStreamingTests : IClassFixture<TestDirectoryFixt
             (new TermQuery("body", "search"), Occur.Should));
         var results = searcher.Search(query, 10, TestContext.Current.CancellationToken);
 
+        Assert.True(searcher.BlockMaxWandSegmentSearches > 0, "WAND did not run.");
         Assert.Equal(2, results.TotalHits);
-        var docIds = results.ScoreDocs.Select(sd => sd.DocId).ToHashSet();
-        Assert.DoesNotContain(1, docIds);
+        Assert.Equal([0, 2], results.ScoreDocs.Select(static hit => hit.DocId));
     }
 
     /// <summary>

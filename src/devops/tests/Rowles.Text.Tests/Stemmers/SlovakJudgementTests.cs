@@ -1,4 +1,4 @@
-﻿using System.Text;
+using System.Text;
 using Rowles.LeanCorpus.Analysis;
 using Rowles.LeanCorpus.Analysis.Analysers;
 
@@ -59,6 +59,7 @@ public sealed class SlovakJudgementTests
     public void Fixture_IsWellFormed()
     {
         var fixture = Fixture.Value;
+        Assert.Equal((343, 9), (fixture.Rows.Count, fixture.Apart.Count));
         Assert.All(fixture.Rows, static row =>
         {
             Assert.Equal(8, row.Length);

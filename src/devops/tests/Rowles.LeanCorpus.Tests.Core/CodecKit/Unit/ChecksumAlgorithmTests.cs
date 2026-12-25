@@ -6,29 +6,12 @@ namespace Rowles.LeanCorpus.Tests.Core.Codecs.CodecKit;
 [Area(TestArea.CodecKit)]
 public sealed class ChecksumAlgorithmTests
 {
-    [Fact(DisplayName = "Crc32Provider round-trip with known data")]
+    [Fact(DisplayName = "Crc32Provider matches a value worked out elsewhere")]
     public void Crc32_RoundTrip()
-    {
-        var provider = new Crc32Provider();
-        byte[] data = [0x01, 0x02, 0x03, 0x04];
-
-        byte[] checksum = provider.Compute(new ReadOnlySequence<byte>(data));
-
-        Assert.Equal(4, checksum.Length);
-        Assert.True(provider.Verify(new ReadOnlySequence<byte>(data), checksum));
-    }
+        => AssertChecksum(new Crc32Provider(), [0x01, 0x02, 0x03, 0x04], [0xCD, 0xFB, 0x3C, 0xB6]);
 
     [Fact(DisplayName = "Crc32Provider empty input produces correct hash")]
-    public void Crc32_EmptyInput()
-    {
-        var provider = new Crc32Provider();
-        byte[] data = [];
-
-        byte[] checksum = provider.Compute(new ReadOnlySequence<byte>(data));
-
-        Assert.Equal(4, checksum.Length);
-        Assert.True(provider.Verify(new ReadOnlySequence<byte>(data), checksum));
-    }
+    public void Crc32_EmptyInput() => AssertChecksum(new Crc32Provider(), [], [0, 0, 0, 0]);
 
     [Fact(DisplayName = "Crc32Provider wrong checksum fails verification")]
     public void Crc32_WrongChecksum_FailsVerification()
@@ -76,52 +59,27 @@ public sealed class ChecksumAlgorithmTests
         Assert.NotEqual(checksum1, checksum2);
     }
 
-    [Fact(DisplayName = "XxHash32Provider round-trip")]
+    [Fact(DisplayName = "XxHash32Provider matches a value worked out elsewhere")]
     public void XxHash32_RoundTrip()
-    {
-        var provider = new XxHash32Provider();
-        byte[] data = [0x01, 0x02, 0x03, 0x04];
-
-        byte[] checksum = provider.Compute(new ReadOnlySequence<byte>(data));
-
-        Assert.Equal(4, checksum.Length);
-        Assert.True(provider.Verify(new ReadOnlySequence<byte>(data), checksum));
-    }
+        => AssertChecksum(new XxHash32Provider(), [0x01, 0x02, 0x03, 0x04], [0x9C, 0xD1, 0x96, 0xFE]);
 
     [Fact(DisplayName = "XxHash32Provider empty input")]
-    public void XxHash32_EmptyInput()
-    {
-        var provider = new XxHash32Provider();
-        byte[] data = [];
+    public void XxHash32_EmptyInput() => AssertChecksum(new XxHash32Provider(), [], [0x05, 0x5D, 0xCC, 0x02]);
 
-        byte[] checksum = provider.Compute(new ReadOnlySequence<byte>(data));
-
-        Assert.Equal(4, checksum.Length);
-        Assert.True(provider.Verify(new ReadOnlySequence<byte>(data), checksum));
-    }
-
-    [Fact(DisplayName = "XxHash64Provider round-trip")]
+    [Fact(DisplayName = "XxHash64Provider matches a value worked out elsewhere")]
     public void XxHash64_RoundTrip()
-    {
-        var provider = new XxHash64Provider();
-        byte[] data = [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08];
-
-        byte[] checksum = provider.Compute(new ReadOnlySequence<byte>(data));
-
-        Assert.Equal(8, checksum.Length);
-        Assert.True(provider.Verify(new ReadOnlySequence<byte>(data), checksum));
-    }
+        => AssertChecksum(new XxHash64Provider(), [1, 2, 3, 4, 5, 6, 7, 8], [0x14, 0x6E, 0x64, 0x29, 0xEB, 0x43, 0x4C, 0x81]);
 
     [Fact(DisplayName = "XxHash64Provider empty input")]
     public void XxHash64_EmptyInput()
+        => AssertChecksum(new XxHash64Provider(), [], [0x99, 0xE9, 0xD8, 0x51, 0x37, 0xDB, 0x46, 0xEF]);
+
+    private static void AssertChecksum(IChecksumProvider provider, byte[] data, byte[] expected)
     {
-        var provider = new XxHash64Provider();
-        byte[] data = [];
-
-        byte[] checksum = provider.Compute(new ReadOnlySequence<byte>(data));
-
-        Assert.Equal(8, checksum.Length);
-        Assert.True(provider.Verify(new ReadOnlySequence<byte>(data), checksum));
+        Assert.Equal(expected, provider.Compute(new ReadOnlySequence<byte>(data)));
+        Assert.True(provider.Verify(new ReadOnlySequence<byte>(data), expected));
+        expected[^1] ^= 0x01;
+        Assert.False(provider.Verify(new ReadOnlySequence<byte>(data), expected));
     }
 
     [Fact(DisplayName = "All providers have consistent hashes for 1MB input")]

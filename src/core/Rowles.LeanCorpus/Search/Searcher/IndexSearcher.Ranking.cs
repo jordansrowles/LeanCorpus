@@ -19,8 +19,10 @@ public sealed partial class IndexSearcher
         Query query = ApplyFilters(request.Query, matchedRules);
         string identity = CreateRankingIdentity(request, matchedRules);
 
-        if (_queryCache?.TryGet(query, request.TopN, identity) is { } cached)
-            return new RankingSearchResult(cached, identity, matchedRules.Select(static r => r.Id).ToArray(), cached.IsPartial);
+        var stages = new RankingStageComparison(request.Profile.Pipeline);
+
+        if (_queryCache?.TryGet(query, request.TopN, identity, stages, _queryCacheId) is { } cached)
+            return new RankingSearchResult(cached, identity, matchedRules.Select(static r => r.Id).ToArray(), partial: false);
 
         int candidateBudget = Math.Max(request.TopN, request.Profile.Pipeline.Stages.Count == 0 ? request.TopN : request.Profile.Pipeline.Stages.Max(static s => s.CandidateBudget));
         var firstPass = Search(query, candidateBudget);
@@ -60,7 +62,7 @@ public sealed partial class IndexSearcher
         Array.Sort(candidates, CompareScoreDocs);
         var finalDocs = ApplyPins(candidates, matchedRules, request.TopN);
         var result = new TopDocs(firstPass.TotalHits, finalDocs, partial);
-        _queryCache?.Put(query, request.TopN, result, identity);
+        CacheResult(query, request.TopN, result, identity, stages);
         return new RankingSearchResult(result, identity, matchedRules.Select(static r => r.Id).ToArray(), partial);
     }
 
@@ -125,7 +127,9 @@ public sealed partial class IndexSearcher
             foreach (var pair in action.Positions)
                 if (pair.Key >= 0 && pair.Value > 0 && !pins.ContainsKey(pair.Key)) pins.Add(pair.Key, pair.Value);
         var byId = candidates.ToDictionary(static d => d.DocId);
-        var output = new ScoreDoc?[topN];
+        // No more slots than there are candidates, or than the furthest pinned position needs.
+        int slots = Math.Min(topN, Math.Max(candidates.Length, pins.Where(pin => pin.Value <= topN && byId.ContainsKey(pin.Key)).Select(static pin => pin.Value).DefaultIfEmpty().Max()));
+        var output = new ScoreDoc?[slots];
         foreach (var (docId, position) in pins)
             if (position <= topN && byId.TryGetValue(docId, out var doc) && output[position - 1] is null) output[position - 1] = doc;
         var consumed = new HashSet<int>(output.Where(static d => d.HasValue).Select(static d => d!.Value.DocId));
@@ -144,5 +148,6 @@ public sealed partial class IndexSearcher
     { int score = right.Score.CompareTo(left.Score); return score != 0 ? score : left.DocId.CompareTo(right.DocId); }
 
     private static string CreateRankingIdentity(RankingSearchRequest request, IReadOnlyList<QueryRule> rules)
-        => RankingProfile.FingerprintOf($"{request.Profile.Fingerprint}:{request.Rules?.Fingerprint}:{request.Context.SafeCacheIdentity}:{string.Join(',', rules.Select(static r => r.Id))}");
+        => RankingProfile.FingerprintOf(RankingDescription.Join(
+            [request.Profile.Fingerprint, request.Rules?.Fingerprint, request.Context.SafeCacheIdentity, .. rules.Select(static r => r.Id)]));
 }

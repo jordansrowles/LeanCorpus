@@ -55,17 +55,21 @@ public sealed class TDigest
         Compress();
         if (quantile.Equals(0d)) return _centroids[0].Mean;
         if (quantile.Equals(1d)) return _centroids[^1].Mean;
-        double target = quantile * Count, cumulative = 0;
+        // Each centroid stands at the middle of its weight, and values between two are interpolated. Centroids
+        // of single values, which is all of them in a small group, therefore give the exact median.
+        double target = quantile * Count, cumulative = 0, previousCentre = 0;
         for (int i = 0; i < _centroids.Count; i++)
         {
-            var centroid = _centroids[i]; double next = cumulative + centroid.Weight;
-            if (target <= next)
+            var centroid = _centroids[i];
+            double centre = cumulative + centroid.Weight / 2;
+            if (target <= centre)
             {
-                double left = i == 0 ? centroid.Mean : (_centroids[i - 1].Mean + centroid.Mean) / 2;
-                double right = i == _centroids.Count - 1 ? centroid.Mean : (centroid.Mean + _centroids[i + 1].Mean) / 2;
-                return left + ((target - cumulative) / centroid.Weight) * (right - left);
+                if (i == 0) return centroid.Mean;
+                double previous = _centroids[i - 1].Mean;
+                return previous + (target - previousCentre) / (centre - previousCentre) * (centroid.Mean - previous);
             }
-            cumulative = next;
+            cumulative += centroid.Weight;
+            previousCentre = centre;
         }
         return _centroids[^1].Mean;
     }

@@ -90,6 +90,8 @@ public sealed class DiagnosticsCommandTests
         Assert.Equal(RunState.Succeeded, result.Manifest!.State);
         Assert.Equal([0, 0], result.Manifest.ChildExitCodes);
         Assert.Equal(2, process.Requests.Count);
+        Assert.Contains("dotnet-counters", CommandLine(process.Requests[0]), StringComparison.Ordinal);
+        Assert.Contains("dotnet-trace", CommandLine(process.Requests[1]), StringComparison.Ordinal);
         Assert.Contains("counters.json", result.Manifest.Artifacts);
         Assert.Contains("trace.nettrace", result.Manifest.Artifacts);
         Assert.Contains("dotnet-counters.stdout.log", result.Manifest.Artifacts);
@@ -162,6 +164,8 @@ public sealed class DiagnosticsCommandTests
         return new DiagnosticsCommandService(paths, new ArtifactRunStore(paths, runCategory: "diagnostics"), process,
             new FakeSdkResolver(), new FakeProvenanceReader());
     }
+
+    private static string CommandLine(ProcessRequest request) => request.ExecutablePath + " " + string.Join(' ', request.Arguments);
 
     private sealed class FakeProcessRunner : IProcessRunner
     {

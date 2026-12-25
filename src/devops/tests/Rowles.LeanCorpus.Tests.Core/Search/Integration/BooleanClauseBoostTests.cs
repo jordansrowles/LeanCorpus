@@ -42,6 +42,7 @@ public sealed class BooleanClauseBoostTests : IClassFixture<TestDirectoryFixture
             var alphaAlone = Hits(searcher, new TermQuery("body", "alpha"));
             var betaAlone = Hits(searcher, new TermQuery("body", "beta"));
 
+            Assert.True(plain.Count > 100 && alphaAlone.Count > 100 && betaAlone.Count == 100, "The queries matched too little.");
             Assert.Equal(plain.Keys.Order(), boosted.Keys.Order());
             foreach (var (id, score) in plain)
             {
@@ -70,6 +71,7 @@ public sealed class BooleanClauseBoostTests : IClassFixture<TestDirectoryFixture
         {
             var unset = Hits(searcher, Query(shape, boost: null));
             var one = Hits(searcher, Query(shape, boost: 1f));
+            Assert.True(unset.Count > 100, shape);
             Assert.Equal(unset, one);
         }
     }

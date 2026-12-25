@@ -42,6 +42,26 @@ internal static class SegmentStructureValidator
         DeletionStateValidator.RequireFileIfSelected(info, source.EnumerateFiles());
     }
 
+    /// <summary>
+    /// Checks by name that every file of a segment is in the directory, without opening any. The container of a
+    /// compound segment stands for the files packed into it.
+    /// </summary>
+    internal static void RequireFiles(SegmentInfo segment, IReadOnlySet<string> fileNames)
+    {
+        // A newer deletion file can have replaced the recorded one, so only the selected one counts.
+        IEnumerable<string> suffixes = segment.IsCompoundFile
+            ? [".cfs"]
+            : RequiredCodecExtensions.Concat((segment.FormatVersions?.Keys ?? Enumerable.Empty<string>())
+                .Where(static suffix => !suffix.EndsWith(".del", StringComparison.Ordinal)));
+        foreach (string fileName in suffixes.Append(".seg").Select(suffix => segment.SegmentId + suffix))
+        {
+            if (!fileNames.Contains(fileName))
+                throw new FileNotFoundException($"Segment file is missing: '{fileName}'.", fileName);
+        }
+
+        DeletionStateValidator.RequireFileIfSelected(new SegmentDescriptor(segment), fileNames);
+    }
+
     private static void RequireNonEmptyFile(ISegmentFileSource source, string fileName)
     {
         RequirePresentFile(source, fileName, $"Segment file is missing: '{fileName}'.");

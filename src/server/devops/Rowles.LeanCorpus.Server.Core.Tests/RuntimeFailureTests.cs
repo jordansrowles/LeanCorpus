@@ -185,7 +185,7 @@ public sealed class RuntimeFailureTests
             Assert.False(receipt.IsVisible);
             Assert.True(handle.Health.IsDegraded);
             Assert.Equal(receipt, await waiting.WaitAsync(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken));
-            Assert.ThrowsAny<Exception>(runtime.Refresh);
+            Assert.Throws<InvalidDataException>(runtime.Refresh);
             await File.WriteAllBytesAsync(commitPath!, committedBytes!, TestContext.Current.CancellationToken);
             runtime.Refresh();
             Assert.False(handle.Health.IsDegraded);

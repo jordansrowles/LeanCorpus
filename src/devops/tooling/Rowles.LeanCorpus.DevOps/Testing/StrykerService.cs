@@ -35,6 +35,8 @@ internal sealed class StrykerService(IProcessRunner runner, TextWriter output)
             return new(OutcomeKind.Success, string.Join(Environment.NewLine, files));
         if (options.Concurrency is < 1 || options.Serial && options.Concurrency is not null)
             return new(OutcomeKind.ValidationFailure, "Use either --serial or --concurrency with at least one worker.");
+        if (options.Chaos && options.Area is null)
+            return new(OutcomeKind.ValidationFailure, "Use --chaos with --area <name>.");
         if (options.Area is null && options.All == (options.File is not null) || options.Area is not null && options.All)
             return new(OutcomeKind.ValidationFailure, "Choose --file <path>, --all or --area <name>. Use 'stryker list' to see the critical profile's paths.");
 
@@ -46,6 +48,12 @@ internal sealed class StrykerService(IProcessRunner runner, TextWriter output)
         {
             if (StrykerArea.Find(name) is not { } area)
                 return new(OutcomeKind.ValidationFailure, $"Unknown area '{name}'. Choose one of: {string.Join(", ", StrykerArea.Names)}.");
+            if (options.Chaos)
+            {
+                if (area.WithChaos() is not { } withChaos)
+                    return new(OutcomeKind.ValidationFailure, $"The {area.Name} area has no chaos tests to add.");
+                area = withChaos;
+            }
             var selected = area.Files(root);
             if (options.File is { } paths)
             {

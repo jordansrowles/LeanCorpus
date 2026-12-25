@@ -7,4 +7,7 @@ internal sealed class SlowQueryEntry
     public string Query { get; init; } = string.Empty;
     public double ElapsedMs { get; init; }
     public int TotalHits { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Explanation { get; init; }
 }

@@ -141,4 +141,52 @@ public sealed class TieredMergePolicyTests
     }
 
     #endregion
+
+    #region Settings
+
+    [Fact(DisplayName = "TieredMergePolicy: SegmentsPerTier starts a merge and MaxMergeAtOnce limits it")]
+    public void SegmentsPerTierAndMaxMergeAtOnce_AreIndependent()
+    {
+        var policy = new TieredMergePolicy { SegmentsPerTier = 4, MaxMergeAtOnce = 3 };
+        List<SegmentInfo> segments = [.. Enumerable.Range(0, 3).Select(_ => Segment(5 * MB))];
+        Assert.Empty(policy.FindMerges(segments, None));
+
+        segments.Add(Segment(5 * MB));
+        Assert.Equal(3, policy.FindMerges(segments, None).Count);
+    }
+
+    [Theory(DisplayName = "TieredMergePolicy: segments under FloorSegmentMB share a tier")]
+    [InlineData(2, 0)]
+    [InlineData(200, 10)]
+    public void FloorSegmentMB_JoinsSmallTiers(double floor, int merged)
+    {
+        long[] sizes = [3, 4, 5, 6, 40, 50, 60, 70, 80, 90];
+        var policy = new TieredMergePolicy { FloorSegmentMB = floor };
+
+        Assert.Equal(merged, policy.FindMerges([.. sizes.Select(size => Segment(size * MB))], None).Count);
+    }
+
+    [Theory(DisplayName = "TieredMergePolicy: MaxMergedSegmentMB limits what one merge takes")]
+    [InlineData(5120, 10)]
+    [InlineData(300, 3)]
+    [InlineData(150, 0)]
+    public void MaxMergedSegmentMB_LimitsAMerge(double maximum, int merged)
+    {
+        var policy = new TieredMergePolicy { MaxMergedSegmentMB = maximum };
+
+        Assert.Equal(merged, policy.FindMerges([.. Enumerable.Range(0, 10).Select(_ => Segment(100 * MB))], None).Count);
+    }
+
+    [Theory(DisplayName = "TieredMergePolicy: DeletesPctAllowed decides when deletes start a merge")]
+    [InlineData(20, 2)]
+    [InlineData(30, 2)]
+    [InlineData(31, 0)]
+    public void DeletesPctAllowed_StartsAMerge(double allowed, int merged)
+    {
+        var policy = new TieredMergePolicy { DeletesPctAllowed = allowed };
+
+        Assert.Equal(merged, policy.FindMerges([Segment(5 * MB), Segment(5 * MB, live: 700)], None).Count);
+    }
+
+    #endregion
 }

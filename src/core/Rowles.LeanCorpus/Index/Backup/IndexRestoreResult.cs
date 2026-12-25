@@ -14,6 +14,6 @@ public sealed class IndexRestoreResult
     /// <summary>Gets the files restored into the target index directory.</summary>
     public required IReadOnlyList<string> RestoredFiles { get; init; }
 
-    /// <summary>Gets the validation result produced after restore, or <c>null</c> when validation was skipped.</summary>
+    /// <summary>Gets the result of checking the restored index, or <c>null</c> when the check was skipped. It never has errors, as restore then fails.</summary>
     public IndexCheckResult? ValidationResult { get; init; }
 }

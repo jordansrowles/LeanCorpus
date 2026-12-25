@@ -341,6 +341,7 @@ public sealed class SparseVectorPresenceTests : IDisposable
             AddSparseDocuments(writer);
             writer.Commit();
         }
+        OldIndexFormat.RemoveFileRecords(_path);
         if (hnsw)
             HistoricalHnswGraphFixtures.AttachToFloat32Index(_path);
 

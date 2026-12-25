@@ -105,6 +105,7 @@ public sealed partial class TelemetryContractTests
             },
         };
         listener.Start();
+        Assert.NotEmpty(instruments);
         return instruments;
     }
 

@@ -80,6 +80,7 @@ public sealed partial class IndexSearcher
 
         ArgumentNullException.ThrowIfNull(options);
         ValidateSortedTopNBudget(topN, options);
+        topN = NormaliseTopN(topN);
         ResetSortedSearchPeakCandidateCountForTesting();
 
         var budget = new SearchExecutionBudget(this, options);
@@ -114,6 +115,7 @@ public sealed partial class IndexSearcher
                 "The search-after document is outside this searcher snapshot.");
         if (sorts.Length == 0)
             sorts = [SortField.Score];
+        topN = NormaliseTopN(topN);
 
         ITopNCollectorStrategy strategy = sorts.Length == 1
             && sorts[0].Type == SortFieldType.Score
@@ -162,7 +164,7 @@ public sealed partial class IndexSearcher
                 throw new ArgumentException("Search-after string values cannot be null.", nameof(afterValues));
         }
 
-        var strategy = new FieldAfterCollectorStrategy(this, afterValues, topN, sorts);
+        var strategy = new FieldAfterCollectorStrategy(this, afterValues, NormaliseTopN(topN), sorts);
         return SearchWithCollectorStrategy(query, strategy);
     }
 
@@ -207,13 +209,14 @@ public sealed partial class IndexSearcher
         ArgumentNullException.ThrowIfNull(query);
         ArgumentNullException.ThrowIfNull(options);
 
-        if (sort.Type == SortFieldType.Score)
+        if (sort.Type == SortFieldType.Score && sort.Descending)
             return Search(query, topN, options);
 
         if (topN <= 0)
             return TopDocs.Empty;
 
         ValidateSortedTopNBudget(topN, options);
+        topN = NormaliseTopN(topN);
         ResetSortedSearchPeakCandidateCountForTesting();
 
         var budget = new SearchExecutionBudget(this, options);
@@ -596,11 +599,10 @@ public sealed partial class IndexSearcher
         {
             var reader = _readers[readerOrdinal];
             int localDocId = globalId - _docBases[readerOrdinal];
-            if (reader.TryGetSortedDocValue(fieldName, localDocId, out string value))
+            // The single-value column holds the last of several values, so the set comes first.
+            if (reader.TryGetSortedSetBoundaryValue(fieldName, localDocId, selector == SortValueSelector.Max, out string value)
+                || reader.TryGetSortedDocValue(fieldName, localDocId, out value))
                 return value;
-            if (reader.TryGetSortedSetDocValues(fieldName, localDocId, out var values)
-                && values.Count > 0)
-                return selector == SortValueSelector.Max ? values[^1] : values[0];
             if (reader.TryGetBinaryDocValues(fieldName, localDocId, out var binaryValues)
                 && binaryValues.Count > 0)
                 return System.Text.Encoding.UTF8.GetString(binaryValues[0]);
@@ -628,7 +630,7 @@ public sealed partial class IndexSearcher
 
             // Legacy segments may advertise DocId ordering, but that pre-flush key is not
             // persisted through physical reordering. It cannot safely justify early termination.
-            if (readerSort.Type == SortFieldType.DocId)
+            if (readerSort.Type == SortFieldType.DocId || (!reader.Info.HasFormatVersions && !reader.IsOrderedAsSearched(readerSort)))
                 return false;
 
             if (commonSort is not null && !MatchesSort(commonSort, readerSort))

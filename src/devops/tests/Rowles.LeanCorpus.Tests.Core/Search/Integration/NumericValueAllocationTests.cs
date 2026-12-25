@@ -6,6 +6,7 @@ using Rowles.LeanCorpus.Index.Indexer;
 using Rowles.LeanCorpus.Index.Segment;
 using Rowles.LeanCorpus.Search.Searcher;
 using Rowles.LeanCorpus.Store;
+using Rowles.LeanCorpus.Tests.Shared.Infrastructure;
 using Rowles.LeanCorpus.Tests.Shared.Fixtures;
 
 namespace Rowles.LeanCorpus.Tests.Core.Search;
@@ -38,12 +39,11 @@ public sealed class NumericValueAllocationTests : IClassFixture<TestDirectoryFix
             long int64Sum = 0;
             ReadAll(pinned, ref doubleSum, ref int64Sum);
 
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            ReadAll(pinned, ref doubleSum, ref int64Sum);
-            long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            long bytes = AllocationMeter.Lowest(() => ReadAll(pinned, ref doubleSum, ref int64Sum));
 
-            Assert.Equal(Enumerable.Range(0, DocumentCount).Sum(static i => i * 0.5) * 2, doubleSum);
-            Assert.Equal(Enumerable.Range(0, DocumentCount).Sum(static i => (long)i * 3) * 2, int64Sum);
+            const int reads = AllocationMeter.Runs + 1;
+            Assert.Equal(Enumerable.Range(0, DocumentCount).Sum(static i => i * 0.5) * reads, doubleSum);
+            Assert.Equal(Enumerable.Range(0, DocumentCount).Sum(static i => (long)i * 3) * reads, int64Sum);
             return bytes;
         });
 

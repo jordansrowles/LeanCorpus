@@ -28,6 +28,9 @@ public sealed class LanguageIndexingDatasetIdentityTests
         Assert.Equal(workload.ToString(), first.Parameters["workload"]);
         Assert.Matches("^[0-9a-f]{64}$", first.ContentSha256);
         Assert.Equal(first.GetCanonicalBytes(), second.GetCanonicalBytes());
+
+        string[] changed = [.. fields[..^1], fields[^1] + "x"];
+        Assert.NotEqual(first.ContentSha256, LanguageAnalysisIndexingBenchmarks.CreateIdentity(workload, documents, changed).ContentSha256);
     }
 
     [Fact]

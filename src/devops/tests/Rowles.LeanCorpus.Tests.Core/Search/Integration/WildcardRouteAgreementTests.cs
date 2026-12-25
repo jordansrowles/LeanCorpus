@@ -112,15 +112,14 @@ public sealed class WildcardRouteAgreementTests : IDisposable
     public void ExpansionLimit_CountsTheSameTermsExecutionReturns(string pattern)
     {
         var expected = Expected(pattern);
-        if (expected.Length == 0)
-            return;
+        int limit = Math.Max(1, expected.Length);
 
         foreach (bool many in new[] { false, true })
         {
             using var directory = Build(many);
             using var searcher = new IndexSearcher(directory, new IndexSearcherConfig { EnableQueryCache = false, ParallelSearch = false });
             var ct = TestContext.Current.CancellationToken;
-            Assert.Equal(expected, HitWords(searcher, searcher.Search(new WildcardQuery("word", pattern, expected.Length), 100, ct)));
+            Assert.Equal(expected, HitWords(searcher, searcher.Search(new WildcardQuery("word", pattern, limit), 100, ct)));
             if (expected.Length > 1)
             {
                 Assert.Throws<QueryExpansionLimitException>(() =>

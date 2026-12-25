@@ -79,7 +79,7 @@ internal abstract class SpatialPrimitiveComponent : ISpatialComponent2D
             ShapePrimitiveKind.Line => SpatialGeometryRelations.LineCoveredByPrimitives(
                 queryPrimitive.A, queryPrimitive.B, indexedValue, isGeo),
             ShapePrimitiveKind.Triangle => SpatialGeometryRelations.TriangleCoveredByPrimitives(
-                queryPrimitive, indexedValue, isGeo),
+                queryPrimitive, indexedValue),
             _ => false,
         };
 

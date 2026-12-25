@@ -135,13 +135,11 @@ public sealed class QuantisedVectorErrorTests
         Assert.Equal(a.GetHashCode(), b.GetHashCode());
     }
 
-    [Fact(DisplayName = "QuantisedVectorError: GetHashCode differs for different Correction values")]
-    public void GetHashCode_DifferentValue_ReturnsDifferent()
+    [Fact(DisplayName = "QuantisedVectorError: GetHashCode spreads different Correction values")]
+    public void GetHashCode_DifferentValues_AreSpread()
     {
-        var a = new QuantisedVectorError(0.3f);
-        var b = new QuantisedVectorError(0.4f);
-        // Collisions are theoretically possible but vanishingly unlikely here.
-        Assert.NotEqual(a.GetHashCode(), b.GetHashCode());
+        int distinct = Enumerable.Range(0, 1000).Select(static value => new QuantisedVectorError(value / 100f).GetHashCode()).Distinct().Count();
+        Assert.True(distinct > 900, $"Only {distinct} of 1,000 values have their own hash code.");
     }
 
     // ── ToString ──────────────────────────────────────────────────────────

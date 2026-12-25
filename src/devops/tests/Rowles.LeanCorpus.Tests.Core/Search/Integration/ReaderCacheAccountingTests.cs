@@ -157,6 +157,7 @@ public sealed class ReaderCacheAccountingTests : IClassFixture<TestDirectoryFixt
 
         var concurrentMetrics = concurrent.SegmentReaderCacheMetrics;
         var sequentialMetrics = sequential.SegmentReaderCacheMetrics;
+        Assert.True(sequentialMetrics.EntryCount == 4 && sequentialMetrics.DocValuesBytes > 0 && sequentialMetrics.StoredFieldsBytes > 0);
         Assert.Equal(sequentialMetrics.EntryCount, concurrentMetrics.EntryCount);
         Assert.Equal(sequentialMetrics.DocValuesBytes, concurrentMetrics.DocValuesBytes);
         Assert.Equal(sequentialMetrics.StoredFieldsBytes, concurrentMetrics.StoredFieldsBytes);

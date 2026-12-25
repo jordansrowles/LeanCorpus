@@ -7,17 +7,20 @@ public sealed class NullabilityTests
     [Fact]
     public void Non_nullable_reference_type_defaults_to_required()
     {
+        // Neither property uses the C# "required" keyword, which would also mark the field required.
         const string source = """
             using Rowles.LeanCorpus.Mapping.Attributes;
             namespace Sample;
             [LeanDocument]
             public partial class A
             {
-                [LeanString("id")] public required string Id { get; init; }
+                [LeanText("title")] public string Title { get; init; } = "";
+                [LeanText("note")] public string? Note { get; init; }
             }
             """;
         var result = GeneratorTestHarness.Run(source);
-        Assert.Contains("IsRequired = true", result.CombinedSource);
+        Assert.Contains("\"title\", FieldType.Text, true, true, true", result.CombinedSource);
+        Assert.Contains("\"note\", FieldType.Text, true, true, false", result.CombinedSource);
     }
 
     [Fact]

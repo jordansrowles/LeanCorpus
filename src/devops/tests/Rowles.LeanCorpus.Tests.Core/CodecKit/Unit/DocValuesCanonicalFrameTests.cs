@@ -51,19 +51,21 @@ public sealed class DocValuesCanonicalFrameTests : IDisposable
     [InlineData(DocValuesKind.Int64SortedNumeric)]
     public void ProductionReader_ReadsLegacyEnvelopeFixture(DocValuesKind kind)
     {
-        string canonicalPath = Path.Combine(_directory, "canonical" + Extension(kind));
-        string legacyPath = Path.Combine(_directory, "legacy" + Extension(kind));
-        WriteSample(kind, canonicalPath);
+        // Fixed bytes in the version and length envelope, so the reader cannot drift along with a writer.
+        string path = Path.Combine(_directory, "legacy" + Extension(kind));
+        File.WriteAllBytes(path, Convert.FromHexString(kind switch
+        {
+            DocValuesKind.Numeric => "0294010100000005707269636517000000012A0D000000010000000000000200000002008E5C1CAD0300000000000000000000003F000000000000F83F00000000000000000000000000800210",
+            DocValuesKind.Sorted => "037C010000000863617465676F727917000000012A0D000000010000000000000200000002008E5C1CAD030000000200000005616C70686105627261766F0101",
+            DocValuesKind.SortedSet => "0268010000000474616773030000000200000005616C70686105627261766F0000000002000000020000000300000003000000000100",
+            DocValuesKind.SortedNumeric => "028001010000000673636F726573030000000000000002000000020000000300000003000000000000000000F03F350000000000000000000000000002000000000060",
+            DocValuesKind.Binary => "027401000000077061796C6F616403000000000000000100000001000000020000000200000000000000050000000A00000066697273747468697264",
+            DocValuesKind.Int64 => "02680100000005636F756E7417000000012A0D000000010000000000000200000002008E5C1CAD030000000000000000000000050A78",
+            DocValuesKind.Int64SortedNumeric => "025A0100000006636F756E747303000000000000000200000002000000030000000300000001000000000000000224",
+            _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+        }));
 
-        byte[] body;
-        using (var input = new IndexInput(canonicalPath))
-        using (var session = CodecFileReader.Open(input, Descriptor(kind)))
-            body = session.ReadBody();
-
-        using (var output = new IndexOutput(legacyPath))
-            CodecFileHeader.Write(output, LegacyFormat(kind), body);
-
-        AssertSampleRoundTrip(kind, legacyPath);
+        AssertSampleRoundTrip(kind, path);
     }
 
     [Theory]
@@ -206,19 +208,6 @@ public sealed class DocValuesCanonicalFrameTests : IDisposable
             DocValuesKind.Int64SortedNumeric => "leancorpus.doc-values.int64-sorted-numeric",
             _ => throw new ArgumentOutOfRangeException(nameof(kind)),
         });
-
-    private static ICodec<byte[]> LegacyFormat(DocValuesKind kind)
-        => kind switch
-        {
-            DocValuesKind.Numeric => CodecFormats.NumericDocValues,
-            DocValuesKind.Sorted => CodecFormats.SortedDocValues,
-            DocValuesKind.SortedSet => CodecFormats.SortedSetDocValues,
-            DocValuesKind.SortedNumeric => CodecFormats.SortedNumericDocValues,
-            DocValuesKind.Binary => CodecFormats.BinaryDocValues,
-            DocValuesKind.Int64 => CodecFormats.Int64DocValues,
-            DocValuesKind.Int64SortedNumeric => CodecFormats.Int64SortedNumericDocValues,
-            _ => throw new ArgumentOutOfRangeException(nameof(kind)),
-        };
 
     private static string Extension(DocValuesKind kind)
         => kind switch

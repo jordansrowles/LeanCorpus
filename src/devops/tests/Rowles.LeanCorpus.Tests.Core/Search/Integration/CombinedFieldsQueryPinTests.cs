@@ -85,6 +85,7 @@ public sealed class CombinedFieldsQueryPinTests : IClassFixture<TestDirectoryFix
 
         var expected = Scores(reference, Search(reference));
         var actual = Scores(evicting, Search(evicting));
+        Assert.InRange(expected.Count, DocumentCount / 3, DocumentCount / 2);
         Assert.Equal(expected, actual);
         Assert.True(evicting.SegmentReaderCacheMetrics.EntryCount <= 1);
         Assert.True(evicting.SegmentReaderCacheMetrics.EvictionCount > 0);

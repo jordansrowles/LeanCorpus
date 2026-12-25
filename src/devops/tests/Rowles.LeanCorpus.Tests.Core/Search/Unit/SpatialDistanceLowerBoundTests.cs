@@ -48,6 +48,32 @@ public sealed class SpatialDistanceLowerBoundTests
     }
 
     [Fact]
+    public void GeoCellLowerBoundHoldsForTinyCellsNearTheOriginAndTheOppositeSide()
+    {
+        var random = new Random(0x7017); // NOSONAR: S2245, repeatable test data, not security.
+        for (int iteration = 0; iteration < 200_000; iteration++)
+        {
+            double originLatitude = random.Next(4) switch { 0 => 90 - Math.Pow(10, -random.NextDouble() * 8), 1 => 0, _ => random.NextDouble() * 178 - 89 };
+            double originLongitude = random.NextDouble() * 340 - 170;
+            bool opposite = iteration % 2 == 1;
+            double size = Math.Pow(10, -3 - random.NextDouble() * 6);
+            double latitude = Math.Clamp((opposite ? -originLatitude : originLatitude) + (random.NextDouble() * 2 - 1) * size, -90, 90 - size);
+            double longitude = Math.Clamp((opposite ? originLongitude - Math.CopySign(180, originLongitude) : originLongitude) + (random.NextDouble() * 2 - 1) * size, -180, 180 - size);
+            double farLatitude = latitude + random.NextDouble() * size, farLongitude = longitude + random.NextDouble() * size;
+
+            double lowerBound = SpatialDistanceLowerBound.GeoMetres(
+                originLatitude, originLongitude,
+                EncodeGeo(GeoEncodingUtils.EncodeLon(longitude)), EncodeGeo(GeoEncodingUtils.EncodeLon(farLongitude)),
+                EncodeGeo(GeoEncodingUtils.EncodeLat(latitude)), EncodeGeo(GeoEncodingUtils.EncodeLat(farLatitude)));
+            double actual = Math.Min(
+                GeoEncodingUtils.HaversineDistance(originLatitude, originLongitude, latitude, longitude),
+                GeoEncodingUtils.HaversineDistance(originLatitude, originLongitude, farLatitude, farLongitude));
+            Assert.True(lowerBound <= actual,
+                $"Lower bound {lowerBound:R} exceeded distance {actual:R}; origin=({originLatitude:R},{originLongitude:R}), cell=({latitude:R}..{farLatitude:R},{longitude:R}..{farLongitude:R}).");
+        }
+    }
+
+    [Fact]
     public void XYCellLowerBoundNeverExceedsSampledSquaredDistance()
     {
         var random = new Random(0x7016);

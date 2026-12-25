@@ -54,7 +54,7 @@ internal static class StreamingPostingsMerger
             }
 
             // Write the current streaming header and sequential v4 term records.
-            using var posOutput = new IndexOutput(posOutputPath, dropPageCache: true);
+            using var posOutput = new IndexOutput(posOutputPath);
             var descriptor = (catalog ?? CodecCatalog.Default).GetFile("leancorpus.postings.data");
             using var frame = CodecFileWriter.Begin(posOutput, descriptor);
             var bodyOutput = frame.Output;
@@ -146,11 +146,15 @@ internal static class StreamingPostingsMerger
                         foreach ((DecodedPostingSource source, int postingIndex) in orderedPostings)
                         {
                             if (!source.Cursor.HasDecodedPositions)
+                            {
+                                // Another source stored positions, so readers expect a count for every document.
+                                bodyOutput.WriteVarInt(0);
                                 continue;
+                            }
 
                             while (source.NextPositionPostingIndex < postingIndex)
                             {
-                                source.Cursor.SkipDocPositions(hasPayloads);
+                                source.Cursor.SkipDocPositions();
                                 source.NextPositionPostingIndex++;
                             }
 
@@ -189,7 +193,7 @@ internal static class StreamingPostingsMerger
 
             frame.Complete();
             // Metadata offsets are absolute file positions, so no rekeying is needed.
-            TermDictionaryWriter.Write(dicOutputPath, sortedTerms, offsets, dropPageCache: true, catalog: catalog);
+            TermDictionaryWriter.Write(dicOutputPath, sortedTerms, offsets, catalog: catalog);
             return new Result(sortedTerms, offsets);
         }
         finally
@@ -272,6 +276,7 @@ internal static class StreamingPostingsMerger
 
         // State for streaming position reads
         private bool _decodedHasPositions;
+        private bool _decodedHasPayloads;
 
         private Cursor(Source src, TermDictionaryReader dic, IndexInput pos, List<(string, long)> terms)
         {
@@ -325,19 +330,27 @@ internal static class StreamingPostingsMerger
         internal void DecodeCurrentPostings(out int[] oldIds, out int count, out int[] freqs)
         {
             PostingsEnum.ReadTermMetadata(_pos, CurrentOffset, out long docStart, out count,
-                out long skipOffset, out bool hasFreqs, out bool hasPositions, out _);
+                out long skipOffset, out bool hasFreqs, out bool hasPositions, out bool hasPayloads);
             var enumv = BlockPostingsEnum.Create(_pos, docStart, skipOffset, count);
             oldIds = ArrayPool<int>.Shared.Rent(count);
             freqs = ArrayPool<int>.Shared.Rent(count);
-            int idx = 0;
-            while (enumv.NextDoc() != BlockPostingsEnum.NoMoreDocs)
+            try
             {
-                oldIds[idx] = enumv.DocId;
-                freqs[idx] = hasFreqs ? enumv.Freq : 1;
-                idx++;
+                int idx = 0;
+                while (enumv.NextDoc() != BlockPostingsEnum.NoMoreDocs)
+                {
+                    oldIds[idx] = enumv.DocId;
+                    freqs[idx] = hasFreqs ? enumv.Freq : 1;
+                    idx++;
+                }
+            }
+            finally
+            {
+                enumv.Dispose();
             }
 
             _decodedHasPositions = hasPositions;
+            _decodedHasPayloads = hasPayloads;
 
             if (hasPositions)
             {
@@ -352,15 +365,16 @@ internal static class StreamingPostingsMerger
         /// Streams one doc's position block from the source file to <paramref name="output"/>.
         /// Must be called exactly <c>count</c> times after <see cref="DecodeCurrentPostings"/>,
         /// in the same order as the doc IDs returned by that method.
+        /// <paramref name="writePayloads"/> says whether the merged term stores payloads; this source need not.
         /// </summary>
-        internal void WriteDocPositions(ISequentialIndexOutput output, bool hasPayloads)
-            => CopyDocPositions(output, hasPayloads);
+        internal void WriteDocPositions(ISequentialIndexOutput output, bool writePayloads)
+            => CopyDocPositions(output, writePayloads);
 
         /// <summary>Consumes one source document's position block without emitting it.</summary>
-        internal void SkipDocPositions(bool hasPayloads)
-            => CopyDocPositions(output: null, hasPayloads);
+        internal void SkipDocPositions()
+            => CopyDocPositions(output: null, writePayloads: false);
 
-        private void CopyDocPositions(ISequentialIndexOutput? output, bool hasPayloads)
+        private void CopyDocPositions(ISequentialIndexOutput? output, bool writePayloads)
         {
             int posCount = _pos.ReadVarInt();
             output?.WriteVarInt(posCount);
@@ -373,19 +387,15 @@ internal static class StreamingPostingsMerger
                     b = _pos.ReadByte();
                     output?.WriteByte(b);
                 } while ((b & 0x80) != 0);
-            }
 
-            if (hasPayloads)
-            {
-                for (int i = 0; i < posCount; i++)
-                {
-                    int payloadLen = _pos.ReadVarInt();
-                    output?.WriteVarInt(payloadLen);
-                    if (payloadLen > 0 && output is not null)
-                        output.WriteBytes(_pos.ReadBytes(payloadLen));
-                    else if (payloadLen > 0)
-                        _pos.Seek(_pos.Position + payloadLen);
-                }
+                // Each payload follows its own position.
+                int payloadLength = _decodedHasPayloads ? _pos.ReadVarInt() : 0;
+                if (writePayloads)
+                    output?.WriteVarInt(payloadLength);
+                if (payloadLength > 0 && output is not null)
+                    output.WriteBytes(_pos.ReadBytes(payloadLength));
+                else if (payloadLength > 0)
+                    _pos.Seek(_pos.Position + payloadLength);
             }
         }
 

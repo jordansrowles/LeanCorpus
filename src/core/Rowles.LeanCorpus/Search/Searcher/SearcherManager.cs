@@ -11,6 +11,7 @@ public sealed class SearcherManager : IDisposable
 {
     private readonly MMapDirectory _directory;
     private readonly SearcherManagerConfig _config;
+    private readonly ISimilarity? _writerSimilarity;
     private readonly QueryCache? _queryCache;
     private readonly ConditionalWeakTable<IndexSearcher, SearcherMetadata> _metadata = new();
     private readonly ReaderManager<IndexSearcher> _readerManager;
@@ -33,7 +34,13 @@ public sealed class SearcherManager : IDisposable
     /// <param name="directory">The index directory to manage.</param>
     /// <param name="config">Optional refresh and searcher configuration.</param>
     public SearcherManager(MMapDirectory directory, SearcherManagerConfig? config = null)
+        : this(directory, config, writerSimilarity: null)
     {
+    }
+
+    internal SearcherManager(MMapDirectory directory, SearcherManagerConfig? config, ISimilarity? writerSimilarity)
+    {
+        _writerSimilarity = writerSimilarity;
         _directory = directory ?? throw new ArgumentNullException(nameof(directory));
         _config = config ?? new SearcherManagerConfig();
         _config.Validate();
@@ -42,10 +49,7 @@ public sealed class SearcherManager : IDisposable
         try
         {
             if (_config.SearcherConfig.EnableQueryCache)
-            {
                 _queryCache = new QueryCache(_config.SearcherConfig.QueryCacheMaxEntries);
-                _config.SearcherConfig.SharedCache = _queryCache;
-            }
 
             _readerManager = new ReaderManager<IndexSearcher>(
                 OpenInitialSearcher,
@@ -127,14 +131,22 @@ public sealed class SearcherManager : IDisposable
     private IndexSearcher OpenInitialSearcher()
     {
         IndexOpenGuard.EnsureNoBlockingMigration(_directory, _config.CompatibilityMode);
-        var latestCommit = Index.IndexRecovery.RecoverLatestCommit(
+        var latestCommit = Index.IndexRecovery.RecoverForSearch(
             _directory.DirectoryPath,
-            cleanupOrphans: false,
-            catalog: _config.SearcherConfig.CodecCatalog);
-        var searcher = new IndexSearcher(_directory, _config.SearcherConfig);
-        _metadata.Add(searcher, new SearcherMetadata(latestCommit?.Generation ?? 0, latestCommit?.ContentToken ?? 0)
+            _config.SearcherConfig.CodecCatalog,
+            _config.SearcherConfig.FileCheckMode);
+        return OpenSearcher(latestCommit);
+    }
+
+    private IndexSearcher OpenSearcher(Index.IndexRecovery.RecoveryResult? validatedCommit)
+    {
+        var searcher = new IndexSearcher(_directory, _config.SearcherConfig, _writerSimilarity, validatedCommit, _queryCache);
+
+        // The searcher opens a newer commit when a merge removed the validated one's files in the meantime.
+        var commit = searcher.OpenedCommit;
+        _metadata.Add(searcher, new SearcherMetadata(commit?.Generation ?? 0, commit?.ContentToken ?? 0)
         {
-            CommitFile = CommitFileStamp.Of(latestCommit?.CommitFilePath),
+            CommitFile = CommitFileStamp.Of(commit?.CommitFilePath),
         });
         return searcher;
     }
@@ -154,10 +166,10 @@ public sealed class SearcherManager : IDisposable
             return null;
         }
 
-        var latestCommit = Index.IndexRecovery.RecoverLatestCommit(
+        var latestCommit = Index.IndexRecovery.RecoverForSearch(
             _directory.DirectoryPath,
-            cleanupOrphans: false,
-            catalog: _config.SearcherConfig.CodecCatalog);
+            _config.SearcherConfig.CodecCatalog,
+            _config.SearcherConfig.FileCheckMode);
         if (latestCommit is null)
             return null;
 
@@ -180,11 +192,7 @@ public sealed class SearcherManager : IDisposable
             return null;
         }
 
-        var replacement = new IndexSearcher(_directory, _config.SearcherConfig);
-        _metadata.Add(replacement, new SearcherMetadata(latestCommit.Generation, latestCommit.ContentToken)
-        {
-            CommitFile = CommitFileStamp.Of(latestCommit.CommitFilePath),
-        });
+        var replacement = OpenSearcher(latestCommit);
         _queryCache?.Invalidate();
         return replacement;
     }

@@ -6,20 +6,20 @@ Extract a snippet from stored text with matching terms wrapped in tags.
 
 | Highlighter | Method | When |
 |---|---|---|
-| `Highlighter` | Re-analyses stored text with an analyser | General purpose; no term vectors needed |
+| `Highlighter` | Looks for the query terms in the stored text, as whole words | General purpose; no term vectors needed |
 | `PostingsHighlighter` | Uses term vector character offsets | Fast; needs term vectors with offsets |
 | `TermVectorHighlighter` | Uses term vector offsets with phrase position constraints | Phrase-aware; needs term vectors with positions and offsets |
 | `HybridHighlighter` | Cascading: tries `TermVectorHighlighter` first, falls back to `Highlighter` | Best of both; automatic selection |
 
 All implement `IHighlighter`.
 
-## Highlighter (re-analysis)
+## Highlighter
 
 ```csharp
 using Rowles.LeanCorpus.Search;
 using Rowles.LeanCorpus.Search.Highlighting;
 
-var hl = new Highlighter(preTag: "<mark>", postTag: "</mark>", analyser: new StandardAnalyser());
+var hl = new Highlighter(preTag: "<mark>", postTag: "</mark>");
 
 Query q = new TermQuery("body", "fox");
 string snippet = hl.GetBestFragment(
@@ -28,14 +28,14 @@ string snippet = hl.GetBestFragment(
     maxSnippetLength: 200);
 ```
 
-The analyser should match the one used at index time.
+It compares text, ignoring case, and does not analyse it. A stemmed term such as `run` is not found in `running`: use term vectors for such fields.
 
 ## HybridHighlighter (automatic)
 
 ```csharp
 var hl = new HybridHighlighter(preTag: "<em>", postTag: "</em>");
 
-// Pass term vectors when available; falls back to re-analysis otherwise
+// Pass term vectors when available; falls back to Highlighter otherwise
 string snippet = hl.GetBestFragment(storedBody, query, termVectors, maxSnippetLength: 250);
 ```
 
@@ -48,11 +48,20 @@ var hl = new TermVectorHighlighter(preTag: "<b>", postTag: "</b>");
 string snippet = hl.GetBestFragment(storedBody, query, termVectors, maxSnippetLength: 200);
 ```
 
-Enable term vectors on the writer:
+Enable term vectors on the writer, and offsets on the field:
 
 ```csharp
 var config = new IndexWriterConfig { StoreTermVectors = true };
+
+document.Add(new TextField("body", text, stored: true, boost: 1,
+    indexOptions: FieldIndexOptions.DocsAndFreqsAndPositionsAndOffsets));
 ```
+
+Without offsets it does the same as `Highlighter`.
+
+A word of a phrase is marked only where the whole phrase matches, with the phrase's slop. A search for
+`"red apple"` marks neither `apple red` nor a `red` elsewhere in the text. A term that the query also
+contains on its own is marked everywhere.
 
 ## What "best fragment" means
 

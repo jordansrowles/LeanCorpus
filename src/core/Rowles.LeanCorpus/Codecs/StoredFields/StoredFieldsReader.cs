@@ -452,8 +452,13 @@ internal sealed class StoredFieldsReader : IDisposable
                 values.Add(value);
             }
 
-            if (values is not null)
-                fields![name] = values;
+            if (values is not null && !fields!.TryAdd(name, values))
+            {
+                // Each field is written once, with all its values. Older formats are read as they always were.
+                if (formatVersion >= 5)
+                    throw new InvalidDataException($"Stored fields document contains field '{name}' more than once.");
+                fields[name] = values;
+            }
         }
 
         cursor.EnsureConsumed();

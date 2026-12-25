@@ -29,43 +29,56 @@ public sealed class FileOpenRetryTests : IDisposable
     }
 
     [Fact(DisplayName = "Open retry: a sharing violation is retried until the lock is released")]
-    public async Task OpenRead_SharingViolation_RetriesUntilReleased()
+    public void OpenRead_SharingViolation_RetriesUntilReleased()
     {
-        // Only Windows enforces FileShare.None. DevOps treats a runtime skip as incomplete evidence.
-        if (!OperatingSystem.IsWindows())
-            return;
-
         string path = WriteFile("locked.dat");
-        var exclusive = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
-        long before = FileSystemDiagnostics.GetRetrySnapshot().Count;
-        Task release = Task.Run(async () =>
+        using var exclusive = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        using var platform = PlatformFileSystem.OverrideForTesting(new SharingPlatform(attempt =>
         {
-            await Task.Delay(300, TestContext.Current.CancellationToken);
-            await exclusive.DisposeAsync();
-        }, TestContext.Current.CancellationToken);
+            if (attempt == 3)
+                exclusive.Dispose();
+        }));
+        long before = FileSystemDiagnostics.GetRetrySnapshot().Count;
 
         using (Stream stream = FileOpenRetry.OpenRead(path))
             Assert.Equal(1, stream.ReadByte());
-        await release;
 
-        long retries = FileSystemDiagnostics.GetRetrySnapshot().Count - before;
-        Assert.InRange(retries, 1, MaxRetries);
+        Assert.Equal(3, FileSystemDiagnostics.GetRetrySnapshot().Count - before);
     }
 
     [Fact(DisplayName = "Open retry: a lock held past the retry window fails after the bounded retries")]
     public void OpenRead_SharingViolation_StopsAfterBoundedRetries()
     {
-        // Only Windows enforces FileShare.None. DevOps treats a runtime skip as incomplete evidence.
-        if (!OperatingSystem.IsWindows())
-            return;
-
         string path = WriteFile("held.dat");
         using var exclusive = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        using var platform = PlatformFileSystem.OverrideForTesting(new SharingPlatform(static _ => { }));
         long before = FileSystemDiagnostics.GetRetrySnapshot().Count;
 
         Assert.Throws<IOException>(() => FileOpenRetry.OpenRead(path));
 
         Assert.Equal(MaxRetries, FileSystemDiagnostics.GetRetrySnapshot().Count - before);
+    }
+
+    /// <summary>
+    /// Only Windows treats a sharing violation as worth retrying, but .NET refuses a second open on
+    /// every platform. Windows keeps its own classification here; elsewhere the refusal counts as one.
+    /// </summary>
+    private sealed class SharingPlatform(Action<int> onRefused) : IPlatformFileSystem
+    {
+        private readonly IPlatformFileSystem _inner = PlatformFileSystem.Current;
+        private int _attempts;
+
+        public void SyncFile(string path) => _inner.SyncFile(path);
+
+        public DirectorySyncResult SyncDirectory(string path) => _inner.SyncDirectory(path);
+
+        public bool IsTransient(Exception exception)
+        {
+            bool transient = OperatingSystem.IsWindows() ? _inner.IsTransient(exception) : exception.GetType() == typeof(IOException);
+            if (transient)
+                onRefused(++_attempts);
+            return transient;
+        }
     }
 
     private string WriteFile(string name)

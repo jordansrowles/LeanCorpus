@@ -131,6 +131,7 @@ public sealed class BenchmarkRunReportIdentityTests
             .Select(static report => report.ResultRowId)
             .ToArray();
 
+        Assert.Equal(reports.Length, forward.Distinct(StringComparer.Ordinal).Count());
         Assert.Equal(forward, reverse);
     }
 

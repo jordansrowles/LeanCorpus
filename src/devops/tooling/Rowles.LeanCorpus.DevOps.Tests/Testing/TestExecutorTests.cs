@@ -33,6 +33,7 @@ public sealed class TestExecutorTests
         Assert.Contains(diagnosticPaths, path => path.EndsWith(Path.Combine("telemetry", "tests.ndjson"), StringComparison.Ordinal));
         Assert.DoesNotContain(diagnosticPaths, path => Path.GetFileName(path) == "results.ctrf.json");
         Assert.Equal(2, processRunner.TestInvocations.Count);
+        Assert.Equal(1, processRunner.MostTestsAtOnce);
         Assert.Equal(0, browserPreflight.CallCount);
         Assert.All(processRunner.TestInvocations, invocation => Assert.Equal(checkout.AppHost("core"), invocation.ExecutablePath));
         Assert.All(processRunner.TestInvocations, invocation => Assert.Contains("--report-xunit-trx", invocation.Arguments));
@@ -246,7 +247,8 @@ public sealed class TestExecutorTests
         Assert.Contains("--self-contained", publishInvocation.Arguments);
         Assert.Contains("true", publishInvocation.Arguments);
         var nativeInvocation = processRunner.Requests[3];
-        Assert.DoesNotContain("dotnet", nativeInvocation.ExecutablePath, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(Path.Combine(checkout.Root, "artifacts", "publish", "Rowles.LeanCorpus.Tests.AOTSmoke", "release_net10.0_linux-x64",
+            "Rowles.LeanCorpus.Tests.AOTSmoke"), nativeInvocation.ExecutablePath);
         Assert.Equal(["--filter", "Area=Search"], nativeInvocation.Arguments);
         Assert.Null(Assert.Single(result.Aggregate.Attempts).TrxPath);
     }
@@ -365,6 +367,9 @@ public sealed class TestExecutorTests
         string sdkBaseDirectory,
         bool failRestore) : IProcessRunner
     {
+        private int _runningTests;
+
+        public int MostTestsAtOnce { get; private set; }
         public List<ProcessRequest> TestInvocations { get; } = [];
         public List<ProcessRequest> Requests { get; } = [];
 
@@ -398,6 +403,9 @@ public sealed class TestExecutorTests
             }
 
             TestInvocations.Add(request);
+            MostTestsAtOnce = Math.Max(MostTestsAtOnce, Interlocked.Increment(ref _runningTests));
+            await Task.Delay(50, cancellationToken);
+            Interlocked.Decrement(ref _runningTests);
             await File.WriteAllTextAsync(request.StandardOutputLogPath, "test child", cancellationToken);
             var suite = Path.GetFileName(request.ExecutablePath).Split('.')[0];
             var failing = failingSuites.Contains(suite);

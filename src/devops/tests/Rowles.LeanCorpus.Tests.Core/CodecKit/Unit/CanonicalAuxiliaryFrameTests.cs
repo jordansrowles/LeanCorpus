@@ -82,14 +82,8 @@ public sealed class CanonicalAuxiliaryFrameTests : IDisposable
     public void LiveDocsReader_AcceptsHeaderlessLegacyBody()
     {
         string path = Path.Combine(_directory, "legacy.del");
-        var deleted = new RoaringBitmap();
-        deleted.Add(3);
-        using (var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None))
-        using (var writer = new BinaryWriter(stream))
-        {
-            deleted.Serialise(writer);
-            writer.Write(0);
-        }
+        // A bitmap holding document 3, then a zero count, as written before the file had a header.
+        File.WriteAllBytes(path, Convert.FromHexString("01260B00000001000000000000010003008A5A983900000000"));
 
         var restored = LiveDocs.Deserialise(path, 6);
         Assert.False(restored.IsLive(3));

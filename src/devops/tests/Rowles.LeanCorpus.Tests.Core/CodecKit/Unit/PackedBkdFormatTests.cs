@@ -154,10 +154,16 @@ public sealed class PackedBkdFormatTests
             body.Seek(body.Position + indexedDimensions * bytesPerDimension * 2L + splitCount * (1L + bytesPerDimension));
             long leafDataOffset = body.Position + (leafCount + 1L) * sizeof(long);
             long firstLeafOffset = body.ReadInt64();
-            body.Seek(body.Position + leafCount * sizeof(long) - sizeof(long));
-            long finalLeafOffset = body.ReadInt64();
+            long finalLeafOffset = firstLeafOffset;
+            for (int leaf = 0; leaf < leafCount; leaf++)
+            {
+                long nextOffset = body.ReadInt64();
+                Assert.True(nextOffset > finalLeafOffset, $"Leaf {leaf} ends at {nextOffset}, but starts at {finalLeafOffset}.");
+                finalLeafOffset = nextOffset;
+            }
 
             Assert.Equal(2, maxPointsPerLeaf);
+            Assert.Equal(5, leafCount);
             Assert.Equal(leafCount - 1, splitCount);
             Assert.Equal(0, firstLeafOffset);
             Assert.Equal(sectionLength - leafDataOffset, finalLeafOffset);

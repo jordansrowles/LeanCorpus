@@ -8,6 +8,7 @@ using Rowles.LeanCorpus.Index.Segment;
 using Rowles.LeanCorpus.Store;
 using System.Collections.Concurrent;
 using Rowles.LeanCorpus.Search.Parsing;
+using Rowles.LeanCorpus.Search.Ranking;
 using Rowles.LeanCorpus.Search.Scoring;
 namespace Rowles.LeanCorpus.Search.Searcher;
 
@@ -38,6 +39,10 @@ public sealed partial class IndexSearcher : IDisposable
     private static readonly Dictionary<(string Field, string Term), int> EmptyGlobalDFs = new();
     private const string CombinedFieldsDocFreqKey = "\u0001combined-fields";
     private readonly QueryCache? _queryCache;
+
+    // Marks this searcher's results in a cache that it shares with the searchers before and after it.
+    private readonly long _queryCacheId = Interlocked.Increment(ref s_lastQueryCacheId);
+    private static long s_lastQueryCacheId;
     private int _commitGeneration;
     private const int CollectionFrequencyCacheMaximumEntries = 1024;
     private const int CollectionFrequencyCacheMaximumTermLength = 512;
@@ -313,6 +318,32 @@ public sealed partial class IndexSearcher : IDisposable
     /// <param name="directory">The index directory to open.</param>
     /// <param name="config">Searcher configuration including similarity model, parallelism, and caching options.</param>
     public IndexSearcher(MMapDirectory directory, IndexSearcherConfig config)
+        : this(directory, config, writerSimilarity: null)
+    {
+    }
+
+    internal IndexSearcher(MMapDirectory directory, IndexSearcherConfig config, ISimilarity? writerSimilarity)
+        : this(directory, config, writerSimilarity, validatedCommit: null)
+    {
+    }
+
+    /// <param name="directory">The index directory to open.</param>
+    /// <param name="config">Searcher configuration.</param>
+    /// <param name="writerSimilarity">The scoring model of the writer sharing the index, if any.</param>
+    /// <param name="validatedCommit">
+    /// A commit the caller has just recovered, so its files are not validated a second time. When null, the
+    /// searcher recovers the latest commit itself.
+    /// </param>
+    /// <param name="queryCache">
+    /// The result cache to use when caching is enabled, so that its counters outlive this searcher. When null, the
+    /// searcher creates its own.
+    /// </param>
+    internal IndexSearcher(
+        MMapDirectory directory,
+        IndexSearcherConfig config,
+        ISimilarity? writerSimilarity,
+        IndexRecovery.RecoveryResult? validatedCommit,
+        QueryCache? queryCache = null)
     {
         ArgumentNullException.ThrowIfNull(directory);
         ArgumentNullException.ThrowIfNull(config);
@@ -325,13 +356,13 @@ public sealed partial class IndexSearcher : IDisposable
             StringComparer.Ordinal,
             maxRetainedBytes: config.MaxCachedSegmentReaderBytes,
             resourceUsageSelector: static state => state.GetRetainedResourceUsage());
-        _similarity = config.Similarity;
+        _similarity = config.ResolveSimilarity(writerSimilarity);
         _useLmScoring = _similarity.RequiresCollectionStatistics;
         _useBm25Scoring = _similarity is Bm25Similarity;
 
         IndexOpenGuard.EnsureNoBlockingMigration(directory, config.CompatibilityMode);
 
-        var recovery = LoadLatestCommitWithGeneration();
+        var recovery = validatedCommit ?? LoadLatestCommitWithGeneration();
         var segmentIds = recovery?.SegmentIds ?? [];
         var segmentInfos = recovery?.SegmentInfos ?? [];
         int generation = recovery?.Generation ?? 0;
@@ -342,7 +373,8 @@ public sealed partial class IndexSearcher : IDisposable
         // background merge has deleted segment files but the commit file still references
         // the old segments. Re-reading the commit picks up the merged generation.
         const int maxAttempts = 3;
-        for (int attempt = 1; ; attempt++)
+        int attempt = 1;
+        while (true)
         {
             FileSnapshotLease? attemptSnapshot = null;
             try
@@ -361,8 +393,12 @@ public sealed partial class IndexSearcher : IDisposable
             }
             catch (FileNotFoundException) when (attempt < maxAttempts)
             {
-                Thread.Sleep(10 * attempt);
                 recovery = LoadLatestCommitWithGeneration();
+                // A newer commit explains the missing file. Only one that stays missing counts against the attempts.
+                if (recovery?.Generation > generation)
+                    attempt = 1;
+                else
+                    Thread.Sleep(10 * attempt++);
                 segmentIds = recovery?.SegmentIds ?? [];
                 segmentInfos = recovery?.SegmentInfos ?? [];
                 generation = recovery?.Generation ?? 0;
@@ -375,6 +411,7 @@ public sealed partial class IndexSearcher : IDisposable
             }
         }
 
+        OpenedCommit = recovery;
         try
         {
             _docBases = AssignDocBases();
@@ -387,7 +424,8 @@ public sealed partial class IndexSearcher : IDisposable
             _stats = IndexStats.TryLoadFrom(statsPath);
 
             if (config.EnableQueryCache)
-                _queryCache = config.SharedCache ?? new QueryCache(config.QueryCacheMaxEntries);
+                _queryCache = queryCache ?? new QueryCache(config.QueryCacheMaxEntries);
+            StartFileCheck();
         }
         catch
         {
@@ -488,7 +526,7 @@ public sealed partial class IndexSearcher : IDisposable
             _stats = null;
 
             if (config.EnableQueryCache)
-                _queryCache = config.SharedCache ?? new QueryCache(config.QueryCacheMaxEntries);
+                _queryCache = new QueryCache(config.QueryCacheMaxEntries);
         }
         catch
         {
@@ -560,7 +598,7 @@ public sealed partial class IndexSearcher : IDisposable
         // Check query cache
         if (_queryCache is not null)
         {
-            var cached = _queryCache.TryGet(query, requestedTopN);
+            var cached = _queryCache.TryGet(query, requestedTopN, string.Empty, stages: null, _queryCacheId);
             if (cached is not null)
             {
                 _config.Metrics.RecordCacheHit();
@@ -579,15 +617,23 @@ public sealed partial class IndexSearcher : IDisposable
         activity?.SetTag("search.cache_hit", false);
         activity?.SetTag("search.total_hits", result.TotalHits);
 
-        _config.SlowQueryLog?.MaybeLog(query, sw.Elapsed, result.TotalHits);
+        LogSlowQuery(query, sw.Elapsed, result);
         _config.SearchAnalytics?.Record(query, sw.Elapsed, result.TotalHits, cacheHit: false);
 
-        _queryCache?.Put(query, requestedTopN, result);
+        CacheResult(query, requestedTopN, result);
         return result;
     }
 
+    /// <summary>Keeps a complete result. One that ended early would be returned again to a search that has the time to finish.</summary>
+    private void CacheResult(Query query, int topN, TopDocs result, string resultIdentity = "", RankingStageComparison? stages = null)
+    {
+        if (!result.IsPartial)
+            _queryCache?.Put(query, topN, result, resultIdentity, stages, _queryCacheId);
+    }
+
+    /// <summary>Caps a request at the number of documents, so that a caller can ask for everything with <see cref="int.MaxValue"/>.</summary>
     private int NormaliseTopN(int topN)
-        => _totalDocCount > 0 && topN > _totalDocCount ? _totalDocCount : topN;
+        => Math.Min(topN, Math.Max(_totalDocCount, 1));
 
     private TopDocs SearchCore(Query query, int topN, ISideCollector? sideCollector = null)
     {
@@ -833,9 +879,9 @@ public sealed partial class IndexSearcher : IDisposable
         if (query is MoreLikeThisQuery mlt)
             return SearchCore(mlt, 1).TotalHits;
 
-        // RRF: execute each child, return max.
+        // RRF: a document counts when any child matches it, so every child result is needed.
         if (query is RrfQuery rrf)
-            return SearchCore(rrf, 1).TotalHits;
+            return SearchCore(rrf, _totalDocCount).TotalHits;
 
         // Block join: delegate to SearchCore.
         if (query is BlockJoinQuery bjq)
@@ -938,7 +984,7 @@ public sealed partial class IndexSearcher : IDisposable
 
         if (_queryCache is not null)
         {
-            var cached = _queryCache.TryGet(query, requestedTopN);
+            var cached = _queryCache.TryGet(query, requestedTopN, string.Empty, stages: null, _queryCacheId);
             if (cached is not null)
             {
                 _config.Metrics.RecordCacheHit();
@@ -957,10 +1003,10 @@ public sealed partial class IndexSearcher : IDisposable
         activity?.SetTag("search.cache_hit", false);
         activity?.SetTag("search.total_hits", result.TotalHits);
 
-        _config.SlowQueryLog?.MaybeLog(query, sw.Elapsed, result.TotalHits);
+        LogSlowQuery(query, sw.Elapsed, result);
         _config.SearchAnalytics?.Record(query, sw.Elapsed, result.TotalHits, cacheHit: false);
 
-        _queryCache?.Put(query, requestedTopN, result);
+        CacheResult(query, requestedTopN, result);
         return result;
     }
 
@@ -1034,6 +1080,7 @@ public sealed partial class IndexSearcher : IDisposable
             throw new ArgumentException(
                 $"MaxResultBytes ({options.MaxResultBytes}) is smaller than the requested top-N heap ({topNBytes} bytes).",
                 nameof(options));
+        topN = NormaliseTopN(topN);
 
         using var activity = Diagnostics.LeanCorpusActivitySource.Source
             .StartActivity(Diagnostics.LeanCorpusActivitySource.Search);
@@ -1048,7 +1095,7 @@ public sealed partial class IndexSearcher : IDisposable
 
         var result = SearchCoreBudgeted(query, topN, options, deadlineTicks, sw);
 
-        _config.SlowQueryLog?.MaybeLog(query, sw.Elapsed, result.TotalHits);
+        LogSlowQuery(query, sw.Elapsed, result);
         _config.SearchAnalytics?.Record(query, sw.Elapsed, result.TotalHits, cacheHit: false);
 
         return result;
@@ -1129,16 +1176,16 @@ public sealed partial class IndexSearcher : IDisposable
 
         var globalDFs = PrecomputeWithResourceChecks(query, options, sw, deadlineTicks);
         if (globalDFs is null) yield break;
-        long perSegmentBytes = (long)perSegmentTopN * Scoring.ScoreDoc.EstimatedBytes;
         long emittedBytes = 0;
 
         foreach (var reader in _readers)
         {
             if (options.CancellationToken.IsCancellationRequested) yield break;
             if (deadlineTicks.HasValue && sw.ElapsedTicks > deadlineTicks.Value) yield break;
-            if (emittedBytes + perSegmentBytes > options.MaxResultBytes) yield break;
+            int segmentTopN = Math.Min(perSegmentTopN, reader.MaxDoc);
+            if (emittedBytes + ((long)segmentTopN * Scoring.ScoreDoc.EstimatedBytes) > options.MaxResultBytes) yield break;
 
-            var segmentCollector = new TopNCollector(perSegmentTopN);
+            var segmentCollector = new TopNCollector(segmentTopN);
             ExecuteQuery(query, reader, globalDFs, ref segmentCollector);
             var segmentDocs = segmentCollector.ToTopDocs();
             emittedBytes += (long)segmentDocs.ScoreDocs.Length * Scoring.ScoreDoc.EstimatedBytes;
@@ -1220,7 +1267,6 @@ public sealed partial class IndexSearcher : IDisposable
         using (EnterFuzzyQueryExecutionContext(executionContext))
             globalDFs = PrecomputeWithResourceChecks(query, options, sw, deadlineTicks, ct);
         if (globalDFs is null) yield break;
-        long perSegmentBytes = (long)perSegment * Scoring.ScoreDoc.EstimatedBytes;
         long emittedBytes = 0;
 
         foreach (var reader in _readers)
@@ -1228,13 +1274,14 @@ public sealed partial class IndexSearcher : IDisposable
             ct.ThrowIfCancellationRequested();
             if (deadlineTicks.HasValue && sw.ElapsedTicks > deadlineTicks.Value)
                 yield break;
-            if (emittedBytes + perSegmentBytes > options.MaxResultBytes)
+            int segmentTopN = Math.Min(perSegment, reader.MaxDoc);
+            if (emittedBytes + ((long)segmentTopN * Scoring.ScoreDoc.EstimatedBytes) > options.MaxResultBytes)
                 yield break;
 
             TopDocs segmentDocs;
             using (EnterFuzzyQueryExecutionContext(executionContext))
             {
-                var segmentCollector = new TopNCollector(perSegment);
+                var segmentCollector = new TopNCollector(segmentTopN);
                 ExecuteQuery(query, reader, globalDFs, ref segmentCollector);
                 segmentDocs = segmentCollector.ToTopDocs();
             }
@@ -1295,7 +1342,7 @@ public sealed partial class IndexSearcher : IDisposable
     }
 
     /// <summary>
-    /// Collects global document frequencies for prefix, wildcard, regexp and fuzzy expansions and for
+    /// Collects global document frequencies for prefix, wildcard, regexp, range and fuzzy expansions and for
     /// span terms, by visiting each segment's matching terms once (ADR048).
     /// </summary>
     private sealed class ExpansionDocFreqVisitor(
@@ -1338,6 +1385,11 @@ public sealed partial class IndexSearcher : IDisposable
                     AddMatching(regexp.Field, reader => Shared(regexp, reader,
                         () => Visit(reader, regexp.Field, literal, null, regexp.CompiledRegex)));
                     break;
+                case TermRangeQuery range:
+                    AddMatching(range.Field, reader => Shared(range, reader,
+                        () => reader.GetTermsInRange(string.Concat(range.Field, "\0"), range.LowerTerm, range.UpperTerm,
+                            range.IncludeLower, range.IncludeUpper)));
+                    break;
                 case FuzzyQuery fuzzy when searcher.CurrentFuzzyQueryExecutionContext is { } fuzzyContext:
                     // Build the search's execution plan now: one shared automaton and one walk per reader,
                     // selected globally. Execution reuses the same plan, and only selected terms need DFs.
@@ -1345,9 +1397,10 @@ public sealed partial class IndexSearcher : IDisposable
                         AddTerm(fuzzy.Field, qualified[(fuzzy.Field.Length + 1)..]);
                     break;
                 case FuzzyQuery fuzzy:
-                    AddMatching(fuzzy.Field, reader => reader.GetFuzzyMatches(string.Concat(fuzzy.Field, "\0"), fuzzy.Term.AsSpan(),
-                            fuzzy.MaxEdits, fuzzy.MaxExpansions, searcher._config.UseFuzzyExpansionCache)
-                        .Select(static match => (match.Term, match.Offset)).ToList());
+                    foreach (var reader in searcher._readers)
+                        foreach (var match in reader.GetFuzzyMatches(string.Concat(fuzzy.Field, "\0"), fuzzy.Term.AsSpan(),
+                                     fuzzy.MaxEdits, fuzzy.MaxExpansions, searcher._config.UseFuzzyExpansionCache))
+                            AddTerm(fuzzy.Field, match.Term[(fuzzy.Field.Length + 1)..]);
                     break;
             }
         }
@@ -1392,28 +1445,20 @@ public sealed partial class IndexSearcher : IDisposable
         }
 
         /// <summary>
-        /// Sums each expanded term's frequency over every segment, including segments whose own
-        /// expansion did not select it, so the value equals the merged index's frequency.
+        /// Sums each expanded term's frequency over every segment, so the value equals the merged index's
+        /// frequency. Each walk must return every match in its segment. An expansion limit fails the search
+        /// instead of shortening a walk, and fuzzy queries, which do select terms, use <see cref="AddTerm"/>.
         /// </summary>
         private void AddMatching(string field, Func<SegmentReader, IReadOnlyList<(string Term, long Offset)>> matchingQualifiedTerms)
         {
-            var expanded = new HashSet<string>(StringComparer.Ordinal);
+            var totals = new Dictionary<string, int>(StringComparer.Ordinal);
             foreach (var reader in searcher._readers)
             {
                 checkResources?.Invoke();
-                foreach (var (term, _) in matchingQualifiedTerms(reader))
-                    expanded.Add(term);
+                reader.AddDocFreqs(matchingQualifiedTerms(reader), totals);
             }
-            foreach (string qualified in expanded)
-            {
-                var key = (field, qualified[(field.Length + 1)..]);
-                if (docFreqs.ContainsKey(key))
-                    continue;
-                int total = 0;
-                foreach (var reader in searcher._readers)
-                    total += reader.GetDocFreqByQualified(qualified);
-                docFreqs[key] = total;
-            }
+            foreach (var (qualified, total) in totals)
+                docFreqs.TryAdd((field, qualified[(field.Length + 1)..]), total);
         }
 
         private sealed class RequirementProbe : QueryVisitor
@@ -1421,19 +1466,57 @@ public sealed partial class IndexSearcher : IDisposable
             public bool Required { get; private set; }
 
             public override void VisitLeaf(Query query)
-                => Required |= query is PrefixQuery or WildcardQuery or RegexpQuery or FuzzyQuery;
+                => Required |= query is PrefixQuery or WildcardQuery or RegexpQuery or FuzzyQuery or TermRangeQuery;
 
             public override void ConsumeTerm(Query query, string field, string term)
                 => Required |= query is SpanTermQuery;
         }
     }
 
+    /// <summary>The commit this searcher opened, or null for an empty directory or an explicit segment list.</summary>
+    internal IndexRecovery.RecoveryResult? OpenedCommit { get; }
+
     private IndexRecovery.RecoveryResult? LoadLatestCommitWithGeneration()
     {
-        return IndexRecovery.RecoverLatestCommit(
-            _directory.DirectoryPath,
-            cleanupOrphans: false,
-            catalog: _config.CodecCatalog);
+        return IndexRecovery.RecoverForSearch(_directory.DirectoryPath, _config.CodecCatalog, _config.FileCheckMode);
+    }
+
+    private FileContentChecker? _fileChecker;
+
+    /// <summary>The background check of this searcher's files, or null when there is none.</summary>
+    internal FileContentChecker? FileChecker => _fileChecker;
+
+    private void StartFileCheck()
+    {
+        if (_config.FileCheckMode != FileCheckMode.Background || _readers.Count == 0)
+            return;
+
+        _fileChecker = new FileContentChecker(
+            _directory,
+            _readers.Select(static reader => reader.Descriptor).ToArray(),
+            _config.CodecCatalog,
+            _config.FileCheckMegabytesPerSecond * 1_000_000L,
+            OnFileDamaged);
+        _fileChecker.Start();
+    }
+
+    private void OnFileDamaged(DamagedFile file, bool firstFound)
+    {
+        if (_config.DamagedFilePolicy == DamagedFilePolicy.FailSearches)
+        {
+            foreach (var reader in _readers)
+            {
+                if (reader.Descriptor.SegmentId.Equals(file.SegmentId, StringComparison.Ordinal))
+                    reader.FailReads($"index file '{file.FileName}' is damaged: {file.Reason}");
+            }
+        }
+
+        if (!firstFound)
+            return;
+
+        Diagnostics.LeanCorpusActivitySource.TraceFileDamaged(file);
+        try { _config.FileDamaged?.Invoke(file); }
+        catch (Exception exception) { Diagnostics.LeanCorpusActivitySource.TraceSwallowed(exception, "damaged file callback"); }
     }
 
     private List<string> LoadLatestCommit()
@@ -1446,6 +1529,9 @@ public sealed partial class IndexSearcher : IDisposable
     public void Dispose()
     {
         List<Exception>? failures = null;
+
+        // The check reads files that the snapshot lease below keeps on disk.
+        _fileChecker?.Dispose();
         foreach (var reader in _readers)
         {
             try { reader.Dispose(); }
@@ -1486,6 +1572,9 @@ public sealed partial class IndexSearcher : IDisposable
             childResults[i] = SearchCore(rrf.Queries[i], childTopN);
 
         var combined = RrfQuery.Combine(childResults, childTopN, rrf.K);
+        for (int i = 0; i < combined.ScoreDocs.Length; i++)
+            combined.ScoreDocs[i] = combined.ScoreDocs[i] with { Score = combined.ScoreDocs[i].Score * rrf.Boost };
+
         if (sideCollector is not null)
         {
             foreach (var scoreDoc in combined.ScoreDocs)

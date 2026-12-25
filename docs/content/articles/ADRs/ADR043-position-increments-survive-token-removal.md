@@ -3,6 +3,7 @@ adr: ADR043
 title: "Position increments survive token removal"
 date: 2026-11-07
 status: Accepted
+last-updated: 2026-12-22
 version-added: 4.0.0
 summary: "Stop-word removal transfers skipped position increments to the next retained token, and segments record whether they were written under that contract."
 areas: [analysis, indexing, search, migration]
@@ -42,6 +43,11 @@ Removed tokens at the end of the input emit nothing, and the total is discarded.
 This applies to `StandardAnalyser`, `StopWordFilter` and every analyser that is
 built from them, including `StemmerAnalyser`, `StemmedAnalyser`,
 `LanguageAnalyser` and `IcuAnalyser`.
+
+Since 4.3 it also applies to `LengthFilter`, `KeepWordFilter` and
+`TypeTokenFilter`. An index whose analyser uses one of them has collapsed
+positions even when its segments carry the marker described below, because the
+marker predates this change. Reindex to correct them.
 
 Query analysis uses the same analysers, so a quoted phrase such as
 `"said the government"` produces explicit positions 0 and 2. The query parser
@@ -128,3 +134,4 @@ positions into a segment that looks corrected.
 | Date | Type | Change | Reference |
 | --- | --- | --- | --- |
 | 2026-11-07 | Accepted | Original decision accepted. | `4.0/perf` |
+| 2026-12-22 | Amended | `LengthFilter`, `KeepWordFilter` and `TypeTokenFilter` keep the gap a removed token leaves. | 4.3.0 |

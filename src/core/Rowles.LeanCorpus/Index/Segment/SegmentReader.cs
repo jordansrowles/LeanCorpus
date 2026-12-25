@@ -74,6 +74,8 @@ internal sealed partial class SegmentReaderState : IDisposable
     private TermVectorsReader? _termVectorsReader;
     private Codecs.Bkd.BKDReader? _bkdReader;
     private bool _bkdReaderLoaded;
+    private Exception? _bkdFailure;
+    private Exception? _int64BkdFailure;
     private Codecs.Bkd.Int64BKDReader? _int64BkdReader;
     private bool _int64BkdReaderLoaded;
     private object? _lazyInitLock;

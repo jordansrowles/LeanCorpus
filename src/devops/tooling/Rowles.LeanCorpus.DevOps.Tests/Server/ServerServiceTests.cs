@@ -36,6 +36,11 @@ public sealed class ServerServiceTests
 
         Assert.Equal(OutcomeKind.Success, result.CommandResult.Outcome);
         Assert.Equal(framework, process.Request!.Arguments[4]);
+
+        // The real server project builds for the framework too.
+        var repository = RepositoryPaths.Resolve(null, Directory.GetCurrentDirectory(), AppContext.BaseDirectory).RepositoryRoot;
+        var project = System.Xml.Linq.XDocument.Load(Path.Combine(repository, "src", "server", "Rowles.LeanCorpus.Server.Local", "Rowles.LeanCorpus.Server.Local.csproj"));
+        Assert.Contains(framework, project.Descendants("TargetFrameworks").Single().Value.Split(';'));
     }
 
     [Fact]

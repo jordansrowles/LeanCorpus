@@ -66,18 +66,18 @@ public sealed class NumericRange
         return true;
     }
 
-    private static int Compare(long value, double boundary)
+    /// <summary>Compares without rounding either number.</summary>
+    internal static int Compare(long value, double boundary)
     {
-        // Every finite double above 2^63 is greater than every Int64 value.
-        if (boundary > 9_223_372_036_854_775_808d)
+        // 2^63 is greater than every Int64 value, and -2^63 is the lowest.
+        if (boundary >= 9_223_372_036_854_775_808d)
             return -1;
-        // Every finite double below -2^63 is less than every Int64 value.
         if (boundary < -9_223_372_036_854_775_808d)
             return 1;
 
-        // A decimal comparison keeps large Int64 values exact while retaining
-        // the represented double boundary for the mixed-typed request.
-        return ((decimal)value).CompareTo((decimal)boundary);
+        double floor = Math.Floor(boundary);
+        int comparison = value.CompareTo((long)floor);
+        return comparison == 0 && floor < boundary ? -1 : comparison;
     }
 
     private static void ValidateBound(double? bound, string parameterName)
@@ -105,6 +105,21 @@ public sealed class Int64Range
         UpperBound = upperBound;
         IncludeLower = includeLower;
         IncludeUpper = includeUpper;
+    }
+
+    /// <summary>
+    /// The whole milliseconds inside a valid date range. A bound within a millisecond comes after that millisecond's
+    /// value, so the range starts after it, or ends with it. A range that lies within one millisecond is empty.
+    /// </summary>
+    internal Int64Range(string label, DateTimeOffset? lowerBound, DateTimeOffset? upperBound, bool includeLower, bool includeUpper)
+    {
+        Label = label;
+        LowerBound = lowerBound?.ToUnixTimeMilliseconds();
+        UpperBound = upperBound?.ToUnixTimeMilliseconds();
+        IncludeLower = includeLower && IsWhole(lowerBound);
+        IncludeUpper = includeUpper || !IsWhole(upperBound);
+
+        static bool IsWhole(DateTimeOffset? bound) => bound is not { } instant || instant.UtcTicks % TimeSpan.TicksPerMillisecond == 0;
     }
 
     /// <summary>Gets the bucket label.</summary>

@@ -16,7 +16,7 @@ public sealed class BbqOsqCodecTests : IClassFixture<TestDirectoryFixture>
     public BbqOsqCodecTests(TestDirectoryFixture fixture) => _fixture = fixture;
 
     [Fact]
-    public void WriteAndRead_V3BodyHasLockedArraysAndPreservesCanonicalRows()
+    public void Read_HistoricalV3BodyHasLockedArraysAndPreservesCanonicalRows()
     {
         const int docCount = 5;
         const int dimension = 129;
@@ -107,8 +107,6 @@ public sealed class BbqOsqCodecTests : IClassFixture<TestDirectoryFixture>
     {
         const int docCount = 1;
         const int dimension = 128;
-        int[] ids = [0];
-        var vectors = new Dictionary<int, ReadOnlyMemory<float>> { [0] = NormalisedVector(dimension, 101) };
         string path = TempFile("bbq_osq_corrupt.vq");
         HistoricalBbqVectorFixtures.CopyOsq(path, docCount, dimension);
 
@@ -124,8 +122,21 @@ public sealed class BbqOsqCodecTests : IClassFixture<TestDirectoryFixture>
         File.WriteAllBytes(path, bytes);
         Assert.Throws<InvalidDataException>(() => QuantisedVectorReader.Open(path));
 
-        File.WriteAllBytes(path, validBytes.AsSpan(0, validBytes.Length - 1).ToArray());
-        Assert.ThrowsAny<Exception>(() => QuantisedVectorReader.Open(path));
+        // A sound frame around a body that is one byte short, so only the body reader can notice.
+        File.WriteAllBytes(path, validBytes);
+        byte[] body;
+        using (var input = new IndexInput(path))
+        using (var frame = CodecFileReader.Open(input, CodecCatalog.Default.GetFile("leancorpus.vectors.quantised")))
+            body = frame.ReadBody();
+        string shortPath = TempFile("bbq_osq_short.vq");
+        foreach (int length in new[] { body.Length, body.Length - 1 })
+        {
+            CodecFileWriter.WriteAtomically(shortPath, "leancorpus.vectors.quantised", 3, false, output => output.WriteBytes(body.AsSpan(0, length)));
+            if (length == body.Length)
+                QuantisedVectorReader.Open(shortPath).Dispose();
+            else
+                Assert.Throws<InvalidDataException>(() => QuantisedVectorReader.Open(shortPath));
+        }
     }
 
     [Fact]

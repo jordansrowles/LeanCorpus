@@ -44,11 +44,16 @@ public sealed class LeanCorpusDefaultsExpansionTests
             Assert.Equal(IndexOpenCompatibilityMode.Strict, writer.CompatibilityMode);
             Assert.Equal(FieldCompressionPolicy.Deflate, writer.CompressionPolicy);
             Assert.Equal(16, writer.StoredFieldBlockSize);
+#pragma warning disable CS0618 // The ignored setting must stay accepted until 5.0.
             Assert.Equal(128, writer.PostingsSkipInterval);
+#pragma warning restore CS0618
             Assert.Equal(10, writer.MergeThreshold);
             Assert.Equal(512, writer.BKDMaxLeafSize);
+#pragma warning disable CS0618 // The ignored setting must stay accepted until 5.0.
             Assert.Equal(4_096, writer.AnalyserInternCacheSize);
+#pragma warning restore CS0618
             Assert.Equal(0, writer.MaxTokensPerDocument);
+            Assert.Equal(100, writer.RepeatedValuePositionGap);
             Assert.Equal(TokenBudgetPolicy.Truncate, writer.TokenBudgetPolicy);
             Assert.Equal(0, writer.MergeThrottleSegments);
             Assert.Equal(1, writer.MaxConcurrentMerges);
@@ -80,6 +85,9 @@ public sealed class LeanCorpusDefaultsExpansionTests
             Assert.Equal(256, searcher.MaxCachedSegmentReaders);
             Assert.Equal(256L * 1024 * 1024, searcher.MaxCachedSegmentReaderBytes);
             Assert.False(searcher.EnableBlockMaxWand);
+            Assert.Equal(FileCheckMode.Background, searcher.FileCheckMode);
+            Assert.Equal(100, searcher.FileCheckMegabytesPerSecond);
+            Assert.Equal(DamagedFilePolicy.Report, searcher.DamagedFilePolicy);
             Assert.Null(searcher.SlowQueryLog);
             Assert.Null(searcher.SearchAnalytics);
 
@@ -115,10 +123,15 @@ public sealed class LeanCorpusDefaultsExpansionTests
                 options.IndexWriter.DurableCommits = false;
                 options.IndexWriter.CompressionPolicy = FieldCompressionPolicy.None;
                 options.IndexWriter.StoredFieldBlockSize = 32;
+#pragma warning disable CS0618 // The ignored setting must stay accepted until 5.0.
                 options.IndexWriter.PostingsSkipInterval = 64;
+#pragma warning restore CS0618
                 options.IndexWriter.BKDMaxLeafSize = 1_024;
+#pragma warning disable CS0618 // The ignored setting must stay accepted until 5.0.
                 options.IndexWriter.AnalyserInternCacheSize = 128;
+#pragma warning restore CS0618
                 options.IndexWriter.MaxTokensPerDocument = 10;
+                options.IndexWriter.RepeatedValuePositionGap = 7;
                 options.IndexWriter.TokenBudgetPolicy = TokenBudgetPolicy.Reject;
                 options.IndexWriter.MergeThreshold = 7;
                 options.IndexWriter.MergeThrottleSegments = 3;
@@ -153,10 +166,15 @@ public sealed class LeanCorpusDefaultsExpansionTests
             Assert.False(config.DurableCommits);
             Assert.Equal(FieldCompressionPolicy.None, config.CompressionPolicy);
             Assert.Equal(32, config.StoredFieldBlockSize);
+#pragma warning disable CS0618 // The ignored setting must stay accepted until 5.0.
             Assert.Equal(64, config.PostingsSkipInterval);
+#pragma warning restore CS0618
             Assert.Equal(1_024, config.BKDMaxLeafSize);
+#pragma warning disable CS0618 // The ignored setting must stay accepted until 5.0.
             Assert.Equal(128, config.AnalyserInternCacheSize);
+#pragma warning restore CS0618
             Assert.Equal(10, config.MaxTokensPerDocument);
+            Assert.Equal(7, config.RepeatedValuePositionGap);
             Assert.Equal(TokenBudgetPolicy.Reject, config.TokenBudgetPolicy);
             Assert.Equal(7, config.MergeThreshold);
             Assert.Equal(3, config.MergeThrottleSegments);
@@ -189,6 +207,9 @@ public sealed class LeanCorpusDefaultsExpansionTests
                 options.IndexSearcher.ParallelSearch = true;
                 options.IndexSearcher.MaxConcurrency = 3;
                 options.IndexSearcher.EnableBlockMaxWand = true;
+                options.IndexSearcher.FileCheckMode = FileCheckMode.Off;
+                options.IndexSearcher.FileCheckMegabytesPerSecond = 7;
+                options.IndexSearcher.DamagedFilePolicy = DamagedFilePolicy.FailSearches;
                 options.IndexSearcher.MaxCachedSegmentReaders = 12;
                 options.IndexSearcher.MaxCachedSegmentReaderBytes = 12L * 1024 * 1024;
                 options.IndexSearcher.QueryCache.Enabled = true;
@@ -202,6 +223,9 @@ public sealed class LeanCorpusDefaultsExpansionTests
             Assert.True(config.SearcherConfig.ParallelSearch);
             Assert.Equal(3, config.SearcherConfig.MaxConcurrency);
             Assert.True(config.SearcherConfig.EnableBlockMaxWand);
+            Assert.Equal(FileCheckMode.Off, config.SearcherConfig.FileCheckMode);
+            Assert.Equal(7, config.SearcherConfig.FileCheckMegabytesPerSecond);
+            Assert.Equal(DamagedFilePolicy.FailSearches, config.SearcherConfig.DamagedFilePolicy);
             Assert.Equal(12, config.SearcherConfig.MaxCachedSegmentReaders);
             Assert.Equal(12L * 1024 * 1024, config.SearcherConfig.MaxCachedSegmentReaderBytes);
             Assert.True(config.SearcherConfig.EnableQueryCache);
@@ -583,11 +607,21 @@ public sealed class LeanCorpusDefaultsExpansionTests
     {
         RunWithRestoredSnapshot(() =>
         {
-            var first = Task.Run(() => LeanCorpusDefaults.Configure(static options =>
-                options.IndexWriter.RamBufferSizeMB = 123));
-            var second = Task.Run(() => LeanCorpusDefaults.Configure(static options =>
-                options.IndexWriter.MaxBufferedDocs = 456));
-            Task.WaitAll(first, second);
+            using var entered = new ManualResetEventSlim();
+            using var release = new ManualResetEventSlim();
+            using var first = new DedicatedThreadOperation(() => LeanCorpusDefaults.Configure(options =>
+            {
+                options.IndexWriter.RamBufferSizeMB = 123;
+                entered.Set();
+                release.Wait();
+            }), "defaults-first");
+            entered.Wait(TestContext.Current.CancellationToken);
+            using var second = new DedicatedThreadOperation(() => LeanCorpusDefaults.Configure(static options =>
+                options.IndexWriter.MaxBufferedDocs = 456), "defaults-second");
+            try { second.WaitUntilBlocked("The second update did not wait for the first."); }
+            finally { release.Set(); }
+            first.Join();
+            second.Join();
 
             var config = new IndexWriterConfig();
             Assert.Equal(123, config.RamBufferSizeMB);
@@ -610,9 +644,11 @@ public sealed class LeanCorpusDefaultsExpansionTests
             }));
 
             entered.Wait();
-            var reset = Task.Run(LeanCorpusDefaults.Reset);
-            release.Set();
-            Task.WaitAll(configure, reset);
+            using var reset = new DedicatedThreadOperation(LeanCorpusDefaults.Reset, "defaults-reset");
+            try { reset.WaitUntilBlocked("Reset did not wait for the update in progress."); }
+            finally { release.Set(); }
+            configure.Wait();
+            reset.Join();
 
             Assert.Equal(10_000, new IndexWriterConfig().MaxBufferedDocs);
         });

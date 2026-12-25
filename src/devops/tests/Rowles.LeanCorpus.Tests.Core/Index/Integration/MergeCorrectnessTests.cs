@@ -33,55 +33,31 @@ public sealed class MergeCorrectnessTests : IClassFixture<TestDirectoryFixture>
         return path;
     }
 
-    /// <summary>
-    /// Verifies the Delete In Multiple Segments: Then Merge All Deleted Docs Gone scenario.
-    /// </summary>
     [Fact(DisplayName = "Delete In Multiple Segments: Then Merge All Deleted Docs Gone")]
     public void DeleteInMultipleSegments_ThenMerge_AllDeletedDocsGone()
     {
-        // Arrange: create many 1-doc segments to trigger tiered merge (threshold=10),
-        // delete specific docs, then add enough commits to trigger merge.
-        var dir = new MMapDirectory(SubDir("merge_multi_delete"));
-        var config = new IndexWriterConfig { MaxBufferedDocs = 1 };
-
-        using (var writer = new IndexWriter(dir, config))
+        using var dir = new MMapDirectory(SubDir("merge_multi_delete"));
+        using (var writer = new IndexWriter(dir, new IndexWriterConfig { MaxBufferedDocs = 1, MergePolicy = NoMergePolicy.Instance }))
         {
-            // Create 12 single-doc segments, each auto-flushed
             for (int i = 0; i < 12; i++)
-            {
-                var doc = new LeanDocument();
-                doc.Add(new TextField("id", $"doc{i}"));
-                doc.Add(new TextField("body", "common content here"));
-                writer.AddDocument(doc);
-            }
+                writer.AddDocument(MakeDoc($"doc{i}", "common content here"));
             writer.Commit();
-            _output.WriteLine("Committed 12 single-doc segments");
+            Assert.Equal(12, writer.CommittedSegments.Count);
 
-            // Delete two docs
             writer.DeleteDocuments(new TermQuery("id", "doc3"));
             writer.DeleteDocuments(new TermQuery("id", "doc7"));
-            writer.Commit();
-            _output.WriteLine("Deleted doc3 and doc7, merge should be triggered");
+            writer.ForceMerge(1);
 
-            // Another commit to allow background merge to settle
-            Thread.Sleep(500);
-            writer.Commit();
+            var merged = Assert.Single(writer.CommittedSegments);
+            Assert.Equal((10, 10), (merged.DocCount, merged.LiveDocCount));
         }
 
-        // Assert: search should find 10 docs, not 12
         using var searcher = new IndexSearcher(dir);
-        var results = searcher.Search(new TermQuery("body", "common"), 20, TestContext.Current.CancellationToken);
+        Assert.Equal(10, Hits(new TermQuery("body", "common")));
+        for (int i = 0; i < 12; i++)
+            Assert.Equal(i is 3 or 7 ? 0 : 1, Hits(new TermQuery("id", $"doc{i}")));
 
-        _output.WriteLine($"After delete+merge: {results.TotalHits} docs match 'common'");
-        Assert.Equal(10, results.TotalHits);
-
-        // Verify specific deletions
-        var deletedA = searcher.Search(new TermQuery("id", "doc3"), 10, TestContext.Current.CancellationToken);
-        var deletedB = searcher.Search(new TermQuery("id", "doc7"), 10, TestContext.Current.CancellationToken);
-        _output.WriteLine($"  doc3 hits: {deletedA.TotalHits} (expected 0)");
-        _output.WriteLine($"  doc7 hits: {deletedB.TotalHits} (expected 0)");
-        Assert.Equal(0, deletedA.TotalHits);
-        Assert.Equal(0, deletedB.TotalHits);
+        int Hits(Query query) => searcher.Search(query, 20, TestContext.Current.CancellationToken).TotalHits;
     }
 
     /// <summary>
@@ -128,28 +104,34 @@ public sealed class MergeCorrectnessTests : IClassFixture<TestDirectoryFixture>
     }
 
     [Fact(DisplayName = "Background merge does not publish a document deleted while it is running")]
-    public async Task BackgroundMerge_DoesNotResurrectDeleteCommittedDuringMerge()
+    public void BackgroundMerge_DoesNotResurrectDeleteCommittedDuringMerge()
     {
-        var dir = new MMapDirectory(SubDir("background_merge_delete_race"));
-        var config = new IndexWriterConfig
+        using var dir = new MMapDirectory(SubDir("background_merge_delete_race"));
+        using var writer = new IndexWriter(dir, new IndexWriterConfig
         {
-            MaxBufferedDocs = 1,
+            MaxBufferedDocs = 12,
             MergePolicy = new TieredMergePolicy(2),
             MaxConcurrentMerges = 1
+        });
+        int merges = 0;
+        using var hooks = new WriterTestHooks(writer);
+        hooks.MergeCheckpoint = stage =>
+        {
+            // The merge has already copied the document when its deletion is committed.
+            if (stage != "stored" || Interlocked.Increment(ref merges) != 1)
+                return;
+            writer.DeleteDocuments(new TermQuery("id", "doc-0"));
+            writer.Commit();
         };
 
-        using var writer = new IndexWriter(dir, config);
         for (int i = 0; i < 24; i++)
-            writer.AddDocument(MakeDoc($"doc-{i}", LargeBody(i)));
+            writer.AddDocument(MakeDoc($"doc-{i}", "payload"));
+        writer.Commit();
+        writer.WaitForMerges(TestContext.Current.CancellationToken);
         writer.Commit();
 
-        writer.DeleteDocuments(new TermQuery("id", "doc-0"));
-        writer.Commit();
-        var merge = writer.MergeTask;
-        if (merge is not null)
-            await merge.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
-        writer.Commit();
-
+        Assert.True(merges >= 1, "No merge ran.");
+        Assert.Single(writer.CommittedSegments);
         using var searcher = new IndexSearcher(dir);
         Assert.Equal(0, searcher.Search(new TermQuery("id", "doc-0"), 1, TestContext.Current.CancellationToken).TotalHits);
         Assert.Equal(23, searcher.Search(new TermQuery("body", "payload"), 24, TestContext.Current.CancellationToken).TotalHits);

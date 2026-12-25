@@ -518,6 +518,9 @@ public sealed class IndexWriterDisposeTests : IClassFixture<TestDirectoryFixture
             var failure = Record.Exception(() => writer.Dispose());
             Assert.True(failure is IOException or UnauthorizedAccessException,
                 $"Expected a filesystem failure, got {failure?.GetType().FullName ?? "no exception"}.");
+            // Windows reports only that access was denied, without the path.
+            if (!OperatingSystem.IsWindows())
+                Assert.Contains("seg_0.seg", failure!.Message, StringComparison.Ordinal);
         }
         finally
         {

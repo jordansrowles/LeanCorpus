@@ -45,7 +45,7 @@ public sealed class CompoundFileWriterTests : IDisposable
         using (var stream = File.OpenRead(Path.Combine(_path, destination)))
         using (var reader = new BinaryReader(stream, Encoding.UTF8))
         {
-            Assert.Equal(CompoundFileWriter.Magic, reader.ReadInt32());
+            Assert.Equal(0x5346434C, reader.ReadInt32());
             Assert.Equal(1, reader.ReadInt32());
             Assert.Equal(2, reader.ReadInt32());
             foreach (string name in names)

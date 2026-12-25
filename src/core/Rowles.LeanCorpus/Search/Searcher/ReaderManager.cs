@@ -13,6 +13,9 @@ public sealed class ReaderManager<TReader> : IDisposable
     private readonly TimeSpan _refreshInterval;
     private readonly Lock _lock = new();
     private readonly Lock _refreshLock = new();
+    // Readers that a refresh is closing without a lock. Disposal waits for them. Guarded by _lock.
+    private readonly List<ClosingReader> _closing = [];
+    private bool _closed;
     private readonly CancellationTokenSource _cts = new();
     private readonly List<ReaderRef> _readers = [];
     private volatile ReaderRef _current;
@@ -109,17 +112,10 @@ public sealed class ReaderManager<TReader> : IDisposable
     public void Release(TReader reader)
     {
         ArgumentNullException.ThrowIfNull(reader);
+        ReaderRef? held;
         lock (_lock)
-        {
-            foreach (var candidate in _readers)
-            {
-                if (ReferenceEquals(candidate.Reader, reader))
-                {
-                    candidate.ReleaseLease();
-                    return;
-                }
-            }
-        }
+            held = _readers.Find(candidate => ReferenceEquals(candidate.Reader, reader));
+        held?.ReleaseLease();
     }
 
     /// <summary>Acquires a reader matching the supplied predicate, or returns <c>false</c> when none is retained.</summary>
@@ -127,11 +123,19 @@ public sealed class ReaderManager<TReader> : IDisposable
     {
         ArgumentNullException.ThrowIfNull(predicate);
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-        lock (_lock)
+        ReaderRef newest;
+        do
         {
-            for (int i = _readers.Count - 1; i >= 0; i--)
+            ReaderRef[] readers;
+            lock (_lock)
             {
-                var candidate = _readers[i];
+                newest = _current;
+                readers = [.. _readers];
+            }
+
+            for (int i = readers.Length - 1; i >= 0; i--)
+            {
+                var candidate = readers[i];
                 if (!candidate.TryAcquire(allowRetired: true))
                     continue;
                 bool matches;
@@ -150,6 +154,8 @@ public sealed class ReaderManager<TReader> : IDisposable
                 return true;
             }
         }
+        // A refresh may have closed these readers and published one that matches.
+        while (!ReferenceEquals(newest, _current));
 
         lease = default;
         return false;
@@ -164,6 +170,36 @@ public sealed class ReaderManager<TReader> : IDisposable
 
     private bool TryRefresh(bool background)
     {
+        // Closing a searcher waits for its file check, whose damage callback may use this manager. So may the event's
+        // subscribers. Both therefore happen while no lock is held.
+        bool refreshed = TryRefresh(background, out var unused, out var failure);
+        try
+        {
+            unused?.Reader.Retire();
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            failure = RecordRefreshFailure(ex);
+        }
+        finally
+        {
+            if (unused is not null)
+            {
+                lock (_lock)
+                    _closing.Remove(unused);
+                unused.Done.Set();
+            }
+        }
+
+        if (failure is not null)
+            ReportRefreshFailure(failure);
+        return refreshed;
+    }
+
+    private bool TryRefresh(bool background, out ClosingReader? unused, out ReaderRefreshFailedEventArgs? failure)
+    {
+        unused = null;
+        failure = null;
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         lock (_refreshLock)
         {
@@ -183,15 +219,18 @@ public sealed class ReaderManager<TReader> : IDisposable
                 var next = new ReaderRef(replacement, this);
                 lock (_lock)
                 {
+                    _readers.Add(next);
                     if (Volatile.Read(ref _disposed) != 0)
                     {
-                        next.Retire();
+                        // Disposal is waiting for the refresh lock and closes this reader with the others, unless the
+                        // refresh factory itself disposed the manager.
+                        if (_closed)
+                            unused = StartClosing(next);
                         return false;
                     }
 
-                    _readers.Add(next);
                     _current = next;
-                    current.Retire();
+                    unused = StartClosing(current);
                 }
 
                 Interlocked.Increment(ref _refreshes);
@@ -202,7 +241,7 @@ public sealed class ReaderManager<TReader> : IDisposable
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
             {
-                RecordRefreshFailure(ex);
+                failure = RecordRefreshFailure(ex);
                 return false;
             }
         }
@@ -244,16 +283,41 @@ public sealed class ReaderManager<TReader> : IDisposable
         // A cancelled delay's continuation may still be queued on a busy ThreadPool.
         // Drain executing refreshes instead of waiting for that idle continuation.
         // TryRefresh uses this same lock and rejects work once disposal has begun.
+        ReaderRef[] readers;
+        ClosingReader[] closing;
         lock (_refreshLock)
         {
             _cts.Dispose();
             lock (_lock)
             {
-                foreach (var reader in _readers.ToArray())
-                    reader.Retire();
+                readers = [.. _readers];
+                closing = [.. _closing];
+                _closed = true;
             }
         }
+
+        foreach (var reader in readers)
+            reader.Retire();
+
+        // Closing a searcher waits for its file check. If this is that check's damage callback, it must not wait in turn.
+        if (Index.FileContentChecker.IsCheckThread)
+            return;
+        foreach (var reader in closing)
+        {
+            if (reader.Thread != Thread.CurrentThread)
+                reader.Done.Wait(CancellationToken.None);
+        }
     }
+
+    // Called with _lock held.
+    private ClosingReader StartClosing(ReaderRef reader)
+    {
+        var closing = new ClosingReader(reader, Thread.CurrentThread, new ManualResetEventSlim());
+        _closing.Add(closing);
+        return closing;
+    }
+
+    private sealed record ClosingReader(ReaderRef Reader, Thread Thread, ManualResetEventSlim Done);
 
     private async Task RefreshLoop(CancellationToken cancellationToken)
     {
@@ -272,13 +336,17 @@ public sealed class ReaderManager<TReader> : IDisposable
         catch (ObjectDisposedException) when (Volatile.Read(ref _disposed) != 0) { }
     }
 
-    private void RecordRefreshFailure(Exception exception)
+    private ReaderRefreshFailedEventArgs RecordRefreshFailure(Exception exception)
     {
         _lastRefreshError = exception;
         Interlocked.Exchange(ref _lastRefreshErrorAtTicks, DateTime.UtcNow.Ticks);
         Interlocked.Increment(ref _refreshFailures);
-        long consecutive = Interlocked.Increment(ref _consecutiveFailures);
-        try { RefreshFailed?.Invoke(this, new ReaderRefreshFailedEventArgs(exception, consecutive)); }
+        return new ReaderRefreshFailedEventArgs(exception, Interlocked.Increment(ref _consecutiveFailures));
+    }
+
+    private void ReportRefreshFailure(ReaderRefreshFailedEventArgs failure)
+    {
+        try { RefreshFailed?.Invoke(this, failure); }
         catch (Exception subscriberException)
         {
             Diagnostics.LeanCorpusActivitySource.TraceSwallowed(subscriberException, "reader-refresh-failed event subscriber");
@@ -330,10 +398,16 @@ public sealed class ReaderManager<TReader> : IDisposable
 
         private void DisposeReader()
         {
-            Reader.Dispose();
-            Interlocked.Increment(ref _owner._disposedReaders);
-            lock (_owner._lock)
-                _owner._readers.Remove(this);
+            try
+            {
+                Reader.Dispose();
+                Interlocked.Increment(ref _owner._disposedReaders);
+            }
+            finally
+            {
+                lock (_owner._lock)
+                    _owner._readers.Remove(this);
+            }
         }
     }
 }
