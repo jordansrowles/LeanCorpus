@@ -38,7 +38,8 @@ public sealed class SearchAndInspectionTests
                 new QueryStringDefinition("guide"),
                 Facets: [new FacetDefinition("categories", "category", FacetKind.Terms, 10)]))).Value!;
             Assert.Equal(2, faceted.TotalHits);
-            Assert.Equal(2, Assert.Single(Assert.Single(faceted.Facets!).Buckets).Count);
+            var bucket = Assert.Single(Assert.Single(faceted.Facets!).Buckets);
+            Assert.Equal(("guide", 2L), (bucket.Key, bucket.Count));
             Assert.True(faceted.Timing.TookMilliseconds >= 0);
         }
         finally
@@ -159,6 +160,21 @@ public sealed class SearchAndInspectionTests
             ServiceResult<SearchResponse> firstResult = await server.SearchAsync("books", request);
             Assert.True(firstResult.IsSuccess, firstResult.Failure?.Code);
             IReadOnlyList<object?> cursor = firstResult.Value!.NextSearchAfter!;
+
+            // As a client sends it back: every value is JSON, and each one may be of the wrong type.
+            string sent = System.Text.Json.JsonSerializer.Serialize(cursor);
+            object?[] received = [.. System.Text.Json.JsonDocument.Parse(sent).RootElement.EnumerateArray().Select(static item => (object?)item)];
+            Assert.True((await server.SearchAsync("books", request with { SearchAfter = received })).IsSuccess);
+            for (int position = 0; position < received.Length; position++)
+            {
+                foreach (string wrong in new[] { "true", "null", "[]", "{}", received[position]!.ToString() is { } text && double.TryParse(text, System.Globalization.CultureInfo.InvariantCulture, out _) ? "\"1\"" : "1" })
+                {
+                    object?[] changed = [.. received];
+                    changed[position] = System.Text.Json.JsonDocument.Parse(wrong).RootElement;
+                    var refused = await server.SearchAsync("books", request with { SearchAfter = changed });
+                    Assert.Equal((position, wrong, false), (position, wrong, refused.IsSuccess));
+                }
+            }
 
             ServiceResult<SearchResponse> wrongLength = await server.SearchAsync("books", request with { SearchAfter = cursor.Take(cursor.Count - 1).ToArray() });
             Assert.Equal("invalid_search_after", wrongLength.Failure?.Code);
