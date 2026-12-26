@@ -37,6 +37,9 @@ public sealed class BrowserTestWorkflowContractTests
         Assert.Contains("server-orchard", targets.Select(static target => target.Suite), StringComparer.OrdinalIgnoreCase);
         Assert.DoesNotContain("server-orchard-functional", targets.Select(static target => target.Suite), StringComparer.OrdinalIgnoreCase);
         Assert.DoesNotContain("docs-site", targets.Select(static target => target.Suite), StringComparer.OrdinalIgnoreCase);
+        Assert.All(targets, static target => Assert.False(target.RequiresBrowser, target.Suite));
+        Assert.Equal(["browser", "docs-site", "server-orchard-functional"], configuration.TestSuites
+            .Where(static suite => suite.Value.RequiresBrowser).Select(static suite => suite.Key).Order(StringComparer.Ordinal));
     }
 
     [Theory]
@@ -261,6 +264,7 @@ public sealed class BrowserTestWorkflowContractTests
         Assert.Equal("inputs.selection == ''", GetJobCondition(build, "platform-smoke"));
         Assert.Equal("inputs.selection == ''", GetJobCondition(build, "managed-devops-foundation"));
         string pr = Read("pull-request");
+        Assert.Matches(new Regex("(?m)^on:\\s*\\n(?:  .*\\n|\\s*\\n)*?  pull_request:", RegexOptions.CultureInvariant, RegexMatchTimeoutPolicy.MatchTimeout), pr.ReplaceLineEndings("\n"));
         Assert.Contains("github.event.pull_request.base.sha", pr, StringComparison.Ordinal);
         Assert.Contains("github.event.pull_request.head.sha", pr, StringComparison.Ordinal);
         Assert.Contains("test affected --range", build, StringComparison.Ordinal);

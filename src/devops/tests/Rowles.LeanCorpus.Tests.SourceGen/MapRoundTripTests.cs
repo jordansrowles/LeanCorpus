@@ -16,8 +16,17 @@ public sealed class MapRoundTripTests
         var map = ProductIndex.Map;
         Assert.NotNull(map);
         Assert.Equal("Product", map.DocumentName);
-        Assert.Contains(map.Fields, f => f.Name == "id" && f.IsRequired);
-        Assert.Contains(map.Fields, f => f.Name == "title" && !f.IsRequired);
+        Assert.Equal(
+            [
+                "id String stored=True indexed=True required=True None",
+                "title Text stored=True indexed=True required=False None",
+                "tag Text stored=True indexed=True required=False None",
+                "price Numeric stored=True indexed=True required=True None",
+                "count Int64 stored=True indexed=True required=False None",
+                "at Numeric stored=True indexed=True required=True UnixMilliseconds",
+                "amount Stored stored=True indexed=False required=True DecimalAsString",
+                "blob Binary stored=True indexed=False required=False None",
+            ], map.Fields.Select(static f => $"{f.Name} {f.FieldType} stored={f.IsStored} indexed={f.IsIndexed} required={f.IsRequired} {f.NumericEncoding}"));
     }
 
     [Fact]
@@ -118,8 +127,21 @@ public sealed class MapRoundTripTests
     [Fact]
     public void FromStoredDocument_throws_when_required_field_missing()
     {
-        var snapshot = StoredDocument.Empty;
-        Assert.Throws<InvalidOperationException>(() => ProductIndex.FromStoredDocument(snapshot));
+        var stored = new Dictionary<string, IReadOnlyList<string>>
+        {
+            ["id"] = ["p-1"],
+            ["price"] = ["19.95"],
+            ["at"] = ["1718454645000"],
+            ["amount"] = ["100.50"]
+        };
+        Assert.Equal("p-1", ProductIndex.FromStoredDocument(StoredDocument.Create(stored, null)).Id);
+
+        foreach (string missing in stored.Keys)
+        {
+            var rest = stored.Where(field => field.Key != missing).ToDictionary(static field => field.Key, static field => field.Value);
+            var exception = Assert.Throws<InvalidOperationException>(() => ProductIndex.FromStoredDocument(StoredDocument.Create(rest, null)));
+            Assert.Equal("Missing required stored field: " + missing, exception.Message.TrimEnd('.'));
+        }
     }
 
     [Fact]
@@ -150,20 +172,20 @@ public sealed class MapRoundTripTests
         Assert.Null(revived.Aliases);
     }
 
-    [Fact]
-    public void FromStoredDocument_round_trips_geo_location()
+    [Theory]
+    [InlineData("51.5074,-0.1278", 51.5074, -0.1278)]
+    [InlineData("-51.7,-57.85", -51.7, -57.85)]
+    [InlineData("0,179.5", 0, 179.5)]
+    public void FromStoredDocument_round_trips_geo_location(string value, double latitude, double longitude)
     {
-        var stored = new Dictionary<string, IReadOnlyList<string>>
-        {
-            ["id"] = new[] { "p-1" },
-            ["loc"] = new[] { "51.5074,-0.1278" }
-        };
-        var snapshot = StoredDocument.Create(stored, null);
+        var revived = GeoProductIndex.FromStoredDocument(StoredGeo(value));
 
-        var revived = GeoProductIndex.FromStoredDocument(snapshot);
-
-        Assert.Equal(new LeanGeoLocation(51.5074, -0.1278), revived.Location);
+        Assert.Equal(new LeanGeoLocation(latitude, longitude), revived.Location);
+        Assert.Equal(value, Assert.Single(GeoProductIndex.ToDocument(revived).Fields.OfType<GeoPointField>()).Value);
     }
+
+    private static StoredDocument StoredGeo(string value) => StoredDocument.Create(
+        new Dictionary<string, IReadOnlyList<string>> { ["id"] = ["p-1"], ["loc"] = [value] }, null);
 
     [Fact]
     public void FromStoredDocument_preserves_null_optional_geo_location()
@@ -179,18 +201,17 @@ public sealed class MapRoundTripTests
         Assert.Null(revived.Location);
     }
 
-    [Fact]
-    public void FromStoredDocument_throws_for_malformed_geo_payload()
-    {
-        var stored = new Dictionary<string, IReadOnlyList<string>>
-        {
-            ["id"] = new[] { "p-1" },
-            ["loc"] = new[] { "not-a-geo-point" }
-        };
-        var snapshot = StoredDocument.Create(stored, null);
-
-        Assert.Throws<FormatException>(() => GeoProductIndex.FromStoredDocument(snapshot));
-    }
+    [Theory]
+    [InlineData("not-a-geo-point")]
+    [InlineData("51.5")]
+    [InlineData("51.5,not-a-number")]
+    [InlineData("not-a-number,0.1")]
+    [InlineData("51.5,")]
+    [InlineData(",0.1")]
+    [InlineData("51.5,0.1,2")]
+    [InlineData("")]
+    public void FromStoredDocument_throws_for_malformed_geo_payload(string value)
+        => Assert.Throws<FormatException>(() => GeoProductIndex.FromStoredDocument(StoredGeo(value)));
 
     [Fact]
     public void FromStoredDocument_round_trips_DateOnly_and_TimeOnly()

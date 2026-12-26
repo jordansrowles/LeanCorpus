@@ -30,11 +30,7 @@ public sealed class AnalyserPipelineTests
         var tokens = matSink.Tokens;
         var texts = tokens.Select(t => t.Text).ToList();
 
-        Assert.DoesNotContain("the", texts); // stop word removed
-        Assert.Contains("quick", texts);     // lowercased
-        Assert.Contains("brown", texts);
-        Assert.Contains("fox", texts);
-        Assert.Contains("jumps", texts);
+        Assert.Equal(["quick", "brown", "fox", "jumps"], texts);
     }
 
     /// <summary>
@@ -54,7 +50,7 @@ public sealed class AnalyserPipelineTests
         var tokens = matSink.Tokens;
         var texts = tokens.Select(t => t.Text).ToList();
 
-        Assert.Contains("run", texts);
+        Assert.Equal(["run", "quickli"], texts);
     }
 
     /// <summary>
@@ -87,6 +83,16 @@ public sealed class AnalyserPipelineTests
         var result = sink.Tokens;
         Assert.Single(result);
         Assert.Equal("cat", result[0].Text);
+        string[] stopWords =
+        [
+            "a", "an", "and", "are", "as", "at", "be", "but", "by", "for", "if", "in", "into", "is", "it", "no", "not", "of", "on", "or",
+            "such", "that", "the", "their", "then", "there", "these", "they", "this", "to", "was", "will", "with"
+        ];
+        Assert.Equal(stopWords, StopWordFilter.DefaultStopWords);
+        var rest = new MaterialisingTokenSink();
+        foreach (string word in stopWords.Append("cat").Concat(stopWords.Select(static word => word.ToUpperInvariant())))
+            filter.Apply(word, 0, word.Length, Token.DefaultType, 1, null, rest);
+        Assert.Equal("cat", Assert.Single(rest.Tokens).Text);
     }
     /// <summary>
     /// Verifies that <see cref="LowercaseFilter"/> implements <see cref="ISpanTokenFilter"/>
@@ -100,7 +106,7 @@ public sealed class AnalyserPipelineTests
         var sink = new MaterialisingTokenSink();
         foreach (var t in tokens) filter.Apply(t.Text.AsSpan(), t.StartOffset, t.EndOffset, t.Type, t.PositionIncrement, t.Payload, sink);
         var result = sink.Tokens;
-        Assert.Equal("hello", result[0].Text);
+        Assert.Equal("hello", Assert.Single(result).Text);
     }
 
     /// <summary>

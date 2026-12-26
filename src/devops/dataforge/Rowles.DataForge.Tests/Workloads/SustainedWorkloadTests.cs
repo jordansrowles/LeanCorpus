@@ -80,7 +80,8 @@ public sealed class SustainedWorkloadTests
                 .RunAsync(request, partial, cancellation.Token);
             Assert.Equal("Cancelled", result.Outcome);
             Assert.Equal(8, result.CommittedDocuments);
-            Assert.Equal(8, result.CommittedLogicalIds.Length);
+            string[] first = [.. Enumerable.Range(0, 8).Select(static i => $"search-{i:D8}")];
+            Assert.Equal(first, result.CommittedLogicalIds.Order(StringComparer.Ordinal));
             Assert.NotEqual(request.DocumentCount, result.VisibleDocuments);
             Assert.True(result.CancelledOperations > 0);
             Assert.Equal(24, result.CancelledOperations);
@@ -89,7 +90,7 @@ public sealed class SustainedWorkloadTests
                 await File.ReadAllBytesAsync(partial, TestContext.Current.CancellationToken), WorkloadProtocol.JsonOptions)!;
             Assert.Equal("Running", checkpoint.Outcome);
             Assert.Equal(8, checkpoint.CommittedDocuments);
-            Assert.Equal(8, checkpoint.CommittedLogicalIds.Length);
+            Assert.Equal(first, checkpoint.CommittedLogicalIds.Order(StringComparer.Ordinal));
         }
         finally
         {
@@ -101,13 +102,18 @@ public sealed class SustainedWorkloadTests
     [Fact]
     public async Task Deadline_returns_timed_out_partial_evidence()
     {
-        var request = Request("lucenenet", "ingest-throughput") with { DurationMilliseconds = 1 };
+        var request = Request("lucenenet", "ingest-throughput") with
+        {
+            Concurrency = 1, RefreshEveryDocuments = 1, DurationMilliseconds = 500
+        };
         try
         {
             var result = await new WorkloadRunner(value => new EngineWrapper(new LuceneWorkloadEngine(value), sleepOnAdd: true))
                 .RunAsync(request, cancellationToken: TestContext.Current.CancellationToken);
             Assert.Equal("TimedOut", result.Outcome);
-            Assert.True(result.CommittedDocuments < request.DocumentCount);
+            // One document takes at least 25 ms, so there is time for some and not for all 32.
+            Assert.InRange(result.CommittedDocuments, 1, 20);
+            Assert.Equal(Enumerable.Range(0, result.CommittedDocuments).Select(static i => $"search-{i:D8}"), result.CommittedLogicalIds.Order(StringComparer.Ordinal));
             Assert.True(result.CancelledOperations > 0);
             Assert.Empty(result.VerifiedLogicalIds);
         }
@@ -118,26 +124,59 @@ public sealed class SustainedWorkloadTests
     public async Task Existing_index_data_is_never_reused_or_deleted()
     {
         var request = Request("lucenenet", "ingest-throughput");
-        Directory.CreateDirectory(request.IndexPath);
-        var sentinel = Path.Combine(request.IndexPath, "sentinel.txt");
-        await File.WriteAllTextAsync(sentinel, "preserve", TestContext.Current.CancellationToken);
         try
         {
-            await Assert.ThrowsAsync<InvalidDataException>(() => new WorkloadRunner().RunAsync(request));
-            Assert.Equal("preserve", await File.ReadAllTextAsync(sentinel, TestContext.Current.CancellationToken));
+            // An index of the same engine, one file that belongs to nobody, and an empty folder in it.
+            Assert.Equal("Completed", (await new WorkloadRunner().RunAsync(request, cancellationToken: TestContext.Current.CancellationToken)).Outcome);
+            await File.WriteAllTextAsync(Path.Combine(request.IndexPath, "sentinel.txt"), "preserve", TestContext.Current.CancellationToken);
+            Directory.CreateDirectory(Path.Combine(request.IndexPath, "empty"));
+            string[] before = Contents();
+            Assert.True(before.Length > 3);
+
+            await Assert.ThrowsAsync<InvalidDataException>(() => new WorkloadRunner().RunAsync(request, cancellationToken: TestContext.Current.CancellationToken));
+
+            Assert.Equal(before, Contents());
+            Assert.True(Directory.Exists(Path.Combine(request.IndexPath, "empty")));
         }
         finally { Remove(request.IndexPath); }
+
+        string[] Contents() => [.. Directory.GetFiles(request.IndexPath, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)
+            .Select(static file => $"{file} {Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(file)))}")];
     }
 
     [Fact]
     public void Request_validation_rejects_mismatched_schema_and_budgets()
     {
         var request = Request("lucenenet", "ingest-throughput");
-        Assert.Throws<InvalidDataException>(() => WorkloadProtocol.Validate(request with { SchemaVersion = 2 }));
-        Assert.Throws<InvalidDataException>(() => WorkloadProtocol.Validate(request with { Dataset = "unknown" }));
-        Assert.Throws<InvalidDataException>(() => WorkloadProtocol.Validate(request with { SearchOperations = 1 }));
-        Assert.Throws<InvalidDataException>(() => WorkloadProtocol.Validate(request with { MemoryBudgetMiB = 1 }));
-        Assert.Throws<InvalidDataException>(() => WorkloadProtocol.Validate(request with { SourceCommit = "dirty" }));
+        WorkloadProtocol.Validate(request);
+        WorkloadRequest[] refused =
+        [
+            request with { SchemaVersion = 0 }, request with { SchemaVersion = 2 },
+            request with { Scenario = "unknown" }, request with { Engine = "unknown" }, request with { Dataset = "unknown" }, request with { DatasetVersion = 2 },
+            request with { DocumentCount = 1 }, request with { DocumentCount = 100_001 },
+            request with { Concurrency = 0 }, request with { Concurrency = 33 },
+            request with { SearchArrivalRatePerSecond = -1 }, request with { SearchArrivalRatePerSecond = 100_001 },
+            request with { QueueCapacity = 0 }, request with { QueueCapacity = 4097 },
+            request with { RefreshEveryDocuments = 0 },
+            request with { DurationMilliseconds = 0 }, request with { DurationMilliseconds = 3_600_001 },
+            request with { MemoryBudgetMiB = 127 }, request with { MemoryBudgetMiB = 65_537 },
+            request with { SearchOperations = 1 }, request with { Scenario = "search-readonly" },
+            request with { Scenario = "search-readonly", SearchOperations = 1_000_001 },
+            request with { Durability = "none" },
+            request with { SourceCommit = "dirty" }, request with { SourceCommit = new string('g', 40) }, request with { SourceCommit = new string('a', 41) },
+            request with { IndexPath = "relative" },
+        ];
+        Assert.All(refused, static bad => Assert.Throws<InvalidDataException>(() => WorkloadProtocol.Validate(bad)));
+
+        WorkloadRequest[] accepted =
+        [
+            request with { DocumentCount = 2 }, request with { DocumentCount = 100_000 },
+            request with { Concurrency = 1 }, request with { Concurrency = 32 },
+            request with { QueueCapacity = 4096 }, request with { DurationMilliseconds = 1 }, request with { DurationMilliseconds = 3_600_000 },
+            request with { MemoryBudgetMiB = 128 }, request with { MemoryBudgetMiB = 65_536 },
+            request with { Scenario = "search-readonly", SearchOperations = 1_000_000, SearchArrivalRatePerSecond = 100_000 },
+        ];
+        Assert.All(accepted, WorkloadProtocol.Validate);
     }
 
     private static WorkloadRequest Request(string engine, string scenario) => new()

@@ -1,3 +1,5 @@
+using Rowles.LeanCorpus.Store;
+using Rowles.LeanCorpus.Index.Indexer;
 using Microsoft.Extensions.DependencyInjection;
 using Rowles.LeanCorpus.DependencyInjection;
 using Rowles.LeanCorpus.Document;
@@ -122,11 +124,12 @@ public sealed class LeanCorpusDependencyInjectionTests : IDisposable
         Assert.Same(provider, services.GetRequiredService<ILeanCorpusIndexFactory>());
         Assert.Equal(["products", "audit"], provider.Names);
 
-        LeanCorpusIndexReference[] concurrent = await Task.WhenAll(Enumerable.Range(0, 8)
-            .Select(_ => provider.AcquireAsync("products", Ct).AsTask()));
-        Assert.Single(concurrent.Select(static reference => reference.RuntimeId).Distinct());
+        LeanCorpusIndexReference[] concurrent = await Task.WhenAll(Enumerable.Range(0, 16)
+            .Select(i => Task.Run(() => provider.AcquireAsync(i % 2 == 0 ? "products" : "audit", Ct).AsTask(), Ct)));
         LeanCorpusIndexReference products = concurrent[0];
-        LeanCorpusIndexReference audit = await provider.AcquireAsync("audit", Ct);
+        LeanCorpusIndexReference audit = concurrent[1];
+        for (int i = 0; i < concurrent.Length; i++)
+            Assert.Equal(concurrent[i % 2].RuntimeId, concurrent[i].RuntimeId);
         Assert.NotEqual(products.RuntimeId, audit.RuntimeId);
 
         Write(products, "kettle");
@@ -186,6 +189,10 @@ public sealed class LeanCorpusDependencyInjectionTests : IDisposable
         await using (LeanCorpusIndexHandle created = LeanCorpusIndexHandle.Open(PathOf("later"), new() { Creation = LeanCorpusIndexCreation.CreateNew }))
         {
         }
+
+        // It is there now, but somebody else writes to it.
+        using (var other = new IndexWriter(new MMapDirectory(PathOf("later")), new IndexWriterConfig()))
+            await Assert.ThrowsAsync<WriteLockException>(async () => await provider.AcquireAsync("later", Ct));
 
         LeanCorpusIndexReference later = await provider.AcquireAsync("later", Ct);
         Assert.Equal(LeanCorpusIndexState.Open, later.GetDiagnostics().State);

@@ -37,7 +37,7 @@ public sealed class BenchmarkCaseCoverageTests
                         Type = "VectorQuantisationBenchmarks",
                         Method = "LuceneNet_Baseline",
                         MethodTitle = "'Lucene.NET flat scan'",
-                        FullName = "Rowles.LeanCorpus.Benchmarks.VectorQuantisationBenchmarks.LuceneNet_Baseline(Dimension: 64, Quantisation: BBQ)",
+                        FullName = "Rowles.LeanCorpus.Benchmarks.VectorQuantisationBenchmarks.'Lucene.NET flat scan'(Dimension: 64, Quantisation: BBQ)",
                         Statistics = (object?)null,
                         Result = (object?)null
                     }
@@ -157,6 +157,13 @@ public sealed class BenchmarkCaseCoverageTests
         Assert.Equal(1, coverage.CompletedCaseCount);
         Assert.Equal(1, coverage.FailedCaseCount);
         Assert.Equal("failed", Assert.Single(coverage.Cases, item => item.DisplayInfo.Contains("Failed:", StringComparison.Ordinal)).State);
+        Assert.Equal("completed", Assert.Single(coverage.Cases, static item => item.DisplayInfo.Contains("Passed:", StringComparison.Ordinal)).State);
+
+        // The same summary after a case that is still running does not complete it.
+        string log = Path.Combine(invocationDirectory, "process.stdout.log");
+        File.WriteAllLines(log, File.ReadAllLines(log).Where(static line => !line.Contains("code 255", StringComparison.Ordinal)));
+        coverage = BenchmarkCaseCoverage.Create(directory.Path, CreateUnfilteredPlan(), [result], OutcomeKind.CommandFailure, null);
+        Assert.Equal(1, coverage.CompletedCaseCount);
     }
 
     [Fact]
@@ -372,6 +379,17 @@ public sealed class BenchmarkCaseCoverageTests
         Assert.Equal("all-with-explicit", allWithExplicit.GetProperty("selectionScope").GetString());
         Assert.DoesNotContain(allWithExplicit.GetProperty("excludedWorkloads").EnumerateArray(), workload =>
             workload.GetProperty("suiteId").GetString() == "async-index-stress");
+        // Every suite that only runs when asked for, not only this one.
+        var checkout = RepositoryPaths.Resolve(null, Directory.GetCurrentDirectory(), AppContext.BaseDirectory);
+        string[] onRequest = [.. new ConfigurationLoader(checkout.RepositoryRoot).Load().BenchmarkSuites
+            .Where(static suite => suite.Value.ExplicitOnly).Select(static suite => suite.Key).Order(StringComparer.Ordinal)];
+        Assert.Contains("async-index-nomerge", onRequest);
+        Assert.Equal(onRequest, Excluded(all, "explicit-only"));
+        Assert.Empty(Excluded(allWithExplicit, "explicit-only"));
+
+        static string[] Excluded(JsonElement coverage, string reason) => [.. coverage.GetProperty("excludedWorkloads").EnumerateArray()
+            .Where(workload => workload.GetProperty("reason").GetString() == reason)
+            .Select(static workload => workload.GetProperty("suiteId").GetString()!).Distinct().Order(StringComparer.Ordinal)];
     }
 
     [Fact]
@@ -440,10 +458,16 @@ public sealed class BenchmarkCaseCoverageTests
 
         var offender = Assert.Single(FindUnequalStorageFixtures(directory.Path));
         Assert.StartsWith("RangeBenchmarks.cs:3:", offender, StringComparison.Ordinal);
+
+        // Every other kind of directory that Lucene.NET has.
+        string[] others = ["new SimpleFSDirectory(info)", "new NIOFSDirectory(info)", "new NRTCachingDirectory(inner, 5, 60)", "new FileSwitchDirectory(names, first, second, true)", "FSDirectory.Open(info)"];
+        File.WriteAllLines(Path.Combine(directory.Path, "RangeBenchmarks.cs"),
+            ["var lean = new LeanMMapDirectory(path); // MMapDirectory", .. others.Select(static (other, i) => $"var lucene{i} = {other};")]);
+        Assert.Equal(others.Select(static (other, i) => $"RangeBenchmarks.cs:{i + 2}: var lucene{i} = {other};"), FindUnequalStorageFixtures(directory.Path));
     }
 
     private static readonly string[] UnequalLuceneDirectoryTypes =
-        ["RAMDirectory", "SimpleFSDirectory", "NIOFSDirectory"];
+        ["RAMDirectory", "SimpleFSDirectory", "NIOFSDirectory", "NRTCachingDirectory", "FileSwitchDirectory", "ByteBuffersDirectory", @"FSDirectory\.Open"];
 
     private static List<string> FindUnequalStorageFixtures(string benchmarkRoot)
     {
@@ -461,6 +485,9 @@ public sealed class BenchmarkCaseCoverageTests
             {
                 var line = lines[index];
                 if (line.TrimStart().StartsWith("//", StringComparison.Ordinal))
+                    continue;
+                // The persistence profile that compares what each engine does when nothing is set names it on purpose.
+                if (line.TrimStart().StartsWith("\"FSDirectory.Open\" =>", StringComparison.Ordinal))
                     continue;
                 foreach (var type in UnequalLuceneDirectoryTypes)
                 {

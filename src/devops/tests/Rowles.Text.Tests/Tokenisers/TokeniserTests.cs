@@ -168,4 +168,54 @@ public class TokeniserTests
         Assert.Equal(1, token.StartOffset);
         Assert.Equal(2, token.EndOffset);
     }
+
+    /// <summary>Compares every character outside the basic plane with what Unicode calls it.</summary>
+    [Fact(DisplayName = "Tokenise: Every Supplementary Character Is Part Of A Word Or Ends One")]
+    public void Tokenise_EverySupplementaryCharacter_JoinsOrSeparates()
+    {
+        for (int value = 0x10000; value <= 0x10FFFF; value++)
+        {
+            var rune = new System.Text.Rune(value);
+            string text = rune.ToString();
+            bool letterOrDigit = System.Text.Rune.IsLetterOrDigit(rune);
+            bool mark = System.Text.Rune.GetUnicodeCategory(rune) is System.Globalization.UnicodeCategory.NonSpacingMark
+                or System.Globalization.UnicodeCategory.SpacingCombiningMark or System.Globalization.UnicodeCategory.EnclosingMark;
+            // The large planes without any characters need no look at each one.
+            if (value > 0x32400 && !letterOrDigit && !mark && value % 251 != 0)
+                continue;
+
+            var between = new MaterialisingTokenSink();
+            _tokeniser.Tokenise($"a{text}b", between);
+            Assert.Equal(letterOrDigit || mark ? [$"a{text}b"] : ["a", "b"], between.Tokens.Select(static token => token.Text));
+
+            var around = new MaterialisingTokenSink();
+            _tokeniser.Tokenise($"{text}a{text}", around);
+            var word = Assert.Single(around.Tokens);
+            Assert.Equal((letterOrDigit ? 0 : 2, letterOrDigit || mark ? 5 : 3), (word.StartOffset, word.EndOffset));
+
+            var alone = new MaterialisingTokenSink();
+            _tokeniser.Tokenise(text, alone);
+            if (letterOrDigit)
+                Assert.Equal(System.Text.Rune.IsDigit(rune) ? "number" : Token.DefaultType, Assert.Single(alone.Tokens).Type);
+            else
+                Assert.Empty(alone.Tokens);
+        }
+    }
+
+    [Theory(DisplayName = "Tokenise: Half A Surrogate Pair Ends A Word Wherever It Is")]
+    [InlineData("ab<high>cd", 0, 2, 3, 5)]
+    [InlineData("ab<low>cd", 0, 2, 3, 5)]
+    [InlineData("ab<high><high>cd", 0, 2, 4, 6)]
+    [InlineData("ab<low><high>cd", 0, 2, 4, 6)]
+    [InlineData("<low>ab <high>cd<high>", 1, 3, 5, 7)]
+    public void Tokenise_HalfASurrogatePair_EndsAWord(string input, int firstStart, int firstEnd, int secondStart, int secondEnd)
+    {
+        var sink = new MaterialisingTokenSink();
+        _tokeniser.Tokenise(Halves(input), sink);
+        Assert.Equal([("ab", firstStart, firstEnd), ("cd", secondStart, secondEnd)],
+            sink.Tokens.Select(static token => (token.Text, token.StartOffset, token.EndOffset)));
+    }
+
+    /// <summary>Puts half surrogate pairs in the text of an attribute, which is stored as UTF-8 and cannot have them.</summary>
+    private static string Halves(string text) => text.Replace("<high>", "\uD800", StringComparison.Ordinal).Replace("<low>", "\uDC00", StringComparison.Ordinal);
 }
