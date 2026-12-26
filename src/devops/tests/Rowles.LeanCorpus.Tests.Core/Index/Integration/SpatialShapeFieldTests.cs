@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Rowles.LeanCorpus.Codecs.PackedBkd;
 using Rowles.LeanCorpus.Codecs.ShapeDocValues;
 using Rowles.LeanCorpus.Document;
@@ -16,6 +18,39 @@ namespace Rowles.LeanCorpus.Tests.Core.Index;
 [Area(TestArea.Index)]
 public sealed class SpatialShapeFieldTests
 {
+    [Fact(DisplayName = "Spatial shapes: A merge refuses a segment that names another kind than its shapes have")]
+    public void Merge_RefusesAKindThatTheShapesDoNotHave()
+    {
+        using var folder = RepositoryTemporaryStorage.CreateDirectory("tests", "shape-kind-");
+        string path = folder.Path;
+        using var directory = new MMapDirectory(path);
+        var config = new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance };
+        using (var writer = new IndexWriter(directory, config))
+        {
+            for (int id = 0; id < 2; id++)
+            {
+                var document = new LeanDocument();
+                document.Add(new LatLonShapeField("area", new GeoRectangle(id, id, id + 1, id + 1)));
+                writer.AddDocument(document);
+                writer.Commit();
+            }
+        }
+
+        OldIndexFormat.RemoveMetadataChecksums(path);
+        foreach (string file in Directory.GetFiles(path, "*.seg"))
+        {
+            var segment = JsonNode.Parse(File.ReadAllText(file))!.AsObject();
+            JsonNode field = Assert.Single(segment["SpatialFields"]!.AsArray())!;
+            field["Kind"] = field["Kind"]!.GetValueKind() == JsonValueKind.Number ? (int)SpatialFieldKind.XYShape : nameof(SpatialFieldKind.XYShape);
+            File.WriteAllText(file, segment.ToJsonString());
+        }
+
+        using var reopened = new IndexWriter(directory, config);
+        var refusal = Assert.Throws<InvalidDataException>(() => reopened.ForceMerge(1));
+        Assert.Contains("conflicts with segment spatial-field metadata", refusal.Message, StringComparison.Ordinal);
+        Assert.Equal(2, reopened.CommittedSegments.Count);
+    }
+
     [Fact(DisplayName = "Shape fields write stable Packed BKD values and persist spatial kinds")]
     public void ShapeFields_WriteShapePrimitivesAndFieldMetadata()
     {
