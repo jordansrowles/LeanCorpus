@@ -41,6 +41,15 @@ public sealed class IndexLifecycleStateMachineTests
         FsCheckStateMachine.ToProperty(new IndexLifecycleMachine(linq: true));
 
     [Property(
+        DisplayName = "Index lifecycle state machine answers combined queries as the model does",
+        MaxTest = 60,
+        StartSize = 1,
+        EndSize = 30,
+        Parallelism = 1)]
+    public Property Lifecycle_with_combined_queries_matches_the_model() =>
+        FsCheckStateMachine.ToProperty(new IndexLifecycleMachine(queries: true));
+
+    [Property(
         DisplayName = "Retired BBQ lifecycle remains readable and rejects every mutation attempt",
         Replay = "14854304604442296793,3998140771831394483",
         MaxTest = 20,
