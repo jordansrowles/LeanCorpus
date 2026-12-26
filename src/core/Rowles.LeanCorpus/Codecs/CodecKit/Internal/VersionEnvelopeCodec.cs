@@ -51,8 +51,13 @@ internal sealed class VersionEnvelopeCodec<TBase, TVersion> : ICodec<TBase> wher
         {
             using var envelopePathGuard = context.PushPath("{envelope}");
 
-            TVersion version = _versionCodec.Decode(ref reader, context);
-            long bodyLength = _bodyLengthCodec.Decode(ref reader, context);
+            TVersion version;
+            long bodyLength;
+            using (context.FollowedByMore())
+            {
+                version = _versionCodec.Decode(ref reader, context);
+                bodyLength = _bodyLengthCodec.Decode(ref reader, context);
+            }
 
             if (bodyLength < 0)
                 throw new CodecValidationException(
@@ -81,7 +86,7 @@ internal sealed class VersionEnvelopeCodec<TBase, TVersion> : ICodec<TBase> wher
                 var bodyReader = new SequenceReader<byte>(bodySequence);
 
                 using var pathGuard = context.PushPath($"<{caseDef.Label}>");
-                using var scope = context.EnterScope(bodyLen);
+                using var body = context.EnterBody(bodyLen);
                 using var depthGuard = context.PushDepth();
                 TBase value = caseDef.Handler.Decode(ref bodyReader, context);
 
@@ -163,6 +168,10 @@ internal sealed class VersionEnvelopeCodec<TBase, TVersion> : ICodec<TBase> wher
             matchedCase.Handler.Encode(value, scratch, context);
 
             long bodyLength = scratch.Length;
+            if (bodyLength > context.Options.MaxFrameBytes)
+                throw new LimitExceededException(
+                    CodecErrorCode.FrameTooLarge, 0, context.CurrentPath,
+                    "BodyLength", bodyLength, context.Options.MaxFrameBytes);
 
             // Write version
             _versionCodec.Encode((TVersion)matchedCase.Version, writer, context);

@@ -50,6 +50,7 @@ public static class CodecFileReader
     }
 
     /// <summary>Opens a canonical frame and validates it against one expected descriptor.</summary>
+    /// <remarks>With <paramref name="ownsInput"/>, the session closes the input, and a frame that is refused closes it too.</remarks>
     public static CodecReadSession Open(
         IndexInput input,
         CodecFileDescriptor descriptor,
@@ -57,17 +58,18 @@ public static class CodecFileReader
         bool ownsInput = false)
     {
         ArgumentNullException.ThrowIfNull(descriptor);
-        CodecFileChecksumAlgorithm requiredChecksum = descriptor.ChecksumPolicy switch
-        {
-            CodecChecksumPolicy.None => CodecFileChecksumAlgorithm.None,
-            CodecChecksumPolicy.XxHash64 => CodecFileChecksumAlgorithm.XxHash64,
-            _ => throw new ArgumentOutOfRangeException(nameof(descriptor), descriptor.ChecksumPolicy, "Unknown catalogue checksum policy."),
-        };
         var readableVersions = descriptor.SupportedVersions
             .Where(static version => version.IsReadable)
             .Select(static version => version.Version)
             .ToHashSet();
         var session = Open(input, options, descriptor.FormatId, readableVersions, ownsInput);
+        RequireChecksum(session, input, descriptor);
+        return session;
+    }
+
+    private static void RequireChecksum(CodecReadSession session, IndexInput input, CodecFileDescriptor descriptor)
+    {
+        CodecFileChecksumAlgorithm requiredChecksum = CodecFileWriter.ToFrameChecksum(descriptor.ChecksumPolicy);
         if (session.Metadata.ChecksumAlgorithm != requiredChecksum)
         {
             session.Dispose();
@@ -80,11 +82,10 @@ public static class CodecFileReader
                 formatVersion: session.Metadata.FormatVersion,
                 byteOffset: session.Metadata.BodyStart);
         }
-
-        return session;
     }
 
     /// <summary>Opens a canonical frame and validates its declared format against a catalogue.</summary>
+    /// <remarks>With <paramref name="ownsInput"/>, the session closes the input, and a frame that is refused closes it too.</remarks>
     public static CodecReadSession Open(
         IndexInput input,
         CodecCatalog catalog,
@@ -125,10 +126,12 @@ public static class CodecFileReader
                 byteOffset: session.Metadata.BodyStart);
         }
 
+        RequireChecksum(session, input, descriptor);
         return session;
     }
 
     /// <summary>Opens a canonical frame without scanning its body checksum.</summary>
+    /// <remarks>With <paramref name="ownsInput"/>, the session closes the input, and a frame that is refused closes it too.</remarks>
     public static CodecReadSession Open(
         IndexInput input,
         CodecOptions? options = null,
@@ -138,6 +141,23 @@ public static class CodecFileReader
     {
         ArgumentNullException.ThrowIfNull(input);
         options ??= CodecOptions.Default;
+        try
+        {
+            return new CodecReadSession(input, ReadFrame(input, options, expectedFormatId, supportedFormatVersions), options, ownsInput);
+        }
+        catch when (ownsInput)
+        {
+            input.Dispose();
+            throw;
+        }
+    }
+
+    private static CodecFrameMetadata ReadFrame(
+        IndexInput input,
+        CodecOptions options,
+        string? expectedFormatId,
+        IReadOnlySet<int>? supportedFormatVersions)
+    {
         long frameStart = input.Position;
         string? fileName = input.FilePath is null ? null : Path.GetFileName(input.FilePath);
         long frameLength = input.Length - frameStart;
@@ -266,8 +286,7 @@ public static class CodecFileReader
                 "Codec file checksum footer contains non-zero reserved bits.");
 
         input.Seek(bodyStart);
-        var metadata = new CodecFrameMetadata(formatId, frameVersion, formatVersion, flags, checksumAlgorithm, bodyStart, bodyLength, storedChecksum);
-        return new CodecReadSession(input, metadata, options, ownsInput);
+        return new CodecFrameMetadata(formatId, frameVersion, formatVersion, flags, checksumAlgorithm, bodyStart, bodyLength, storedChecksum);
     }
 
     private static CodecFileException Error(

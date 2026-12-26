@@ -45,7 +45,9 @@ internal sealed class ChoiceCodec<TBase, TTag> : ICodec<TBase> where TTag : notn
         var checkpoint = context.Checkpoint(ref reader);
         try
         {
-            TTag tag = _tagCodec.Decode(ref reader, context);
+            TTag tag;
+            using (context.FollowedByMore())
+                tag = _tagCodec.Decode(ref reader, context);
 
             if (!_tagToCaseMap.TryGetValue(tag, out var caseDef))
             {

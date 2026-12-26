@@ -25,7 +25,9 @@ internal sealed class OptionalCodec<T> : ICodec<T?>
         try
         {
             using var pathGuard = context.PushPath("{optional}");
-            bool present = _flagCodec.Decode(ref reader, context);
+            bool present;
+            using (context.FollowedByMore())
+                present = _flagCodec.Decode(ref reader, context);
 
             if (!present)
                 return default;
@@ -87,7 +89,9 @@ internal sealed class OptionalSentinelCodec<T, TSentinel> : ICodec<T?> where TSe
         var checkpoint = context.Checkpoint(ref reader);
         try
         {
-            TSentinel sentinel = _sentinelCodec.Decode(ref reader, context);
+            TSentinel sentinel;
+            using (context.FollowedByMore())
+                sentinel = _sentinelCodec.Decode(ref reader, context);
 
             if (sentinel.Equals(_absentValue))
                 return default;

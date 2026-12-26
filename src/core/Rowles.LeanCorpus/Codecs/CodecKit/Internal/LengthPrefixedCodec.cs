@@ -25,12 +25,14 @@ internal sealed class LengthPrefixedCodec<T> : ICodec<T>
     public T Decode(ref SequenceReader<byte> reader, CodecContext context)
     {
         var checkpoint = context.Checkpoint(ref reader);
+        bool endsInput = !context.IsFollowedByMore;
 
         long length;
         try
         {
             using var _ = context.PushPath("{framed}");
-            length = _lengthCodec.Decode(ref reader, context);
+            using (context.FollowedByMore())
+                length = _lengthCodec.Decode(ref reader, context);
 
             if (length < 0)
                 throw new CodecValidationException(
@@ -64,7 +66,7 @@ internal sealed class LengthPrefixedCodec<T> : ICodec<T>
             var bodyReader = new SequenceReader<byte>(bodySequence);
 
             using var depthGuard = context.PushDepth();
-            using var scope = context.EnterScope(len);
+            using var body = context.EnterBody(len);
             T value = _innerCodec.Decode(ref bodyReader, context);
 
             // Enforce trailing data policy within the body scope
@@ -82,8 +84,8 @@ internal sealed class LengthPrefixedCodec<T> : ICodec<T>
             // Advance the outer reader past the entire body
             reader.Advance(len);
 
-            // Enforce trailing data policy beyond the declared frame length
-            if (_trailingDataPolicy == TrailingDataPolicy.Reject && reader.Remaining > 0)
+            // Enforce trailing data policy beyond the declared frame length, unless an enclosing codec reads on from here
+            if (endsInput && _trailingDataPolicy == TrailingDataPolicy.Reject && reader.Remaining > 0)
             {
                 throw new TrailingDataException(
                     context.GetByteOffset(ref reader),
@@ -112,6 +114,10 @@ internal sealed class LengthPrefixedCodec<T> : ICodec<T>
             _innerCodec.Encode(value, scratch, context);
 
             long payloadLength = scratch.Length;
+            if (payloadLength > context.Options.MaxFrameBytes)
+                throw new LimitExceededException(
+                    CodecErrorCode.FrameTooLarge, 0, context.CurrentPath,
+                    "FrameLength", payloadLength, context.Options.MaxFrameBytes);
 
             // Write the length prefix
             _lengthCodec.Encode(payloadLength, writer, context);
