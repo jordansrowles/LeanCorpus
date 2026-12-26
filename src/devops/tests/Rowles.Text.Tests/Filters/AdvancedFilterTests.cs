@@ -119,6 +119,28 @@ public sealed class AdvancedFilterTests
         Assert.All(tokens.Skip(1), static token => Assert.Equal(0, token.PositionIncrement));
     }
 
+    [Theory(DisplayName = "Phonetic Alternates Filter: Names Get The Codes Of Their Other Spellings")]
+    [InlineData("schmidt", 4, "SKMTT XMTT")]
+    [InlineData("jung", 4, "JNK YNK")]
+    [InlineData("jung", 1, "JNK")]
+    [InlineData("khan", 4, "KHN HN")]
+    [InlineData("kowalczyk", 4, "KWLKSK KFLKSK KWLTSK KWLXK")]
+    [InlineData("kowalczyk", 3, "KWLKSK KFLKSK KWLTSK")]
+    [InlineData("kowalczyk", 10, "KWLKSK KFLKSK KWLTSK KWLXK KFLTSK KFLXK")]
+    [InlineData("philip", 4, "FLP")]
+    [InlineData("katz", 4, "KTS")]
+    [InlineData("Jäger", 4, "JJR YJR")]
+    [InlineData("1845", 4, "1845")]
+    public void PhoneticAlternatesFilter_GivesTheCodesOfOtherSpellings(string name, int most, string codes)
+    {
+        var sink = new MaterialisingTokenSink();
+        new PhoneticAlternatesFilter(inject: false, most).Apply(name, 0, name.Length, Token.DefaultType, 1, null, sink);
+
+        Assert.Equal(codes.Split(' '), sink.Tokens.Select(static token => token.Text));
+        Assert.Equal(1, sink.Tokens[0].PositionIncrement);
+        Assert.All(sink.Tokens.Skip(1), static token => Assert.Equal(0, token.PositionIncrement));
+    }
+
     [Fact(DisplayName = "Hunspell Dictionary: Bracketed Suffix Condition Is Honoured")]
     public void HunspellDictionary_BracketedSuffixCondition_IsHonoured()
     {
