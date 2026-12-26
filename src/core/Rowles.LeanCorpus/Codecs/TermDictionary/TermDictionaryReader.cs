@@ -553,6 +553,9 @@ internal sealed class TermDictionaryReader : IDisposable
             yield return (Encoding.UTF8.GetString(key), output);
     }
 
+    /// <summary>Lazily enumerates all terms as UTF-8 bytes, with their offsets, in sorted byte order.</summary>
+    internal IEnumerable<(byte[] Term, long Offset)> EnumerateEncodedTerms() => _fst.EnumerateAll();
+
     public List<(string Term, long Offset)> GetTermsInRange(
         string fieldPrefix, string? lower, string? upper, bool includeLower = true, bool includeUpper = true)
     {
