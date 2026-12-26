@@ -20,6 +20,10 @@ internal static class MergeScheduler
             if (writer.MergeCts.IsCancellationRequested)
                 return;
 
+            // Whoever waits for the merges to end would never get there if a load kept starting new ones.
+            if (writer.MergeWaiterCount > 0)
+                return;
+
             // RunningMergeCount, not MergeTasks.Count, bounds concurrency: a finishing merge's task is
             // still incomplete while its continuation schedules the cascade.
             while (Volatile.Read(ref writer.RunningMergeCount) < writer.Config.MaxConcurrentMerges)
@@ -122,7 +126,13 @@ internal static class MergeScheduler
 
         try
         {
-            ScheduleBackgroundMerge(writer);
+            lock (writer.WriteLock)
+            {
+                // Flushes that finished while this merge had the lock.
+                if (!writer.HasIndexingFailed)
+                    writer.FlushCoordinator.PublishSuccessfulPrefix();
+                ScheduleBackgroundMerge(writer);
+            }
         }
         catch (Exception ex) when (ex is ObjectDisposedException or OperationCanceledException)
         {
@@ -203,6 +213,30 @@ internal static class MergeScheduler
                 Interlocked.Add(ref writer.ReservedMergeBytes, -SumBytes(sources));
                 Interlocked.Decrement(ref writer.RunningMergeCount);
             }
+
+            if (adopted)
+                ReclaimSources(writer);
+        }
+    }
+
+    /// <summary>
+    /// Deletes merged segments that no commit on disk and no held snapshot uses. Without this, a load without commits keeps
+    /// every segment that it wrote. What a commit still uses goes after the next one.
+    /// </summary>
+    private static void ReclaimSources(IndexWriter writer)
+    {
+        try
+        {
+            lock (writer.WriteLock)
+            {
+                if (writer.PreparedGeneration < 0)
+                    CommitManager.CleanupObsoleteMergeSegments(writer);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // The merge itself is done. The next commit removes what is left.
+            Diagnostics.LeanCorpusActivitySource.TraceSwallowed(exception, "background-merge-source-cleanup");
         }
     }
 

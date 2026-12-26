@@ -471,7 +471,8 @@ public sealed partial class IndexWriter : IDisposable
     }
 
     /// <summary>
-    /// Blocks until no background merge is running, including merges scheduled while waiting.
+    /// Blocks until no background merge is running, including merges scheduled while waiting. Adding documents schedules
+    /// merges, so this can take as long as other threads keep adding.
     /// Merged segments are not published until the next commit, <see cref="ForceMerge"/> or
     /// <see cref="Compact"/>.
     /// </summary>
@@ -1020,7 +1021,7 @@ public sealed partial class IndexWriter : IDisposable
         if (task is not null)
         {
             // Closing the writer cancels the merge, so this wait ends then too.
-            try { task.Wait(); }
+            try { task.Wait(CancellationToken.None); }
             catch (AggregateException) { MarkIndexingFailed(); }
         }
     }
@@ -1336,6 +1337,8 @@ public sealed partial class IndexWriter : IDisposable
     internal long ReservedMergeBytes;
     /// <summary>Background merges scheduled and not yet finished; bounds <see cref="IndexWriterConfig.MaxConcurrentMerges"/>.</summary>
     internal int RunningMergeCount;
+    /// <summary>Operations that wait until no merge is running. Guarded by <see cref="MergeLock"/>; no merge starts while there are any.</summary>
+    internal int MergeWaiterCount;
     internal HashSet<string> ObsoleteMergeSegments => _obsoleteMergeSegments;
     /// <summary>Merge outputs adopted since the last published commit; guarded by the write lock.</summary>
     internal HashSet<string> UnpublishedMergeOutputs => _unpublishedMergeOutputs;

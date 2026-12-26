@@ -1200,21 +1200,31 @@ internal static class CommitManager
         return (publishedSegments, recovery.ContentToken);
     }
 
-    /// <summary>Waits until no background merge is running, including merges cascaded while waiting.</summary>
+    /// <summary>Waits until no background merge is running. None starts while this waits.</summary>
     private static void WaitForBackgroundMerges(IndexWriter writer)
     {
-        while (true)
+        lock (writer.MergeLock)
+            writer.MergeWaiterCount++;
+        try
         {
-            Task[] running;
+            while (true)
+            {
+                Task[] running;
+                lock (writer.MergeLock)
+                    running = writer.MergeTasks.Where(static task => !task.IsCompleted).ToArray();
+                if (running.Length == 0)
+                    return;
+                Task.WhenAll(running).GetAwaiter().GetResult();
+            }
+        }
+        finally
+        {
             lock (writer.MergeLock)
-                running = writer.MergeTasks.Where(static task => !task.IsCompleted).ToArray();
-            if (running.Length == 0)
-                return;
-            Task.WhenAll(running).GetAwaiter().GetResult();
+                writer.MergeWaiterCount--;
         }
     }
 
-    private static void CleanupObsoleteMergeSegments(IndexWriter writer)
+    internal static void CleanupObsoleteMergeSegments(IndexWriter writer)
     {
         if (writer.ObsoleteMergeSegments.Count == 0)
             return;

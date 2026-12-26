@@ -21,8 +21,9 @@ internal sealed class LooseSegmentFileSource : ISegmentFileSource
     }
 
     // Listing the folder takes longer the more segments it has, and most callers know the names they want.
-    public IReadOnlyList<string> EnumerateFiles() => _fileNames ??= Array.AsReadOnly(SegmentFileSet
-        .FromFileNames(_segmentId, _listing?.StartingWith(_segmentId) ?? _directory.ListAll(), includeTemporary: false)
+    public IReadOnlyList<string> EnumerateFiles() => _fileNames ??= Array.AsReadOnly((_listing is null
+            ? SegmentFileSet.Enumerate(_directory.DirectoryPath, _segmentId, includeTemporary: false)
+            : SegmentFileSet.FromFileNames(_segmentId, _listing.StartingWith(_segmentId), includeTemporary: false))
         .FileNames
         .ToArray());
 

@@ -2,7 +2,7 @@
 adr: ADR007
 title: "Background merges must never block Commit"
 date: 2026-06-18
-last-updated: 2026-12-25
+last-updated: 2026-12-26
 status: Accepted
 version-added: 2.0.0
 summary: "Keep background merges independent from Commit."
@@ -82,3 +82,4 @@ system operated without it for the entire development cycle.
 | 2026-07-09 | Clarified | Commit remains asynchronous with respect to merges; merge throttling waits only on the explicit ingestion path. | `1b7a7b3a8` |
 | 2026-12-25 | Clarified | File leases now protect a reader that opens during a merge. | 4.3.0 |
 | 2026-12-25 | Corrected | Updates wait for a merge only after releasing the write lock. | 4.3.0 |
+| 2026-12-26 | Extended | Merges are also scheduled when a flush ends, not only after a commit (ADR057). A commit waits only for flushes submitted before it. Before, threads that added documents faster than segments were written could keep it waiting without end. | 4.4.0 |
