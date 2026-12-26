@@ -255,12 +255,11 @@ public sealed class LeanCorpusDependencyInjectionTests : IDisposable
     [Fact]
     public async Task ALinkToAnOpenDirectoryIsTheSameIndex()
     {
-        Assert.SkipWhen(OperatingSystem.IsWindows(), "Creating a link needs a privilege on Windows.");
         await using var services = new ServiceCollection().AddLeanCorpus().BuildServiceProvider();
         var factory = services.GetRequiredService<ILeanCorpusIndexFactory>();
         Directory.CreateDirectory(PathOf("real"));
-        Directory.CreateSymbolicLink(PathOf("link"), PathOf("real"));
-        Directory.CreateSymbolicLink(PathOf("relative-link"), "link");
+        LinkDirectory("link", "real");
+        LinkDirectory("relative-link", "link");
         LeanCorpusIndexDefinition linked = Dynamic("shelf", LeanCorpusIndexCreation.OpenOrCreate, Path.Combine("relative-link", "shelf"));
 
         LeanCorpusIndexReference first = await factory.OpenAsync(Dynamic("shelf", LeanCorpusIndexCreation.CreateNew, Path.Combine("real", "shelf")), Ct);
@@ -274,6 +273,20 @@ public sealed class LeanCorpusDependencyInjectionTests : IDisposable
         Assert.Throws<ArgumentException>(() => both.AddLeanCorpus(indexes => indexes
             .Add(Dynamic("one", LeanCorpusIndexCreation.OpenOrCreate, "real"))
             .Add(Dynamic("two", LeanCorpusIndexCreation.OpenOrCreate, "link"))));
+    }
+
+    // A symbolic link needs a privilege on Windows, and a junction does not. A junction has no relative target.
+    private void LinkDirectory(string link, string target)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Directory.CreateSymbolicLink(PathOf(link), target);
+            return;
+        }
+
+        using var command = System.Diagnostics.Process.Start("cmd.exe", ["/d", "/c", "mklink", "/J", PathOf(link), PathOf(target)]);
+        command.WaitForExit();
+        Assert.Equal(0, command.ExitCode);
     }
 
     [Fact]
