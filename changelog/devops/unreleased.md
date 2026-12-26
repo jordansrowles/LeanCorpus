@@ -68,6 +68,10 @@
 
 ## Fixed
 
+- A coverage run fails when one of its test targets has no report, even if another target left two. It only counted the reports before. ([7f848660c](https://github.com/jordansrowles/LeanCorpus/commit/7f848660cd560f807df9adc3af7df87200f5db9d))
+
+- A sustained workload ends at its deadline on a busy machine as well. Its timer needs a free pool thread, which may come late. ([4d083c75a](https://github.com/jordansrowles/LeanCorpus/commit/4d083c75a65ee68e27fc52d8b512cdf9933f4a40))
+
 - Publish coverage reports and badges again. Documentation builds no longer require the explicit-only `server-orchard-functional` suite, which the complete coverage run never collects.
 
 - Honour the coverage framework when a suite has a different default framework.
