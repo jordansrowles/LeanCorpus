@@ -1,4 +1,5 @@
-﻿using System.Text.Json;
+﻿using System.Runtime.ExceptionServices;
+using System.Text.Json;
 using System.Threading.Channels;
 using Rowles.LeanCorpus.Serialisation;
 using Rowles.LeanCorpus.Store;
@@ -18,6 +19,8 @@ public sealed class SlowQueryLog : IDisposable
     private readonly Channel<SlowQueryEntry> _channel;
     private readonly Task _writeTask;
     private int _disposed;
+    // The first write that failed. Only the write loop sets it, and Dispose reads it after that loop has ended.
+    private Exception? _writeFailure;
 
     /// <summary>Minimum elapsed milliseconds before a query is logged.</summary>
     public double ThresholdMs { get; }
@@ -87,19 +90,44 @@ public sealed class SlowQueryLog : IDisposable
         {
             while (_channel.Reader.TryRead(out var entry))
             {
-                string json = JsonSerializer.Serialize(entry, LeanCorpusJsonContext.Default.SlowQueryEntry);
-                _writer.WriteLine(json);
+                try
+                {
+                    _writer.WriteLine(JsonSerializer.Serialize(entry, LeanCorpusJsonContext.Default.SlowQueryEntry));
+                }
+                catch (Exception ex)
+                {
+                    // A full disk can have room again later, so one failure does not end the log.
+                    _writeFailure ??= ex;
+                }
             }
         }
     }
 
-    /// <inheritdoc/>
+    /// <summary>Writes what is waiting and closes the file. Throws the first failure of any write.</summary>
     public void Dispose()
     {
         if (Interlocked.CompareExchange(ref _disposed, 1, 0) != 0) return;
         _channel.Writer.Complete();
-        _writeTask.GetAwaiter().GetResult();
-        _writer.Flush();
-        if (_ownsWriter) _writer.Dispose();
+        try
+        {
+            _writeTask.GetAwaiter().GetResult();
+            _writer.Flush();
+        }
+        catch (Exception ex)
+        {
+            _writeFailure ??= ex;
+        }
+
+        try
+        {
+            if (_ownsWriter) _writer.Dispose();
+        }
+        catch (Exception ex)
+        {
+            _writeFailure ??= ex;
+        }
+
+        if (_writeFailure is not null)
+            ExceptionDispatchInfo.Throw(_writeFailure);
     }
 }

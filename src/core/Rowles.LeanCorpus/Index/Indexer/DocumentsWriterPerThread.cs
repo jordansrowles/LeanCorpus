@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Buffers;
 using Rowles.LeanCorpus.Analysis;
 using Rowles.LeanCorpus.Analysis.Analysers;
@@ -93,6 +94,7 @@ internal sealed class DocumentsWriterPerThread : IDisposable
     private long _nextBlockSequence;
     private readonly SpanPostingTokenSink _spanPostingSink;
     private readonly CountingTokenSink _countingTokenSink = new();
+    private readonly Dictionary<string, int> _budgetTokenCounts = new(StringComparer.Ordinal);
 
     // The last position of each text field, and the document it belongs to. Another value of the field in the same
     // document continues from there.
@@ -803,6 +805,8 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         if (budget <= 0 || _config.TokenBudgetPolicy != TokenBudgetPolicy.Reject)
             return;
 
+        // The limit is for a field of the document, whether its words come in one value or in many.
+        _budgetTokenCounts.Clear();
         foreach (var field in doc.Fields)
         {
             if (field is not TextField textField)
@@ -817,10 +821,11 @@ internal sealed class DocumentsWriterPerThread : IDisposable
             }
 
             var analyser = _fieldAnalysers.GetValueOrDefault(textField.Name, _analyser);
-            _countingTokenSink.Reset(budget);
+            _countingTokenSink.Reset(_budgetTokenCounts.GetValueOrDefault(textField.Name));
             analyser.Analyse(input, _countingTokenSink);
-            if (_countingTokenSink.Exceeded)
+            if (_countingTokenSink.Count > budget)
                 throw new TokenBudgetExceededException(_countingTokenSink.Count, budget);
+            _budgetTokenCounts[textField.Name] = _countingTokenSink.Count;
         }
     }
 
@@ -851,6 +856,14 @@ internal sealed class DocumentsWriterPerThread : IDisposable
     {
         var analyser = _fieldAnalysers.GetValueOrDefault(fieldName, _analyser);
         int budget = _config.MaxTokensPerDocument;
+        // Earlier values of the field have used part of the limit.
+        if (budget > 0 && DocTokenCounts.TryGetValue(fieldName, out var counts) && docId < counts.Length)
+        {
+            budget -= counts[docId];
+            if (budget <= 0 && _config.TokenBudgetPolicy == TokenBudgetPolicy.Truncate)
+                return;
+        }
+
         int previousPosition = _lastTextPositions.TryGetValue(fieldName, out var last) && last.DocId == docId
             ? AddPositionGap(last.Position)
             : -1;
@@ -922,12 +935,28 @@ internal sealed class DocumentsWriterPerThread : IDisposable
                 dvList = new List<string?>();
                 SortedDocValues[fieldName] = dvList;
             }
-            while (dvList.Count <= docId) dvList.Add(null);
-            dvList[docId] = value;
+            SetPadded(dvList, docId, value, IntPtr.Size);
         }
         if ((docValues & StringDocValues.SortedSet) != 0)
             AddSortedSetDocValue(fieldName, docId, value);
         _estimatedRamBytes += value.Length * 2 + 16;
+    }
+
+    /// <summary>
+    /// Sets the value of a document in a column that has a place for every document. The places are counted
+    /// too: with many fields that few documents have, they take far more memory than the values.
+    /// </summary>
+    private void SetPadded<T>(List<T> column, int docId, T value, int placeBytes)
+    {
+        int before = column.Capacity;
+        int count = column.Count;
+        if (count <= docId)
+        {
+            CollectionsMarshal.SetCount(column, docId + 1);
+            CollectionsMarshal.AsSpan(column)[count..].Clear();
+        }
+        column[docId] = value;
+        _estimatedRamBytes += (long)(column.Capacity - before) * placeBytes;
     }
 
     private void IndexNumericField(string fieldName, double value, int docId, bool storeDocValues = true, bool keepEarlierValues = true)
@@ -949,8 +978,7 @@ internal sealed class DocumentsWriterPerThread : IDisposable
                 dvList = new List<double>();
                 NumericDocValues[fieldName] = dvList;
             }
-            while (dvList.Count <= docId) dvList.Add(0);
-            dvList[docId] = value;
+            SetPadded(dvList, docId, value, sizeof(double));
             AddSortedNumericDocValue(fieldName, docId, value);
         }
         _estimatedRamBytes += 24;
@@ -1017,8 +1045,7 @@ internal sealed class DocumentsWriterPerThread : IDisposable
                 dvList = new List<long>();
                 Int64DocValues[fieldName] = dvList;
             }
-            while (dvList.Count <= docId) dvList.Add(0);
-            dvList[docId] = value;
+            SetPadded(dvList, docId, value, sizeof(long));
             AddSortedInt64DocValue(fieldName, docId, value);
         }
         _estimatedRamBytes += 24;
@@ -1177,24 +1204,13 @@ internal sealed class DocumentsWriterPerThread : IDisposable
 
     private sealed class CountingTokenSink : ISpanTokenSink
     {
-        private int _limit;
         public int Count { get; private set; }
-        public bool Exceeded { get; private set; }
 
-        public void Reset(int limit)
-        {
-            _limit = limit;
-            Count = 0;
-            Exceeded = false;
-        }
+        public void Reset(int count) => Count = count;
 
         public void Add(ReadOnlySpan<char> text, int startOffset, int endOffset,
             string type = Token.DefaultType, int positionIncrement = 1, byte[]? payload = null)
-        {
-            Count++;
-            if (Count > _limit)
-                Exceeded = true;
-        }
+            => Count++;
 
         public void Add(ReadOnlySpan<char> text, int startOffset, int endOffset, string type,
             int positionIncrement, int positionLength, byte[]? payload) => Add(text, startOffset, endOffset, type, positionIncrement, payload);
