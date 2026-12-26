@@ -20,74 +20,57 @@ public sealed class PrimitiveFuzzTests : IClassFixture<ChaosDirectoryFixture>
     public void VarInt32_RoundTrip_AllIntegers(int value)
     {
         byte[] encoded = Codec.EncodeToArray(Codec.VarInt32, value);
-        int decoded = Codec.Decode(Codec.VarInt32, encoded);
-        Assert.Equal(value, decoded);
+        Assert.Equal(SevenBitGroups((uint)(value << 1) ^ (uint)(value >> 31)), encoded);
+        Assert.Equal(value, Codec.Decode(Codec.VarInt32, encoded));
     }
 
     [Property]
     public void VarInt64_RoundTrip_AllLongs(long value)
     {
         byte[] encoded = Codec.EncodeToArray(Codec.VarInt64, value);
-        long decoded = Codec.Decode(Codec.VarInt64, encoded);
-        Assert.Equal(value, decoded);
+        Assert.Equal(SevenBitGroups((ulong)(value << 1) ^ (ulong)(value >> 63)), encoded);
+        Assert.Equal(value, Codec.Decode(Codec.VarInt64, encoded));
     }
 
     [Property]
     public void VarUInt32_RoundTrip_AllUInts(uint value)
     {
         byte[] encoded = Codec.EncodeToArray(Codec.VarUInt32, value);
-        uint decoded = Codec.Decode(Codec.VarUInt32, encoded);
-        Assert.Equal(value, decoded);
+        Assert.Equal(SevenBitGroups(value), encoded);
+        Assert.Equal(value, Codec.Decode(Codec.VarUInt32, encoded));
     }
 
     [Property]
     public void Int32LE_RoundTrip_AllIntegers(int value)
     {
         byte[] encoded = Codec.EncodeToArray(Codec.Int32LE, value);
-        int decoded = Codec.Decode(Codec.Int32LE, encoded);
-        Assert.Equal(value, decoded);
+        Assert.Equal(LowByteFirst((uint)value, 4), encoded);
+        Assert.Equal(value, Codec.Decode(Codec.Int32LE, encoded));
     }
 
     [Property]
     public void Int64LE_RoundTrip_AllLongs(long value)
     {
         byte[] encoded = Codec.EncodeToArray(Codec.Int64LE, value);
-        long decoded = Codec.Decode(Codec.Int64LE, encoded);
-        Assert.Equal(value, decoded);
+        Assert.Equal(LowByteFirst((ulong)value, 8), encoded);
+        Assert.Equal(value, Codec.Decode(Codec.Int64LE, encoded));
     }
 
     [Property]
     public void Float32_RoundTrip_AllFloats(float value)
     {
-        if (float.IsNaN(value))
-        {
-            byte[] encoded = Codec.EncodeToArray(Codec.Float32LE, value);
-            float decoded = Codec.Decode(Codec.Float32LE, encoded);
-            Assert.True(float.IsNaN(decoded));
-        }
-        else
-        {
-            byte[] encoded = Codec.EncodeToArray(Codec.Float32LE, value);
-            float decoded = Codec.Decode(Codec.Float32LE, encoded);
-            Assert.Equal(value, decoded);
-        }
+        // The bits are compared, so that a NaN and a negative zero keep theirs too.
+        byte[] encoded = Codec.EncodeToArray(Codec.Float32LE, value);
+        Assert.Equal(LowByteFirst(BitConverter.SingleToUInt32Bits(value), 4), encoded);
+        Assert.Equal(BitConverter.SingleToUInt32Bits(value), BitConverter.SingleToUInt32Bits(Codec.Decode(Codec.Float32LE, encoded)));
     }
 
     [Property]
     public void Float64_RoundTrip_AllDoubles(double value)
     {
-        if (double.IsNaN(value))
-        {
-            byte[] encoded = Codec.EncodeToArray(Codec.Float64LE, value);
-            double decoded = Codec.Decode(Codec.Float64LE, encoded);
-            Assert.True(double.IsNaN(decoded));
-        }
-        else
-        {
-            byte[] encoded = Codec.EncodeToArray(Codec.Float64LE, value);
-            double decoded = Codec.Decode(Codec.Float64LE, encoded);
-            Assert.Equal(value, decoded);
-        }
+        byte[] encoded = Codec.EncodeToArray(Codec.Float64LE, value);
+        Assert.Equal(LowByteFirst(BitConverter.DoubleToUInt64Bits(value), 8), encoded);
+        Assert.Equal(BitConverter.DoubleToUInt64Bits(value), BitConverter.DoubleToUInt64Bits(Codec.Decode(Codec.Float64LE, encoded)));
     }
 
     [Property]
@@ -112,6 +95,8 @@ public sealed class PrimitiveFuzzTests : IClassFixture<ChaosDirectoryFixture>
         // Use LengthPrefixed wrapping Utf8StringRemaining for arbitrary strings
         var codec = Codec.LengthPrefixed(Codec.VarUInt32, Codec.Utf8StringRemaining(), TrailingDataPolicy.Allow);
         byte[] encoded = Codec.EncodeToArray(codec, value);
+        byte[] utf8 = System.Text.Encoding.UTF8.GetBytes(value);
+        Assert.Equal([.. SevenBitGroups((uint)utf8.Length), .. utf8], encoded);
         string decoded = Codec.Decode(codec, encoded);
         Assert.Equal(value, decoded);
     }
@@ -139,4 +124,17 @@ public sealed class PrimitiveFuzzTests : IClassFixture<ChaosDirectoryFixture>
         else
             Assert.Equal((raw & 1) == 0 ? (int)(raw >> 1) : -(int)(raw >> 1) - 1, Codec.Decode(Codec.VarInt32, bytes[..length]));
     }
+
+    /// <summary>Seven bits in each byte, the lowest first, with the high bit set on all but the last.</summary>
+    private static byte[] SevenBitGroups(ulong value)
+    {
+        var bytes = new List<byte>();
+        for (; value >= 0x80; value >>= 7)
+            bytes.Add((byte)(value & 0x7F | 0x80));
+        bytes.Add((byte)value);
+        return [.. bytes];
+    }
+
+    private static byte[] LowByteFirst(ulong value, int count)
+        => [.. Enumerable.Range(0, count).Select(i => (byte)(value >> (8 * i)))];
 }

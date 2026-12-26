@@ -69,7 +69,7 @@ public sealed class FormatCompatibilityTests : IDisposable
         // Arrange
         var filePath = Path.Combine(_tempDirectory, "roundtrip_header.dat");
         const byte expectedVersion = CodecConstants.TermDictionaryVersion;
-        byte[] body = [];
+        byte[] body = [.. Enumerable.Range(0, 100).Select(static i => (byte)i)];
 
         // Act - Write header using BinaryWriter via CodecFileHeader
         using (var fs = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None))
@@ -87,8 +87,9 @@ public sealed class FormatCompatibilityTests : IDisposable
 
             // Verify we're positioned right after the header envelope
             // CodecKit envelope: [version:byte][bodyLength:VarInt64]
-            // bodyLength=0 → VarInt is 1 byte → total header = 2
-            Assert.Equal(2, fs.Position);
+            // bodyLength=100 is stored as 200, which needs 2 bytes → total header = 3
+            Assert.Equal(3, fs.Position);
+            Assert.Equal(body, reader.ReadBytes(1000));
         }
     }
 
@@ -136,7 +137,8 @@ public sealed class FormatCompatibilityTests : IDisposable
         using (var writer = new BinaryWriter(fs, System.Text.Encoding.UTF8, leaveOpen: false))
         {
             writer.Write((byte)fileVersion);
-            WriteVarInt64(writer, 0); // no body content
+            writer.Write((byte)6); // three bytes: positive lengths are doubled
+            writer.Write([1, 2, 3]);
         }
 
         // Assert - Should succeed (forward compatibility)
@@ -145,7 +147,7 @@ public sealed class FormatCompatibilityTests : IDisposable
 
         var result = CodecFileHeader.Read(reader, CodecFormats.TermDictionary);
         Assert.Equal(fileVersion, result.Version);
-        Assert.Empty(result.Body);
+        Assert.Equal([1, 2, 3], result.Body);
     }
 
     /// <summary>
@@ -154,26 +156,22 @@ public sealed class FormatCompatibilityTests : IDisposable
     [Fact(DisplayName = "Validate Header: Older Version Succeeds")]
     public void ValidateHeader_OlderVersion_Succeeds()
     {
-        // Arrange
-        var filePath = Path.Combine(_tempDirectory, "older_version.dat");
-        byte[] body = [];
-
-        // Act - Write header using CodecFileHeader.Write
-        using (var fs = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None))
-        using (var writer = new BinaryWriter(fs, System.Text.Encoding.UTF8, leaveOpen: false))
+        // The fourth postings version is current. Its three older versions are read too.
+        for (byte version = 1; version <= CodecConstants.PostingsVersion; version++)
         {
-            CodecFileHeader.Write(writer, CodecFormats.TermDictionary, body);
+            var filePath = Path.Combine(_tempDirectory, $"older_version_{version}.dat");
+            File.WriteAllBytes(filePath, [version, 6, 1, 2, 3]);
+
+            using var readFs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var reader = new BinaryReader(readFs, System.Text.Encoding.UTF8, leaveOpen: false);
+            Assert.Equal(version, CodecFileHeader.ReadVersion(reader, CodecFormats.Postings));
+            Assert.Equal(2, readFs.Position);
+
+            using var input = new IndexInput(filePath);
+            var result = CodecFileHeader.Read(input, CodecFormats.Postings);
+            Assert.Equal(version, result.Version);
+            Assert.Equal([1, 2, 3], result.Body);
         }
-
-        // Assert - Should succeed
-        using var readFs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-        using var reader = new BinaryReader(readFs, System.Text.Encoding.UTF8, leaveOpen: false);
-
-        byte version = CodecFileHeader.ReadVersion(reader, CodecFormats.TermDictionary);
-        Assert.Equal(CodecConstants.TermDictionaryVersion, version);
-
-        // Verify position after reading version
-        Assert.Equal(2, readFs.Position);
     }
 
     /// <summary>
@@ -260,19 +258,13 @@ public sealed class FormatCompatibilityTests : IDisposable
     [Fact(DisplayName = "All Codec Versions: Are Defined And Positive")]
     public void AllCodecVersions_AreDefinedAndPositive()
     {
-        // Arrange & Assert - Verify all per-codec version constants exist and are valid
-        Assert.True(CodecConstants.TermDictionaryVersion > 0);
-        Assert.True(CodecConstants.TermDictionaryVersion > 0);
-        Assert.True(CodecConstants.NormsVersion > 0);
-        Assert.True(CodecConstants.VectorVersion > 0);
-        Assert.True(CodecConstants.StoredFieldsVersion > 0);
-        Assert.True(CodecConstants.TermVectorsVersion > 0);
-        Assert.True(CodecConstants.NumericDocValuesVersion > 0);
-        Assert.True(CodecConstants.SortedDocValuesVersion > 0);
-        Assert.True(CodecConstants.SortedSetDocValuesVersion > 0);
-        Assert.True(CodecConstants.SortedNumericDocValuesVersion > 0);
-        Assert.True(CodecConstants.BinaryDocValuesVersion > 0);
-        Assert.True(CodecConstants.BKDVersion > 0);
+        var versions = typeof(CodecConstants)
+            .GetFields(System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)
+            .Where(static field => field.IsLiteral && field.Name.EndsWith("Version", StringComparison.Ordinal))
+            .ToDictionary(static field => field.Name, static field => (byte)field.GetRawConstantValue()!);
+
+        Assert.True(versions.Count >= 22, $"Only {versions.Count} versions were found.");
+        Assert.All(versions, static version => Assert.True(version.Value > 0, version.Key));
     }
 
     /// <summary>
@@ -284,7 +276,7 @@ public sealed class FormatCompatibilityTests : IDisposable
         // Arrange
         var filePath = Path.Combine(_tempDirectory, "indexoutput_header.dat");
         const byte expectedVersion = CodecConstants.TermDictionaryVersion;
-        byte[] body = [];
+        byte[] body = [.. Enumerable.Range(0, 100).Select(static i => (byte)i)];
 
         // Act - Write using IndexOutput via CodecFileHeader
         using (var output = new IndexOutput(filePath))
@@ -296,13 +288,8 @@ public sealed class FormatCompatibilityTests : IDisposable
         // Assert - Read raw bytes and verify CodecKit structure
         var bytes = File.ReadAllBytes(filePath);
 
-        Assert.Equal(2, bytes.Length);
-
-        // Verify version byte
-        Assert.Equal(expectedVersion, bytes[0]);
-
-        // Verify VarInt(0) body length
-        Assert.Equal(0x00, bytes[1]);
+        // The version, the length of 100 stored as 200 in two bytes, and the body.
+        Assert.Equal([expectedVersion, 0xC8, 0x01, .. body], bytes);
     }
 
     /// <summary>
@@ -374,7 +361,8 @@ public sealed class FormatCompatibilityTests : IDisposable
         using (var output = new IndexOutput(filePath))
         {
             output.WriteByte(10); // unknown version
-            output.WriteByte(0);  // VarInt(0) — no body
+            output.WriteByte(6);  // three bytes: positive lengths are doubled
+            output.WriteBytes([1, 2, 3]);
             output.Flush();
         }
 
@@ -383,6 +371,6 @@ public sealed class FormatCompatibilityTests : IDisposable
 
         var result = CodecFileHeader.Read(input, CodecFormats.TermDictionary);
         Assert.Equal(10, result.Version);
-        Assert.Empty(result.Body);
+        Assert.Equal([1, 2, 3], result.Body);
     }
 }
