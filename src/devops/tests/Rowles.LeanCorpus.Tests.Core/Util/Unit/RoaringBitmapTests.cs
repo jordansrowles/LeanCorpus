@@ -96,6 +96,20 @@ public sealed class RoaringBitmapTests
         // Verify all values present
         for (int i = 0; i < 4097; i++)
             Assert.True(rb.Contains(i), $"Should contain {i}");
+        AssertForm(rb, form: 1, bytes: 8192);
+        rb.Remove(0);
+        AssertForm(rb, form: 0, bytes: 2 + 2 * 4096);
+    }
+
+    /// <summary>The one chunk is stored as a list (0), as bits (1) or as runs (2), and takes this many bytes.</summary>
+    private static void AssertForm(RoaringBitmap bitmap, byte form, int bytes)
+    {
+        using var stream = new MemoryStream();
+        using (var writer = new BinaryWriter(stream))
+            bitmap.Serialise(writer);
+        // At the end: one chunk (four bytes), its key (two), its form (one), the values and a checksum (four).
+        byte[] end = stream.ToArray()[^(4 + 2 + 1 + bytes + 4)..];
+        Assert.Equal([1, 0, 0, 0, 0, 0, form], end[..7]);
     }
 
     /// <summary>
@@ -116,6 +130,7 @@ public sealed class RoaringBitmapTests
         Assert.Equal(4000, rb.Cardinality);
         for (int i = 0; i < 4000; i++)
             Assert.True(rb.Contains(i));
+        AssertForm(rb, form: 0, bytes: 2 + 2 * 4000);
     }
 
     /// <summary>
@@ -212,6 +227,7 @@ public sealed class RoaringBitmapTests
         Assert.True(rb.Contains(100));
         Assert.True(rb.Contains(599));
         Assert.False(rb.Contains(600));
+        AssertForm(rb, form: 2, bytes: 2 + 4);
     }
 
     /// <summary>

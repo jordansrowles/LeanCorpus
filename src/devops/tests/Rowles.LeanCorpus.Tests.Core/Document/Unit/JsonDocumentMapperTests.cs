@@ -23,8 +23,8 @@ public sealed class JsonDocumentMapperTests
         Assert.Equal(2, doc.Fields.Count);
         Assert.NotNull(doc.GetField("name"));
         Assert.NotNull(doc.GetField("age"));
-        Assert.IsType<StringField>(doc.GetField("name"));
-        Assert.IsType<Int64Field>(doc.GetField("age"));
+        Assert.Equal("Alice", Assert.IsType<StringField>(doc.GetField("name")).Value);
+        Assert.Equal(30, Assert.IsType<Int64Field>(doc.GetField("age")).Value);
     }
 
     /// <summary>

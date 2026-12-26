@@ -109,8 +109,12 @@ public class MetricsTests : IDisposable
 
         var snap = metrics.GetSnapshot();
         Assert.NotNull(snap.LatencyHistogram);
-        Assert.Equal(8, snap.LatencyHistogram.Length);
-        Assert.True(snap.LatencyHistogram[7] >= 1); // ≥1000ms bucket
+        Assert.Equal([1, 1, 1, 1, 0, 0, 0, 1], snap.LatencyHistogram);
+
+        // Every limit belongs to the bucket above it.
+        foreach (int limit in new[] { 1, 5, 10, 50, 100, 500, 1000 })
+            metrics.RecordSearchLatency(TimeSpan.FromMilliseconds(limit));
+        Assert.Equal([1, 2, 2, 2, 1, 1, 1, 2], metrics.GetSnapshot().LatencyHistogram);
     }
 
     /// <summary>
