@@ -120,7 +120,9 @@ public sealed class ReaderCacheAccountingTests : IClassFixture<TestDirectoryFixt
         Assert.True(metrics.MappedFileBytes > 2 * metrics.MaximumRetainedBytes,
             $"mapped files {metrics.MappedFileBytes} must exceed the {metrics.MaximumRetainedBytes} limit");
         Assert.Equal(segments, metrics.EntryCount);
-        Assert.True(metrics.PostingsAndTermsBytes > 0, "the held term dictionary must still be weighed");
+        Assert.True(metrics.PostingsAndTermsBytes > 0, "the remembered term lookups must be weighed");
+        long dictionaries = Directory.GetFiles(directory.DirectoryPath, "*.dic").Sum(static file => new FileInfo(file).Length);
+        Assert.True(metrics.PostingsAndTermsBytes < dictionaries, "the term dictionaries are read from the mapped files");
         Assert.True(metrics.StoredFieldsBytes > 0, "cached stored-field blocks must still be weighed");
         Assert.True(metrics.RetainedBytes <= metrics.MaximumRetainedBytes,
             $"retained {metrics.RetainedBytes} of {metrics.MaximumRetainedBytes}");

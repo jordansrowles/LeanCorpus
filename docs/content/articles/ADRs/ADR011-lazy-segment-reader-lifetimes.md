@@ -37,13 +37,14 @@ one thread-safe LRU cache, bounded by
 `IndexSearcherConfig.MaxCachedSegmentReaderBytes`, which defaults to 256 MiB.
 The byte limit weighs each cached state by what it holds in memory, grouped by
 reader component and exposed through `IndexSearcher.SegmentReaderCacheMetrics`:
-the term dictionary, norms and lengths, stored-field block metadata and cached
+remembered term lookups, norms and lengths, stored-field block metadata and cached
 decompressed blocks, term-vector offsets, DocValues tables and presence,
 materialised arrays, and held vector and graph arrays. These figures estimate
 retained reader resources; they do not represent process working set or RSS.
 
 Files read through a mapping are reported and not weighed. `MappedFileBytes`
-covers postings, stored fields, term vectors, DocValues, BKD and shape files.
+covers term dictionaries, postings, stored fields, term vectors, DocValues, BKD
+and shape files.
 `MappedVectorBytes` covers Float32 vector values and vector-graph level zero
 ([ADR052](ADR052-float32-vector-graph.md)). Evicting a state frees no mapped
 memory the page cache would not keep, but the next query reloads its held
@@ -119,9 +120,8 @@ workaround that was introduced to avoid a merge deletion race.
   budget evicts heavier states first by LRU order, while the public metrics show
   retained estimates by component. A component remains owned by its state and
   is disposed with that state after active leases end.
-- Term dictionaries are held in memory and weighed at their file length. An
-  index whose dictionaries alone exceed the limit still evicts and reloads
-  readers, so raise `MaxCachedSegmentReaderBytes` above their total size.
+- Term dictionaries are read from the mapped file, after their checksum was
+  verified on opening. Large dictionaries therefore do not use up the limit.
 - Resource estimates use logical compound-member lengths, so accounting does
   not charge every reader for the whole `.cfs` file. Array estimates include
   loaded materialisations; they are conservative guidance for retained cache

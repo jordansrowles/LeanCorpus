@@ -501,9 +501,9 @@ internal sealed partial class SegmentReaderState : IDisposable
         {
             // Only memory the state holds is weighed. Files read through a mapping are reported
             // separately: evicting the state frees nothing the page cache would not keep, while
-            // reopening it reloads the held dictionary and norms on every query (ADR011).
+            // reopening it reloads the held norms on every query (ADR011).
             if (_dictionaryReader is not null)
-                postingsAndTermsBytes += FileBytes(".dic");
+                AddMapped(ref postingsAndTermsBytes, ref mappedFileBytes, FileBytes(".dic"));
             if (_postingsInput is not null)
                 AddMapped(ref postingsAndTermsBytes, ref mappedFileBytes, FileBytes(".pos"));
             postingsAndTermsBytes += _termOffsetCache.Count * 192L;
