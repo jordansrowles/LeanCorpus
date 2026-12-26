@@ -19,12 +19,6 @@ namespace Rowles.LeanCorpus.Search.Searcher;
 /// </summary>
 public sealed partial class IndexSearcher
 {
-    [ThreadStatic] private static float[]? t_patternScores;
-    [ThreadStatic] private static bool[]? t_patternSeen;
-    [ThreadStatic] private static int[]? t_patternDocIds;
-    [ThreadStatic] private static int[]? t_patternCounts;
-    [ThreadStatic] private static float[]? t_patternScratchScores;
-    [ThreadStatic] private static int[]? t_patternScratchDocIds;
 
     private void ExecuteMatchAllDocsQuery(MatchAllDocsQuery query, SegmentReader reader, ref TopNCollector collector)
     {
@@ -57,8 +51,8 @@ public sealed partial class IndexSearcher
         if (query.Terms.Count == 0)
             return;
 
-        var seen = EnsureScratch(ref t_patternSeen, reader.MaxDoc);
-        var docIds = EnsureScratch(ref t_patternDocIds, reader.MaxDoc);
+        var seen = EnsureScratch(ref Scratch.PatternSeen, reader.MaxDoc);
+        var docIds = EnsureScratch(ref Scratch.PatternDocIds, reader.MaxDoc);
         reader.TryGetFieldBoosts(query.Field, out var fieldBoosts);
         int docCount = 0;
 
@@ -97,8 +91,8 @@ public sealed partial class IndexSearcher
 
     private void ExecuteTermsQuery(TermsQuery query, SegmentReader reader, ref TopNCollector collector)
     {
-        var seen = EnsureScratch(ref t_patternSeen, reader.MaxDoc);
-        var docIds = EnsureScratch(ref t_patternDocIds, reader.MaxDoc);
+        var seen = EnsureScratch(ref Scratch.PatternSeen, reader.MaxDoc);
+        var docIds = EnsureScratch(ref Scratch.PatternDocIds, reader.MaxDoc);
         reader.TryGetFieldBoosts(query.Field, out var fieldBoosts);
         int docCount = 0;
 
@@ -141,9 +135,9 @@ public sealed partial class IndexSearcher
         Dictionary<(string Field, string Term), int> globalDFs,
         ref TopNCollector collector)
     {
-        var frequencies = EnsureScratch(ref t_patternCounts, reader.MaxDoc);
-        var seen = EnsureScratch(ref t_patternSeen, reader.MaxDoc);
-        var docIds = EnsureScratch(ref t_patternDocIds, reader.MaxDoc);
+        var frequencies = EnsureScratch(ref Scratch.PatternCounts, reader.MaxDoc);
+        var seen = EnsureScratch(ref Scratch.PatternSeen, reader.MaxDoc);
+        var docIds = EnsureScratch(ref Scratch.PatternDocIds, reader.MaxDoc);
         int docCount = 0;
         int blendedDocFreq = 0;
         long collectionFreq = 0;
@@ -321,12 +315,12 @@ public sealed partial class IndexSearcher
         if (query.Fields.Count == 0 || query.Terms.Count == 0)
             return;
 
-        var totalScores = EnsureScratch(ref t_patternScores, reader.MaxDoc);
-        var seenDocs = EnsureScratch(ref t_patternSeen, reader.MaxDoc);
-        var matchedTermCounts = EnsureScratch(ref t_patternCounts, reader.MaxDoc);
-        var docIds = EnsureScratch(ref t_patternDocIds, reader.MaxDoc);
-        var termPseudoFrequencies = EnsureScratch(ref t_patternScratchScores, reader.MaxDoc);
-        var termDocIds = EnsureScratch(ref t_patternScratchDocIds, reader.MaxDoc);
+        var totalScores = EnsureScratch(ref Scratch.PatternScores, reader.MaxDoc);
+        var seenDocs = EnsureScratch(ref Scratch.PatternSeen, reader.MaxDoc);
+        var matchedTermCounts = EnsureScratch(ref Scratch.PatternCounts, reader.MaxDoc);
+        var docIds = EnsureScratch(ref Scratch.PatternDocIds, reader.MaxDoc);
+        var termPseudoFrequencies = EnsureScratch(ref Scratch.PatternScratchScores, reader.MaxDoc);
+        var termDocIds = EnsureScratch(ref Scratch.PatternScratchDocIds, reader.MaxDoc);
         int docCount = 0;
 
         try
@@ -526,9 +520,9 @@ public sealed partial class IndexSearcher
         int docBase = reader.DocBase;
         var fieldLengths = reader.GetFieldLengthsForQuery(query.Field);
         reader.TryGetFieldBoosts(query.Field, out var fieldBoosts);
-        var scores = EnsureScratch(ref t_patternScores, reader.MaxDoc);
-        var seen = EnsureScratch(ref t_patternSeen, reader.MaxDoc);
-        var docIds = EnsureScratch(ref t_patternDocIds, reader.MaxDoc);
+        var scores = EnsureScratch(ref Scratch.PatternScores, reader.MaxDoc);
+        var seen = EnsureScratch(ref Scratch.PatternSeen, reader.MaxDoc);
+        var docIds = EnsureScratch(ref Scratch.PatternDocIds, reader.MaxDoc);
         int docCount = 0;
 
         try
@@ -611,9 +605,9 @@ public sealed partial class IndexSearcher
         int docBase = reader.DocBase;
         var fieldLengths = reader.GetFieldLengthsForQuery(query.Field);
         reader.TryGetFieldBoosts(query.Field, out var fieldBoosts);
-        var scores = EnsureScratch(ref t_patternScores, reader.MaxDoc);
-        var seen = EnsureScratch(ref t_patternSeen, reader.MaxDoc);
-        var docIds = EnsureScratch(ref t_patternDocIds, reader.MaxDoc);
+        var scores = EnsureScratch(ref Scratch.PatternScores, reader.MaxDoc);
+        var seen = EnsureScratch(ref Scratch.PatternSeen, reader.MaxDoc);
+        var docIds = EnsureScratch(ref Scratch.PatternDocIds, reader.MaxDoc);
         int docCount = 0;
 
         try
@@ -841,9 +835,9 @@ public sealed partial class IndexSearcher
         int docBase = reader.DocBase;
         var fieldLengths = reader.GetFieldLengthsForQuery(query.Field);
         reader.TryGetFieldBoosts(query.Field, out var fieldBoosts);
-        var scores = EnsureScratch(ref t_patternScores, reader.MaxDoc);
-        var seen = EnsureScratch(ref t_patternSeen, reader.MaxDoc);
-        var docIds = EnsureScratch(ref t_patternDocIds, reader.MaxDoc);
+        var scores = EnsureScratch(ref Scratch.PatternScores, reader.MaxDoc);
+        var seen = EnsureScratch(ref Scratch.PatternSeen, reader.MaxDoc);
+        var docIds = EnsureScratch(ref Scratch.PatternDocIds, reader.MaxDoc);
         int docCount = 0;
 
         try
@@ -907,9 +901,9 @@ public sealed partial class IndexSearcher
         var fieldLengths = reader.GetFieldLengthsForQuery(query.Field);
         reader.TryGetFieldBoosts(query.Field, out var fieldBoosts);
         // Collect a document with several terms in the range once, with its scores summed (ADR048).
-        var scores = EnsureScratch(ref t_patternScores, reader.MaxDoc);
-        var seen = EnsureScratch(ref t_patternSeen, reader.MaxDoc);
-        var docIds = EnsureScratch(ref t_patternDocIds, reader.MaxDoc);
+        var scores = EnsureScratch(ref Scratch.PatternScores, reader.MaxDoc);
+        var seen = EnsureScratch(ref Scratch.PatternSeen, reader.MaxDoc);
+        var docIds = EnsureScratch(ref Scratch.PatternDocIds, reader.MaxDoc);
         int docCount = 0;
 
         try
@@ -996,9 +990,9 @@ public sealed partial class IndexSearcher
         reader.TryGetFieldBoosts(query.Field, out var fieldBoosts);
         // Accumulate per document, as the prefix route does (ADR048): a document matching several
         // terms is collected once with its scores summed, so TotalHits counts unique documents.
-        var scores = EnsureScratch(ref t_patternScores, reader.MaxDoc);
-        var seen = EnsureScratch(ref t_patternSeen, reader.MaxDoc);
-        var docIds = EnsureScratch(ref t_patternDocIds, reader.MaxDoc);
+        var scores = EnsureScratch(ref Scratch.PatternScores, reader.MaxDoc);
+        var seen = EnsureScratch(ref Scratch.PatternSeen, reader.MaxDoc);
+        var docIds = EnsureScratch(ref Scratch.PatternDocIds, reader.MaxDoc);
         int docCount = 0;
 
         try
@@ -1056,9 +1050,9 @@ public sealed partial class IndexSearcher
         int docBase = reader.DocBase;
         var fieldLengths = reader.GetFieldLengthsForQuery(query.Field);
         reader.TryGetFieldBoosts(query.Field, out var fieldBoosts);
-        var scores = EnsureScratch(ref t_patternScores, reader.MaxDoc);
-        var seen = EnsureScratch(ref t_patternSeen, reader.MaxDoc);
-        var docIds = EnsureScratch(ref t_patternDocIds, reader.MaxDoc);
+        var scores = EnsureScratch(ref Scratch.PatternScores, reader.MaxDoc);
+        var seen = EnsureScratch(ref Scratch.PatternSeen, reader.MaxDoc);
+        var docIds = EnsureScratch(ref Scratch.PatternDocIds, reader.MaxDoc);
         int docCount = 0;
 
         try
@@ -1145,10 +1139,10 @@ public sealed partial class IndexSearcher
                 return false;
         }
 
-        var maxScores = EnsureScratch(ref t_patternScores, reader.MaxDoc);
-        var otherScores = EnsureScratch(ref t_patternScratchScores, reader.MaxDoc);
-        var seen = EnsureScratch(ref t_patternSeen, reader.MaxDoc);
-        var docIds = EnsureScratch(ref t_patternDocIds, reader.MaxDoc);
+        var maxScores = EnsureScratch(ref Scratch.PatternScores, reader.MaxDoc);
+        var otherScores = EnsureScratch(ref Scratch.PatternScratchScores, reader.MaxDoc);
+        var seen = EnsureScratch(ref Scratch.PatternSeen, reader.MaxDoc);
+        var docIds = EnsureScratch(ref Scratch.PatternDocIds, reader.MaxDoc);
         int docCount = 0;
 
         try

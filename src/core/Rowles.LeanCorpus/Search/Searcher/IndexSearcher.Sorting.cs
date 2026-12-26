@@ -130,7 +130,11 @@ public sealed partial class IndexSearcher
     /// </summary>
     /// <remarks>
     /// This overload allows callers to retain a product-level stable tie-break
-    /// instead of using the internal document ID as the cursor boundary.
+    /// instead of using the internal document ID as the cursor boundary. The next page starts
+    /// after the given values, so documents with exactly these values are left out, also those
+    /// that did not fit on the last page. End <paramref name="sorts"/> with a field that is
+    /// different for every document, such as an ID, or use the overload that takes a
+    /// <see cref="ScoreDoc"/>.
     /// </remarks>
     public TopDocs SearchAfter(
         IReadOnlyList<SearchAfterValue> afterValues,
@@ -272,14 +276,15 @@ public sealed partial class IndexSearcher
         // sort strategies without first materialising their full candidate set.
         if (query is MoreLikeThisQuery or RrfQuery or BlockJoinQuery)
         {
-            TopDocs coordinated = SearchCore(query, _totalDocCount);
+            var stop = new SearchStop(budget.Options, budget.Stopwatch, budget.DeadlineTicks);
+            TopDocs coordinated = SearchCore(query, _totalDocCount, stop: stop);
             foreach (ScoreDoc candidate in coordinated.ScoreDocs)
                 strategy.Collect(candidate.DocId, candidate.Score);
             if (strategy is FieldSortCollectorStrategy fieldStrategy)
                 fieldStrategy.AddUncollectedHitCount(coordinated.TotalHits - coordinated.ScoreDocs.Length);
 
             TopDocs coordinatedResult = strategy.ToTopDocs();
-            return budget.IsStopped ? coordinatedResult.AsPartial() : coordinatedResult;
+            return coordinated.IsPartial || budget.IsStopped ? coordinatedResult.AsPartial() : coordinatedResult;
         }
 
         Dictionary<(string Field, string Term), int>? globalDFs = PrecomputeWithResourceChecks(

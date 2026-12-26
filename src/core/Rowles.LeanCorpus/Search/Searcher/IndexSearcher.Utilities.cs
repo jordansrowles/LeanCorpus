@@ -661,7 +661,7 @@ public sealed partial class IndexSearcher
         return Search(new MoreLikeThisQuery(docId, fields, parameters), topN);
     }
 
-    internal TopDocs ExecuteMoreLikeThis(MoreLikeThisQuery mlt, int topN, ISideCollector? sideCollector = null)
+    internal TopDocs ExecuteMoreLikeThis(MoreLikeThisQuery mlt, int topN, ISideCollector? sideCollector = null, SearchStop? stop = null)
     {
         if (_sharedRankings.Value?.Similar.TryGetValue(mlt, out var shared) == true)
             return shared.Terms.Length == 0 ? TopDocs.Empty : SearchSimilar(shared.Terms, shared.Source);
@@ -683,7 +683,7 @@ public sealed partial class IndexSearcher
         {
             var query = BuildMoreLikeThisQuery(similar, mlt.Parameters.BoostByScore);
             query.Boost = mlt.Boost;
-            return SearchMoreLikeThis(query, source, topN, sideCollector);
+            return SearchMoreLikeThis(query, source, topN, sideCollector, stop);
         }
     }
 
@@ -831,13 +831,13 @@ public sealed partial class IndexSearcher
     }
 
     /// <summary>Runs the MoreLikeThis query and removes the source document from the results.</summary>
-    private TopDocs SearchMoreLikeThis(BooleanQuery query, int sourceDocId, int topN, ISideCollector? sideCollector)
+    private TopDocs SearchMoreLikeThis(BooleanQuery query, int sourceDocId, int topN, ISideCollector? sideCollector, SearchStop? stop)
     {
         // Count the source match independently of the competitive heap. The exhaustive side
         // collector also prevents WAND from skipping matches needed for an exact TotalHits.
         var excluding = new ExcludingSideCollector(sideCollector, sourceDocId);
         int candidates = topN < _totalDocCount ? topN + 1 : topN;
-        var results = SearchCore(query, candidates, excluding);
+        var results = SearchCore(query, candidates, excluding, stop);
 
         // Exclude the source document from results.
         var scoreDocs = results.ScoreDocs;

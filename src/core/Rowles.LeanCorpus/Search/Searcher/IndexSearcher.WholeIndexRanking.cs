@@ -77,13 +77,13 @@ public sealed partial class IndexSearcher
     /// so the ranking does not depend on how much of it is asked for. Documents outside every window come last, with no score.
     /// </summary>
     private TopDocs ExecuteRrfQuery(RrfQuery rrf, int topN, ISideCollector? sideCollector = null,
-        Action? checkResources = null, bool expansionLimitsValidated = false)
+        SearchStop? stop = null, bool expansionLimitsValidated = false)
     {
         if (rrf.Queries.Count == 0) return TopDocs.Empty;
 
         // Reject an over-limit expansion in any child before the first child search runs.
         if (!expansionLimitsValidated)
-            ValidateExpansionLimits(rrf, checkResources);
+            ValidateExpansionLimits(rrf, stop is null ? null : stop.Cancellation.ThrowIfCancellationRequested);
 
         ScoreDoc[]? ranked = null;
         bool isShared = _sharedRankings.Value?.Fused.TryGetValue(rrf, out ranked) == true;
@@ -92,8 +92,9 @@ public sealed partial class IndexSearcher
         bool isPartial = false;
         for (int i = 0; i < parts.Length; i++)
         {
-            checkResources?.Invoke();
-            parts[i] = SearchCore(rrf.Queries[i], isShared ? 1 : NormaliseTopN(rrf.WindowSize), matched);
+            parts[i] = stop?.Check() == true
+                ? TopDocs.Empty.AsPartial()
+                : SearchCore(rrf.Queries[i], isShared ? 1 : NormaliseTopN(rrf.WindowSize), matched, stop);
             isPartial |= parts[i].IsPartial;
         }
 

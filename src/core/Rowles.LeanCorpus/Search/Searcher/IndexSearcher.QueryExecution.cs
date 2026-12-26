@@ -11,12 +11,6 @@ public sealed partial class IndexSearcher
 {
     // Per-thread scratch buffers for ExecuteBooleanFallback to avoid ArrayPool rent/return per query.
     // Falls back to ArrayPool when nested (recursive BooleanQuery sub-queries).
-    [ThreadStatic] private static float[]? t_fallbackScores;
-    [ThreadStatic] private static bool[]? t_fallbackInCandidate;
-    [ThreadStatic] private static int[]? t_fallbackCandidateIds;
-    [ThreadStatic] private static bool[]? t_fallbackInClause;
-    [ThreadStatic] private static int[]? t_fallbackShouldMatches;
-    [ThreadStatic] private static bool t_fallbackInUse;
 
     private static T[] EnsureScratch<T>(ref T[]? buffer, int minSize)
     {
@@ -40,7 +34,7 @@ public sealed partial class IndexSearcher
     /// Fast path for BooleanQuery where all clauses are TermQuery.
     /// Computes global DFs inline without the generic PrecomputeGlobalDocFreqs tree walk.
     /// </summary>
-    private TopDocs SearchBooleanTermQueryFast(BooleanQuery bq, int topN, ISideCollector? sideCollector = null)
+    private TopDocs SearchBooleanTermQueryFast(BooleanQuery bq, int topN, ISideCollector? sideCollector = null, SearchStop? stop = null)
     {
         var clauses = bq.Clauses;
 
@@ -64,6 +58,8 @@ public sealed partial class IndexSearcher
         {
             foreach (var reader in _readers)
             {
+                if (stop?.Check() == true)
+                    break;
                 collector.SetSideCollectorContext(reader);
                 ExecuteBooleanQuery(bq, reader, globalDFs, ref collector);
             }
@@ -71,14 +67,20 @@ public sealed partial class IndexSearcher
         else if (!CanSearchSegmentsInParallel())
         {
             foreach (var reader in _readers)
+            {
+                if (stop?.Check() == true)
+                    break;
                 ExecuteBooleanQuery(bq, reader, globalDFs, ref collector);
+            }
         }
         else
         {
             var lockObj = new Lock();
             int maxDop = ResolvedSearchConcurrency;
-            Parallel.ForEach(_readers, new ParallelOptions { MaxDegreeOfParallelism = maxDop }, reader =>
+            Parallel.ForEach(_readers, ParallelSegments(maxDop, stop), reader =>
             {
+                if (stop?.Check() == true)
+                    return;
                 var localCollector = new TopNCollector(topN);
                 ExecuteBooleanQuery(bq, reader, globalDFs, ref localCollector);
                 var localDocs = localCollector.ToTopDocs();
@@ -90,6 +92,8 @@ public sealed partial class IndexSearcher
         }
 
         var results = collector.ToTopDocs();
+        if (stop is { IsStopped: true })
+            return results.AsPartial();
         if (UsesBlockMaxWand(bq))
             return new TopDocs(CountCore(bq), results.ScoreDocs);
 
@@ -629,7 +633,7 @@ public sealed partial class IndexSearcher
         int maxDoc = reader.MaxDoc;
 
         // Use per-thread scratch if not already in use (handles recursive calls via ArrayPool fallback)
-        bool useScratch = !t_fallbackInUse;
+        bool useScratch = !Scratch.FallbackInUse;
         float[] scores;
         bool[] inCandidate;
         int[] candidateIds;
@@ -637,11 +641,11 @@ public sealed partial class IndexSearcher
 
         if (useScratch)
         {
-            t_fallbackInUse = true;
-            scores = EnsureScratch(ref t_fallbackScores, maxDoc);
-            inCandidate = EnsureScratch(ref t_fallbackInCandidate, maxDoc);
-            candidateIds = EnsureScratch(ref t_fallbackCandidateIds, maxDoc);
-            shouldMatches = EnsureScratch(ref t_fallbackShouldMatches, maxDoc);
+            Scratch.FallbackInUse = true;
+            scores = EnsureScratch(ref Scratch.FallbackScores, maxDoc);
+            inCandidate = EnsureScratch(ref Scratch.FallbackInCandidate, maxDoc);
+            candidateIds = EnsureScratch(ref Scratch.FallbackCandidateIds, maxDoc);
+            shouldMatches = EnsureScratch(ref Scratch.FallbackShouldMatches, maxDoc);
         }
         else
         {
@@ -695,7 +699,7 @@ public sealed partial class IndexSearcher
                         bool inClauseFromPool;
                         if (useScratch)
                         {
-                            inClause = EnsureScratch(ref t_fallbackInClause, maxDoc);
+                            inClause = EnsureScratch(ref Scratch.FallbackInClause, maxDoc);
                             inClauseFromPool = false;
                         }
                         else
@@ -806,7 +810,7 @@ public sealed partial class IndexSearcher
         finally
         {
             if (useScratch)
-                t_fallbackInUse = false;
+                Scratch.FallbackInUse = false;
             else
             {
                 ArrayPool<float>.Shared.Return(scores, clearArray: false);

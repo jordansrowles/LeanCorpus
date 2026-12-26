@@ -293,7 +293,7 @@ public sealed class PositionQueryReferenceTests : IClassFixture<TestDirectoryFix
         if (near is not null && near.Clauses.All(static clause => clause is SpanTermQuery))
             score = near.Clauses.Cast<SpanTermQuery>().Sum(term => index.Score(term.Term, document.Count(term.Term), document));
         else if (query is SpanOrQuery either && either.Clauses.All(static clause => clause is SpanTermQuery))
-            score = either.Clauses.Cast<SpanTermQuery>().Where(term => document.Positions(term.Term).Length > 0).Select(term => index.Score(term.Term, document.Count(term.Term), document)).First();
+            score = either.Clauses.Cast<SpanTermQuery>().Where(term => document.Positions(term.Term).Length > 0).Sum(term => index.Score(term.Term, document.Count(term.Term), document));
         return score * query.Boost * (document.Text.Length == 0 ? 1 : document.Boost);
     }
 
