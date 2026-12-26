@@ -35,23 +35,29 @@ public sealed class LinqEndToEndTests : IClassFixture<TestDirectoryFixture>, IDi
         return path;
     }
 
-    // ---- helper: build an index with known documents ----
+    #region Build an index with known documents
+
+    private static readonly (string Title, string Status, int Year)[] Articles =
+    [
+        ("lean corpus search",       "active",   2025),
+        ("fast indexing guide",      "active",   2024),
+        ("native aot deployment",    "active",   2025),
+        ("archived old manual",      "archived", 2020),
+        ("benchmarking with bdn",    "active",   2024),
+        ("compression codecs",       "draft",    2025),
+        ("stored field roundtrip",   "active",   2023),
+        ("geo spatial queries",      "active",   2024),
+        ("hnsw vector search",       "draft",    2025),
+        ("linq query overview",      "active",   2025),
+        
+    ];
+
+    private static void AssertTitles(IQueryable<Article> query, params string[] titles)
+        => Assert.Equal(titles, query.ToList().Select(a => a.Title!).Order(StringComparer.Ordinal));
 
     private static void IndexArticles(IndexWriter writer)
     {
-        foreach (var (title, status, year) in new (string, string, int)[]
-        {
-            ("lean corpus search",       "active",   2025),
-            ("fast indexing guide",      "active",   2024),
-            ("native aot deployment",    "active",   2025),
-            ("archived old manual",      "archived", 2020),
-            ("benchmarking with bdn",    "active",   2024),
-            ("compression codecs",       "draft",    2025),
-            ("stored field roundtrip",   "active",   2023),
-            ("geo spatial queries",      "active",   2024),
-            ("hnsw vector search",       "draft",    2025),
-            ("linq query overview",      "active",   2025),
-        })
+        foreach (var (title, status, year) in Articles)
         {
             var doc = new LeanDocument();
             doc.Add(new TextField("title", title, stored: true));
@@ -128,130 +134,67 @@ public sealed class LinqEndToEndTests : IClassFixture<TestDirectoryFixture>, IDi
         _ownedSearchers.Clear();
     }
 
-    // === Where: single condition ===
+    #endregion
 
-    [Fact(DisplayName = "Where: TermQuery on text field returns correct hits")]
+    #region Where: single condition
+
+    [Fact(DisplayName = "Where: a text field equals one of its words")]
     public void Where_TextEquality_ReturnsCorrectHits()
-    {
-        var results = BuildQueryable(nameof(Where_TextEquality_ReturnsCorrectHits))
-            .Where(a => a.Title == "corpus")
-            .ToList();
-
-        Assert.NotEmpty(results);
-        Assert.All(results, a => Assert.NotNull(a.Title));
-    }
+        => AssertTitles(BuildQueryable(nameof(Where_TextEquality_ReturnsCorrectHits)).Where(a => a.Title == "corpus"),
+            "lean corpus search");
 
     [Fact(DisplayName = "Where: on string field returns correct hits")]
     public void Where_StringEquality_ReturnsCorrectHits()
-    {
-        var results = BuildQueryable(nameof(Where_StringEquality_ReturnsCorrectHits))
-            .Where(a => a.Status == "active")
-            .ToList();
-
-        Assert.NotEmpty(results);
-        Assert.All(results, a => Assert.Equal("active", a.Status));
-    }
+        => AssertTitles(BuildQueryable(nameof(Where_StringEquality_ReturnsCorrectHits)).Where(a => a.Status == "active"),
+            "benchmarking with bdn", "fast indexing guide", "geo spatial queries", "lean corpus search", "linq query overview", "native aot deployment", "stored field roundtrip");
 
     [Fact(DisplayName = "Where: numeric equality returns correct hits")]
     public void Where_NumericEquality_ReturnsCorrectHits()
-    {
-        var results = BuildQueryable(nameof(Where_NumericEquality_ReturnsCorrectHits))
-            .Where(a => a.Year == 2025)
-            .ToList();
-
-        Assert.NotEmpty(results);
-        Assert.All(results, a => Assert.Equal(2025, a.Year));
-    }
+        => AssertTitles(BuildQueryable(nameof(Where_NumericEquality_ReturnsCorrectHits)).Where(a => a.Year == 2025),
+            "compression codecs", "hnsw vector search", "lean corpus search", "linq query overview", "native aot deployment");
 
     [Fact(DisplayName = "Where: numeric greater-than returns correct hits")]
     public void Where_NumericGreaterThan_ReturnsCorrectHits()
-    {
-        var results = BuildQueryable(nameof(Where_NumericGreaterThan_ReturnsCorrectHits))
-            .Where(a => a.Year > 2024)
-            .ToList();
-
-        Assert.NotEmpty(results);
-        Assert.All(results, a => Assert.True(a.Year > 2024));
-    }
+        => AssertTitles(BuildQueryable(nameof(Where_NumericGreaterThan_ReturnsCorrectHits)).Where(a => a.Year > 2024),
+            "compression codecs", "hnsw vector search", "lean corpus search", "linq query overview", "native aot deployment");
 
     [Fact(DisplayName = "Where: numeric greater-than-or-equal returns inclusive hits")]
     public void Where_NumericGreaterThanOrEqual_ReturnsInclusiveHits()
-    {
-        var results = BuildQueryable(nameof(Where_NumericGreaterThanOrEqual_ReturnsInclusiveHits))
-            .Where(a => a.Year >= 2025)
-            .ToList();
-
-        Assert.NotEmpty(results);
-        Assert.All(results, a => Assert.True(a.Year >= 2025));
-    }
+        => AssertTitles(BuildQueryable(nameof(Where_NumericGreaterThanOrEqual_ReturnsInclusiveHits)).Where(a => a.Year >= 2024),
+            "benchmarking with bdn", "compression codecs", "fast indexing guide", "geo spatial queries", "hnsw vector search", "lean corpus search", "linq query overview", "native aot deployment");
 
     [Fact(DisplayName = "Where: numeric less-than returns correct hits")]
     public void Where_NumericLessThan_ReturnsCorrectHits()
-    {
-        var results = BuildQueryable(nameof(Where_NumericLessThan_ReturnsCorrectHits))
-            .Where(a => a.Year < 2024)
-            .ToList();
-
-        Assert.NotEmpty(results);
-        Assert.All(results, a => Assert.True(a.Year < 2024));
-    }
+        => AssertTitles(BuildQueryable(nameof(Where_NumericLessThan_ReturnsCorrectHits)).Where(a => a.Year < 2024),
+            "archived old manual", "stored field roundtrip");
 
     [Fact(DisplayName = "Where: numeric less-than-or-equal returns inclusive hits")]
     public void Where_NumericLessThanOrEqual_ReturnsInclusiveHits()
-    {
-        var results = BuildQueryable(nameof(Where_NumericLessThanOrEqual_ReturnsInclusiveHits))
-            .Where(a => a.Year <= 2020)
-            .ToList();
+        => AssertTitles(BuildQueryable(nameof(Where_NumericLessThanOrEqual_ReturnsInclusiveHits)).Where(a => a.Year <= 2023),
+            "archived old manual", "stored field roundtrip");
 
-        Assert.NotEmpty(results);
-        Assert.All(results, a => Assert.True(a.Year <= 2020));
-    }
+    #endregion
 
-    // === Where: compound conditions ===
+    #region Where: compound conditions
 
     [Fact(DisplayName = "Where: compound AndAlso returns correct intersection")]
     public void Where_AndAlso_ReturnsIntersection()
-    {
-        var results = BuildQueryable(nameof(Where_AndAlso_ReturnsIntersection))
-            .Where(a => a.Status == "active" && a.Year == 2025)
-            .ToList();
-
-        Assert.NotEmpty(results);
-        Assert.All(results, a =>
-        {
-            Assert.Equal("active", a.Status);
-            Assert.Equal(2025, a.Year);
-        });
-    }
+        => AssertTitles(BuildQueryable(nameof(Where_AndAlso_ReturnsIntersection)).Where(a => a.Status == "active" && a.Year == 2025),
+            "lean corpus search", "linq query overview", "native aot deployment");
 
     [Fact(DisplayName = "Where: compound OrElse returns correct union")]
     public void Where_OrElse_ReturnsUnion()
-    {
-        var results = BuildQueryable(nameof(Where_OrElse_ReturnsUnion))
-            .Where(a => a.Status == "archived" || a.Status == "draft")
-            .ToList();
-
-        Assert.NotEmpty(results);
-        Assert.All(results, a => Assert.True(a.Status is "archived" or "draft"));
-    }
+        => AssertTitles(BuildQueryable(nameof(Where_OrElse_ReturnsUnion)).Where(a => a.Status == "archived" || a.Status == "draft"),
+            "archived old manual", "compression codecs", "hnsw vector search");
 
     [Fact(DisplayName = "Where: chained Where calls produce intersection")]
     public void Where_Chained_ProducesIntersection()
-    {
-        var results = BuildQueryable(nameof(Where_Chained_ProducesIntersection))
-            .Where(a => a.Status == "active")
-            .Where(a => a.Year > 2023)
-            .ToList();
+        => AssertTitles(BuildQueryable(nameof(Where_Chained_ProducesIntersection)).Where(a => a.Status == "active").Where(a => a.Year > 2024),
+            "lean corpus search", "linq query overview", "native aot deployment");
 
-        Assert.NotEmpty(results);
-        Assert.All(results, a =>
-        {
-            Assert.Equal("active", a.Status);
-            Assert.True(a.Year > 2023);
-        });
-    }
+    #endregion
 
-    // === LINQ operators ===
+    #region LINQ operators
 
     [Fact(DisplayName = "First: returns single result")]
     public void First_ReturnsSingleResult()
@@ -305,11 +248,11 @@ public sealed class LinqEndToEndTests : IClassFixture<TestDirectoryFixture>, IDi
     [Fact(DisplayName = "Count: returns correct total hits")]
     public void Count_ReturnsCorrectTotal()
     {
-        var count = BuildQueryable(nameof(Count_ReturnsCorrectTotal))
-            .Where(a => a.Status == "active")
-            .Count();
+        var articles = BuildQueryable(nameof(Count_ReturnsCorrectTotal));
 
-        Assert.True(count > 0);
+        Assert.Equal(7, articles.Where(a => a.Status == "active").Count());
+        Assert.Equal(2, articles.Where(a => a.Status == "draft").Count());
+        Assert.Equal(0, articles.Where(a => a.Status == "missing").Count());
     }
 
     [Fact(DisplayName = "Count: with no predicate counts all documents")]
@@ -355,16 +298,12 @@ public sealed class LinqEndToEndTests : IClassFixture<TestDirectoryFixture>, IDi
     [Fact(DisplayName = "Skip: offsets result set")]
     public void Skip_OffsetsResultSet()
     {
-        var all = BuildQueryable(nameof(Skip_OffsetsResultSet))
-            .Where(a => a.Status == "active")
-            .ToList();
+        var active = BuildQueryable(nameof(Skip_OffsetsResultSet)).Where(a => a.Status == "active");
+        var all = active.ToList().Select(a => a.Title).ToList();
 
-        var skipped = BuildQueryable(nameof(Skip_OffsetsResultSet) + "_2") // different dir name to avoid directory conflict
-            .Where(a => a.Status == "active")
-            .Skip(2)
-            .ToList();
-
-        Assert.True(skipped.Count < all.Count);
+        Assert.Equal(7, all.Count);
+        foreach (int skip in new[] { 0, 2, 6, 7, 8 })
+            Assert.Equal(all.Skip(skip), active.Skip(skip).ToList().Select(a => a.Title));
     }
 
     [Fact(DisplayName = "Skip: deep pagination does not OOM")]
@@ -381,34 +320,38 @@ public sealed class LinqEndToEndTests : IClassFixture<TestDirectoryFixture>, IDi
         Assert.Empty(results);
     }
 
-    // === Select projection ===
+    #endregion
+
+    #region Select projection
 
     [Fact(DisplayName = "Select: projects to string property")]
     public void Select_ProjectsToStringProperty()
     {
         var titles = BuildQueryable(nameof(Select_ProjectsToStringProperty))
-            .Where(a => a.Status == "active")
+            .Where(a => a.Status == "draft")
             .Select(a => a.Title)
             .ToList();
 
-        Assert.NotEmpty(titles);
-        Assert.All(titles, t => Assert.NotNull(t));
+        Assert.Equal(["compression codecs", "hnsw vector search"], titles.Order(StringComparer.Ordinal));
     }
 
-    // === Stored-field roundtrip ===
+    #endregion
+
+    #region Stored-field roundtrip
 
     [Fact(DisplayName = "Materialised documents preserve stored fields")]
     public void Materialised_HasCorrectStoredFields()
     {
         var result = BuildQueryable(nameof(Materialised_HasCorrectStoredFields))
-            .Where(a => a.Title == "linq")
+            .Where(a => a.Title == "codecs")
             .First();
 
-        Assert.NotNull(result.Title);
-        Assert.NotNull(result.Status);
+        Assert.Equal(("compression codecs", "draft", 2025), (result.Title, result.Status, result.Year));
     }
 
-    // === No results ===
+    #endregion
+
+    #region No results
 
     [Fact(DisplayName = "Where: no match returns empty list")]
     public void Where_NoMatch_ReturnsEmptyList()
@@ -420,61 +363,47 @@ public sealed class LinqEndToEndTests : IClassFixture<TestDirectoryFixture>, IDi
         Assert.Empty(results);
     }
 
-    // === Match all ===
+    #endregion
+
+    #region Match all
 
     [Fact(DisplayName = "ToList: without Where returns all documents")]
     public void ToList_NoWhere_ReturnsAll()
-    {
-        var results = BuildQueryable(nameof(ToList_NoWhere_ReturnsAll))
-            .ToList();
+        => Assert.Equal(
+            Articles.Order(),
+            BuildQueryable(nameof(ToList_NoWhere_ReturnsAll)).ToList().Select(a => (a.Title!, a.Status!, a.Year)).Order());
 
-        Assert.Equal(10, results.Count);
-    }
+    #endregion
 
-    // === Contains / StartsWith / EndsWith ===
+    #region Contains / StartsWith / EndsWith
 
-    [Fact(DisplayName = "Contains: matches substring")]
+    [Fact(DisplayName = "Contains: matches part of a word")]
     public void Contains_MatchesSubstring()
-    {
-        var results = BuildQueryable(nameof(Contains_MatchesSubstring))
-            .Where(a => a.Title!.Contains("vector"))
-            .ToList();
+        => AssertTitles(BuildQueryable(nameof(Contains_MatchesSubstring)).Where(a => a.Title!.Contains("ecto")),
+            "hnsw vector search");
 
-        Assert.NotEmpty(results);
-    }
-
-    [Fact(DisplayName = "StartsWith: matches prefix")]
+    [Fact(DisplayName = "StartsWith: matches the start of a word")]
     public void StartsWith_MatchesPrefix()
-    {
-        var results = BuildQueryable(nameof(StartsWith_MatchesPrefix))
-            .Where(a => a.Title!.StartsWith("linq"))
-            .ToList();
+        => AssertTitles(BuildQueryable(nameof(StartsWith_MatchesPrefix)).Where(a => a.Title!.StartsWith("quer")),
+            "geo spatial queries", "linq query overview");
 
-        Assert.NotEmpty(results);
-    }
-
-    [Fact(DisplayName = "EndsWith: matches suffix")]
+    [Fact(DisplayName = "EndsWith: matches the end of a word")]
     public void EndsWith_MatchesSuffix()
-    {
-        var results = BuildQueryable(nameof(EndsWith_MatchesSuffix))
-            .Where(a => a.Title!.EndsWith("search"))
-            .ToList();
+        => AssertTitles(BuildQueryable(nameof(EndsWith_MatchesSuffix)).Where(a => a.Title!.EndsWith("earch")),
+            "hnsw vector search", "lean corpus search");
 
-        Assert.NotEmpty(results);
-    }
+    #endregion
 
-    // === Last / LastOrDefault (#10) ===
+    #region Last / LastOrDefault
 
     [Fact(DisplayName = "Last: returns final matching document")]
     public void Last_ReturnsFinalResult()
     {
-        var result = BuildQueryable(nameof(Last_ReturnsFinalResult))
-            .Where(a => a.Status == "active")
-            .OrderBy(a => a.Year)
-            .Last();
+        var ordered = BuildQueryable(nameof(Last_ReturnsFinalResult)).Where(a => a.Status == "active").OrderBy(a => a.Year);
 
-        Assert.Equal("active", result.Status);
-        Assert.Equal(2025, result.Year); // after ordering by year, last should be 2025
+        // Three active articles are from 2025. The last one is the last that the same query lists.
+        Assert.Equal("linq query overview", ordered.ToList()[^1].Title);
+        Assert.Equal("linq query overview", ordered.Last().Title);
     }
 
     [Fact(DisplayName = "Last: on empty sequence throws")]
@@ -496,17 +425,22 @@ public sealed class LinqEndToEndTests : IClassFixture<TestDirectoryFixture>, IDi
         Assert.Null(result);
     }
 
-    // === ElementAt / ElementAtOrDefault (#11) ===
+    #endregion
+
+    #region ElementAt / ElementAtOrDefault
 
     [Fact(DisplayName = "ElementAt: returns correct element")]
     public void ElementAt_ReturnsCorrectElement()
     {
-        var result = BuildQueryable(nameof(ElementAt_ReturnsCorrectElement))
-            .Where(a => a.Status == "active")
-            .OrderBy(a => a.Year)
-            .ElementAt(1);
+        var ordered = BuildQueryable(nameof(ElementAt_ReturnsCorrectElement)).Where(a => a.Status == "active").OrderBy(a => a.Year);
+        string?[] expected =
+        [
+            "stored field roundtrip", "fast indexing guide", "benchmarking with bdn", "geo spatial queries",
+            "lean corpus search", "native aot deployment", "linq query overview",
+        ];
 
-        Assert.Equal(2024, result.Year);
+        for (int i = 0; i < expected.Length; i++)
+            Assert.Equal(expected[i], ordered.ElementAt(i).Title);
     }
 
     [Fact(DisplayName = "ElementAt: out of range throws")]
@@ -547,7 +481,9 @@ public sealed class LinqEndToEndTests : IClassFixture<TestDirectoryFixture>, IDi
         Assert.Null(result);
     }
 
-    // === SearchOptions / CancellationToken (#20, #21) ===
+    #endregion
+
+    #region SearchOptions / CancellationToken
 
     [Fact(DisplayName = "SearchOptions: timeout does not throw when time is sufficient")]
     public void SearchOptions_Timeout_DoesNotThrow()
@@ -590,7 +526,9 @@ public sealed class LinqEndToEndTests : IClassFixture<TestDirectoryFixture>, IDi
         Assert.Throws<OperationCanceledException>(() => queryable.Where(a => a.Status == "active").ToList());
     }
 
-    // === Contains with StringComparison (#13) ===
+    #endregion
+
+    #region Contains with StringComparison
 
     [Fact(DisplayName = "Contains: with StringComparison.Ordinal")]
     public void Contains_WithStringComparison_Works()
@@ -602,42 +540,13 @@ public sealed class LinqEndToEndTests : IClassFixture<TestDirectoryFixture>, IDi
         Assert.NotEmpty(results);
     }
 
-    // === Field pre-selection (#8) ===
+    #endregion
 
-    [Fact(DisplayName = "Materialised documents have correct stored field values")]
-    public void Materialised_StoredFields_AllPresent()
-    {
-        var results = BuildQueryable(nameof(Materialised_StoredFields_AllPresent))
-            .Where(a => a.Title == "linq")
-            .ToList();
+    #region Field pre-selection
 
-        Assert.NotEmpty(results);
-        foreach (var doc in results)
-        {
-            // All three stored fields should be present (title, status, year).
-            Assert.NotNull(doc.Title);
-            Assert.NotNull(doc.Status);
-            Assert.True(doc.Year >= 2023 && doc.Year <= 2025);
-        }
-    }
+    #endregion
 
-    [Fact(DisplayName = "ToList: all results have correct year range")]
-    public void ToList_AllResults_HaveValidData()
-    {
-        var results = BuildQueryable(nameof(ToList_AllResults_HaveValidData))
-            .Where(a => a.Status == "active")
-            .ToList();
-
-        Assert.NotEmpty(results);
-        Assert.All(results, a =>
-        {
-            Assert.NotNull(a.Title);
-            Assert.Equal("active", a.Status);
-            Assert.True(a.Year > 0);
-        });
-    }
-
-    // === IFieldDescriptor stub ===
+    #region IFieldDescriptor stub
 
     private sealed class SimpleDescriptor : IFieldDescriptor
     {
@@ -657,27 +566,31 @@ public sealed class LinqEndToEndTests : IClassFixture<TestDirectoryFixture>, IDi
         }
     }
 
-    // === Contains collection size limits ===
+    #endregion
 
-    [Fact(DisplayName = "Contains: oversized array throws NotSupportedException")]
+    #region Contains collection size limits
+
+    [Fact(DisplayName = "Contains: an array of up to 10,000 values is accepted")]
     public void Contains_OversizedArray_Throws()
     {
         var q = BuildQueryable(nameof(Contains_OversizedArray_Throws));
-        var hugeIds = Enumerable.Range(0, 20_000).ToArray();
+        int[] largest = [.. Enumerable.Range(2024, 10_000)];
+        int[] tooLarge = [.. largest, 1];
 
-        var ex = Assert.Throws<NotSupportedException>(() =>
-            q.Where(a => hugeIds.Contains(a.Year)).ToList());
+        Assert.Equal(8, q.Where(a => largest.Contains(a.Year)).ToList().Count);
+        var ex = Assert.Throws<NotSupportedException>(() => q.Where(a => tooLarge.Contains(a.Year)).ToList());
         Assert.Contains("10,000", ex.Message, StringComparison.Ordinal);
     }
 
-    [Fact(DisplayName = "Contains: oversized List<T> throws NotSupportedException")]
+    [Fact(DisplayName = "Contains: a List<T> of up to 10,000 values is accepted")]
     public void Contains_OversizedList_Throws()
     {
         var q = BuildQueryable(nameof(Contains_OversizedList_Throws));
-        var hugeTerms = Enumerable.Range(0, 15_000).Select(i => $"term-{i}").ToList();
+        List<string> largest = ["draft", .. Enumerable.Range(1, 9_999).Select(i => $"term-{i}")];
+        List<string> tooLarge = [.. largest, "one more"];
 
-        var ex = Assert.Throws<NotSupportedException>(() =>
-            q.Where(a => hugeTerms.Contains(a.Status!)).ToList());
+        Assert.Equal(2, q.Where(a => largest.Contains(a.Status!)).ToList().Count);
+        var ex = Assert.Throws<NotSupportedException>(() => q.Where(a => tooLarge.Contains(a.Status!)).ToList());
         Assert.Contains("10,000", ex.Message, StringComparison.Ordinal);
     }
 
@@ -722,4 +635,6 @@ public sealed class LinqEndToEndTests : IClassFixture<TestDirectoryFixture>, IDi
         int i = 0;
         while (true) yield return $"s{i++}";
     }
+
+    #endregion
 }

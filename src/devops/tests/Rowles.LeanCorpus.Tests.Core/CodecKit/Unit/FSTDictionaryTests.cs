@@ -35,7 +35,7 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
         TermDictionaryWriter.Write(path, terms, offsets);
     }
 
-    // ── Empty dictionary ────────────────────────────────────────────────────
+    #region Empty dictionary
 
     /// <summary>
     /// Verifies the Empty Dictionary: Exact Lookup Returns False scenario.
@@ -61,7 +61,9 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
         Assert.Empty(reader.GetTermsWithPrefix("body\0".AsSpan()));
     }
 
-    // ── Single term ─────────────────────────────────────────────────────────
+    #endregion
+
+    #region Single term
 
     /// <summary>
     /// Verifies the Single Term: Exact Lookup Succeeds scenario.
@@ -80,7 +82,9 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
         Assert.False(reader.TryGetPostingsOffset("body\0world", out _));
     }
 
-    // ── Multi-term round-trip ───────────────────────────────────────────────
+    #endregion
+
+    #region Multi-term round-trip
 
     /// <summary>
     /// Verifies the Multi Term: All Terms Round-trip scenario.
@@ -111,7 +115,9 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
         }
     }
 
-    // ── Unicode terms (CJK, emoji) ──────────────────────────────────────────
+    #endregion
+
+    #region Unicode terms (CJK, emoji)
 
     /// <summary>
     /// Verifies the Unicode: CJK And Emoji Round-trip scenario.
@@ -141,7 +147,9 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
         }
     }
 
-    // ── Prefix scan ─────────────────────────────────────────────────────────
+    #endregion
+
+    #region Prefix scan
 
     /// <summary>
     /// Verifies the Prefix Scan: Returns Matching Terms scenario.
@@ -169,7 +177,9 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal("body\0application", bodyApple[1].Term);
     }
 
-    // ── Wildcard matching ───────────────────────────────────────────────────
+    #endregion
+
+    #region Wildcard matching
 
     /// <summary>
     /// Verifies the Wildcard Scan: Matches Pattern scenario.
@@ -192,7 +202,7 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
         using var reader = TermDictionaryReader.Open(path);
 
         var matches = reader.GetTermsMatching("body\0", "ca*".AsSpan());
-        Assert.Equal(3, matches.Count);
+        Assert.Equal(["body\0car", "body\0cart", "body\0cat"], matches.Select(match => match.Term).Order(StringComparer.Ordinal));
     }
 
     /// <summary>
@@ -243,7 +253,9 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(expected, reader.GetTermsWithPrefix("body\0gov".AsSpan()).Select(x => x.Term));
     }
 
-    // ── Fuzzy matching ──────────────────────────────────────────────────────
+    #endregion
+
+    #region Fuzzy matching
 
     /// <summary>
     /// Verifies the Fuzzy Matches: Finds Within Edit Distance scenario.
@@ -397,7 +409,9 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
         Assert.DoesNotContain(matches, m => m.Term == "body\0xyz");
     }
 
-    // ── Range scan ──────────────────────────────────────────────────────────
+    #endregion
+
+    #region Range scan
 
     /// <summary>
     /// Verifies the Range Scan: Returns Terms In Range scenario.
@@ -421,10 +435,12 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
         using var reader = TermDictionaryReader.Open(path);
 
         var range = reader.GetTermsInRange("body\0", "beta", "gamma", includeLower: true, includeUpper: true);
-        Assert.Equal(3, range.Count); // beta, delta, gamma (lexicographic)
+        Assert.Equal(["body\0beta", "body\0delta", "body\0gamma"], range.Select(match => match.Term));
     }
 
-    // ── Regex matching ──────────────────────────────────────────────────────
+    #endregion
+
+    #region Regex matching
 
     /// <summary>
     /// Verifies the Regex Scan: Matches Pattern scenario.
@@ -447,10 +463,12 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
 
         var regex = new System.Text.RegularExpressions.Regex(@"^abc\d+$");
         var matches = reader.GetTermsMatchingRegex("body\0", regex);
-        Assert.Equal(2, matches.Count);
+        Assert.Equal(["body\0abc123", "body\0abc456"], matches.Select(match => match.Term).Order(StringComparer.Ordinal));
     }
 
-    // ── Field enumeration ───────────────────────────────────────────────────
+    #endregion
+
+    #region Field enumeration
 
     /// <summary>
     /// Verifies the Get All Terms For Field: Returns All Field Terms scenario.
@@ -472,13 +490,15 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
         using var reader = TermDictionaryReader.Open(path);
 
         var bodyTerms = reader.GetAllTermsForField("body\0");
-        Assert.Equal(2, bodyTerms.Count);
+        Assert.Equal([("body\0one", 0L), ("body\0two", 1L)], bodyTerms.Select(term => (term.Term, term.Offset)));
 
         var titleTerms = reader.GetAllTermsForField("title\0");
-        Assert.Single(titleTerms);
+        Assert.Equal([("title\0three", 2L)], titleTerms.Select(term => (term.Term, term.Offset)));
     }
 
-    // ── Large-scale (10K terms) ─────────────────────────────────────────────
+    #endregion
+
+    #region Large-scale (10K terms)
 
     /// <summary>
     /// Verifies the Large Scale: 10 K Terms All Lookup Succeeds scenario.
@@ -500,31 +520,27 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
         WriteDictionary(path, terms, offsets);
         using var reader = TermDictionaryReader.Open(path);
 
-        // Spot-check first, middle, last
-        Assert.True(reader.TryGetPostingsOffset("body\0term_000000", out long o0));
-        Assert.Equal(0L, o0);
-
-        Assert.True(reader.TryGetPostingsOffset("body\0term_005000", out long o5k));
-        Assert.Equal(5000L * 8, o5k);
-
-        Assert.True(reader.TryGetPostingsOffset("body\0term_009999", out long o9k));
-        Assert.Equal(9999L * 8, o9k);
+        foreach (string term in terms)
+        {
+            Assert.True(reader.TryGetPostingsOffset(term, out long offset), term);
+            Assert.Equal(offsets[term], offset);
+        }
 
         Assert.False(reader.TryGetPostingsOffset("body\0term_099999", out _));
 
         _output.WriteLine("✓ 10K terms: all lookups correct");
     }
 
-    // ── Phase-1 fuzzy DP (maxEdits > 2) ─────────────────────────────────────
+    #endregion
+
+    #region Fuzzy matching with three edits
 
     /// <summary>
     /// Verifies that GetFuzzyMatches with maxEdits greater than 2 uses the Phase-1 DP loop.
     /// </summary>
-    [Fact(DisplayName = "Fuzzy Matches: Max Edits 3 Uses Phase-1 DP")]
-    public void FuzzyMatches_MaxEdits3_UsesPhase1Dp()
+    [Fact(DisplayName = "Fuzzy Matches: Three edits find every term within three")]
+    public void FuzzyMatches_MaxEdits3_FindsEveryTermWithinThree()
     {
-        // maxEdits == 3 bypasses the single-edit and maxEdits==2 fast paths,
-        // routing through the prefix-sharing DP loop (Phase 1).
         var path = DicPath("fuzzy_phase1");
         var terms = new List<string>
         {
@@ -542,24 +558,18 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
 
         var matches = reader.GetFuzzyMatches("body\0", "abcdef".AsSpan(), 3);
 
-        Assert.Contains(matches, m => m.Term == "body\0abcdef" && m.Distance == 0);
-        Assert.Contains(matches, m => m.Term == "body\0abcdex" && m.Distance == 1);
-        Assert.Contains(matches, m => m.Term == "body\0abcxyz" && m.Distance == 3);
-        Assert.DoesNotContain(matches, m => m.Term == "body\0axxxxxx");
-        Assert.True(matches.All(m => m.Distance <= 3));
+        Assert.Equal(
+            [("body\0abcdef", 0), ("body\0abcdex", 1), ("body\0abcxyz", 3)],
+            matches.Select(m => (m.Term, m.Distance)).Order());
     }
 
     /// <summary>
     /// Verifies that the Phase-1 dead-prefix optimisation skips terms ahead of a dead prefix,
     /// exercising LowerBound(key, lo) and TryBuildNextPrefixKey.
     /// </summary>
-    [Fact(DisplayName = "Fuzzy Matches: Phase-1 Dead Prefix Skips Ahead Via LowerBound")]
-    public void FuzzyMatches_Phase1_DeadPrefixSkipsAheadViaLowerBound()
+    [Fact(DisplayName = "Fuzzy Matches: Many terms with a prefix that is too far away are left out")]
+    public void FuzzyMatches_LeaveOutTermsWithADistantPrefix()
     {
-        // Query "cat" vs terms beginning "zzzz": after 4 bytes the DP row minimum
-        // exceeds maxEdits=3, declaring a dead prefix. The skip-ahead increments the
-        // prefix key via TryBuildNextPrefixKey and advances the scan pointer via
-        // LowerBound(nextPrefix, idx + 1), bypassing all "zzzz*" variants.
         var path = DicPath("fuzzy_dead_skip");
         var terms = new List<string>
         {
@@ -581,9 +591,7 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
 
         var matches = reader.GetFuzzyMatches("body\0", "cat".AsSpan(), 3);
 
-        Assert.Contains(matches, m => m.Term == "body\0cat" && m.Distance == 0);
-        Assert.Contains(matches, m => m.Term == "body\0bat" && m.Distance == 1);
-        Assert.DoesNotContain(matches, m => m.Term.StartsWith("body\0zzzz", StringComparison.Ordinal));
+        Assert.Equal([("body\0bat", 1), ("body\0cat", 0)], matches.Select(m => (m.Term, m.Distance)).Order());
     }
 
     /// <summary>
@@ -605,7 +613,9 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
         Assert.Empty(matches);
     }
 
-    // ── GetFuzzyMatchesFallback (non-ASCII query) ────────────────────────────
+    #endregion
+
+    #region Fuzzy matching outside ASCII
 
     /// <summary>
     /// Verifies that a non-ASCII query term routes through GetFuzzyMatchesFallback.
@@ -640,7 +650,9 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
         Assert.Contains(widerMatches, m => m.Term == "body\0日本" && m.Distance == 3);
     }
 
-    // ── FuzzyCacheKey (cache hit / eviction) ─────────────────────────────────
+    #endregion
+
+    #region FuzzyCacheKey (cache hit / eviction)
 
     [Fact(DisplayName = "Fuzzy Matches: MaxEdits 2 Result Is Served From Cache On Second Call")]
     public void FuzzyMatches_MaxEdits2_ResultIsServedFromCacheOnSecondCall()
@@ -680,7 +692,9 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
         List<(string Term, long Offset, int Distance)> Find(int i) => reader.GetFuzzyMatches("body\0", $"term{i:D3}".AsSpan(), 2);
     }
 
-    // ── GetAllTermsForField edge cases ────────────────────────────────────────
+    #endregion
+
+    #region GetAllTermsForField edge cases
 
     /// <summary>
     /// Verifies that GetAllTermsForField returns empty for a field with no entries.
@@ -713,17 +727,16 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
         Assert.Empty(reader.GetAllTermsForField("body\0"));
     }
 
-    // ── GetTermsMatching: fullTerm decoding path ──────────────────────────────
+    #endregion
+
+    #region Wildcard matching outside ASCII
 
     /// <summary>
     /// Verifies that wildcard matching decodes the full term when bareTerm bytes are non-ASCII.
     /// </summary>
-    [Fact(DisplayName = "Wildcard Scan: Non-ASCII Terms Use Full Term Decode Path")]
-    public void WildcardScan_NonAsciiTerms_UseFullTermDecodePath()
+    [Fact(DisplayName = "Wildcard Scan: Finds terms with characters of more than one byte")]
+    public void WildcardScan_FindsNonAsciiTerms()
     {
-        // "café" contains é (0xC3 0xA9 in UTF-8), so IsAscii(bareTerm) is false.
-        // The ASCII fast path is skipped; the full term is decoded and matched
-        // via WildcardQuery.Matches. ASCII terms ("caffe", "cat") take the fast path.
         var path = DicPath("wildcard_noascii_term");
         var terms = new List<string>
         {
@@ -742,20 +755,17 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
         var matches = reader.GetTermsMatching("body\0", "ca*".AsSpan());
         var matched = matches.Select(m => m.Term).ToArray();
 
-        Assert.Contains("body\0café", matched);
-        Assert.Contains("body\0caffe", matched);
-        Assert.Contains("body\0cat", matched);
-        Assert.DoesNotContain("body\0dog", matched);
+        Assert.Equal(["body\0caffe", "body\0café", "body\0cat"], matched.Order(StringComparer.Ordinal));
+        // One question mark stands for one character, whatever its length in bytes.
+        Assert.Equal(["body\0café"], reader.GetTermsMatching("body\0", "caf?".AsSpan()).Select(m => m.Term));
     }
 
     /// <summary>
     /// Verifies that a non-ASCII wildcard pattern routes all terms through the full term decode path.
     /// </summary>
-    [Fact(DisplayName = "Wildcard Scan: Non-ASCII Pattern Uses Full Term Decode Path")]
-    public void WildcardScan_NonAsciiPattern_UseFullTermDecodePath()
+    [Fact(DisplayName = "Wildcard Scan: Takes a pattern with characters of more than one byte")]
+    public void WildcardScan_TakesNonAsciiPattern()
     {
-        // patternIsAscii == false for "日*", so every candidate goes through the
-        // fullTerm decode branch regardless of whether bareTerm bytes are ASCII.
         var path = DicPath("wildcard_noascii_pattern");
         var terms = new List<string>
         {
@@ -772,13 +782,12 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
 
         var matches = reader.GetTermsMatching("body\0", "日*".AsSpan());
 
-        Assert.Equal(2, matches.Count);
-        Assert.Contains(matches, m => m.Term == "body\0日本");
-        Assert.Contains(matches, m => m.Term == "body\0日本語");
-        Assert.DoesNotContain(matches, m => m.Term == "body\0english");
+        Assert.Equal(["body\0日本", "body\0日本語"], matches.Select(m => m.Term).Order(StringComparer.Ordinal));
     }
 
-    // ── Format version in file ──────────────────────────────────────────────
+    #endregion
+
+    #region Format version in file
 
     [Fact(DisplayName = "Written File: Has canonical format version one")]
     public void WrittenFile_HasVersionOne()
@@ -790,4 +799,6 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
         using var frame = CodecFileReader.Open(input, CodecCatalog.Default.GetFile("leancorpus.term-dictionary.data"));
         Assert.Equal(1, frame.Metadata.FormatVersion);
     }
+
+    #endregion
 }

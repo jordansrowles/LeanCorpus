@@ -47,9 +47,7 @@ public sealed class PrimitiveCodecTests
         }
     }
 
-    // ═══════════════════════════════════════════════════
-    //  UInt8
-    // ═══════════════════════════════════════════════════
+    #region UInt8
 
     [Theory]
     [InlineData(0)]
@@ -70,9 +68,9 @@ public sealed class PrimitiveCodecTests
         Assert.Throws<InsufficientDataException>(() => Codec.Decode(Codec.UInt8, []));
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Bool
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Bool
 
     [Fact(DisplayName = "Bool true → 0x01, false → 0x00")]
     public void Bool_TrueIs1_FalseIs0()
@@ -102,9 +100,9 @@ public sealed class PrimitiveCodecTests
         Assert.Equal(0xFF, ex.ActualValue);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Int8
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Int8
 
     [Theory]
     [InlineData(sbyte.MinValue)]
@@ -119,9 +117,9 @@ public sealed class PrimitiveCodecTests
         Assert.Equal(value, decoded);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Int16 LE / BE
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Int16 LE / BE
 
     [Theory]
     [InlineData((short)0)]
@@ -157,9 +155,9 @@ public sealed class PrimitiveCodecTests
         Assert.Throws<InsufficientDataException>(() => Codec.Decode(Codec.Int16LE, [0x01]));
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Int32 LE / BE
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Int32 LE / BE
 
     [Theory]
     [InlineData(0)]
@@ -189,9 +187,9 @@ public sealed class PrimitiveCodecTests
         Assert.Equal(4, encoded.Length);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Int64 LE / BE
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Int64 LE / BE
 
     [Theory]
     [InlineData(0L)]
@@ -221,9 +219,9 @@ public sealed class PrimitiveCodecTests
         Assert.Equal(8, encoded.Length);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  UInt16 LE / BE
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region UInt16 LE / BE
 
     [Theory]
     [InlineData((ushort)0)]
@@ -245,9 +243,9 @@ public sealed class PrimitiveCodecTests
         Assert.Equal(value, decoded);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  UInt32 LE / BE
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region UInt32 LE / BE
 
     [Theory]
     [InlineData(0u)]
@@ -270,9 +268,10 @@ public sealed class PrimitiveCodecTests
         Assert.Equal(value, decoded);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  UInt64 LE / BE
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region UInt64 LE / BE
+
     [Theory]
     [InlineData(0UL)]
     [InlineData(1UL)]
@@ -294,9 +293,9 @@ public sealed class PrimitiveCodecTests
         Assert.Equal(value, decoded);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Float32 LE / BE
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Float32 LE / BE
 
     [Theory]
     [InlineData(0f)]
@@ -342,9 +341,9 @@ public sealed class PrimitiveCodecTests
         Assert.Equal(value, decoded);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Float64 LE / BE
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Float64 LE / BE
 
     [Theory]
     [InlineData(0d)]
@@ -390,9 +389,9 @@ public sealed class PrimitiveCodecTests
         Assert.Equal(value, decoded);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  VarInt32
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region VarInt32
 
     [Theory]
     [InlineData(0)]
@@ -414,9 +413,9 @@ public sealed class PrimitiveCodecTests
         Assert.InRange(encoded.Length, 1, 5);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  VarInt64
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region VarInt64
 
     [Theory]
     [InlineData(0L)]
@@ -437,9 +436,9 @@ public sealed class PrimitiveCodecTests
         Assert.Equal(value, decoded);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  VarUInt32 / VarUInt64
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region VarUInt32 / VarUInt64
 
     [Fact(DisplayName = "VarUInt32 round-trip 0 and max")]
     public void VarUInt32_RoundTrip()
@@ -465,9 +464,9 @@ public sealed class PrimitiveCodecTests
         Assert.Equal(ulong.MaxValue, decoded);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  GuidDotNet / GuidRfc4122
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region GuidDotNet / GuidRfc4122
 
     [Fact(DisplayName = "GuidDotNetCodec round-trip")]
     public void GuidDotNet_RoundTrip()
@@ -499,9 +498,9 @@ public sealed class PrimitiveCodecTests
         Assert.NotEqual(dotNet, rfc);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Utf8String
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Utf8String
 
     [Fact(DisplayName = "Utf8String empty round-trip")]
     public void Utf8String_Empty()
@@ -530,21 +529,25 @@ public sealed class PrimitiveCodecTests
         Assert.Equal("héllo wörld", decoded);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  BytesOwned / BytesBorrowed / BytesOwnedRemaining
-    // ═══════════════════════════════════════════════════
+    #endregion
 
-    [Fact(DisplayName = "BytesOwned round-trip")]
+    #region BytesOwned / BytesBorrowed / BytesOwnedRemaining
+
+    [Fact(DisplayName = "BytesOwned decodes to a copy")]
     public void BytesOwned_RoundTrip()
     {
         var codec = Codec.BytesOwned(4);
         byte[] value = [0x01, 0x02, 0x03, 0x04];
         byte[] encoded = Codec.EncodeToArray(codec, value);
+        Assert.Equal(value, encoded);
+
         byte[] decoded = Codec.Decode(codec, encoded);
+        Array.Clear(encoded);
+
         Assert.Equal(value, decoded);
     }
 
-    [Fact(DisplayName = "BytesBorrowed round-trip")]
+    [Fact(DisplayName = "BytesBorrowed decodes to a view of the input")]
     public void BytesBorrowed_RoundTrip()
     {
         var codec = Codec.BytesBorrowed(3);
@@ -552,20 +555,30 @@ public sealed class PrimitiveCodecTests
         byte[] encoded = Codec.EncodeToArray<ReadOnlySequence<byte>>(codec, new ReadOnlySequence<byte>(value));
         ReadOnlySequence<byte> decoded = Codec.Decode(codec, encoded);
         Assert.Equal(value, decoded.ToArray());
+
+        encoded[1] = 0x11;
+
+        Assert.Equal([0xAA, 0x11, 0xCC], decoded.ToArray());
     }
 
     [Fact(DisplayName = "BytesOwnedRemaining consumes all remaining data")]
     public void BytesOwnedRemaining_ConsumesAll()
     {
         byte[] payload = [0x01, 0x02, 0x03, 0x04, 0x05];
-        var codec = Codec.LengthPrefixed(Codec.VarUInt32, Codec.BytesOwnedRemaining(), TrailingDataPolicy.Allow);
-        byte[] decoded = Codec.Decode(codec, Codec.EncodeToArray(codec, payload));
+        // Reject fails if the inner codec leaves any byte of the frame unread.
+        var codec = Codec.LengthPrefixed(Codec.VarUInt32, Codec.BytesOwnedRemaining(), TrailingDataPolicy.Reject);
+        byte[] encoded = Codec.EncodeToArray(codec, payload);
+        Assert.Equal([0x05, .. payload], encoded);
+
+        byte[] decoded = Codec.Decode(codec, encoded);
+        Array.Clear(encoded);
+
         Assert.Equal(payload, decoded);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  MagicCodec
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region MagicCodec
 
     [Fact(DisplayName = "MagicCodec matching magic succeeds")]
     public void Magic_Matching_Succeeds()
@@ -585,9 +598,9 @@ public sealed class PrimitiveCodecTests
         Assert.Equal(new byte[] { 0xBE, 0xEF }, ex.Actual);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  PaddingCodec
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region PaddingCodec
 
     [Fact(DisplayName = "PaddingCodec writes exact byte value")]
     public void Padding_WritesExactValue()
@@ -597,9 +610,9 @@ public sealed class PrimitiveCodecTests
         Assert.Equal(new byte[] { 0xAB, 0xAB }, encoded);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  SkipCodec
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region SkipCodec
 
     [Fact(DisplayName = "SkipCodec advances reader by exact byte count")]
     public void Skip_AdvancesReader()
@@ -612,72 +625,79 @@ public sealed class PrimitiveCodecTests
         Assert.Throws<InsufficientDataException>(() => Codec.Decode(Codec.Skip(3), new byte[] { 0x01, 0x02 }));
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Utf8BytesBorrowed
-    // ═══════════════════════════════════════════════════
+    #endregion
 
-    [Fact(DisplayName = "Utf8BytesBorrowed round-trip via Utf8BytesOwned")]
+    #region Utf8BytesBorrowed
+
+    [Fact(DisplayName = "Utf8BytesBorrowed decodes to a view of the input")]
     public void Utf8BytesBorrowed_RoundTrip()
     {
-        var owned = Codec.Utf8BytesOwned(5);
-        var borrowed = Codec.Utf8BytesBorrowed(5);
+        byte[] encoded = Codec.EncodeToArray(Codec.Utf8BytesOwned(5), "Hello"u8.ToArray());
+        ReadOnlySequence<byte> decoded = Codec.Decode(Codec.Utf8BytesBorrowed(5), encoded);
+        Assert.Equal("Hello"u8.ToArray(), decoded.ToArray());
 
-        byte[] encoded = Codec.EncodeToArray(owned, new byte[] { 0x48, 0x65, 0x6C, 0x6C, 0x6F });
-        ReadOnlySequence<byte> decoded = Codec.Decode(borrowed, encoded);
-        Assert.Equal("Hello", System.Text.Encoding.UTF8.GetString(decoded.ToArray()));
+        encoded[0] = (byte)'J';
+
+        Assert.Equal("Jello"u8.ToArray(), decoded.ToArray());
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Utf8BytesOwned
-    // ═══════════════════════════════════════════════════
+    #endregion
 
-    [Fact(DisplayName = "Utf8BytesOwned round-trip")]
+    #region Utf8BytesOwned
+
+    [Fact(DisplayName = "Utf8BytesOwned decodes to a copy")]
     public void Utf8BytesOwned_RoundTrip()
     {
         var codec = Codec.Utf8BytesOwned(5);
-        byte[] input = new byte[] { 0x48, 0x65, 0x6C, 0x6C, 0x6F };
+        byte[] encoded = Codec.EncodeToArray(codec, "Hello"u8.ToArray());
+        Assert.Equal("Hello"u8.ToArray(), encoded);
 
-        byte[] encoded = Codec.EncodeToArray(codec, input);
         byte[] decoded = Codec.Decode(codec, encoded);
+        Array.Clear(encoded);
 
-        Assert.Equal(input, decoded);
+        Assert.Equal("Hello"u8.ToArray(), decoded);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Utf8StringRemaining
-    // ═══════════════════════════════════════════════════
+    #endregion
 
-    [Fact(DisplayName = "Utf8StringRemaining round-trip")]
-    public void Utf8StringRemaining_RoundTrip()
+    #region Utf8StringRemaining
+
+    [Theory(DisplayName = "Utf8StringRemaining counts bytes, not characters")]
+    [InlineData("Hello, UTF-8!", 13)]
+    [InlineData("Llanfair café 🐑", 19)]
+    [InlineData("", 0)]
+    public void Utf8StringRemaining_RoundTrip(string input, int bytes)
     {
-        var codec = Codec.LengthPrefixed(Codec.VarUInt32, Codec.Utf8StringRemaining(), TrailingDataPolicy.Allow);
-        string input = "Hello, UTF-8!";
+        var codec = Codec.LengthPrefixed(Codec.VarUInt32, Codec.Utf8StringRemaining(), TrailingDataPolicy.Reject);
 
         byte[] encoded = Codec.EncodeToArray(codec, input);
-        string decoded = Codec.Decode(codec, encoded);
 
-        Assert.Equal(input, decoded);
+        Assert.Equal([(byte)bytes, .. System.Text.Encoding.UTF8.GetBytes(input)], encoded);
+        Assert.Equal(input, Codec.Decode(codec, encoded));
     }
 
-    // ═══════════════════════════════════════════════════
-    //  BytesBorrowedRemaining
-    // ═══════════════════════════════════════════════════
+    #endregion
 
-    [Fact(DisplayName = "BytesBorrowedRemaining round-trip")]
+    #region BytesBorrowedRemaining
+
+    [Fact(DisplayName = "BytesBorrowedRemaining decodes to a view of the whole frame")]
     public void BytesBorrowedRemaining_RoundTrip()
     {
-        var codec = Codec.LengthPrefixed(Codec.VarUInt32, Codec.BytesBorrowedRemaining(), TrailingDataPolicy.Allow);
-        byte[] input = new byte[] { 0x01, 0x02, 0x03, 0x04, 0x05 };
+        var codec = Codec.LengthPrefixed(Codec.VarUInt32, Codec.BytesBorrowedRemaining(), TrailingDataPolicy.Reject);
+        byte[] input = [0x01, 0x02, 0x03, 0x04, 0x05];
 
         byte[] encoded = Codec.EncodeToArray(codec, new ReadOnlySequence<byte>(input));
         ReadOnlySequence<byte> decoded = Codec.Decode(codec, encoded);
-
         Assert.Equal(input, decoded.ToArray());
+
+        encoded[1] = 0x11;
+
+        Assert.Equal([0x11, 0x02, 0x03, 0x04, 0x05], decoded.ToArray());
     }
 
-    // ═══════════════════════════════════════════════════
-    //  BytesOwnedRemaining (standalone)
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region BytesOwnedRemaining (standalone)
 
     [Fact(DisplayName = "BytesOwnedRemaining wrapped in LengthPrefixed round-trip")]
     public void BytesOwnedRemaining_LengthPrefixed_RoundTrip()
@@ -690,4 +710,6 @@ public sealed class PrimitiveCodecTests
 
         Assert.Equal(input, decoded);
     }
+
+    #endregion
 }
