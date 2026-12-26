@@ -200,7 +200,7 @@ public sealed class MergeDuringLoadTests(TestDirectoryFixture fixture) : IClassF
     {
         using var directory = NewDirectory();
         var config = Config(compound: false);
-        config.MaxConcurrentMerges = 4;
+        config.MaxConcurrentMerges = 32;
         using var writer = new IndexWriter(directory, config);
         using var release = new ManualResetEventSlim();
         int merges = 0;
@@ -229,7 +229,7 @@ public sealed class MergeDuringLoadTests(TestDirectoryFixture fixture) : IClassF
             {
                 Assert.True(SpinWait.SpinUntil(() => writer.MergeWaiterCount == 1, TimeSpan.FromSeconds(30)));
                 int started = Volatile.Read(ref merges);
-                // Enough new segments for more merges, and there is room for three.
+                // Enough new segments for more merges, and there is room for them.
                 for (int i = 0; i < 300; i++)
                     writer.AddDocument(Document(next++));
                 Assert.True(SpinWait.SpinUntil(() => AllWritten(writer), TimeSpan.FromSeconds(30)));
