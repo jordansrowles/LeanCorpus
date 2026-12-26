@@ -6,6 +6,8 @@ namespace Rowles.NativeABI.Tests;
 /// <summary>Packs the generator, then publishes and checks native libraries that use the package.</summary>
 internal sealed class NativeBuild
 {
+    private static readonly Lock s_packing = new();
+    private static readonly Lock s_log = new();
     private static Task<string>? s_pack;
     private readonly string _configuration = Setting("ABI_CONFIGURATION");
     private readonly string _framework = Setting("ABI_FRAMEWORK");
@@ -57,13 +59,15 @@ internal sealed class NativeBuild
         return log;
     }
 
-    private static readonly Lock s_log = new();
-
     /// <summary>Publishes a project and checks the result against its header and lock.</summary>
     /// <returns>The path of the native library. Its header is beside it, named after the assembly.</returns>
     public async Task<string> Publish(string project, string assembly, string name, params string[] options)
     {
-        await (s_pack ??= Run(Root, "dotnet", ["pack", "src/native/Rowles.NativeABI", .. Settings, "-o", Path.Combine(Root, "artifacts/native")]));
+        // The tests run at the same time and share one package.
+        Task<string> pack;
+        lock (s_packing)
+            pack = s_pack ??= Run(Root, "dotnet", ["pack", "src/native/Rowles.NativeABI", .. Settings, "-o", Path.Combine(Root, "artifacts/native")]);
+        await pack;
         string source = Path.Combine(Root, project);
         string directory = Path.Combine(Output, name);
         string fallback = Environment.GetEnvironmentVariable("NUGET_PACKAGES")
