@@ -1,6 +1,4 @@
-﻿using System;
-
-namespace Rowles.LeanCorpus.Codecs.CodecKit.Enums;
+﻿namespace Rowles.LeanCorpus.Codecs.CodecKit.Enums;
 
 /// <summary>
 /// Defines the padding strategy for fixed-size frames.

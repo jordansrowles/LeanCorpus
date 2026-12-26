@@ -1,7 +1,4 @@
-﻿using Rowles.LeanCorpus.Codecs.CodecKit.Enums;
-using System;
-
-namespace Rowles.LeanCorpus.Codecs.CodecKit.Codecs;
+﻿namespace Rowles.LeanCorpus.Codecs.CodecKit.Codecs;
 
 /// <summary>
 /// Structured failure metadata for the non-throwing <c>TryDecode</c>/<c>TryEncode</c> paths.

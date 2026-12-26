@@ -561,10 +561,7 @@ public sealed class FstBuilder
         return (int)Math.Min(larger, Array.MaxLength);
     }
 
-    // -----------------------------------------------------------------------
-    //  VarInt encoding: 7-bit variable-length, little-endian
-    //  Compatible with BinaryWriter.Write7BitEncodedInt64.
-    // -----------------------------------------------------------------------
+    // VarInt encoding: 7-bit variable-length, little-endian, compatible with BinaryWriter.Write7BitEncodedInt64.
 
     /// <summary>
     /// Writes a <see langword="long"/> value as a 7-bit variable-length integer.

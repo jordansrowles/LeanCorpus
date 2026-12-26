@@ -1,6 +1,4 @@
-﻿using Rowles.LeanCorpus.Codecs.PackedBkd;
-
-namespace Rowles.LeanCorpus.Index.Segment;
+﻿namespace Rowles.LeanCorpus.Index.Segment;
 
 internal enum SpatialPointFieldResolution : byte
 {

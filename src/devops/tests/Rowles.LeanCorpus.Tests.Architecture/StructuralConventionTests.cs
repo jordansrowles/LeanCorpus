@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Rowles.LeanCorpus.Store;
 using Rowles.LeanCorpus.Tests.Architecture.Infrastructure;
 
@@ -35,6 +36,19 @@ public sealed class StructuralConventionTests
             .Select(static type => type.FullName ?? type.Name);
 
         RuleAssert.Empty("Interfaces must begin with 'I':", failures);
+    }
+
+    [Fact]
+    public void Parts_of_a_file_are_regions_and_not_lines_drawn_in_comments()
+    {
+        var drawn = new Regex(@"^\s*//\s*(?:[─═]{2,}|[-=*#_]{4,}|-{2,}\s+\S.*-{3,}\s*$)", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
+        var failures = Directory.EnumerateFiles(RepositoryPaths.FromRoot("src"), "*.cs", SearchOption.AllDirectories)
+            .Where(static file => !file.Split(Path.DirectorySeparatorChar).Any(static part => part is "bin" or "obj"))
+            .SelectMany(file => File.ReadLines(file).Select((line, index) => (line, index))
+                .Where(entry => drawn.IsMatch(entry.line))
+                .Select(entry => $"{Path.GetRelativePath(RepositoryPaths.FromRoot("src"), file)}:{entry.index + 1}"));
+
+        RuleAssert.Empty("Use #region in place of a line drawn in a comment:", failures);
     }
 
     [Fact]
