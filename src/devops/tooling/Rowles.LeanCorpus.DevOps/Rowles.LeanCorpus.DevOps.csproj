@@ -78,6 +78,10 @@
       <LogicalName>Rowles.LeanCorpus.DevOps.Packaging.Assets.Program.cs.template</LogicalName>
       <WithCulture>false</WithCulture>
     </EmbeddedResource>
+    <EmbeddedResource Include="../../tests/Rowles.NativeABI.Tests/Consumer.cs.txt">
+      <LogicalName>Rowles.LeanCorpus.DevOps.Packaging.Assets.ConsumerSources.nativeabi.cs.txt</LogicalName>
+      <WithCulture>false</WithCulture>
+    </EmbeddedResource>
     <EmbeddedResource Include="Packaging/Assets/ConsumerSources/*.cs.txt">
       <LogicalName>Rowles.LeanCorpus.DevOps.Packaging.Assets.ConsumerSources.%(Filename)%(Extension)</LogicalName>
       <WithCulture>false</WithCulture>

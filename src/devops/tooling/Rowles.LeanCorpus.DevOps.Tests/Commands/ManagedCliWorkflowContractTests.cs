@@ -8,7 +8,8 @@ public sealed class ManagedCliWorkflowContractTests
     private static readonly HashSet<string> TestOptions = new(StringComparer.Ordinal)
     {
         "--ci", "--range", "--framework", "--hang-timeout", "--count", "--profile", "--diagnostics",
-        "--area", "--category", "--filter", "--fail-fast", "--timeout", "--rid", "--runtime-identifier"
+        "--area", "--category", "--filter", "--fail-fast", "--timeout", "--rid", "--runtime-identifier",
+        "--managed", "--native", "--all"
     };
 
     private static readonly HashSet<string> AotOptions = new(StringComparer.Ordinal)

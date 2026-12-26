@@ -183,6 +183,41 @@ jobs:
           path: artifacts/test/runs
           if-no-files-found: warn
 
+  native-abi:
+    if: inputs.selection == '' || contains(fromJSON(inputs.selection || '{}').jobs, 'native-abi')
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm, windows-2025]
+        framework: [net10.0, net11.0]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with: { dotnet-version: '10.0.x' }
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '11.0.x'
+      - name: Bootstrap managed DevOps host
+        shell: pwsh
+        run: pwsh -NoProfile -File ./devops.ps1 bootstrap
+      - name: Publish the example and run its C, C++ and Python clients
+        shell: pwsh
+        run: |
+          $managedHost = if ($IsWindows) { './devops.exe' } else { './devops' }
+          & $managedHost test abi --native --framework '${{ matrix.framework }}'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload native test artefacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-abi-${{ matrix.runner }}-${{ matrix.framework }}
+          path: |
+            artifacts/test/runs
+            !artifacts/test/runs/**/packages
+          if-no-files-found: warn
+
   orchard-browser-linux:
     if: inputs.selection == '' || contains(fromJSON(inputs.selection || '{}').jobs, 'orchard-browser-linux')
     runs-on: ubuntu-24.04

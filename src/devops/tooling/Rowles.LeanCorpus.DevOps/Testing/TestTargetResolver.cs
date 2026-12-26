@@ -1,9 +1,10 @@
-using Rowles.LeanCorpus.DevOps.Configuration;
+﻿using Rowles.LeanCorpus.DevOps.Configuration;
 
 namespace Rowles.LeanCorpus.DevOps.Testing;
 
 internal sealed record TestTargetRequest
 {
+    public string AbiMode { get; init; } = "managed";
     public IReadOnlyList<string> Suites { get; init; } = ["all"];
     public string Framework { get; init; } = "net10.0";
     public bool FrameworkExplicit { get; init; }
@@ -33,6 +34,7 @@ internal sealed record TestTarget(
     IReadOnlyList<string> Capabilities,
     IReadOnlyList<string> AdditionalArguments)
 {
+    public string AbiMode { get; init; } = "managed";
     public bool RequiresBrowser { get; init; }
 }
 
@@ -105,7 +107,7 @@ internal sealed class TestTargetResolver(IReadOnlyDictionary<string, TestSuiteCo
                 techniques: SplitValues(request.Technique),
                 filter: request.Filter,
                 defaultFilter: suite.DefaultFilter);
-            var runtimeIdentifier = runnerKind == TestRunnerKind.AotNative
+            var runtimeIdentifier = runnerKind == TestRunnerKind.AotNative || suiteKey == "abi" && request.AbiMode != "managed"
                 ? string.IsNullOrWhiteSpace(request.RuntimeIdentifier) ? GetCurrentRuntimeIdentifier() : request.RuntimeIdentifier
                 : string.Empty;
 
@@ -132,6 +134,7 @@ internal sealed class TestTargetResolver(IReadOnlyDictionary<string, TestSuiteCo
                     suite.Capabilities,
                     request.AdditionalArguments)
                 {
+                    AbiMode = request.AbiMode,
                     RequiresBrowser = suite.RequiresBrowser
                 });
             }
@@ -207,7 +210,7 @@ internal sealed class TestTargetResolver(IReadOnlyDictionary<string, TestSuiteCo
         {
             foreach (var token in (suite ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
-                var normalised = token.ToLowerInvariant();
+                var normalised = token.Equals("nativeabi", StringComparison.OrdinalIgnoreCase) ? "abi" : token.ToLowerInvariant();
                 if (seen.Add(normalised))
                 {
                     result.Add(normalised);

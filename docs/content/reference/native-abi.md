@@ -1,0 +1,170 @@
+# Generating a C ABI
+
+Rowles.NativeABI turns selected public .NET methods into a C API for a Native AOT
+shared library. The package targets .NET 10 and 11. Its ABI is at 0.x. The tested
+host is Linux x64.
+
+## Select the API
+
+Reference the package privately from a class library with `PublishAot` enabled and
+`NativeLib` set to `Shared`. Choose a unique prefix and list the types to expose.
+
+```csharp
+using Rowles.NativeABI.Attributes;
+
+[assembly: NativeLibrary("park")]
+[assembly: NativeProject(typeof(Feeding), "park_feed", Only = ["Duration"])]
+[assembly: NativeContract("park_feed_duration", Meaning = "seconds")]
+
+public static class Feeding
+{
+    public static int Duration(int portions = 3) => checked(portions * 60);
+}
+```
+
+Use a static method with `NativeExport` for an adapter. For example, a dictionary can
+have a handle with separate operations for insertion and lookup. Only use callbacks
+that run during the call. Zoo shows how to poll an asynchronous result and how to
+expose a closed generic type.
+
+## Build and review
+
+Build the managed wrapper in Release. Run the tool in the matching package directory
+under `tools/net10.0` or `tools/net11.0` against the managed DLL. For example, use
+these commands from a Park project targeting .NET 10.
+
+```sh
+dotnet build -c Release
+tool="$HOME/.nuget/packages/rowles.nativeabi/0.1.0/tools/net10.0/Rowles.NativeABI.Tool.dll"
+dll=bin/Release/net10.0/Park.dll
+dotnet "$tool" header "$dll" park.h
+dotnet "$tool" accept "$dll" native-abi.lock
+dotnet "$tool" review "$dll" candidate.tsv -
+dotnet publish -c Release -r linux-x64
+```
+
+On Windows, publishing also places the import library (`Park.lib`) beside the DLL
+for C and C++ clients to link against.
+
+Review and commit the lock. Keep it in place for future builds. Adding an overload
+preserves existing names. Enum numbers belong to the published C names. Fixed structs
+cannot change. A sized struct must start with `uint StructSize` and can grow only at
+the end without hidden trailing padding. Breaking changes fail the build. Rebuild
+with the current lock before accepting compatible additions.
+
+Save a reviewed TSV and pass its path instead of the dash on the next review. A
+question mark in the TSV marks a possible virtual or interface call. Supply managed
+dependency paths after the baseline to include them. Keep SDK and compiler settings
+consistent. A change from seconds to milliseconds can produce a review warning even
+when the C signature stays the same. Changes to external data, dynamic calls or
+native dependencies may be missed. Test the expected behaviour from C as well.
+
+## Call from C
+
+```c
+#include "park.h"
+#include <assert.h>
+
+int main(void) {
+    int32_t seconds;
+    int32_t status = park_feed_duration(3, &seconds, NULL);
+    assert(status == PARK_STATUS_OK && seconds == 180);
+    return 0;
+}
+```
+
+Use valid memory and lengths. Free returned buffers with the matching buffer function.
+Free all handles, including borrowed ones, exactly once through the library that
+issued them. Declare ownership for disposable results. Keep an owner alive for every
+borrowed use. Freeing an owned handle during a call closes it to new calls and defers
+disposal until its last active call ends.
+
+Keep the library loaded. Prefer starting a fresh process to reusing a runtime after
+fork. The Linux PID check can only catch a fork after the first call.
+
+## Release checks
+
+Commit the wrapper's lock and build with `-p:NativeABIRequireLock=true` in a Git
+checkout. This checks the file against HEAD and requires the generated contract
+to match. The lock covers custom release functions and exception mappings.
+An adapter can use `Replaces = "Park.Feeding.Duration"` with the original export
+name to retain a projected method's lock entry. Keep the C signature, parameter
+names and ownership terms. An instance adapter takes the required receiver as
+its first parameter named `self`.
+
+Run the packaged tool against the managed DLL from the same publish as the
+shared library. Set `binary` to the shared library path. Verification checks
+the layout, header and lock, then reads exported names using `nm` or `dumpbin`.
+A symbol table alone cannot establish calling conventions or behaviour.
+
+```sh
+dotnet "$tool" report "$dll" --json
+dotnet "$tool" verify "$dll" "$binary" park.h native-abi.lock
+dotnet "$tool" review "$dll" candidate.tsv reviewed.tsv --strict --json
+```
+
+Use `-` as the baseline for a first capture without `--strict`. After inspecting
+the candidate, run `dotnet "$tool" accept-review candidate.tsv reviewed.tsv`.
+Review records the assembly scope, framework, build configuration, debug flags
+and references. It reports external calls, unresolved targets, changes to method
+bodies and changes in reachability. Strict mode fails on differences. Normal
+review is advisory. Keep the same compiler and dependency set for comparisons.
+
+## Values and ownership
+
+- `park_abi_version` writes major, minor and patch numbers. The current support
+  contract is 0.1.0. Keep each wrapper's lock under version control.
+- `nuint` uses `size_t`. GUIDs use 16 octets in network order. Durations use signed
+  64-bit microseconds. Excess ticks truncate towards zero. Input overflow returns
+  the invalid argument status.
+- A sized struct may end after a complete field. Unknown input bytes must be zero.
+  Init-only properties have no exported setter. Use a factory to initialise them.
+- Mark synchronous delegates with `NativeSynchronous`. The caller supplies a
+  function pointer and a context pointer, valid until the call returns. Primitive
+  parameters and results use the same conversions as ordinary calls.
+- Enum arrays and reference parameters use the locked C values. An unknown result
+  from a renumbered enum fails conversion. Tuple results and ordinary ref and out
+  values are published together on success. Progress parameters are an exception.
+- Numeric lists retain their individual getters. For a whole list call
+  `park_list_count`, allocate that many elements, then call the matching function
+  such as `park_list_copy_int(list, data, capacity, &written, &error)`.
+  The capacity and written count are in elements. An undersized destination
+  leaves the data and count untouched. Enum arrays use the underlying integer type.
+- Primitive span and memory results use an owned buffer in native byte order.
+  Its length counts bytes. Free it with `park_buffer_free`.
+- Owned resources use synchronous disposal when available. Releasing an
+  async-only resource waits for its disposal. Borrowed handles use the ordinary
+  free function even when the owner needs a custom release.
+
+## Try Zoo
+
+Run the tests on the target host with the .NET SDK, Native AOT prerequisites,
+C11 and C++17 compilers, Git and Python 3. Linux needs binutils. On Windows
+install Visual Studio with the C++ tools. The tests find them. On macOS use the command
+line developer tools.
+
+```sh
+./devops test abi
+./devops test abi --native --framework net10.0 --rid linux-x64
+./devops test abi --all --framework net11.0 --configuration Release
+```
+
+The native test packs a local package, publishes two revisions and executes C,
+C++ and Python clients. The original C executable runs against both revisions.
+The test run stores the headers, binaries, review files and qualification log
+alongside the test results. CI runs it on Linux x64, Linux ARM64 and Windows x64
+with both frameworks. macOS is untested, so run it on `osx-arm64` before claiming
+support. See [ADR070](../articles/ADRs/ADR070-native-abi.md).
+
+### Measure native calls
+
+The optional BenchmarkDotNet build uses the test project without its test runner.
+Set `ABI_ZOO_LIBRARY` to the absolute path of a qualified Zoo library. The suite
+compares 1,024 individual integer reads with a single copy into the same buffer.
+It also measures a scalar call, handle lookup and buffer marshalling. Build the
+normal tests again before using CI mode.
+
+```sh
+dotnet build src/devops/tests/Rowles.NativeABI.Tests -c Release -m:2 -p:NativeABIBenchmarks=true
+dotnet artifacts/native/benchmarks/net10.0/Rowles.NativeABI.Tests.dll
+```

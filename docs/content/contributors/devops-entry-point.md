@@ -214,6 +214,16 @@ When adding a test project:
 
 Do not bypass the central map with a second list in another script.
 
+### Native ABI
+
+`./devops test abi` and `./devops test abi --managed` select the managed tests.
+These run under `test all` too. The alias `nativeabi` remains available.
+Select `--native` for the published Zoo checks or `--all` for both modes.
+Choose one mode per invocation. Use `--framework`, `--configuration` and a host
+`--rid` as needed. With `--ci`, prebuild the test project for the selected
+framework and configuration. Native qualification still packs and publishes Zoo.
+See [Generating a C ABI](../reference/native-abi.md).
+
 ### Replay a Core chaos failure
 
 Save the JSON attachment and run `./devops test core --replay ./case.json --framework net10.0`.

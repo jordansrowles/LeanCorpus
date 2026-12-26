@@ -56,6 +56,8 @@ internal static class CiPlanner
         Include("docs-site", docs || Suite("docs-site"));
         Include("package-validation", packages);
         Include("package-consumer", packages);
+        Include("native-abi", Suite("abi") || paths.Any(p => p.StartsWith("src/native/", StringComparison.Ordinal) ||
+                           p.StartsWith("src/examples/Rowles.NativeABI.", StringComparison.Ordinal)));
         Include("orchard-browser-linux", orchard);
         Include("orchard-browser-windows", orchard);
         if (studio) Include("studio-browser-linux", serverUi);

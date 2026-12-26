@@ -12,6 +12,7 @@
       "LeanCorpus.DI",
       "LeanCorpus.Options",
       "LeanCorpus.SourceGen",
+      "Rowles.NativeABI",
       "LeanCorpus.Compression.LZ4",
       "LeanCorpus.Compression.Snappy",
       "LeanCorpus.Compression.Zstandard",
@@ -152,6 +153,19 @@
       "requireSymbols": false,
       "packageGroups": [],
       "consumerScenario": "sourcegen"
+    },
+    {
+      "packageId": "Rowles.NativeABI",
+      "projectPath": "src/native/Rowles.NativeABI/Rowles.NativeABI.csproj",
+      "kind": "analyzer",
+      "expectedFrameworks": [],
+      "expectedDependencyFrameworks": ["net10.0", "net11.0"],
+      "enableApiCompatibility": false,
+      "requireXmlDocs": false,
+      "requireSymbols": false,
+      "allowedAssetCategories": ["build", "tools"],
+      "packageGroups": [],
+      "consumerScenario": "nativeabi"
     },
     {
       "packageId": "LeanCorpus.Compression.LZ4",

@@ -1,4 +1,4 @@
-using System.CommandLine;
+﻿using System.CommandLine;
 using System.CommandLine.Invocation;
 using System.CommandLine.Parsing;
 using Rowles.DataForge.Tool;
@@ -71,6 +71,9 @@ internal static partial class Program
 
     private static Command BuildTestCommand(ICommandHandler handler, Option<string?> repository)
     {
+        var managed = new Option<bool>("--managed") { Description = "Run managed ABI tests (default)." };
+        var native = new Option<bool>("--native") { Description = "Publish and qualify the ABI on this host." };
+        var both = new Option<bool>("--all") { Description = "Run managed and native ABI tests." };
         var suiteArgument = new Argument<string>("suite")
         {
             Description = "Test suite (default: all).",
@@ -135,6 +138,9 @@ internal static partial class Program
             Arity = ArgumentArity.ZeroOrMore
         };
         var command = new Command("test", "Run the selected LeanCorpus test suites.");
+        command.Add(managed);
+        command.Add(native);
+        command.Add(both);
         command.Add(suiteArgument);
         command.Add(suiteOption);
         command.Add(framework);
@@ -196,12 +202,19 @@ internal static partial class Program
                     return 2;
                 }
             }
+            var modes = new[] { managed, native, both }.Where(option => result.GetValue(option)).ToArray();
+            if (modes.Length > 1 || modes.Length == 1 && suite.ToLowerInvariant() is not ("abi" or "nativeabi"))
+            {
+                result.InvocationConfiguration.Error.WriteLine("Use one of --managed, --native or --all with test abi.");
+                return 2;
+            }
             var selectedFramework = result.GetValue(framework);
             var options = new TestRunOptions
             {
                 Selection = new TestTargetRequest
                 {
                     Suites = [suite],
+                    AbiMode = result.GetValue(native) ? "native" : result.GetValue(both) ? "all" : "managed",
                     Framework = selectedFramework ?? "net10.0",
                     FrameworkExplicit = selectedFramework is not null,
                     Configuration = result.GetValue(configuration) ?? "Release",
