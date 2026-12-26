@@ -1034,6 +1034,12 @@ public sealed class FstReader
 
 
     /// <summary>
+    /// Whether an arc only carries the output of its node. A key byte can be 0xFF as well, but its arc has a target.
+    /// </summary>
+    private static bool IsFinalOutputArc(byte flags, byte label)
+        => label == 0xFF && (flags & (FlagIsFinal | FlagHasOutput | FlagHasTarget)) == (FlagIsFinal | FlagHasOutput);
+
+    /// <summary>
     /// Reads the final output of the node at <paramref name="nodeAddr"/>, if it is final.
     /// Returns false when the node is non-final.
     /// </summary>
@@ -1061,7 +1067,7 @@ public sealed class FstReader
         }
 
         // Virtual final-output arc (label 0xFF) prepended when node is final with non-zero final output.
-        if (label == 0xFF && (flags & FlagIsFinal) != 0 && (flags & FlagHasOutput) != 0)
+        if (IsFinalOutputArc(flags, label))
         {
             int p = pos + 2;
             if (!FstBuilder.TryReadVarInt(span, ref p, end, out finalOutput))
@@ -1097,7 +1103,7 @@ public sealed class FstReader
             return -1;
 
         // Skip virtual final-output arc.
-        if (label == 0xFF && (flags & FlagIsFinal) != 0 && (flags & FlagHasOutput) != 0)
+        if (IsFinalOutputArc(flags, label))
         {
             int p = pos + 2;
             if (!FstBuilder.TryReadVarInt(span, ref p, end, out _))

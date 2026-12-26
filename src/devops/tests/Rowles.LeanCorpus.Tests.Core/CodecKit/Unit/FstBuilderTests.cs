@@ -4,22 +4,19 @@ using Rowles.LeanCorpus.Codecs.Fst;
 namespace Rowles.LeanCorpus.Tests.Core.Codecs.Fst;
 
 /// <summary>
-/// Tests for <see cref="FstBuilder"/> � the minimal acyclic FST builder.
-/// Since <c>FstReader</c> does not yet exist, tests focus on:
-/// correct <see cref="FstBuilder.Count"/>, exception behaviour (sorted-order enforcement),
-/// output byte array validity, and size sanity (suffix sharing compresses output).
+/// Tests for <see cref="FstBuilder"/>, the minimal acyclic FST builder. What it builds is read back with <see cref="FstReader"/>.
 /// </summary>
 [Category(TestCategory.Unit)]
 [Area(TestArea.CodecKit)]
 public sealed class FstBuilderTests
 {
-    // -- Helpers --------------------------------------------------------------
+    #region Helpers
 
     private static byte[] Utf8(string s) => Encoding.UTF8.GetBytes(s);
 
     /// <summary>
     /// Builds an FST from the given (string key, long output) pairs.
-    /// Keys are NOT sorted here � caller must supply them in order.
+    /// Keys are NOT sorted here - caller must supply them in order.
     /// </summary>
     private static (byte[] Data, int Count) BuildFst(params (string Key, long Output)[] entries)
     {
@@ -30,7 +27,31 @@ public sealed class FstBuilderTests
         return (data, builder.Count);
     }
 
-    // -- Tests ----------------------------------------------------------------
+    /// <summary>Checks that an FST holds these entries, in this order, and nothing else.</summary>
+    private static void AssertHolds(byte[] data, params (byte[] Key, long Output)[] entries)
+    {
+        var reader = FstReader.Open(data);
+        Assert.Equal(entries.Length, reader.Count);
+        Assert.Equal(
+            entries.Select(static entry => (Convert.ToHexString(entry.Key), entry.Output)),
+            reader.EnumerateAll().Select(static entry => (Convert.ToHexString(entry.Key), entry.Output)));
+        foreach (var (key, output) in entries)
+        {
+            Assert.True(reader.TryGetOutput(key, out long found), $"Key {Convert.ToHexString(key)} is missing.");
+            Assert.Equal(output, found);
+        }
+
+        var known = entries.Select(static entry => Convert.ToHexString(entry.Key)).ToHashSet();
+        foreach (byte[] near in entries.SelectMany(static entry => new byte[][] { [.. entry.Key, 0x00], [.. entry.Key, 0xFF], entry.Key[..^Math.Min(1, entry.Key.Length)] }))
+            Assert.Equal(known.Contains(Convert.ToHexString(near)), reader.TryGetOutput(near, out _));
+    }
+
+    private static void AssertHolds(byte[] data, IEnumerable<(string Key, long Output)> entries)
+        => AssertHolds(data, [.. entries.Select(static entry => (Utf8(entry.Key), entry.Output))]);
+
+    #endregion
+
+    #region Tests
 
     /// <summary>
     /// Verifies the Build: Empty FST Produces Valid Output scenario.
@@ -41,15 +62,11 @@ public sealed class FstBuilderTests
         var builder = new FstBuilder();
         var data = builder.Finish();
 
-        Assert.NotNull(data);
-        Assert.True(data.Length > 0, "Empty FST should still contain a header.");
         Assert.Equal(0, builder.Count);
-
-        // Verify magic header bytes "FST1"
-        Assert.Equal((byte)'F', data[0]);
-        Assert.Equal((byte)'S', data[1]);
-        Assert.Equal((byte)'T', data[2]);
-        Assert.Equal((byte)'1', data[3]);
+        Assert.Equal("FST1"u8.ToArray(), data[..4]);
+        Assert.True(FstReader.Open(data).IsEmpty);
+        AssertHolds(data, Array.Empty<(byte[], long)>());
+        Assert.False(FstReader.Open(data).TryGetOutput([], out _));
     }
 
     /// <summary>
@@ -58,13 +75,10 @@ public sealed class FstBuilderTests
     [Fact(DisplayName = "Build: Single Key Round Trips")]
     public void Build_SingleKey_RoundTrips()
     {
-        var builder = new FstBuilder();
-        builder.Add(Utf8("hello"), 42L);
-        var data = builder.Finish();
+        var (data, count) = BuildFst(("hello", 42L));
 
-        Assert.NotNull(data);
-        Assert.True(data.Length > 4, "FST with one key should be larger than just the header magic.");
-        Assert.Equal(1, builder.Count);
+        Assert.Equal(1, count);
+        AssertHolds(data, [("hello", 42L)]);
     }
 
     /// <summary>
@@ -118,17 +132,10 @@ public sealed class FstBuilderTests
     [Fact(DisplayName = "Build: Output Distribution No Data Loss")]
     public void Build_OutputDistribution_NoDataLoss()
     {
-        // Two keys sharing prefix "ab" with different outputs.
-        // The output distribution algorithm should split correctly
-        // without throwing or losing data.
-        var (data, count) = BuildFst(
-            ("abc", 100L),
-            ("abd", 200L)
-        );
+        // The shared arcs take the smaller output, and the rest has to go to the right key.
+        var (data, _) = BuildFst(("abc", 100L), ("abd", 200L));
 
-        Assert.Equal(2, count);
-        Assert.NotNull(data);
-        Assert.True(data.Length > 4);
+        AssertHolds(data, [("abc", 100L), ("abd", 200L)]);
     }
 
     /// <summary>
@@ -137,28 +144,15 @@ public sealed class FstBuilderTests
     [Fact(DisplayName = "Build: Suffix Sharing Compresses Output")]
     public void Build_SuffixSharing_CompressesOutput()
     {
-        // Keys with shared suffixes should produce a smaller FST than
-        // if each key were stored independently.
-        var keysWithSharedSuffixes = new[]
-        {
-            "testing", "toasting",   // shared suffix "sting"/"asting"
-            "raining", "running"     // shared suffix "ning"/"nning"
-        };
-        Array.Sort(keysWithSharedSuffixes, StringComparer.Ordinal);
+        // The keys differ in their first three bytes and then all end in the same 60.
+        string suffix = string.Concat(Enumerable.Repeat("wolverhampton", 5))[..60];
+        (string Key, long Output)[] entries = [.. Enumerable.Range(0, 100).Select(i => ($"{i:D3}{suffix}", (long)i * 10))];
 
-        var builder = new FstBuilder();
-        for (int i = 0; i < keysWithSharedSuffixes.Length; i++)
-            builder.Add(Utf8(keysWithSharedSuffixes[i]), (long)(i * 10));
-        var fstData = builder.Finish();
+        var (data, _) = BuildFst(entries);
 
-        // Naive size: sum of all key bytes + overhead per key
-        int naiveSize = 0;
-        foreach (var k in keysWithSharedSuffixes)
-            naiveSize += Encoding.UTF8.GetByteCount(k) + 16; // key bytes + generous overhead
-
-        Assert.True(fstData.Length < naiveSize,
-            $"FST size ({fstData.Length}B) should be smaller than naive ({naiveSize}B) due to suffix sharing.");
-        Assert.Equal(4, builder.Count);
+        // Without sharing, the suffixes alone take at least two bytes for each of 6,000 arcs.
+        Assert.InRange(data.Length, 1, 1_500);
+        AssertHolds(data, entries);
     }
 
     /// <summary>
@@ -167,30 +161,13 @@ public sealed class FstBuilderTests
     [Fact(DisplayName = "Build: Large Scale 10 K Terms")]
     public void Build_LargeScale_10KTerms()
     {
-        // Generate 10K sorted random-ish keys
-        var keys = new List<string>(10_000);
-        for (int i = 0; i < 10_000; i++)
-            keys.Add($"term_{i:D6}");
+        (string Key, long Output)[] entries = [.. Enumerable.Range(0, 10_000).Select(static i => ($"term_{i:D6}", (long)i * 8))];
 
-        keys.Sort(StringComparer.Ordinal);
+        var (data, count) = BuildFst(entries);
 
-        var builder = new FstBuilder();
-        for (int i = 0; i < keys.Count; i++)
-            builder.Add(Utf8(keys[i]), (long)i * 8);
-
-        var data = builder.Finish();
-
-        Assert.Equal(10_000, builder.Count);
-        Assert.NotNull(data);
-        Assert.True(data.Length > 0);
-
-        // The FST should be significantly smaller than the raw key data
-        int rawKeyBytes = 0;
-        foreach (var k in keys)
-            rawKeyBytes += Encoding.UTF8.GetByteCount(k);
-
-        Assert.True(data.Length < rawKeyBytes,
-            $"FST ({data.Length}B) should compress better than raw keys ({rawKeyBytes}B) due to prefix/suffix sharing.");
+        Assert.Equal(10_000, count);
+        Assert.InRange(data.Length, 1, entries.Sum(static entry => entry.Key.Length) - 1);
+        AssertHolds(data, entries);
     }
 
     /// <summary>
@@ -199,30 +176,31 @@ public sealed class FstBuilderTests
     [Fact(DisplayName = "Build: Single Byte Keys")]
     public void Build_SingleByteKeys()
     {
+        (byte[] Key, long Output)[] entries = [.. Enumerable.Range(0, 256).Select(static i => (new[] { (byte)i }, 10L * i))];
         var builder = new FstBuilder();
-        builder.Add([(byte)'a'], 10L);
-        builder.Add([(byte)'b'], 20L);
-        builder.Add([(byte)'c'], 30L);
-        var data = builder.Finish();
+        foreach (var (key, output) in entries)
+            builder.Add(key, output);
 
-        Assert.Equal(3, builder.Count);
-        Assert.NotNull(data);
-        Assert.True(data.Length > 4);
+        AssertHolds(builder.Finish(), entries);
     }
 
     /// <summary>
     /// Verifies the Build: Empty Key scenario.
     /// </summary>
-    [Fact(DisplayName = "Build: Empty Key")]
-    public void Build_EmptyKey()
+    [Theory(DisplayName = "Build: Empty Key")]
+    [InlineData(99L)]
+    [InlineData(0L)]
+    public void Build_EmptyKey(long output)
     {
-        // Empty byte sequence is a valid key (represents the empty string term)
+        // An empty byte sequence is a valid key. It makes the root itself final.
         var builder = new FstBuilder();
-        builder.Add(ReadOnlySpan<byte>.Empty, 99L);
-        var data = builder.Finish();
+        builder.Add([], output);
+        AssertHolds(builder.Finish(), ([], output));
 
-        Assert.Equal(1, builder.Count);
-        Assert.NotNull(data);
+        builder = new FstBuilder();
+        builder.Add([], output);
+        builder.Add("a"u8, 7L);
+        AssertHolds(builder.Finish(), ([], output), ("a"u8.ToArray(), 7L));
     }
 
     /// <summary>
@@ -231,41 +209,36 @@ public sealed class FstBuilderTests
     [Fact(DisplayName = "Build: Long Keys")]
     public void Build_LongKeys()
     {
-        // Keys longer than 256 bytes
-        var longKey1 = new string('a', 300);
-        var longKey2 = new string('b', 300);
+        (string Key, long Output)[] entries = [(new string('a', 300), 1L), (new string('a', 299) + "b", 5L), (new string('b', 300), 2L)];
 
-        var builder = new FstBuilder();
-        builder.Add(Utf8(longKey1), 1L);
-        builder.Add(Utf8(longKey2), 2L);
-        var data = builder.Finish();
+        var (data, _) = BuildFst(entries);
 
-        Assert.Equal(2, builder.Count);
-        Assert.NotNull(data);
-        Assert.True(data.Length > 4);
+        AssertHolds(data, entries);
     }
 
     /// <summary>
     /// Verifies the Build: Binary Keys scenario.
     /// </summary>
-    [Fact(DisplayName = "Build: Binary Keys")]
-    public void Build_BinaryKeys()
+    [Theory(DisplayName = "Build: Binary Keys")]
+    [InlineData(1, 2, 3, 4, 5, 6)]
+    [InlineData(6, 5, 4, 3, 2, 1)]
+    [InlineData(0, 0, 0, 0, 0, 0)]
+    [InlineData(5, 5, 5, 5, 5, 5)]
+    public void Build_BinaryKeys(long a, long b, long c, long d, long e, long f)
     {
-        // Keys containing 0x00 and 0xFF bytes
+        // 0x00 and 0xFF also stand for things of their own in the format.
+        (byte[] Key, long Output)[] entries =
+            [([0x00], a), ([0x00, 0xFF], b), ([0x01], c), ([0xFF], d), ([0xFF, 0x00], e), ([0xFF, 0xFF], f)];
         var builder = new FstBuilder();
-        builder.Add([0x00], 1L);
-        builder.Add([0x00, 0xFF], 2L);
-        builder.Add([0x01], 3L);
-        builder.Add([0xFF], 4L);
-        builder.Add([0xFF, 0x00], 5L);
-        builder.Add([0xFF, 0xFF], 6L);
-        var data = builder.Finish();
+        foreach (var (key, output) in entries)
+            builder.Add(key, output);
 
-        Assert.Equal(6, builder.Count);
-        Assert.NotNull(data);
+        AssertHolds(builder.Finish(), entries);
     }
 
-    // -- Additional edge-case tests ------------------------------------------
+    #endregion
+
+    #region Additional edge-case tests
 
     /// <summary>
     /// Verifies the Build: Cannot Add After Finish scenario.
@@ -299,19 +272,14 @@ public sealed class FstBuilderTests
     [Fact(DisplayName = "Build: Shared Prefixes Compresses Output")]
     public void Build_SharedPrefixes_CompressesOutput()
     {
-        // Many keys sharing the prefix "prefix_" should benefit from prefix sharing
-        var builder = new FstBuilder();
-        for (int i = 0; i < 100; i++)
-            builder.Add(Utf8($"prefix_{i:D4}"), (long)i);
+        // Different endings, so only the prefix can be shared.
+        (string Key, long Output)[] entries = [.. Enumerable.Range(0, 26).Select(static i => (new string('p', 200) + (char)('a' + i), (long)i))];
 
-        var data = builder.Finish();
-        Assert.Equal(100, builder.Count);
+        var (data, _) = BuildFst(entries);
 
-        // Each key is ~11 bytes ("prefix_0000"). Without sharing, that's 1100+ bytes.
-        // With prefix sharing the FST should be smaller.
-        int rawSize = 100 * 11;
-        Assert.True(data.Length < rawSize,
-            $"FST ({data.Length}B) should be smaller than raw keys ({rawSize}B) with prefix sharing.");
+        // Without sharing, the prefixes take 5,200 arcs.
+        Assert.InRange(data.Length, 1, 1_200);
+        AssertHolds(data, entries);
     }
 
     /// <summary>
@@ -320,15 +288,11 @@ public sealed class FstBuilderTests
     [Fact(DisplayName = "Build: Zero Outputs Succeeds")]
     public void Build_ZeroOutputs_Succeeds()
     {
-        // All outputs are zero � should still build correctly
-        var builder = new FstBuilder();
-        builder.Add(Utf8("alpha"), 0L);
-        builder.Add(Utf8("beta"), 0L);
-        builder.Add(Utf8("gamma"), 0L);
-        var data = builder.Finish();
+        (string Key, long Output)[] entries = [("alpha", 0L), ("beta", 0L), ("betamax", 0L), ("gamma", 0L)];
 
-        Assert.Equal(3, builder.Count);
-        Assert.NotNull(data);
+        var (data, _) = BuildFst(entries);
+
+        AssertHolds(data, entries);
     }
 
     /// <summary>
@@ -337,14 +301,11 @@ public sealed class FstBuilderTests
     [Fact(DisplayName = "Build: Large Output Values Succeeds")]
     public void Build_LargeOutputValues_Succeeds()
     {
-        // Outputs that require full 10-byte VarInt encoding
-        var builder = new FstBuilder();
-        builder.Add(Utf8("key1"), long.MaxValue / 2);
-        builder.Add(Utf8("key2"), long.MaxValue);
-        var data = builder.Finish();
+        (string Key, long Output)[] entries = [("key", long.MaxValue), ("key1", long.MaxValue / 2), ("key2", long.MaxValue), ("key3", 0L)];
 
-        Assert.Equal(2, builder.Count);
-        Assert.NotNull(data);
+        var (data, _) = BuildFst(entries);
+
+        AssertHolds(data, entries);
     }
 
     /// <summary>
@@ -365,21 +326,13 @@ public sealed class FstBuilderTests
     [Fact(DisplayName = "Build: Monotonically Increasing Outputs Succeeds")]
     public void Build_MonotonicallyIncreasingOutputs_Succeeds()
     {
-        // Simulates real postings offsets � strictly increasing
-        var builder = new FstBuilder();
-        long offset = 0;
-        var terms = new[] { "apple", "banana", "cherry", "date", "elderberry",
-                            "fig", "grape", "honeydew", "jackfruit", "kiwi" };
+        // As offsets in a postings file grow.
+        string[] terms = ["apple", "apricot", "banana", "band", "bandana", "cherry", "date", "elderberry", "fig", "kiwi"];
+        (string Key, long Output)[] entries = [.. terms.Select(static (term, i) => (term, 128L * i))];
 
-        foreach (var term in terms)
-        {
-            builder.Add(Utf8(term), offset);
-            offset += 128; // typical postings block size
-        }
+        var (data, _) = BuildFst(entries);
 
-        var data = builder.Finish();
-        Assert.Equal(terms.Length, builder.Count);
-        Assert.NotNull(data);
+        AssertHolds(data, entries);
     }
 
     /// <summary>
@@ -388,22 +341,19 @@ public sealed class FstBuilderTests
     [Fact(DisplayName = "Build: VarInt Round Trips")]
     public void Build_VarInt_RoundTrips()
     {
-        // Directly test VarInt encoding/decoding for critical values
-        var values = new long[]
-        {
-            0, 1, 127, 128, 255, 256, 16383, 16384,
-            int.MaxValue, long.MaxValue / 2, long.MaxValue,
-            -1 // encoded as unsigned, should round-trip
-        };
-
-        var buffer = new byte[20];
+        long[] values = [0, 1, 127, 128, 255, 256, 16383, 16384, int.MaxValue, long.MaxValue / 2, long.MaxValue, -1];
         foreach (long value in values)
         {
-            int written = FstBuilder.WriteVarInt(buffer, 0, value);
-            int offset = 0;
-            long decoded = FstBuilder.ReadVarInt(buffer.AsSpan(), ref offset);
+            using var expected = new MemoryStream();
+            using (var writer = new BinaryWriter(expected, Encoding.UTF8, leaveOpen: true))
+                writer.Write7BitEncodedInt64(value);
 
-            Assert.Equal(value, decoded);
+            var buffer = new byte[20];
+            int written = FstBuilder.WriteVarInt(buffer, 0, value);
+            Assert.Equal(expected.ToArray(), buffer[..written]);
+
+            int offset = 0;
+            Assert.Equal(value, FstBuilder.ReadVarInt(buffer.AsSpan(), ref offset));
             Assert.Equal(written, offset);
         }
     }
@@ -414,17 +364,17 @@ public sealed class FstBuilderTests
     [Fact(DisplayName = "Build: Small Initial Capacity Grows Correctly")]
     public void Build_SmallInitialCapacity_GrowsCorrectly()
     {
-        // Use a tiny initial capacity to exercise buffer growth
+        (string Key, long Output)[] entries = [.. Enumerable.Range(0, 100).Select(static i => ($"key_{i:D4}", (long)i))];
         var builder = new FstBuilder(initialCapacity: 16);
-        for (int i = 0; i < 100; i++)
-            builder.Add(Utf8($"key_{i:D4}"), (long)i);
+        foreach (var (key, output) in entries)
+            builder.Add(Utf8(key), output);
 
-        var data = builder.Finish();
-        Assert.Equal(100, builder.Count);
-        Assert.NotNull(data);
+        AssertHolds(builder.Finish(), entries);
     }
 
-    // ── Phase 3: FstBuilder edge cases ────────────────────────────────────
+    #endregion
+
+    #region More keys and outputs
 
     [Fact(DisplayName = "Build: VarInt Byte Boundaries Round Trip")]
     public void Build_VarIntByteBoundaries_RoundTrip()
@@ -650,4 +600,6 @@ public sealed class FstBuilderTests
         Assert.Equal(Array.MaxLength, FstBuilder.LargerLength(1 << 30, (1L << 30) + 1));
         Assert.Throws<NotSupportedException>(() => FstBuilder.LargerLength(1 << 30, (long)Array.MaxLength + 1));
     }
+
+    #endregion
 }
