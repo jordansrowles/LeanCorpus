@@ -57,6 +57,27 @@ internal sealed class NumericDocValuesColumn
         return BitConverter.Int64BitsToDouble(bits);
     }
 
+    /// <summary>
+    /// As <see cref="TryGetValue"/>, for a caller that already owns a segment or query lease on the column's file.
+    /// </summary>
+    internal bool TryGetValueUnderLease(int documentId, out double value)
+    {
+        if ((uint)documentId >= (uint)DocumentCount || Presence is not null && !Presence.Contains(documentId))
+        {
+            value = default;
+            return false;
+        }
+
+        ulong delta = _bitsPerValue == 0
+            ? 0
+            : _input.ReadPackedUnsignedUnderLease(_packedDataOffset, documentId, _bitsPerValue);
+        value = BitConverter.Int64BitsToDouble(unchecked((long)((ulong)_minimumBits + delta)));
+        return true;
+    }
+
+    /// <summary>Gets the number of documents that have a value.</summary>
+    internal int ValueCount => Presence?.Cardinality ?? DocumentCount;
+
     internal double[] Materialise()
     {
         var values = new double[DocumentCount];
@@ -117,6 +138,27 @@ internal sealed class Int64DocValuesColumn
             : _input.ReadPackedUnsigned(_packedDataOffset, documentId, _bitsPerValue);
         return unchecked((long)((ulong)_minimum + delta));
     }
+
+    /// <summary>
+    /// As <see cref="TryGetValue"/>, for a caller that already owns a segment or query lease on the column's file.
+    /// </summary>
+    internal bool TryGetValueUnderLease(int documentId, out long value)
+    {
+        if ((uint)documentId >= (uint)DocumentCount || Presence is not null && !Presence.Contains(documentId))
+        {
+            value = default;
+            return false;
+        }
+
+        ulong delta = _bitsPerValue == 0
+            ? 0
+            : _input.ReadPackedUnsignedUnderLease(_packedDataOffset, documentId, _bitsPerValue);
+        value = unchecked((long)((ulong)_minimum + delta));
+        return true;
+    }
+
+    /// <summary>Gets the number of documents that have a value.</summary>
+    internal int ValueCount => Presence?.Cardinality ?? DocumentCount;
 
     internal long[] Materialise()
     {

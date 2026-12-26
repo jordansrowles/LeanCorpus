@@ -55,6 +55,15 @@ older readers return such a document once per matching value.
    names end in `_lat` and `_lon` look the same as a geographic point in a segment written before 4.3. Their earlier
    values are not added, because searches could then mix the halves of different points, so they need reindexing too.
 
+5. **Columns answer ranges beside other clauses.** In a Boolean query with a range, the other clauses find the
+   documents and the range looks up each one's number in the packed single-value column. That is only right when the
+   column holds the same documents and values as the points. A segment is searched as in point 3 when the field has a
+   companion, or when the column has fewer values than the tree has points, which is the case for documents indexed
+   with `storeDocValues: false`. A segment from before 4.3 can lack a companion it should have, so its column is
+   compared with its points once. A range that has far fewer points than there are documents to look up is searched
+   instead, and when only ranges are required, the smallest is searched and the others looked up. Leaf sizes in the
+   tree give the estimate, without reading points.
+
 ## Rationale
 
 The companion field keeps the change additive. Older releases read a 4.3 index with today's behaviour instead
@@ -83,3 +92,4 @@ earlier value lies inside the range.
 | Date | Type | Change | Reference |
 | --- | --- | --- | --- |
 | 2026-12-22 | Accepted | Original decision recorded for 4.3. | `4.3/hardening` |
+| 2026-12-26 | Clarified | Ranges beside other clauses read the column where it matches the points. | `4.4/hardening` |

@@ -305,9 +305,17 @@ public sealed partial class IndexSearcher
 
             // Single-pass clause counting + TermQuery check (no List<Query> allocs)
             int mustCount = 0, shouldCount = 0, mustNotCount = 0;
+            int requiredRanges = 0, prohibitedRanges = 0;
             bool allTermQueries = true;
             foreach (var clause in clauses)
             {
+                if (clause.Occur != Occur.Should && IsNumberRange(clause.Query))
+                {
+                    if (clause.Occur == Occur.Must) requiredRanges++;
+                    else prohibitedRanges++;
+                    continue;
+                }
+
                 switch (clause.Occur)
                 {
                     case Occur.Must: mustCount++; break;
@@ -317,13 +325,30 @@ public sealed partial class IndexSearcher
                 if (clause.Query is not TermQuery) allTermQueries = false;
             }
 
-            if (mustCount == 0 && shouldCount == 0) return;
+            if (mustCount == 0 && shouldCount == 0 && requiredRanges == 0) return;
 
             // Fast path: all clauses are TermQuery → streaming PostingsEnum merge
             if (allTermQueries)
             {
-                ExecuteBooleanStreaming(clauses, reader, globalDFs, ref collector,
-                    mustCount, shouldCount, mustNotCount, query.MinimumNumberShouldMatch);
+                if (requiredRanges == 0 && prohibitedRanges == 0)
+                {
+                    ExecuteBooleanStreaming(clauses, reader, globalDFs, ref collector,
+                        mustCount, shouldCount, mustNotCount, query.MinimumNumberShouldMatch, default(NoRangeClauses));
+                    return;
+                }
+
+                // The terms must decide which documents to look at, so a range alone cannot be required.
+                if ((mustCount > 0 || requiredRanges == 0 && shouldCount <= MaxScannedShouldClauses)
+                    && TryCreateRangeClauses(clauses, reader, requiredRanges, prohibitedRanges, out var ranges))
+                {
+                    ExecuteBooleanStreaming(clauses, reader, globalDFs, ref collector,
+                        mustCount, shouldCount, mustNotCount, query.MinimumNumberShouldMatch, ranges);
+                    return;
+                }
+            }
+            else if (mustCount == 1 && shouldCount == 0 && mustNotCount == 0 && query.MinimumNumberShouldMatch == 0
+                && TryExecuteTermsInRanges(clauses, reader, globalDFs, ref collector, requiredRanges, prohibitedRanges))
+            {
                 return;
             }
 
@@ -336,14 +361,19 @@ public sealed partial class IndexSearcher
         }
     }
 
+    /// <summary>The most SHOULD clauses merged by scanning each one's current document. More than that use a heap.</summary>
+    private const int MaxScannedShouldClauses = 64;
+
     /// <summary>
-    /// Streaming BooleanQuery execution for all-TermQuery clauses.
-    /// Uses PostingsEnum merge instead of materialising HashSets and score maps.
+    /// Streaming BooleanQuery execution when all clauses are terms, apart from the number ranges in
+    /// <paramref name="ranges"/>, which are not in the clause counts. Uses PostingsEnum merge instead of
+    /// materialising HashSets and score maps.
     /// </summary>
-    private void ExecuteBooleanStreaming(IReadOnlyList<BooleanClause> clauses,
+    private void ExecuteBooleanStreaming<TRanges>(IReadOnlyList<BooleanClause> clauses,
         SegmentReader reader, Dictionary<(string Field, string Term), int> globalDFs,
         ref TopNCollector collector, int mustCount, int shouldCount, int mustNotCount,
-        int requestedMinimumShouldMatch)
+        int requestedMinimumShouldMatch, TRanges ranges)
+        where TRanges : struct, IRangeClauses
     {
         var mustEnums = mustCount > 0 ? new PostingsEnum[mustCount] : null;
         var mustFactors = mustCount > 0 ? new (float Idf, float K1BOverAvgDL, float CollectionProb)[mustCount] : null;
@@ -362,7 +392,8 @@ public sealed partial class IndexSearcher
         {
             foreach (var clause in clauses)
             {
-                var tq = (TermQuery)clause.Query;
+                if (clause.Query is not TermQuery tq)
+                    continue;
                 var qt = tq.CachedQualifiedTerm ??= string.Concat(tq.Field, "\x00", tq.Term);
                 var postings = reader.GetPostingsEnum(qt);
 
@@ -490,7 +521,7 @@ public sealed partial class IndexSearcher
                             break;
                         }
                     }
-                    if (excluded) continue;
+                    if (excluded || ranges.Exclude(docId)) continue;
 
                     // Compute BM25 score summed across Must terms (using per-field lengths)
                     float score = 0f;
@@ -501,6 +532,8 @@ public sealed partial class IndexSearcher
                             mustFactors![i].Idf, mustFactors[i].K1BOverAvgDL, mustFactors[i].CollectionProb,
                             mustFreqs[i], docLength, mustFields![i]));
                     }
+
+                    ranges.AddScore(docId, ref score);
 
                     // Add Should bonus
                     int shouldMatches = 0;
@@ -523,7 +556,6 @@ public sealed partial class IndexSearcher
             else
             {
                 // Should-only: streaming OR merge across all Should PostingsEnums.
-                const int HeapThreshold = 64;
                 var localShouldEnums = shouldEnums!;
 
                 // WAND path: check capability, then use block-max scoring.
@@ -531,6 +563,7 @@ public sealed partial class IndexSearcher
                     && collector.ScoreMultiplier.Equals(1f)
                     && _config.PerFieldSimilarities is null
                     && mustNotCount == 0
+                    && !ranges.Any
                     && minimumShouldMatch <= 1
                     // WAND may skip non-competitive documents. Exact facet and
                     // aggregation side collectors must see every live match.
@@ -545,7 +578,7 @@ public sealed partial class IndexSearcher
                         shouldFactors!, shouldFields!, reader, hasDeletions, ref collector,
                         shouldCount);
                 }
-                else if (shouldCount <= HeapThreshold)
+                else if (shouldCount <= MaxScannedShouldClauses)
                 {
                     // Unchecked steps under the caller's query lease; each cursor's current
                     // frequency is cached beside its current document.
@@ -598,8 +631,11 @@ public sealed partial class IndexSearcher
                                 break;
                             }
                         }
-                        if (!excluded && shouldMatches >= minimumShouldMatch)
+                        if (!excluded && shouldMatches >= minimumShouldMatch && !ranges.Exclude(minDoc))
+                        {
+                            ranges.AddScore(minDoc, ref score);
                             collector.Collect(docBase + minDoc, score);
+                        }
                     }
                 }
                 else
@@ -669,13 +705,16 @@ public sealed partial class IndexSearcher
                 if (clause.Occur == Occur.Must) { hasMust = true; break; }
             }
 
+            // Ranges answered from their column once the other clauses have found the candidates.
+            var lookups = CreateRangeLookups(query.Clauses, reader, hasMust);
             if (hasMust)
             {
                 // Execute Must clauses smallest-result-first for tighter intersection
                 bool first = true;
-                foreach (var clause in query.Clauses)
+                for (int clauseIndex = 0; clauseIndex < query.Clauses.Count; clauseIndex++)
                 {
-                    if (clause.Occur != Occur.Must) continue;
+                    var clause = query.Clauses[clauseIndex];
+                    if (clause.Occur != Occur.Must || lookups?[clauseIndex] is not null) continue;
                     var results = ExecuteSubQuery(clause.Query, reader, globalDFs);
 
                     if (first)
@@ -739,12 +778,30 @@ public sealed partial class IndexSearcher
                     }
                 }
 
+                if (lookups is not null)
+                {
+                    candidateIdCount = KeepDocumentsInRanges(query.Clauses, lookups, reader, globalDFs,
+                        candidateIds.AsSpan(0, candidateIdCount), inCandidate, scores);
+                    candidateCount = candidateIdCount;
+                }
+
                 // SHOULD clauses boost matching candidates
                 if (candidateCount > 0)
                 {
-                    foreach (var clause in query.Clauses)
+                    for (int clauseIndex = 0; clauseIndex < query.Clauses.Count; clauseIndex++)
                     {
+                        var clause = query.Clauses[clauseIndex];
                         if (clause.Occur != Occur.Should) continue;
+                        if (lookups?[clauseIndex] is { } preferred && preferred.IsQuickerThanSearch(candidateIdCount))
+                        {
+                            foreach (int docId in candidateIds.AsSpan(0, candidateIdCount))
+                            {
+                                if (!preferred.Contains(docId)) continue;
+                                scores[docId] += preferred.Score(docId);
+                                shouldMatches[docId]++;
+                            }
+                            continue;
+                        }
                         var results = ExecuteSubQuery(clause.Query, reader, globalDFs);
                         foreach (var sr in results)
                         {
@@ -781,9 +838,19 @@ public sealed partial class IndexSearcher
             }
 
             // MUST_NOT: remove candidates using compact list
-            foreach (var clause in query.Clauses)
+            for (int clauseIndex = 0; clauseIndex < query.Clauses.Count; clauseIndex++)
             {
+                var clause = query.Clauses[clauseIndex];
                 if (clause.Occur != Occur.MustNot) continue;
+                if (lookups?[clauseIndex] is { } prohibited && prohibited.IsQuickerThanSearch(candidateIdCount))
+                {
+                    foreach (int docId in candidateIds.AsSpan(0, candidateIdCount))
+                    {
+                        if (inCandidate[docId] && prohibited.Contains(docId))
+                            inCandidate[docId] = false;
+                    }
+                    continue;
+                }
                 var results = ExecuteSubQuery(clause.Query, reader, globalDFs);
                 foreach (var sr in results)
                 {

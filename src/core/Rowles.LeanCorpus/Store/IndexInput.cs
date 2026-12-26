@@ -1,4 +1,5 @@
-﻿using System.Diagnostics.CodeAnalysis;
+﻿using System.Buffers.Binary;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.ExceptionServices;
 using System.IO.MemoryMappedFiles;
 using System.Runtime.CompilerServices;
@@ -328,6 +329,15 @@ public sealed unsafe class IndexInput : IDisposable
     /// <summary>Reads one little-endian packed integer without changing the shared cursor.</summary>
     internal ulong ReadPackedUnsigned(long packedDataOffset, int valueIndex, int bitsPerValue)
     {
+        using var operation = EnterReadScope();
+        return ReadPackedUnsignedUnderLease(packedDataOffset, valueIndex, bitsPerValue);
+    }
+
+    /// <summary>
+    /// As <see cref="ReadPackedUnsigned"/>, for a caller that already owns a containing input, segment or query lease.
+    /// </summary>
+    internal ulong ReadPackedUnsignedUnderLease(long packedDataOffset, int valueIndex, int bitsPerValue)
+    {
         if (packedDataOffset < 0)
             throw new ArgumentOutOfRangeException(nameof(packedDataOffset));
         if (valueIndex < 0)
@@ -337,27 +347,27 @@ public sealed unsafe class IndexInput : IDisposable
         if (bitsPerValue == 0)
             return 0;
 
-        using var operation = EnterReadScope();
         long firstBit = checked((long)valueIndex * bitsPerValue);
         long byteOffset = checked(packedDataOffset + (firstBit >> 3));
         int bitOffset = (int)(firstBit & 7);
         int byteCount = (bitOffset + bitsPerValue + 7) >> 3;
         EnsureAvailable(byteOffset, byteCount);
 
-        ulong value = 0;
-        int collected = 0;
-        while (collected < bitsPerValue)
+        byte* start = _ptr + byteOffset;
+        if (_length - byteOffset >= sizeof(ulong))
         {
-            int take = Math.Min(bitsPerValue - collected, 8 - bitOffset);
-            ulong mask = (1UL << take) - 1;
-            ulong part = (ulong)(_ptr[byteOffset] >> bitOffset) & mask;
-            value |= part << collected;
-            collected += take;
-            byteOffset++;
-            bitOffset = 0;
+            ulong value = BinaryPrimitives.ReadUInt64LittleEndian(new ReadOnlySpan<byte>(start, sizeof(ulong))) >> bitOffset;
+            // A value of more than 56 bits can end in a ninth byte.
+            if (byteCount > sizeof(ulong))
+                value |= (ulong)start[sizeof(ulong)] << (64 - bitOffset);
+            return bitsPerValue == 64 ? value : value & ((1UL << bitsPerValue) - 1);
         }
 
-        return value;
+        // Too near the end of the file to read eight bytes.
+        ulong last = 0;
+        for (int i = 0; i < byteCount; i++)
+            last |= (ulong)start[i] << (i * 8);
+        return (last >> bitOffset) & ((1UL << bitsPerValue) - 1);
     }
 
     /// <summary>Copies bytes at an absolute input position into a caller-owned buffer without changing the shared cursor.</summary>

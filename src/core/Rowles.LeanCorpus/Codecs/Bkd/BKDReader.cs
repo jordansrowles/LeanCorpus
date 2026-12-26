@@ -119,6 +119,14 @@ internal sealed class BKDReader : IDisposable
 
     public bool HasField(string field) => _fieldOffsets.ContainsKey(field);
 
+    /// <summary>Counts the points of the given field from the sizes of its leaves, without reading the points.</summary>
+    internal long CountPoints(string field)
+    {
+        return _fieldOffsets.TryGetValue(field, out long position)
+            ? SkipNode(_input, _bodyEnd, ref position, depth: 0)
+            : 0;
+    }
+
     private static void SearchNode(
         Store.IndexInput input, long bodyEnd, ref long position, double min, double max, Action<int, double> visitor, int depth = 0)
     {
@@ -156,18 +164,54 @@ internal sealed class BKDReader : IDisposable
         VisitNode(input, bodyEnd, ref position, visitor, splitVisitor, depth + 1);
     }
 
-    private static void SkipNode(Store.IndexInput input, long bodyEnd, ref long position, int depth)
+    /// <summary>
+    /// Counts the points in the leaves that can hold values from <paramref name="min"/> to <paramref name="max"/>, without
+    /// reading the points. At most this many are in the range.
+    /// </summary>
+    internal long EstimatePoints(string field, double min, double max)
+    {
+        return _fieldOffsets.TryGetValue(field, out long position)
+            ? EstimateNode(_input, _bodyEnd, ref position, min, max, depth: 0)
+            : 0;
+    }
+
+    private static long EstimateNode(Store.IndexInput input, long bodyEnd, ref long position, double min, double max, int depth)
+    {
+        long start = position;
+        if (IsLeaf(input, ref position, depth))
+        {
+            position = start;
+            return SkipNode(input, bodyEnd, ref position, depth);
+        }
+
+        // The same choice of branches as SearchNode.
+        double splitValue = BitConverter.Int64BitsToDouble(input.ReadInt64(ref position));
+        long points = 0;
+        if (min <= splitValue)
+            points += EstimateNode(input, bodyEnd, ref position, min, max, depth + 1);
+        else
+            SkipNode(input, bodyEnd, ref position, depth + 1);
+
+        if (!(max < splitValue))
+            points += EstimateNode(input, bodyEnd, ref position, min, max, depth + 1);
+        else
+            SkipNode(input, bodyEnd, ref position, depth + 1);
+        return points;
+    }
+
+    /// <summary>Moves past a node and returns how many points it holds.</summary>
+    private static long SkipNode(Store.IndexInput input, long bodyEnd, ref long position, int depth)
     {
         if (IsLeaf(input, ref position, depth))
         {
             int count = ReadLeafCount(input, bodyEnd, ref position);
             position += (long)count * LeafEntryBytes;
-            return;
+            return count;
         }
 
         input.ReadInt64(ref position); // split value
-        SkipNode(input, bodyEnd, ref position, depth + 1);
-        SkipNode(input, bodyEnd, ref position, depth + 1);
+        return SkipNode(input, bodyEnd, ref position, depth + 1)
+            + SkipNode(input, bodyEnd, ref position, depth + 1);
     }
 
     private static void VisitLeaf(

@@ -688,6 +688,76 @@ internal sealed partial class SegmentReaderState
     }
 
     /// <summary>
+    /// Finds the column that answers a range over <paramref name="field"/> as VisitNumericRange would, one document
+    /// at a time. There is none when a document can have several values, or an indexed value that the column lacks.
+    /// </summary>
+    internal bool TryGetNumericRangeColumn(
+        string field, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out NumericDocValuesColumn? column)
+        => EnsureNumericDocValueColumns().TryGetValue(field, out column)
+            && _numericColumnsForRanges.GetOrAdd(field, static (name, self) => self.NumericColumnMatchesPoints(name), this);
+
+    private bool NumericColumnMatchesPoints(string field)
+    {
+        var bkd = EnsureBkdReader();
+        if (bkd is null || !bkd.HasField(field))
+            return !EnsureNumericIndex().ContainsKey(field);
+        if (bkd.HasField(NumericPointFields.Companion(field)))
+            return false;
+
+        // Every document with doc values is also indexed, so equal counts mean the same documents.
+        var column = EnsureNumericDocValueColumns()[field];
+        if (bkd.CountPoints(field) != column.ValueCount)
+            return false;
+        if (_info.HasFormatVersions)
+            return true;
+
+        // Before companion points, a repeated field kept its last value as the point even when only an earlier one had
+        // doc values.
+        bool same = true;
+        bkd.VisitAll(field, (docId, value) => same &= column.TryGetValue(docId, out var stored) && stored.Equals(value));
+        return same;
+    }
+
+    /// <summary>
+    /// Finds the column that answers a range over <paramref name="field"/> as VisitInt64Range would, one document
+    /// at a time. There is none when a document can have several values, or an indexed value that the column lacks.
+    /// </summary>
+    internal bool TryGetInt64RangeColumn(
+        string field, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Int64DocValuesColumn? column)
+        => EnsureInt64DocValueColumns().TryGetValue(field, out column)
+            && _int64ColumnsForRanges.GetOrAdd(field, static (name, self) => self.Int64ColumnMatchesPoints(name), this);
+
+    private bool Int64ColumnMatchesPoints(string field)
+    {
+        var bkd = EnsureInt64BkdReader();
+        if (bkd is null || !bkd.HasField(field))
+            return !EnsureInt64Index().ContainsKey(field);
+        if (bkd.HasField(NumericPointFields.Companion(field)))
+            return false;
+
+        // Every document with doc values is also indexed, so equal counts mean the same documents.
+        var column = EnsureInt64DocValueColumns()[field];
+        if (bkd.CountPoints(field) != column.ValueCount)
+            return false;
+        if (_info.HasFormatVersions)
+            return true;
+
+        // Before companion points, a repeated field kept its last value as the point even when only an earlier one had
+        // doc values.
+        bool same = true;
+        bkd.VisitAll(field, (docId, value) => same &= column.TryGetValue(docId, out var stored) && stored == value);
+        return same;
+    }
+
+    /// <summary>Estimates how many points a range has, from above. All documents when the field has no point tree.</summary>
+    internal long EstimateNumericRange(string field, double min, double max)
+        => EnsureBkdReader() is { } bkd && bkd.HasField(field) ? bkd.EstimatePoints(field, min, max) : MaxDoc;
+
+    /// <summary>Estimates how many points a range has, from above. All documents when the field has no point tree.</summary>
+    internal long EstimateInt64Range(string field, long min, long max)
+        => EnsureInt64BkdReader() is { } bkd && bkd.HasField(field) ? bkd.EstimatePoints(field, min, max) : MaxDoc;
+
+    /// <summary>
     /// Returns all document IDs whose numeric point value is equal to any value in the supplied set.
     /// </summary>
     public List<(int DocId, double Value)> GetNumericPointsInSet(string field, IReadOnlySet<double> values, LiveDocs? liveDocs)

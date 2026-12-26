@@ -77,6 +77,9 @@ internal sealed partial class SegmentReaderState : IDisposable
     private Exception? _int64BkdFailure;
     private Codecs.Bkd.Int64BKDReader? _int64BkdReader;
     private bool _int64BkdReaderLoaded;
+    // Whether a field's column can stand in for its points. Counting the points once per field is enough.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _numericColumnsForRanges = new(StringComparer.Ordinal);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _int64ColumnsForRanges = new(StringComparer.Ordinal);
     private object? _lazyInitLock;
     private readonly string _basePath;
     private ParentBitSet? _parentBitSet;
