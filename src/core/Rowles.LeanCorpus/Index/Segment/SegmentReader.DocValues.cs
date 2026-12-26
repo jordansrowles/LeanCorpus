@@ -629,14 +629,14 @@ internal sealed partial class SegmentReaderState
     /// <summary>
     /// Returns all document IDs that have a numeric value in the given field within the specified range.
     /// </summary>
-    public List<(int DocId, double Value)> GetNumericRange(string field, double min, double max)
+    public List<(int DocId, double Value)> GetNumericRange(string field, double min, double max, LiveDocs? liveDocs)
     {
         var results = new List<(int, double)>();
-        VisitNumericRange(field, min, max, (docId, value) => results.Add((docId, value)));
+        VisitNumericRange(field, min, max, (docId, value) => results.Add((docId, value)), liveDocs);
         return results;
     }
 
-    internal bool VisitNumericRange(string field, double min, double max, Action<int, double> visitor)
+    internal bool VisitNumericRange(string field, double min, double max, Action<int, double> visitor, LiveDocs? liveDocs)
     {
         ArgumentNullException.ThrowIfNull(visitor);
 
@@ -645,7 +645,7 @@ internal sealed partial class SegmentReaderState
         {
             void Live(int docId, double value)
             {
-                if (LiveDocuments is null || IsLive(docId))
+                if (liveDocs is null || liveDocs.IsLive(docId))
                     visitor(docId, value);
             }
 
@@ -661,7 +661,7 @@ internal sealed partial class SegmentReaderState
         {
             foreach (var (docId, value) in fieldMap)
             {
-                if (value >= min && value <= max && IsLive(docId))
+                if (value >= min && value <= max && (liveDocs?.IsLive(docId) ?? true))
                     visitor(docId, value);
             }
 
@@ -674,7 +674,7 @@ internal sealed partial class SegmentReaderState
 
         for (int docId = 0; docId < column.DocumentCount; docId++)
         {
-            if (!IsLive(docId))
+            if (liveDocs?.IsLive(docId) == false)
                 continue;
 
             if (!column.TryGetValue(docId, out double value))
@@ -690,7 +690,7 @@ internal sealed partial class SegmentReaderState
     /// <summary>
     /// Returns all document IDs whose numeric point value is equal to any value in the supplied set.
     /// </summary>
-    public List<(int DocId, double Value)> GetNumericPointsInSet(string field, IReadOnlySet<double> values)
+    public List<(int DocId, double Value)> GetNumericPointsInSet(string field, IReadOnlySet<double> values, LiveDocs? liveDocs)
     {
         ArgumentNullException.ThrowIfNull(values);
 
@@ -707,13 +707,13 @@ internal sealed partial class SegmentReaderState
                 string companion = NumericPointFields.Companion(field);
                 if (bkd.HasField(companion))
                     raw = OncePerDocument(raw, bkd.ExactSetQuery(companion, values));
-                if (LiveDocuments is null)
+                if (liveDocs is null)
                     return raw;
 
                 results.Capacity = raw.Count;
                 foreach (var hit in raw)
                 {
-                    if (IsLive(hit.DocId))
+                    if (liveDocs.IsLive(hit.DocId))
                         results.Add(hit);
                 }
                 return results;
@@ -730,7 +730,7 @@ internal sealed partial class SegmentReaderState
 
         foreach (var (docId, value) in fieldMap)
         {
-            if (values.Contains(value) && IsLive(docId))
+            if (values.Contains(value) && (liveDocs?.IsLive(docId) ?? true))
                 results.Add((docId, value));
         }
 
@@ -740,14 +740,14 @@ internal sealed partial class SegmentReaderState
     /// <summary>
     /// Returns all document IDs that have a 64-bit integer value in the given field within the specified range.
     /// </summary>
-    public List<(int DocId, long Value)> GetInt64Range(string field, long min, long max)
+    public List<(int DocId, long Value)> GetInt64Range(string field, long min, long max, LiveDocs? liveDocs)
     {
         var results = new List<(int, long)>();
-        VisitInt64Range(field, min, max, (docId, value) => results.Add((docId, value)));
+        VisitInt64Range(field, min, max, (docId, value) => results.Add((docId, value)), liveDocs);
         return results;
     }
 
-    internal bool VisitInt64Range(string field, long min, long max, Action<int, long> visitor)
+    internal bool VisitInt64Range(string field, long min, long max, Action<int, long> visitor, LiveDocs? liveDocs)
     {
         ArgumentNullException.ThrowIfNull(visitor);
 
@@ -756,7 +756,7 @@ internal sealed partial class SegmentReaderState
         {
             void Live(int docId, long value)
             {
-                if (LiveDocuments is null || IsLive(docId))
+                if (liveDocs is null || liveDocs.IsLive(docId))
                     visitor(docId, value);
             }
 
@@ -772,7 +772,7 @@ internal sealed partial class SegmentReaderState
         {
             foreach (var (docId, value) in fieldMap)
             {
-                if (value >= min && value <= max && IsLive(docId))
+                if (value >= min && value <= max && (liveDocs?.IsLive(docId) ?? true))
                     visitor(docId, value);
             }
 
@@ -785,7 +785,7 @@ internal sealed partial class SegmentReaderState
 
         for (int docId = 0; docId < column.DocumentCount; docId++)
         {
-            if (!IsLive(docId))
+            if (liveDocs?.IsLive(docId) == false)
                 continue;
 
             if (!column.TryGetValue(docId, out long value))
@@ -801,7 +801,7 @@ internal sealed partial class SegmentReaderState
     /// <summary>
     /// Returns all document IDs whose 64-bit integer point value is equal to any value in the supplied set.
     /// </summary>
-    public List<(int DocId, long Value)> GetInt64PointsInSet(string field, IReadOnlySet<long> values)
+    public List<(int DocId, long Value)> GetInt64PointsInSet(string field, IReadOnlySet<long> values, LiveDocs? liveDocs)
     {
         ArgumentNullException.ThrowIfNull(values);
 
@@ -818,13 +818,13 @@ internal sealed partial class SegmentReaderState
                 string companion = NumericPointFields.Companion(field);
                 if (bkd.HasField(companion))
                     raw = OncePerDocument(raw, bkd.ExactSetQuery(companion, values));
-                if (LiveDocuments is null)
+                if (liveDocs is null)
                     return raw;
 
                 results.Capacity = raw.Count;
                 foreach (var hit in raw)
                 {
-                    if (IsLive(hit.DocId))
+                    if (liveDocs.IsLive(hit.DocId))
                         results.Add(hit);
                 }
                 return results;
@@ -841,7 +841,7 @@ internal sealed partial class SegmentReaderState
 
         foreach (var (docId, value) in fieldMap)
         {
-            if (values.Contains(value) && IsLive(docId))
+            if (values.Contains(value) && (liveDocs?.IsLive(docId) ?? true))
                 results.Add((docId, value));
         }
 

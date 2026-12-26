@@ -7,20 +7,22 @@ internal sealed class LooseSegmentFileSource : ISegmentFileSource
 {
     private readonly MMapDirectory _directory;
     private readonly string _segmentId;
+    private readonly DirectoryListing? _listing;
     private IReadOnlyList<string>? _fileNames;
 
-    internal LooseSegmentFileSource(MMapDirectory directory, string segmentId)
+    internal LooseSegmentFileSource(MMapDirectory directory, string segmentId, DirectoryListing? listing = null)
     {
         ArgumentNullException.ThrowIfNull(directory);
         ArgumentException.ThrowIfNullOrWhiteSpace(segmentId);
 
         _directory = directory;
         _segmentId = segmentId;
+        _listing = listing;
     }
 
     // Listing the folder takes longer the more segments it has, and most callers know the names they want.
     public IReadOnlyList<string> EnumerateFiles() => _fileNames ??= Array.AsReadOnly(SegmentFileSet
-        .FromFileNames(_segmentId, _directory.ListAll(), includeTemporary: false)
+        .FromFileNames(_segmentId, _listing?.StartingWith(_segmentId) ?? _directory.ListAll(), includeTemporary: false)
         .FileNames
         .ToArray());
 

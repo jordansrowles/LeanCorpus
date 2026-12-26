@@ -340,6 +340,8 @@ public static class IndexRecovery
                 return Reject(out rejection, generation, RecoveryRejectionReason.InvalidData, commitFileName,
                     $"commit records generation {commitData.Generation}");
 
+            using var directory = new MMapDirectory(directoryPath);
+            var listing = new Segment.DirectoryListing(directory);
             var validSegments = new List<string>(commitData.Segments.Count);
             var resolvedSegments = new List<Segment.SegmentInfo>(commitData.Segments.Count);
             for (int i = 0; i < commitData.Segments.Count; i++)
@@ -352,7 +354,7 @@ public static class IndexRecovery
                         $"segment metadata names '{segmentInfo.SegmentId}'");
                 commitData.GetSegmentState(i)?.ApplyTo(segmentInfo);
 
-                var segmentRejection = ValidateSegment(directoryPath, segmentInfo, catalog, structureOnly);
+                var segmentRejection = ValidateSegment(directory, listing, segmentInfo, catalog, structureOnly);
                 if (segmentRejection is { } failed)
                     return Reject(out rejection, generation, failed.Reason, failed.FileName, failed.Detail, failed.Exception);
                 validSegments.Add(segId);
@@ -389,7 +391,8 @@ public static class IndexRecovery
     }
 
     private static SegmentRejection? ValidateSegment(
-        string directoryPath,
+        MMapDirectory directory,
+        Segment.DirectoryListing listing,
         Segment.SegmentInfo segInfo,
         CodecCatalog catalog,
         bool structureOnly)
@@ -398,6 +401,7 @@ public static class IndexRecovery
         try
         {
             string segId = segInfo.SegmentId;
+            string directoryPath = directory.DirectoryPath;
             var basePath = Path.Combine(directoryPath, segId);
 
             var deletions = Segment.DeletionStateValidator.Validate(basePath, segInfo);
@@ -406,10 +410,9 @@ public static class IndexRecovery
                     deletions.Exception is { } unread ? Classify(unread) : RecoveryRejectionReason.InvalidData,
                     currentFile, "deletion state is invalid", deletions.Exception);
 
-            using var directory = new MMapDirectory(directoryPath);
             using Segment.ISegmentFileSource source = segInfo.IsCompoundFile
-                ? new Segment.CompoundSegmentFileSource(directory, segId)
-                : new Segment.LooseSegmentFileSource(directory, segId);
+                ? new Segment.CompoundSegmentFileSource(directory, segId, listing)
+                : new Segment.LooseSegmentFileSource(directory, segId, listing);
             Segment.SegmentStructureValidator.ValidateRequiredFiles(
                 new Segment.SegmentDescriptor(segInfo), source);
 

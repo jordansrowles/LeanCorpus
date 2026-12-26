@@ -148,11 +148,12 @@ public sealed partial class IndexSearcher : IDisposable
         {
             SegmentReaderCacheResourceMetrics metrics = _segmentReaderCache.Metrics;
             SegmentReaderCacheResourceUsage resources = metrics.Resources;
+            long liveDocsBytes = _readers.Sum(static reader => reader.LoadedLiveDocsBytes);
             return new Diagnostics.SegmentReaderCacheMetricsSnapshot
             {
                 EntryCount = metrics.EntryCount,
                 EvictionCount = metrics.EvictionCount,
-                RetainedBytes = metrics.RetainedBytes,
+                RetainedBytes = metrics.RetainedBytes + liveDocsBytes,
                 MaximumRetainedBytes = metrics.MaximumRetainedBytes,
                 PostingsAndTermsBytes = resources.PostingsAndTermsBytes,
                 NormsAndLengthsBytes = resources.NormsAndLengthsBytes,
@@ -162,7 +163,7 @@ public sealed partial class IndexSearcher : IDisposable
                 NumericIndexesBytes = resources.NumericIndexesBytes,
                 SpatialIndexesBytes = resources.SpatialIndexesBytes,
                 VectorsBytes = resources.VectorsBytes,
-                LiveDocsAndParentsBytes = resources.LiveDocsAndParentsBytes,
+                LiveDocsAndParentsBytes = resources.LiveDocsAndParentsBytes + liveDocsBytes,
                 OtherBytes = resources.OtherBytes,
                 MappedVectorBytes = resources.MappedVectorBytes,
                 MappedFileBytes = resources.MappedFileBytes,
@@ -335,12 +336,17 @@ public sealed partial class IndexSearcher : IDisposable
     /// The result cache to use when caching is enabled, so that its counters outlive this searcher. When null, the
     /// searcher creates its own.
     /// </param>
+    /// <param name="previous">
+    /// The searcher that this one replaces, with the same directory and configuration. Segments that did not change keep
+    /// what it has loaded, also when documents were deleted from them.
+    /// </param>
     internal IndexSearcher(
         MMapDirectory directory,
         IndexSearcherConfig config,
         ISimilarity? writerSimilarity,
         IndexRecovery.RecoveryResult? validatedCommit,
-        QueryCache? queryCache = null)
+        QueryCache? queryCache = null,
+        IndexSearcher? previous = null)
     {
         ArgumentNullException.ThrowIfNull(directory);
         ArgumentNullException.ThrowIfNull(config);
@@ -371,6 +377,7 @@ public sealed partial class IndexSearcher : IDisposable
         // the old segments. Re-reading the commit picks up the merged generation.
         const int maxAttempts = 3;
         int attempt = 1;
+        var previousReaders = previous?._readers.ToDictionary(static reader => reader.Info.SegmentId, StringComparer.Ordinal);
         while (true)
         {
             FileSnapshotLease? attemptSnapshot = null;
@@ -382,8 +389,8 @@ public sealed partial class IndexSearcher : IDisposable
                 attemptSnapshot = directory.AcquireSnapshot(
                     name => SegmentFileSet.IsSnapshotFile(name, selectedGenerations, config.CodecCatalog), out _);
                 foreach (var info in segmentInfos)
-                    _readers.Add(new SegmentReader(
-                        directory, info, _segmentReaderCache, config.CodecCatalog));
+                    _readers.Add(SegmentReader.Open(
+                        directory, info, _segmentReaderCache, config.CodecCatalog, previousReaders?.GetValueOrDefault(info.SegmentId)));
                 _snapshotLease = attemptSnapshot;
                 attemptSnapshot = null;
                 break;
@@ -411,6 +418,8 @@ public sealed partial class IndexSearcher : IDisposable
         OpenedCommit = recovery;
         try
         {
+            if (previous is not null)
+                KeepLoadedSegments(previous);
             _docBases = AssignDocBases();
             _totalDocCount = _docBases.Length > 0
                 ? _docBases[^1] + _readers[^1].MaxDoc
@@ -532,6 +541,34 @@ public sealed partial class IndexSearcher : IDisposable
             _snapshotLease = null;
             config.DisposeOwnedDiagnostics();
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Takes over what another searcher has loaded of the segments that both have. Each state closes its files when the
+    /// last searcher lets go of it, and every searcher keeps its own lease on the files until then.
+    /// </summary>
+    private void KeepLoadedSegments(IndexSearcher previous)
+    {
+        var unchanged = _readers.Where(static reader => reader.SharesFilesWithPrevious)
+            .Select(static reader => reader.Info.SegmentId).ToHashSet(StringComparer.Ordinal);
+        if (unchanged.Count == 0)
+            return;
+        var shared = previous._segmentReaderCache.ShareLoaded(
+            (segmentId, state) => unchanged.Contains(segmentId) && state.HasNoFailures && state.TryAddHolder());
+        int added = 0;
+        try
+        {
+            while (added < shared.Count)
+            {
+                var (segmentId, state) = shared[added++];
+                _segmentReaderCache.Add(segmentId, state);
+            }
+        }
+        finally
+        {
+            for (; added < shared.Count; added++)
+                shared[added].Value.Dispose();
         }
     }
 

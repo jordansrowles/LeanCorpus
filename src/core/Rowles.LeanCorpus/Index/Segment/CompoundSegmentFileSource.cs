@@ -11,14 +11,14 @@ internal sealed class CompoundSegmentFileSource : ISegmentFileSource
     private readonly string _segmentId;
     private IReadOnlyList<string>? _fileNames;
 
-    internal CompoundSegmentFileSource(MMapDirectory directory, string segmentId)
+    internal CompoundSegmentFileSource(MMapDirectory directory, string segmentId, DirectoryListing? listing = null)
     {
         ArgumentNullException.ThrowIfNull(directory);
         ArgumentException.ThrowIfNullOrWhiteSpace(segmentId);
 
         _directory = directory;
         _segmentId = segmentId;
-        _looseFiles = new LooseSegmentFileSource(directory, segmentId);
+        _looseFiles = new LooseSegmentFileSource(directory, segmentId, listing);
         _compound = CompoundFileReader.Open(directory, segmentId + ".cfs");
     }
 

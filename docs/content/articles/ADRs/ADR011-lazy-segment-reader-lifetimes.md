@@ -2,7 +2,7 @@
 adr: ADR011
 title: "Lazy segment readers use bounded leases and process-wide file lifetimes"
 date: 2026-07-21
-last-updated: 2026-12-19
+last-updated: 2026-12-26
 status: Accepted
 version-added: 2.1.0
 summary: "Use bounded lazy segment readers with shared file lifetimes."
@@ -64,6 +64,19 @@ loaded again. Loading occurs outside the cache lock, and concurrent first
 access runs one factory. Evicted values are disposed after leaving the cache
 lock.
 
+A searcher that `SearcherManager` opens to replace another one takes over the
+states that the other has loaded, for each segment whose files are the same: the
+checksum of its metadata and the size and last write time of its files have not
+changed. A state counts the caches that hold it, and the last one to dispose it
+closes its files. Each searcher keeps its own snapshot lease, released after its
+cache, so no holder outlives the lease on the files. A state in which a file
+could not be opened is not taken over, so a refresh tries that file again.
+
+Deletions belong to a commit ([ADR036](ADR036-commit-scoped-segment-state.md)) and
+not to a segment, so the reader facade loads and keeps them, not the shared
+state. They stay loaded until the reader closes, and the reported sizes of a
+searcher include them. They are not part of the weighed cache limit.
+
 Every top-level segment query holds a lease for the complete operation. A
 returned `PostingsEnum` transfers its lease to the cursor's existing shared
 disposal guard. This keeps copied cursors, mapped postings, vector readers, and
@@ -122,8 +135,9 @@ workaround that was introduced to avoid a merge deletion race.
 - Old searchers remain valid while another directory instance merges and cleans
   up their segments. Obsolete files are removed after all snapshots and mappings
   close.
-- This decision does not add merge controls, `SearcherManager` reader reuse, or
-  mapped FST representations.
+- After a refresh, the first search loads new segments only. A state shared by
+  two searchers is counted by both.
+- This decision does not add merge controls or mapped FST representations.
 
 ## Changes
 
@@ -134,3 +148,4 @@ workaround that was introduced to avoid a merge deletion race.
 | 2026-10-08 | Clarified | Required bounded structural validation of field-length sidecars before publishing a reader facade. | `af6aacfa7`, `53b537956` |
 | 2026-11-24 | Amended | Float32 vector values and vector-graph level zero are reported as `MappedVectorBytes` and no longer weighed against the byte limit; their held arrays are weighed exactly. Measured under the default 256 MiB on a 553 MB segment: no evictions, graph p95 0.93 ms against 11.0 ms, allocation about 15 KB against 3.6 MB per query. | PR #132 |
 | 2026-12-19 | Amended | Postings, stored fields, term vectors, DocValues, BKD and shape files are reported as `MappedFileBytes` and no longer weighed outside a browser; term dictionaries are weighed once, not twice. Measured under the default 256 MiB on a 693 MB index with 20 segments: no evictions against 4.0 per query, common-term queries 3.8 ms against 13.9 ms, allocation 8 KB against 5.1 MB per query. | `4.2/reader-cache-limit` |
+| 2026-12-26 | Amended | A refreshed searcher takes over the loaded states of unchanged segments, and deletions moved from the state to the reader. Measured on 400,000 documents in 40 to 70 segments: first search after a refresh 7 ms against 58 ms, allocation for refresh and first search 5.8 MB against 79.6 MB. | 4.4.0 |
