@@ -124,7 +124,8 @@ public sealed class CodecContext
     public void Rewind(ref SequenceReader<byte> reader, CodecCheckpoint checkpoint)
     {
         reader = new SequenceReader<byte>(checkpoint.Sequence);
-        reader.Advance(checkpoint.Sequence.GetOffset(checkpoint.Position));
+        // GetOffset counts from the start of the first buffer, not from the start of the sequence.
+        reader.Advance(checkpoint.Sequence.GetOffset(checkpoint.Position) - checkpoint.Sequence.GetOffset(checkpoint.Sequence.Start));
     }
 
     #endregion
@@ -238,7 +239,7 @@ public sealed class CodecContext
     public long GetByteOffset(ref SequenceReader<byte> reader) => _byteOffsetBase + reader.Consumed;
 
     /// <summary>
-    /// Sets the byte offset base for decompression sub-streams.
+    /// Sets the byte offset base for a reader of its own: of a frame's body or of decompressed bytes.
     /// Returns a disposable guard that restores the old base.
     /// </summary>
     public IDisposable SetByteOffsetBase(long newBase)

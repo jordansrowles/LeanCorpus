@@ -67,7 +67,9 @@ internal sealed class LengthPrefixedCodec<T> : ICodec<T>
 
             using var depthGuard = context.PushDepth();
             using var body = context.EnterBody(len);
-            T value = _innerCodec.Decode(ref bodyReader, context);
+            T value;
+            using (context.SetByteOffsetBase(context.GetByteOffset(ref reader)))
+                value = _innerCodec.Decode(ref bodyReader, context);
 
             // Enforce trailing data policy within the body scope
             if (bodyReader.Remaining > 0)
