@@ -134,6 +134,9 @@ public sealed partial class SegmentReader : IDisposable
     // cannot retain does not re-validate its graph on every query.
     private readonly Codecs.Hnsw.VectorGraphValidationMemo _graphValidation = new();
     private readonly bool _ownsCache;
+    private readonly Lock _liveDocsLock = new();
+    private LiveDocs? _liveDocs;
+    private bool _liveDocsLoaded;
     private readonly OperationDrain _operations = new();
     private FileSnapshotLease? _snapshot;
     private bool _disposed;
@@ -214,11 +217,40 @@ public sealed partial class SegmentReader : IDisposable
     {
     }
 
+    /// <summary>Creates a reader for a searcher that follows another one after a refresh.</summary>
+    /// <param name="directory">The directory containing the segment files.</param>
+    /// <param name="info">The segment as the new commit selects it.</param>
+    /// <param name="cache">The new searcher's state cache.</param>
+    /// <param name="codecCatalog">The codec catalogue, which must be the one of the other reader.</param>
+    /// <param name="previous">The other searcher's reader of the same segment, if it has one.</param>
+    internal static SegmentReader Open(
+        MMapDirectory directory,
+        SegmentInfo info,
+        BoundedLruCache<string, SegmentReaderState> cache,
+        CodecCatalog codecCatalog,
+        SegmentReader? previous)
+    {
+        var descriptor = new SegmentDescriptor(info);
+        var files = SegmentFileIdentity.Of(directory, info);
+        // Found valid when the other reader was opened, and not changed since.
+        bool sameFiles = files is not null && files == previous?._files;
+        var reader = new SegmentReader(directory, descriptor, cache, codecCatalog, sameFiles ? previous : null) { _files = files };
+        reader.SharesFilesWithPrevious = sameFiles;
+        return reader;
+    }
+
+    // Which files the reader reads. Null when that is not known well enough to share their state.
+    private SegmentFileIdentity? _files;
+
+    /// <summary>Whether this reader was opened after another one of exactly the same files, whose state it can take over.</summary>
+    internal bool SharesFilesWithPrevious { get; private set; }
+
     internal SegmentReader(
         MMapDirectory directory,
         SegmentDescriptor info,
         BoundedLruCache<string, SegmentReaderState> cache,
-        CodecCatalog? codecCatalog = null)
+        CodecCatalog? codecCatalog = null,
+        SegmentReader? sameSegment = null)
     {
         ArgumentNullException.ThrowIfNull(directory);
         ArgumentNullException.ThrowIfNull(info);
@@ -226,7 +258,17 @@ public sealed partial class SegmentReader : IDisposable
             codecCatalog = CaptureDefaultCodecCatalog(directory, info);
         else
             CompressionCodecRegistry.MarkIndexOpened();
-        ValidateRequiredFiles(directory, info);
+        if (sameSegment is null)
+        {
+            ValidateRequiredFiles(directory, info);
+        }
+        else
+        {
+            _graphValidation = sameSegment._graphValidation;
+            if (sameSegment._info.DelGeneration == info.DelGeneration && Volatile.Read(ref sameSegment._liveDocsLoaded))
+                (_liveDocs, _liveDocsLoaded) = (sameSegment._liveDocs, true);
+        }
+
         _directory = directory;
         _info = info;
         _codecCatalog = codecCatalog;
@@ -240,6 +282,14 @@ public sealed partial class SegmentReader : IDisposable
         ArgumentNullException.ThrowIfNull(segmentInfo);
         CompressionCodecRegistry.MarkIndexOpened();
         return CodecCatalog.Default;
+    }
+
+    /// <summary>Adds each qualified term's document frequency in this segment to its running total, under one lease.</summary>
+    internal void AddDocFreqs(ReadOnlySpan<string> qualifiedTerms, Span<int> totals)
+    {
+        using var lease = AcquireReadLease();
+        for (int i = 0; i < qualifiedTerms.Length; i++)
+            totals[i] += lease.State.GetDocFreqByQualified(qualifiedTerms[i]);
     }
 
     /// <summary>Adds each term's document frequency in this segment to its running total, under one lease.</summary>
@@ -353,9 +403,57 @@ public sealed partial class SegmentReader : IDisposable
             FieldLengthReader.Validate(fileAccess.OpenInput(".fln"), info.DocCount);
     }
 
-    public bool IsLive(int docId) { if (TryGetFastState(out var state)) return state.IsLive(docId); using var lease = AcquireReadLease(); return lease.State.IsLive(docId); }
-    public bool IsSoftDeleted(int docId, out long timestamp) { using var lease = AcquireReadLease(); return lease.State.IsSoftDeleted(docId, out timestamp); }
-    public bool HasDeletions { get { if (TryGetFastState(out var state)) return state.HasDeletions; using var lease = AcquireReadLease(); return lease.State.HasDeletions; } }
+    /// <summary>Returns whether the document has not been deleted.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public bool IsLive(int docId) => LiveDocuments?.IsLive(docId) ?? true;
+
+    /// <summary>Returns whether the document is soft-deleted, and when that was, in Unix milliseconds.</summary>
+    public bool IsSoftDeleted(int docId, out long timestamp)
+    {
+        timestamp = 0;
+        return LiveDocuments is { } liveDocs && !liveDocs.IsLive(docId)
+            && liveDocs.SoftDeleteTimestamps is { } timestamps && timestamps.TryGetValue(docId, out timestamp);
+    }
+
+    /// <summary>Whether this segment has deleted documents. If not, callers can leave out the check of each document.</summary>
+    public bool HasDeletions => LiveDocuments is not null;
+
+    /// <summary>
+    /// The deletions that this reader's commit selects, or null when there are none. They belong to the reader and not to
+    /// the segment's shared state, which stays the same when only deletions change.
+    /// </summary>
+    private LiveDocs? LiveDocuments
+    {
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        get => Volatile.Read(ref _liveDocsLoaded) && !_disposed ? _liveDocs : LoadLiveDocuments();
+    }
+
+    private LiveDocs? LoadLiveDocuments()
+    {
+        // A query that already runs may finish while the reader is being disposed.
+        if (TryGetFastState(out _))
+            return LoadLiveDocumentsOnce();
+        using var lease = AcquireReadLease();
+        return LoadLiveDocumentsOnce();
+    }
+
+    private LiveDocs? LoadLiveDocumentsOnce()
+    {
+        lock (_liveDocsLock)
+        {
+            if (!_liveDocsLoaded)
+            {
+                _liveDocs = DeletionStateValidator.RequireValid(Path.Combine(_directory.DirectoryPath, _info.SegmentId), _info);
+                Volatile.Write(ref _liveDocsLoaded, true);
+            }
+
+            return _liveDocs;
+        }
+    }
+
+    /// <summary>The estimated memory of the loaded deletions. They stay loaded for as long as the reader is open.</summary>
+    internal long LoadedLiveDocsBytes => Volatile.Read(ref _liveDocsLoaded) && _liveDocs is { } liveDocs ? liveDocs.EstimatedBytes : 0;
+
     internal ParentBitSet? GetParentBitSet() { using var lease = AcquireReadLease(); return lease.State.GetParentBitSet(); }
     internal bool FileExists(string extension) { using var lease = AcquireReadLease(); return lease.State.FileExists(extension); }
     internal IndexInput OpenInput(string extension) { using var lease = AcquireReadLease(); return lease.State.OpenInput(extension); }
@@ -439,6 +537,12 @@ public sealed partial class SegmentReader : IDisposable
         return RetainPostingsLease(AcquireReadLease(), static (current, arg) => current.GetPostingsEnumWithPositions(arg), qualifiedTerm);
     }
 
+    internal PostingsEnum GetPostingsEnumWithPositionsAtOffset(long offset)
+    {
+        if (TryGetFastState(out var state)) return state.GetPostingsEnumWithPositionsAtOffset(offset);
+        return RetainPostingsLease(AcquireReadLease(), static (current, arg) => current.GetPostingsEnumWithPositionsAtOffset(arg), offset);
+    }
+
     private static PostingsEnum RetainPostingsLease<T>(
         SegmentReaderLease lease,
         Func<SegmentReaderState, T, PostingsEnum> factory,
@@ -479,7 +583,7 @@ public sealed partial class SegmentReader : IDisposable
     internal List<long> GetTermOffsetsMatchingWithPrefix(string fieldPrefix, ReadOnlySpan<char> literalPrefix, ReadOnlySpan<char> pattern) { using var lease = AcquireReadLease(); return lease.State.GetTermOffsetsMatchingWithPrefix(fieldPrefix, literalPrefix, pattern); }
     internal List<(string Term, long Offset)> GetTermsMatchingWithPrefix(string fieldPrefix, ReadOnlySpan<char> literalPrefix, ReadOnlySpan<char> pattern) { using var lease = AcquireReadLease(); return lease.State.GetTermsMatchingWithPrefix(fieldPrefix, literalPrefix, pattern); }
     public List<(string Term, long Offset)> GetAllTermsForField(string fieldPrefix) { using var lease = AcquireReadLease(); return lease.State.GetAllTermsForField(fieldPrefix); }
-    public List<(string Term, long Offset, int Distance)> GetFuzzyMatches(string fieldPrefix, ReadOnlySpan<char> queryTerm, int maxEdits, int maxExpansions = 64) { using var lease = AcquireReadLease(); return lease.State.GetFuzzyMatches(fieldPrefix, queryTerm, maxEdits, maxExpansions); }
+    public List<(string Term, long Offset, int Distance)> GetFuzzyMatches(string fieldPrefix, ReadOnlySpan<char> queryTerm, int maxEdits, int maxExpansions = 64) { using var lease = AcquireReadLease(); /* A copy: the cache keeps the list. */ return [.. lease.State.GetFuzzyMatches(fieldPrefix, queryTerm, maxEdits, maxExpansions)]; }
     internal List<(string Term, long Offset, int Distance)> GetFuzzyMatches(string fieldPrefix, ReadOnlySpan<char> queryTerm, int maxEdits, int maxExpansions, bool useCache) { using var lease = AcquireReadLease(); return lease.State.GetFuzzyMatches(fieldPrefix, queryTerm, maxEdits, maxExpansions, useCache); }
     internal bool TryGetCachedFuzzyMatches(string fieldPrefix, string queryTerm, int maxEdits, int maxExpansions, out List<(string Term, long Offset, int Distance)> results) { using var lease = AcquireReadLease(); return lease.State.TryGetCachedFuzzyMatches(fieldPrefix, queryTerm, maxEdits, maxExpansions, out results); }
     internal List<(string Term, long Offset, int Distance)> GetFuzzyMatches(string fieldPrefix, ReadOnlySpan<char> queryTerm, int maxEdits, int maxExpansions, bool useCache, Func<LevenshteinAutomaton> automatonFactory) { using var lease = AcquireReadLease(); return lease.State.GetFuzzyMatches(fieldPrefix, queryTerm, maxEdits, maxExpansions, useCache, automatonFactory); }
@@ -488,6 +592,7 @@ public sealed partial class SegmentReader : IDisposable
     internal List<long> GetTermOffsetsContaining(string fieldPrefix, ReadOnlySpan<char> literal, bool skipLineFeedTerms = false) { using var lease = AcquireReadLease(); return lease.State.GetTermOffsetsContaining(fieldPrefix, literal, skipLineFeedTerms); }
     internal List<(string Term, long Offset)> GetTermsContaining(string fieldPrefix, ReadOnlySpan<char> literal) { using var lease = AcquireReadLease(); return lease.State.GetTermsContaining(fieldPrefix, literal); }
 
+    internal int CopyStoredFields(StoredFieldsStreamWriter writer, int docId, int available) { using var lease = AcquireReadLease(); return lease.State.CopyStoredFields(writer, docId, available); }
     internal IReadOnlyDictionary<string, IReadOnlyList<StoredFieldValue>> GetStoredFieldValues(int docId) { using var lease = AcquireReadLease(); return lease.State.GetStoredFieldValues(docId); }
     internal IReadOnlyDictionary<string, IReadOnlyList<StoredFieldValue>> GetStoredFieldValues(int docId, ISet<string>? fieldsToLoad) { using var lease = AcquireReadLease(); return lease.State.GetStoredFieldValues(docId, fieldsToLoad); }
     public IReadOnlyDictionary<string, IReadOnlyList<string>> GetStoredFields(int docId) { using var lease = AcquireReadLease(); return lease.State.GetStoredFields(docId); }
@@ -566,6 +671,23 @@ public sealed partial class SegmentReader : IDisposable
         using var lease = AcquireReadLease();
         return lease.State.IsOrderedAsSearched(sort);
     }
+
+    internal bool HasNaNAmongRepeatedNumbers(string field)
+    {
+        if (TryGetFastState(out var state))
+            return state.HasNaNAmongRepeatedNumbers(field);
+        using var lease = AcquireReadLease();
+        return lease.State.HasNaNAmongRepeatedNumbers(field);
+    }
+
+    internal bool HasSingleValuesOutsideSet(string field)
+    {
+        if (TryGetFastState(out var state))
+            return state.HasSingleValuesOutsideSet(field);
+        using var lease = AcquireReadLease();
+        return lease.State.HasSingleValuesOutsideSet(field);
+    }
+
     public bool TryGetSortedSetDocOrdinals(string field, int docId, out IReadOnlyList<int> ordinals)
     {
         using var lease = AcquireReadLease();
@@ -736,16 +858,20 @@ public sealed partial class SegmentReader : IDisposable
     public bool HasNumericField(string field) { using var lease = AcquireReadLease(); return lease.State.HasNumericField(field); }
     internal bool HasNumericIndex(string field) { using var lease = AcquireReadLease(); return lease.State.HasNumericIndex(field); }
     internal bool HasInt64Index(string field) { using var lease = AcquireReadLease(); return lease.State.HasInt64Index(field); }
-    public List<(int DocId, double Value)> GetNumericRange(string field, double min, double max) { using var lease = AcquireReadLease(); return lease.State.GetNumericRange(field, min, max); }
-    internal bool VisitNumericRange(string field, double min, double max, Action<int, double> visitor) { using var lease = AcquireReadLease(); return lease.State.VisitNumericRange(field, min, max, visitor); }
-    public List<(int DocId, double Value)> GetNumericPointsInSet(string field, IReadOnlySet<double> values) { using var lease = AcquireReadLease(); return lease.State.GetNumericPointsInSet(field, values); }
-    public List<(int DocId, long Value)> GetInt64Range(string field, long min, long max) { using var lease = AcquireReadLease(); return lease.State.GetInt64Range(field, min, max); }
-    internal bool VisitInt64Range(string field, long min, long max, Action<int, long> visitor) { using var lease = AcquireReadLease(); return lease.State.VisitInt64Range(field, min, max, visitor); }
+    public List<(int DocId, double Value)> GetNumericRange(string field, double min, double max) { using var lease = AcquireReadLease(); return lease.State.GetNumericRange(field, min, max, LiveDocuments); }
+    internal bool VisitNumericRange(string field, double min, double max, Action<int, double> visitor) { using var lease = AcquireReadLease(); return lease.State.VisitNumericRange(field, min, max, visitor, LiveDocuments); }
+    public List<(int DocId, double Value)> GetNumericPointsInSet(string field, IReadOnlySet<double> values) { using var lease = AcquireReadLease(); return lease.State.GetNumericPointsInSet(field, values, LiveDocuments); }
+    public List<(int DocId, long Value)> GetInt64Range(string field, long min, long max) { using var lease = AcquireReadLease(); return lease.State.GetInt64Range(field, min, max, LiveDocuments); }
+    internal bool VisitInt64Range(string field, long min, long max, Action<int, long> visitor) { using var lease = AcquireReadLease(); return lease.State.VisitInt64Range(field, min, max, visitor, LiveDocuments); }
+    internal bool TryGetNumericRangeColumn(string field, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out NumericDocValuesColumn? column) { if (TryGetFastState(out var state)) return state.TryGetNumericRangeColumn(field, out column); using var lease = AcquireReadLease(); return lease.State.TryGetNumericRangeColumn(field, out column); }
+    internal bool TryGetInt64RangeColumn(string field, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Int64DocValuesColumn? column) { if (TryGetFastState(out var state)) return state.TryGetInt64RangeColumn(field, out column); using var lease = AcquireReadLease(); return lease.State.TryGetInt64RangeColumn(field, out column); }
+    internal long EstimateNumericRange(string field, double min, double max) { if (TryGetFastState(out var state)) return state.EstimateNumericRange(field, min, max); using var lease = AcquireReadLease(); return lease.State.EstimateNumericRange(field, min, max); }
+    internal long EstimateInt64Range(string field, long min, long max) { if (TryGetFastState(out var state)) return state.EstimateInt64Range(field, min, max); using var lease = AcquireReadLease(); return lease.State.EstimateInt64Range(field, min, max); }
     internal bool HasNumericCompanionPoints(string field) { using var lease = AcquireReadLease(); return lease.State.HasNumericCompanionPoints(field); }
     internal bool HasInt64CompanionPoints(string field) { using var lease = AcquireReadLease(); return lease.State.HasInt64CompanionPoints(field); }
     internal void VisitNumericCompanionPoints(string field, Action<int, double> visitor) { using var lease = AcquireReadLease(); lease.State.VisitNumericCompanionPoints(field, visitor); }
     internal void VisitInt64CompanionPoints(string field, Action<int, long> visitor) { using var lease = AcquireReadLease(); lease.State.VisitInt64CompanionPoints(field, visitor); }
-    public List<(int DocId, long Value)> GetInt64PointsInSet(string field, IReadOnlySet<long> values) { using var lease = AcquireReadLease(); return lease.State.GetInt64PointsInSet(field, values); }
+    public List<(int DocId, long Value)> GetInt64PointsInSet(string field, IReadOnlySet<long> values) { using var lease = AcquireReadLease(); return lease.State.GetInt64PointsInSet(field, values, LiveDocuments); }
     public bool HasFieldValue(string field, int docId) { using var lease = AcquireReadLease(); return lease.State.HasFieldValue(field, docId); }
     public bool HasVectors { get { using var lease = AcquireReadLease(); return lease.State.HasVectors; } }
     public float[]? GetVector(int docId) { using var lease = AcquireReadLease(); return lease.State.GetVector(docId); }

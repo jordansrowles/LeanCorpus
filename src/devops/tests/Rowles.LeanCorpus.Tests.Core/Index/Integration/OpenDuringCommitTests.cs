@@ -48,6 +48,29 @@ public sealed class OpenDuringCommitTests(TestDirectoryFixture fixture) : IClass
             Assert.True(IndexValidator.Check(directory).IsHealthy);
     }
 
+    [Fact(DisplayName = "Opening during a commit: A list that holds only an older kept commit does not open that one")]
+    public void ListWithOnlyAnOlderCommit_OpensTheNewest()
+    {
+        string path = NewPath();
+        using var directory = new MMapDirectory(path);
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { DeletionPolicy = new KeepFirstAndLatest() }))
+        {
+            for (int id = 1; id <= 3; id++)
+            {
+                writer.AddDocument(Book(id));
+                writer.Commit();
+            }
+        }
+
+        // The second commit was deleted, and the third published, between two moments of the first list.
+        using (new Interference(path) { Listed = static (list, files) => list <= 1 ? files.Where(static file => Path.GetFileName(file) != "segments_3") : files })
+        using (var searcher = new IndexSearcher(directory))
+        {
+            Assert.Equal(3, searcher.Count(new MatchAllDocsQuery()));
+            Assert.False(searcher.OpenedCommit!.WasFallback);
+        }
+    }
+
     [Theory(DisplayName = "Opening during a commit: A commit replaced while it is read is not damage")]
     [InlineData(false, 1)]
     [InlineData(false, 5)]

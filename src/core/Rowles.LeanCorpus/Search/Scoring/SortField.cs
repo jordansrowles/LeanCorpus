@@ -54,6 +54,14 @@ public sealed class SortField
         XYOrigin = null;
     }
 
+    /// <summary>
+    /// Whether a document without the field sorts below every value, as null does in LINQ. Otherwise it sorts as
+    /// zero or empty text.
+    /// </summary>
+    internal bool MissingFirst { get; private init; }
+
+    internal SortField WithMissingFirst() => new(Type, FieldName, Descending, Selector) { MissingFirst = true };
+
     private SortField(
         SortFieldType type,
         string fieldName,

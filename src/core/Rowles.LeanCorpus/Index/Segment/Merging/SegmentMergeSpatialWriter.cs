@@ -88,10 +88,13 @@ internal static class SegmentMergeSpatialWriter
         }
     }
 
-    internal static void Write(SegmentMergePlan plan, SegmentMergeDocValuesWriter.State columns, State ctx, int maxLeafSize)
+    internal static void Write(SegmentMergePlan plan, SegmentMergeDocValuesWriter.State columns, State ctx, int maxLeafSize,
+        Action? checkpoint = null)
     {
         WriteBkdTree(columns, plan.BasePath, maxLeafSize);
+        checkpoint?.Invoke();
         WritePackedBkdTree(ctx, plan.BasePath);
+        checkpoint?.Invoke();
         WriteShapeDocValues(ctx, plan.BasePath);
     }
 

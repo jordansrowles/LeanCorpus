@@ -88,6 +88,9 @@ internal sealed class StoredFieldsReader : IDisposable
     /// <summary>Compression policy used for the blocks in this file.</summary>
     internal FieldCompressionPolicy Compression => _compression;
 
+    /// <summary>Number of blocks in this file.</summary>
+    internal int BlockCount => _blockOffsets.Length;
+
     /// <summary>Documents per block in this file.</summary>
     internal int BlockSize => _blockSize;
 
@@ -463,6 +466,45 @@ internal sealed class StoredFieldsReader : IDisposable
 
         cursor.EnsureConsumed();
         return fields;
+    }
+
+    /// <summary>The names of the stored fields, in the order of their numbers. Empty before format 5.</summary>
+    internal ReadOnlySpan<string> FieldNames => _fieldNames;
+
+    /// <summary>Whether documents here are encoded as this version writes them, so that a merge can copy them as they are.</summary>
+    internal bool HasCurrentEncoding => _formatVersion == CodecConstants.StoredFieldsVersion;
+
+    /// <summary>Returns a document's encoded bytes. The memory stays valid after the block leaves the cache.</summary>
+    internal ReadOnlyMemory<byte> ReadEncodedDocument(int docId)
+    {
+        var block = GetBlockForDocument(docId, out _, out int docInBlock);
+        int length = GetDocumentSpan(block, docInBlock).Length;
+        return block.Data.AsMemory(block.IntraOffsets[docInBlock], length);
+    }
+
+    /// <summary>Finds the block that starts with a document.</summary>
+    internal bool TryFindBlockStartingAt(int docId, out int blockIndex, out int documentCount)
+    {
+        blockIndex = _blockDocStarts is null ? -1 : Array.BinarySearch(_blockDocStarts, docId);
+        documentCount = blockIndex < 0 ? 0 : _blockDocCounts[blockIndex];
+        return blockIndex >= 0;
+    }
+
+    /// <summary>Returns a block's length before compression.</summary>
+    internal int GetBlockRawLength(int blockIndex)
+    {
+        long position = _blockOffsets[blockIndex] + sizeof(int);
+        using var session = _fdtInput.BeginReadSession();
+        return session.ReadInt32(ref position);
+    }
+
+    /// <summary>Writes a block as it is stored, without decompressing it.</summary>
+    internal void CopyBlock(int blockIndex, ISequentialIndexOutput output)
+    {
+        long position = _blockOffsets[blockIndex];
+        long end = blockIndex + 1 < _blockOffsets.Length ? _blockOffsets[blockIndex + 1] : _bodyEnd;
+        using var session = _fdtInput.BeginReadSession();
+        output.WriteBytes(session.BorrowSpan(checked((int)(end - position)), ref position));
     }
 
     private static ReadOnlySpan<byte> GetDocumentSpan(DecompressedBlock block, int docInBlock)

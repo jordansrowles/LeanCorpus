@@ -27,6 +27,7 @@ public sealed class ReaderManager<TReader> : IDisposable
     private long _consecutiveFailures;
     private long _lastRefreshErrorAtTicks;
     private volatile Exception? _lastRefreshError;
+    private readonly Task _refreshLoop;
 
     /// <summary>
     /// Initialises a reader manager and starts its background refresh loop.
@@ -56,12 +57,15 @@ public sealed class ReaderManager<TReader> : IDisposable
         _current = new ReaderRef(reader, this);
         _readers.Add(_current);
         var cancellationToken = _cts.Token;
-        _ = Task.Factory.StartNew(
+        _refreshLoop = Task.Factory.StartNew(
             () => RefreshLoop(cancellationToken),
             CancellationToken.None,
             TaskCreationOptions.DenyChildAttach,
             refreshScheduler).Unwrap();
     }
+
+    /// <summary>Whether the background loop still checks for new readers.</summary>
+    internal bool IsRefreshing => !_refreshLoop.IsCompleted;
 
     /// <summary>Gets the most recent refresh exception, or <c>null</c> when none has failed.</summary>
     public Exception? LastRefreshError => _lastRefreshError;
@@ -177,7 +181,7 @@ public sealed class ReaderManager<TReader> : IDisposable
         {
             unused?.Reader.Retire();
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        catch (Exception ex) when (IsRefreshFailure(ex))
         {
             failure = RecordRefreshFailure(ex);
         }
@@ -239,7 +243,7 @@ public sealed class ReaderManager<TReader> : IDisposable
                 Interlocked.Exchange(ref _consecutiveFailures, 0);
                 return true;
             }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+            catch (Exception ex) when (IsRefreshFailure(ex))
             {
                 failure = RecordRefreshFailure(ex);
                 return false;
@@ -319,21 +323,45 @@ public sealed class ReaderManager<TReader> : IDisposable
 
     private sealed record ClosingReader(ReaderRef Reader, Thread Thread, ManualResetEventSlim Done);
 
+    /// <summary>
+    /// Whether a refresh reports <paramref name="exception"/> instead of throwing it. A searcher that
+    /// fails to close throws every failure in one <see cref="AggregateException"/>.
+    /// </summary>
+    private static bool IsRefreshFailure(Exception exception)
+        => exception is IOException or InvalidDataException or UnauthorizedAccessException
+            || (exception is AggregateException aggregate && aggregate.InnerExceptions.All(IsRefreshFailure));
+
     private async Task RefreshLoop(CancellationToken cancellationToken)
     {
         try
         {
             while (!cancellationToken.IsCancellationRequested)
             {
-                await Task.Delay(_refreshInterval, cancellationToken).ConfigureAwait(false);
+                await DelayAsync(_refreshInterval, cancellationToken).ConfigureAwait(false);
                 if (cancellationToken.IsCancellationRequested || Volatile.Read(ref _disposed) != 0)
                     break;
-                if (!TryRefresh(background: true))
-                    continue;
+                try
+                {
+                    TryRefresh(background: true);
+                }
+                catch (Exception ex) when (Volatile.Read(ref _disposed) == 0)
+                {
+                    // Nobody observes this task, so an exception here would end every later refresh in silence.
+                    ReportRefreshFailure(RecordRefreshFailure(ex));
+                }
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
         catch (ObjectDisposedException) when (Volatile.Read(ref _disposed) != 0) { }
+    }
+
+    /// <summary>Waits for any length of time. One timer can only wait for about 49 days.</summary>
+    private static async Task DelayAsync(TimeSpan delay, CancellationToken cancellationToken)
+    {
+        TimeSpan longest = TimeSpan.FromDays(40);
+        for (; delay > longest; delay -= longest)
+            await Task.Delay(longest, cancellationToken).ConfigureAwait(false);
+        await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
     }
 
     private ReaderRefreshFailedEventArgs RecordRefreshFailure(Exception exception)

@@ -20,6 +20,10 @@ internal static class MergeScheduler
             if (writer.MergeCts.IsCancellationRequested)
                 return;
 
+            // Whoever waits for the merges to end would never get there if a load kept starting new ones.
+            if (writer.MergeWaiterCount > 0)
+                return;
+
             // RunningMergeCount, not MergeTasks.Count, bounds concurrency: a finishing merge's task is
             // still incomplete while its continuation schedules the cascade.
             while (Volatile.Read(ref writer.RunningMergeCount) < writer.Config.MaxConcurrentMerges)
@@ -37,7 +41,7 @@ internal static class MergeScheduler
                         protectedSegments.Add(reserved);
 
                     var selected = MergePolicySelection.Find(
-                        writer.Config.MergePolicy, writer.CommittedSegments, protectedSegments, writer.Config.SoftDeleteRetentionSeconds);
+                        writer.Config.MergePolicy, writer.CommittedSegments, protectedSegments, writer.Config.EffectiveSoftDeleteRetentionSeconds);
                     if (selected.Count < 2)
                         break;
 
@@ -122,7 +126,13 @@ internal static class MergeScheduler
 
         try
         {
-            ScheduleBackgroundMerge(writer);
+            lock (writer.WriteLock)
+            {
+                // Flushes that finished while this merge had the lock.
+                if (!writer.HasIndexingFailed)
+                    writer.FlushCoordinator.PublishSuccessfulPrefix();
+                ScheduleBackgroundMerge(writer);
+            }
         }
         catch (Exception ex) when (ex is ObjectDisposedException or OperationCanceledException)
         {
@@ -153,7 +163,7 @@ internal static class MergeScheduler
             writer.NotifySyncPoint(WriterSyncPoint.MergeStarting);
             int nextOrdinal = outputOrdinal;
             merger = new SegmentMerger(writer.Directory, writer.Config.MergePolicy,
-                writer.Config.SoftDeleteRetentionSeconds,
+                writer.Config.EffectiveSoftDeleteRetentionSeconds,
                 writer.Config.HnswBuildConfig, useCompoundFile: writer.Config.UseCompoundFile,
                 destinationVectorQuantisation: writer.Config.VectorQuantisation,
                 hnswSeed: writer.Config.HnswSeed)
@@ -185,7 +195,7 @@ internal static class MergeScheduler
             Diagnostics.LeanCorpusActivitySource.TraceSwallowed(ex, "background-merge-retryable");
             return false;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
             Diagnostics.LeanCorpusActivitySource.TraceSwallowed(ex, "background-merge");
             writer.MarkIndexingFailed(ex);
@@ -203,6 +213,31 @@ internal static class MergeScheduler
                 Interlocked.Add(ref writer.ReservedMergeBytes, -SumBytes(sources));
                 Interlocked.Decrement(ref writer.RunningMergeCount);
             }
+
+            if (adopted)
+                ReclaimSources(writer);
+        }
+    }
+
+    /// <summary>
+    /// Deletes merged segments that no commit on disk and no held snapshot uses. Without this, a load without commits keeps
+    /// every segment that it wrote. What a commit still uses, or <see cref="IndexWriter.GetNrtSegments"/> returned, goes after
+    /// the next one.
+    /// </summary>
+    private static void ReclaimSources(IndexWriter writer)
+    {
+        try
+        {
+            lock (writer.WriteLock)
+            {
+                if (writer.PreparedGeneration < 0)
+                    CommitManager.CleanupObsoleteMergeSegments(writer, duringLoad: true);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // The merge itself is done. The next commit removes what is left.
+            Diagnostics.LeanCorpusActivitySource.TraceSwallowed(exception, "background-merge-source-cleanup");
         }
     }
 

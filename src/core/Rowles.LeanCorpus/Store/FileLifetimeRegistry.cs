@@ -557,7 +557,7 @@ internal sealed class FileLease : IDisposable
 internal sealed class FileSnapshotLease : IDisposable
 {
     private FileLifetimeRegistry.DirectoryState? _owner;
-    private string[]? _filePaths;
+    private readonly string[] _filePaths;
 
     internal FileSnapshotLease(FileLifetimeRegistry.DirectoryState owner, string[] filePaths)
     {
@@ -565,18 +565,20 @@ internal sealed class FileSnapshotLease : IDisposable
         _filePaths = filePaths;
     }
 
-    internal long RetainedBytes => _filePaths?.Sum(static path => File.Exists(path) ? new FileInfo(path).Length : 0L) ?? 0;
-    internal string[] RetainedFiles => _filePaths?.Select(Path.GetFileName).Where(static name => name is not null).Select(static name => name!).ToArray() ?? [];
-    internal string[] PendingDeletionFiles => _owner is not null && _filePaths is not null ? _owner.GetPendingDeletionFiles(_filePaths) : [];
+    internal long RetainedBytes => HeldPaths.Sum(static path => File.Exists(path) ? new FileInfo(path).Length : 0L);
+    internal string[] RetainedFiles => HeldPaths.Select(static path => Path.GetFileName(path)).ToArray();
+    internal string[] PendingDeletionFiles => Volatile.Read(ref _owner)?.GetPendingDeletionFiles(_filePaths) ?? [];
+
+    private string[] HeldPaths => Volatile.Read(ref _owner) is null ? [] : _filePaths;
 
     public void Dispose()
     {
+        // Of several callers, the one that takes the owner releases the files.
         var owner = Interlocked.Exchange(ref _owner, null);
-        var paths = Interlocked.Exchange(ref _filePaths, null);
-        if (owner is null || paths is null)
+        if (owner is null)
             return;
 
-        foreach (var path in paths)
+        foreach (var path in _filePaths)
             owner.Release(path);
     }
 }

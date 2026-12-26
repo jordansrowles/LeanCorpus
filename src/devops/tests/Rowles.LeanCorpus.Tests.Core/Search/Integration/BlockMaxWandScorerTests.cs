@@ -558,6 +558,7 @@ public sealed class BlockMaxWandScorerTests
             Assert.Equal(0, searcherScalar.BlockMaxWandSegmentSearches);
             AssertEquivalentResults(scalarResults, wandResults);
             Assert.Equal(2_000, wandResults.TotalHits);
+            AssertEquivalentResults(scalarResults, searcherWand.Search(q, 10, SearchOptions.Default));
             Assert.Equal(10, wandResults.ScoreDocs.Length);
             Assert.DoesNotContain(wandResults.ScoreDocs, static hit => hit.DocId % 3 == 0);
         }

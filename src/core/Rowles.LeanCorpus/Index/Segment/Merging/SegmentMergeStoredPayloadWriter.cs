@@ -23,19 +23,38 @@ internal static class SegmentMergeStoredPayloadWriter
         foreach (var source in plan.DocumentMap.Sources)
         {
             SegmentMergeSpatialWriter.AccumulateSource(source, spatial);
-            SegmentMergeDocValuesWriter.AccumulateSource(source, columns);
+            checkpoint?.Invoke();
+            SegmentMergeDocValuesWriter.AccumulateSource(source, columns, checkpoint);
+            checkpoint?.Invoke();
             SegmentMergeVectorWriter.AccumulateSource(source, vectors);
+            checkpoint?.Invoke();
         }
+        int copied = 0, runEnd = 0;
         for (int newDocId = 0; newDocId < plan.TotalDocs; newDocId++)
         {
             if (checkpoint is not null && (newDocId & (CheckpointInterval - 1)) == CheckpointInterval - 1)
                 checkpoint();
             var document = plan.DocumentMap.Documents[newDocId];
-            storedWriter.AddDocument(document.Reader.GetStoredFieldValues(document.OldDocId));
+            if (newDocId == copied)
+            {
+                if (newDocId == runEnd)
+                    runEnd = FindRunEnd(plan.DocumentMap.Documents, newDocId);
+                copied += document.Reader.CopyStoredFields(storedWriter, document.OldDocId, runEnd - newDocId);
+            }
             if (termVectorWriter is not null)
                 termVectorWriter.AddDocument(document.Reader.HasTermVectors
                     ? document.Reader.GetTermVectors(document.OldDocId) : null);
             SegmentMergeSpatialWriter.CopyDocument(document, newDocId, spatial);
         }
+    }
+
+    /// <summary>Returns the end of the documents, from the given one on, that follow each other in one source segment.</summary>
+    private static int FindRunEnd(IReadOnlyList<SegmentMergeDocumentMap.MergeDocument> documents, int start)
+    {
+        var (_, reader, oldDocId) = documents[start];
+        int end = start + 1;
+        while (end < documents.Count && ReferenceEquals(documents[end].Reader, reader) && documents[end].OldDocId == oldDocId + (end - start))
+            end++;
+        return end;
     }
 }

@@ -53,8 +53,10 @@ an index after host shutdown. An independent root host in the same process canno
 attach to an already active writable tenant path; the provider returns a clear
 ownership error. After the original root closes successfully, a new root can
 open the path with a new runtime. Other tenants and different paths have
-independent lifetimes. Close failures remain visible in ownership diagnostics
-and prevent a new owner from treating the path as available.
+independent lifetimes. Close failures remain visible in ownership diagnostics.
+When a failed close has still released the index files, the next shell opens the
+index again. When it has not, every search and write of that tenant is refused
+with an error that names the tenant, until the application restarts.
 
 The provider uses the same internal physical owner as Community Server. The
 owner controls the directory, writer and searcher generations; Orchard controls

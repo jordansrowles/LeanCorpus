@@ -50,7 +50,7 @@ internal sealed class AnalysisIdentityTracker
         // Writer-level character filters change every field's output, so no field can claim the
         // analyser's identity while they are configured.
         bool charFiltered = config.CharFilters.Count > 0;
-        var fieldAnalysers = config.FieldAnalysers;
+        var fieldAnalysers = config.GetEffectiveFieldAnalysers();
         string defaultIdentity = Effective(defaultAnalyser, charFiltered);
         var fieldIdentities = new Dictionary<string, string>(fieldAnalysers.Count, StringComparer.Ordinal);
         foreach (var (field, analyser) in fieldAnalysers)
@@ -103,6 +103,54 @@ internal sealed class AnalysisIdentityTracker
 
             _verified.Add(fieldName);
             _verifiedFast.TryAdd(fieldName, 0);
+        }
+    }
+
+    /// <summary>
+    /// Checks an index before it is imported, as its fields would be checked if this writer opened it. Changes nothing.
+    /// </summary>
+    /// <param name="source">The identities of the source's latest commit, or <see langword="null"/> when it predates them.</param>
+    /// <param name="sourceSegments">The segments of that commit.</param>
+    public void EnsureImport(IReadOnlyDictionary<string, string>? source, IReadOnlyCollection<SegmentInfo> sourceSegments)
+    {
+        if (_acceptChanges || sourceSegments.Count == 0)
+            return;
+
+        if (source is null)
+        {
+            // Which of its fields were analysed was not recorded either.
+            string? unknown = sourceSegments.SelectMany(static segment => segment.FieldNames).Min(StringComparer.Ordinal);
+            if (unknown is not null)
+                throw AnalysisIdentityMismatchException.ForUnknownImport(unknown, _currentIdentity(unknown));
+            return;
+        }
+
+        lock (_gate)
+        {
+            foreach (var (field, identity) in source.OrderBy(static entry => entry.Key, StringComparer.Ordinal))
+            {
+                string current = _currentIdentity(field);
+                if (!string.Equals(identity, current, StringComparison.Ordinal))
+                    throw new AnalysisIdentityMismatchException(field, identity, current);
+                if (_legacyContent && !_recorded.ContainsKey(field))
+                    throw new AnalysisIdentityMismatchException(field, recordedIdentity: null, current);
+            }
+        }
+    }
+
+    /// <summary>Records the fields of an imported index, which <see cref="EnsureImport"/> let through.</summary>
+    public void RecordImport(IReadOnlyDictionary<string, string>? source)
+    {
+        if (source is null)
+            return;
+        lock (_gate)
+        {
+            foreach (string field in source.Keys)
+            {
+                _recorded[field] = _currentIdentity(field);
+                _verified.Add(field);
+                _verifiedFast.TryAdd(field, 0);
+            }
         }
     }
 

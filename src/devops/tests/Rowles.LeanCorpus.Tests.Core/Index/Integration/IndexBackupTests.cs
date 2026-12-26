@@ -649,6 +649,45 @@ public sealed class IndexBackupTests : IClassFixture<TestDirectoryFixture>
         }
     }
 
+    [Theory(DisplayName = "Restore refuses to replace an index that a writer has open")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Restore_WhileAWriterIsOpen_IsRefused(bool chain)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var backup = Path.Combine(_fixture.Path, "open-writer-backup-" + chain);
+        IndexBackup.Backup(CreateIndex("open-writer-source-" + chain), backup, token);
+        var target = CreateIndexWithTwoCommits("open-writer-target-" + chain);
+        var options = new IndexRestoreOptions { OverwriteTargetDirectory = true };
+        IndexRestoreResult Restore() => chain
+            ? IndexBackup.Restore([backup], target, options, token)
+            : IndexBackup.Restore(backup, target, options, token);
+
+        using (var directory = new MMapDirectory(target))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        {
+            var refusal = Assert.ThrowsAny<IOException>(Restore);
+            Assert.Contains(target, refusal.Message, StringComparison.Ordinal);
+
+            // The writer still owns the index: a second one is refused, and its next commit is what a searcher sees.
+            using var second = new MMapDirectory(target);
+            Assert.ThrowsAny<IOException>(() => new IndexWriter(second, new IndexWriterConfig()));
+            writer.AddDocument(CreateDocument("third generation", 3));
+            writer.Commit();
+            using var searcher = new IndexSearcher(directory);
+            Assert.Equal(3, searcher.Count(new MatchAllDocsQuery()));
+        }
+
+        Assert.Empty(Directory.GetDirectories(_fixture.Path, Path.GetFileName(target) + ".re*.tmp"));
+        Restore();
+        Assert.False(File.Exists(Path.Combine(target, "write.lock")));
+        using var restored = new MMapDirectory(target);
+        using (var writer = new IndexWriter(restored, new IndexWriterConfig()))
+            writer.Commit();
+        using var restoredSearcher = new IndexSearcher(restored);
+        Assert.Equal(2, restoredSearcher.Count(new MatchAllDocsQuery()));
+    }
+
     private string CreateIndex(string name)
         => CreateIndexAtPath(Path.Combine(_fixture.Path, name));
 

@@ -7,17 +7,16 @@ public sealed class WhitespaceAnalyser : IThreadLocalAnalyser
 {
     private readonly WhitespaceTokeniser _tokeniser = new();
     private readonly List<(int Start, int End)> _offsetBuf = new();
-    private readonly TokenTextCache _internCache;
     private readonly int _internCacheSize;
 
     /// <summary>
     /// Initialises a new <see cref="WhitespaceAnalyser"/>.
     /// </summary>
-    /// <param name="internCacheSize">Maximum number of token strings retained for reuse. Defaults to 4096.</param>
+    /// <param name="internCacheSize">Has no effect: the analyser passes tokens on without creating strings. It must not be negative.</param>
     public WhitespaceAnalyser(int internCacheSize = 4096)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(internCacheSize);
         _internCacheSize = internCacheSize;
-        _internCache = new TokenTextCache(internCacheSize);
     }
 
     /// <inheritdoc/>
@@ -31,8 +30,7 @@ public sealed class WhitespaceAnalyser : IThreadLocalAnalyser
         for (int i = 0; i < _offsetBuf.Count; i++)
         {
             var (start, end) = _offsetBuf[i];
-            string text = _internCache.GetOrAdd(input.Slice(start, end - start));
-            sink.Add(text.AsSpan(), start, end);
+            sink.Add(input[start..end], start, end);
         }
     }
 }

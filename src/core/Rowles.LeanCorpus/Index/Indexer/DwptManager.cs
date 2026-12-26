@@ -22,6 +22,7 @@ internal static class DwptManager
         {
             var dwpt = CreateThreadLocalDocumentWriter(writer.DefaultAnalyser, writer.Config);
             dwpt.SequenceSource = writer.AdmissionSequence;
+            dwpt.StoredFieldNumbering = writer.StoredFieldNumbering;
             writer.DwptPool[i] = dwpt;
             Interlocked.Add(ref writer.ActiveDwptBytes, dwpt.EstimatedRamBytes);
         }
@@ -35,8 +36,8 @@ internal static class DwptManager
     }
 
     /// <summary>
-    /// Adds a document that replaces others. <paramref name="queueDelete"/> runs once nothing can refuse the document
-    /// any more, so a refused one deletes nothing and leaves the writer usable. The caller holds
+    /// Adds a document that replaces others. <paramref name="queueDelete"/> runs once the document is in the buffer and
+    /// just before it is counted, so one that is refused or fails deletes nothing. The caller holds
     /// <see cref="IndexWriter.WriteLock"/>, so no commit can come between the delete and the document, and a later
     /// failure is recorded before a waiting commit can go on.
     /// </summary>
@@ -87,6 +88,7 @@ internal static class DwptManager
             var dwpt = EnterDwpt(writer, pool);
             long observedDwptBytes;
             int observedDocCount;
+            int docsBefore = 0;
             try
             {
                 writer.ThrowIfIndexingFailed();
@@ -102,9 +104,23 @@ internal static class DwptManager
                         Volatile.Read(ref writer.PendingFlushBytes),
                         writer.DeleteQueue.Count * 96L);
                     writer.ValidateVectorDimensions(doc);
+                    docsBefore = dwpt.DocCount;
                     mutationStarted = true;
-                    beforeAdmission?.Invoke();
-                    dwpt.AddPrevalidatedDocument(doc, preparedSpatialShapes);
+                    dwpt.AddPrevalidatedDocument(doc, preparedSpatialShapes, beforeAdmission);
+                }
+                catch when (mutationStarted && dwpt.LastFailureContained)
+                {
+                    mutationStarted = false;
+                    ReleaseFailedDocuments(writer, dwpt, docsBefore, acquired ? 1 : 0);
+                    acquired = false;
+                    throw;
+                }
+                catch (Exception ex) when (mutationStarted)
+                {
+                    // Before the buffer is released, or a waiting commit could publish what is left in it. In a
+                    // batch, the failure to report is chosen once every document has settled.
+                    writer.MarkIndexingFailed(abortOnFatalFailure ? ex : null);
+                    throw;
                 }
                 finally
                 {
@@ -183,6 +199,7 @@ internal static class DwptManager
             var dwpt = EnterDwpt(writer, pool);
             long observedDwptBytes;
             int observedDocCount;
+            int docsBefore = 0;
             try
             {
                 writer.ThrowIfIndexingFailed();
@@ -198,8 +215,22 @@ internal static class DwptManager
                         Volatile.Read(ref writer.PendingFlushBytes),
                         writer.DeleteQueue.Count * 96L);
                     writer.ValidateVectorDimensions(block);
+                    docsBefore = dwpt.DocCount;
                     mutationStarted = true;
                     dwpt.AddPrevalidatedDocumentBlock(block, preparedSpatialShapes);
+                }
+                catch when (mutationStarted && dwpt.LastFailureContained)
+                {
+                    mutationStarted = false;
+                    ReleaseFailedDocuments(writer, dwpt, docsBefore, acquired);
+                    acquired = 0;
+                    throw;
+                }
+                catch (Exception ex) when (mutationStarted)
+                {
+                    // Before the buffer is released, or a waiting commit could publish the children in it.
+                    writer.MarkIndexingFailed(ex);
+                    throw;
                 }
                 finally
                 {
@@ -330,11 +361,20 @@ internal static class DwptManager
             {
                 if (dwpt.DocCount == 0) continue;
 
+                // A failure is recorded under the monitor, so a buffer that holds part of a document or block is seen here.
+                writer.ThrowIfIndexingFailedWithCause();
                 var snapshot = DetachFlushSnapshot(writer, dwpt);
                 writer.FlushCoordinator.Submit(snapshot, writer.CommitGeneration);
             }
         }
     }
+
+    /// <summary>
+    /// Gives back the admission slots that a failed document or block no longer needs. A document that stays in the
+    /// buffer, even as a failed one, keeps its slot until the buffer is flushed.
+    /// </summary>
+    private static void ReleaseFailedDocuments(IndexWriter writer, DocumentsWriterPerThread dwpt, int docsBefore, int acquired)
+        => ReleaseBackpressure(writer, docsBefore + acquired - dwpt.DocCount);
 
     private static void ReleaseBackpressure(IndexWriter writer, int count)
     {
@@ -416,6 +456,7 @@ internal static class DwptManager
         lock (dwpt)
         {
             if (dwpt.DocCount == 0
+                || writer.HasIndexingFailed
                 || !ReachesPerDwptLimit(writer.Config, hardLimit, dwpt.EstimatedRamBytes, dwpt.DocCount))
                 return;
 
@@ -468,6 +509,10 @@ internal static class DwptManager
         lock (largest)
         {
             if (largest.DocCount == 0)
+                return false;
+
+            // What a failure left in the buffer must not become a segment.
+            if (writer.HasIndexingFailed)
                 return false;
 
             // Read pending bytes under the monitor rather than when the budget was first
@@ -580,8 +625,9 @@ internal static class DwptManager
     {
         IAnalyser threadLocalDefaultAnalyser = CreateOwnedAnalyser(defaultAnalyser, "DefaultAnalyser");
 
-        var threadLocalFieldAnalysers = new Dictionary<string, IAnalyser>(config.FieldAnalysers.Count);
-        foreach (var kvp in config.FieldAnalysers)
+        var fieldAnalysers = config.GetEffectiveFieldAnalysers();
+        var threadLocalFieldAnalysers = new Dictionary<string, IAnalyser>(fieldAnalysers.Count, StringComparer.Ordinal);
+        foreach (var kvp in fieldAnalysers)
             threadLocalFieldAnalysers[kvp.Key] = CreateOwnedAnalyser(kvp.Value, $"FieldAnalysers['{kvp.Key}']");
 
         return new DocumentsWriterPerThread(threadLocalDefaultAnalyser, threadLocalFieldAnalysers, config);

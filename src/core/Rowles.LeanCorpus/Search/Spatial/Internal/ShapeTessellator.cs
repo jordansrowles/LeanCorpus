@@ -298,8 +298,8 @@ internal static class ShapeTessellator
         if (firstStrip == secondStrip)
         {
             AddLine(output, SpatialFieldKind.GeoShape,
-                new WorkVertex(first.X - (360d * firstStrip), first.Y, true),
-                new WorkVertex(second.X - (360d * firstStrip), second.Y, true), ordinal);
+                new WorkVertex(ShiftLongitude(first.X, firstStrip), first.Y, true),
+                new WorkVertex(ShiftLongitude(second.X, firstStrip), second.Y, true), ordinal);
             return;
         }
 
@@ -309,12 +309,12 @@ internal static class ShapeTessellator
         double seamY = first.Y + (second.Y - first.Y) * fraction;
         if (first.X != seam || first.Y != seamY)
             AddLine(output, SpatialFieldKind.GeoShape,
-                new WorkVertex(first.X - (360d * firstStrip), first.Y, true),
-                new WorkVertex(seam - (360d * firstStrip), seamY, true), ordinal);
+                new WorkVertex(ShiftLongitude(first.X, firstStrip), first.Y, true),
+                new WorkVertex(ShiftLongitude(seam, firstStrip), seamY, true), ordinal);
         if (second.X != seam || second.Y != seamY)
             AddLine(output, SpatialFieldKind.GeoShape,
-                new WorkVertex(seam - (360d * secondStrip), seamY, true),
-                new WorkVertex(second.X - (360d * secondStrip), second.Y, true), ordinal);
+                new WorkVertex(ShiftLongitude(seam, secondStrip), seamY, true),
+                new WorkVertex(ShiftLongitude(second.X, secondStrip), second.Y, true), ordinal);
     }
 
     private static void AppendXYLine(IShapePrimitiveSink output, IReadOnlyList<XYPoint> points, uint ordinal)
@@ -1057,7 +1057,7 @@ internal static class ShapeTessellator
             {
                 ClipVertex current = clipped[i];
                 ClipVertex next = clipped[(i + 1) % clipped.Count];
-                double shiftedLongitude = current.Vertex.X - (360d * strip);
+                double shiftedLongitude = ShiftLongitude(current.Vertex.X, strip);
                 if (vertices.Count == 0 || !SamePosition(vertices[^1], shiftedLongitude, current.Vertex.Y))
                     vertices.Add(new WorkVertex(shiftedLongitude, current.Vertex.Y, next.IncomingSource));
                 else
@@ -1342,6 +1342,18 @@ internal static class ShapeTessellator
         while (longitude - reference < -180)
             longitude += 360;
         return longitude;
+    }
+
+    /// <summary>Moves a longitude from one turn around the globe to the first, onto the exact coordinate it had before.</summary>
+    private static double ShiftLongitude(double longitude, int strip)
+    {
+        if (strip == 0)
+            return longitude;
+        double shifted = longitude - (360d * strip);
+        // Adding and taking away whole turns rounds, which can end just below a coordinate of the index. Encoding rounds
+        // down, so it would then lose a whole step.
+        double nearest = QuantiseGeoLongitude(Math.Min(180, shifted + 1e-11));
+        return nearest > shifted ? nearest : shifted;
     }
 
     private static int StripIndex(double longitude)

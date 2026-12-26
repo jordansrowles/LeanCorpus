@@ -79,7 +79,7 @@ internal sealed class GeoCentroidAggregationState(GeoCentroidAggregationRequest 
         return new GeoCentroidAggregationResult(
             request.Name,
             request.Field,
-            new GeoPoint(latitude, longitude),
+            new GeoPoint(Math.Clamp(latitude, -90, 90), longitude), // Rounding can take a mean at a pole just past it.
             _dimension,
             _documentCount);
     }

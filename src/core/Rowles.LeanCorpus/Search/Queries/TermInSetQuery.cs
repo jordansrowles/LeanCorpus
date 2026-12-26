@@ -12,7 +12,7 @@ public sealed class TermInSetQuery : Query
     public override string Field { get; }
 
     /// <summary>Gets the distinct, sorted term set.</summary>
-    public IReadOnlyList<string> Terms => _terms;
+    public IReadOnlyList<string> Terms => Array.AsReadOnly(_terms);
 
     internal IReadOnlyList<string> QualifiedTerms
     {

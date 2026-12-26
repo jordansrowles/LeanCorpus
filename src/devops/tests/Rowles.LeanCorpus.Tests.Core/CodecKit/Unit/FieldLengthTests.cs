@@ -202,6 +202,7 @@ public class FieldLengthTests : IDisposable
         IndexRepeatedWord(20, 3, 9);
         string[] lengthFiles = Directory.GetFiles(_dir, "*.fln");
         Assert.NotEmpty(lengthFiles);
+        Foundation.OldIndexFormat.RemoveFileRecords(_dir);
         foreach (var f in lengthFiles)
             File.Delete(f);
 

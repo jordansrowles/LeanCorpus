@@ -21,7 +21,10 @@ public enum LeanNumericEncoding
     /// <summary>Encodes <see cref="DateTimeOffset"/> as Unix seconds since the epoch.</summary>
     UnixSeconds,
 
-    /// <summary>Encodes <see cref="DateTimeOffset"/> as UTC tick count.</summary>
+    /// <summary>
+    /// Encodes <see cref="DateTimeOffset"/> as UTC tick count. The nearest <see cref="double"/> is stored, which is
+    /// within 6.4 microseconds of a present-day value.
+    /// </summary>
     UtcTicks,
 
     /// <summary>Encodes <see cref="DateOnly"/> as <see cref="DateOnly.DayNumber"/>.</summary>

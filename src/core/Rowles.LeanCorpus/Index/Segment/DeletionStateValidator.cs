@@ -174,19 +174,19 @@ internal static class DeletionStateValidator
         return result.LiveDocs;
     }
 
-    internal static void RequireFileIfSelected(SegmentInfo info, IReadOnlyCollection<string> inventory)
-        => RequireFileIfSelected(Capture(info), inventory);
-
     internal static void RequireFileIfSelected(SegmentDescriptor info, IReadOnlyCollection<string> inventory)
-        => RequireFileIfSelected(Capture(info), inventory);
+        => RequireFileIfSelected(Capture(info), fileName => inventory.Contains(fileName, StringComparer.Ordinal));
 
-    private static void RequireFileIfSelected(DeletionMetadata info, IReadOnlyCollection<string> inventory)
+    internal static void RequireFileIfSelected(SegmentDescriptor info, ISegmentFileSource source)
+        => RequireFileIfSelected(Capture(info), source.FileExists);
+
+    private static void RequireFileIfSelected(DeletionMetadata info, Func<string, bool> exists)
     {
         if (!RequiresFile(info))
             return;
 
         string fileName = GetFileName(info);
-        if (!inventory.Contains(fileName, StringComparer.Ordinal))
+        if (!exists(fileName))
             throw new FileNotFoundException(
                 $"Segment '{info.SegmentId}' requires deletion file '{fileName}', but it is missing.",
                 fileName);

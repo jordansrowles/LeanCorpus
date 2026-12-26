@@ -41,8 +41,10 @@ internal sealed class BKDReader : IDisposable
             for (int f = 0; f < fieldCount; f++)
             {
                 string fieldName = input.ReadLengthPrefixedString();
-                offsets[fieldName] = input.Position;
-                SkipNode(input, frame.BodyEnd);
+                long position = input.Position;
+                offsets[fieldName] = position;
+                SkipNode(input, frame.BodyEnd, ref position, depth: 0);
+                input.Seek(position);
             }
 
             if (input.Position != frame.BodyEnd)
@@ -59,16 +61,34 @@ internal sealed class BKDReader : IDisposable
         }
     }
 
+    // One reader serves every search of its segment, so a traversal keeps its own position and never moves the input's.
+
     /// <summary>Visits all (docId, value) pairs in [min, max] range for the given field.</summary>
     internal bool VisitRange(string field, double min, double max, Action<int, double> visitor)
     {
         ArgumentNullException.ThrowIfNull(visitor);
 
-        if (!_fieldOffsets.TryGetValue(field, out long offset))
+        if (!_fieldOffsets.TryGetValue(field, out long position))
             return false;
 
-        _input.Seek(offset);
-        SearchNode(_input, _bodyEnd, min, max, visitor);
+        SearchNode(_input, _bodyEnd, ref position, min, max, visitor);
+        return true;
+    }
+
+    /// <summary>Visits every (docId, value) pair of the given field, NaN included, in ascending order (NaN first). Use this to copy points.</summary>
+    /// <param name="field">The field to read.</param>
+    /// <param name="visitor">Receives each pair.</param>
+    /// <param name="splitVisitor">
+    /// Receives each value that divides the points, after the points below it and before the ones from it on. For checking the tree.
+    /// </param>
+    internal bool VisitAll(string field, Action<int, double> visitor, Action<double>? splitVisitor = null)
+    {
+        ArgumentNullException.ThrowIfNull(visitor);
+
+        if (!_fieldOffsets.TryGetValue(field, out long position))
+            return false;
+
+        VisitNode(_input, _bodyEnd, ref position, visitor, splitVisitor);
         return true;
     }
 
@@ -85,127 +105,159 @@ internal sealed class BKDReader : IDisposable
     {
         ArgumentNullException.ThrowIfNull(values);
 
-        var results = new List<(int, double)>();
-        if (values.Count == 0 || !_fieldOffsets.TryGetValue(field, out long offset))
+        var results = new List<(int DocId, double Value)>();
+        if (values.Count == 0)
             return results;
 
-        _input.Seek(offset);
-        SearchNodeExactSet(_input, _bodyEnd, values, results);
+        VisitAll(field, (docId, value) =>
+        {
+            if (values.Contains(value))
+                results.Add((docId, value));
+        });
         return results;
     }
 
     public bool HasField(string field) => _fieldOffsets.ContainsKey(field);
 
-    private static void SearchNode(Store.IndexInput input, long bodyEnd, double min, double max, Action<int, double> visitor, int depth = 0)
+    /// <summary>Counts the points of the given field from the sizes of its leaves, without reading the points.</summary>
+    internal long CountPoints(string field)
     {
-        if (depth > MaxBkdDepth)
-            throw new InvalidDataException("BKD tree exceeds maximum recursion depth.");
+        return _fieldOffsets.TryGetValue(field, out long position)
+            ? SkipNode(_input, _bodyEnd, ref position, depth: 0)
+            : 0;
+    }
 
-        byte marker = input.ReadByte();
-        if (marker == 1)
+    private static void SearchNode(
+        Store.IndexInput input, long bodyEnd, ref long position, double min, double max, Action<int, double> visitor, int depth = 0)
+    {
+        if (IsLeaf(input, ref position, depth))
         {
-            int count = ValidateLeafCount(input, bodyEnd);
-            // Read the leaf's (value, docId) entries in one bounded copy, then decode them in the
-            // native byte order ReadDouble and ReadInt32 use. This removes two guarded reads per point.
-            int bytes = count * LeafEntryBytes;
-            byte[] buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(Math.Max(bytes, 1));
-            try
-            {
-                input.ReadBytes(buffer.AsSpan(0, bytes));
-                ReadOnlySpan<byte> leaf = buffer.AsSpan(0, bytes);
-                for (int offset = 0; offset < bytes; offset += LeafEntryBytes)
-                {
-                    double value = System.Runtime.InteropServices.MemoryMarshal.Read<double>(leaf.Slice(offset, sizeof(double)));
-                    if (value >= min && value <= max)
-                        visitor(System.Runtime.InteropServices.MemoryMarshal.Read<int>(leaf.Slice(offset + sizeof(double), sizeof(int))), value);
-                }
-            }
-            finally
-            {
-                System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
-            }
+            VisitLeaf(input, bodyEnd, ref position, min, max, everyValue: false, visitor);
+            return;
         }
-        else if (marker == 0)
-        {
-            double splitValue = input.ReadDouble();
-            if (min <= splitValue)
-                SearchNode(input, bodyEnd, min, max, visitor, depth + 1);
-            else
-                SkipNode(input, bodyEnd, depth + 1);
 
-            if (max >= splitValue)
-                SearchNode(input, bodyEnd, min, max, visitor, depth + 1);
-            else
-                SkipNode(input, bodyEnd, depth + 1);
-        }
+        double splitValue = BitConverter.Int64BitsToDouble(input.ReadInt64(ref position));
+        if (min <= splitValue)
+            SearchNode(input, bodyEnd, ref position, min, max, visitor, depth + 1);
         else
+            SkipNode(input, bodyEnd, ref position, depth + 1);
+
+        // Points are ordered with NaN first, so numbers can follow a split value that is NaN.
+        if (!(max < splitValue))
+            SearchNode(input, bodyEnd, ref position, min, max, visitor, depth + 1);
+        else
+            SkipNode(input, bodyEnd, ref position, depth + 1);
+    }
+
+    private static void VisitNode(
+        Store.IndexInput input, long bodyEnd, ref long position, Action<int, double> visitor, Action<double>? splitVisitor, int depth = 0)
+    {
+        if (IsLeaf(input, ref position, depth))
         {
-            throw new InvalidDataException($"BKD tree has invalid node marker: {marker}.");
+            VisitLeaf(input, bodyEnd, ref position, default, default, everyValue: true, visitor);
+            return;
+        }
+
+        double splitValue = BitConverter.Int64BitsToDouble(input.ReadInt64(ref position));
+        VisitNode(input, bodyEnd, ref position, visitor, splitVisitor, depth + 1);
+        splitVisitor?.Invoke(splitValue);
+        VisitNode(input, bodyEnd, ref position, visitor, splitVisitor, depth + 1);
+    }
+
+    /// <summary>
+    /// Counts the points in the leaves that can hold values from <paramref name="min"/> to <paramref name="max"/>, without
+    /// reading the points. At most this many are in the range.
+    /// </summary>
+    internal long EstimatePoints(string field, double min, double max)
+    {
+        return _fieldOffsets.TryGetValue(field, out long position)
+            ? EstimateNode(_input, _bodyEnd, ref position, min, max, depth: 0)
+            : 0;
+    }
+
+    private static long EstimateNode(Store.IndexInput input, long bodyEnd, ref long position, double min, double max, int depth)
+    {
+        long start = position;
+        if (IsLeaf(input, ref position, depth))
+        {
+            position = start;
+            return SkipNode(input, bodyEnd, ref position, depth);
+        }
+
+        // The same choice of branches as SearchNode.
+        double splitValue = BitConverter.Int64BitsToDouble(input.ReadInt64(ref position));
+        long points = 0;
+        if (min <= splitValue)
+            points += EstimateNode(input, bodyEnd, ref position, min, max, depth + 1);
+        else
+            SkipNode(input, bodyEnd, ref position, depth + 1);
+
+        if (!(max < splitValue))
+            points += EstimateNode(input, bodyEnd, ref position, min, max, depth + 1);
+        else
+            SkipNode(input, bodyEnd, ref position, depth + 1);
+        return points;
+    }
+
+    /// <summary>Moves past a node and returns how many points it holds.</summary>
+    private static long SkipNode(Store.IndexInput input, long bodyEnd, ref long position, int depth)
+    {
+        if (IsLeaf(input, ref position, depth))
+        {
+            int count = ReadLeafCount(input, bodyEnd, ref position);
+            position += (long)count * LeafEntryBytes;
+            return count;
+        }
+
+        input.ReadInt64(ref position); // split value
+        return SkipNode(input, bodyEnd, ref position, depth + 1)
+            + SkipNode(input, bodyEnd, ref position, depth + 1);
+    }
+
+    private static void VisitLeaf(
+        Store.IndexInput input, long bodyEnd, ref long position, double min, double max, bool everyValue, Action<int, double> visitor)
+    {
+        // Read the leaf's (value, docId) entries in one bounded copy, then decode them in the native byte order that
+        // the input's own reads use. This removes two guarded reads per point.
+        int bytes = ReadLeafCount(input, bodyEnd, ref position) * LeafEntryBytes;
+        byte[] buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(Math.Max(bytes, 1));
+        try
+        {
+            input.ReadBytes(buffer.AsSpan(0, bytes), ref position);
+            ReadOnlySpan<byte> leaf = buffer.AsSpan(0, bytes);
+            for (int offset = 0; offset < bytes; offset += LeafEntryBytes)
+            {
+                double value = System.Runtime.InteropServices.MemoryMarshal.Read<double>(leaf.Slice(offset, sizeof(double)));
+                if (everyValue || (value >= min && value <= max))
+                    visitor(System.Runtime.InteropServices.MemoryMarshal.Read<int>(leaf.Slice(offset + sizeof(double), sizeof(int))), value);
+            }
+        }
+        finally
+        {
+            System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
         }
     }
 
-    private static void SearchNodeExactSet(Store.IndexInput input, long bodyEnd, IReadOnlySet<double> values, List<(int DocId, double Value)> results, int depth = 0)
+    private static bool IsLeaf(Store.IndexInput input, ref long position, int depth)
     {
         if (depth > MaxBkdDepth)
             throw new InvalidDataException("BKD tree exceeds maximum recursion depth.");
 
-        byte marker = input.ReadByte();
-        if (marker == 1)
-        {
-            int count = ValidateLeafCount(input, bodyEnd);
-            for (int i = 0; i < count; i++)
-            {
-                double value = input.ReadDouble();
-                int docId = input.ReadInt32();
-                if (values.Contains(value))
-                    results.Add((docId, value));
-            }
-        }
-        else if (marker == 0)
-        {
-            input.ReadDouble(); // split value
-            SearchNodeExactSet(input, bodyEnd, values, results, depth + 1);
-            SearchNodeExactSet(input, bodyEnd, values, results, depth + 1);
-        }
-        else
-        {
-            throw new InvalidDataException($"BKD tree has invalid node marker: {marker}.");
-        }
-    }
-
-    private static void SkipNode(Store.IndexInput input, long bodyEnd, int depth = 0)
-    {
-        if (depth > MaxBkdDepth)
-            throw new InvalidDataException("BKD tree exceeds maximum recursion depth.");
-
-        byte marker = input.ReadByte();
-        if (marker == 1)
-        {
-            int count = ValidateLeafCount(input, bodyEnd);
-            input.Seek(input.Position + count * 12L);
-        }
-        else if (marker == 0)
-        {
-            input.ReadDouble(); // split value
-            SkipNode(input, bodyEnd, depth + 1);
-            SkipNode(input, bodyEnd, depth + 1);
-        }
-        else
-        {
-            throw new InvalidDataException($"BKD tree has invalid node marker: {marker}.");
-        }
+        byte marker = input.ReadByte(ref position);
+        return marker <= 1 ? marker == 1 : throw new InvalidDataException($"BKD tree has invalid node marker: {marker}.");
     }
 
     /// <summary>Bytes per leaf entry: an 8-byte value followed by a 4-byte document ID.</summary>
     private const int LeafEntryBytes = 12;
 
-    private static int ValidateLeafCount(Store.IndexInput input, long bodyEnd)
+    private static int ReadLeafCount(Store.IndexInput input, long bodyEnd, ref long position)
     {
-        int count = input.ReadInt32();
+        int count = input.ReadInt32(ref position);
+        long remaining = bodyEnd - position;
         if (count < 0)
             throw new InvalidDataException($"BKD tree has negative leaf count: {count}.");
-        long remaining = bodyEnd - input.Position;
-        if (count > remaining / 12)
+        // A leaf is copied into one array, so its size must also fit one.
+        if (count > Math.Min(remaining, Array.MaxLength) / LeafEntryBytes)
             throw new InvalidDataException($"BKD tree leaf count {count} exceeds remaining bytes ({remaining}).");
         return count;
     }

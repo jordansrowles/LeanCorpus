@@ -235,4 +235,59 @@ public sealed class TokenBudgetTests : IClassFixture<TestDirectoryFixture>
         // Assert — all tokens indexed
         Assert.Equal(1, hits.TotalHits);
     }
+
+    /// <summary>
+    /// Verifies the Truncate: Values Of One Field Share The Limit scenario.
+    /// </summary>
+    [Fact(DisplayName = "Truncate: Values Of One Field Share The Limit")]
+    public void Truncate_ValuesOfOneFieldShareTheLimit()
+    {
+        using var directory = new MMapDirectory(Path.Combine(_path, nameof(Truncate_ValuesOfOneFieldShareTheLimit)));
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { MaxTokensPerDocument = 3 }))
+        {
+            // The second document has the limit to itself.
+            for (int i = 0; i < 2; i++)
+                writer.AddDocument(Values(("body", "red green"), ("title", "red green"), ("body", "blue yellow"), ("body", "white")));
+            writer.Commit();
+        }
+
+        using var searcher = new IndexSearcher(directory);
+        Assert.Equal(2, searcher.Count(new TermQuery("body", "green")));
+        Assert.Equal(2, searcher.Count(new TermQuery("body", "blue")));
+        Assert.Equal(0, searcher.Count(new TermQuery("body", "yellow")));
+        Assert.Equal(0, searcher.Count(new TermQuery("body", "white")));
+        Assert.Equal(2, searcher.Count(new TermQuery("title", "green")));
+    }
+
+    /// <summary>
+    /// Verifies the Reject: Values Of One Field Share The Limit scenario.
+    /// </summary>
+    [Fact(DisplayName = "Reject: Values Of One Field Share The Limit")]
+    public void Reject_ValuesOfOneFieldShareTheLimit()
+    {
+        using var directory = new MMapDirectory(Path.Combine(_path, nameof(Reject_ValuesOfOneFieldShareTheLimit)));
+        using var writer = new IndexWriter(directory, new IndexWriterConfig
+        {
+            MaxTokensPerDocument = 3,
+            TokenBudgetPolicy = TokenBudgetPolicy.Reject
+        });
+
+        writer.AddDocument(Values(("body", "red green"), ("title", "red green blue"), ("body", "blue")));
+        writer.AddDocument(Values(("body", "red green blue")));
+        var exception = Assert.Throws<TokenBudgetExceededException>(
+            () => writer.AddDocument(Values(("body", "red green"), ("title", "red"), ("body", "blue yellow"))));
+        Assert.Contains("4", exception.Message, StringComparison.Ordinal);
+        writer.Commit();
+
+        using var searcher = new IndexSearcher(directory);
+        Assert.Equal(2, searcher.Count(new TermQuery("body", "blue")));
+    }
+
+    private static LeanDocument Values(params (string Field, string Text)[] values)
+    {
+        var document = new LeanDocument();
+        foreach (var (field, text) in values)
+            document.Add(new TextField(field, text));
+        return document;
+    }
 }

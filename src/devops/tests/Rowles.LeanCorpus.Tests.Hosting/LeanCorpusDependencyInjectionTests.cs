@@ -218,10 +218,11 @@ public sealed class LeanCorpusDependencyInjectionTests : IDisposable
         Task<LeanCorpusIndexReference> reopening = factory.OpenAsync(Dynamic("tenant", LeanCorpusIndexCreation.OpenExisting), Ct).AsTask();
         using (operation)
         {
-            await WaitForQuiescenceAsync(first);
+            // New work is refused from the call on, not when the close gets to run.
+            Assert.Throws<ObjectDisposedException>(() => first.EnterOperation().Dispose());
             Assert.False(closing.IsCompleted);
             Assert.False(reopening.IsCompleted);
-            Assert.Throws<ObjectDisposedException>(() => first.EnterOperation());
+            Assert.Throws<ObjectDisposedException>(() => first.EnterOperation().Dispose());
         }
         await closing;
 
@@ -232,6 +233,60 @@ public sealed class LeanCorpusDependencyInjectionTests : IDisposable
         await factory.CloseAsync(PathOf("tenant"), Ct);
         Directory.Delete(PathOf("tenant"), recursive: true);
         await factory.CloseAsync(PathOf("tenant"), Ct);
+    }
+
+    [Fact]
+    public async Task ClosingWhileOpeningGivesNobodyAnOpenIndex()
+    {
+        await using var services = new ServiceCollection().AddLeanCorpus().BuildServiceProvider();
+        var factory = services.GetRequiredService<ILeanCorpusIndexFactory>();
+        for (int i = 0; i < 20; i++)
+        {
+            string name = $"early{i}";
+            Task<LeanCorpusIndexReference> opening = factory.OpenAsync(Dynamic(name, LeanCorpusIndexCreation.CreateNew), Ct).AsTask();
+            Task closing = factory.CloseAsync(PathOf(name), Ct).AsTask();
+
+            LeanCorpusIndexReference index = await opening;
+            Assert.Throws<ObjectDisposedException>(() => index.EnterOperation().Dispose());
+            await closing;
+        }
+    }
+
+    [Fact]
+    public async Task ALinkToAnOpenDirectoryIsTheSameIndex()
+    {
+        await using var services = new ServiceCollection().AddLeanCorpus().BuildServiceProvider();
+        var factory = services.GetRequiredService<ILeanCorpusIndexFactory>();
+        Directory.CreateDirectory(PathOf("real"));
+        LinkDirectory("link", "real");
+        LinkDirectory("relative-link", "link");
+        LeanCorpusIndexDefinition linked = Dynamic("shelf", LeanCorpusIndexCreation.OpenOrCreate, Path.Combine("relative-link", "shelf"));
+
+        LeanCorpusIndexReference first = await factory.OpenAsync(Dynamic("shelf", LeanCorpusIndexCreation.CreateNew, Path.Combine("real", "shelf")), Ct);
+        Assert.Same(first, await factory.OpenAsync(linked, Ct));
+        await factory.CloseAsync(linked.Path!, Ct);
+
+        Assert.Equal(LeanCorpusIndexState.Closed, first.GetDiagnostics().State);
+        LeanCorpusIndexReference second = await factory.OpenAsync(linked, Ct);
+        Assert.Equal(linked.Path, second.Path);
+        var both = new ServiceCollection();
+        Assert.Throws<ArgumentException>(() => both.AddLeanCorpus(indexes => indexes
+            .Add(Dynamic("one", LeanCorpusIndexCreation.OpenOrCreate, "real"))
+            .Add(Dynamic("two", LeanCorpusIndexCreation.OpenOrCreate, "link"))));
+    }
+
+    // A symbolic link needs a privilege on Windows, and a junction does not. A junction has no relative target.
+    private void LinkDirectory(string link, string target)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Directory.CreateSymbolicLink(PathOf(link), target);
+            return;
+        }
+
+        using var command = System.Diagnostics.Process.Start("cmd.exe", ["/d", "/c", "mklink", "/J", PathOf(link), PathOf(target)]);
+        command.WaitForExit();
+        Assert.Equal(0, command.ExitCode);
     }
 
     [Fact]

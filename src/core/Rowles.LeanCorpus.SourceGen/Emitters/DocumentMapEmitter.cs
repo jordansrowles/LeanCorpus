@@ -78,9 +78,24 @@ internal static class DocumentMapEmitter
               .Append("> ").Append(Id(f.PropertyName)).Append(" = new(")
               .Append(StringLit(f.FieldName)).Append(", FieldType.").Append(ft).Append(", ")
               .Append(B(f.IsStored)).Append(", ").Append(B(f.IsIndexed)).Append(", ").Append(B(f.IsRequired))
-              .AppendLine(");");
+              .Append(')').Append(EncodingInitialiser(doc, f)).AppendLine(";");
         }
         sb.AppendLine("    }");
+    }
+
+    private static string EncodingInitialiser(DocumentModel doc, FieldModel f)
+    {
+        string? encoding = f.NumericKind switch
+        {
+            NumericKind.DateTimeOffset => f.NumericEncoding is "UnixMilliseconds" or "UnixSeconds" ? f.NumericEncoding : "UtcTicks",
+            NumericKind.DateOnly => "DateOnlyDayNumber",
+            NumericKind.TimeOnly => "TimeOnlyTicks",
+            NumericKind.Decimal => "DecimalAsString",
+            _ => null,
+        };
+        return doc.HasNumericEncodingProperty && encoding is not null
+            ? $" {{ NumericEncoding = LeanNumericEncoding.{encoding} }}"
+            : string.Empty;
     }
 
     private static void EmitToDocument(StringBuilder sb, DocumentModel doc, string typeFq)
@@ -182,7 +197,8 @@ internal static class DocumentMapEmitter
         {
             case NumericKind.Integral:
                 ctor = "Int64Field";
-                projection = "(long)" + accessor;
+                // An unsigned value past the largest long has no place in the index.
+                projection = UnderlyingTypeName(f) == "ulong" ? "checked((long)" + accessor + ")" : "(long)" + accessor;
                 break;
             case NumericKind.FloatingPoint:
                 ctor = "NumericField";
@@ -230,17 +246,20 @@ internal static class DocumentMapEmitter
             sb.Append("        if (").Append(prop).AppendLine(" is not null)");
             sb.AppendLine("        {");
             sb.Append("            if (").Append(prop).Append(".Length != ").Append(f.VectorDimension).AppendLine(")");
-            sb.Append("                throw new InvalidOperationException(\"Vector field '").Append(f.FieldName).Append("' expected dimension ").Append(f.VectorDimension).AppendLine(".\");");
+            sb.Append("                throw new InvalidOperationException(").Append(DimensionMessage(f)).AppendLine(");");
             sb.Append("            doc.Add(new VectorField(").Append(name).Append(", ").Append(prop).AppendLine("));");
             sb.AppendLine("        }");
         }
         else
         {
             sb.Append("        if (").Append(prop).Append(".Length != ").Append(f.VectorDimension).AppendLine(")");
-            sb.Append("            throw new InvalidOperationException(\"Vector field '").Append(f.FieldName).Append("' expected dimension ").Append(f.VectorDimension).AppendLine(".\");");
+            sb.Append("            throw new InvalidOperationException(").Append(DimensionMessage(f)).AppendLine(");");
             sb.Append("        doc.Add(new VectorField(").Append(name).Append(", ").Append(prop).AppendLine("));");
         }
     }
+
+    private static string DimensionMessage(FieldModel f)
+        => StringLit($"Vector field '{f.FieldName}' expected dimension {f.VectorDimension}.");
 
     private static void EmitCreateSchema(StringBuilder sb, DocumentModel doc)
     {
@@ -254,6 +273,7 @@ internal static class DocumentMapEmitter
               .Append(" { IsStored = ").Append(B(f.IsStored))
               .Append(", IsIndexed = ").Append(B(f.IsIndexed))
               .Append(", IsRequired = ").Append(B(f.IsRequired))
+              .Append(f.FieldKind == FieldKind.Vector ? $", VectorDimension = {f.VectorDimension}" : string.Empty)
               .AppendLine(" });");
         }
         sb.AppendLine("        return schema;");
@@ -267,15 +287,15 @@ internal static class DocumentMapEmitter
 
         if (!doc.CanGenerateFromStored)
         {
-            sb.Append("        throw new NotSupportedException(\"FromStoredDocument is not available for ").Append(doc.TypeName).Append(" because required member '").Append(doc.FromStoredBlockerProperty).AppendLine("' cannot be materialised from stored fields.\");");
+            sb.Append("        throw new NotSupportedException(").Append(StringLit($"FromStoredDocument is not available for {doc.TypeName} because required member '{doc.FromStoredBlockerProperty}' cannot be materialised from stored fields.")).AppendLine(");");
             sb.AppendLine("    }");
             return;
         }
 
         // First, read values into locals
-        foreach (var f in doc.Fields)
+        for (int i = 0; i < doc.Fields.Count; i++)
         {
-            EmitFromStoredLocal(sb, f);
+            EmitFromStoredLocal(sb, doc.Fields[i], i);
         }
 
         // Build object initialiser
@@ -284,8 +304,7 @@ internal static class DocumentMapEmitter
         for (int i = 0; i < doc.Fields.Count; i++)
         {
             var f = doc.Fields[i];
-            string local = "__" + f.PropertyName;
-            string assigned = AssignFromLocal(f, local);
+            string assigned = AssignFromLocal(f, i);
             sb.Append("            ").Append(Id(f.PropertyName)).Append(" = ").Append(assigned);
             sb.AppendLine(i < doc.Fields.Count - 1 ? "," : "");
         }
@@ -293,9 +312,21 @@ internal static class DocumentMapEmitter
         sb.AppendLine("    }");
     }
 
-    private static void EmitFromStoredLocal(StringBuilder sb, FieldModel f)
+    /// <summary>Names of locals use the position of the field, so that no property name can clash with one.</summary>
+    private static string Local(int index) => "value" + index;
+
+    private static string PresentLocal(int index) => "present" + index;
+
+    private static void EmitMissingCheck(StringBuilder sb, FieldModel f, string condition)
     {
-        string local = "__" + f.PropertyName;
+        if (f.IsRequired)
+            sb.Append("        if (").Append(condition).Append(") throw new InvalidOperationException(")
+              .Append(StringLit("Missing required stored field: " + f.FieldName)).AppendLine(");");
+    }
+
+    private static void EmitFromStoredLocal(StringBuilder sb, FieldModel f, int index)
+    {
+        string local = Local(index);
         string name = "Fields." + Id(f.PropertyName) + ".Name";
 
         switch (f.FieldKind)
@@ -306,46 +337,31 @@ internal static class DocumentMapEmitter
                 if (f.ValueShape == ValueShape.SingleValue)
                 {
                     sb.Append("        var ").Append(local).Append(" = document.GetFirst(").Append(name).AppendLine(");");
-                    if (f.IsRequired)
-                    {
-                        sb.Append("        if (").Append(local).Append(" is null) throw new InvalidOperationException(\"Missing required stored field: ").Append(f.FieldName).AppendLine("\");");
-                    }
+                    EmitMissingCheck(sb, f, local + " is null");
                 }
                 else
                 {
-                    sb.Append("        var ").Append(local).Append("__present = document.TryGetValues(").Append(name).Append(", out var ").Append(local).AppendLine(");");
-                    if (f.IsRequired)
-                    {
-                        sb.Append("        if (!").Append(local).Append("__present || ").Append(local).Append(".Count == 0) throw new InvalidOperationException(\"Missing required stored field: ").Append(f.FieldName).AppendLine("\");");
-                    }
+                    string present = PresentLocal(index);
+                    sb.Append("        var ").Append(present).Append(" = document.TryGetValues(").Append(name).Append(", out var ").Append(local).AppendLine(");");
+                    EmitMissingCheck(sb, f, $"!{present} || {local}.Count == 0");
                 }
                 break;
             case FieldKind.Numeric:
-                sb.Append("        var ").Append(local).Append("__raw = document.GetFirst(").Append(name).AppendLine(");");
-                if (f.IsRequired)
-                {
-                    sb.Append("        if (").Append(local).Append("__raw is null) throw new InvalidOperationException(\"Missing required stored field: ").Append(f.FieldName).AppendLine("\");");
-                }
+            case FieldKind.GeoPoint:
+                sb.Append("        var ").Append(local).Append(" = document.GetFirst(").Append(name).AppendLine(");");
+                EmitMissingCheck(sb, f, local + " is null");
                 break;
             case FieldKind.StoredBinary:
                 sb.Append("        var ").Append(local).Append(" = document.GetFirstBinary(").Append(name).AppendLine(");");
-                if (f.IsRequired)
-                {
-                    sb.Append("        if (").Append(local).Append(" is null) throw new InvalidOperationException(\"Missing required stored field: ").Append(f.FieldName).AppendLine("\");");
-                }
-                break;
-            case FieldKind.GeoPoint:
-                sb.Append("        var ").Append(local).Append("__raw = document.GetFirst(").Append(name).AppendLine(");");
-                if (f.IsRequired)
-                {
-                    sb.Append("        if (").Append(local).Append("__raw is null) throw new InvalidOperationException(\"Missing required stored field: ").Append(f.FieldName).AppendLine("\");");
-                }
+                EmitMissingCheck(sb, f, local + " is null");
                 break;
         }
     }
 
-    private static string AssignFromLocal(FieldModel f, string local)
+    private static string AssignFromLocal(FieldModel f, int index)
     {
+        string local = Local(index);
+        string present = PresentLocal(index);
         switch (f.FieldKind)
         {
             case FieldKind.Text:
@@ -365,16 +381,16 @@ internal static class DocumentMapEmitter
                 if (f.ValueShape == ValueShape.StringArray)
                 {
                     if (f.IsRequired || !f.IsNullable) return $"System.Linq.Enumerable.ToArray({local})";
-                    return $"({local}__present ? System.Linq.Enumerable.ToArray({local}) : default({f.PropertyTypeFullName}))";
+                    return $"({present} ? System.Linq.Enumerable.ToArray({local}) : default({f.PropertyTypeFullName}))";
                 }
                 if (f.IsRequired || !f.IsNullable) return local;
-                return $"({local}__present ? {local} : default({f.PropertyTypeFullName}))";
+                return $"({present} ? {local} : default({f.PropertyTypeFullName}))";
             case FieldKind.Numeric:
-                return DecodeNumeric(f, local + "__raw");
+                return DecodeNumeric(f, local);
             case FieldKind.StoredBinary:
                 return f.IsRequired ? local + "!" : local;
             case FieldKind.GeoPoint:
-                return DecodeGeoPoint(f, local + "__raw");
+                return DecodeGeoPoint(f, local);
             default:
                 return "default!";
         }
@@ -433,7 +449,7 @@ internal static class DocumentMapEmitter
             string ft = FieldTypeFor(f);
             sb.Append("        new LeanFieldBinding<").Append(typeFq).Append(">(")
               .Append(StringLit(f.FieldName)).Append(", FieldType.").Append(ft).Append(", ")
-              .Append(B(f.IsStored)).Append(", ").Append(B(f.IsIndexed)).Append(", ").Append(B(f.IsRequired)).Append(")");
+              .Append(B(f.IsStored)).Append(", ").Append(B(f.IsIndexed)).Append(", ").Append(B(f.IsRequired)).Append(')').Append(EncodingInitialiser(doc, f));
             sb.AppendLine(i < doc.Fields.Count - 1 ? "," : "");
         }
         sb.AppendLine("    };");
@@ -486,6 +502,10 @@ internal static class DocumentMapEmitter
     {
         sb.AppendLine("    private static LeanGeoLocation ParseGeoLocation(string value, string fieldName)");
         sb.AppendLine("    {");
+        sb.AppendLine("        // Before 4.4, a point was written with the decimal commas of the current culture, as in 51,5,2,25.");
+        sb.AppendLine("        var parts = value.Split(',');");
+        sb.AppendLine("        if (parts.Length == 4)");
+        sb.AppendLine("            value = parts[0] + \".\" + parts[1] + \",\" + parts[2] + \".\" + parts[3];");
         sb.AppendLine("        int separator = value.IndexOf(',');");
         sb.AppendLine("        if (separator <= 0 || separator >= value.Length - 1)");
         sb.AppendLine("            throw new FormatException(\"Stored geo field '\" + fieldName + \"' must use 'latitude,longitude'.\");");
@@ -495,24 +515,5 @@ internal static class DocumentMapEmitter
         sb.AppendLine("    }");
     }
 
-    private static string StringLit(string s)
-    {
-        var sb = new StringBuilder(s.Length + 2);
-        sb.Append('"');
-        foreach (char c in s)
-        {
-            switch (c)
-            {
-                case '\\': sb.Append("\\\\"); break;
-                case '"': sb.Append("\\\""); break;
-                case '\r': sb.Append("\\r"); break;
-                case '\n': sb.Append("\\n"); break;
-                case '\t': sb.Append("\\t"); break;
-                case '\0': sb.Append("\\0"); break;
-                default: sb.Append(c); break;
-            }
-        }
-        sb.Append('"');
-        return sb.ToString();
-    }
+    private static string StringLit(string s) => SymbolDisplay.FormatLiteral(s, quote: true);
 }

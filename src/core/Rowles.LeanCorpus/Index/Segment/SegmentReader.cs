@@ -15,7 +15,8 @@ using Rowles.LeanCorpus.Util;
 namespace Rowles.LeanCorpus.Index.Segment;
 
 /// <summary>
-/// Reads a single immutable segment from disc via MMapDirectory.
+/// Reads a single immutable segment from disc via MMapDirectory. It knows nothing of deletions, which belong to
+/// a commit, so the searchers before and after a refresh can use the same state (ADR011).
 /// </summary>
 internal sealed partial class SegmentReaderState : IDisposable
 {
@@ -35,8 +36,6 @@ internal sealed partial class SegmentReaderState : IDisposable
     private readonly List<IndexInput> _docValuesInputs = [];
     private readonly Dictionary<string, long> _fileLengthCache = new(StringComparer.Ordinal);
     private readonly Lock _fileLengthCacheLock = new();
-    private LiveDocs? _liveDocuments;
-    private bool _liveDocumentsLoaded;
 
     private const int MaxTermOffsetCacheSize = 1024;
     private readonly TermOffsetCache _termOffsetCache = new(MaxTermOffsetCacheSize);
@@ -78,13 +77,13 @@ internal sealed partial class SegmentReaderState : IDisposable
     private Exception? _int64BkdFailure;
     private Codecs.Bkd.Int64BKDReader? _int64BkdReader;
     private bool _int64BkdReaderLoaded;
+    // Whether a field's column can stand in for its points. Counting the points once per field is enough.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _numericColumnsForRanges = new(StringComparer.Ordinal);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _int64ColumnsForRanges = new(StringComparer.Ordinal);
     private object? _lazyInitLock;
     private readonly string _basePath;
     private ParentBitSet? _parentBitSet;
     private bool _parentBitSetLoaded;
-
-    /// <summary>Gets or sets the document base offset for this reader within the global document namespace.</summary>
-    public int DocBase { get; set; }
 
     /// <summary>Gets the segment metadata for this reader.</summary>
     public SegmentDescriptor Info => _info;
@@ -234,22 +233,6 @@ internal sealed partial class SegmentReaderState : IDisposable
         }
     }
 
-    private LiveDocs? LiveDocuments
-    {
-        get
-        {
-            if (Volatile.Read(ref _liveDocumentsLoaded)) return _liveDocuments;
-            var lockObj = LazyInitializer.EnsureInitialized(ref _lazyInitLock)!;
-            lock (lockObj)
-            {
-                if (_liveDocumentsLoaded) return _liveDocuments;
-                _liveDocuments = DeletionStateValidator.RequireValid(_basePath, _info);
-                Volatile.Write(ref _liveDocumentsLoaded, true);
-                return _liveDocuments;
-            }
-        }
-    }
-
     private NormState Norms
     {
         get
@@ -293,38 +276,6 @@ internal sealed partial class SegmentReaderState : IDisposable
     private FrozenDictionary<string, byte[]> FieldNorms => Norms.Norms;
     private FrozenDictionary<string, float[]> FieldBoosts => Norms.Boosts;
     private FrozenDictionary<string, int[]> FieldLengthsPerField => Norms.FieldLengths;
-
-    /// <summary>
-    /// Returns <see langword="true"/> if the document with the given ID has not been deleted.
-    /// </summary>
-    /// <param name="docId">The local (segment-relative) document ID to check.</param>
-    /// <returns><see langword="true"/> if the document is live; <see langword="false"/> if deleted.</returns>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public bool IsLive(int docId) => LiveDocuments?.IsLive(docId) ?? true;
-
-    /// <summary>
-    /// Returns <see langword="true"/> if the document is soft-deleted (has a recorded
-    /// soft-delete timestamp). Sets <paramref name="timestamp"/> to the Unix-millisecond
-    /// timestamp when the document was soft-deleted.
-    /// </summary>
-    public bool IsSoftDeleted(int docId, out long timestamp)
-    {
-        if (LiveDocuments is null || LiveDocuments.IsLive(docId))
-        {
-            timestamp = 0;
-            return false;
-        }
-
-        var timestamps = LiveDocuments.SoftDeleteTimestamps;
-        if (timestamps is not null && timestamps.TryGetValue(docId, out timestamp))
-            return true;
-
-        timestamp = 0;
-        return false;
-    }
-
-    /// <summary>True when this segment has no deleted documents, allowing callers to skip per-doc IsLive checks.</summary>
-    public bool HasDeletions => LiveDocuments is not null;
 
     /// <summary>
     /// Returns the parent bitset for block-join indexing, or null if this segment
@@ -553,9 +504,9 @@ internal sealed partial class SegmentReaderState : IDisposable
         {
             // Only memory the state holds is weighed. Files read through a mapping are reported
             // separately: evicting the state frees nothing the page cache would not keep, while
-            // reopening it reloads the held dictionary and norms on every query (ADR011).
+            // reopening it reloads the held norms on every query (ADR011).
             if (_dictionaryReader is not null)
-                postingsAndTermsBytes += FileBytes(".dic");
+                AddMapped(ref postingsAndTermsBytes, ref mappedFileBytes, FileBytes(".dic"));
             if (_postingsInput is not null)
                 AddMapped(ref postingsAndTermsBytes, ref mappedFileBytes, FileBytes(".pos"));
             postingsAndTermsBytes += _termOffsetCache.Count * 192L;
@@ -612,8 +563,6 @@ internal sealed partial class SegmentReaderState : IDisposable
                 AddMapped(ref spatialIndexesBytes, ref mappedFileBytes, FileBytes(".dvg"));
             }
 
-            if (_liveDocuments is not null)
-                liveDocsAndParentsBytes += FileBytes(".del") * 2;
             if (_parentBitSet is not null)
                 liveDocsAndParentsBytes += FileBytes(".pbs") * 2;
         }
@@ -794,8 +743,34 @@ internal sealed partial class SegmentReaderState : IDisposable
     }
 
     /// <inheritdoc/>
+    // The number of caches that hold this state. The last one to let go closes the files.
+    private int _holders = 1;
+
+    /// <summary>Adds a holder, which must dispose the state as well. Returns false when the state is already closed.</summary>
+    internal bool TryAddHolder()
+    {
+        int holders = Volatile.Read(ref _holders);
+        while (holders > 0)
+        {
+            int seen = Interlocked.CompareExchange(ref _holders, holders + 1, holders);
+            if (seen == holders)
+                return true;
+            holders = seen;
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether everything opened so far worked. After a refresh, what failed must be tried again.</summary>
+    internal bool HasNoFailures
+        => _bkdFailure is null && _int64BkdFailure is null
+            && _vectorFieldStates.Values.All(static vectors => vectors.VectorGraphFailure is null);
+
+    /// <summary>Lets go of the state, and closes its files when no other holder is left.</summary>
     public void Dispose()
     {
+        if (Interlocked.Decrement(ref _holders) != 0)
+            return;
         _postingsInput?.Dispose();
         _dictionaryReader?.Dispose();
         _storedReader?.Dispose();

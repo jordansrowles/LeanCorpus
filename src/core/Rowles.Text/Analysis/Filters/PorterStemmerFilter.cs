@@ -126,49 +126,46 @@ public sealed class PorterStemmerFilter : ISpanTokenFilter, IReusableAnalysisFil
 
         return len;
     }
+    /// <summary>
+    /// Whether the letter at <paramref name="i"/> is a consonant. A <c>y</c> is one at the start and after a vowel, so
+    /// in a run of them every second one is.
+    /// </summary>
     private static bool IsConsonant(ReadOnlySpan<char> s, int i)
     {
-        char c = s[i];
-        if (c is 'a' or 'e' or 'i' or 'o' or 'u') return false;
-        if (c == 'y') return i == 0 || !IsConsonant(s, i - 1);
-        return true;
+        int first = i;
+        while (first > 0 && s[first] == 'y') first--;
+        bool consonant = !IsVowel(s[first]);
+        return (i - first) % 2 == 0 ? consonant : !consonant;
     }
+
+    private static bool IsVowel(char c) => c is 'a' or 'e' or 'i' or 'o' or 'u';
+
+    /// <summary>Whether a letter is a consonant, given whether the one before it is. The start counts as after a vowel.</summary>
+    private static bool IsConsonantAfter(char c, bool previousIsConsonant)
+        => c == 'y' ? !previousIsConsonant : !IsVowel(c);
 
     /// <summary>Counts consonant-vowel sequences (measure) in s[0..len).</summary>
     private static int Measure(ReadOnlySpan<char> s, int len)
     {
-        int n = 0, i = 0;
-        while (true)
+        int count = 0;
+        bool previous = false;
+        for (int i = 0; i < len; i++)
         {
-            if (i >= len) return n;
-            if (!IsConsonant(s, i)) break;
-            i++;
+            bool consonant = IsConsonantAfter(s[i], previous);
+            if (i > 0 && consonant && !previous) count++;
+            previous = consonant;
         }
-        i++;
-        while (true)
-        {
-            while (true)
-            {
-                if (i >= len) return n;
-                if (IsConsonant(s, i)) break;
-                i++;
-            }
-            i++;
-            n++;
-            while (true)
-            {
-                if (i >= len) return n;
-                if (!IsConsonant(s, i)) break;
-                i++;
-            }
-            i++;
-        }
+        return count;
     }
 
     private static bool ContainsVowel(ReadOnlySpan<char> s, int len)
     {
+        bool previous = false;
         for (int i = 0; i < len; i++)
-            if (!IsConsonant(s, i)) return true;
+        {
+            previous = IsConsonantAfter(s[i], previous);
+            if (!previous) return true;
+        }
         return false;
     }
 

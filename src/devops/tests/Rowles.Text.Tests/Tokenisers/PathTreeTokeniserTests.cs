@@ -29,4 +29,20 @@ public sealed class PathTreeTokeniserTests
     [Fact] public void TokenType() { var s=M(); new PathTreeTokeniser{Lowercase=false}.Tokenise("/a/b",s); Assert.Equal(2,s.Tokens.Count); Assert.All(s.Tokens,t=>Assert.Equal("path",t.Type)); }
     [Fact] public void Offsets() { var s=M(); new PathTreeTokeniser{Lowercase=false}.Tokenise("/usr/bin",s); Assert.Equal(0,s.Tokens[0].StartOffset); Assert.Equal(4,s.Tokens[0].EndOffset); Assert.Equal(0,s.Tokens[1].StartOffset); Assert.Equal(8,s.Tokens[1].EndOffset); }
     [Fact] public void TrailingSeparator() { var s=M(); new PathTreeTokeniser{Lowercase=false}.Tokenise("/usr/local/",s); Assert.Equal(2,s.Tokens.Count); Assert.Equal("/usr",s.Tokens[0].Text); Assert.Equal("/usr/local",s.Tokens[1].Text); }
+
+    [Theory(DisplayName = "PathTree: A path can have any number of parts")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DeepPath(bool suffixes)
+    {
+        const int Parts = 200;
+        var sink = M();
+        new PathTreeTokeniser { Lowercase = false, SuffixMode = suffixes }.Tokenise(string.Concat(Enumerable.Range(0, Parts).Select(static part => $"/p{part}")), sink);
+
+        Assert.Equal(Parts, sink.Tokens.Count);
+        Assert.Equal(suffixes ? "p199" : "/p0", sink.Tokens[0].Text);
+        Assert.Equal(suffixes ? "p198/p199" : "/p0/p1", sink.Tokens[1].Text);
+        Assert.EndsWith("/p198/p199", sink.Tokens[^1].Text, StringComparison.Ordinal);
+        Assert.StartsWith("/p0/p1/", sink.Tokens[^1].Text, StringComparison.Ordinal);
+    }
 }

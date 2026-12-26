@@ -70,33 +70,6 @@ public class XxHashTests
     [Fact(DisplayName = "XxHash32 stripe boundary (16 bytes)")]
     public void XxHash32_StripeExact() => Assert.Equal(0x03BF5152u, XxHash32.Compute("1234567890123456"u8));
 
-    [Fact(DisplayName = "XxHash32 stripe boundary (17 bytes)")]
-    public void XxHash32_StripePlusOne()
-    {
-        byte[] d = Encoding.ASCII.GetBytes("12345678901234567");
-        uint h = XxHash32.Compute(d);
-        Assert.Equal(h, XxHash32.Compute(d));
-    }
-
-    [Fact(DisplayName = "XxHash32 stripe ×2 (32 bytes)")]
-    public void XxHash32_TwoStripes()
-    {
-        byte[] d = Encoding.ASCII.GetBytes("12345678901234561234567890123456");
-        uint h = XxHash32.Compute(d);
-        Assert.Equal(h, XxHash32.Compute(d));
-    }
-
-    [Fact(DisplayName = "XxHash32 large payload (10000 bytes) deterministic")]
-    public void XxHash32_LargePayload()
-    {
-        byte[] d = new byte[10000];
-        new Random(42).NextBytes(d);
-        uint h1 = XxHash32.Compute(d);
-        uint h2 = XxHash32.Compute(d);
-        Assert.Equal(h1, h2);
-        Assert.NotEqual(0u, h1);
-    }
-
     // ─── XXH64 direct ───────────────────────────────────────────
 
     [Theory(DisplayName = "XxHash64.Compute matches spec test vectors")]
@@ -122,53 +95,6 @@ public class XxHashTests
     [Fact(DisplayName = "XxHash64 empty input")]
     public void XxHash64_Empty() => Assert.Equal(0xEF46DB3751D8E999ul, XxHash64.Compute([]));
 
-    [Fact(DisplayName = "XxHash64 stripe boundary (31 bytes)")]
-    public void XxHash64_StripeMinusOne()
-    {
-        byte[] d = new byte[31];
-        new Random(42).NextBytes(d);
-        ulong h = XxHash64.Compute(d);
-        Assert.Equal(h, XxHash64.Compute(d));
-    }
-
-    [Fact(DisplayName = "XxHash64 stripe boundary (32 bytes)")]
-    public void XxHash64_StripeExact()
-    {
-        byte[] d = new byte[32];
-        new Random(42).NextBytes(d);
-        ulong h = XxHash64.Compute(d);
-        Assert.Equal(h, XxHash64.Compute(d));
-    }
-
-    [Fact(DisplayName = "XxHash64 stripe boundary (33 bytes)")]
-    public void XxHash64_StripePlusOne()
-    {
-        byte[] d = new byte[33];
-        new Random(42).NextBytes(d);
-        ulong h = XxHash64.Compute(d);
-        Assert.Equal(h, XxHash64.Compute(d));
-    }
-
-    [Fact(DisplayName = "XxHash64 stripe ×2 (64 bytes)")]
-    public void XxHash64_TwoStripes()
-    {
-        byte[] d = new byte[64];
-        new Random(42).NextBytes(d);
-        ulong h = XxHash64.Compute(d);
-        Assert.Equal(h, XxHash64.Compute(d));
-    }
-
-    [Fact(DisplayName = "XxHash64 large payload (10000 bytes) deterministic")]
-    public void XxHash64_LargePayload()
-    {
-        byte[] d = new byte[10000];
-        new Random(42).NextBytes(d);
-        ulong h1 = XxHash64.Compute(d);
-        ulong h2 = XxHash64.Compute(d);
-        Assert.Equal(h1, h2);
-        Assert.NotEqual(0ul, h1);
-    }
-
     // ─── Cross-consistency: XXH32 output matches own bytes ──────
 
     [Theory(DisplayName = "XxHash32 round-trip: hash → LE bytes → hash")]
@@ -180,6 +106,46 @@ public class XxHashTests
         byte[] bytes = XxHash32.ToBytes(data);
         Assert.Equal(expected, h);
         Assert.Equal(expected, BinaryPrimitives.ReadUInt32LittleEndian(bytes));
+    }
+
+    /// <summary>The expected values come from zlib and from a separate implementation of the specification.</summary>
+    [Theory(DisplayName = "Checksums: All at once and in pieces of any size give the right value")]
+    [InlineData(0, 0x00000000u, 0x02CC5D05u, 0xEF46DB3751D8E999ul)]
+    [InlineData(1, 0xA2681B02u, 0x15797FE8u, 0x50FF15A81340970Ful)]
+    [InlineData(7, 0xCCFB95EBu, 0xC6FA6914u, 0xF782C3848E532481ul)]
+    [InlineData(15, 0x8413B7C2u, 0x5CCF1876u, 0xCA39C52CB8832594ul)]
+    [InlineData(16, 0x82838D06u, 0x4E171A5Cu, 0x2ACD3622CAA011B5ul)]
+    [InlineData(17, 0x6D500D16u, 0x64067C5Bu, 0xDE8E2874CEBCBA99ul)]
+    [InlineData(31, 0x00125702u, 0x0DA9A5C6u, 0x87C2CBBB147A5AD0ul)]
+    [InlineData(32, 0x72081FA2u, 0xCD61F371u, 0x35FD97A9E4141FA0ul)]
+    [InlineData(33, 0xD770B081u, 0xAF1EFBA0u, 0xF75077D1257CA1B2ul)]
+    [InlineData(63, 0xEA807FEAu, 0x6A522B92u, 0x7D790AD7D27BD8C0ul)]
+    [InlineData(64, 0x0AE54428u, 0x67D1337Fu, 0x2CE01112832B1039ul)]
+    [InlineData(65, 0x0CB3940Cu, 0x4B477E04u, 0x5C3327658D1BB405ul)]
+    [InlineData(10_000, 0x8A7E9957u, 0x4FD0A558u, 0xD8BFCDDF13F8E28Bul)]
+    public void Checksums_AtOnceAndInPieces(int length, uint crc32, uint xxHash32, ulong xxHash64)
+    {
+        byte[] data = [.. Enumerable.Range(0, length).Select(static i => (byte)(i * 131 + (i >> 8) * 7 + 5))];
+        Assert.Equal(xxHash32, XxHash32.Compute(data));
+        Assert.Equal(xxHash64, XxHash64.Compute(data));
+
+        foreach (int piece in (int[])[1, 3, 8, 15, 16, 17, 31, 32, 33, 100, 4_096, 65_536])
+        {
+            var crc = new Crc32Accumulator();
+            var small = new XxHash32Accumulator();
+            var large = new XxHash64Accumulator();
+            for (int start = 0; start < length; start += piece)
+            {
+                var next = data.AsSpan(start, Math.Min(piece, length - start));
+                crc.Append(next);
+                small.Append(next);
+                large.Append(next);
+            }
+
+            Assert.Equal(crc32, crc.GetChecksum());
+            Assert.Equal(xxHash32, small.GetChecksum());
+            Assert.Equal(xxHash64, large.GetChecksum());
+        }
     }
 
     // ─── Provider integration ──────────────────────────────────

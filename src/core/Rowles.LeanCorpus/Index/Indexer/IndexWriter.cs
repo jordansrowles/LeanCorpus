@@ -28,11 +28,11 @@ public sealed partial class IndexWriter : IDisposable
 
     private readonly MMapDirectory _directory;
     private readonly IndexWriterConfig _config;
-    private readonly TimeSpan _disposeTimeout;
     private readonly IAnalyser _defaultAnalyser;
     private readonly int _resolvedIndexingConcurrency;
     private readonly Lock _vectorDimensionLock = new();
     private readonly Dictionary<string, int> _vectorDimensions = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _documentVectorFields = new(StringComparer.Ordinal);
 
     // --- Commit state ---
     private long _nextSequenceNumber;
@@ -131,7 +131,7 @@ public sealed partial class IndexWriter : IDisposable
         _resolvedIndexingConcurrency = config.IndexingConcurrency == 0
             ? (OperatingSystem.IsBrowser() ? 1 : Math.Max(1, Environment.ProcessorCount))
             : config.IndexingConcurrency;
-        _disposeTimeout = disposeTimeout;
+        DisposeTimeout = disposeTimeout;
         _beforeAsyncConsumerExit = beforeAsyncConsumerExit;
         _shutdownToken = _shutdownCts.Token;
         _flushCoordinator = new FlushCoordinator(this);
@@ -195,7 +195,8 @@ public sealed partial class IndexWriter : IDisposable
     /// <remarks>
     /// When <see cref="IndexWriterConfig.TokenBudgetPolicy"/> is
     /// <see cref="Analysis.TokenBudgetPolicy.Reject"/>, a token-budget failure rejects
-    /// only this document and does not make the writer unusable.
+    /// only this document and does not make the writer unusable. The same holds when an analyser or
+    /// character filter throws: the exception reaches the caller, and the document is left out.
     /// </remarks>
     public void AddDocument(LeanDocument doc)
         => DwptManager.AddDocument(this, doc);
@@ -214,7 +215,8 @@ public sealed partial class IndexWriter : IDisposable
 
     /// <summary>Adds an adjacent child-parent document block.</summary>
     /// <remarks>
-    /// Token-budget validation is atomic for the complete block. Document blocks are
+    /// The block is added as a whole or not at all, also when an analyser throws part way through one
+    /// of its documents. Document blocks are
     /// not supported when <see cref="IndexWriterConfig.IndexSort"/> is configured,
     /// because physical sorting would break the adjacency required by block joins.
     /// </remarks>
@@ -281,6 +283,19 @@ public sealed partial class IndexWriter : IDisposable
         }
     }
 
+    /// <summary>
+    /// Adds every document of another index. The source needs a commit, and is not changed.
+    /// </summary>
+    /// <param name="sourceDirectory">The index to import.</param>
+    /// <remarks>
+    /// The source's text must have been analysed as this writer would analyse it. Otherwise the import is refused and
+    /// changes nothing, unless <see cref="IndexWriterConfig.AcceptAnalysisIdentityChanges"/> is set.
+    /// </remarks>
+    /// <exception cref="InvalidDataException">The source has no valid commit, or cannot be imported.</exception>
+    /// <exception cref="AnalysisIdentityMismatchException">
+    /// A field of the source was analysed differently, or in a way that was not recorded (LeanCorpus 3.x or earlier).
+    /// </exception>
+    /// <exception cref="ArgumentException">A vector field has another dimension here.</exception>
     public void AddIndexes(MMapDirectory sourceDirectory)
     {
         EnterIndexingOperation();
@@ -322,6 +337,8 @@ public sealed partial class IndexWriter : IDisposable
 
             lock (_writeLock)
             {
+                AnalysisIdentities.EnsureImport(recovery.FieldAnalysisIdentities, sourceSegments);
+
                 // Reject incompatible imports before flushing. Do not hold the registry
                 // lock while waiting for DWPTs: admission acquires it from inside a DWPT.
                 lock (_vectorDimensionLock)
@@ -335,7 +352,7 @@ public sealed partial class IndexWriter : IDisposable
                     // Admission may have registered a field during the flush barrier.
                     EnsureImportedVectorDimensionsMatch(incomingDimensions);
                     var merger = new SegmentMerger(_directory, _config.MergePolicy,
-                        _config.SoftDeleteRetentionSeconds, _config.HnswBuildConfig,
+                        _config.EffectiveSoftDeleteRetentionSeconds, _config.HnswBuildConfig,
                         useCompoundFile: _config.UseCompoundFile,
                         destinationVectorQuantisation: _config.VectorQuantisation,
                         hnswSeed: _config.HnswSeed)
@@ -348,7 +365,8 @@ public sealed partial class IndexWriter : IDisposable
                         Metrics = _config.Metrics,
                         PackStatistics = CompoundPacks,
                         Checkpoints = Trace,
-                        MergeCancellation = _mergeCts.Token
+                        MergeCancellation = _mergeCts.Token,
+                        CheckpointReached = MergeCheckpointObserver
                     };
                     int localOrdinal = ReserveSegmentOrdinalRange(sourceSegments.Count + 8);
 
@@ -357,6 +375,7 @@ public sealed partial class IndexWriter : IDisposable
                     if (merged is not null)
                     {
                         _committedSegments.Add(merged);
+                        AnalysisIdentities.RecordImport(recovery.FieldAnalysisIdentities);
                         // Imported documents are admitted now: earlier queued deletes do not apply.
                         if (HasOrderedDeletes)
                             _segmentDeleteFilters.MarkResolved(merged.SegmentId, _admissionSequence.Current);
@@ -366,6 +385,10 @@ public sealed partial class IndexWriter : IDisposable
                     }
                 }
             }
+        }
+        catch (OperationCanceledException exception) when (_mergeCts.IsCancellationRequested)
+        {
+            throw ClosedDuringMerge(exception);
         }
         finally
         {
@@ -448,7 +471,8 @@ public sealed partial class IndexWriter : IDisposable
     }
 
     /// <summary>
-    /// Blocks until no background merge is running, including merges scheduled while waiting.
+    /// Blocks until no background merge is running, including merges scheduled while waiting. Adding documents schedules
+    /// merges, so this can take as long as other threads keep adding.
     /// Merged segments are not published until the next commit, <see cref="ForceMerge"/> or
     /// <see cref="Compact"/>.
     /// </summary>
@@ -484,11 +508,19 @@ public sealed partial class IndexWriter : IDisposable
         {
             return CommitManager.CompactWithLocks(this);
         }
+        catch (OperationCanceledException exception) when (_mergeCts.IsCancellationRequested)
+        {
+            throw ClosedDuringMerge(exception);
+        }
         finally
         {
             ExitIndexingOperation();
         }
     }
+
+    // Only closing the writer cancels merges, and every other call that finds it closed gets this exception.
+    private static ObjectDisposedException ClosedDuringMerge(OperationCanceledException exception)
+        => new("The writer was closed before the merge finished. Nothing of the merge was kept.", exception);
 
     public int ForceMerge(int maxSegments)
     {
@@ -498,12 +530,21 @@ public sealed partial class IndexWriter : IDisposable
         {
             return CommitManager.ForceMerge(this, maxSegments);
         }
+        catch (OperationCanceledException exception) when (_mergeCts.IsCancellationRequested)
+        {
+            throw ClosedDuringMerge(exception);
+        }
         finally
         {
             ExitIndexingOperation();
         }
     }
 
+    /// <summary>
+    /// Publishes the buffered documents and queued deletes to this writer, without committing, and returns its segments.
+    /// Their files stay until the next commit, so open a searcher on the list before then. Use <see cref="CreateSnapshot"/>
+    /// to keep them for longer.
+    /// </summary>
     public IReadOnlyList<SegmentInfo> GetNrtSegments()
     {
         ThrowIfClosingOrDisposed();
@@ -512,7 +553,9 @@ public sealed partial class IndexWriter : IDisposable
         EnterIndexingOperation();
         try
         {
-            return SnapshotManager.GetNrtSegments(this);
+            var segments = SnapshotManager.GetNrtSegments(this);
+            FlushCoordinator.OfferForMerging();
+            return segments;
         }
         finally
         {
@@ -594,12 +637,14 @@ public sealed partial class IndexWriter : IDisposable
             if (Interlocked.Exchange(ref _closing, 1) == 0)
             {
                 _shutdownCts.Cancel();
+                // Stops forced merges and imports too, which the drain below waits for.
+                _mergeCts.Cancel();
                 CompleteAsyncWrites();
             }
 
             // A timed-out drain leaves every owned synchronisation primitive intact.
             // Live operations can therefore unwind safely after Dispose reports failure.
-            DrainIndexingOperations(_disposeTimeout);
+            DrainIndexingOperations(DisposeTimeout);
             // An idle consumer still owns the channel and its wake handle. A
             // failed join must leave Closing retryable and retain the write lock.
             Exception? failure = WaitForAsyncWriteConsumer();
@@ -697,7 +742,7 @@ public sealed partial class IndexWriter : IDisposable
         bool stopped;
         try
         {
-            stopped = consumer.Wait(_disposeTimeout, CancellationToken.None);
+            stopped = consumer.Wait(DisposeTimeout, CancellationToken.None);
         }
         catch (AggregateException ex) when (consumer.IsCompleted)
         {
@@ -708,7 +753,7 @@ public sealed partial class IndexWriter : IDisposable
         if (!stopped)
         {
             throw new TimeoutException(
-                $"IndexWriter.Dispose timed out after {_disposeTimeout.TotalSeconds:0.###} seconds " +
+                $"IndexWriter.Dispose timed out after {DisposeTimeout.TotalSeconds:0.###} seconds " +
                 "waiting for the asynchronous write consumer to stop; " +
                 $"state=Closing, activeOperations={_indexingOperations.ActiveCount}, " +
                 $"queuedCommands={GetQueuedAsyncWriteCount()}, consumer={GetAsyncConsumerState()}, " +
@@ -769,6 +814,8 @@ public sealed partial class IndexWriter : IDisposable
             Interlocked.CompareExchange(ref _indexingFailure, failure, null);
         Volatile.Write(ref _indexingFailed, 1);
     }
+
+    internal bool HasIndexingFailed => Volatile.Read(ref _indexingFailed) != 0;
 
     internal void ThrowIfIndexingFailed()
     {
@@ -852,6 +899,7 @@ public sealed partial class IndexWriter : IDisposable
         {
             if (field is not VectorField vector)
                 continue;
+            VectorField.EnsureFinite(vector.Value.Span);
             if (fieldName is null)
             {
                 fieldName = vector.Name;
@@ -878,6 +926,7 @@ public sealed partial class IndexWriter : IDisposable
             {
                 if (field is not VectorField vector)
                     continue;
+                VectorField.EnsureFinite(vector.Value.Span);
                 incoming ??= new Dictionary<string, int>(StringComparer.Ordinal);
                 if (incoming.TryGetValue(vector.Name, out int existing) && existing != vector.Value.Length)
                     throw new ArgumentException($"Vector field '{vector.Name}' has inconsistent dimensions within one admission batch.", nameof(documents));
@@ -896,7 +945,27 @@ public sealed partial class IndexWriter : IDisposable
         {
             EnsureVectorDimensionsMatch(incoming);
             foreach (var (fieldName, dimension) in incoming)
+            {
                 _vectorDimensions.TryAdd(fieldName, dimension);
+                _documentVectorFields.Add(fieldName);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Forgets the vector fields that only a rolled-back import had. A field that any document used stays, because that
+    /// document can still be buffered. Call after the segments were rolled back.
+    /// </summary>
+    internal void ReleaseRolledBackVectorDimensions()
+    {
+        lock (_vectorDimensionLock)
+        {
+            var used = _committedSegments
+                .SelectMany(static segment => segment.VectorFields, static (_, field) => field.FieldName)
+                .Concat(_documentVectorFields)
+                .ToHashSet(StringComparer.Ordinal);
+            foreach (string field in _vectorDimensions.Keys.Where(field => !used.Contains(field)).ToList())
+                _vectorDimensions.Remove(field);
         }
     }
 
@@ -958,7 +1027,8 @@ public sealed partial class IndexWriter : IDisposable
         var task = _mergeTask;
         if (task is not null)
         {
-            try { task.Wait(TimeSpan.FromMinutes(2)); }
+            // Closing the writer cancels the merge, so this wait ends then too.
+            try { task.Wait(CancellationToken.None); }
             catch (AggregateException) { MarkIndexingFailed(); }
         }
     }
@@ -1274,7 +1344,14 @@ public sealed partial class IndexWriter : IDisposable
     internal long ReservedMergeBytes;
     /// <summary>Background merges scheduled and not yet finished; bounds <see cref="IndexWriterConfig.MaxConcurrentMerges"/>.</summary>
     internal int RunningMergeCount;
+    /// <summary>The numbers that the segments of this writer give their stored fields.</summary>
+    internal readonly StoredFieldNumbering StoredFieldNumbering = new();
+    /// <summary>Operations that wait until no merge is running. Guarded by <see cref="MergeLock"/>; no merge starts while there are any.</summary>
+    internal int MergeWaiterCount;
     internal HashSet<string> ObsoleteMergeSegments => _obsoleteMergeSegments;
+
+    /// <summary>The segments that <see cref="GetNrtSegments"/> returned since the last commit. The write lock guards it.</summary>
+    internal HashSet<string> HandedOutSegments { get; } = new(StringComparer.Ordinal);
     /// <summary>Merge outputs adopted since the last published commit; guarded by the write lock.</summary>
     internal HashSet<string> UnpublishedMergeOutputs => _unpublishedMergeOutputs;
     internal int ResolvedIndexingConcurrency => _resolvedIndexingConcurrency;
@@ -1315,6 +1392,9 @@ public sealed partial class IndexWriter : IDisposable
 
     internal bool WriteLockOwned => Volatile.Read(ref _writeLockReleased) == 0;
     internal int ActiveMergeCount { get { lock (_mergeLock) return _mergeTasks.Count(static task => !task.IsCompleted); } }
+    /// <summary>Gets or sets how long disposal waits for running operations before it fails. For tests.</summary>
+    internal TimeSpan DisposeTimeout { get; set; }
+
     internal bool DisposalCompleted => Volatile.Read(ref _disposed) != 0;
 
     internal bool IsFaulted => Volatile.Read(ref _indexingFailed) != 0;

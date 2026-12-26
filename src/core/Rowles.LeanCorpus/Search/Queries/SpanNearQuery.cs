@@ -29,7 +29,7 @@ public sealed class SpanNearQuery : SpanQuery
     {
         ArgumentNullException.ThrowIfNull(clauses);
         ArgumentOutOfRangeException.ThrowIfNegative(slop);
-        Clauses = clauses;
+        Clauses = Array.AsReadOnly([.. clauses]);
         Slop = slop;
         InOrder = inOrder;
     }

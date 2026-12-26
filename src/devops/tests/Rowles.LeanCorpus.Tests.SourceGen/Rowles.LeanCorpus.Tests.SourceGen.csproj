@@ -22,6 +22,7 @@
   <ItemGroup>
     <Compile Include="..\Rowles.LeanCorpus.Tests.Shared\Diagnostics\LeanCorpusTestDiagnostics.cs" Link="Diagnostics\LeanCorpusTestDiagnostics.cs" />
     <Compile Include="..\Rowles.LeanCorpus.Tests.Shared\Diagnostics\LeanCorpusTestTelemetryFixture.cs" Link="Diagnostics\LeanCorpusTestTelemetryFixture.cs" />
+    <Compile Include="..\Rowles.LeanCorpus.Tests.Shared\Fixtures\RepositoryTemporaryStorage.cs" Link="Infrastructure\RepositoryTemporaryStorage.cs" />
   </ItemGroup>
 
   <ItemGroup>

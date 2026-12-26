@@ -529,10 +529,7 @@ public sealed class FstBuilder
         if (_frontier.Length >= requiredLength)
             return;
 
-        int newLength = _frontier.Length;
-        while (newLength < requiredLength)
-            newLength *= 2;
-
+        int newLength = LargerLength(_frontier.Length, requiredLength);
         var newFrontier = new UncompiledNode[newLength];
         Array.Copy(_frontier, newFrontier, _frontier.Length);
         for (int i = _frontier.Length; i < newLength; i++)
@@ -542,16 +539,25 @@ public sealed class FstBuilder
 
     private void EnsureBufferCapacity(int additionalBytes)
     {
-        if (_position + additionalBytes <= _buffer.Length)
+        long required = (long)_position + additionalBytes;
+        if (required <= _buffer.Length)
             return;
 
-        int newLength = _buffer.Length;
-        while (newLength < _position + additionalBytes)
-            newLength *= 2;
-
-        var newBuffer = new byte[newLength];
+        var newBuffer = new byte[LargerLength(_buffer.Length, required)];
         Buffer.BlockCopy(_buffer, 0, newBuffer, 0, _position);
         _buffer = newBuffer;
+    }
+
+    /// <summary>Doubles a length until it is enough, up to the longest array there can be.</summary>
+    /// <exception cref="NotSupportedException">No array can be long enough.</exception>
+    internal static int LargerLength(int length, long required)
+    {
+        if (required > Array.MaxLength)
+            throw new NotSupportedException("A term dictionary cannot be larger than 2 GB. Write smaller segments.");
+        long larger = Math.Max(length, 1);
+        while (larger < required)
+            larger *= 2;
+        return (int)Math.Min(larger, Array.MaxLength);
     }
 
     // -----------------------------------------------------------------------

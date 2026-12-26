@@ -1,9 +1,11 @@
+using OrchardCore.Entities;
 using OrchardCore.Indexing;
 using OrchardCore.Locking;
 using OrchardCore.Locking.Distributed;
 using Rowles.LeanCorpus.Index.Indexer;
 using Rowles.LeanCorpus.Store;
 using Rowles.LeanCorpus.OrchardCore.Search.Indexing;
+using Rowles.LeanCorpus.OrchardCore.Search.Models;
 using Rowles.LeanCorpus.OrchardCore.Search.Search;
 using Rowles.LeanCorpus.OrchardCore.Search.Storage;
 
@@ -74,7 +76,7 @@ public sealed class ProviderIntegrationTests
             0 => fixture.Handles.WithExclusiveAsync(paths, entry => { entry.Open(false, schema); return true; }),
             1 => fixture.Handles.WithExclusiveAsync(paths, entry => { entry.Open(false, schema); return Task.FromResult(true); }),
             2 => fixture.Handles.WithSearcherAsync(paths, searcher => true, schema),
-            3 => fixture.Handles.WithSearcherAsync(paths, (searcher, manifest) => true, entry => Task.FromResult(schema)),
+            3 => fixture.Handles.WithSearcherAsync(paths, (searcher, manifest) => true, () => Task.FromResult(schema)),
             _ => throw new ArgumentOutOfRangeException(nameof(operationKind))
         };
         Task disposing = fixture.Handles.DisposeAsync().AsTask();
@@ -165,6 +167,53 @@ public sealed class ProviderIntegrationTests
         Assert.Equal(retained, (await fixture.Schemas.ReadAsync(paths.SchemaPath)).Fields.Count > 0);
         Assert.True(await fixture.Documents.AddOrUpdateDocumentsAsync(fixture.Profile, [Article("original", "coastline")]));
         Assert.Equal("original", Assert.Single((await fixture.Search.SearchAsync(fixture.Profile, "coastline", 0, 10)).ContentItemIds));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RebuildKeepsThePreviousIndexWhenItsReplacementCannotBeOpened(bool interrupted)
+    {
+        await using var fixture = new ProviderFixture();
+        Assert.True(await fixture.Indexes.CreateAsync(fixture.Profile));
+        Assert.True(await fixture.Documents.AddOrUpdateDocumentsAsync(fixture.Profile, [Article("original", "coastline")]));
+        var paths = fixture.Paths.Resolve(fixture.Profile.IndexFullName);
+        fixture.Failures.Reached = point =>
+        {
+            if (point != LeanCorpusFailurePoint.ReplacementInstalled)
+                return;
+            foreach (string commit in Directory.GetFiles(paths.IndexDirectory, "segments_*"))
+                File.WriteAllText(commit, "not a LeanCorpus commit");
+        };
+        if (interrupted)
+            fixture.Failures.Point = LeanCorpusFailurePoint.ReplacementInstalled;
+
+        Assert.False(await fixture.Indexes.RebuildAsync(fixture.Profile));
+        fixture.Failures.Reached = null;
+        await fixture.RestartAsync();
+
+        Assert.True(await fixture.Indexes.ExistsAsync(fixture.Profile.IndexFullName));
+        Assert.Equal("original", Assert.Single((await fixture.Search.SearchAsync(fixture.Profile, "coastline", 0, 10)).ContentItemIds));
+        Assert.False(Directory.Exists(paths.IndexDirectory + ".replaced"));
+        Assert.True((await fixture.Schemas.ReadAsync(paths.SchemaPath)).Fields.Count > 0);
+    }
+
+    [Theory]
+    [InlineData("segments_1.tmp")]
+    [InlineData("segments_1.pending")]
+    public async Task ALeftoverCommitFileIsNotAnIndex(string leftover)
+    {
+        await using var fixture = new ProviderFixture();
+        Assert.True(await fixture.Indexes.CreateAsync(fixture.Profile));
+        await fixture.RestartAsync();
+        var paths = fixture.Paths.Resolve(fixture.Profile.IndexFullName);
+        foreach (string file in Directory.GetFiles(paths.IndexDirectory))
+            File.Delete(file);
+        await File.WriteAllTextAsync(Path.Combine(paths.IndexDirectory, leftover), "", TestContext.Current.CancellationToken);
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => fixture.Handles.WithSearcherAsync(paths, _ => true));
+        Assert.False(await fixture.Indexes.ExistsAsync(fixture.Profile.IndexFullName));
+        Assert.True(File.Exists(Path.Combine(paths.IndexDirectory, leftover)));
     }
 
     [Theory]
@@ -563,6 +612,64 @@ public sealed class ProviderIntegrationTests
         var page = await fixture.Search.SearchAsync(fixture.Profile, "東京", 300, 3);
         Assert.Equal(303, page.TotalCount);
         Assert.Equal(new[] { "paged-297", "paged-298", "paged-299" }, page.ContentItemIds);
+    }
+
+    [Fact]
+    public async Task SearchCountsAndRanksEachContentItemOnce()
+    {
+        await using var fixture = new ProviderFixture();
+        Assert.True(await fixture.Indexes.CreateAsync(fixture.Profile));
+        var random = new Random(20261226); // NOSONAR: S2245, a fixed seed gives the same documents in every run.
+        var versions = new List<DocumentIndex>();
+        for (int i = 0; i < 1_500; i++)
+        {
+            var version = new ContentItemDocumentIndex($"item-{random.Next(500):D3}", $"version-{i:D4}");
+            version.Set("Title", string.Join(' ', Enumerable.Repeat("harbour", random.Next(1, 4)).Append("moors")), DocumentIndexOptions.Store);
+            versions.Add(version);
+        }
+
+        foreach (DocumentIndex[] batch in versions.Chunk(400))
+            Assert.True(await fixture.Documents.AddOrUpdateDocumentsAsync(fixture.Profile, batch));
+        // The first document of an item in the ranking of all documents stands for the item.
+        string[] ranked = await fixture.SearchCompiledAsync(new Rowles.LeanCorpus.Search.Queries.TermQuery("Title", "harbour"), 1_500, byDocumentId: true);
+        string[] expected = [.. ranked.Distinct(StringComparer.Ordinal)];
+        Assert.InRange(expected.Length, 400, 500);
+
+        foreach (int start in new[] { 0, 7, 250, expected.Length - 3, expected.Length })
+        {
+            var page = await fixture.Search.SearchAsync(fixture.Profile, "harbour", start, 10);
+            Assert.True(page.Success);
+            Assert.Equal(expected.Length, page.TotalCount);
+            Assert.Equal(expected.Skip(start).Take(10), page.ContentItemIds);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SearchingWithChangedSettingsWritesNothing(bool empty)
+    {
+        await using var fixture = new ProviderFixture();
+        Assert.True(await fixture.Indexes.CreateAsync(fixture.Profile));
+        if (!empty)
+            Assert.True(await fixture.Documents.AddOrUpdateDocumentsAsync(fixture.Profile, [Article("a", "harbour")]));
+        string schemaPath = fixture.Paths.Resolve(fixture.Profile.IndexFullName).SchemaPath;
+        string before = await File.ReadAllTextAsync(schemaPath, TestContext.Current.CancellationToken);
+        Guid runtime = Assert.Single(fixture.Handles.GetDiagnostics().RuntimeIds);
+
+        fixture.Profile.Put(LeanCorpusIndexProfileMetadataExtensions.EntityName, empty
+            ? new LeanCorpusIndexMetadata { DefaultAnalyser = "keyword" }
+            : new LeanCorpusIndexMetadata { SearchFields = ["Title"] });
+        var result = await fixture.Search.SearchAsync(fixture.Profile, "harbour", 0, 10);
+
+        Assert.True(result.Success);
+        Assert.Equal(empty ? 0 : 1, result.TotalCount);
+        Assert.Equal(before, await File.ReadAllTextAsync(schemaPath, TestContext.Current.CancellationToken));
+        Assert.Equal(runtime, Assert.Single(fixture.Handles.GetDiagnostics().RuntimeIds));
+        // The next write stores the settings.
+        Assert.True(await fixture.Documents.AddOrUpdateDocumentsAsync(fixture.Profile, [Article("b", "harbour")]));
+        Assert.NotEqual(before, await File.ReadAllTextAsync(schemaPath, TestContext.Current.CancellationToken));
+        Assert.True((await fixture.Search.SearchAsync(fixture.Profile, "harbour", 0, 10)).TotalCount > 0);
     }
 
     private static DocumentIndex Article(string id, string title)

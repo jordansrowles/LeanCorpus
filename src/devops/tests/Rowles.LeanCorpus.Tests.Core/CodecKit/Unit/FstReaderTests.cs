@@ -746,4 +746,63 @@ public sealed class FstReaderTests
 
         static void Consume<TItem>(IEnumerable<TItem> items) { foreach (var _ in items) { } }
     }
+
+    [Fact(DisplayName = "Dictionary: A very long key does not overflow the stack")]
+    public void LongKeys_AreCollected()
+    {
+        // The last byte differs, so the walk also has to come back from the bottom.
+        string longKey = "x" + new string('a', 200_000);
+        var reader = FstReader.Open(Build([(longKey + "b", 1), (longKey + "c", 2), ("y", 3)]));
+        List<long> prefixed = [], matching = [], sink = [], containing = [], withoutLineFeeds = [];
+        List<(byte[] Key, long Output)> keys = [];
+
+        reader.CollectOutputsWithPrefix("x"u8, prefixed);
+        reader.CollectIntersectOutputs(new WildcardAutomaton("x*c"), default, matching);
+        reader.CollectIntersectOutputs(new WildcardAutomaton("x*"), default, sink);
+        reader.CollectContainsOutputs(default, "ab"u8, containing);
+        reader.CollectContainsOutputs(default, "xa"u8, withoutLineFeeds, skipLineFeedKeys: true);
+        reader.CollectContainsKeys(default, "ac"u8, keys);
+
+        Assert.Equal([1, 2], prefixed);
+        Assert.Equal([2], matching);
+        Assert.Equal([1, 2], sink);
+        Assert.Equal([1], containing);
+        Assert.Equal([1, 2], withoutLineFeeds);
+        Assert.Equal(longKey + "c", Encoding.UTF8.GetString(Assert.Single(keys).Key));
+    }
+
+    [Fact(DisplayName = "Dictionary: Collecting returns what enumerating every key returns")]
+    public void Collecting_MatchesEnumeration()
+    {
+        var random = new Random(11); // NOSONAR: S2245, repeatable test data, not security.
+        for (int round = 0; round < 40; round++)
+        {
+            var words = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < 150; i++)
+                words.Add(string.Concat(Enumerable.Range(0, random.Next(1, 9)).Select(_ => "ab\nc"[random.Next(4)])));
+            (string Key, long Output)[] entries = [.. words.Select((word, index) => (word, (long)index * 7))];
+            var reader = FstReader.Open(Build(entries));
+
+            foreach (string text in (string[])["a", "ab", "b", "cab", "ca"])
+            {
+                byte[] needle = Encoding.UTF8.GetBytes(text);
+                List<long> prefixed = [], matching = [], containing = [], withoutLineFeeds = [];
+                List<(byte[] Key, long Output)> keys = [];
+                reader.CollectOutputsWithPrefix(needle, prefixed);
+                reader.CollectIntersectOutputs(new WildcardAutomaton($"*{text}?c*"), default, matching);
+                reader.CollectContainsOutputs(default, needle, containing);
+                reader.CollectContainsOutputs(default, needle, withoutLineFeeds, skipLineFeedKeys: true);
+                reader.CollectContainsKeys(default, needle, keys);
+
+                Assert.Equal(Outputs(key => key.StartsWith(text, StringComparison.Ordinal)), prefixed.Order());
+                Assert.Equal(Outputs(key => Rowles.LeanCorpus.Search.Queries.WildcardQuery.Matches(key, $"*{text}?c*")), matching.Order());
+                Assert.Equal(Outputs(key => key.Contains(text, StringComparison.Ordinal)), containing.Order());
+                Assert.Equal(Outputs(key => key.Contains(text, StringComparison.Ordinal) && !key.Contains('\n')), withoutLineFeeds.Order());
+                Assert.Equal(Outputs(key => key.Contains(text, StringComparison.Ordinal)), keys.Select(static hit => hit.Output).Order());
+            }
+
+            IEnumerable<long> Outputs(Func<string, bool> matches)
+                => entries.Where(entry => matches(entry.Key)).Select(static entry => entry.Output).Order();
+        }
+    }
 }

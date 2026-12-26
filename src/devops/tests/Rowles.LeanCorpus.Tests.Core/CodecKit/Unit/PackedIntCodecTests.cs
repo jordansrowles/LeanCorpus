@@ -294,4 +294,16 @@ public sealed class PackedIntCodecTests
         Assert.Throws<InvalidDataException>(() =>
             PackedIntCodec.UnpackDelta(packed.AsSpan(1, bytesWritten - 1), numBits, offset: 1, output));
     }
+
+    [Fact(DisplayName = "Unpack: Input shorter than a block is refused at every width")]
+    public void Unpack_ShortInput_Throws()
+    {
+        var output = new int[PackedIntCodec.BlockSize];
+        for (int numBits = 1; numBits <= 32; numBits++)
+        {
+            int width = numBits;
+            var input = new byte[width * 16 - 1];
+            Assert.Throws<ArgumentException>(() => PackedIntCodec.Unpack(input, width, output));
+        }
+    }
 }

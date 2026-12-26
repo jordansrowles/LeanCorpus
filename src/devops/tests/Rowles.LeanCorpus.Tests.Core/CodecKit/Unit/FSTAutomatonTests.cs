@@ -507,4 +507,13 @@ public sealed class FSTAutomatonTests : IClassFixture<TestDirectoryFixture>
 
         int Walk(string word) => System.Text.Encoding.UTF8.GetBytes(word).Aggregate(automaton.Start, automaton.Step);
     }
+
+    [Fact(DisplayName = "Wildcard: A pattern that would need millions of states is refused by the automaton")]
+    public void Wildcard_TooManyStates_IsRefused()
+    {
+        string pattern = "*a" + new string('?', 24);
+        Assert.Null(WildcardAutomaton.TryCreate(pattern, maxStates: 1024));
+        Assert.NotNull(WildcardAutomaton.TryCreate("*market*", maxStates: 1024));
+        Assert.Throws<ArgumentException>(() => new WildcardAutomaton(pattern));
+    }
 }

@@ -38,7 +38,13 @@ internal static class GeneratorTestHarness
             .Concat(outputCompilation.GetDiagnostics())
             .ToArray();
 
-        return new GeneratorRunResult(generatedSources, allDiagnostics, outputCompilation);
+        var result = new GeneratorRunResult(generatedSources, allDiagnostics, outputCompilation);
+
+        // A test of one line of generated code must not pass while the rest does not compile.
+        if (result.CompilationErrors.Count > 0 && !result.GeneratorDiagnostics.Any(d => d.Severity == DiagnosticSeverity.Error))
+            throw new InvalidOperationException("The generated code does not compile:\n" + string.Join('\n', result.CompilationErrors));
+
+        return result;
     }
 
     private static IReadOnlyList<MetadataReference> BuildReferences()

@@ -21,7 +21,7 @@ internal static class AttributeReader
 
     private const string LeanGeoLocationTypeName = "Rowles.LeanCorpus.Mapping.LeanGeoLocation";
 
-    public static DocumentModel? Read(INamedTypeSymbol typeSymbol, AttributeData documentAttribute, CancellationToken cancellationToken)
+    public static ReadResult Read(INamedTypeSymbol typeSymbol, AttributeData documentAttribute, Compilation compilation, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -48,7 +48,6 @@ internal static class AttributeReader
             ? string.Empty
             : typeSymbol.ContainingNamespace.ToDisplayString();
         string fqn = typeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        bool isPartial = IsPartial(typeSymbol);
         string accessibility = typeSymbol.DeclaredAccessibility switch
         {
             Accessibility.Public => "public",
@@ -56,29 +55,18 @@ internal static class AttributeReader
             _ => "internal",
         };
 
-        if (typeSymbol.ContainingType is not null || typeSymbol.TypeParameters.Length > 0)
+        if (typeSymbol.ContainingType is not null || typeSymbol.TypeParameters.Length > 0 || typeSymbol.IsFileLocal)
         {
             diagnostics.Add(Diagnostic.Create(
                 DiagnosticDescriptors.UnsupportedDocumentTarget,
                 typeSymbol.Locations.FirstOrDefault(),
                 typeSymbol.ToDisplayString()));
 
-            return new DocumentModel(
-                TypeName: typeSymbol.Name,
-                FullyQualifiedTypeName: fqn,
-                Namespace: ns,
-                DocumentName: documentName,
-                StrictSchema: strictSchema,
-                IsValueType: typeSymbol.IsValueType,
-                IsPartial: isPartial,
-                Accessibility: accessibility,
-                Fields: new List<FieldModel>(),
-                Diagnostics: diagnostics,
-                CanGenerateFromStored: false,
-                FromStoredBlockerProperty: typeSymbol.Name);
+            return new ReadResult(null, diagnostics);
         }
 
         var fields = new List<FieldModel>();
+        var locations = new Dictionary<string, Location?>();
 
         foreach (var member in typeSymbol.GetMembers())
         {
@@ -114,25 +102,28 @@ internal static class AttributeReader
             }
 
             var fieldModel = BuildFieldModel(property, fieldAttrs[0], diagnostics);
-            if (fieldModel != null) fields.Add(fieldModel);
-        }
-
-        // Duplicate field names
-        var dupGroups = fields.GroupBy(f => f.FieldName).Where(g => g.Count() > 1).ToList();
-        foreach (var group in dupGroups)
-        {
-            foreach (var dup in group)
+            if (fieldModel != null)
             {
-                diagnostics.Add(Diagnostic.Create(
-                    DiagnosticDescriptors.DuplicateFieldName,
-                    dup.Location,
-                    group.Key, typeSymbol.Name));
+                fields.Add(fieldModel);
+                locations[property.Name] = property.Locations.FirstOrDefault();
             }
         }
-        if (dupGroups.Count > 0)
-        {
-            fields = fields.Where(f => !dupGroups.Any(g => g.Key == f.FieldName)).ToList();
-        }
+
+        // Duplicate field names, counting the two numbers that a geo point is indexed as.
+        var clashes = fields.GroupBy(f => f.FieldName)
+            .Concat(fields.Where(f => f.FieldKind is FieldKind.Numeric or FieldKind.GeoPoint)
+                .SelectMany(f => f.FieldKind == FieldKind.GeoPoint
+                    ? new[] { (Name: f.FieldName + "_lat", Field: f), (Name: f.FieldName + "_lon", Field: f) }
+                    : new[] { (Name: f.FieldName, Field: f) })
+                .GroupBy(pair => pair.Name, pair => pair.Field))
+            .Where(group => group.Count() > 1)
+            .SelectMany(group => group.Select(field => (group.Key, Field: field)))
+            .Distinct()
+            .ToList();
+        foreach (var (name, field) in clashes)
+            diagnostics.Add(Diagnostic.Create(
+                DiagnosticDescriptors.DuplicateFieldName, locations[field.PropertyName], name, typeSymbol.Name));
+        fields.RemoveAll(field => clashes.Any(clash => clash.Field == field));
 
         // FromStoredDocument feasibility: every emitted member must be storable, round-trippable, and assignable.
         bool canFromStored = true;
@@ -151,7 +142,7 @@ internal static class AttributeReader
                 blocker = f.PropertyName;
                 diagnostics.Add(Diagnostic.Create(
                     DiagnosticDescriptors.FromStoredConstructionNotAvailable,
-                    f.Location,
+                    locations[f.PropertyName],
                     typeSymbol.Name, blocker));
                 break;
             }
@@ -177,56 +168,55 @@ internal static class AttributeReader
                 typeSymbol.Name, blocker));
         }
 
-        if (canFromStored)
+        if (canFromStored && !ConstructorSetsRequiredMembers(typeSymbol)
+            && FindUnmappedRequiredMember(typeSymbol, fields) is { } required)
         {
-            var mappedProperties = fields.Select(f => f.PropertyName).ToImmutableHashSet();
-            foreach (var member in typeSymbol.GetMembers())
-            {
-                if (member is not IPropertySymbol property) continue;
-                if (property.IsStatic || mappedProperties.Contains(property.Name)) continue;
-                if (!property.IsRequired) continue;
-
-                canFromStored = false;
-                blocker = property.Name;
-                diagnostics.Add(Diagnostic.Create(
-                    DiagnosticDescriptors.FromStoredConstructionNotAvailable,
-                    property.Locations.FirstOrDefault(),
-                    typeSymbol.Name, blocker));
-                break;
-            }
+            canFromStored = false;
+            blocker = required.Name;
+            diagnostics.Add(Diagnostic.Create(
+                DiagnosticDescriptors.FromStoredConstructionNotAvailable,
+                required.Locations.FirstOrDefault(location => location.IsInSource) ?? typeSymbol.Locations.FirstOrDefault(),
+                typeSymbol.Name, blocker));
         }
 
-        return new DocumentModel(
+        // Engines before 4.4 have no such property.
+        bool hasNumericEncoding = compilation.GetTypeByMetadataName("Rowles.LeanCorpus.Mapping.LeanField`2")
+            ?.GetMembers("NumericEncoding").Length > 0;
+
+        var model = new DocumentModel(
             TypeName: typeSymbol.Name,
             FullyQualifiedTypeName: fqn,
             Namespace: ns,
             DocumentName: documentName,
             StrictSchema: strictSchema,
             IsValueType: typeSymbol.IsValueType,
-            IsPartial: isPartial,
             Accessibility: accessibility,
-            Fields: fields,
-            Diagnostics: diagnostics,
+            Fields: new EquatableList<FieldModel>(fields),
             CanGenerateFromStored: canFromStored,
-            FromStoredBlockerProperty: blocker);
+            FromStoredBlockerProperty: blocker,
+            HasNumericEncodingProperty: hasNumericEncoding);
+        return new ReadResult(model, diagnostics);
     }
 
-    private static bool IsPartial(INamedTypeSymbol symbol)
+    /// <summary>Finds a required property or field that the generated object initialiser would leave out.</summary>
+    private static ISymbol? FindUnmappedRequiredMember(INamedTypeSymbol typeSymbol, List<FieldModel> fields)
     {
-        foreach (var syntaxRef in symbol.DeclaringSyntaxReferences)
+        for (var type = typeSymbol; type is not null; type = type.BaseType)
         {
-            var node = syntaxRef.GetSyntax();
-            if (node is Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax tds)
+            foreach (var member in type.GetMembers())
             {
-                foreach (var mod in tds.Modifiers)
-                {
-                    if (mod.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.PartialKeyword))
-                        return true;
-                }
+                if (member is IPropertySymbol { IsRequired: true } or IFieldSymbol { IsRequired: true }
+                    && !fields.Any(f => f.PropertyName == member.Name))
+                    return member;
             }
         }
-        return false;
+
+        return null;
     }
+
+    private static bool ConstructorSetsRequiredMembers(INamedTypeSymbol typeSymbol)
+        => typeSymbol.InstanceConstructors.Any(ctor => ctor.Parameters.Length == 0
+            && HasAttribute(ctor, "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute"));
 
     private static bool IsLeanFieldAttribute(AttributeData a)
     {
@@ -280,9 +270,12 @@ internal static class AttributeReader
             return null;
         }
 
-        bool isRequired = property.IsRequired
+        // An empty collection leaves nothing in the index, so only the attribute can require one.
+        bool isCollection = property.Type is IArrayTypeSymbol { ElementType.SpecialType: SpecialType.System_String }
+            || ResolveStringShape(UnwrapNullable(property.Type)) is (ValueShape.StringList, true);
+        bool isRequired = !isCollection && (property.IsRequired
             || (property.Type.NullableAnnotation == NullableAnnotation.NotAnnotated && !property.Type.IsValueType && !IsNullableValueType(property.Type))
-            || (property.Type.IsValueType && !IsNullableValueType(property.Type));
+            || (property.Type.IsValueType && !IsNullableValueType(property.Type)));
 
         // attribute-level "Required" overrides
         foreach (var na in attr.NamedArguments)
@@ -320,7 +313,7 @@ internal static class AttributeReader
                 }
                 return new FieldModel(property.Name, fieldName!, propTypeFqn,
                     isText ? FieldKind.Text : FieldKind.String,
-                    shape, NumericKind.None, "None", 0, stored, true, isRequired, isNullable, canAssign, loc);
+                    shape, NumericKind.None, "None", 0, stored, true, isRequired, isNullable, canAssign);
             }
             case LeanNumericAttribute:
             {
@@ -343,6 +336,12 @@ internal static class AttributeReader
                     return null;
                 }
 
+                if (numericKind == NumericKind.Decimal && encoding != "DecimalAsString")
+                {
+                    diagnostics.Add(Diagnostic.Create(DiagnosticDescriptors.InvalidNumericEncoding, loc, property.Name, propTypeFqn, encoding));
+                    return null;
+                }
+
                 // decimal-as-string flips to stored
                 FieldKind fk = (numericKind == NumericKind.Decimal && encoding == "DecimalAsString")
                     ? FieldKind.StoredString
@@ -355,7 +354,7 @@ internal static class AttributeReader
                 }
 
                 return new FieldModel(property.Name, fieldName!, propTypeFqn,
-                    fk, ValueShape.SingleValue, numericKind, encoding, 0, stored, fk == FieldKind.Numeric, isRequired, isNullable, canAssign, loc);
+                    fk, ValueShape.SingleValue, numericKind, encoding, 0, stored, fk == FieldKind.Numeric, isRequired, isNullable, canAssign);
             }
             case LeanVectorAttribute:
             {
@@ -376,7 +375,7 @@ internal static class AttributeReader
                 }
 
                 return new FieldModel(property.Name, fieldName!, propTypeFqn,
-                    FieldKind.Vector, ValueShape.FloatArray, NumericKind.None, "None", dim, true, false, isRequired, isNullable, canAssign, loc);
+                    FieldKind.Vector, ValueShape.FloatArray, NumericKind.None, "None", dim, true, false, isRequired, isNullable, canAssign);
             }
             case LeanGeoPointAttribute:
             {
@@ -386,19 +385,19 @@ internal static class AttributeReader
                     return null;
                 }
                 return new FieldModel(property.Name, fieldName!, propTypeFqn,
-                    FieldKind.GeoPoint, ValueShape.SingleValue, NumericKind.None, "None", 0, true, true, isRequired, isNullable, canAssign, loc);
+                    FieldKind.GeoPoint, ValueShape.SingleValue, NumericKind.None, "None", 0, true, true, isRequired, isNullable, canAssign);
             }
             case LeanStoredAttribute:
             {
                 if (IsString(underlying))
                 {
                     return new FieldModel(property.Name, fieldName!, propTypeFqn,
-                        FieldKind.StoredString, ValueShape.SingleValue, NumericKind.None, "None", 0, true, false, isRequired, isNullable, canAssign, loc);
+                        FieldKind.StoredString, ValueShape.SingleValue, NumericKind.None, "None", 0, true, false, isRequired, isNullable, canAssign);
                 }
                 if (IsByteArray(underlying))
                 {
                     return new FieldModel(property.Name, fieldName!, propTypeFqn,
-                        FieldKind.StoredBinary, ValueShape.ByteArray, NumericKind.None, "None", 0, true, false, isRequired, isNullable, canAssign, loc);
+                        FieldKind.StoredBinary, ValueShape.ByteArray, NumericKind.None, "None", 0, true, false, isRequired, isNullable, canAssign);
                 }
                 diagnostics.Add(Diagnostic.Create(DiagnosticDescriptors.UnsupportedPropertyType, loc, property.Name, propTypeFqn));
                 return null;
@@ -411,7 +410,7 @@ internal static class AttributeReader
     private static (ValueShape Shape, bool Ok) ResolveStringShape(ITypeSymbol type)
     {
         if (IsString(type)) return (ValueShape.SingleValue, true);
-        if (type is IArrayTypeSymbol arr && IsString(arr.ElementType)) return (ValueShape.StringArray, true);
+        if (type is IArrayTypeSymbol { IsSZArray: true } arr && IsString(arr.ElementType)) return (ValueShape.StringArray, true);
         if (type is INamedTypeSymbol named && named.IsGenericType)
         {
             string def = named.ConstructedFrom.ToDisplayString();
@@ -419,16 +418,16 @@ internal static class AttributeReader
                 return (ValueShape.StringList, true);
         }
         // mark as collection-shape error if it looks like a collection
-        if (type.AllInterfaces.Any(i => i.OriginalDefinition.ToDisplayString() == "System.Collections.Generic.IEnumerable<T>"))
+        if (type is IArrayTypeSymbol || type.AllInterfaces.Any(i => i.OriginalDefinition.ToDisplayString() == "System.Collections.Generic.IEnumerable<T>"))
             return (ValueShape.StringList, false);
         return (ValueShape.SingleValue, false);
     }
 
     private static bool IsString(ITypeSymbol t) => t.SpecialType == SpecialType.System_String;
     private static bool IsByteArray(ITypeSymbol t)
-        => t is IArrayTypeSymbol arr && arr.ElementType.SpecialType == SpecialType.System_Byte;
+        => t is IArrayTypeSymbol { IsSZArray: true } arr && arr.ElementType.SpecialType == SpecialType.System_Byte;
     private static bool IsFloatArray(ITypeSymbol t)
-        => t is IArrayTypeSymbol arr && arr.ElementType.SpecialType == SpecialType.System_Single;
+        => t is IArrayTypeSymbol { IsSZArray: true } arr && arr.ElementType.SpecialType == SpecialType.System_Single;
 
     private static NumericKind ClassifyNumeric(ITypeSymbol t)
     {

@@ -503,4 +503,100 @@ public sealed class AddIndexesTests : IClassFixture<TestDirectoryFixture>
         var rangeResults = searcher.Search(new RangeQuery("val", 0.0, 99.0), n, TestContext.Current.CancellationToken);
         Assert.Equal(100, rangeResults.TotalHits);
     }
+
+    /// <summary>
+    /// A rolled-back import leaves nothing behind that limits later documents or imports.
+    /// </summary>
+    [Fact(DisplayName = "AddIndexes: A rolled-back import does not keep its vector dimensions")]
+    public void AddIndexes_RolledBack_ReleasesVectorDimensions()
+    {
+        var eight = new MMapDirectory(SubDir("add_rollback_eight"));
+        var sixteen = new MMapDirectory(SubDir("add_rollback_sixteen"));
+        var target = new MMapDirectory(SubDir("add_rollback_target"));
+        WriteVectors(eight, ("v", 8));
+        WriteVectors(sixteen, ("v", 16));
+
+        using (var writer = new IndexWriter(target, new IndexWriterConfig()))
+        {
+            writer.AddDocument(VectorDocument(("kept", 4)));
+            writer.Commit();
+
+            writer.AddIndexes(eight);
+            writer.PrepareCommit();
+            writer.Rollback();
+            writer.AddIndexes(sixteen);
+            writer.Commit();
+            Assert.Throws<ArgumentException>(() => writer.AddIndexes(eight));
+            Assert.Throws<ArgumentException>(() => writer.AddDocument(VectorDocument(("kept", 5))));
+        }
+
+        using var searcher = new IndexSearcher(target);
+        Assert.Equal(2, searcher.Count(new MatchAllDocsQuery()));
+    }
+
+    /// <summary>
+    /// Documents and imports added after the prepare survive a rollback, and so do their dimensions.
+    /// </summary>
+    [Theory(DisplayName = "AddIndexes: A rollback keeps the vector dimensions still in use")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AddIndexes_RolledBack_KeepsDimensionsInUse(bool importAgain)
+    {
+        var eight = new MMapDirectory(SubDir("add_rollback_used_eight_" + importAgain));
+        var sixteen = new MMapDirectory(SubDir("add_rollback_used_sixteen_" + importAgain));
+        var target = new MMapDirectory(SubDir("add_rollback_used_target_" + importAgain));
+        WriteVectors(eight, ("v", 8));
+        WriteVectors(sixteen, ("v", 16));
+
+        using (var writer = new IndexWriter(target, new IndexWriterConfig()))
+        {
+            writer.AddIndexes(eight);
+            writer.PrepareCommit();
+            if (importAgain)
+                writer.AddIndexes(eight);
+            else
+                writer.AddDocument(VectorDocument(("v", 8)));
+            writer.Rollback();
+
+            Assert.Throws<ArgumentException>(() => writer.AddIndexes(sixteen));
+            Assert.Throws<ArgumentException>(() => writer.AddDocument(VectorDocument(("v", 16))));
+            writer.Commit();
+        }
+
+        using var searcher = new IndexSearcher(target);
+        Assert.Equal(1, searcher.Count(new MatchAllDocsQuery()));
+    }
+
+    /// <summary>A segment can be merged only once, so naming it twice is refused before anything is opened.</summary>
+    [Fact(DisplayName = "Merging: A segment listed twice is refused")]
+    public void Merge_SegmentListedTwice_IsRefused()
+    {
+        var directory = new MMapDirectory(SubDir("merge_twice"));
+        WriteVectors(directory, ("v", 8));
+        var segment = Assert.Single(IndexRecovery.RecoverLatestCommit(directory.DirectoryPath, cleanupOrphans: false)!.SegmentInfos);
+        string[] before = [.. System.IO.Directory.GetFiles(directory.DirectoryPath).Order(StringComparer.Ordinal)];
+
+        int ordinal = 50;
+        var failure = Assert.Throws<ArgumentException>(() => new SegmentMerger(directory, new TieredMergePolicy(10)).MergeAll([segment, segment], ref ordinal));
+
+        Assert.Contains(segment.SegmentId, failure.Message, StringComparison.Ordinal);
+        Assert.Equal(50, ordinal);
+        Assert.Equal(before, System.IO.Directory.GetFiles(directory.DirectoryPath).Order(StringComparer.Ordinal));
+        Assert.Equal(0, directory.GetOwnedResourceSnapshot().Inputs);
+    }
+
+    private static void WriteVectors(MMapDirectory directory, params (string Field, int Dimension)[] fields)
+    {
+        using var writer = new IndexWriter(directory, new IndexWriterConfig());
+        writer.AddDocument(VectorDocument(fields));
+        writer.Commit();
+    }
+
+    private static LeanDocument VectorDocument(params (string Field, int Dimension)[] fields)
+    {
+        var document = new LeanDocument();
+        foreach (var (field, dimension) in fields)
+            document.Add(new VectorField(field, new ReadOnlyMemory<float>([.. Enumerable.Range(1, dimension).Select(static i => (float)i)])));
+        return document;
+    }
 }

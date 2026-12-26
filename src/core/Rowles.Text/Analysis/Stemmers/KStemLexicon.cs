@@ -31,7 +31,7 @@ public sealed class KStemLexicon : IKStemLexicon
     /// <inheritdoc/>
     public bool Contains(ReadOnlySpan<char> word)
     {
-        Span<char> lowered = stackalloc char[word.Length];
+        Span<char> lowered = word.Length <= 128 ? stackalloc char[word.Length] : new char[word.Length];
         word.ToLowerInvariant(lowered);
         var lookup = _words.GetAlternateLookup<ReadOnlySpan<char>>();
         return lookup.Contains(lowered);

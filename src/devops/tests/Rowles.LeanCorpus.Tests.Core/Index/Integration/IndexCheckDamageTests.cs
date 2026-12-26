@@ -163,6 +163,112 @@ public sealed class IndexCheckDamageTests(TestDirectoryFixture fixture) : IClass
         Assert.Contains("out of order", issue.Message, StringComparison.Ordinal);
     }
 
+    [Theory(DisplayName = "Index check: A wrong dividing value of a number tree is reported")]
+    [InlineData(".bkd", -1d)]
+    [InlineData(".bkd", 1e6)]
+    [InlineData(".bkdl", -1d)]
+    [InlineData(".bkdl", 1e6)]
+    public void WrongDividingValue_IsReported(string extension, double wrong)
+    {
+        const int documents = 2_000; // More than one leaf holds.
+        string template = Path.Combine(fixture.Path, $"divide{extension}{wrong}");
+        using (var directory = new MMapDirectory(template))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        {
+            for (int id = 0; id < documents; id++)
+            {
+                var document = new LeanDocument();
+                document.Add(extension == ".bkd" ? new NumericField("price", id) : new Int64Field("price", id));
+                writer.AddDocument(document);
+            }
+            writer.Commit();
+        }
+        OldIndexFormat.RemoveFileRecords(template);
+        Assert.Empty(Check(template, new IndexCheckOptions { Deep = true }));
+
+        string path = Damage(template, "seg_0" + extension, compound: false, body =>
+        {
+            // The root of the only field: its marker, then the middle value.
+            long middle = extension == ".bkd" ? BitConverter.DoubleToInt64Bits(documents / 2) : documents / 2;
+            int at = body.AsSpan().IndexOf((byte[])[0, .. BitConverter.GetBytes(middle)]) + 1;
+            Assert.True(at > 0);
+            BitConverter.GetBytes(extension == ".bkd" ? BitConverter.DoubleToInt64Bits(wrong) : (long)wrong).CopyTo(body, at);
+            return body;
+        });
+
+        var issue = Assert.Single(Check(path, new IndexCheckOptions { Deep = true }));
+        Assert.Equal((IndexCheckIssueCodes.NumericIndexReadFailure, "seg_0" + extension), (issue.Code, issue.FileName));
+    }
+
+    [Fact(DisplayName = "Index check: A centre that the check accepts as rounding does not fail a search at a pole")]
+    public void CentreJustPastThePole_CanBeSearched()
+    {
+        string template = Path.Combine(fixture.Path, "pole");
+        using (var directory = new MMapDirectory(template))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        {
+            var document = new LeanDocument();
+            document.Add(new StringField("id", "1"));
+            document.Add(new LatLonShapeField("area", new GeoPoint(90, 0)));
+            writer.AddDocument(document);
+            writer.Commit();
+        }
+        OldIndexFormat.RemoveFileRecords(template);
+        int changed = 0;
+        string path = Damage(template, "seg_0.dvg", compound: false, body =>
+        {
+            // The sum of the latitudes: every double that is nearly ninety.
+            for (int at = 0; at <= body.Length - sizeof(double); at++)
+            {
+                if (BitConverter.ToDouble(body, at) is not (> 89.999999 and < 90.000001))
+                    continue;
+                BitConverter.GetBytes(90.0000001).CopyTo(body, at);
+                changed++;
+            }
+            return body;
+        });
+        Assert.InRange(changed, 1, 4);
+
+        Assert.Empty(Check(path, new IndexCheckOptions { Deep = true }));
+        using var damaged = new MMapDirectory(path);
+        using var searcher = new IndexSearcher(damaged);
+        var (_, results) = searcher.SearchWithAggregations(new MatchAllDocsQuery(), 1, [new GeoCentroidAggregationRequest("centre", "area")], TestContext.Current.CancellationToken);
+        Assert.Equal(90, Assert.IsType<GeoCentroidAggregationResult>(Assert.Single(results)).Centroid!.Value.Latitude);
+    }
+
+    [Fact(DisplayName = "Index check: A norms file that counts fewer fields than it holds is reported")]
+    public void MissingNormsField_IsReported()
+    {
+        string template = Path.Combine(fixture.Path, "norms-count");
+        Build(template);
+        string path = Damage(template, "seg_0.nrm", compound: false, static body =>
+        {
+            Assert.InRange(body[0], 1, 0x7F); // The number of fields, in seven-bit groups.
+            body[0]--;
+            return body;
+        });
+
+        var issue = Assert.Single(Check(path, new IndexCheckOptions { Deep = true }));
+        Assert.Equal((IndexCheckIssueCodes.NormsReadFailure, "seg_0.nrm"), (issue.Code, issue.FileName));
+    }
+
+    [Fact(DisplayName = "Index check: A term dictionary that counts no terms but holds some is reported")]
+    public void DictionaryCountingNoTerms_IsReported()
+    {
+        string template = Path.Combine(fixture.Path, "terms-none");
+        Build(template);
+        string path = Damage(template, "seg_0.dic", compound: false, static body =>
+        {
+            int count = 4;
+            while (body[count++] >= 0x80) { }
+            Assert.InRange(body[count], 1, 0x7F);
+            body[count] = 0;
+            return body;
+        });
+
+        Assert.Contains(Check(path, new IndexCheckOptions { VerifyPostings = true }), static issue => issue.FileName == "seg_0.dic");
+    }
+
     [Fact(DisplayName = "Index check: A term dictionary with fewer terms than it records is reported")]
     public void MissingTerm_IsReported()
     {

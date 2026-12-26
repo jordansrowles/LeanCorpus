@@ -24,7 +24,7 @@ foreach (var suggestion in suggestions)
 {
     Console.WriteLine(
         $"{suggestion.Term} " +
-        $"(distance={suggestion.Distance}, df={suggestion.DocFreq})");
+        $"(distance={suggestion.EditDistance}, df={suggestion.DocFrequency})");
 }
 ```
 
@@ -45,19 +45,11 @@ var second = DidYouMeanSuggester.Suggest(
 Console.WriteLine($"{spell.TermCount} indexed terms");
 ```
 
-`SpellIndex.Build` aggregates unique terms and document frequencies across segments. Building costs roughly the unique-term count multiplied by average term length, so rebuild it only after a searcher refresh whose new terms matter to suggestions.
+`SpellIndex.Build` aggregates and sorts the unique terms and document frequencies of all segments, so rebuild it only after a searcher refresh whose new terms matter to suggestions.
 
 ## Candidate algorithm
 
-The index maps character trigrams to term ordinals. At query time it:
-
-1. extracts distinct query trigrams;
-2. uses trigram overlap to reject unlikely terms;
-3. rejects candidates whose length differs by more than `maxEdits`;
-4. calculates bounded Levenshtein distance;
-5. ranks surviving terms by frequency and distance.
-
-Queries shorter than three characters have no trigrams, so they fall back to scanning terms that pass the length check.
+The index holds the sorted terms of the field. A lookup finds every term within `maxEdits`: it compares the query with the terms in order, shares the work for terms that start alike, and looks up the rest directly once a start has used all the edits. It then ranks what it found by frequency and distance.
 
 ## Tuning
 
@@ -82,6 +74,6 @@ For multi-word input, analyse the query first and correct individual terms. Pres
 
 ## Language limitations
 
-Character trigrams and Levenshtein distance are most predictable for alphabetic terms. They do not model keyboard layout, phonetics, word segmentation, or language morphology.
+Levenshtein distance is most predictable for alphabetic terms. It does not model keyboard layout, phonetics, word segmentation, or language morphology.
 
 CJK behaviour depends heavily on tokenisation. A spelling index built from individual ideographs or short n-grams can produce a large, low-signal candidate set. Test the chosen [tokeniser](../analysis/02-tokenisers.md) and consider a language-specific suggestion service when character edits are not a useful error model.

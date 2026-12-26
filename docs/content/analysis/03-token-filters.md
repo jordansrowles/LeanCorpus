@@ -142,8 +142,8 @@ Character filters transform the complete input before tokenisation:
 
 | Filter | Use |
 |---|---|
-| `HtmlStripCharFilter` | Removes HTML markup |
-| `MappingCharFilter` | Applies string mappings |
+| `HtmlStripCharFilter` | Replaces tags and comments by a space, and entities such as `&eacute;` by their characters. A `<` that starts no tag stays. |
+| `MappingCharFilter` | Replaces strings, all in one pass. The longest match counts, and a replacement is not mapped again. |
 | `PatternReplaceCharFilter` | Applies a regular expression replacement |
 
 Attach them through `IndexWriterConfig.CharFilters`. Each `ICharFilter.Filter` returns a `CharFilterResult` containing transformed text and a map from transformed UTF-16 offsets back to the input. LeanCorpus composes these maps across configured filters and indexes token offsets against the original field value.

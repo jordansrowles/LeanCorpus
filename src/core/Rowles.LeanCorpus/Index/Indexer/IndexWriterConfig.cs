@@ -169,6 +169,27 @@ public sealed class IndexWriterConfig
     public Dictionary<string, IAnalyser> FieldAnalysers { get; set; } = new();
 
     /// <summary>
+    /// Returns the analyser overrides of <see cref="Schema"/> and <see cref="FieldAnalysers"/>.
+    /// An entry in <see cref="FieldAnalysers"/> wins when a field has both.
+    /// </summary>
+    internal Dictionary<string, IAnalyser> GetEffectiveFieldAnalysers()
+    {
+        var analysers = new Dictionary<string, IAnalyser>(FieldAnalysers.Count, StringComparer.Ordinal);
+        if (Schema is { } schema)
+        {
+            foreach (var (field, mapping) in schema.Mappings)
+            {
+                if (mapping.Analyser is { } analyser)
+                    analysers[field] = analyser;
+            }
+        }
+
+        foreach (var (field, analyser) in FieldAnalysers)
+            analysers[field] = analyser;
+        return analysers;
+    }
+
+    /// <summary>
     /// Whether the writer records a changed analysis identity instead of refusing it. Default:
     /// <see langword="false"/>.
     /// </summary>
@@ -375,8 +396,9 @@ public sealed class IndexWriterConfig
 
     /// <summary>
     /// Maximum number of unmerged segments before AddDocument schedules a background merge
-    /// and blocks until it completes. Provides backpressure to prevent unbounded segment
-    /// accumulation. Default: 0 (disabled).
+    /// and blocks until it completes, however long that takes. Provides backpressure to prevent
+    /// unbounded segment accumulation. AddDocument goes on without waiting when the merge policy
+    /// finds nothing to merge, or while a commit is prepared. Default: 0 (disabled).
     /// </summary>
     public int MergeThrottleSegments { get; set; }
 
@@ -440,9 +462,13 @@ public sealed class IndexWriterConfig
     /// <summary>
     /// Minimum number of seconds to retain soft-deleted documents before they are eligible
     /// for physical reclamation during a merge. Only used when <see cref="SoftDeletesEnabled"/>
-    /// is <c>true</c>. Default: 86400 (24 hours).
+    /// is <c>true</c>: a writer without soft deletes keeps every document that was soft-deleted earlier.
+    /// Default: 86400 (24 hours).
     /// </summary>
     public double SoftDeleteRetentionSeconds { get; set; } = 86400.0;
+
+    /// <summary>The retention that merges apply. Without soft deletes, none that exist may expire.</summary>
+    internal double EffectiveSoftDeleteRetentionSeconds => SoftDeletesEnabled ? SoftDeleteRetentionSeconds : double.PositiveInfinity;
 
     /// <summary>
     /// Validates that property values are individually sensible and mutually consistent.
@@ -519,7 +545,7 @@ public sealed class IndexWriterConfig
         if (MergeThreshold < 2)
             throw new ArgumentException("MergeThreshold must be at least 2.", nameof(MergeThreshold));
 
-        if (SoftDeletesEnabled && SoftDeleteRetentionSeconds <= 0)
+        if (SoftDeletesEnabled && !(SoftDeleteRetentionSeconds > 0))
             throw new ArgumentException(
                 "SoftDeleteRetentionSeconds must be positive when SoftDeletesEnabled is true.",
                 nameof(SoftDeleteRetentionSeconds));

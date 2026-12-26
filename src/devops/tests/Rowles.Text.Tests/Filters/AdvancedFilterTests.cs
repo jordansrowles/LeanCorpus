@@ -70,6 +70,39 @@ public sealed class AdvancedFilterTests
         Assert.Equal([1, 0], tokens.Select(static token => token.PositionIncrement));
     }
 
+    [Theory(DisplayName = "Metaphone Filter: Words Get The Code Of Their Sound")]
+    [InlineData("ghost", "KST")]
+    [InlineData("night", "NT")]
+    [InlineData("high", "H")]
+    [InlineData("daughter", "TTR")]
+    [InlineData("why", "W")]
+    [InlineData("who", "W")]
+    [InlineData("white", "WT")]
+    [InlineData("school", "SKL")]
+    [InlineData("science", "SNS")]
+    [InlineData("church", "XRX")]
+    [InlineData("cyan", "SYN")]
+    [InlineData("bridge", "BRJ")]
+    [InlineData("match", "MX")]
+    [InlineData("knight", "NT")]
+    [InlineData("wright", "RT")]
+    [InlineData("thames", "0MS")]
+    [InlineData("phone", "FN")]
+    [InlineData("signal", "SNL")]
+    [InlineData("xavier", "SFR")]
+    [InlineData("lamb", "LM")]
+    [InlineData("quick", "KK")]
+    [InlineData("station", "STXN")]
+    [InlineData("aesop", "ESP")]
+    [InlineData("windsor", "WNTSR")]
+    public void MetaphoneFilter_GivesTheCodeOfTheSound(string word, string code)
+    {
+        var sink = new MaterialisingTokenSink();
+        new MetaphoneFilter(inject: false).Apply(word, 0, word.Length, Token.DefaultType, 1, null, sink);
+
+        Assert.Equal(code, Assert.Single(sink.Tokens).Text);
+    }
+
     [Fact(DisplayName = "Phonetic Alternates Filter: Emits Alternates At Same Position")]
     public void PhoneticAlternatesFilter_EmitsAlternatesAtSamePosition()
     {
