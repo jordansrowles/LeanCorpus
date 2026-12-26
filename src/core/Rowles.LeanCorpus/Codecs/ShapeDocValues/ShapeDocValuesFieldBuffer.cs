@@ -1,3 +1,4 @@
+using System.Buffers;
 using Rowles.LeanCorpus.Index.Segment;
 using Rowles.LeanCorpus.Search.Spatial.Internal;
 
@@ -5,17 +6,18 @@ namespace Rowles.LeanCorpus.Codecs.ShapeDocValues;
 
 internal sealed class ShapeDocValuesFieldBuffer : IDisposable
 {
-    private readonly ShapePrimitiveByteBuffer _primitiveBytes = new();
+    private readonly ShapePrimitiveByteBuffer _primitiveBytes;
     private readonly List<ShapeDocValuesRecord> _records = [];
     private List<byte[]>? _rawRecords;
 
-    internal ShapeDocValuesFieldBuffer(string fieldName, SpatialFieldKind kind)
+    internal ShapeDocValuesFieldBuffer(string fieldName, SpatialFieldKind kind, ArrayPool<byte>? pool = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(fieldName);
         if (kind is not (SpatialFieldKind.GeoShape or SpatialFieldKind.XYShape))
             throw new ArgumentOutOfRangeException(nameof(kind), kind, "Shape DocValues require a GeoShape or XYShape field.");
         FieldName = fieldName;
         Kind = kind;
+        _primitiveBytes = new ShapePrimitiveByteBuffer(pool: pool);
     }
 
     internal string FieldName { get; }

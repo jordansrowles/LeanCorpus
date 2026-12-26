@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Buffers;
 using Rowles.LeanCorpus.Analysis;
@@ -12,6 +13,7 @@ using Rowles.LeanCorpus.Index.Segment;
 using Rowles.LeanCorpus.Search.Geo;
 using Rowles.LeanCorpus.Search.Spatial.Internal;
 using Rowles.LeanCorpus.Search.XY;
+using Rowles.LeanCorpus.Util;
 
 namespace Rowles.LeanCorpus.Index.Indexer;
 
@@ -103,6 +105,7 @@ internal sealed class DocumentsWriterPerThread : IDisposable
     // The last position of each text field, and the document it belongs to. Another value of the field in the same
     // document continues from there.
     private readonly Dictionary<string, (int DocId, int Position)> _lastTextPositions = new(StringComparer.Ordinal);
+    private const int ListObjectBytes = 32;
     private long _estimatedRamBytes;
     private long _packedBkdAllocatedBytes;
     private long _preparedSpatialAllocatedBytes;
@@ -218,7 +221,7 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(fieldName);
         if (!PackedBkdFields.TryGetValue(fieldName, out var buffer))
         {
-            buffer = new PackedBkdFieldBuffer(config);
+            buffer = new PackedBkdFieldBuffer(config, _shapePrimitivePool);
             PackedBkdFields.Add(fieldName, buffer);
             FieldNames.Add(fieldName);
             Interlocked.Add(ref _packedBkdAllocatedBytes, buffer.AllocatedBytes);
@@ -323,7 +326,7 @@ internal sealed class DocumentsWriterPerThread : IDisposable
 
         if (!ShapeDocValuesFields.TryGetValue(prepared.FieldName, out ShapeDocValuesFieldBuffer? buffer))
         {
-            buffer = new ShapeDocValuesFieldBuffer(prepared.FieldName, prepared.FieldKind);
+            buffer = new ShapeDocValuesFieldBuffer(prepared.FieldName, prepared.FieldKind, _shapePrimitivePool);
             ShapeDocValuesFields.Add(prepared.FieldName, buffer);
         }
         else if (buffer.Kind != prepared.FieldKind)
@@ -513,8 +516,7 @@ internal sealed class DocumentsWriterPerThread : IDisposable
     private void CountDocument(long sequence)
     {
         DocCount++;
-        DocSequences.Add(sequence);
-        _estimatedRamBytes += 32; // per-doc overhead
+        AddCounted(DocSequences, sequence);
     }
 
     /// <summary>Prepares every shape value before document buffers are mutated.</summary>
@@ -583,7 +585,7 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         int localDocId = DocCount;
         Span<byte> packedGeoPoint = stackalloc byte[2 * PackedBkdConfig.FixedBytesPerDimension];
         Span<byte> geoPointDocValue = stackalloc byte[GeoPointDocValues.ValueLength];
-        StoredDocStarts.Add(StoredFieldIds.Count);
+        AddCounted(StoredDocStarts, StoredFieldIds.Count);
 
         for (int fieldIndex = 0; fieldIndex < doc.Fields.Count; fieldIndex++)
         {
@@ -596,7 +598,6 @@ internal sealed class DocumentsWriterPerThread : IDisposable
                     if (tf.IsStored)
                     {
                         AppendStored(tf.Name, StoredFieldValue.FromString(tf.Value), mirrorStringToBinaryDocValues: false, storeDocValues: tf.StoreDocValues);
-                        _estimatedRamBytes += tf.Value.Length * 2 + 64;
                     }
                     break;
                 case StringField sf:
@@ -605,7 +606,6 @@ internal sealed class DocumentsWriterPerThread : IDisposable
                     if (sf.IsStored)
                     {
                         AppendStored(sf.Name, StoredFieldValue.FromString(sf.Value), storeDocValues: false);
-                        _estimatedRamBytes += sf.Value.Length * 2 + 64;
                     }
                     if ((sf.DocValues & StringDocValues.Binary) != 0)
                         AddBinaryDocValue(sf.Name, localDocId, sf.Value);
@@ -617,7 +617,6 @@ internal sealed class DocumentsWriterPerThread : IDisposable
                     {
                         var storedValue = nf.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
                         AppendStored(nf.Name, StoredFieldValue.FromString(storedValue), storeDocValues: nf.StoreDocValues);
-                        _estimatedRamBytes += 48;
                     }
                     break;
                 case Int64Field lf:
@@ -627,23 +626,19 @@ internal sealed class DocumentsWriterPerThread : IDisposable
                     {
                         var storedValue = lf.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
                         AppendStored(lf.Name, StoredFieldValue.FromString(storedValue), storeDocValues: lf.StoreDocValues);
-                        _estimatedRamBytes += 48;
                     }
                     break;
                 case StoredField sf:
                     AppendStored(sf.Name, StoredFieldValue.FromString(sf.Value), storeDocValues: sf.StoreDocValues);
-                    _estimatedRamBytes += sf.Value.Length * 2 + 64;
                     break;
                 case BinaryField bf:
                     AppendStored(bf.Name, StoredFieldValue.FromBinary(bf.Value.Span), storeDocValues: bf.StoreDocValues);
-                    _estimatedRamBytes += bf.Value.Length + 64;
                     break;
                 case InetAddressField ipf:
                     AppendStored(
                         ipf.Name,
                         StoredFieldValue.FromBinary(ipf.Value.Span),
                         storeDocValues: ipf.StoreDocValues);
-                    _estimatedRamBytes += ipf.Value.Length + 64;
                     break;
                 case VectorField vf:
                     TrackFieldBoost(vf.Name, localDocId, vf.Boost);
@@ -670,7 +665,6 @@ internal sealed class DocumentsWriterPerThread : IDisposable
                     if (gf.IsStored)
                     {
                         AppendStored(gf.Name, StoredFieldValue.FromString(gf.Value), storeDocValues: gf.StoreDocValues);
-                        _estimatedRamBytes += gf.Value.Length * 2 + 64;
                     }
                     break;
                 case XYPointField xy:
@@ -859,13 +853,17 @@ internal sealed class DocumentsWriterPerThread : IDisposable
     {
         if (!_storedFieldNameToId.TryGetValue(name, out int id))
             id = NumberStoredField(name);
-        StoredFieldIds.Add(id);
-        StoredValues.Add(value);
+        AddCounted(StoredFieldIds, id);
+        AddCounted(StoredValues, value);
+        _estimatedRamBytes += value.IsBinary
+            ? RetainedSize.OfArray(value.BinaryValue?.Length ?? 0, sizeof(byte))
+            : RetainedSize.OfString(value.StringValue);
         if (storeDocValues)
         {
             if (value.IsBinary)
             {
-                AddBinaryDocValue(name, DocCount, value.BinaryValue ?? []);
+                // Both columns hold the same copy, which was counted above.
+                AddMultiValue(BinaryDocValues, name, DocCount, value.BinaryValue ?? []);
             }
             else if (mirrorStringToBinaryDocValues && value.StringValue is not null)
             {
@@ -956,18 +954,20 @@ internal sealed class DocumentsWriterPerThread : IDisposable
                 dvList = new List<string?>();
                 SortedDocValues[fieldName] = dvList;
             }
-            SetPadded(dvList, docId, value, IntPtr.Size);
+            SetPadded(dvList, docId, value);
         }
         if ((docValues & StringDocValues.SortedSet) != 0)
-            AddSortedSetDocValue(fieldName, docId, value);
-        _estimatedRamBytes += value.Length * 2 + 16;
+            AddMultiValue(SortedSetDocValues, fieldName, docId, value);
+        // A stored value is the same string and is counted there as well: too much is safer than too little.
+        if ((docValues & (StringDocValues.Sorted | StringDocValues.SortedSet)) != 0)
+            _estimatedRamBytes += RetainedSize.OfString(value);
     }
 
     /// <summary>
     /// Sets the value of a document in a column that has a place for every document. The places are counted
     /// too: with many fields that few documents have, they take far more memory than the values.
     /// </summary>
-    private void SetPadded<T>(List<T> column, int docId, T value, int placeBytes)
+    private void SetPadded<T>(List<T> column, int docId, T value)
     {
         int before = column.Capacity;
         int count = column.Count;
@@ -977,7 +977,43 @@ internal sealed class DocumentsWriterPerThread : IDisposable
             CollectionsMarshal.AsSpan(column)[count..].Clear();
         }
         column[docId] = value;
-        _estimatedRamBytes += (long)(column.Capacity - before) * placeBytes;
+        _estimatedRamBytes += (long)(column.Capacity - before) * Unsafe.SizeOf<T>();
+    }
+
+    /// <summary>Adds to a list and counts the places it gets, not only the one that is used.</summary>
+    private void AddCounted<T>(List<T> list, T item)
+    {
+        int before = list.Capacity;
+        list.Add(item);
+        _estimatedRamBytes += (long)(list.Capacity - before) * Unsafe.SizeOf<T>();
+    }
+
+    /// <summary>Sets the value of a document and counts the places the dictionary gets.</summary>
+    private void SetCounted<T>(Dictionary<int, T> values, int docId, T value)
+    {
+        int before = values.Capacity;
+        values[docId] = value;
+        _estimatedRamBytes += (long)(values.Capacity - before) * (Unsafe.SizeOf<DictionaryEntry<T>>() + sizeof(int));
+    }
+
+    /// <summary>The layout of an entry in <see cref="Dictionary{TKey, TValue}"/>, which also has one bucket for each.</summary>
+    private readonly record struct DictionaryEntry<T>(uint HashCode, int Next, int Key, T Value);
+
+    /// <summary>Adds a value to a column in which a document can have several.</summary>
+    private void AddMultiValue<T>(Dictionary<string, Dictionary<int, List<T>>> columns, string fieldName, int docId, T value)
+    {
+        if (!columns.TryGetValue(fieldName, out var column))
+            columns[fieldName] = column = [];
+
+        if (!column.TryGetValue(docId, out var values))
+        {
+            // Most documents have one value, and an ordinary list starts with room for four.
+            values = new List<T>(1);
+            SetCounted(column, docId, values);
+            _estimatedRamBytes += ListObjectBytes + RetainedSize.OfArray(1, Unsafe.SizeOf<T>());
+        }
+
+        AddCounted(values, value);
     }
 
     private void IndexNumericField(string fieldName, double value, int docId, bool storeDocValues = true, bool keepEarlierValues = true)
@@ -990,7 +1026,7 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         }
         if (keepEarlierValues && fieldMap.TryGetValue(docId, out double earlier))
             AddExtraPoint(NumericExtraPoints, fieldName, docId, earlier);
-        fieldMap[docId] = value;
+        SetCounted(fieldMap, docId, value);
 
         if (storeDocValues)
         {
@@ -999,52 +1035,16 @@ internal sealed class DocumentsWriterPerThread : IDisposable
                 dvList = new List<double>();
                 NumericDocValues[fieldName] = dvList;
             }
-            SetPadded(dvList, docId, value, sizeof(double));
-            AddSortedNumericDocValue(fieldName, docId, value);
+            SetPadded(dvList, docId, value);
+            AddMultiValue(SortedNumericDocValues, fieldName, docId, value);
         }
-        _estimatedRamBytes += 24;
-    }
-
-    private void AddSortedSetDocValue(string fieldName, int docId, string value)
-    {
-        if (!SortedSetDocValues.TryGetValue(fieldName, out var fieldMap))
-        {
-            fieldMap = new Dictionary<int, List<string>>();
-            SortedSetDocValues[fieldName] = fieldMap;
-        }
-
-        if (!fieldMap.TryGetValue(docId, out var values))
-        {
-            values = [];
-            fieldMap[docId] = values;
-        }
-
-        values.Add(value);
     }
 
     private void AddExtraPoint<T>(Dictionary<string, List<(int DocId, T Value)>> extras, string fieldName, int docId, T value)
     {
         if (!extras.TryGetValue(fieldName, out var points))
             extras[fieldName] = points = [];
-        points.Add((docId, value));
-        _estimatedRamBytes += 16;
-    }
-
-    private void AddSortedNumericDocValue(string fieldName, int docId, double value)
-    {
-        if (!SortedNumericDocValues.TryGetValue(fieldName, out var fieldMap))
-        {
-            fieldMap = new Dictionary<int, List<double>>();
-            SortedNumericDocValues[fieldName] = fieldMap;
-        }
-
-        if (!fieldMap.TryGetValue(docId, out var values))
-        {
-            values = [];
-            fieldMap[docId] = values;
-        }
-
-        values.Add(value);
+        AddCounted(points, (docId, value));
     }
 
     private void IndexInt64Field(string fieldName, long value, int docId, bool storeDocValues = true)
@@ -1057,7 +1057,7 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         }
         if (fieldMap.TryGetValue(docId, out long earlier))
             AddExtraPoint(Int64ExtraPoints, fieldName, docId, earlier);
-        fieldMap[docId] = value;
+        SetCounted(fieldMap, docId, value);
 
         if (storeDocValues)
         {
@@ -1066,27 +1066,9 @@ internal sealed class DocumentsWriterPerThread : IDisposable
                 dvList = new List<long>();
                 Int64DocValues[fieldName] = dvList;
             }
-            SetPadded(dvList, docId, value, sizeof(long));
-            AddSortedInt64DocValue(fieldName, docId, value);
+            SetPadded(dvList, docId, value);
+            AddMultiValue(Int64SortedDocValues, fieldName, docId, value);
         }
-        _estimatedRamBytes += 24;
-    }
-
-    private void AddSortedInt64DocValue(string fieldName, int docId, long value)
-    {
-        if (!Int64SortedDocValues.TryGetValue(fieldName, out var fieldMap))
-        {
-            fieldMap = new Dictionary<int, List<long>>();
-            Int64SortedDocValues[fieldName] = fieldMap;
-        }
-
-        if (!fieldMap.TryGetValue(docId, out var values))
-        {
-            values = [];
-            fieldMap[docId] = values;
-        }
-
-        values.Add(value);
     }
 
     private void AddBinaryDocValue(string fieldName, int docId, string value)
@@ -1101,19 +1083,8 @@ internal sealed class DocumentsWriterPerThread : IDisposable
 
     private void AddBinaryDocValueCore(string fieldName, int docId, byte[] value)
     {
-        if (!BinaryDocValues.TryGetValue(fieldName, out var fieldMap))
-        {
-            fieldMap = new Dictionary<int, List<byte[]>>();
-            BinaryDocValues[fieldName] = fieldMap;
-        }
-
-        if (!fieldMap.TryGetValue(docId, out var values))
-        {
-            values = [];
-            fieldMap[docId] = values;
-        }
-
-        values.Add(value);
+        AddMultiValue(BinaryDocValues, fieldName, docId, value);
+        _estimatedRamBytes += RetainedSize.OfArray(value.Length, sizeof(byte));
     }
 
     private void TrackFieldBoost(string fieldName, int docId, float boost)
@@ -1128,7 +1099,7 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         }
 
         // Validation has refused documents with two boosts for one field.
-        fieldMap[docId] = boost;
+        SetCounted(fieldMap, docId, boost);
     }
 
     private void IndexVectorField(string fieldName, ReadOnlyMemory<float> value, int docId)
@@ -1141,8 +1112,8 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         }
         // The writer owns accepted vector storage. Callers may reuse or mutate their
         // array after AddDocument returns without affecting buffered or persisted data.
-        perField[docId] = value.ToArray();
-        _estimatedRamBytes += value.Length * sizeof(float) + 32;
+        SetCounted(perField, docId, value.ToArray());
+        _estimatedRamBytes += RetainedSize.OfArray(value.Length, sizeof(float));
     }
 
     private sealed class SpanPostingTokenSink : ISpanTokenSink

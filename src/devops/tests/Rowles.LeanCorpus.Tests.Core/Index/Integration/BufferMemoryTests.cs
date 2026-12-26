@@ -1,7 +1,9 @@
+using System.Buffers;
 using Rowles.LeanCorpus.Analysis;
 using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Document.Fields;
 using Rowles.LeanCorpus.Index.Indexer;
+using Rowles.LeanCorpus.Index.Indexer.Postings;
 using Rowles.LeanCorpus.Search.XY;
 using Rowles.LeanCorpus.Store;
 using Rowles.LeanCorpus.Tests.Shared.Fixtures;
@@ -28,7 +30,7 @@ public sealed class BufferMemoryTests(TestDirectoryFixture fixture) : IClassFixt
         Assert.InRange(limit, 1, int.MaxValue - 64L * 1024 * 1024);
     }
 
-    private static readonly Dictionary<string, Func<int, IField>> s_fields = new(StringComparer.Ordinal)
+    internal static readonly Dictionary<string, Func<int, IField>> s_fields = new(StringComparer.Ordinal)
     {
         ["text, few words"] = static i => new TextField("field", "one two three four", stored: false),
         ["text, new words"] = static i => new TextField("field", $"w{i} x{i} y{i} z{i}", stored: false),
@@ -186,5 +188,53 @@ public sealed class BufferMemoryTests(TestDirectoryFixture fixture) : IClassFixt
         string path = Path.Combine(fixture.Path, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(path);
         return new MMapDirectory(path);
+    }
+}
+
+/// <summary>Nothing else may run while memory is measured.</summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class MeasuredMemoryCollection
+{
+    public const string Name = "Measured memory";
+}
+
+[Category(TestCategory.Integration)]
+[Area(TestArea.Index)]
+[Collection(MeasuredMemoryCollection.Name)]
+public sealed class MeasuredBufferMemoryTests
+{
+    public static TheoryData<string> Kinds => [.. BufferMemoryTests.s_fields.Keys];
+
+    [Theory(DisplayName = "Buffer Memory: What is counted is what the buffers hold")]
+    [MemberData(nameof(Kinds))]
+    public void CountedBytes_AreTheMemoryHeld(string kind)
+    {
+        Fill(kind, 10); // Loads and compiles what the measurement needs.
+        long before = GC.GetTotalMemory(forceFullCollection: true);
+        var buffer = Fill(kind, 40_000);
+        long held = GC.GetTotalMemory(forceFullCollection: true) - before;
+
+        Assert.InRange((double)held / buffer.EstimatedRamBytes, 0.9, 1.1);
+    }
+
+    private static DocumentsWriterPerThread Fill(string kind, int documents)
+    {
+        var buffer = new DocumentsWriterPerThread(
+            new StandardAnalyser(), [], new IndexWriterConfig(), new NoPool<PostingTermState>(), new NoPool<byte>(), new NoPool<byte>());
+        for (int i = 0; i < documents; i++)
+        {
+            var document = new LeanDocument();
+            document.Add(BufferMemoryTests.s_fields[kind](i));
+            buffer.AddDocument(document);
+        }
+        return buffer;
+    }
+
+    /// <summary>Keeps nothing, so that arrays given back are not measured.</summary>
+    private sealed class NoPool<T> : ArrayPool<T>
+    {
+        public override T[] Rent(int minimumLength) => new T[minimumLength];
+
+        public override void Return(T[] array, bool clearArray = false) { }
     }
 }
