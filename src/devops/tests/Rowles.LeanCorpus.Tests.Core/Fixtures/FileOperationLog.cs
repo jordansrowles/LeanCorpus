@@ -16,6 +16,16 @@ internal sealed class FileOperationLog : IFileOperationObserver, IDisposable
     /// <summary>The names of the files that this was finished on, in order.</summary>
     public string[] Completed(FileOperation operation) => Names(_completed, operation);
 
+    /// <summary>Whether nothing was started on any file.</summary>
+    public bool IsEmpty
+    {
+        get
+        {
+            lock (_gate)
+                return _started.Count == 0;
+        }
+    }
+
     public void Before(FileOperation operation, string path) => Add(_started, operation, path);
 
     public void Completed(FileOperation operation, string path, string? source = null) => Add(_completed, operation, path);

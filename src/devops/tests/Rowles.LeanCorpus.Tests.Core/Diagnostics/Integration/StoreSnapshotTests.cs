@@ -217,9 +217,16 @@ public sealed class StoreSnapshotTests : IDisposable
         };
         ActivitySource.AddActivityListener(listener);
 
-        _ = directory.CaptureDiagnostics(new StoreSnapshotOptions { IncludeFiles = true, IncludePaths = true });
+        using (var files = new Fixtures.FileOperationLog(_dir))
+        {
+            _ = directory.CaptureDiagnostics(new StoreSnapshotOptions { IncludeFiles = true, IncludePaths = true });
+            Assert.True(files.IsEmpty);
+        }
 
         Assert.Empty(observed);
+        // Windows does not move a folder with an open file in it.
+        if (OperatingSystem.IsWindows())
+            return;
         // The open file is described from memory: it is still there when the folder is not.
         string moved = _dir + "-moved";
         Directory.Move(_dir, moved);
