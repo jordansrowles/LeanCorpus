@@ -137,7 +137,7 @@ workaround that was introduced to avoid a merge deletion race.
   close.
 - After a refresh, the first search loads new segments only. A state shared by
   two searchers is counted by both.
-- This decision does not add merge controls or mapped FST representations.
+- This decision does not add merge controls.
 
 ## Changes
 
@@ -149,3 +149,4 @@ workaround that was introduced to avoid a merge deletion race.
 | 2026-11-24 | Amended | Float32 vector values and vector-graph level zero are reported as `MappedVectorBytes` and no longer weighed against the byte limit; their held arrays are weighed exactly. Measured under the default 256 MiB on a 553 MB segment: no evictions, graph p95 0.93 ms against 11.0 ms, allocation about 15 KB against 3.6 MB per query. | PR #132 |
 | 2026-12-19 | Amended | Postings, stored fields, term vectors, DocValues, BKD and shape files are reported as `MappedFileBytes` and no longer weighed outside a browser; term dictionaries are weighed once, not twice. Measured under the default 256 MiB on a 693 MB index with 20 segments: no evictions against 4.0 per query, common-term queries 3.8 ms against 13.9 ms, allocation 8 KB against 5.1 MB per query. | `4.2/reader-cache-limit` |
 | 2026-12-26 | Amended | A refreshed searcher takes over the loaded states of unchanged segments, and deletions moved from the state to the reader. Measured on 400,000 documents in 40 to 70 segments: first search after a refresh 7 ms against 58 ms, allocation for refresh and first search 5.8 MB against 79.6 MB. | 4.4.0 |
+| 2026-12-26 | Amended | Term dictionaries are read from the mapped file. Measured with 400,000 documents in 40 segments: opening and one search allocate 8 MB against 60 MB, and with dictionaries larger than the limit a search takes 0.2 ms against 26 ms, with no evictions. Lookups and pattern searches are up to 4% slower. | `ac6339812` |

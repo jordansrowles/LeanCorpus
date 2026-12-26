@@ -30,6 +30,8 @@
 - With `SearchOptions`, `MoreLikeThisQuery`, `RrfQuery` and `BlockJoinQuery` stop at the time limit or cancellation and mark their results as partial. Before, they ran to the end. ([7224b7473](https://github.com/jordansrowles/LeanCorpus/commit/7224b7473))
 - `SearcherManager` keeps what is loaded of unchanged segments when it refreshes, also when documents were deleted from them, and lists the index folder once instead of once for each segment. With 400,000 documents in about 50 segments, the first search after a refresh takes 7 ms instead of 58 ms. ([c650969cb](https://github.com/jordansrowles/LeanCorpus/commit/c650969cb))
 - Segments are merged while documents are added, not only after a commit, and merged segments that no commit uses are deleted at once. A load of 400,000 documents with one commit leaves 31 segments instead of 67, or 163 instead of 385 with four threads, and takes about a fifth longer. Use `NoMergePolicy` for the load to keep the old speed. ([57ba6d67d](https://github.com/jordansrowles/LeanCorpus/commit/57ba6d67d))
+- Term dictionaries are read from their mapped files instead of being copied into memory twice, so they no longer count towards `MaxCachedSegmentReaderBytes`. When they did not fit, every search closed and reopened segments: 26 ms against 0.2 ms in a measurement. With 400,000 documents in 40 segments, opening a searcher and searching once allocates 8 MB instead of 60 MB. ([ac6339812](https://github.com/jordansrowles/LeanCorpus/commit/ac6339812))
+- File checksums are computed faster from the first call. Together with the change above, the first search on a new searcher takes 33 ms instead of 57 ms on that index. ([989740d4b](https://github.com/jordansrowles/LeanCorpus/commit/989740d4b))
 
 ### Fixed
 
