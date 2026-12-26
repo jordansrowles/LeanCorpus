@@ -1,4 +1,4 @@
-namespace Rowles.NativeABI.Tests;
+﻿namespace Rowles.NativeABI.Tests;
 
 internal sealed class AsyncResource : IAsyncDisposable
 {

@@ -79,10 +79,89 @@ disposal until its last active call ends.
 Keep the library loaded. Prefer starting a fresh process to reusing a runtime after
 fork. The Linux PID check can only catch a fork after the first call.
 
+## Release checks
+
+Commit the wrapper's lock and build with `-p:NativeABIRequireLock=true` in a Git
+checkout. This checks the file against HEAD and requires the generated contract
+to match. The lock covers custom release functions and exception mappings.
+An adapter can use `Replaces = "Park.Feeding.Duration"` with the original export
+name to retain a projected method's lock entry. Keep the C signature, parameter
+names and ownership terms. An instance adapter takes the required receiver as
+its first parameter named `self`.
+
+Run the packaged tool against the managed DLL from the same publish as the
+shared library. Set `binary` to the shared library path. Verification checks
+the layout, header and lock, then reads exported names using `nm` or `dumpbin`.
+A symbol table alone cannot establish calling conventions or behaviour.
+
+```sh
+dotnet "$tool" report "$dll" --json
+dotnet "$tool" verify "$dll" "$binary" park.h native-abi.lock
+dotnet "$tool" review "$dll" candidate.tsv reviewed.tsv --strict --json
+```
+
+Use `-` as the baseline for a first capture without `--strict`. After inspecting
+the candidate, run `dotnet "$tool" accept-review candidate.tsv reviewed.tsv`.
+Review records the assembly scope, framework, build configuration, debug flags
+and references. It reports external calls, unresolved targets, changes to method
+bodies and changes in reachability. Strict mode fails on differences. Normal
+review is advisory. Keep the same compiler and dependency set for comparisons.
+
+## Values and ownership
+
+- `park_abi_version` writes major, minor and patch numbers. The current support
+  contract is 0.1.0. Keep each wrapper's lock under version control.
+- `nuint` uses `size_t`. GUIDs use 16 octets in network order. Durations use signed
+  64-bit microseconds. Excess ticks truncate towards zero. Input overflow returns
+  the invalid argument status.
+- A sized struct may end after a complete field. Unknown input bytes must be zero.
+  Init-only properties have no exported setter. Use a factory to initialise them.
+- Mark synchronous delegates with `NativeSynchronous`. The caller supplies a
+  function pointer and a context pointer, valid until the call returns. Primitive
+  parameters and results use the same conversions as ordinary calls.
+- Enum arrays and reference parameters use the locked C values. An unknown result
+  from a renumbered enum fails conversion. Tuple results and ordinary ref and out
+  values are published together on success. Progress parameters are an exception.
+- Numeric lists retain their individual getters. For a whole list call
+  `park_list_count`, allocate that many elements, then call the matching function
+  such as `park_list_copy_int(list, data, capacity, &written, &error)`.
+  The capacity and written count are in elements. An undersized destination
+  leaves the data and count untouched. Enum arrays use the underlying integer type.
+- Primitive span and memory results use an owned buffer in native byte order.
+  Its length counts bytes. Free it with `park_buffer_free`.
+- Owned resources use synchronous disposal when available. Releasing an
+  async-only resource waits for its disposal. Borrowed handles use the ordinary
+  free function even when the owner needs a custom release.
+
 ## Try Zoo
 
-From the repository root, run `src/examples/Rowles.NativeABI.Example.Zoo/check.sh`
-with the .NET SDK, Native AOT prerequisites, C and C++ compilers, binutils and Python 3.
-It packs the library, publishes Zoo with the package on both frameworks, checks the
-headers and runs the clients. Read [ADR070](../articles/ADRs/ADR070-native-abi.md)
-for the packaging decision.
+Run the tests on the target host with the .NET SDK, Native AOT prerequisites,
+C11 and C++17 compilers, Git and Python 3. Linux needs binutils. On Windows use
+a Visual Studio developer shell with the C++ tools. On macOS use the command
+line developer tools.
+
+```sh
+./devops test abi
+./devops test abi --native --framework net10.0 --rid linux-x64
+./devops test abi --all --framework net11.0 --configuration Release
+```
+
+The native test packs a local package, publishes two revisions and executes C,
+C++ and Python clients. The original C executable runs against both revisions.
+The test run stores the headers, binaries, review files and qualification log
+alongside the test results. Linux x64 has been exercised on both frameworks.
+Run on matching hosts for `linux-arm64`, `win-x64` and `osx-arm64` before
+claiming support. See [ADR070](../articles/ADRs/ADR070-native-abi.md).
+
+### Measure native calls
+
+The optional BenchmarkDotNet build uses the test project without its test runner.
+Set `ABI_ZOO_LIBRARY` to the absolute path of a qualified Zoo library. The suite
+compares 1,024 individual integer reads with a single copy into the same buffer.
+It also measures a scalar call, handle lookup and buffer marshalling. Build the
+normal tests again before using CI mode.
+
+```sh
+dotnet build src/devops/tests/Rowles.NativeABI.Tests -c Release -m:2 -p:NativeABIBenchmarks=true
+dotnet artifacts/native/benchmarks/net10.0/Rowles.NativeABI.Tests.dll
+```

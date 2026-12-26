@@ -1,4 +1,4 @@
-using Rowles.LeanCorpus.DevOps.Documentation;
+﻿using Rowles.LeanCorpus.DevOps.Documentation;
 
 namespace Rowles.LeanCorpus.DevOps.Tests.Documentation;
 
