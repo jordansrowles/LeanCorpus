@@ -91,5 +91,3 @@ internal sealed record LinqSpec(IReadOnlyList<LinqStep> Steps)
         catch (InvalidOperationException) { return nameof(InvalidOperationException); }
     }
 }
-
-internal sealed record LinqStep(string Name, Func<IQueryable<ModelDocument>, IQueryable<ModelDocument>> Apply);

@@ -10,6 +10,7 @@ using Rowles.LeanCorpus.Linq;
 using Rowles.LeanCorpus.Mapping;
 using Rowles.LeanCorpus.Search.Searcher;
 using Rowles.LeanCorpus.Store;
+using Rowles.LeanCorpus.Tests.Shared.Fixtures;
 using Rowles.LeanCorpus.Tests.SourceGen.Models;
 using Xunit;
 
@@ -22,10 +23,11 @@ public sealed class GeneratedMapIndexTests
 
     private static void WithIndex(IEnumerable<Parcel> parcels, Action<LeanQueryable<Parcel>> check)
     {
-        var path = System.IO.Directory.CreateTempSubdirectory("lean-map-");
+        string path = RepositoryTemporaryStorage.NewPath("tests", "lean-map-");
+        System.IO.Directory.CreateDirectory(path);
         try
         {
-            using var directory = new MMapDirectory(path.FullName);
+            using var directory = new MMapDirectory(path);
             using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = ParcelIndex.CreateSchema() }))
             {
                 foreach (var parcel in parcels)
@@ -38,7 +40,7 @@ public sealed class GeneratedMapIndexTests
         }
         finally
         {
-            path.Delete(recursive: true);
+            System.IO.Directory.Delete(path, recursive: true);
         }
     }
 
