@@ -67,6 +67,7 @@ public sealed class NativeABIGenerator : IIncrementalGenerator
             throw new InvalidDataException("Unknown NativeABIMode " + mode);
         var original = (lockTexts.FirstOrDefault() ?? "").Replace("\r\n", "\n");
         var baseline = frozen || original.StartsWith(Manifest.Marker, StringComparison.Ordinal) ? Manifest.Parse(original) : null;
+        if (frozen && baseline == null) throw new InvalidDataException("Frozen mode needs a manifest.");
         if (Setting("NativeABIExpectedLibraryVersion") is { Length: > 0 } release && release != Setting("Version"))
             throw new InvalidDataException("Unexpected library version " + Setting("Version"));
         if (baseline != null && Setting("NativeABIExpectedVersion") is { Length: > 0 } expected && baseline.Abi.ToString() != expected)
