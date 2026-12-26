@@ -1886,28 +1886,9 @@ public sealed partial class IndexSearcher
         float score = query.Boost;
         foreach (int docId in documentIds)
         {
-            if (!reader.IsLive(docId)
-                || !reader.TryGetBinaryDocValues(query.Field, docId, out var pointValues))
-                continue;
-
-            bool withinRadius = false;
-            foreach (byte[] packedPoint in pointValues)
-            {
-                if (packedPoint.Length != 2 * PackedBkdConfig.FixedBytesPerDimension)
-                    throw new InvalidDataException($"XY point DocValues for field '{query.Field}' are malformed.");
-
-                double x = XYEncodingUtils.Decode(packedPoint);
-                double y = XYEncodingUtils.Decode(packedPoint.AsSpan(PackedBkdConfig.FixedBytesPerDimension));
-                double dx = x - query.Centre.X;
-                double dy = y - query.Centre.Y;
-                if (dx * dx + dy * dy <= radiusSquared)
-                {
-                    withinRadius = true;
-                    break;
-                }
-            }
-
-            if (withinRadius)
+            if (reader.IsLive(docId)
+                && TryFindNearestXYPoint(reader, query.Field, docId, query.Centre, out double nearestSquared)
+                && nearestSquared <= radiusSquared)
                 collector.Collect(docBase + docId, ApplyFieldBoost(reader, docId, query.Field, score));
         }
     }

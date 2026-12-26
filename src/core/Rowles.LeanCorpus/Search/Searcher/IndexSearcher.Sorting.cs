@@ -422,6 +422,8 @@ public sealed partial class IndexSearcher
                 ? ((MatchAllDocsQuery)query).Boost
                 : constantScoreQuery.ConstantScore * constantScoreQuery.Boost;
 
+            // Points are read where they are only while the segment is held.
+            using var segmentLease = reader.AcquireQueryLease();
             var collector = new SpatialNearestCollector(
                 this,
                 reader,
@@ -753,80 +755,116 @@ public sealed partial class IndexSearcher
 
         SegmentReader reader = _readers[readerOrdinal];
         int localDocId = globalDocId - _docBases[readerOrdinal];
-        if (sort.Type == SortFieldType.GeoDistance)
-        {
-            SpatialPointFieldResolution resolution = SpatialPointFieldCompatibility.Resolve(reader, sort.FieldName);
-            if (resolution is not (SpatialPointFieldResolution.GeoPoint or SpatialPointFieldResolution.LegacyGeo))
-                return false;
-
-            Rowles.LeanCorpus.Search.Geo.GeoPoint origin = sort.GeoOrigin
-                ?? throw new InvalidOperationException("A geographic distance sort has no origin.");
-            string pointValuesField = GeoPointDocValues.GetFieldName(sort.FieldName);
-            if (resolution == SpatialPointFieldResolution.GeoPoint
-                && reader.TryGetBinaryDocValues(pointValuesField, localDocId, out var values))
-            {
-                double minimumDistance = double.PositiveInfinity;
-                foreach (byte[] value in values)
-                {
-                    if (!GeoPointDocValues.TryDecode(value, out double latitude, out double longitude))
-                        throw new InvalidDataException($"Geo point DocValues for field '{sort.FieldName}' are malformed.");
-                    double candidate = GeoEncodingUtils.HaversineDistance(
-                        origin.Latitude, origin.Longitude, latitude, longitude);
-                    if (candidate < minimumDistance)
-                        minimumDistance = candidate;
-                }
-
-                if (double.IsFinite(minimumDistance))
-                {
-                    distance = minimumDistance;
-                    return true;
-                }
-            }
-
-            if (reader.TryGetNumericValue(sort.FieldName + "_lat", localDocId, out double legacyLatitude)
-                && reader.TryGetNumericValue(sort.FieldName + "_lon", localDocId, out double legacyLongitude))
-            {
-                distance = GeoEncodingUtils.HaversineDistance(
-                    origin.Latitude, origin.Longitude, legacyLatitude, legacyLongitude);
-                return true;
-            }
-
-            return false;
-        }
-
+        SpatialPointFieldResolution resolution = SpatialPointFieldCompatibility.Resolve(reader, sort.FieldName);
         if (sort.Type == SortFieldType.XYDistance)
         {
-            if (SpatialPointFieldCompatibility.Resolve(reader, sort.FieldName)
-                != SpatialPointFieldResolution.XYPoint)
-                return false;
-
-            Rowles.LeanCorpus.Search.XY.XYPoint origin = sort.XYOrigin
+            XYPoint centre = sort.XYOrigin
                 ?? throw new InvalidOperationException("A Cartesian distance sort has no origin.");
-            if (!reader.TryGetBinaryDocValues(sort.FieldName, localDocId, out var values))
+            if (resolution != SpatialPointFieldResolution.XYPoint
+                || !TryFindNearestXYPoint(reader, sort.FieldName, localDocId, centre, out double squared))
                 return false;
 
-            double minimumSquared = double.PositiveInfinity;
-            foreach (byte[] value in values)
-            {
-                if (value.Length != 2 * PackedBkdConfig.FixedBytesPerDimension)
-                    throw new InvalidDataException($"XY point DocValues for field '{sort.FieldName}' are malformed.");
-                double x = XYEncodingUtils.Decode(value);
-                double y = XYEncodingUtils.Decode(value.AsSpan(PackedBkdConfig.FixedBytesPerDimension));
-                double dx = x - origin.X;
-                double dy = y - origin.Y;
-                double squared = dx * dx + dy * dy;
-                if (squared < minimumSquared)
-                    minimumSquared = squared;
-            }
-
-            if (double.IsFinite(minimumSquared))
-            {
-                distance = Math.Sqrt(minimumSquared);
-                return true;
-            }
+            distance = Math.Sqrt(squared);
+            return true;
         }
 
+        if (resolution is not (SpatialPointFieldResolution.GeoPoint or SpatialPointFieldResolution.LegacyGeo))
+            return false;
+
+        GeoPoint origin = sort.GeoOrigin
+            ?? throw new InvalidOperationException("A geographic distance sort has no origin.");
+        if (resolution == SpatialPointFieldResolution.GeoPoint
+            && TryFindNearestGeoPoint(reader, sort, localDocId, origin, out distance))
+            return true;
+
+        if (reader.TryGetNumericValue(sort.FieldName + "_lat", localDocId, out double legacyLatitude)
+            && reader.TryGetNumericValue(sort.FieldName + "_lon", localDocId, out double legacyLongitude))
+        {
+            distance = GeoEncodingUtils.HaversineDistance(
+                origin.Latitude, origin.Longitude, legacyLatitude, legacyLongitude);
+            return true;
+        }
+
+        distance = 0;
         return false;
+    }
+
+    private static bool TryFindNearestGeoPoint(
+        SegmentReader reader, SortField sort, int documentId, GeoPoint origin, out double nearest)
+    {
+        nearest = double.PositiveInfinity;
+        Span<byte> buffer = stackalloc byte[GeoPointDocValues.ValueLength];
+        foreach (ReadOnlySpan<byte> value in new PointValues(reader, sort.GeoPointValuesField, documentId, buffer))
+        {
+            if (!GeoPointDocValues.TryDecode(value, out double latitude, out double longitude))
+                throw new InvalidDataException($"Geo point DocValues for field '{sort.FieldName}' are malformed.");
+            double candidate = GeoEncodingUtils.HaversineDistance(origin.Latitude, origin.Longitude, latitude, longitude);
+            if (candidate < nearest)
+                nearest = candidate;
+        }
+
+        return double.IsFinite(nearest);
+    }
+
+    /// <summary>Finds the squared distance from <paramref name="origin"/> to the nearest point of a document.</summary>
+    private static bool TryFindNearestXYPoint(
+        SegmentReader reader, string field, int documentId, XYPoint origin, out double nearestSquared)
+    {
+        nearestSquared = double.PositiveInfinity;
+        Span<byte> buffer = stackalloc byte[2 * PackedBkdConfig.FixedBytesPerDimension];
+        foreach (ReadOnlySpan<byte> value in new PointValues(reader, field, documentId, buffer))
+        {
+            if (value.Length != 2 * PackedBkdConfig.FixedBytesPerDimension)
+                throw new InvalidDataException($"XY point DocValues for field '{field}' are malformed.");
+            double dx = (double)XYEncodingUtils.Decode(value) - origin.X;
+            double dy = (double)XYEncodingUtils.Decode(value[PackedBkdConfig.FixedBytesPerDimension..]) - origin.Y;
+            double squared = dx * dx + dy * dy;
+            if (squared < nearestSquared)
+                nearestSquared = squared;
+        }
+
+        return double.IsFinite(nearestSquared);
+    }
+
+    /// <summary>
+    /// The packed points of one document, read one at a time into a buffer while the calling thread holds the
+    /// segment, and copied otherwise.
+    /// </summary>
+    private ref struct PointValues
+    {
+        private readonly BinaryDocValuesColumn? _column;
+        private readonly IReadOnlyList<byte[]> _copies;
+        private readonly Span<byte> _buffer;
+        private readonly int _first;
+        private readonly int _count;
+        private int _index;
+
+        public PointValues(SegmentReader reader, string field, int documentId, Span<byte> buffer)
+        {
+            _buffer = buffer;
+            _copies = [];
+            _index = -1;
+            if (reader.TryGetBinaryDocValuesColumnIfPinned(field, out _column, out bool pinned))
+                _count = _column!.GetValueRange(documentId, out _first);
+            else if (!pinned && reader.TryGetBinaryDocValues(field, documentId, out _copies))
+                _count = _copies.Count;
+        }
+
+        public readonly PointValues GetEnumerator() => this;
+
+        public bool MoveNext() => ++_index < _count;
+
+        // A value that does not fit the buffer is malformed, and an empty value is refused by every caller.
+        public readonly ReadOnlySpan<byte> Current
+        {
+            get
+            {
+                if (_column is null)
+                    return _copies[_index];
+                int length = _column.CopyValue(_first + _index, _buffer);
+                return length <= _buffer.Length ? _buffer[..length] : default;
+            }
+        }
     }
 
     private sealed class SpatialNearestCollector : IPackedBkdBestFirstVisitor

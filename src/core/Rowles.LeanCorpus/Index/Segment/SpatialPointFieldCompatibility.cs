@@ -93,8 +93,10 @@ internal static class SpatialPointFieldCompatibility
         string fieldName)
     {
         ArgumentNullException.ThrowIfNull(fieldName);
-        foreach (SpatialFieldInfo spatialField in spatialFields)
+        // Asked for each document of a distance sort, so without an enumerator.
+        for (int i = 0; i < spatialFields.Count; i++)
         {
+            SpatialFieldInfo spatialField = spatialFields[i];
             if (!string.Equals(spatialField.FieldName, fieldName, StringComparison.Ordinal))
                 continue;
 

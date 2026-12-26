@@ -77,6 +77,9 @@ public sealed class SortField
         XYOrigin = xyOrigin;
     }
 
+    /// <summary>Gets the name of the column that holds the exact points of <see cref="FieldName"/>.</summary>
+    internal string GeoPointValuesField => field ??= Document.Fields.GeoPointDocValues.GetFieldName(FieldName);
+
     /// <summary>Creates a numeric sort on the given field.</summary>
     public static SortField Numeric(string fieldName, bool descending = false)
         => new(SortFieldType.Numeric, fieldName, descending);
