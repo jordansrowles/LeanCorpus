@@ -46,6 +46,10 @@ public sealed class LineIndexExampleTests
         string next = Directory.CreateDirectory(Path.Combine(build.Output, "Rowles.NativeABI.Example.LineIndexNext")).FullName;
         foreach (string file in Directory.GetFiles(Path.Combine(build.Root, example)))
             File.Copy(file, Path.Combine(next, Path.GetFileName(file).Replace("LineIndex.csproj", "LineIndexNext.csproj", StringComparison.Ordinal)));
+        // .NET leaves out source files below the artifacts folder unless a project names them.
+        string copy = Path.Combine(next, "Rowles.NativeABI.Example.LineIndexNext.csproj");
+        string settings = await File.ReadAllTextAsync(copy, TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(copy, settings.Replace("</Project>", "<ItemGroup><Compile Include=\"*.cs\" /></ItemGroup></Project>", StringComparison.Ordinal), TestContext.Current.CancellationToken);
         string summary = Path.Combine(next, "LineSummary.cs");
         const string last = "public int LongestLineBytes;";
         string code = await File.ReadAllTextAsync(summary, TestContext.Current.CancellationToken);

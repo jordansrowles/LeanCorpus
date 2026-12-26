@@ -39,7 +39,7 @@ public unsafe class NativeCalls
         _free = (delegate* unmanaged[Cdecl]<nint, nint, int>)Symbol("free");
         var open = (delegate* unmanaged[Cdecl]<byte*, nuint, nint, nint*, nint, int>)Symbol("file_open");
         var find = (delegate* unmanaged[Cdecl]<nint, byte*, nuint, nint, nint*, nint, int>)Symbol("file_find");
-        _path = Path.GetTempFileName();
+        _path = Path.Combine(AppContext.BaseDirectory, "lines.txt");
         File.WriteAllLines(_path, Enumerable.Repeat("line", _values.Length));
         nint file, list;
         fixed (byte* path = System.Text.Encoding.UTF8.GetBytes(_path)) Check(open(path, (nuint)System.Text.Encoding.UTF8.GetByteCount(_path), 0, &file, 0));
