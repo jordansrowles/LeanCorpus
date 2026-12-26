@@ -14,15 +14,29 @@ public sealed class ManagedHostFingerprintTests
         var executable = Path.Combine(checkout.Root, OperatingSystem.IsWindows() ? "devops.exe" : "devops");
         File.WriteAllText(executable, "managed host bytes");
         WriteManifest(checkout.Root, executable, Path.Combine(checkout.Root, "artifacts", "devops", "managed-host.json"));
+        string sources = Path.Combine(checkout.Root, "src", "devops", "tooling", "Rowles.LeanCorpus.DevOps");
+        string program = Path.Combine(sources, "Program.cs");
+        string project = Path.Combine(sources, "Rowles.LeanCorpus.DevOps.csproj");
+        string added = Path.Combine(sources, "Commands", "Added.cs");
 
         Assert.Null(ManagedHostFingerprint.Validate(checkout.Root, executable));
-        File.AppendAllText(Path.Combine(checkout.Root, "src", "devops", "tooling", "Rowles.LeanCorpus.DevOps", "Program.cs"), "// source changed");
+        foreach (string changed in new[] { program, project })
+        {
+            string before = File.ReadAllText(changed);
+            File.AppendAllText(changed, "<!-- source changed -->");
+            Assert.Contains("stale", ManagedHostFingerprint.Validate(checkout.Root, executable), StringComparison.OrdinalIgnoreCase);
+            File.WriteAllText(changed, before);
+            Assert.Null(ManagedHostFingerprint.Validate(checkout.Root, executable));
+        }
 
+        Directory.CreateDirectory(Path.GetDirectoryName(added)!);
+        File.WriteAllText(added, "// added source");
         Assert.Contains("stale", ManagedHostFingerprint.Validate(checkout.Root, executable), StringComparison.OrdinalIgnoreCase);
     }
 
     [Theory]
     [InlineData("modify-template")]
+    [InlineData("modify-program-template")]
     [InlineData("modify-source")]
     [InlineData("add-source")]
     [InlineData("delete-source")]
@@ -43,6 +57,9 @@ public sealed class ManagedHostFingerprintTests
         {
             case "modify-template":
                 File.AppendAllText(template, " changed");
+                break;
+            case "modify-program-template":
+                File.AppendAllText(Path.Combine(assets, "Program.cs.template"), " changed");
                 break;
             case "modify-source":
                 File.AppendAllText(source, " changed");
@@ -122,8 +139,16 @@ public sealed class ManagedHostFingerprintTests
         }
     }
 
-    [Fact]
-    public void RejectsChangedManagedConfiguration()
+    [Theory]
+    [InlineData(".config/devops/test-suites.json", false)]
+    [InlineData(".config/devops/benchmark-suites.json", true)]
+    [InlineData("global.json", false)]
+    [InlineData("Directory.Build.props", true)]
+    [InlineData("Directory.Build.targets", true)]
+    [InlineData("Directory.Packages.props", true)]
+    [InlineData("src/devops/Directory.Build.props", false)]
+    [InlineData("src/devops/Directory.Packages.props", false)]
+    public void RejectsChangedManagedConfiguration(string relativePath, bool isAdded)
     {
         using var checkout = TemporaryCheckout.Create();
         var executable = Path.Combine(checkout.Root, OperatingSystem.IsWindows() ? "devops.exe" : "devops");
@@ -131,7 +156,9 @@ public sealed class ManagedHostFingerprintTests
         WriteManifest(checkout.Root, executable, Path.Combine(checkout.Root, "artifacts", "devops", "managed-host.json"));
 
         Assert.Null(ManagedHostFingerprint.Validate(checkout.Root, executable));
-        File.AppendAllText(Path.Combine(checkout.Root, ".config", "devops", "test-suites.json"), " changed");
+        string file = Path.Combine(checkout.Root, relativePath.Replace('/', Path.DirectorySeparatorChar));
+        Assert.Equal(!isAdded, File.Exists(file));
+        File.AppendAllText(file, " changed");
 
         Assert.Contains("stale", ManagedHostFingerprint.Validate(checkout.Root, executable), StringComparison.OrdinalIgnoreCase);
     }

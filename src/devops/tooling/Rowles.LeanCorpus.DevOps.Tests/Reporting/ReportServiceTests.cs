@@ -80,6 +80,14 @@ public sealed class ReportServiceTests
         Assert.False(overview["HistoryComplete"]!.GetValue<bool>());
         Assert.Contains(Assert.IsType<JsonArray>(result.Document["warnings"]), item =>
             item!.GetValue<string>().Contains("checkout is shallow", StringComparison.Ordinal));
+        var complete = await new ReportService(new ProcessRunner()).GenerateAsync(new ReportRequest
+        {
+            Checkout = repository.Identity,
+            Group = "git"
+        }, TestContext.Current.CancellationToken);
+        Assert.True(complete.Document!["report"]!["Git"]!["Overview"]!["HistoryComplete"]!.GetValue<bool>());
+        Assert.DoesNotContain(Assert.IsType<JsonArray>(complete.Document["warnings"]), item =>
+            item!.GetValue<string>().Contains("checkout is shallow", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -195,6 +203,9 @@ public sealed class ReportServiceTests
         using var repository = await TemporaryGitRepository.CreateAsync();
         await repository.WriteAsync("docs/one.md", "one\n");
         await repository.WriteAsync("docs/two.md", "two\n");
+        await repository.WriteAsync("docs/three.yml", "three: 3\n");
+        await repository.WriteAsync("docs/four.json", "{}\n");
+        await repository.WriteAsync("docs/LICENCE", "licence\n");
         await repository.WriteAsync("src/ignored.cs", "class Ignored {}\n");
         await repository.CommitAsync("docs: add files", DateTimeOffset.UtcNow);
 
@@ -208,9 +219,9 @@ public sealed class ReportServiceTests
 
         Assert.Equal(OutcomeKind.Success, result.CommandResult.Outcome);
         var byType = Assert.IsType<JsonArray>(result.Document!["report"]!["Files"]!["ByType"]);
-        var markdown = Assert.Single(byType);
-        Assert.Equal("md", markdown!["Extension"]!.GetValue<string>());
-        Assert.Equal(2, markdown["Count"]!.GetValue<int>());
+        // The most frequent first, then by name.
+        Assert.Equal(["md=2", "(none)=1", "json=1", "yml=1"],
+            byType.Select(static row => $"{row!["Extension"]!.GetValue<string>()}={row["Count"]!.GetValue<int>()}"));
     }
 
     [Fact]

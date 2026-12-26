@@ -1385,7 +1385,7 @@ public sealed class CommandLineContractTests
         Assert.Equal(new ReleaseBenchmarkCommandOptions("4.1.0,1.3.0", "term", "corpus", "work", resume, true, true), Assert.Single(handler.Calls));
     }
 
-    private sealed class RecordingCommandHandler : ICommandHandler
+    internal sealed class RecordingCommandHandler : ICommandHandler
     {
         public int Lab(LabCommandOptions options) { Calls.Add(options); return 0; }
         public int BenchmarkRelease(ReleaseBenchmarkCommandOptions options) { Calls.Add(options); return 0; }

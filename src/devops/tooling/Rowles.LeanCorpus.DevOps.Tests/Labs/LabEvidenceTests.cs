@@ -36,12 +36,18 @@ public sealed class LabEvidenceTests : IDisposable
             Evidence with { Correctness = new("failed", new('d', 64)) },
             Evidence with { Configuration = new("unverified", []) },
             Evidence with { Configuration = new("verified", []) },
+            Evidence with { Configuration = new("verified", new() { ["System.GC.Server"] = JsonSerializer.SerializeToElement(true) }) },
+            Evidence with { Correctness = new("passed", "not a hash") },
             Evidence with { Metrics = [] }
         }) Assert.Equal("invalid", Assess(evidence).Measurement);
     }
 
     [Theory]
     [InlineData("CommandFailure", 1)]
+    [InlineData("CommandFailure", 0)]
+    [InlineData("ValidationFailure", 0)]
+    [InlineData("Success", 1)]
+    [InlineData("Success", null)]
     [InlineData("Timeout", null)]
     [InlineData("Cancelled", null)]
     [InlineData("InfrastructureFailure", null)]
@@ -68,7 +74,8 @@ public sealed class LabEvidenceTests : IDisposable
         Assert.Equal([0, 1], truth.Select(p => p.Id));
         Assert.Equal(1, VectorOracle.Recall(corpus, [1, 0], truth, [0, 2]));
         Assert.Equal(0.5, VectorOracle.Recall(corpus, [1, 0], truth, [1, 2]));
-        Assert.Throws<InvalidDataException>(() => VectorOracle.Recall(corpus, [1, 0], truth, [0, 0]));
+        foreach (int[] invalid in new int[][] { [0, 0], [0, 4], [0, -1], [0, 1, 2] })
+            Assert.Throws<InvalidDataException>(() => VectorOracle.Recall(corpus, [1, 0], truth, invalid));
     }
 
     private LabChildRecord Assess(LabEvidence evidence, OutcomeKind outcome = OutcomeKind.Success, int? exit = 0)

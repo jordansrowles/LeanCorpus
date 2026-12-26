@@ -1,4 +1,5 @@
-﻿using System.Xml.Linq;
+﻿using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using Rowles.LeanCorpus.Tests.Architecture.Infrastructure;
 
 namespace Rowles.LeanCorpus.Tests.Architecture;
@@ -57,6 +58,10 @@ public sealed class PackageBoundaryTests
             .Select(group => group.Attribute("Condition")?.Value ?? string.Empty)
             .ToArray();
 
+        // A list of project names and nothing else: a further condition could switch the group off.
+        const string nameList = @"^\s*'\$\(MSBuildProjectName\)' == '[^']+'(\s+Or\s+'\$\(MSBuildProjectName\)' == '[^']+')*\s*$";
+        frameworkConditions = frameworkConditions.Where(static value => Regex.IsMatch(value, nameList, RegexOptions.IgnoreCase, TimeSpan.FromSeconds(10))).ToArray();
+        nonPackableConditions = nonPackableConditions.Where(static value => Regex.IsMatch(value, nameList, RegexOptions.IgnoreCase, TimeSpan.FromSeconds(10))).ToArray();
         foreach (string projectName in projectNames)
         {
             string condition = $"'$(MSBuildProjectName)' == '{projectName}'";
@@ -95,12 +100,26 @@ public sealed class PackageBoundaryTests
     [Fact]
     public void LeanCorpus_must_remain_independent_of_optional_implementations()
     {
-        var references = GetProjectReferences("src/core/Rowles.LeanCorpus/Rowles.LeanCorpus.csproj");
+        // Whatever Core references, directly or through another project.
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var open = new Queue<string>(["src/core/Rowles.LeanCorpus/Rowles.LeanCorpus.csproj"]);
+        while (open.TryDequeue(out string? project))
+        {
+            foreach (string reference in GetProjectReferences(project).Where(seen.Add))
+                open.Enqueue(reference);
+        }
+        string[] packages = seen.Append("src/core/Rowles.LeanCorpus/Rowles.LeanCorpus.csproj")
+            .SelectMany(static project => LoadProject(project).Descendants("PackageReference"))
+            .Select(static element => (string?)element.Attribute("Include"))
+            .OfType<string>()
+            .ToArray();
 
-        Assert.DoesNotContain(references, static reference => reference.Contains("Rowles.Text", StringComparison.OrdinalIgnoreCase));
-        Assert.DoesNotContain(references, static reference => reference.Contains("SourceGen", StringComparison.OrdinalIgnoreCase));
-        Assert.DoesNotContain(references, static reference => reference.Contains("Compression.", StringComparison.OrdinalIgnoreCase));
-        Assert.DoesNotContain(references, static reference => reference.Contains("Server", StringComparison.OrdinalIgnoreCase));
+        Assert.NotEmpty(seen);
+        foreach (string optional in new[] { "Rowles.Text", "SourceGen", "Compression.", "Server" })
+        {
+            Assert.DoesNotContain(seen, reference => reference.Contains(optional, StringComparison.OrdinalIgnoreCase));
+            Assert.DoesNotContain(packages, reference => reference.Contains(optional, StringComparison.OrdinalIgnoreCase));
+        }
     }
 
     [Fact]
@@ -230,6 +249,8 @@ public sealed class PackageBoundaryTests
 
         string constants = string.Join(';', rowlesText.Descendants("DefineConstants").Select(static element => element.Value));
         Assert.Contains("ROWLES_TEXT", constants, StringComparison.Ordinal);
+        // The include really brings the analysis code into Core.
+        Assert.NotNull(typeof(Rowles.LeanCorpus.Index.Indexer.IndexWriter).Assembly.GetType("Rowles.LeanCorpus.Analysis.Analysers.StandardAnalyser"));
     }
 
     private static XDocument LoadProject(string relativePath) => XDocument.Load(Path.Combine(

@@ -21,13 +21,12 @@ public sealed class BuildServiceTests
         Assert.NotNull(result.Manifest);
         Assert.Equal(RunState.Succeeded, result.Manifest.State);
         var args = process.Request!.Arguments;
-        Assert.Equal("build", args[0]);
-        Assert.Equal(Path.Combine(checkout.Root, "src", "Rowles.LeanCorpus.slnx"), args[1]);
-        Assert.DoesNotContain("-f", args);
-        Assert.Contains("--disable-build-servers", args);
-        Assert.Contains("-m:1", args);
-        Assert.Contains("-p:UseSharedCompilation=false", args);
-        Assert.Contains("--tl:off", args);
+        Assert.Equal(
+            ["build", Path.Combine(checkout.Root, "src", "Rowles.LeanCorpus.slnx"), "-c", "Release",
+                "--disable-build-servers", "-m:1", "-p:UseSharedCompilation=false", "--tl:off"],
+            args.Where(static argument => !argument.StartsWith("-bl:", StringComparison.Ordinal)
+                && !argument.StartsWith("-fl", StringComparison.Ordinal)));
+        Assert.Contains("-fl", args);
         Assert.Contains(args, argument => argument.StartsWith("-bl:", StringComparison.Ordinal));
         Assert.Contains(args, argument => argument.StartsWith("-flp:logfile=", StringComparison.Ordinal) && argument.EndsWith(";verbosity=normal", StringComparison.Ordinal));
         Assert.Equal("abc123", result.Manifest.SourceCommit);
@@ -72,14 +71,14 @@ public sealed class BuildServiceTests
         var result = await service.BuildAsync(request, TestContext.Current.CancellationToken);
 
         Assert.Equal(OutcomeKind.Success, result.CommandResult.Outcome);
-        Assert.Equal(["-f", "net10.0"], result.Arguments.Skip(4).Take(2));
-        Assert.Contains("-r", result.Arguments);
-        Assert.Contains("linux-x64", result.Arguments);
-        Assert.Contains("--no-restore", result.Arguments);
+        Assert.Equal(
+            ["build", Path.Combine(checkout.Root, "src", "Example", "Example.csproj"), "-c", "Debug",
+                "-f", "net10.0", "-r", "linux-x64", "--no-restore"],
+            result.Arguments.Take(9).Select(static (argument, index) => index == 1 ? Path.GetFullPath(argument) : argument));
     }
 
     [Fact]
-    public async Task RejectsFrameworkForSolutionAndProjectEscapeBeforeCreatingRun()
+    public async Task RejectsAFrameworkForTheSolutionAndAProjectPathOutsideTheCheckoutBeforeCreatingRun()
     {
         using var checkout = TemporaryCheckout.Create();
         var process = new RecordingProcessRunner();

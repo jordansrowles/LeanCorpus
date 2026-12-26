@@ -354,8 +354,9 @@ public sealed class DevOpsWorkbenchTests
         using var cancellation = new CancellationTokenSource();
 
         // Nothing answers the first question.
-        var run = Task.Run(() => CreateWorkbench(new UnansweredConsole(console), operations, cancellation.Token).Run(), TestContext.Current.CancellationToken);
-        Assert.True(SpinWait.SpinUntil(() => console.Output.Contains("workbench", StringComparison.Ordinal), TimeSpan.FromSeconds(30)));
+        var unanswered = new UnansweredConsole(console);
+        var run = Task.Run(() => CreateWorkbench(unanswered, operations, cancellation.Token).Run(), TestContext.Current.CancellationToken);
+        await unanswered.Asked.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
         await cancellation.CancelAsync();
 
         Assert.Equal(130, await run.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
@@ -868,6 +869,9 @@ public sealed class DevOpsWorkbenchTests
     /// <summary>A console where nobody presses a key.</summary>
     private sealed class UnansweredConsole(TestConsole shown) : IAnsiConsole, IAnsiConsoleInput
     {
+        private readonly TaskCompletionSource _asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Asked => _asked.Task;
         public Profile Profile => shown.Profile;
         public IAnsiConsoleCursor Cursor => shown.Cursor;
         public IAnsiConsoleInput Input => this;
@@ -881,6 +885,7 @@ public sealed class DevOpsWorkbenchTests
 
         public async Task<ConsoleKeyInfo?> ReadKeyAsync(bool intercept, CancellationToken cancellationToken)
         {
+            _asked.TrySetResult();
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
             return null;
         }

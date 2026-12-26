@@ -182,7 +182,7 @@ internal static class DataForgeQualificationEvidence
 
             return identity;
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or KeyNotFoundException or FormatException or OverflowException or InvalidDataException)
         {
             failure = $"Wikipedia reference identity validation failed: {exception.Message}";
             return null;

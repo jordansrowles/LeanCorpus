@@ -13,12 +13,12 @@ public sealed class DocumentationRepositoryStatisticsWriterTests
     {
         var report = Report();
         var output = DocumentationRepositoryStatisticsWriter.Project(report, Commit, true);
-        Assert.Equal(12, output["metrics"]!["projects"]!.GetValue<long>());
+        Assert.Equal(ExpectedMetrics, MetricsOf(output));
+        Assert.Equal(Commit, output["sourceIdentity"]!["commit"]!.GetValue<string>());
         Assert.False(output["historyComplete"]!.GetValue<bool>());
         Assert.True(output["sourceIdentity"]!["dirty"]!.GetValue<bool>());
         Assert.DoesNotContain("private@example.com", output.ToJsonString(), StringComparison.Ordinal);
         Assert.DoesNotContain("/private/checkout", output.ToJsonString(), StringComparison.Ordinal);
-        Assert.Equal(8, output["metrics"]!.AsObject().Count);
     }
 
     [Theory]
@@ -26,6 +26,8 @@ public sealed class DocumentationRepositoryStatisticsWriterTests
     [InlineData("commit")]
     [InlineData("dirty")]
     [InlineData("path")]
+    [InlineData("group")]
+    [InlineData("negative")]
     [InlineData("count")]
     [InlineData("history")]
     public void RejectsFailedMismatchedScopedOrIncompleteReports(string fault)
@@ -37,6 +39,8 @@ public sealed class DocumentationRepositoryStatisticsWriterTests
             case "commit": report["sourceIdentity"]!["commit"] = "other"; break;
             case "dirty": report["sourceIdentity"]!["dirty"] = false; break;
             case "path": report["requestSummary"]!["path"] = "src/core/**"; break;
+            case "group": report["requestSummary"]!["group"] = "code"; break;
+            case "negative": report["report"]!["Git"]!["Churn"]!["TotalDeleted"] = -1L; break;
             case "count": report["report"]!["Code"]!["Dependencies"]!.AsObject().Remove("ProjectCount"); break;
             case "history": report["report"]!["Git"]!["Overview"]!.AsObject().Remove("HistoryComplete"); break;
         }
@@ -58,6 +62,8 @@ public sealed class DocumentationRepositoryStatisticsWriterTests
             Assert.Contains("| Tracked project files | 11 |", markdown, StringComparison.Ordinal);
             Assert.Contains("History is incomplete", markdown, StringComparison.Ordinal);
             Assert.Contains("Uncommitted preview", markdown, StringComparison.Ordinal);
+            Assert.Contains("| Source lines added across history | 12,345 |", markdown, StringComparison.Ordinal);
+            Assert.Equal(ExpectedMetrics, MetricsOf(JsonNode.Parse(File.ReadAllText(Path.ChangeExtension(page, ".json")))!));
             // Canonical staging restores the source page on each preparation.
             File.WriteAllText(page, "# Statistics\n\n<!-- REPOSITORY_STATISTICS -->\n");
             writer.Write(root, null, Commit, false);
@@ -68,6 +74,15 @@ public sealed class DocumentationRepositoryStatisticsWriterTests
         }
         finally { Directory.Delete(root, true); }
     }
+
+    private static readonly string[] ExpectedMetrics =
+    [
+        "projects=12", "trackedProjects=11", "csharpFiles=100", "types=120", "methods=500",
+        "commits=22", "sourceLinesAdded=12345", "sourceLinesDeleted=345",
+    ];
+
+    private static IEnumerable<string> MetricsOf(JsonNode output)
+        => output["metrics"]!.AsObject().Select(static metric => $"{metric.Key}={metric.Value!.GetValue<long>()}");
 
     private static JsonObject Report() => JsonNode.Parse($$"""
         {
