@@ -166,8 +166,10 @@ public sealed class MergeDuringLoadTests(TestDirectoryFixture fixture) : IClassF
             {
                 for (int i = 0; i < 10; i++)
                     writer.AddDocument(Document(Interlocked.Increment(ref next) - 1));
-                // Slower than segments are written, or the backlog alone would take most of the time.
-                stop.Token.WaitHandle.WaitOne(30);
+                // Each operation writes the segments that wait, and on a busy machine thousands would take most of the time.
+                do
+                    stop.Token.WaitHandle.WaitOne(30);
+                while (!stop.IsCancellationRequested && writer.FlushCoordinator.PendingCountUnlocked > 20);
             }
         }))];
         try
