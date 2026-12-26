@@ -33,6 +33,8 @@ public sealed class SourceGenBoundaryTests
             .Select(static reference => (string?)reference.Attribute("Include"))
             .OfType<string>();
         Assert.DoesNotContain(assemblyReferences, static reference => reference.StartsWith("Rowles.LeanCorpus", StringComparison.Ordinal));
+        // Nor does it compile somebody else's source.
+        Assert.Empty(project.Descendants("Compile"));
     }
 
     [Fact]
@@ -44,10 +46,11 @@ public sealed class SourceGenBoundaryTests
         Assert.NotNull(roslyn);
         Assert.Equal("all", (string?)roslyn.Attribute("PrivateAssets"), ignoreCase: true);
 
-        Assert.Contains(project.Descendants("None"), static item =>
+        XElement packed = Assert.Single(project.Descendants("None"), static item =>
             string.Equals(((string?)item.Attribute("Include"))?.Replace('\\', '/'), "$(OutputPath)/$(AssemblyName).dll", StringComparison.Ordinal) &&
             string.Equals((string?)item.Attribute("Pack"), "true", StringComparison.OrdinalIgnoreCase) &&
             string.Equals((string?)item.Attribute("PackagePath"), "analyzers/dotnet/cs", StringComparison.Ordinal));
+        Assert.All(packed.AncestorsAndSelf(), static element => Assert.Null(element.Attribute("Condition")));
     }
 
     private static XDocument LoadProject() => XDocument.Load(RepositoryPaths.FromRoot(

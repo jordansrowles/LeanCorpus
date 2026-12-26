@@ -1,4 +1,5 @@
-﻿using System.Collections.Immutable;
+﻿using Microsoft.CodeAnalysis.CSharp.Syntax;
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -138,14 +139,14 @@ public sealed class RemoveInAnalyserTests
         string annotatedSource = source.Replace(annotateImplementation ? "IMPLEMENTATION" : "DEFINITION", "[RemoveIn(\"5\")]")
             .Replace(annotateImplementation ? "DEFINITION" : "IMPLEMENTATION", string.Empty);
         var diagnostics = await Analyse(annotatedSource, "5.0.0");
-        Assert.Equal(3, diagnostics.Length);
+        Assert.Equal(["Legacy", "Old", "Value"], diagnostics.Select(NameAt).Order(StringComparer.Ordinal));
         Assert.All(diagnostics, diagnostic => Assert.Equal("LCDEP001", diagnostic.Id));
     }
 
     [Fact]
     public async Task Schedule_is_not_inherited_and_Obsolete_is_not_required()
     {
-        Assert.Single(await Analyse(Declaration + "class Child : Legacy { public void Current() { } }", "5.0.0"));
+        Assert.Equal("Legacy", NameAt(Assert.Single(await Analyse(Declaration + "class Child : Legacy { public void Current() { } }", "5.0.0"))));
     }
 
     [Fact]
@@ -204,4 +205,15 @@ public sealed class RemoveInAnalyserTests
             return key == "build_property.Version" && version is not null;
         }
     }
+
+    /// <summary>The declaration whose attribute the diagnostic points at.</summary>
+    private static string NameAt(Diagnostic diagnostic)
+        => diagnostic.Location.SourceTree!.GetRoot().FindNode(diagnostic.Location.SourceSpan)
+            .Ancestors().OfType<MemberDeclarationSyntax>().First() switch
+        {
+            BaseTypeDeclarationSyntax type => type.Identifier.ValueText,
+            MethodDeclarationSyntax method => method.Identifier.ValueText,
+            PropertyDeclarationSyntax property => property.Identifier.ValueText,
+            var other => other.Kind().ToString()
+        };
 }

@@ -9,11 +9,12 @@ using Rowles.LeanCorpus.Tests.Shared.Fixtures;
 namespace Rowles.LeanCorpus.Tests.Core.Index;
 
 /// <summary>
-/// Opt-in async indexing counters. The counters are process-wide and other tests may
-/// index concurrently while a scope is open, so enabled assertions are lower bounds.
+/// Opt-in async indexing counters. The counters are process-wide, so these tests run while no
+/// other test indexes, and their counts are exact.
 /// </summary>
 [Category(TestCategory.Integration)]
 [Area(TestArea.Index)]
+[Collection(AsyncIndexingDiagnosticsCollection.Name)]
 public sealed class AsyncIndexingDiagnosticsTests : IClassFixture<TestDirectoryFixture>
 {
     private readonly TestDirectoryFixture _fixture;
@@ -76,4 +77,10 @@ public sealed class AsyncIndexingDiagnosticsTests : IClassFixture<TestDirectoryF
 
         Assert.False(AsyncIndexingDiagnostics.IsEnabled);
     }
+}
+
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class AsyncIndexingDiagnosticsCollection
+{
+    public const string Name = "Process-wide indexing counters";
 }

@@ -52,14 +52,16 @@ public sealed class AdvancedAnalysisIntegrationTests : IClassFixture<TestDirecto
         using (var writer = new IndexWriter(directory, new IndexWriterConfig { DefaultAnalyser = analyser }))
         {
             var document = new LeanDocument();
-            document.Add(new TextField("body", "[[Category:Search Engines]] [[Main Page|Ignored Body]]"));
+            document.Add(new TextField("body", "[[Category:Search Engines]] [[Main Page|Ignored Body]] == Heading == '''bold''' ''italic'' [https://example.com external] plain"));
             writer.AddDocument(document);
             writer.Commit();
         }
 
         using var searcher = new IndexSearcher(directory);
-        Assert.Equal(1, searcher.Search(new TermQuery("body", "search"), 10, TestContext.Current.CancellationToken).TotalHits);
-        Assert.Equal(0, searcher.Search(new TermQuery("body", "ignored"), 10, TestContext.Current.CancellationToken).TotalHits);
+        foreach (string category in new[] { "search", "engines" })
+            Assert.Equal(1, searcher.Search(new TermQuery("body", category), 10, TestContext.Current.CancellationToken).TotalHits);
+        foreach (string other in new[] { "main", "page", "ignored", "body", "heading", "bold", "italic", "external", "plain", "category" })
+            Assert.Equal(0, searcher.Search(new TermQuery("body", other), 10, TestContext.Current.CancellationToken).TotalHits);
     }
 
     [Fact(DisplayName = "Metaphone Filter: Phonetic Alternate Is Searchable")]
@@ -185,6 +187,7 @@ play/RD
 
         using var searcher = new IndexSearcher(directory);
         Assert.Equal(1, searcher.Search(new TermQuery("body", "alpha"), 10, TestContext.Current.CancellationToken).TotalHits);
+        Assert.Equal(1, searcher.Search(new TermQuery("body", "beta"), 10, TestContext.Current.CancellationToken).TotalHits);
         Assert.Equal(0, searcher.Search(new TermQuery("body", "gamma"), 10, TestContext.Current.CancellationToken).TotalHits);
     }
 

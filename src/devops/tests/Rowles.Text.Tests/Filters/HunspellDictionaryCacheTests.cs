@@ -64,19 +64,27 @@ public sealed class HunspellDictionaryCacheTests
         Assert.NotSame(a, limited);
         Assert.Equal([first], a.Stem(first + "s"));
         Assert.Empty(b.Stem(first + "s"));
+        // The rules belong to the content as well.
+        var otherRules = HunspellDictionary.Parse(Affix.Replace("SFX S 0 s .", "SFX S 0 t .", StringComparison.Ordinal), Dictionary(first));
+        Assert.NotSame(a, otherRules);
+        Assert.Empty(otherRules.Stem(first + "s"));
+        Assert.Equal([first], otherRules.Stem(first + "t"));
     }
 
     [Fact(DisplayName = "Hunspell cache: ClearCache forces a re-parse")]
     public void ClearCache_forces_a_reparse()
     {
-        string dictionary = Dictionary(UniqueWord());
-        var before = HunspellDictionary.Parse(Affix, dictionary);
+        string[] dictionaries = [Dictionary(UniqueWord()), Dictionary(UniqueWord()), Dictionary(UniqueWord())];
+        var before = dictionaries.Select(static text => HunspellDictionary.Parse(Affix, text)).ToArray();
 
         HunspellDictionary.ClearCache();
 
-        var after = HunspellDictionary.Parse(Affix, dictionary);
-        Assert.NotSame(before, after);
-        Assert.Same(after, HunspellDictionary.Parse(Affix, dictionary));
+        for (int i = 0; i < dictionaries.Length; i++)
+        {
+            var after = HunspellDictionary.Parse(Affix, dictionaries[i]);
+            Assert.NotSame(before[i], after);
+            Assert.Same(after, HunspellDictionary.Parse(Affix, dictionaries[i]));
+        }
     }
 }
 

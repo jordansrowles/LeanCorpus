@@ -146,13 +146,14 @@ public sealed class IndexInputRefMethodTests : IDisposable
     [Fact(DisplayName = "IndexInput: ReadSingle(ref) Returns Correct Value")]
     public void ReadSingle_Ref_ReturnsCorrectValue()
     {
-        var path = WriteWith(bw => bw.Write(3.14f));
+        float[] values = [3.14f, -0f, 0f, float.Epsilon, float.MaxValue, float.NegativeInfinity, float.NaN, MathF.PI, MathF.BitIncrement(MathF.PI)];
+        var path = WriteWith(bw => { foreach (float value in values) bw.Write(value); });
         using var input = new IndexInput(path);
 
         long cursor = 0;
-        float val = input.ReadSingle(ref cursor);
-        Assert.Equal(3.14f, val, 4);
-        Assert.Equal(4, cursor);
+        foreach (float value in values)
+            Assert.Equal(BitConverter.SingleToInt32Bits(value), BitConverter.SingleToInt32Bits(input.ReadSingle(ref cursor)));
+        Assert.Equal(values.Length * 4, cursor);
     }
 
     // ReadVarInt(ref long)
@@ -253,6 +254,7 @@ public sealed class IndexInputRefMethodTests : IDisposable
 
         int result = input.CompareUtf8BytesAndAdvance(5, "zebra"u8);
         Assert.True(result < 0);
+        Assert.Equal(5, input.Position);
     }
 
     [Fact(DisplayName = "IndexInput: CompareUtf8BytesAndAdvance Greater Returns Positive")]

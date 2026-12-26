@@ -239,6 +239,8 @@ public sealed class ProviderPerformanceTests
                         .ReadFromJsonAsync<OrchardSearchTestHost.PerformanceIndexOpenSnapshot>(TestContext.Current.CancellationToken)
                         ?? throw new InvalidOperationException($"Orchard returned no {provider} index-open measurement.");
                     Assert.True(opened.Exists, $"The {provider} index did not reopen after host restart.");
+                    OrchardSearchTestHost.PerformanceSearchSnapshot remaining = await SearchAsync(restartedHttp, provider, profile, SharedTerm);
+                    Assert.True(remaining.Success && remaining.ContentItemIds.Length > 0, $"The {provider} index came back empty after the restart.");
                     state.Report.StartupRuns.Add(new StartupRun(provider, hostStartupMilliseconds, opened.ElapsedMilliseconds, opened.Exists));
                 }
             }

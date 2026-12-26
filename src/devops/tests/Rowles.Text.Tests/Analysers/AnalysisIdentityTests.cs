@@ -89,6 +89,8 @@ public sealed class AnalysisIdentityTests
     [InlineData("has space")]
     [InlineData("tab\tseparated")]
     [InlineData("line\nbreak")]
+    [InlineData("nul/\0inside")]
+    [InlineData("delete/\u007Finside")]
     public void Assign_RejectsInvalidIdentities(string identity)
         => Assert.Throws<ArgumentException>(() => AnalysisIdentity.Assign(new StandardAnalyser(), identity));
 
@@ -115,7 +117,8 @@ public sealed class AnalysisIdentityTests
     {
         var sink = new MaterialisingTokenSink();
         analyser.Analyse(text, sink);
-        return sink.Tokens.Select(static token => token.Text).ToArray();
+        return sink.Tokens.Select(static token =>
+            $"{token.Text} {token.StartOffset}-{token.EndOffset} {token.Type} +{token.PositionIncrement} x{token.PositionLength}").ToArray();
     }
 
     private sealed class UnownedAnalyser : IAnalyser

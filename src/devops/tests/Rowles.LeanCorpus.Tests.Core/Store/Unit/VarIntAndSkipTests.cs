@@ -67,29 +67,17 @@ public sealed class VarIntAndSkipTests : IClassFixture<TestDirectoryFixture>
     [Fact(DisplayName = "Write VarInt: Single Byte For Values Under 128")]
     public void WriteVarInt_SingleByte_ForValuesUnder128()
     {
-        var path = FilePath("varint_onebyte.bin");
-        using (var output = new IndexOutput(path))
-        {
-            output.WriteVarInt(0);
-            output.WriteVarInt(127);
-        }
-
-        // Each value 0–127 should encode as exactly 1 byte
-        Assert.Equal(2, new FileInfo(path).Length);
+        Assert.Equal((byte[])[0x00], Encoded(0));
+        Assert.Equal((byte[])[0x7F], Encoded(127));
+        Assert.Equal(2, Encoded(128).Length);
     }
 
     [Fact(DisplayName = "Write VarInt: Two Bytes For Values Up To 16383")]
     public void WriteVarInt_TwoBytes_ForValuesUpTo16383()
     {
-        var path = FilePath("varint_twobyte.bin");
-        using (var output = new IndexOutput(path))
-        {
-            output.WriteVarInt(128);
-            output.WriteVarInt(16383);
-        }
-
-        // 128 and 16383 each encode as 2 bytes
-        Assert.Equal(4, new FileInfo(path).Length);
+        Assert.Equal((byte[])[0x80, 0x01], Encoded(128));
+        Assert.Equal((byte[])[0xFF, 0x7F], Encoded(16383));
+        Assert.Equal(3, Encoded(16384).Length);
     }
 
     [Fact(DisplayName = "VarInt: Every writer writes what every reader reads")]
@@ -143,5 +131,13 @@ public sealed class VarIntAndSkipTests : IClassFixture<TestDirectoryFixture>
         using var input = new IndexInput(path);
         input.Prefetch();
         Assert.Equal(0, input.Length);
+    }
+
+    private byte[] Encoded(int value)
+    {
+        string path = FilePath("varint_" + value.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".bin");
+        using (var output = new IndexOutput(path))
+            output.WriteVarInt(value);
+        return File.ReadAllBytes(path);
     }
 }

@@ -318,6 +318,9 @@ public sealed class QueryCompilationTests
             {"index":"Search","query":{"type":"vectorKnn","field":"Embedding","value":[0.9,0.1,0.0],"topK":3}}
             """, schema);
         Assert.IsType<VectorQuery>(vector.Compiled);
+        var unknown = Assert.Throws<InvalidDataException>(() => _compiler.Compile(
+            "{\"index\":\"Search\",\"query\":{\"type\":\"vectorKnn\",\"field\":\"Unknown\",\"value\":[1,0,0],\"topK\":3}}", schema));
+        Assert.Contains("Unknown", unknown.Message, StringComparison.Ordinal);
         Assert.Throws<InvalidDataException>(() => _compiler.Compile(
             "{\"index\":\"Search\",\"query\":{\"type\":\"vectorKnn\",\"field\":\"Embedding\",\"value\":[1,0],\"topK\":3}}", schema));
         Assert.Throws<InvalidDataException>(() => _compiler.Compile(

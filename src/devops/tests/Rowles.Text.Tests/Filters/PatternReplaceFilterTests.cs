@@ -13,11 +13,12 @@ public class PatternReplaceFilterTests
         var filter = new PatternReplaceFilter("[0-9]+", "#");
         var sink = new MaterialisingTokenSink();
 
-        filter.Apply("call12345now", 0, 12, "term", 1, null, sink);
+        filter.Apply("call12345now67", 3, 17, "term", 1, null, sink);
 
         var tokens = sink.Tokens;
         Assert.Single(tokens);
-        Assert.Equal("call#now", tokens[0].Text);
+        Assert.Equal("call#now#", tokens[0].Text);
+        Assert.Equal((3, 17), (tokens[0].StartOffset, tokens[0].EndOffset));
     }
 
     [Fact(DisplayName = "PatternReplaceFilter: no-op when pattern does not match")]
@@ -26,11 +27,12 @@ public class PatternReplaceFilterTests
         var filter = new PatternReplaceFilter("[0-9]+", "#");
         var sink = new MaterialisingTokenSink();
 
-        filter.Apply("hello", 0, 5, "term", 1, null, sink);
+        filter.Apply("hello", 4, 9, "word", 2, null, sink);
 
         var tokens = sink.Tokens;
         Assert.Single(tokens);
-        Assert.Equal("hello", tokens[0].Text);
+        Assert.Equal(("hello", 4, 9, "word", 2),
+            (tokens[0].Text, tokens[0].StartOffset, tokens[0].EndOffset, tokens[0].Type, tokens[0].PositionIncrement));
     }
 
     [Fact(DisplayName = "PatternReplaceFilter: supports regex group substitution")]

@@ -5,7 +5,7 @@ namespace Rowles.LeanCorpus.Tests.Architecture;
 
 public sealed class AotBoundaryTests
 {
-    private static readonly Type[] ForbiddenTypes =
+    internal static readonly Type[] ForbiddenTypes =
     [
         typeof(DynamicMethod),
         typeof(ILGenerator),

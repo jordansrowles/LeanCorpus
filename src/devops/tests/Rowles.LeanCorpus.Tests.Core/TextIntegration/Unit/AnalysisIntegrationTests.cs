@@ -103,6 +103,7 @@ public sealed class AnalysisIntegrationTests : IClassFixture<TestDirectoryFixtur
         var results = searcher.Search(new TermQuery("body", "ca"), 10, TestContext.Current.CancellationToken);
         _output.WriteLine($"NGram bigram: TermQuery('ca') → {results.TotalHits} hits");
         Assert.Equal(2, results.TotalHits);
+        Assert.Equal([0, 1], results.ScoreDocs.Select(static hit => hit.DocId).Order());
     }
 
     /// <summary>
@@ -209,6 +210,10 @@ public sealed class AnalysisIntegrationTests : IClassFixture<TestDirectoryFixtur
         var results = searcher.Search(new TermQuery("body", "lo"), 10, TestContext.Current.CancellationToken);
         _output.WriteLine($"EdgeNGram: TermQuery('lo') on 'hello' → {results.TotalHits} hits (expected 0)");
         Assert.Equal(0, results.TotalHits);
+        foreach (string edge in new[] { "he", "hel" })
+            Assert.Equal(1, searcher.Search(new TermQuery("body", edge), 10, TestContext.Current.CancellationToken).TotalHits);
+        foreach (string other in new[] { "h", "el", "ell", "ll", "llo", "hell", "hello" })
+            Assert.Equal(0, searcher.Search(new TermQuery("body", other), 10, TestContext.Current.CancellationToken).TotalHits);
     }
 
     // ── AccentFoldingFilter end-to-end ──────────────────────────────────────
