@@ -82,28 +82,36 @@ public sealed partial class IndexSearcher
 
         // The words have to stand before the suggested one, so segments without them have nothing to add.
         var contexts = new List<(SegmentReader Reader, PhraseContext Context)>();
+        var candidates = new Dictionary<string, SuggestionCandidate>(StringComparer.Ordinal);
         foreach (var reader in _readers)
         {
+            using var queryLease = reader.AcquireQueryLease();
             var context = FindPhraseContext(reader, field, words, nextPosition);
-            if (context.Documents.Count > 0)
-                contexts.Add((reader, context));
+            if (context.Documents.Count == 0)
+                continue;
+
+            foreach (var (qualifiedTerm, offset) in GetTermsWithAnyPrefix(reader, field, prefixes))
+            {
+                if (!candidates.TryGetValue(qualifiedTerm, out var candidate))
+                    candidates.Add(qualifiedTerm, candidate = new SuggestionCandidate(qualifiedTerm));
+                candidate.Places.Add((contexts.Count, offset));
+                candidate.MostDocuments += Math.Min(reader.ReadDocFreqAtOffset(offset), context.Documents.Count);
+            }
+
+            contexts.Add((reader, context));
         }
-        if (contexts.Count == 0)
-            return [];
 
         var best = new BestList<(string Term, int DocFreq)>(topN, CompareSuggestions);
-        foreach (var candidate in SuggestCore(prefixes, field, int.MaxValue, allowed: null))
+        foreach (var candidate in candidates.Values.OrderByDescending(static candidate => candidate.MostDocuments))
         {
-            // A term cannot follow the words in more documents than it is in, and the terms come in that order.
-            if (best.IsFull && best.Worst.DocFreq > candidate.DocFreq)
+            if (best.IsFull && best.Worst.DocFreq > candidate.MostDocuments)
                 break;
 
-            string qualifiedTerm = string.Concat(field, "\x00", candidate.Term);
             int count = 0;
-            foreach (var (reader, context) in contexts)
-                count += context.CountFollowedBy(reader, qualifiedTerm);
+            foreach (var (index, offset) in candidate.Places)
+                count += contexts[index].Context.CountFollowedBy(contexts[index].Reader, offset);
             if (count > 0)
-                best.Add((candidate.Term, count));
+                best.Add((candidate.QualifiedTerm[(field.Length + 1)..], count));
         }
 
         return best.ToSortedList();
@@ -124,32 +132,44 @@ public sealed partial class IndexSearcher
         if (topN <= 0 || _readers.Count == 0)
             return [];
 
-        // Accumulate (term → total docFreq) across all segments
-        var termFreqs = new Dictionary<string, int>(StringComparer.Ordinal);
+        var termFreqs = CountTerms(field, prefixes, allowed);
+        var best = new BestList<(string Term, int DocFreq)>(topN, CompareSuggestions);
+        foreach (var (term, frequency) in termFreqs)
+            best.Add((term[(field.Length + 1)..], frequency));
+        return best.ToSortedList();
+    }
+
+    /// <summary>
+    /// Counts the live documents of each term with one of the prefixes, by the name of the field and the term.
+    /// </summary>
+    internal Dictionary<string, int> CountTerms(string field, List<string> prefixes, MatchedDocuments? allowed)
+    {
+        var frequencies = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var reader in _readers)
         {
             using var queryLease = reader.AcquireQueryLease();
-            foreach (string prefix in prefixes)
+            bool hasToRead = allowed is not null || reader.HasDeletions;
+            foreach (var (qualifiedTerm, offset) in GetTermsWithAnyPrefix(reader, field, prefixes))
             {
-                // A shorter prefix has all of these terms too.
-                if (prefixes.Exists(other => other.Length < prefix.Length && prefix.StartsWith(other, StringComparison.Ordinal)))
-                    continue;
-
-                foreach (var (qualifiedTerm, offset) in reader.GetTermsWithPrefix($"{field}\x00{prefix}"))
-                {
-                    int frequency = allowed is null && !reader.HasDeletions
-                        ? reader.ReadDocFreqAtOffset(offset)
-                        : CountDocuments(reader, offset, allowed);
-                    if (frequency > 0)
-                        System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(termFreqs, qualifiedTerm[(field.Length + 1)..], out _) += frequency;
-                }
+                int frequency = hasToRead ? CountDocuments(reader, offset, allowed) : reader.ReadDocFreqAtOffset(offset);
+                if (frequency > 0)
+                    System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(frequencies, qualifiedTerm, out _) += frequency;
             }
         }
 
-        var best = new BestList<(string Term, int DocFreq)>(topN, CompareSuggestions);
-        foreach (var (term, frequency) in termFreqs)
-            best.Add((term, frequency));
-        return best.ToSortedList();
+        return frequencies;
+    }
+
+    private static IEnumerable<(string QualifiedTerm, long Offset)> GetTermsWithAnyPrefix(SegmentReader reader, string field, List<string> prefixes)
+    {
+        foreach (string prefix in prefixes)
+        {
+            // A shorter prefix has all of these terms too.
+            if (prefixes.Exists(other => other.Length < prefix.Length && prefix.StartsWith(other, StringComparison.Ordinal)))
+                continue;
+            foreach (var term in reader.GetTermsWithPrefix($"{field}\x00{prefix}"))
+                yield return term;
+        }
     }
 
     private static int CountDocuments(SegmentReader reader, long postingsOffset, MatchedDocuments? allowed)
@@ -169,7 +189,6 @@ public sealed partial class IndexSearcher
     private static PhraseContext FindPhraseContext(SegmentReader reader, string field, List<SuggestionWord> words, int nextPosition)
     {
         var context = new PhraseContext();
-        using var queryLease = reader.AcquireQueryLease();
         var postings = new PostingsEnum[words.Sum(static word => word.Terms.Count)];
         int opened = 0;
         try
@@ -267,6 +286,18 @@ public sealed partial class IndexSearcher
         }
     }
 
+    /// <summary>A term that could be the next word.</summary>
+    private sealed class SuggestionCandidate(string qualifiedTerm)
+    {
+        internal string QualifiedTerm { get; } = qualifiedTerm;
+
+        /// <summary>Its postings, by the number of the segment among those that have the words.</summary>
+        internal List<(int Context, long Offset)> Places { get; } = new(1);
+
+        /// <summary>It cannot follow the words in more documents than this.</summary>
+        internal int MostDocuments { get; set; }
+    }
+
     /// <summary>The documents of a segment that have the words of the input, and where the next word would be.</summary>
     private sealed class PhraseContext
     {
@@ -289,10 +320,10 @@ public sealed partial class IndexSearcher
         }
 
         /// <summary>Counts the documents in which a term stands in one of these places.</summary>
-        internal int CountFollowedBy(SegmentReader reader, string qualifiedTerm)
+        internal int CountFollowedBy(SegmentReader reader, long postingsOffset)
         {
             using var queryLease = reader.AcquireQueryLease();
-            using var postings = reader.GetPostingsEnumWithPositions(qualifiedTerm);
+            using var postings = reader.GetPostingsEnumWithPositionsAtOffset(postingsOffset);
             int count = 0;
             int index = 0;
             while (index < Documents.Count && postings.AdvanceUnchecked(Documents[index], out int docId, out _))

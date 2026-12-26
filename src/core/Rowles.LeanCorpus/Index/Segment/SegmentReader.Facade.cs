@@ -439,6 +439,12 @@ public sealed partial class SegmentReader : IDisposable
         return RetainPostingsLease(AcquireReadLease(), static (current, arg) => current.GetPostingsEnumWithPositions(arg), qualifiedTerm);
     }
 
+    internal PostingsEnum GetPostingsEnumWithPositionsAtOffset(long offset)
+    {
+        if (TryGetFastState(out var state)) return state.GetPostingsEnumWithPositionsAtOffset(offset);
+        return RetainPostingsLease(AcquireReadLease(), static (current, arg) => current.GetPostingsEnumWithPositionsAtOffset(arg), offset);
+    }
+
     private static PostingsEnum RetainPostingsLease<T>(
         SegmentReaderLease lease,
         Func<SegmentReaderState, T, PostingsEnum> factory,

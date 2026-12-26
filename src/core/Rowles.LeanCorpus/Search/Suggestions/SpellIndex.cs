@@ -35,52 +35,8 @@ public sealed class SpellIndex
         ArgumentNullException.ThrowIfNull(searcher);
         ArgumentException.ThrowIfNullOrEmpty(field);
 
-        var fieldPrefix = string.Concat(field, "\x00");
-
-        // Aggregate unique terms and doc frequencies across all segments.
-        var termDocFreqs = new Dictionary<string, int>(StringComparer.Ordinal);
-
-        foreach (var reader in searcher.GetSegmentReaders())
-        {
-            var allTerms = reader.GetAllTermsForField(fieldPrefix);
-            foreach (var (qualifiedTerm, offset) in allTerms)
-            {
-                var bareTerm = qualifiedTerm[(field.Length + 1)..];
-                int df = reader.HasDeletions ? CountLiveDocuments(reader, offset) : reader.ReadDocFreqAtOffset(offset);
-                if (df == 0)
-                    continue;
-
-                if (termDocFreqs.TryGetValue(bareTerm, out int existing))
-                    termDocFreqs[bareTerm] = existing + df;
-                else
-                    termDocFreqs[bareTerm] = df;
-            }
-        }
-
-        // Materialise into arrays.
-        var terms = new string[termDocFreqs.Count];
-        var docFreqs = new int[termDocFreqs.Count];
-        int ordinal = 0;
-        foreach (var (term, df) in termDocFreqs)
-        {
-            terms[ordinal] = term;
-            docFreqs[ordinal] = df;
-            ordinal++;
-        }
-
-        return new SpellIndex(terms, docFreqs);
-    }
-
-    private static int CountLiveDocuments(Index.Segment.SegmentReader reader, long postingsOffset)
-    {
-        using var postings = reader.GetPostingsEnumAtOffset(postingsOffset);
-        int count = 0;
-        while (postings.MoveNextUnchecked(out int docId, out _))
-        {
-            if (reader.IsLive(docId))
-                count++;
-        }
-        return count;
+        return BuildFromTerms(searcher.CountTerms(field, [string.Empty], allowed: null)
+            .Select(term => (term.Key[(field.Length + 1)..], term.Value)));
     }
 
     /// <summary>
@@ -156,18 +112,21 @@ public sealed class SpellIndex
                 ReadOnlySpan<char> term = _terms[index];
                 int length = term.CommonPrefixLength(done);
                 int end = Math.Min(term.Length, rows - 1);
-                bool isTooDifferent = false;
-                while (length < end && !isTooDifferent)
+                int fewest = 0;
+                while (length < end && fewest < maxEdits)
                 {
                     length++;
-                    isTooDifferent = FillRow(table.AsSpan((length - 1) * width, width), table.AsSpan(length * width, width),
-                        queryTerm, term[length - 1], length, maxEdits) > maxEdits;
+                    fewest = FillRow(table.AsSpan((length - 1) * width, width), table.AsSpan(length * width, width),
+                        queryTerm, term[length - 1], length, maxEdits);
                 }
 
                 done = term[..length];
-                if (isTooDifferent || term.Length > end)
+                if (fewest >= maxEdits || term.Length > end)
                 {
-                    index = SkipTermsStartingWith(done, index);
+                    int next = SkipTermsStartingWith(done, index);
+                    if (fewest == maxEdits)
+                        AddTermsEndingAsQuery(table.AsSpan(length * width, width), length, index, next, queryTerm, maxEdits, best);
+                    index = next;
                     continue;
                 }
 
@@ -203,6 +162,35 @@ public sealed class SpellIndex
         if (last < queryTerm.Length)
             row[last + 1] = tooMany;
         return smallest;
+    }
+
+    /// <summary>
+    /// Adds the terms that a start leads to once it has used up all the edits. The rest of such a term is the rest of the
+    /// query, from a column with that many edits.
+    /// </summary>
+    private void AddTermsEndingAsQuery(
+        ReadOnlySpan<int> row, int length, int start, int end, string queryTerm, int maxEdits, BestList<Suggestion> best)
+    {
+        int last = Math.Min(queryTerm.Length, length + maxEdits);
+        for (int column = Math.Max(0, length - maxEdits); column <= last; column++)
+        {
+            if (row[column] != maxEdits)
+                continue;
+
+            ReadOnlySpan<char> rest = queryTerm.AsSpan(column);
+            int low = start, high = end;
+            while (low < high)
+            {
+                int middle = low + ((high - low) / 2);
+                if (_terms[middle].AsSpan(length).SequenceCompareTo(rest) < 0)
+                    low = middle + 1;
+                else
+                    high = middle;
+            }
+
+            if (low < end && _terms[low].AsSpan(length).SequenceEqual(rest))
+                AddCandidate(low, queryTerm, maxEdits, best);
+        }
     }
 
     /// <summary>The first term after an index that does not start in the given way.</summary>

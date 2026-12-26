@@ -49,7 +49,7 @@ Console.WriteLine($"{spell.TermCount} indexed terms");
 
 ## Candidate algorithm
 
-The index holds the sorted terms of the field. A lookup finds every term within `maxEdits`: it compares the query with the terms in order, shares the work for terms that start alike, and passes over all terms with a start that is already too different. It then ranks what it found by frequency and distance.
+The index holds the sorted terms of the field. A lookup finds every term within `maxEdits`: it compares the query with the terms in order, shares the work for terms that start alike, and looks up the rest directly once a start has used all the edits. It then ranks what it found by frequency and distance.
 
 ## Tuning
 
