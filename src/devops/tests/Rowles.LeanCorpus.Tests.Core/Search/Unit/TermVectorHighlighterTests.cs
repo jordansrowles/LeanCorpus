@@ -225,18 +225,18 @@ public sealed class TermVectorHighlighterTests
         Assert.Equal("<b>hello</b> <b>world</b>", result);
     }
 
-    [Fact]
-    public void GetBestFragment_NoMatches_ReturnsTruncatedText()
+    [Theory(DisplayName = "Highlighting: A text without a match is shortened, however the match is missing")]
+    [InlineData("missing", true)]
+    [InlineData("missing", false)]
+    [InlineData(null, true)]
+    [InlineData("hello", false)]
+    public void GetBestFragment_WithoutMatch_IsShortened(string? term, bool hasTermVectors)
     {
-        var termVectors = new List<TermVectorEntry>
-        {
-            new("hello", 1, [0], StartOffsets: [0], EndOffsets: [5])
-        };
-        var fq = new FieldQuery(new TermQuery("body", "missing"));
+        List<TermVectorEntry> termVectors = hasTermVectors ? [new("hello", 1, [0], StartOffsets: [0], EndOffsets: [5])] : [];
+        var fieldQuery = new FieldQuery(term is null ? new MatchNoDocsQuery() : new TermQuery("body", term));
 
-        string result = _highlighter.GetBestFragment("hello world", fq, termVectors);
-
-        Assert.Equal("hello world", result);
+        Assert.Equal("hello world", _highlighter.GetBestFragment("hello world", fieldQuery, termVectors, 11));
+        Assert.Equal("hello...", _highlighter.GetBestFragment("hello world", fieldQuery, termVectors, 5));
     }
 
     [Fact]
@@ -248,17 +248,6 @@ public sealed class TermVectorHighlighterTests
         string result = _highlighter.GetBestFragment("", fq, termVectors);
 
         Assert.Equal("", result);
-    }
-
-    [Fact]
-    public void GetBestFragment_EmptyTermVectors_ReturnsTruncatedText()
-    {
-        var termVectors = new List<TermVectorEntry>();
-        var fq = new FieldQuery(new TermQuery("body", "test"));
-
-        string result = _highlighter.GetBestFragment("hello world", fq, termVectors);
-
-        Assert.Equal("hello world", result);
     }
 
     [Fact]
@@ -368,20 +357,5 @@ public sealed class TermVectorHighlighterTests
         string result = _highlighter.GetBestFragment("short", fq, termVectors);
 
         Assert.Equal("short", result);
-    }
-
-    [Fact]
-    public void GetBestFragment_EmptyFieldQuery_ReturnsTruncatedText()
-    {
-        var termVectors = new List<TermVectorEntry>
-        {
-            new("hello", 1, [0], StartOffsets: [0], EndOffsets: [5])
-        };
-        // A query with no terms (MatchNoDocsQuery has no terms).
-        var fq = new FieldQuery(new MatchNoDocsQuery());
-
-        string result = _highlighter.GetBestFragment("hello world", fq, termVectors);
-
-        Assert.Equal("hello world", result);
     }
 }

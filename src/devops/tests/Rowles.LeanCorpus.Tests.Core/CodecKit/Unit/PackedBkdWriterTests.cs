@@ -168,7 +168,8 @@ public sealed class PackedBkdWriterTests
                 candidate => candidate.RootId == scope.RootId
                     && candidate.OperationName == LeanCorpusActivitySource.PackedBkdBuild);
             long peak = Assert.IsType<long>(activity.GetTagItem("packed_bkd.build_peak_bytes"));
-            Assert.InRange(peak, 0, budget);
+            // The points themselves are counted, so the peak is never less than their size.
+            Assert.InRange(peak, buffer.Count * sizeof(int), budget);
         }
         finally
         {

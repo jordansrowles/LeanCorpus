@@ -69,9 +69,8 @@ public sealed class HybridHighlighterTests
         };
         var query = new TermQuery("body", "missing");
 
-        string result = _hybrid.GetBestFragment("hello world", query, termVectors);
-
-        Assert.Equal("hello world", result);
+        Assert.Equal("hello world", _hybrid.GetBestFragment("hello world", query, termVectors));
+        Assert.Equal("hello...", _hybrid.GetBestFragment("hello world", query, termVectors, 5));
     }
 
     [Fact]

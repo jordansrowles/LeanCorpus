@@ -455,6 +455,9 @@ public sealed class CombinatorCodecTests
 
         var ex = Assert.Throws<CodecValidationException>(() => Codec.EncodeToArray(codec, -1));
         Assert.Equal("must be non-negative", ex.ValidationMessage);
+
+        var reading = Assert.Throws<CodecValidationException>(() => Codec.Decode(codec, [0xFF, 0xFF, 0xFF, 0xFF]));
+        Assert.Equal("must be non-negative", reading.ValidationMessage);
     }
 
     // ═══════════════════════════════════════════════════
@@ -469,6 +472,7 @@ public sealed class CombinatorCodecTests
             encode: x => x / 2);
 
         byte[] encoded = Codec.EncodeToArray(codec, 42);
+        Assert.Equal(21, Codec.Decode(Codec.Int32LE, encoded));
         int decoded = Codec.Decode(codec, encoded);
         Assert.Equal(42, decoded);
     }

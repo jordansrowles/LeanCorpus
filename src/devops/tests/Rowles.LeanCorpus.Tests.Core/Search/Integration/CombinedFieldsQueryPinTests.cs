@@ -42,6 +42,35 @@ public sealed class CombinedFieldsQueryPinTests : IClassFixture<TestDirectoryFix
         }
     }
 
+    [Fact(DisplayName = "Query Pin: Holds the segment while the operation runs, and lets go of it after")]
+    public void QueryPin_HoldsTheSegment()
+    {
+        using var directory = Build("pin_held", segments: 2, deleteEvery: 0);
+        using var searcher = new IndexSearcher(directory, new IndexSearcherConfig { MaxCachedSegmentReaders = 1 });
+        var readers = searcher.GetSegmentReaders();
+        Read(readers[0]);
+        Read(readers[1]);
+        Assert.Equal(1, searcher.SegmentReaderCacheMetrics.EntryCount);
+
+        long evicted = readers[0].WithQueryPin(readers[1], (pinned, other) =>
+        {
+            Read(other);
+            long before = searcher.SegmentReaderCacheMetrics.EvictionCount;
+            Read(pinned);
+            return searcher.SegmentReaderCacheMetrics.EvictionCount - before;
+        });
+
+        Assert.Equal(0, evicted);
+        Read(readers[1]);
+        Assert.Equal(1, searcher.SegmentReaderCacheMetrics.EntryCount);
+
+        static void Read(Rowles.LeanCorpus.Index.Segment.SegmentReader reader)
+        {
+            using var postings = reader.GetPostingsEnum("body\0common");
+            Assert.False(postings.IsExhausted);
+        }
+    }
+
     [Fact(DisplayName = "Query Pin: Releases The Pin When The Operation Throws")]
     public void QueryPin_ReleasesWhenOperationThrows()
     {
