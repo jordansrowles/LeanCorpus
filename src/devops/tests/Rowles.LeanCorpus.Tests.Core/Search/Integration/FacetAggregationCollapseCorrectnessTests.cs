@@ -144,13 +144,17 @@ public sealed class FacetAggregationCollapseCorrectnessTests : IDisposable
         doc.Add(new StringField("tag", "red", stored: false));
         doc.Add(new StringField("category", "books", stored: false));
         writer.AddDocument(doc);
+        var second = new LeanDocument();
+        second.Add(new TextField("body", "common"));
+        second.Add(new StringField("tag", "red", stored: false));
+        writer.AddDocument(second);
         writer.Commit();
 
         using var searcher = new IndexSearcher(new MMapDirectory(_dir));
         var (_, facets) = searcher.SearchWithFacets(new TermQuery("body", "common"), 1, "tag", "category");
 
         Assert.Equal(2, facets.Count);
-        Assert.Equal(1, Assert.Single(facets.Single(facet => facet.FieldName == "tag").Buckets).Count);
+        Assert.Equal(2, Assert.Single(facets.Single(facet => facet.FieldName == "tag").Buckets).Count);
         Assert.Equal(1, Assert.Single(facets.Single(facet => facet.FieldName == "category").Buckets).Count);
     }
 

@@ -1,6 +1,4 @@
-﻿using System;
-
-namespace Rowles.LeanCorpus.Codecs.CodecKit.Codecs;
+﻿namespace Rowles.LeanCorpus.Codecs.CodecKit.Codecs;
 
 /// <summary>
 /// A type with exactly one value, used for codecs that produce no meaningful result

@@ -53,19 +53,20 @@ The directory holds segment files (`*.seg`, `*.dic`, `*.pos`, `*.fdt`, `*.fdx`, 
 
 `LeanCorpus` is marked AOT-compatible for `net10.0` and `net11.0`. The core library avoids reflection-based JSON metadata and is validated by a dedicated xUnit smoke test (run with `./devops aot`).
 
-The smoke test publishes `src/examples/Rowles.LeanCorpus.Example.NativeAot` for `win-x64` with `PublishAot=true`, then runs the native executable through several code paths that have previously been problematic under AOT.
+The smoke test is published as a native executable and then run. It covers indexing, search, analysis, the language packs, the compression packages and the source generator.
 
 > [!NOTE]
-> If you use one of the optional compression libraries with Native AOT, call their `Register()` methods at startup:
+> If you use one of the optional compression packages, call its `Register()` method at startup:
 > ```csharp
 > Lz4Compression.Register();
 > SnappyCompression.Register();
 > ZstandardCompression.Register();
 > ```
-> Call these before creating writer or searcher configuration so the selected immutable `CodecCatalog` captures the codecs. In standard .NET the module initialiser registers them automatically, but AOT may trim the initialiser. Duplicate policy bytes are rejected, and bootstrap registration closes when an index opens.
+> Call these before creating writer or searcher configuration so the selected immutable `CodecCatalog` captures the codecs. Without the call, a package registers itself when your code first uses one of its types. Registration closes when an index opens, so that can be too late.
 
-> [!IMPORTANT]
-> LeanCorpus does not support Blazor WASM. The segment-centric design requires a filesystem for memory-mapped I/O. Blazor Server and Blazor Hybrid are supported, as long as indexing happens server-side.
+## Blazor
+
+Blazor Server and Blazor Hybrid use LeanCorpus like any other application. It also runs in the browser, in Blazor WebAssembly: the index is kept in memory and is gone when the page is reloaded. See [Browser WebAssembly](browser-wasm.md).
 
 ## See also
 

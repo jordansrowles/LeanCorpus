@@ -1,17 +1,8 @@
-using System.Runtime.InteropServices;
 using System.Buffers;
-using Rowles.LeanCorpus.Analysis;
 using Rowles.LeanCorpus.Analysis.Analysers;
-using Rowles.LeanCorpus.Codecs.PackedBkd;
 using Rowles.LeanCorpus.Codecs.ShapeDocValues;
-using Rowles.LeanCorpus.Codecs.StoredFields;
 using Rowles.LeanCorpus.Document;
-using Rowles.LeanCorpus.Document.Fields;
 using Rowles.LeanCorpus.Index.Indexer.Postings;
-using Rowles.LeanCorpus.Index.Segment;
-using Rowles.LeanCorpus.Search.Geo;
-using Rowles.LeanCorpus.Search.Spatial.Internal;
-using Rowles.LeanCorpus.Search.XY;
 
 namespace Rowles.LeanCorpus.Index.Indexer;
 
@@ -19,7 +10,7 @@ namespace Rowles.LeanCorpus.Index.Indexer;
 /// A per-thread document buffer for concurrent indexing.
 /// Each thread accumulates postings independently; the writer merges them on flush.
 /// </summary>
-internal sealed class DocumentsWriterPerThread : IDisposable
+internal sealed partial class DocumentsWriterPerThread : IDisposable
 {
     private readonly IAnalyser _analyser;
     private readonly Dictionary<string, IAnalyser> _fieldAnalysers;
@@ -50,6 +41,7 @@ internal sealed class DocumentsWriterPerThread : IDisposable
 
     internal Dictionary<string, Dictionary<int, double>> NumericIndex = new();
     internal Dictionary<string, Dictionary<int, long>> Int64Index = new();
+
     // Earlier values of a repeated numeric field, written as companion points (ADR065). The index maps above keep the last.
     internal Dictionary<string, List<(int DocId, double Value)>> NumericExtraPoints = new(StringComparer.Ordinal);
     internal Dictionary<string, List<(int DocId, long Value)>> Int64ExtraPoints = new(StringComparer.Ordinal);
@@ -65,6 +57,7 @@ internal sealed class DocumentsWriterPerThread : IDisposable
     internal Dictionary<string, ShapeDocValuesFieldBuffer> ShapeDocValuesFields = new(StringComparer.Ordinal);
     internal Dictionary<string, SpatialFieldKind> SpatialFieldKinds = new(StringComparer.Ordinal);
     internal HashSet<string> FieldNames = new(StringComparer.Ordinal);
+
     // Per-field token counts: field → docId → count
     internal Dictionary<string, int[]> DocTokenCounts = new(StringComparer.Ordinal);
     internal Dictionary<string, Dictionary<int, float>> FieldBoosts = new(StringComparer.Ordinal);
@@ -103,6 +96,7 @@ internal sealed class DocumentsWriterPerThread : IDisposable
     // The last position of each text field, and the document it belongs to. Another value of the field in the same
     // document continues from there.
     private readonly Dictionary<string, (int DocId, int Position)> _lastTextPositions = new(StringComparer.Ordinal);
+    private const int ListObjectBytes = 32;
     private long _estimatedRamBytes;
     private long _packedBkdAllocatedBytes;
     private long _preparedSpatialAllocatedBytes;
@@ -212,133 +206,6 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         DisposeShapeDocValuesFields();
     }
 
-    /// <summary>Adds one already encoded packed BKD value to a DWPT-owned field buffer.</summary>
-    internal void AddPackedBkdValue(string fieldName, PackedBkdConfig config, ReadOnlySpan<byte> packedValue, int docId)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(fieldName);
-        if (!PackedBkdFields.TryGetValue(fieldName, out var buffer))
-        {
-            buffer = new PackedBkdFieldBuffer(config);
-            PackedBkdFields.Add(fieldName, buffer);
-            FieldNames.Add(fieldName);
-            Interlocked.Add(ref _packedBkdAllocatedBytes, buffer.AllocatedBytes);
-        }
-        else if (buffer.Config != config)
-        {
-            throw new InvalidOperationException($"Packed BKD field '{fieldName}' was indexed with inconsistent dimensions or encoding.");
-        }
-
-        long before = buffer.AllocatedBytes;
-        buffer.Append(packedValue, docId);
-        long after = buffer.AllocatedBytes;
-        if (after != before)
-            Interlocked.Add(ref _packedBkdAllocatedBytes, after - before);
-    }
-
-    internal void RegisterSpatialField(string fieldName, SpatialFieldKind kind)
-    {
-        if (SpatialFieldKinds.TryGetValue(fieldName, out SpatialFieldKind existing))
-        {
-            if (existing != kind)
-                throw new InvalidOperationException($"Spatial field '{fieldName}' was registered as both '{existing}' and '{kind}'.");
-            return;
-        }
-
-        SpatialFieldKinds.Add(fieldName, kind);
-        _estimatedRamBytes += checked((fieldName.Length * 2L) + 48);
-    }
-
-    private void OnPreparedSpatialCapacityChanged(long delta)
-    {
-        Interlocked.Add(ref _preparedSpatialAllocatedBytes, delta);
-        if (delta <= 0 || _config.RamPerThreadHardLimitMB <= 0)
-            return;
-
-        long hardLimit = (long)(_config.RamPerThreadHardLimitMB * 1024 * 1024);
-        if (EstimatedRamBytes <= hardLimit)
-            return;
-
-        Interlocked.Add(ref _preparedSpatialAllocatedBytes, -delta);
-        throw new InvalidOperationException(
-            $"Prepared spatial values would exceed the per-thread RAM hard limit of {_config.RamPerThreadHardLimitMB} MB.");
-    }
-
-    private static uint NextShapeValueOrdinal(ref Dictionary<string, uint>? ordinals, string fieldName)
-    {
-        ordinals ??= new Dictionary<string, uint>(StringComparer.Ordinal);
-        if (!ordinals.TryGetValue(fieldName, out uint next))
-        {
-            ordinals.Add(fieldName, 1);
-            return 0;
-        }
-
-        if (next > ShapePrimitiveCodec.MaximumValueOrdinal)
-            throw new ArgumentOutOfRangeException(nameof(fieldName), "A document contains more shape values than the 26-bit ordinal can represent.");
-        ordinals[fieldName] = next + 1;
-        return next;
-    }
-
-    private void IndexPreparedShape(
-        string fieldName,
-        SpatialFieldKind fieldKind,
-        ReadOnlyMemory<byte> packedPrimitives,
-        int docId)
-    {
-        ReadOnlySpan<byte> values = packedPrimitives.Span;
-        if (values.Length == 0 || values.Length % ShapePrimitiveCodec.PackedValueLength != 0)
-            throw new InvalidDataException("Prepared shape primitive bytes are empty or have an invalid length.");
-
-        PackedBkdConfig config = PackedBkdConfig.Shape7D4Indexed(_config.BKDMaxLeafSize);
-        for (int offset = 0; offset < values.Length; offset += ShapePrimitiveCodec.PackedValueLength)
-        {
-            ReadOnlySpan<byte> packedValue = values.Slice(offset, ShapePrimitiveCodec.PackedValueLength);
-            ShapePrimitiveCodec.Decode(packedValue, fieldKind);
-            AddPackedBkdValue(fieldName, config, packedValue, docId);
-        }
-    }
-
-    private void DisposePackedBkdFields()
-    {
-        foreach (var buffer in PackedBkdFields.Values)
-            buffer.Dispose();
-        PackedBkdFields.Clear();
-        Volatile.Write(ref _packedBkdAllocatedBytes, 0);
-    }
-
-    private void DisposeShapeDocValuesFields()
-    {
-        foreach (ShapeDocValuesFieldBuffer buffer in ShapeDocValuesFields.Values)
-            buffer.Dispose();
-        ShapeDocValuesFields.Clear();
-        Volatile.Write(ref _shapeDocValuesAllocatedBytes, 0);
-    }
-
-    private void AddShapeDocValuesValue(
-        PreparedShapeValue prepared,
-        int documentId,
-        ReadOnlySpan<byte> packedPrimitives)
-    {
-        if (!prepared.StoreDocValues)
-            return;
-
-        if (!ShapeDocValuesFields.TryGetValue(prepared.FieldName, out ShapeDocValuesFieldBuffer? buffer))
-        {
-            buffer = new ShapeDocValuesFieldBuffer(prepared.FieldName, prepared.FieldKind);
-            ShapeDocValuesFields.Add(prepared.FieldName, buffer);
-        }
-        else if (buffer.Kind != prepared.FieldKind)
-        {
-            throw new InvalidOperationException(
-                $"Shape DocValues field '{prepared.FieldName}' was indexed with inconsistent coordinate systems.");
-        }
-
-        long before = buffer.AllocatedBytes;
-        buffer.AppendValue(documentId, prepared.ValueOrdinal, packedPrimitives);
-        long after = buffer.AllocatedBytes;
-        if (after != before)
-            Interlocked.Add(ref _shapeDocValuesAllocatedBytes, after - before);
-    }
-
     /// <summary>
     /// Indexes a single document into this thread's local buffer.
     /// Not thread-safe; each thread owns its own DWPT instance.
@@ -377,79 +244,6 @@ internal sealed class DocumentsWriterPerThread : IDisposable
                     throw new InvalidOperationException(
                         $"Document field '{field.Name}' was indexed multiple times with conflicting boosts ({earlier} and {field.Boost}). Use one consistent boost per field per document.");
             }
-        }
-    }
-
-    private void ValidateSpatialFieldKinds(LeanDocument doc)
-    {
-        for (int i = 0; i < doc.Fields.Count; i++)
-        {
-            IField currentField = doc.Fields[i];
-            if (!TryGetSpatialKind(currentField, out SpatialFieldKind kind))
-                continue;
-
-            string fieldName = currentField.Name;
-            if (SpatialFieldKinds.TryGetValue(fieldName, out SpatialFieldKind registered) && registered != kind)
-                throw new InvalidOperationException($"Spatial field '{fieldName}' was registered as both '{registered}' and '{kind}'.");
-
-            for (int j = 0; j < i; j++)
-            {
-                if (doc.Fields[j].Name == fieldName
-                    && TryGetSpatialKind(doc.Fields[j], out SpatialFieldKind earlierKind)
-                    && earlierKind != kind)
-                    throw new InvalidOperationException($"Spatial field '{fieldName}' was registered as both '{earlierKind}' and '{kind}'.");
-            }
-
-            if (TryGetShapeDocValues(currentField, out bool storeDocValues))
-            {
-                for (int j = 0; j < i; j++)
-                {
-                    IField earlierField = doc.Fields[j];
-                    if (earlierField.Name == fieldName
-                        && TryGetShapeDocValues(earlierField, out bool earlierStoreDocValues)
-                        && earlierStoreDocValues != storeDocValues)
-                        throw new InvalidOperationException(
-                            $"Shape field '{fieldName}' uses conflicting StoreDocValues settings within one document.");
-                }
-            }
-        }
-    }
-
-    private static bool TryGetShapeDocValues(IField field, out bool storeDocValues)
-    {
-        switch (field)
-        {
-            case LatLonShapeField geoShape:
-                storeDocValues = geoShape.StoreDocValues;
-                return true;
-            case XYShapeField xyShape:
-                storeDocValues = xyShape.StoreDocValues;
-                return true;
-            default:
-                storeDocValues = false;
-                return false;
-        }
-    }
-
-    private static bool TryGetSpatialKind(IField field, out SpatialFieldKind kind)
-    {
-        switch (field)
-        {
-            case GeoPointField:
-                kind = SpatialFieldKind.GeoPoint;
-                return true;
-            case XYPointField:
-                kind = SpatialFieldKind.XYPoint;
-                return true;
-            case LatLonShapeField:
-                kind = SpatialFieldKind.GeoShape;
-                return true;
-            case XYShapeField:
-                kind = SpatialFieldKind.XYShape;
-                return true;
-            default:
-                kind = default;
-                return false;
         }
     }
 
@@ -513,66 +307,7 @@ internal sealed class DocumentsWriterPerThread : IDisposable
     private void CountDocument(long sequence)
     {
         DocCount++;
-        DocSequences.Add(sequence);
-        _estimatedRamBytes += 32; // per-doc overhead
-    }
-
-    /// <summary>Prepares every shape value before document buffers are mutated.</summary>
-    internal PreparedSpatialDocument? PrepareSpatialShapes(LeanDocument doc)
-    {
-        PreparedSpatialDocument? prepared = null;
-        Dictionary<string, uint>? ordinals = null;
-        try
-        {
-            for (int fieldIndex = 0; fieldIndex < doc.Fields.Count; fieldIndex++)
-            {
-                switch (doc.Fields[fieldIndex])
-                {
-                    case LatLonShapeField geoShape:
-                    {
-                        uint ordinal = NextShapeValueOrdinal(ref ordinals, geoShape.Name);
-                        prepared ??= new PreparedSpatialDocument(OnPreparedSpatialCapacityChanged, _shapePrimitivePool);
-                        EncodedShapePrimitiveSink sink = prepared.CreateSink(SpatialFieldKind.GeoShape);
-                        ShapeTessellator.TessellateGeo(geoShape.Geometry, ordinal, sink);
-                        prepared.AddValue(fieldIndex, geoShape.Name, SpatialFieldKind.GeoShape, ordinal, geoShape.StoreDocValues, sink);
-                        break;
-                    }
-                    case XYShapeField xyShape:
-                    {
-                        uint ordinal = NextShapeValueOrdinal(ref ordinals, xyShape.Name);
-                        prepared ??= new PreparedSpatialDocument(OnPreparedSpatialCapacityChanged, _shapePrimitivePool);
-                        EncodedShapePrimitiveSink sink = prepared.CreateSink(SpatialFieldKind.XYShape);
-                        ShapeTessellator.TessellateXY(xyShape.Geometry, ordinal, sink);
-                        prepared.AddValue(fieldIndex, xyShape.Name, SpatialFieldKind.XYShape, ordinal, xyShape.StoreDocValues, sink);
-                        break;
-                    }
-                }
-            }
-
-            return prepared;
-        }
-        catch
-        {
-            prepared?.Dispose();
-            throw;
-        }
-    }
-
-    internal PreparedSpatialDocument?[] PrepareSpatialShapes(IReadOnlyList<LeanDocument> documents)
-    {
-        var prepared = new PreparedSpatialDocument?[documents.Count];
-        try
-        {
-            for (int i = 0; i < documents.Count; i++)
-                prepared[i] = PrepareSpatialShapes(documents[i]);
-            return prepared;
-        }
-        catch
-        {
-            foreach (PreparedSpatialDocument? item in prepared)
-                item?.Dispose();
-            throw;
-        }
+        AddCounted(DocSequences, sequence);
     }
 
     private void AddDocumentCore(
@@ -583,7 +318,7 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         int localDocId = DocCount;
         Span<byte> packedGeoPoint = stackalloc byte[2 * PackedBkdConfig.FixedBytesPerDimension];
         Span<byte> geoPointDocValue = stackalloc byte[GeoPointDocValues.ValueLength];
-        StoredDocStarts.Add(StoredFieldIds.Count);
+        AddCounted(StoredDocStarts, StoredFieldIds.Count);
 
         for (int fieldIndex = 0; fieldIndex < doc.Fields.Count; fieldIndex++)
         {
@@ -596,7 +331,6 @@ internal sealed class DocumentsWriterPerThread : IDisposable
                     if (tf.IsStored)
                     {
                         AppendStored(tf.Name, StoredFieldValue.FromString(tf.Value), mirrorStringToBinaryDocValues: false, storeDocValues: tf.StoreDocValues);
-                        _estimatedRamBytes += tf.Value.Length * 2 + 64;
                     }
                     break;
                 case StringField sf:
@@ -605,7 +339,6 @@ internal sealed class DocumentsWriterPerThread : IDisposable
                     if (sf.IsStored)
                     {
                         AppendStored(sf.Name, StoredFieldValue.FromString(sf.Value), storeDocValues: false);
-                        _estimatedRamBytes += sf.Value.Length * 2 + 64;
                     }
                     if ((sf.DocValues & StringDocValues.Binary) != 0)
                         AddBinaryDocValue(sf.Name, localDocId, sf.Value);
@@ -617,7 +350,6 @@ internal sealed class DocumentsWriterPerThread : IDisposable
                     {
                         var storedValue = nf.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
                         AppendStored(nf.Name, StoredFieldValue.FromString(storedValue), storeDocValues: nf.StoreDocValues);
-                        _estimatedRamBytes += 48;
                     }
                     break;
                 case Int64Field lf:
@@ -627,23 +359,19 @@ internal sealed class DocumentsWriterPerThread : IDisposable
                     {
                         var storedValue = lf.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
                         AppendStored(lf.Name, StoredFieldValue.FromString(storedValue), storeDocValues: lf.StoreDocValues);
-                        _estimatedRamBytes += 48;
                     }
                     break;
                 case StoredField sf:
                     AppendStored(sf.Name, StoredFieldValue.FromString(sf.Value), storeDocValues: sf.StoreDocValues);
-                    _estimatedRamBytes += sf.Value.Length * 2 + 64;
                     break;
                 case BinaryField bf:
                     AppendStored(bf.Name, StoredFieldValue.FromBinary(bf.Value.Span), storeDocValues: bf.StoreDocValues);
-                    _estimatedRamBytes += bf.Value.Length + 64;
                     break;
                 case InetAddressField ipf:
                     AppendStored(
                         ipf.Name,
                         StoredFieldValue.FromBinary(ipf.Value.Span),
                         storeDocValues: ipf.StoreDocValues);
-                    _estimatedRamBytes += ipf.Value.Length + 64;
                     break;
                 case VectorField vf:
                     TrackFieldBoost(vf.Name, localDocId, vf.Boost);
@@ -670,7 +398,6 @@ internal sealed class DocumentsWriterPerThread : IDisposable
                     if (gf.IsStored)
                     {
                         AppendStored(gf.Name, StoredFieldValue.FromString(gf.Value), storeDocValues: gf.StoreDocValues);
-                        _estimatedRamBytes += gf.Value.Length * 2 + 64;
                     }
                     break;
                 case XYPointField xy:
@@ -784,456 +511,5 @@ internal sealed class DocumentsWriterPerThread : IDisposable
                 (Blocks ??= []).Add((first, DocCount - 1));
             throw;
         }
-    }
-
-    private static PreparedShapeValue GetPreparedSpatialShape(
-        PreparedSpatialDocument? preparedSpatialShapes,
-        int fieldIndex)
-    {
-        if (preparedSpatialShapes is not null)
-        {
-            foreach (PreparedShapeValue prepared in preparedSpatialShapes.Values)
-                if (prepared.FieldIndex == fieldIndex)
-                    return prepared;
-        }
-        throw new InvalidDataException("A shape field reached DWPT mutation without an owned encoded primitive value.");
-    }
-
-    private static PreparedSpatialDocument GetPreparedSpatialDocument(PreparedSpatialDocument? preparedSpatialShapes)
-        => preparedSpatialShapes ?? throw new InvalidDataException("A shape field reached DWPT mutation without a prepared document.");
-
-    internal void ValidateTokenBudget(LeanDocument doc)
-    {
-        ArgumentNullException.ThrowIfNull(doc);
-        int budget = _config.MaxTokensPerDocument;
-        if (budget <= 0 || _config.TokenBudgetPolicy != TokenBudgetPolicy.Reject)
-            return;
-
-        // The limit is for a field of the document, whether its words come in one value or in many.
-        _budgetTokenCounts.Clear();
-        foreach (var field in doc.Fields)
-        {
-            if (field is not TextField textField)
-                continue;
-
-            ReadOnlySpan<char> input = textField.Value.AsSpan();
-            CharFilterResult? filtered = null;
-            if (_config.CharFilters.Count > 0)
-            {
-                filtered = ApplyCharFilters(textField.Value);
-                input = filtered.Text.AsSpan();
-            }
-
-            var analyser = _fieldAnalysers.GetValueOrDefault(textField.Name, _analyser);
-            _countingTokenSink.Reset(_budgetTokenCounts.GetValueOrDefault(textField.Name));
-            analyser.Analyse(input, _countingTokenSink);
-            if (_countingTokenSink.Count > budget)
-                throw new TokenBudgetExceededException(_countingTokenSink.Count, budget);
-            _budgetTokenCounts[textField.Name] = _countingTokenSink.Count;
-        }
-    }
-
-    private int NumberStoredField(string name)
-    {
-        StoredFieldNumbering?.Add(name);
-        if (StoredFieldIdToName.Count == 0 && StoredFieldNumbering is { } shared)
-        {
-            foreach (string known in shared.Names)
-            {
-                _storedFieldNameToId.Add(known, StoredFieldIdToName.Count);
-                StoredFieldIdToName.Add(known);
-            }
-        }
-
-        if (!_storedFieldNameToId.TryGetValue(name, out int id))
-        {
-            id = StoredFieldIdToName.Count;
-            _storedFieldNameToId.Add(name, id);
-            StoredFieldIdToName.Add(name);
-        }
-
-        return id;
-    }
-
-    private void AppendStored(string name, StoredFieldValue value, bool mirrorStringToBinaryDocValues = true, bool storeDocValues = true)
-    {
-        if (!_storedFieldNameToId.TryGetValue(name, out int id))
-            id = NumberStoredField(name);
-        StoredFieldIds.Add(id);
-        StoredValues.Add(value);
-        if (storeDocValues)
-        {
-            if (value.IsBinary)
-            {
-                AddBinaryDocValue(name, DocCount, value.BinaryValue ?? []);
-            }
-            else if (mirrorStringToBinaryDocValues && value.StringValue is not null)
-            {
-                AddBinaryDocValue(name, DocCount, value.StringValue);
-            }
-        }
-    }
-
-    private void IndexTextField(string fieldName, string value, int docId, FieldIndexOptions indexOptions)
-    {
-        var analyser = _fieldAnalysers.GetValueOrDefault(fieldName, _analyser);
-        int budget = _config.MaxTokensPerDocument;
-        // Earlier values of the field have used part of the limit.
-        if (budget > 0 && DocTokenCounts.TryGetValue(fieldName, out var counts) && docId < counts.Length)
-        {
-            budget -= counts[docId];
-            if (budget <= 0 && _config.TokenBudgetPolicy == TokenBudgetPolicy.Truncate)
-                return;
-        }
-
-        int previousPosition = _lastTextPositions.TryGetValue(fieldName, out var last) && last.DocId == docId
-            ? AddPositionGap(last.Position)
-            : -1;
-        _spanPostingSink.Reset(fieldName, docId, previousPosition, indexOptions, budget, _config.TokenBudgetPolicy);
-        try
-        {
-            if (_config.CharFilters.Count > 0)
-                ApplyCharFilters(value).Analyse(analyser, _spanPostingSink);
-            else
-                analyser.Analyse(value.AsSpan(), _spanPostingSink);
-        }
-        catch when (!_spanPostingSink.PostingsFailed)
-        {
-            _analysisFailed = true;
-            throw;
-        }
-
-        // An analyser that hides the failure cannot make the postings whole again.
-        if (_spanPostingSink.PostingsFailed)
-            throw new InvalidOperationException($"The postings of field '{fieldName}' could not be written.");
-        // A value without tokens leaves the position of the value before it.
-        if (_spanPostingSink.AcceptedCount > 0)
-            _lastTextPositions[fieldName] = (docId, _spanPostingSink.LastPosition);
-        AddTokenCount(fieldName, docId, _spanPostingSink.AcceptedCount);
-        FieldNames.Add(fieldName);
-    }
-
-    private int AddPositionGap(int position)
-        => (int)Math.Min((long)position + _config.RepeatedValuePositionGap, SpanPostingTokenSink.MaxPosition);
-
-    private CharFilterResult ApplyCharFilters(string source)
-    {
-        var filtered = new CharFilterResult(source);
-        foreach (var charFilter in _config.CharFilters)
-            filtered = filtered.Apply(charFilter);
-        return filtered;
-    }
-
-
-    private void AddTokenCount(string fieldName, int docId, int tokenCount)
-    {
-        if (!DocTokenCounts.TryGetValue(fieldName, out var counts))
-        {
-            counts = new int[16];
-            DocTokenCounts[fieldName] = counts;
-            _estimatedRamBytes += counts.Length * sizeof(int);
-        }
-        if (docId >= counts.Length)
-        {
-            int previousLength = counts.Length;
-            Array.Resize(ref counts, Math.Max(counts.Length * 2, docId + 1));
-            _estimatedRamBytes += (counts.Length - previousLength) * sizeof(int);
-        }
-        counts[docId] += tokenCount;
-        DocTokenCounts[fieldName] = counts; // Update reference in case of resize
-    }
-
-    private void IndexStringField(string fieldName, string value, int docId, StringDocValues docValues)
-    {
-        FieldNames.Add(fieldName);
-        Postings.AddDocOnly(fieldName, value.AsSpan(), docId);
-
-        if ((docValues & StringDocValues.Sorted) != 0)
-        {
-            // Populate sorted DV column so collapse/facet behave the same as on the main writer.
-            if (!SortedDocValues.TryGetValue(fieldName, out var dvList))
-            {
-                dvList = new List<string?>();
-                SortedDocValues[fieldName] = dvList;
-            }
-            SetPadded(dvList, docId, value, IntPtr.Size);
-        }
-        if ((docValues & StringDocValues.SortedSet) != 0)
-            AddSortedSetDocValue(fieldName, docId, value);
-        _estimatedRamBytes += value.Length * 2 + 16;
-    }
-
-    /// <summary>
-    /// Sets the value of a document in a column that has a place for every document. The places are counted
-    /// too: with many fields that few documents have, they take far more memory than the values.
-    /// </summary>
-    private void SetPadded<T>(List<T> column, int docId, T value, int placeBytes)
-    {
-        int before = column.Capacity;
-        int count = column.Count;
-        if (count <= docId)
-        {
-            CollectionsMarshal.SetCount(column, docId + 1);
-            CollectionsMarshal.AsSpan(column)[count..].Clear();
-        }
-        column[docId] = value;
-        _estimatedRamBytes += (long)(column.Capacity - before) * placeBytes;
-    }
-
-    private void IndexNumericField(string fieldName, double value, int docId, bool storeDocValues = true, bool keepEarlierValues = true)
-    {
-        FieldNames.Add(fieldName);
-        if (!NumericIndex.TryGetValue(fieldName, out var fieldMap))
-        {
-            fieldMap = new Dictionary<int, double>();
-            NumericIndex[fieldName] = fieldMap;
-        }
-        if (keepEarlierValues && fieldMap.TryGetValue(docId, out double earlier))
-            AddExtraPoint(NumericExtraPoints, fieldName, docId, earlier);
-        fieldMap[docId] = value;
-
-        if (storeDocValues)
-        {
-            if (!NumericDocValues.TryGetValue(fieldName, out var dvList))
-            {
-                dvList = new List<double>();
-                NumericDocValues[fieldName] = dvList;
-            }
-            SetPadded(dvList, docId, value, sizeof(double));
-            AddSortedNumericDocValue(fieldName, docId, value);
-        }
-        _estimatedRamBytes += 24;
-    }
-
-    private void AddSortedSetDocValue(string fieldName, int docId, string value)
-    {
-        if (!SortedSetDocValues.TryGetValue(fieldName, out var fieldMap))
-        {
-            fieldMap = new Dictionary<int, List<string>>();
-            SortedSetDocValues[fieldName] = fieldMap;
-        }
-
-        if (!fieldMap.TryGetValue(docId, out var values))
-        {
-            values = [];
-            fieldMap[docId] = values;
-        }
-
-        values.Add(value);
-    }
-
-    private void AddExtraPoint<T>(Dictionary<string, List<(int DocId, T Value)>> extras, string fieldName, int docId, T value)
-    {
-        if (!extras.TryGetValue(fieldName, out var points))
-            extras[fieldName] = points = [];
-        points.Add((docId, value));
-        _estimatedRamBytes += 16;
-    }
-
-    private void AddSortedNumericDocValue(string fieldName, int docId, double value)
-    {
-        if (!SortedNumericDocValues.TryGetValue(fieldName, out var fieldMap))
-        {
-            fieldMap = new Dictionary<int, List<double>>();
-            SortedNumericDocValues[fieldName] = fieldMap;
-        }
-
-        if (!fieldMap.TryGetValue(docId, out var values))
-        {
-            values = [];
-            fieldMap[docId] = values;
-        }
-
-        values.Add(value);
-    }
-
-    private void IndexInt64Field(string fieldName, long value, int docId, bool storeDocValues = true)
-    {
-        FieldNames.Add(fieldName);
-        if (!Int64Index.TryGetValue(fieldName, out var fieldMap))
-        {
-            fieldMap = new Dictionary<int, long>();
-            Int64Index[fieldName] = fieldMap;
-        }
-        if (fieldMap.TryGetValue(docId, out long earlier))
-            AddExtraPoint(Int64ExtraPoints, fieldName, docId, earlier);
-        fieldMap[docId] = value;
-
-        if (storeDocValues)
-        {
-            if (!Int64DocValues.TryGetValue(fieldName, out var dvList))
-            {
-                dvList = new List<long>();
-                Int64DocValues[fieldName] = dvList;
-            }
-            SetPadded(dvList, docId, value, sizeof(long));
-            AddSortedInt64DocValue(fieldName, docId, value);
-        }
-        _estimatedRamBytes += 24;
-    }
-
-    private void AddSortedInt64DocValue(string fieldName, int docId, long value)
-    {
-        if (!Int64SortedDocValues.TryGetValue(fieldName, out var fieldMap))
-        {
-            fieldMap = new Dictionary<int, List<long>>();
-            Int64SortedDocValues[fieldName] = fieldMap;
-        }
-
-        if (!fieldMap.TryGetValue(docId, out var values))
-        {
-            values = [];
-            fieldMap[docId] = values;
-        }
-
-        values.Add(value);
-    }
-
-    private void AddBinaryDocValue(string fieldName, int docId, string value)
-    {
-        AddBinaryDocValueCore(fieldName, docId, System.Text.Encoding.UTF8.GetBytes(value));
-    }
-
-    private void AddBinaryDocValue(string fieldName, int docId, ReadOnlySpan<byte> value)
-    {
-        AddBinaryDocValueCore(fieldName, docId, value.ToArray());
-    }
-
-    private void AddBinaryDocValueCore(string fieldName, int docId, byte[] value)
-    {
-        if (!BinaryDocValues.TryGetValue(fieldName, out var fieldMap))
-        {
-            fieldMap = new Dictionary<int, List<byte[]>>();
-            BinaryDocValues[fieldName] = fieldMap;
-        }
-
-        if (!fieldMap.TryGetValue(docId, out var values))
-        {
-            values = [];
-            fieldMap[docId] = values;
-        }
-
-        values.Add(value);
-    }
-
-    private void TrackFieldBoost(string fieldName, int docId, float boost)
-    {
-        if (boost == 1.0f)
-            return;
-
-        if (!FieldBoosts.TryGetValue(fieldName, out var fieldMap))
-        {
-            fieldMap = new Dictionary<int, float>();
-            FieldBoosts[fieldName] = fieldMap;
-        }
-
-        // Validation has refused documents with two boosts for one field.
-        fieldMap[docId] = boost;
-    }
-
-    private void IndexVectorField(string fieldName, ReadOnlyMemory<float> value, int docId)
-    {
-        FieldNames.Add(fieldName);
-        if (!Vectors.TryGetValue(fieldName, out var perField))
-        {
-            perField = new Dictionary<int, ReadOnlyMemory<float>>();
-            Vectors[fieldName] = perField;
-        }
-        // The writer owns accepted vector storage. Callers may reuse or mutate their
-        // array after AddDocument returns without affecting buffered or persisted data.
-        perField[docId] = value.ToArray();
-        _estimatedRamBytes += value.Length * sizeof(float) + 32;
-    }
-
-    private sealed class SpanPostingTokenSink : ISpanTokenSink
-    {
-        // The end of a word is one past its position.
-        internal const int MaxPosition = int.MaxValue - 1;
-
-        private readonly DocumentsWriterPerThread _owner;
-        private string _fieldName = string.Empty;
-        private int _docId;
-        private int _position;
-        private FieldIndexOptions _fieldIndexOptions;
-        private int _budget;
-        private TokenBudgetPolicy _budgetPolicy;
-
-        public SpanPostingTokenSink(DocumentsWriterPerThread owner)
-        {
-            _owner = owner;
-        }
-
-        public int AcceptedCount { get; private set; }
-        public int LastPosition => _position;
-
-        /// <summary>Whether writing a posting was started and not finished, which leaves the buffer damaged.</summary>
-        public bool PostingsFailed { get; private set; }
-
-        public void Reset(string fieldName, int docId, int previousPosition, FieldIndexOptions indexOptions, int budget,
-            TokenBudgetPolicy budgetPolicy)
-        {
-            _fieldName = fieldName;
-            _docId = docId;
-            _position = previousPosition;
-            _fieldIndexOptions = indexOptions;
-            _budget = budget;
-            _budgetPolicy = budgetPolicy;
-            AcceptedCount = 0;
-            PostingsFailed = false;
-        }
-
-        public void Add(
-            ReadOnlySpan<char> text,
-            int startOffset,
-            int endOffset,
-            string type = Token.DefaultType,
-            int positionIncrement = 1,
-            byte[]? payload = null)
-            => Add(text, startOffset, endOffset, type, positionIncrement, 1, payload);
-
-        public void Add(
-            ReadOnlySpan<char> text,
-            int startOffset,
-            int endOffset,
-            string type,
-            int positionIncrement,
-            int positionLength,
-            byte[]? payload)
-        {
-            if (positionLength != 1)
-                throw new InvalidOperationException("Index-time token graphs require FlattenGraphFilter before indexing.");
-            // Checked here because a refusal by the postings comes after they have changed.
-            if (_fieldIndexOptions >= FieldIndexOptions.DocsAndFreqsAndPositions && (startOffset < 0 || endOffset < startOffset))
-                throw new InvalidOperationException($"The analyser of field '{_fieldName}' returned a token from {startOffset} to {endOffset}.");
-            if (_budget > 0 && _budgetPolicy == TokenBudgetPolicy.Truncate && AcceptedCount >= _budget)
-                return;
-
-            int increment = positionIncrement > 0 ? positionIncrement : 0;
-            if (_position < 0 && increment == 0)
-                increment = 1;
-            // Several values can add up to more than fits. Words that far out share the last position instead of
-            // failing after part of the document was added, which would cost every uncommitted document.
-            _position = (int)Math.Min((long)_position + increment, MaxPosition);
-
-            PostingsFailed = true;
-            _owner.Postings.Add(_fieldName, text, _docId, _position, _fieldIndexOptions,
-                payload, startOffset, endOffset);
-            PostingsFailed = false;
-            AcceptedCount++;
-        }
-    }
-
-    private sealed class CountingTokenSink : ISpanTokenSink
-    {
-        public int Count { get; private set; }
-
-        public void Reset(int count) => Count = count;
-
-        public void Add(ReadOnlySpan<char> text, int startOffset, int endOffset,
-            string type = Token.DefaultType, int positionIncrement = 1, byte[]? payload = null)
-            => Count++;
-
-        public void Add(ReadOnlySpan<char> text, int startOffset, int endOffset, string type,
-            int positionIncrement, int positionLength, byte[]? payload) => Add(text, startOffset, endOffset, type, positionIncrement, payload);
     }
 }

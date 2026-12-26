@@ -102,9 +102,11 @@ public sealed class UnicodeScalarTests
 
     [Theory]
     [InlineData("A\U0001F600\U00010400", "\U00010400\U0001F600A")]
-    [InlineData("A\uD800B", "B\uD800A")]
+    [InlineData("A<high>B", "B<high>A")]
+    [InlineData("<low>A<high>", "<high>A<low>")]
     public void Reversal_preserves_scalar_encoding_and_invalid_units(string input, string expected)
     {
+        (input, expected) = (Halves(input), Halves(expected));
         Assert.Equal(expected, Assert.Single(Apply(new ReverseStringFilter(), input)).Text);
         if (IsValid(input)) AssertValid(expected);
     }
@@ -122,10 +124,11 @@ public sealed class UnicodeScalarTests
     [Theory]
     [InlineData("\U000104A3", "3")]
     [InlineData("a١\U000104A3９b", "a139b")]
-    [InlineData("a\uD800\U000104A3\uDC00b", "a\uD8003\uDC00b")]
+    [InlineData("a<high>\U000104A3<low>b", "a<high>3<low>b")]
     [InlineData("abc123", "abc123")]
     public void Decimal_digits_normalise_scalars_and_preserve_source_offsets(string input, string expected)
     {
+        (input, expected) = (Halves(input), Halves(expected));
         var token = Assert.Single(Apply(new DecimalDigitFilter(), input));
         Assert.Equal(expected, token.Text);
         Assert.Equal((7, 27), (token.StartOffset, token.EndOffset));
@@ -141,6 +144,13 @@ public sealed class UnicodeScalarTests
         new TruncateTokenFilter(1).Apply(digit.Text, digit.StartOffset, digit.EndOffset,
             digit.Type, digit.PositionIncrement, digit.Payload, sink);
         Assert.Equal(("3", 0, 2), Projection(Assert.Single(sink.Tokens)));
+
+        // Two digits become one: the range still covers both of them.
+        var both = Assert.Single(Apply(new DecimalDigitFilter(), Digit + Digit, 0, 4));
+        sink.Tokens.Clear();
+        new TruncateTokenFilter(1).Apply(both.Text, both.StartOffset, both.EndOffset, both.Type, both.PositionIncrement, both.Payload, sink);
+        Assert.Equal("33", both.Text);
+        Assert.Equal(("3", 0, 4), Projection(Assert.Single(sink.Tokens)));
     }
 
     [Theory]
@@ -172,9 +182,11 @@ public sealed class UnicodeScalarTests
     [InlineData("é e\u0301", "e e")]
     [InlineData("A\U000101FD", "A")]
     [InlineData("ø", "ø")]
-    [InlineData("A\uD800é", "A\uD800e")]
+    [InlineData("A<high>é", "A<high>e")]
+    [InlineData("é<low>é<high>", "e<low>e<high>")]
     public void Accent_folding_normalises_valid_runs_and_removes_supplementary_marks(string input, string expected)
     {
+        (input, expected) = (Halves(input), Halves(expected));
         var token = Assert.Single(Apply(new AccentFoldingFilter(), input));
         Assert.Equal(expected, token.Text);
         Assert.Equal((7, 27), (token.StartOffset, token.EndOffset));
@@ -242,6 +254,8 @@ public sealed class UnicodeScalarTests
                 Assert.Equal(input, Assert.Single(Apply(new ReverseStringFilter(), reversed)).Text);
             Assert.Equal(OracleDigits(input), Assert.Single(Apply(new DecimalDigitFilter(), input, 0, input.Length)).Text);
             var ngrams = NGrams(new NGramTokeniser(1, maximum, iteration % 2 == 0), input);
+            if (iteration % 2 != 0)
+                Assert.Equal(Enumerable.Range(1, maximum).Sum(length => Math.Max(0, units.Count - length + 1)), ngrams.Count);
             var edges = EdgeGrams(new EdgeNGramTokeniser(1, maximum), input);
             foreach (var (_, start, end) in ngrams.Concat(edges))
             {
@@ -345,4 +359,7 @@ public sealed class UnicodeScalarTests
         }
         return result.ToString();
     }
+
+    /// <summary>Puts half surrogate pairs in the text of an attribute, which is stored as UTF-8 and cannot have them.</summary>
+    private static string Halves(string text) => text.Replace("<high>", "\uD800", StringComparison.Ordinal).Replace("<low>", "\uDC00", StringComparison.Ordinal);
 }

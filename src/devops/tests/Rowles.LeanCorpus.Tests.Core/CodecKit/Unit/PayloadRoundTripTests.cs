@@ -25,60 +25,26 @@ public sealed class PayloadRoundTripTests : IDisposable
             Directory.Delete(_tempDir, recursive: true);
     }
 
-    [Fact(DisplayName = "Postings: Single Doc Round-trip")]
-    public void RoundTrip_SingleDoc()
+    [Theory(DisplayName = "Postings: Round-trip")]
+    [InlineData(new[] { 0 }, new[] { 1 })]
+    [InlineData(new[] { 0 }, new[] { 2 })]
+    [InlineData(new[] { 0, 3 }, new[] { 2, 1 })]
+    [InlineData(new[] { 0, 1 }, new[] { 1, 2 })]
+    public void RoundTrip(int[] docIds, int[] freqs)
     {
+        // Positions and payloads are covered by PostingsStoreReferenceTests.
         var posPath = Path.Combine(_tempDir, "test.pos");
-        WritePosFile(posPath, docIds: [0], freqs: [1], out long off);
+        WritePosFile(posPath, docIds, freqs, out long offset);
 
         using var input = new IndexInput(posPath);
-        var pe = PostingsEnum.Create(input, off);
-        Assert.True(pe.MoveNext());
-        Assert.Equal(0, pe.DocId);
-        Assert.False(pe.MoveNext());
-        pe.Dispose();
-    }
+        using var postings = PostingsEnum.Create(input, offset);
+        for (int i = 0; i < docIds.Length; i++)
+        {
+            Assert.True(postings.MoveNext());
+            Assert.Equal((docIds[i], freqs[i]), (postings.DocId, postings.Freq));
+        }
 
-    [Fact(DisplayName = "Postings: Multi Doc Round-trip")]
-    public void RoundTrip_MultiDoc()
-    {
-        var posPath = Path.Combine(_tempDir, "test.pos");
-        WritePosFile(posPath, docIds: [0, 3], freqs: [2, 1], out long off);
-
-        using var input = new IndexInput(posPath);
-        var pe = PostingsEnum.Create(input, off);
-        Assert.True(pe.MoveNext()); Assert.Equal(0, pe.DocId);
-        Assert.True(pe.MoveNext()); Assert.Equal(3, pe.DocId);
-        Assert.False(pe.MoveNext());
-        pe.Dispose();
-    }
-
-    [Fact(DisplayName = "Postings: With Payload Metadata Round-trip")]
-    public void RoundTrip_WithPayloadMetadata()
-    {
-        var posPath = Path.Combine(_tempDir, "test.pos");
-        WritePosFile(posPath, docIds: [0], freqs: [2], out long off);
-
-        using var input = new IndexInput(posPath);
-        var pe = PostingsEnum.Create(input, off);
-        Assert.True(pe.MoveNext());
-        Assert.Equal(0, pe.DocId);
-        Assert.False(pe.MoveNext());
-        pe.Dispose();
-    }
-
-    [Fact(DisplayName = "Postings: Without Payloads Round-trip")]
-    public void RoundTrip_WithoutPayloads()
-    {
-        var posPath = Path.Combine(_tempDir, "test.pos");
-        WritePosFile(posPath, docIds: [0, 1], freqs: [1, 2], out long off);
-
-        using var input = new IndexInput(posPath);
-        var pe = PostingsEnum.Create(input, off);
-        Assert.True(pe.MoveNext()); Assert.Equal(0, pe.DocId);
-        Assert.True(pe.MoveNext()); Assert.Equal(1, pe.DocId);
-        Assert.False(pe.MoveNext());
-        pe.Dispose();
+        Assert.False(postings.MoveNext());
     }
 
     private static void WritePosFile(string posPath, int[] docIds, int[] freqs, out long termOffset)

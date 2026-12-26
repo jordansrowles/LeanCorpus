@@ -53,6 +53,11 @@ public sealed class PlaywrightRuntimePreflightTests
 
         Assert.Contains("found 2", exception.Message, StringComparison.Ordinal);
         Assert.Equal(0, factory.CallCount);
+        foreach (string file in Directory.GetFiles(fixture.OutputDirectory, "*.deps.json"))
+            File.Delete(file);
+        await Assert.ThrowsAnyAsync<Exception>(() =>
+            preflight.ValidateAsync(fixture.Identity, [fixture.BrowserTarget], TestContext.Current.CancellationToken));
+        Assert.Equal(0, factory.CallCount);
     }
 
     [Fact]

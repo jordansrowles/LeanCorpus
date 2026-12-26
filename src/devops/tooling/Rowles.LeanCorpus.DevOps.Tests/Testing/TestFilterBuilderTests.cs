@@ -24,6 +24,7 @@ public sealed class TestFilterBuilderTests
     public void NormalisesTraitValuesAndLeavesEmptyFiltersEmpty()
     {
         Assert.Equal("(Category=Unit)", TestFilterBuilder.Build(categories: [" Unit ", "Unit", ""]));
+        Assert.Equal("(category=unit)", TestFilterBuilder.Build(categories: ["Unit", "unit", " UNIT "]).ToLowerInvariant());
         Assert.Equal(string.Empty, TestFilterBuilder.Build());
     }
 }

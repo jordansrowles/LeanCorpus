@@ -86,10 +86,14 @@ public sealed class HnswEndToEndTests : IClassFixture<TestDirectoryFixture>
             TestContext.Current.CancellationToken);
 
         Assert.Equal(topK, results.ScoreDocs.Length);
+
+        // The query's own number counts, whatever the caller asks for.
+        var fewer = searcher.Search(new VectorQuery("embedding", vectors[0], topK: 7, efSearch: 64), topK, TestContext.Current.CancellationToken);
+        Assert.Equal(results.ScoreDocs.Take(7), fewer.ScoreDocs);
     }
 
     [Fact(DisplayName = "Exact vector search handles large top K and oversampling")]
-    public void Search_LargeTopKAndOversampling_DoNotOverflowShortlist()
+    public void Search_LargeTopKAndOversampling_FindEveryVector()
     {
         const int documentCount = 128;
         const int dimension = 16;
@@ -275,7 +279,7 @@ public sealed class HnswEndToEndTests : IClassFixture<TestDirectoryFixture>
     /// <summary>
     /// Verifies the HNSW Disabled: Falls Back To Flat Scan scenario.
     /// </summary>
-    [Fact(DisplayName = "Vector search uses exact scan")]
+    [Fact(DisplayName = "Vector search without a graph ranks every vector exactly")]
     public void VectorSearch_UsesExactScan()
     {
         var dir = new MMapDirectory(SubDir("hnsw_disabled"));
@@ -303,9 +307,13 @@ public sealed class HnswEndToEndTests : IClassFixture<TestDirectoryFixture>
 
         using var searcher = new IndexSearcher(dir);
         var results = searcher.Search(new VectorQuery("v", [1f, 0f, 0f], topK: 2), 2, TestContext.Current.CancellationToken);
-        Assert.True(results.TotalHits > 0);
         // Doc 0 (exact) should be top, doc 1 (close) second.
-        Assert.Equal(0, results.ScoreDocs[0].DocId);
+        Assert.Equal([0, 1], results.ScoreDocs.Select(static hit => hit.DocId));
+
+        var all = searcher.Search(new VectorQuery("v", [1f, 0f, 0f], topK: 5), 5, TestContext.Current.CancellationToken);
+        Assert.Equal([0, 1, 2, 3, 4], all.ScoreDocs.Select(static hit => hit.DocId));
+        Assert.Equal(all.ScoreDocs[2].Score, all.ScoreDocs[3].Score);
+        Assert.True(all.ScoreDocs[3].Score > all.ScoreDocs[4].Score);
     }
 
     [Fact(DisplayName = "Vector Search: Very Small Non-Zero Query Is Normalised and Finds The Closest Document")]

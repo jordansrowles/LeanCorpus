@@ -140,7 +140,7 @@ public class HighlighterBenchmarks
         _documentOffset = 0;
     }
 
-    // --- Lucene.NET state ---
+    #region Lucene.NET state
 
     private Lucene.Net.Analysis.Standard.StandardAnalyzer _luceneAnalyzer = null!;
     private Lucene.Net.Search.Query _luceneTwoTermQuery = null!;
@@ -168,4 +168,6 @@ public class HighlighterBenchmarks
     {
         _luceneAnalyzer?.Dispose();
     }
+
+    #endregion
 }

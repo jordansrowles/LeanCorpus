@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Tests.Core.Fixtures;
 using Rowles.LeanCorpus.Codecs;
 using Rowles.LeanCorpus.Codecs.Hnsw;
 using Rowles.LeanCorpus.Codecs.Fst;
@@ -42,7 +43,7 @@ public sealed class Stage2IndexTests : IClassFixture<TestDirectoryFixture>
         return path;
     }
 
-    // ── S2-2: Index Deletion Policy ─────────────────────────────────────────
+    #region Index Deletion Policy
 
     /// <summary>
     /// Verifies the Keep Latest Commit Policy: Prunes Old Commit Files scenario.
@@ -66,7 +67,7 @@ public sealed class Stage2IndexTests : IClassFixture<TestDirectoryFixture>
 
         // Only the latest segments_N file should remain
         var commitFiles = Directory.GetFiles(dir.DirectoryPath, "segments_*");
-        Assert.Single(commitFiles);
+        Assert.Equal("segments_3", Path.GetFileName(Assert.Single(commitFiles)));
     }
 
     /// <summary>
@@ -131,7 +132,9 @@ public sealed class Stage2IndexTests : IClassFixture<TestDirectoryFixture>
             .Where(static name => name.StartsWith("segments_", StringComparison.Ordinal) || name.StartsWith("stats_", StringComparison.Ordinal))
             .Order(StringComparer.Ordinal)];
 
-    // ── S2-1: Background Merge ──────────────────────────────────────────────
+    #endregion
+
+    #region Background Merge
 
     /// <summary>
     /// Verifies the Background Merge: Commit Returns Immediately Merge Runs In Background scenario.
@@ -144,6 +147,12 @@ public sealed class Stage2IndexTests : IClassFixture<TestDirectoryFixture>
 
         using (var writer = new IndexWriter(dir, config))
         {
+            using var mayMerge = new ManualResetEventSlim();
+            using var hooks = new WriterTestHooks(writer)
+            {
+                MergeStarting = () => mayMerge.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken),
+            };
+
             // Create multiple small segments to trigger merge
             for (int i = 0; i < 20; i++)
             {
@@ -155,6 +164,10 @@ public sealed class Stage2IndexTests : IClassFixture<TestDirectoryFixture>
 
             var merge = writer.MergeTask;
             Assert.NotNull(merge);
+
+            // Every commit came back while the merge was still waiting.
+            Assert.False(merge.IsCompleted);
+            mayMerge.Set();
             await merge;
             writer.Commit();
             // Dispose waits for any in-progress background merge to complete.
@@ -163,11 +176,14 @@ public sealed class Stage2IndexTests : IClassFixture<TestDirectoryFixture>
         // Should be searchable after merge completes
         using var searcher = new IndexSearcher(dir);
         var results = searcher.Search(new TermQuery("body", "document"), 100, TestContext.Current.CancellationToken);
-        Assert.Equal(20, results.TotalHits);
+        results.AssertDocuments([.. Enumerable.Range(0, 20)]);
+        Assert.True(searcher.GetSegmentReaders().Count < 10, "Ten commits of two documents each were merged.");
         Assert.NotEmpty(Directory.GetFiles(dir.DirectoryPath, "*.cfs"));
     }
 
-    // ── S2-7: BKD Tree ──────────────────────────────────────────────────────
+    #endregion
+
+    #region BKD Tree
 
     /// <summary>
     /// Verifies the BKD Tree: Write And Read Range Query scenario.
@@ -184,9 +200,11 @@ public sealed class Stage2IndexTests : IClassFixture<TestDirectoryFixture>
 
         using var reader = BKDReader.Open(path);
         var results = reader.RangeQuery("price", 15.0, 35.0);
-        Assert.Equal(2, results.Count);
-        Assert.Contains(results, r => r.DocId == 1);
-        Assert.Contains(results, r => r.DocId == 2);
+        Assert.Equal([1, 2], results.Select(static point => point.DocId).Order());
+
+        // Both ends belong to the range.
+        Assert.Equal([1, 2, 3], reader.RangeQuery("price", 20.0, 40.0).Select(static point => point.DocId).Order());
+        Assert.Empty(reader.RangeQuery("price", 20.5, 29.5));
     }
 
     /// <summary>
@@ -225,7 +243,9 @@ public sealed class Stage2IndexTests : IClassFixture<TestDirectoryFixture>
         Assert.Empty(results);
     }
 
-    // ── S2-8: Term Vectors ──────────────────────────────────────────────────
+    #endregion
+
+    #region Term Vectors
 
     /// <summary>
     /// Verifies the Term Vectors: Write And Read Round Trips scenario.
@@ -253,13 +273,14 @@ public sealed class Stage2IndexTests : IClassFixture<TestDirectoryFixture>
         using var reader = TermVectorsReader.Open(tvdPath, tvxPath);
 
         var tv0 = reader.GetTermVector(0);
-        Assert.True(tv0.ContainsKey("body"));
-        Assert.Equal(2, tv0["body"].Count);
-        Assert.Contains(tv0["body"], e => e.Term == "hello" && e.Freq == 2);
+        Assert.Equal(["body"], tv0.Keys);
+        Assert.Equal(["hello 2: 0,5", "world 1: 3"], tv0["body"].Select(Describe).Order(StringComparer.Ordinal));
 
         var tv1 = reader.GetTermVector(1);
-        Assert.Single(tv1["body"]);
-        Assert.Equal("foo", tv1["body"][0].Term);
+        Assert.Equal(["body"], tv1.Keys);
+        Assert.Equal(["foo 1: 0"], tv1["body"].Select(Describe));
+
+        static string Describe(TermVectorEntry entry) => $"{entry.Term} {entry.Freq}: {string.Join(',', entry.Positions)}";
     }
 
     /// <summary>
@@ -291,7 +312,7 @@ public sealed class Stage2IndexTests : IClassFixture<TestDirectoryFixture>
 
         var bodyTV = reader.GetTermVector(0, "body");
         Assert.NotNull(bodyTV);
-        Assert.Equal("content", bodyTV![0].Term);
+        Assert.Equal("content", Assert.Single(bodyTV).Term);
     }
 
     /// <summary>
@@ -306,14 +327,17 @@ public sealed class Stage2IndexTests : IClassFixture<TestDirectoryFixture>
         using (var writer = new IndexWriter(dir, config))
         {
             var doc = new LeanDocument();
-            doc.Add(new TextField("body", "the quick brown fox"));
+            doc.Add(new TextField("body", "quick brown fox quick"));
             writer.AddDocument(doc);
             writer.Commit();
         }
 
-        // Term vector files should exist
-        var tvdFiles = Directory.GetFiles(dir.DirectoryPath, "*.tvd");
-        Assert.NotEmpty(tvdFiles);
+        using var searcher = new IndexSearcher(dir);
+        var vector = Assert.Single(searcher.GetSegmentReaders()).GetTermVectors(0)!;
+        Assert.Equal(["body"], vector.Keys);
+        Assert.Equal(
+            ["brown 1: 1", "fox 1: 2", "quick 2: 0,3"],
+            vector["body"].Select(static entry => $"{entry.Term} {entry.Freq}: {string.Join(',', entry.Positions)}").Order(StringComparer.Ordinal));
     }
 
     /// <summary>
@@ -338,11 +362,7 @@ public sealed class Stage2IndexTests : IClassFixture<TestDirectoryFixture>
             writer.Commit();
         }
 
-        Assert.Single(Directory.GetFiles(dir.DirectoryPath, "*.cfs"));
-        Assert.Empty(Directory.GetFiles(dir.DirectoryPath, "*.dic"));
-        Assert.Empty(Directory.GetFiles(dir.DirectoryPath, "*.pos"));
-        Assert.Empty(Directory.GetFiles(dir.DirectoryPath, "*.fdt"));
-        Assert.Empty(Directory.GetFiles(dir.DirectoryPath, "*.fdx"));
+        AssertOnlyContainer(dir);
 
         using var searcher = new IndexSearcher(dir);
         var results = searcher.Search(new TermQuery("body", "hello"), 10, TestContext.Current.CancellationToken);
@@ -387,6 +407,7 @@ public sealed class Stage2IndexTests : IClassFixture<TestDirectoryFixture>
             writer.Commit();
         }
 
+        AssertOnlyContainer(dir);
         using var searcher = new IndexSearcher(dir);
         var reader = searcher.GetSegmentReaders()[0];
         Assert.Equal([10.5, 20.5], reader.GetNumericDocValues("price")!);
@@ -395,8 +416,8 @@ public sealed class Stage2IndexTests : IClassFixture<TestDirectoryFixture>
         Assert.True(reader.TryGetBinaryDocValues("payload", 1, out var payload));
         Assert.Equal(new byte[] { 4, 5, 6 }, payload[0]);
 
-        Assert.Equal(1, searcher.Search(new RangeQuery("price", 20, 21), 10, TestContext.Current.CancellationToken).TotalHits);
-        Assert.Equal(1, searcher.Search(new Int64RangeQuery("sequence", 150, 250), 10, TestContext.Current.CancellationToken).TotalHits);
+        searcher.AssertFinds(new RangeQuery("price", 20, 21), 1);
+        searcher.AssertFinds(new Int64RangeQuery("sequence", 150, 250), 1);
     }
 
     /// <summary>
@@ -466,27 +487,9 @@ public sealed class Stage2IndexTests : IClassFixture<TestDirectoryFixture>
         stream.Flush(flushToDisk: true);
     }
 
-    /// <summary>
-    /// Verifies the Postings Enum: Get Payload Returns Empty For Now scenario.
-    /// </summary>
-    [Fact(DisplayName = "Postings Enum: Get Payload Returns Empty For Now")]
-    public void PostingsEnum_GetPayload_ReturnsEmptyForNow()
-    {
-        // PostingsEnum.GetPayload is a stub until the binary format is extended
-        var dir = new MMapDirectory(SubDir("payload_stub"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
-        var doc = new LeanDocument();
-        doc.Add(new TextField("body", "hello"));
-        writer.AddDocument(doc);
-        writer.Commit();
+    #endregion
 
-        using var searcher = new IndexSearcher(dir);
-        // Just verify it doesn't throw
-        var results = searcher.Search(new TermQuery("body", "hello"), 10, TestContext.Current.CancellationToken);
-        Assert.Equal(1, results.TotalHits);
-    }
-
-    // ── S2-3: Pluggable Similarity via Config ───────────────────────────────
+    #region Pluggable Similarity via Config
 
     /// <summary>
     /// Verifies the Index Writer Config: Default Similarity Is BM25 scenario.
@@ -507,4 +510,10 @@ public sealed class Stage2IndexTests : IClassFixture<TestDirectoryFixture>
         var config = new IndexWriterConfig { Similarity = TfIdfSimilarity.Instance };
         Assert.IsType<TfIdfSimilarity>(config.Similarity);
     }
+
+    // Everything of the segment is in its container; only its description and statistics lie beside it.
+    private static void AssertOnlyContainer(MMapDirectory directory)
+        => Assert.Equal([".cfs", ".json", ".seg"], Directory.GetFiles(directory.DirectoryPath, "seg_*").Select(static file => Path.GetExtension(file)).Order(StringComparer.Ordinal));
+
+    #endregion
 }

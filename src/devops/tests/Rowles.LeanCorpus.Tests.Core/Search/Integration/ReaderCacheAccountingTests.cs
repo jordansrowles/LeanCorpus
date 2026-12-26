@@ -60,16 +60,26 @@ public sealed class ReaderCacheAccountingTests : IClassFixture<TestDirectoryFixt
         using var searcher = new IndexSearcher(directory, new IndexSearcherConfig { MaxCachedSegmentReaderBytes = 16 * 1024 });
         var first = searcher.GetSegmentReaders()[0];
 
-        first.WithQueryPin(searcher, static (_, s) =>
+        var pinned = first.WithQueryPin(searcher, static (_, s) =>
         {
             RunWorkload(s);
-            return 0;
+            return s.SegmentReaderCacheMetrics;
         });
 
         var metrics = searcher.SegmentReaderCacheMetrics;
+        Assert.True(pinned.EvictionCount > 0, "the other segments give way while one is pinned");
         Assert.True(metrics.EvictionCount > 0, "states over the byte limit must be evicted after their last release");
         Assert.True(metrics.RetainedBytes <= metrics.MaximumRetainedBytes,
             $"retained {metrics.RetainedBytes} of {metrics.MaximumRetainedBytes}");
+        // With no room at all, only the pinned segment stays, and only as long as its pin.
+        using var full = new IndexSearcher(directory, new IndexSearcherConfig { MaxCachedSegmentReaderBytes = 1 });
+        Assert.Equal(1, full.GetSegmentReaders()[0].WithQueryPin(full, static (_, s) =>
+        {
+            RunWorkload(s);
+            return s.SegmentReaderCacheMetrics.EntryCount;
+        }));
+        Assert.Equal(0, full.SegmentReaderCacheMetrics.EntryCount);
+        Assert.Equal(0, full.SegmentReaderCacheMetrics.RetainedBytes);
     }
 
     [Fact(DisplayName = "Reader Cache: An Index Whose Mapped Files Exceed The Byte Limit Is Not Evicted")]
@@ -137,6 +147,8 @@ public sealed class ReaderCacheAccountingTests : IClassFixture<TestDirectoryFixt
 
         // The sorted-set column holds one start per document and one ordinal per value.
         var metrics = searcher.SegmentReaderCacheMetrics;
+        // The tables of these documents weigh about 450,000 bytes, and their mapped files 217,000 more.
+        Assert.InRange(metrics.DocValuesBytes, 1, 550_000);
         Assert.True(metrics.DocValuesBytes >= DocumentCount * 3L * sizeof(int),
             $"held DocValues bytes {metrics.DocValuesBytes} must include the sorted-set arrays");
         Assert.True(metrics.MappedFileBytes > 0, "mapped files must be reported");

@@ -46,6 +46,7 @@ public sealed class StoredFieldsAndTermVectorsCanonicalFrameTests : IClassFixtur
                     blockSize: 2);
             }
 
+            Assert.All([".fdt", ".fdx"], extension => Assert.Equal("LCCF"u8.ToArray(), File.ReadAllBytes(path + extension)[..4]));
             using var dataInput = new IndexInput(path + ".fdt");
             using var dataFrame = CodecFileReader.Open(dataInput, StoredFieldsCodecFiles.Data);
             Assert.Equal(5, dataFrame.Metadata.FormatVersion);
@@ -185,6 +186,7 @@ public sealed class StoredFieldsAndTermVectorsCanonicalFrameTests : IClassFixtur
                 TermVectorsWriter.Write(path + ".tvd", path + ".tvx", docs);
             }
 
+            Assert.All([".tvd", ".tvx"], extension => Assert.Equal("LCCF"u8.ToArray(), File.ReadAllBytes(path + extension)[..4]));
             using var dataInput = new IndexInput(path + ".tvd");
             using var dataFrame = CodecFileReader.Open(dataInput, TermVectorsCodecFiles.Data);
             dataFrame.ValidateChecksum();

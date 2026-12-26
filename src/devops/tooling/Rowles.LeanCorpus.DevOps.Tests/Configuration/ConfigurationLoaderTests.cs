@@ -27,8 +27,12 @@ public sealed class ConfigurationLoaderTests
             ["fuzzy-parity-edit2-lucenenet"] = "2"
         };
 
+        var loaded = new ConfigurationLoader(checkout.RepositoryRoot).Load().BenchmarkCases;
         foreach (var (id, maxEdits) in expectedEditDistances)
         {
+            Assert.Equal(
+                families[id].GetProperty("semanticParameters").EnumerateObject().Select(static item => (item.Name, item.Value.GetString()!)).Order(),
+                loaded.Single(item => item.Id == id).SemanticParameters.Select(static item => (item.Key, item.Value)).Order());
             var parameters = families[id].GetProperty("semanticParameters");
             Assert.Equal(maxEdits, parameters.GetProperty("maxEdits").GetString());
             Assert.Equal("50", parameters.GetProperty("maxExpansions").GetString());
@@ -80,14 +84,27 @@ public sealed class ConfigurationLoaderTests
         var checkout = RepositoryPaths.Resolve(explicitRepositoryPath: null, Directory.GetCurrentDirectory(), AppContext.BaseDirectory);
         var configuration = new ConfigurationLoader(checkout.RepositoryRoot).Load();
 
-        Assert.NotEmpty(configuration.TestSuites);
-        Assert.NotEmpty(configuration.CodeAreas);
-        Assert.NotEmpty(configuration.BenchmarkProjects);
-        Assert.NotEmpty(configuration.BenchmarkSuites);
-        Assert.NotEmpty(configuration.BenchmarkStrategies);
-        Assert.NotEmpty(configuration.BenchmarkDatasets);
-        Assert.NotEmpty(configuration.BenchmarkGroups);
-        Assert.NotEmpty(configuration.BenchmarkCases);
+        // Every entry of every file.
+        AssertKeys("test-suites.json", configuration.TestSuites.Keys);
+        AssertKeys("code-areas.json", configuration.CodeAreas.Keys);
+        AssertKeys("benchmark-projects.json", configuration.BenchmarkProjects.Keys);
+        AssertKeys("benchmark-suites.json", configuration.BenchmarkSuites.Keys);
+        AssertKeys("benchmark-strategies.json", configuration.BenchmarkStrategies.Keys);
+        AssertKeys("benchmark-datasets.json", configuration.BenchmarkDatasets.Keys);
+        AssertKeys("benchmark-groups.json", configuration.BenchmarkGroups.Keys);
+        using (var cases = Read("benchmark-cases.json"))
+        {
+            Assert.Equal(cases.RootElement.GetProperty("caseFamilies").EnumerateArray().Select(static item => item.GetProperty("id").GetString()!).Order(StringComparer.Ordinal),
+                configuration.BenchmarkCases.Select(static item => item.Id).Order(StringComparer.Ordinal));
+        }
+
+        JsonDocument Read(string file) => JsonDocument.Parse(File.ReadAllText(Path.Combine(checkout.RepositoryRoot, ".config", "devops", file)));
+        void AssertKeys(string file, IEnumerable<string> loaded)
+        {
+            using var document = Read(file);
+            Assert.Equal(document.RootElement.GetProperty("data").EnumerateObject().Select(static item => item.Name).Order(StringComparer.Ordinal), loaded.Order(StringComparer.Ordinal));
+        }
+
         Assert.Contains(configuration.BenchmarkCases, benchmarkCase => benchmarkCase.Id == "fuzzy-negative-no-hit-leancorpus");
         Assert.Contains(configuration.BenchmarkCases, benchmarkCase => benchmarkCase.Id == "fuzzy-parity-zero-edit-leancorpus");
         Assert.Contains(configuration.BenchmarkCases, benchmarkCase => benchmarkCase.Id == "fuzzy-parity-zero-edit-lucenenet");
@@ -142,21 +159,33 @@ public sealed class ConfigurationLoaderTests
         Assert.True(strategies.GetProperty("quick-compare").GetProperty("AggregateTimeoutMinutes").GetInt32() < 1440);
 
         var loaded = new ConfigurationLoader(checkout.RepositoryRoot).Load();
-        Assert.Equal(1440, loaded.BenchmarkStrategies["exhaustive"].AggregateTimeoutMinutes);
+        foreach (var strategy in strategies.EnumerateObject())
+        {
+            var read = loaded.BenchmarkStrategies[strategy.Name];
+            Assert.Equal(
+                (strategy.Value.GetProperty("AggregateTimeoutMinutes").GetInt32(), strategy.Value.GetProperty("BuildTimeoutMinutes").GetInt32(), strategy.Value.GetProperty("ProjectTimeoutMinutes").GetInt32()),
+                (read.AggregateTimeoutMinutes, read.BuildTimeoutMinutes, read.ProjectTimeoutMinutes));
+        }
     }
 
-    [Fact]
-    public void RejectsBenchmarkStrategyTimeoutOutsideSupportedTimerRange()
+    [Theory]
+    [InlineData("AggregateTimeoutMinutes", 0)]
+    [InlineData("AggregateTimeoutMinutes", 40_001)]
+    [InlineData("BuildTimeoutMinutes", 0)]
+    [InlineData("BuildTimeoutMinutes", 40_001)]
+    [InlineData("ProjectTimeoutMinutes", 0)]
+    [InlineData("ProjectTimeoutMinutes", 40_001)]
+    public void RejectsBenchmarkStrategyTimeoutOutsideSupportedTimerRange(string timeout, int minutes)
     {
         using var root = TemporaryConfiguration.Create();
         var path = root.ConfigPath("benchmark-strategies.json");
         var document = JsonNode.Parse(File.ReadAllText(path))!;
-        document["data"]!["exhaustive"]!["AggregateTimeoutMinutes"] = 0;
+        document["data"]!["exhaustive"]![timeout] = minutes;
         File.WriteAllText(path, document.ToJsonString());
 
         var error = Assert.Throws<InvalidDataException>(() => root.Load());
 
-        Assert.Contains("AggregateTimeoutMinutes", error.Message, StringComparison.Ordinal);
+        Assert.Contains(timeout, error.Message, StringComparison.Ordinal);
         Assert.Contains("between 1 and 40000", error.Message, StringComparison.Ordinal);
     }
 
@@ -211,6 +240,11 @@ public sealed class ConfigurationLoaderTests
         File.WriteAllText(testSuites, "{\"schemaVersion\":1,\"schemaVersion\":1,\"data\":{\"x\":\"value\"}}");
         var duplicateError = Assert.Throws<InvalidDataException>(() => root.Load());
         Assert.Contains("duplicate property 'schemaVersion'", duplicateError.Message, StringComparison.Ordinal);
+
+        // Further inside the file too.
+        root.Restore();
+        File.WriteAllText(testSuites, File.ReadAllText(testSuites).Replace("\"core\": {", "\"core\": { \"Inside\": { \"twice\": 1, \"twice\": 2 },", StringComparison.Ordinal));
+        Assert.Contains("duplicate property 'twice'", Assert.Throws<InvalidDataException>(() => root.Load()).Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -231,18 +265,10 @@ public sealed class ConfigurationLoaderTests
     public void RejectsIncompleteBenchmarkCorrectnessAudit()
     {
         using var root = TemporaryConfiguration.Create();
-        File.WriteAllText(root.ConfigPath("benchmark-correctness-audit.json"), """
-            {
-              "$schema": "benchmark-correctness-audit.schema.json",
-              "schemaVersion": 1,
-              "specRevision": 3,
-              "auditedBranch": "issue-97",
-              "auditedCommit": "940334da5e5132e4a2d8378e21e8eedc1771ca95",
-              "auditedTreeDirty": true,
-              "auditState": "PreRemediation",
-              "gates": []
-            }
-            """);
+        var path = root.ConfigPath("benchmark-correctness-audit.json");
+        var audit = JsonNode.Parse(File.ReadAllText(path))!;
+        audit["gates"]!.AsArray().RemoveAt(14);
+        File.WriteAllText(path, audit.ToJsonString());
 
         var error = Assert.Throws<InvalidDataException>(() => root.Load());
 
@@ -256,13 +282,17 @@ public sealed class ConfigurationLoaderTests
         using var root = TemporaryConfiguration.Create();
         var checkout = RepositoryPaths.Resolve(explicitRepositoryPath: null, Directory.GetCurrentDirectory(), AppContext.BaseDirectory);
         var sourceAuditPath = Path.Combine(checkout.RepositoryRoot, ".config", "devops", "benchmark-correctness-audit.json");
-        var audit = JsonNode.Parse(File.ReadAllText(sourceAuditPath))!;
-        audit["gates"]![0]!["fixtureSha256"] = new string('0', 64);
-        File.WriteAllText(root.ConfigPath("benchmark-correctness-audit.json"), audit.ToJsonString());
+        for (int gate = 0; gate < 15; gate++)
+        {
+            var audit = JsonNode.Parse(File.ReadAllText(sourceAuditPath))!;
+            audit["gates"]![gate]!["fixtureSha256"] = new string('0', 64);
+            File.WriteAllText(root.ConfigPath("benchmark-correctness-audit.json"), audit.ToJsonString());
 
-        var error = Assert.Throws<InvalidDataException>(() => root.Load());
+            var error = Assert.Throws<InvalidDataException>(() => root.Load());
 
-        Assert.Contains("fixture SHA-256", error.Message, StringComparison.Ordinal);
+            Assert.Contains("fixture SHA-256", error.Message, StringComparison.Ordinal);
+            Assert.Contains($"$.gates[{gate}]", error.Message, StringComparison.Ordinal);
+        }
     }
 
     [Fact]
@@ -287,8 +317,10 @@ public sealed class ConfigurationLoaderTests
         Assert.Contains("unknown test suite 'missing'", referenceError.Message, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void RejectsParityBenchmarkFamilyWithoutComparisonGroup()
+    [Theory]
+    [InlineData("StrictParity")]
+    [InlineData("QualifiedParity")]
+    public void RejectsParityBenchmarkFamilyWithoutComparisonGroup(string classification)
     {
         using var root = TemporaryConfiguration.Create();
         File.WriteAllText(root.ConfigPath("benchmark-cases.json"), """
@@ -318,12 +350,12 @@ public sealed class ConfigurationLoaderTests
                 }
               ]
             }
-            """);
+            """.Replace("StrictParity", classification, StringComparison.Ordinal));
 
         var error = Assert.Throws<InvalidDataException>(() => root.Load());
 
         Assert.Contains("benchmark-cases.json", error.Message, StringComparison.Ordinal);
-        Assert.True(error.Message.Contains("StrictParity requires a comparisonGroup", StringComparison.Ordinal), error.Message);
+        Assert.True(error.Message.Contains($"{classification} requires a comparisonGroup", StringComparison.Ordinal), error.Message);
     }
 
     [Fact]
@@ -439,20 +471,14 @@ public sealed class ConfigurationLoaderTests
             """);
 
         var configuration = root.Load();
-        var configurationType = configuration.GetType();
-        var projectsProperty = configurationType.GetProperty("BenchmarkProjects");
-        Assert.NotNull(projectsProperty);
-        var projects = projectsProperty.GetValue(configuration)!;
-        var coreProject = projects.GetType().GetProperty("Item")!.GetValue(projects, ["core"]);
-        Assert.Equal("src/devops/benchmarks/Rowles.LeanCorpus.Benchmarks/Rowles.LeanCorpus.Benchmarks.csproj",
-            coreProject!.GetType().GetProperty("Project")!.GetValue(coreProject));
+        Assert.Equal("src/devops/benchmarks/Rowles.LeanCorpus.Benchmarks/Rowles.LeanCorpus.Benchmarks.csproj", configuration.BenchmarkProjects["core"].Project);
 
-        var suitesProperty = configurationType.GetProperty("BenchmarkSuites");
-        Assert.NotNull(suitesProperty);
-        var suiteMap = suitesProperty.GetValue(configuration)!;
-        var querySuite = suiteMap.GetType().GetProperty("Item")!.GetValue(suiteMap, ["query"]);
-        Assert.Equal("TermQueryBenchmarks", querySuite!.GetType().GetProperty("Description")!.GetValue(querySuite));
-        Assert.Equal("Term Query", querySuite.GetType().GetProperty("DisplayName")!.GetValue(querySuite));
+        var query = configuration.BenchmarkSuites["query"];
+        Assert.Equal(("TermQueryBenchmarks", "Term Query", "core"), (query.Description, query.DisplayName, query.Project));
+        Assert.Equal(["term-query"], query.Aliases);
+        Assert.Equal(["net10.0", "net11.0"], query.Frameworks);
+        Assert.Equal(["wikipedia"], query.Datasets);
+        Assert.Equal((false, false, false), (query.ExplicitOnly, query.ControlledCorpusOnly, query.CorpusOnly));
     }
 
     [Fact]
@@ -557,22 +583,23 @@ public sealed class ConfigurationLoaderTests
         Assert.Contains("duplicate benchmark suite alias 'shared'", error.Message, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void RejectsContradictoryExplicitOnlyPolicy()
+    [Theory]
+    [InlineData("""{"ExplicitOnly":true,"IncludeInAll":true}""", "IncludeInAll", "explicit-only suite cannot be included")]
+    [InlineData("""{"ExplicitOnly":true,"IncludeWithExplicit":false}""", "IncludeWithExplicit", "explicit-only suite must be included")]
+    [InlineData("""{"IncludeInAll":false,"IncludeWithExplicit":true}""", "ExplicitOnly", "must be marked explicit-only")]
+    public void RejectsContradictoryExplicitOnlyPolicy(string policy, string property, string reason)
     {
         using var root = TemporaryConfiguration.Create();
         var path = root.ConfigPath("benchmark-suites.json");
         var suites = JsonNode.Parse(File.ReadAllText(path))!;
-        suites["suiteMetadata"] = JsonNode.Parse("""
-            {"query":{"ExplicitOnly":true,"IncludeInAll":true}}
-            """);
+        suites["suiteMetadata"] = JsonNode.Parse($"{{\"query\":{policy}}}");
         File.WriteAllText(path, suites.ToJsonString());
 
         var error = Assert.Throws<InvalidDataException>(() => root.Load());
 
         Assert.Contains("benchmark-suites.json", error.Message, StringComparison.Ordinal);
-        Assert.Contains("$.suiteMetadata.query.IncludeInAll", error.Message, StringComparison.Ordinal);
-        Assert.Contains("explicit-only suite cannot be included", error.Message, StringComparison.Ordinal);
+        Assert.Contains($"$.suiteMetadata.query.{property}", error.Message, StringComparison.Ordinal);
+        Assert.Contains(reason, error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -649,9 +676,9 @@ public sealed class ConfigurationLoaderTests
         var resolver = new Rowles.LeanCorpus.DevOps.Testing.TestTargetResolver(configuration.TestSuites);
 
         var ordered = resolver.GetOrderedSuiteKeys(includeExplicitOnly: false);
-        Assert.Equal(new[] { "text", "architecture", "sourcegen", "analysers", "core" }, ordered.Take(5));
-        Assert.Equal(new[] { "aot", "dataforge", "server-orchard" }, ordered.TakeLast(3));
-        Assert.DoesNotContain("docs-site", ordered);
+        // The last two have no order of their own.
+        Assert.Equal(["text", "architecture", "sourcegen", "analysers", "core", "hosting", "server-abstractions", "abi", "server-core",
+            "server-integration", "aot", "dataforge", "server-orchard"], ordered);
     }
 
     [Fact]

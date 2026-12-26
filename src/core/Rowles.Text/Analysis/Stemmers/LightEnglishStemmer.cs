@@ -34,6 +34,8 @@ public sealed class LightEnglishStemmer : IShareableSpanStemmer
     /// <inheritdoc/>
     public int Stem(ReadOnlySpan<char> word, Span<char> output)
     {
+        if (output.Length < word.Length)
+            return -1;
         if (word.Length <= 2)
         {
             word.CopyTo(output);

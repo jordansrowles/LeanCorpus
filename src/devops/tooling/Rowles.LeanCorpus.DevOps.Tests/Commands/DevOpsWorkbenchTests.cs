@@ -10,6 +10,8 @@ using Rowles.LeanCorpus.DevOps.Repository;
 using Rowles.LeanCorpus.DevOps.Terminal;
 using Rowles.DataForge.Tool;
 using Rowles.DataForge.Workloads;
+using Spectre.Console;
+using Spectre.Console.Rendering;
 using Spectre.Console.Testing;
 
 namespace Rowles.LeanCorpus.DevOps.Tests.Commands;
@@ -344,6 +346,40 @@ public sealed class DevOpsWorkbenchTests
         }
     }
 
+    [Fact]
+    public async Task Run_StopsWhenItIsCancelledWhileItWaitsForAnAnswer()
+    {
+        var console = new TestConsole().Interactive();
+        var operations = new RecordingWorkbenchOperations();
+        using var cancellation = new CancellationTokenSource();
+
+        // Nothing answers the first question.
+        var unanswered = new UnansweredConsole(console);
+        var run = Task.Run(() => CreateWorkbench(unanswered, operations, cancellation.Token).Run(), TestContext.Current.CancellationToken);
+        await unanswered.Asked.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        await cancellation.CancelAsync();
+
+        Assert.Equal(130, await run.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+        Assert.Contains("cancelled", console.Output, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(operations.Calls);
+    }
+
+    [Fact]
+    public void CleanSelectionRunsNothingWithoutConfirmation()
+    {
+        var console = new TestConsole().Interactive();
+        var operations = new RecordingWorkbenchOperations();
+        Choose(console, "Build and package", MainMenu);
+        Choose(console, "Clean artefacts", "Back", "Build a project", "Clean artefacts", "Pack packages", "Distribute archive");
+        Choose(console, "test", "Back", "default", "test", "build", "coverage", "docs", "diagnostics", "benchmark", "package", "cache", "all");
+        Choose(console, "Back", "Back", "Run command");
+        Choose(console, "Exit", MainMenu);
+
+        Assert.Equal(0, CreateWorkbench(console, operations, TestContext.Current.CancellationToken).Run());
+        Assert.Contains("Run this command?", console.Output, StringComparison.Ordinal);
+        Assert.Empty(operations.Calls);
+    }
+
     private static string[] CaptureDataForgeGenerationArguments(
         string profile,
         string? mode,
@@ -563,6 +599,7 @@ public sealed class DevOpsWorkbenchTests
 
         Assert.Equal(7, exitCode);
         Assert.Equal(new[] { "diagnostics", "ps" }, Assert.Single(operations.Calls));
+        Assert.Equal(2, console.Output.Split("LeanCorpus DevOps v").Length - 1);
     }
 
     [Fact]
@@ -607,6 +644,12 @@ public sealed class DevOpsWorkbenchTests
 
         Assert.Equal(0, exitCode);
         Assert.Empty(operations.Calls);
+        // Three choices at a time fit such a terminal, and the last one can still be reached.
+        console = new TestConsole().Interactive().Width(20);
+        Choose(console, "Recent runs", MainMenu);
+        Choose(console, "Exit", MainMenu);
+        Assert.Equal(0, CreateWorkbench(console, operations, TestContext.Current.CancellationToken).Run());
+        Assert.Contains("No structured DevOps", console.Output, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -686,10 +729,15 @@ public sealed class DevOpsWorkbenchTests
         int exitCode = CreateWorkbench(console, operations, TestContext.Current.CancellationToken).Run();
 
         Assert.Equal(0, exitCode);
+        string output = console.Output.ReplaceLineEndings("").Replace(" ", "", StringComparison.Ordinal);
+        Assert.Contains("testFailed:eb0cf3b0-4d32-43b5-b69a-7e6a8eefbcb3", output, StringComparison.Ordinal);
+        Assert.Contains("Command:./devopstest--suitecore", output, StringComparison.Ordinal);
+        Assert.Contains("Childexitcodes:1", output, StringComparison.Ordinal);
+        Assert.Contains("Artefact:targets/core/results.trx", output, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void RepositoryStatusLoadsOptionalMetadataOnlyAfterSelection()
+    public void RepositoryStatusShowsTheMetadataAfterSelection()
     {
         var console = new TestConsole().Interactive();
         var operations = new RecordingWorkbenchOperations();
@@ -731,7 +779,7 @@ public sealed class DevOpsWorkbenchTests
     }
 
     private static DevOpsWorkbench CreateWorkbench(
-        TestConsole console,
+        IAnsiConsole console,
         IWorkbenchOperations operations,
         CancellationToken cancellationToken,
         Action? onConfigurationLoad = null)
@@ -818,6 +866,31 @@ public sealed class DevOpsWorkbenchTests
         console.Input.PushKey(ConsoleKey.Enter);
     }
 
+    /// <summary>A console where nobody presses a key.</summary>
+    private sealed class UnansweredConsole(TestConsole shown) : IAnsiConsole, IAnsiConsoleInput
+    {
+        private readonly TaskCompletionSource _asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Asked => _asked.Task;
+        public Profile Profile => shown.Profile;
+        public IAnsiConsoleCursor Cursor => shown.Cursor;
+        public IAnsiConsoleInput Input => this;
+        public IExclusivityMode ExclusivityMode => shown.ExclusivityMode;
+        public RenderPipeline Pipeline => shown.Pipeline;
+        public void Clear(bool home) => shown.Clear(home);
+        public void Write(IRenderable renderable) => shown.Write(renderable);
+        public void WriteAnsi(Action<AnsiWriter> action) => shown.WriteAnsi(action);
+        public bool IsKeyAvailable() => false;
+        public ConsoleKeyInfo? ReadKey(bool intercept) => throw new NotSupportedException();
+
+        public async Task<ConsoleKeyInfo?> ReadKeyAsync(bool intercept, CancellationToken cancellationToken)
+        {
+            _asked.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            return null;
+        }
+    }
+
     private sealed class RecordingWorkbenchOperations : IWorkbenchOperations
     {
         public List<string[]> Calls { get; } = [];
@@ -846,37 +919,6 @@ public sealed class DevOpsWorkbenchTests
         }
 
         public IReadOnlyList<WorkbenchRun> ReadRecentRuns() => Runs;
-    }
-
-    private sealed class RecordingCommandHandler : ICommandHandler
-    {
-        public int Lab(LabCommandOptions options) => 0;
-        public int BenchmarkRelease(ReleaseBenchmarkCommandOptions options) => 0;
-        public int Build(BuildCommandOptions options) => 0;
-        public int Clean(CleanCommandOptions options) => 0;
-        public int Docs(DocsCommandOptions options) => 0;
-        public int StartServer(ServerStartCommandOptions options) => 0;
-        public int Report(ReportCommandOptions options) => 0;
-        public int Coverage(CoverageCommandOptions options) => 0;
-        public int Pack(PackCommandOptions options) => 0;
-        public int Distribute(DistributeCommandOptions options) => 0;
-        public int Data(DataCommandOptions options) => 0;
-        public int DataFixtures(HistoricalFixturesCommandOptions options) => 0;
-        public int DataForge(DataForgeCommandOptions options) => 0;
-        public int Diagnostics(DiagnosticsCommandOptions options) => 0;
-        public int Benchmark(BenchmarkCommandOptions options) => 0;
-        public int BenchmarkRemote(BenchmarkRemoteCommandOptions options) => 0;
-        public int BenchmarkQualificationSummary(BenchmarkQualificationSummaryCommandOptions options) => 0;
-        public int Test(TestCommandOptions options) => 0;
-        public int Ui(UiCommandOptions options) => 0;
-        public int ShowConfiguration(ConfigSummaryCommandOptions options) => 0;
-        public int ValidateConfiguration(ConfigValidateCommandOptions options) => 0;
-        public int BackupRestoreMatrix(BackupRestoreMatrixCommandOptions options) => 0;
-        public int Snowball(SnowballCommandOptions options) => 0;
-
-        public int CiPlan(CiPlanOptions options) => 0;
-        public int Stryker(StrykerCommandOptions options) => 0;
-        public int Lexicon(LexiconCommandOptions options) => 0;
     }
 
     private sealed class GatedDataForgeProcessRunner(string childPath, string temporaryRoot) : IProcessRunner

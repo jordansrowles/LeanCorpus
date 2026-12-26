@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Tests.Core.Fixtures;
 using Rowles.LeanCorpus.Diagnostics;
 using Rowles.LeanCorpus.Tests.Core.Foundation.Unit;
 using static Rowles.LeanCorpus.Tests.Core.Search.QueryCompositionCorpus;
@@ -140,19 +141,20 @@ public sealed class VectorQueryCompositionTests(TestDirectoryFixture fixture) : 
     [Fact]
     public void VectorQueryEquality_IncludesExecutionSettings()
     {
-        var baseline = new VectorQuery("vec", Target, topK: 3);
-        Assert.Equal(baseline, new VectorQuery("vec", [1f, 0f], topK: 3));
-        Assert.Equal(baseline.GetHashCode(), new VectorQuery("vec", [1f, 0f], topK: 3).GetHashCode());
-        Assert.Equal(new VectorQuery("vec", Target, topK: 3, filter: new TermQuery("group", "keep")),
-            new VectorQuery("vec", Target, topK: 3, filter: new TermQuery("group", "keep")));
-
-        Assert.NotEqual(baseline, new VectorQuery("vec", Target, topK: 3, filter: new TermQuery("group", "keep")));
-        Assert.NotEqual(new VectorQuery("vec", Target, topK: 3, filter: new TermQuery("group", "keep")),
+        QueryIdentity.AssertEquality(
+            static () => new VectorQuery("vec", [1f, 0f], topK: 3),
+            new VectorQuery("other", Target, topK: 3),
+            new VectorQuery("vec", [0f, 1f], topK: 3),
+            new VectorQuery("vec", Target, topK: 4),
+            new VectorQuery("vec", Target, topK: 3) { Boost = 2f },
+            new VectorQuery("vec", Target, topK: 3, filter: new TermQuery("group", "keep")),
+            new VectorQuery("vec", Target, topK: 3, efSearch: 500),
+            new VectorQuery("vec", Target, topK: 3, oversamplingFactor: 2),
+            // Explicit one and the automatic sentinel behave differently for BBQ v3.
+            new VectorQuery("vec", Target, topK: 3, oversamplingFactor: 1));
+        QueryIdentity.AssertEquality(
+            static () => new VectorQuery("vec", Target, topK: 3, filter: new TermQuery("group", "keep")),
             new VectorQuery("vec", Target, topK: 3, filter: new TermQuery("group", "drop")));
-        Assert.NotEqual(baseline, new VectorQuery("vec", Target, topK: 3, efSearch: 500));
-        Assert.NotEqual(baseline, new VectorQuery("vec", Target, topK: 3, oversamplingFactor: 2));
-        // Explicit one and the automatic sentinel behave differently for BBQ v3.
-        Assert.NotEqual(baseline, new VectorQuery("vec", Target, topK: 3, oversamplingFactor: 1));
     }
 
     [Theory]
@@ -265,7 +267,9 @@ public sealed class VectorQueryCompositionTests(TestDirectoryFixture fixture) : 
     [Fact]
     public void CyclicVectorFilter_IsRejectedBeforeAnyWalkOrHash()
     {
-        using var index = OpenVectors("cyclic", multiSegment: true);
+        var metrics = new DefaultMetricsCollector();
+        var config = new IndexSearcherConfig { EnableQueryCache = false, Metrics = metrics };
+        using var index = OpenVectors("cyclic", multiSegment: true, config);
         var searcher = index.Searcher;
         var (vector, filter) = CyclicVectorFilter();
 
@@ -274,9 +278,10 @@ public sealed class VectorQueryCompositionTests(TestDirectoryFixture fixture) : 
         Assert.Throws<InvalidOperationException>(() => searcher.Count(vector));
         Assert.Throws<InvalidOperationException>(() => searcher.Search(vector, 10, SortField.DocId));
 
-        using var multi = OpenMultiReader("multi-cyclic");
+        using var multi = OpenMultiReader("multi-cyclic", config);
         Assert.Throws<InvalidOperationException>(() => multi.Reader.Search(vector, 10));
         Assert.Throws<InvalidOperationException>(() => multi.Reader.Search(filter, 10));
+        Assert.Equal(0, metrics.GetSnapshot().VectorExactScanCount);
     }
 
     [Fact]
@@ -310,26 +315,33 @@ public sealed class VectorQueryCompositionTests(TestDirectoryFixture fixture) : 
     [Fact]
     public void RewrittenVectorCopies_ShareOneSelection()
     {
-        using var multi = OpenMultiReader("multi-rewrite");
+        var metrics = new DefaultMetricsCollector();
+        var config = new IndexSearcherConfig { EnableQueryCache = false, Metrics = metrics };
+        using var multi = OpenMultiReader("multi-rewrite", config);
         var reader = multi.Reader;
         var query = Bool((new TermQuery("type", "vector"), Occur.Must), (new FreshVectorQuery(), Occur.Must));
         var results = reader.Search(query, 10);
         Assert.Equal(1, results.TotalHits);
         Assert.Equal([2], results.ScoreDocs.Select(static doc => doc.DocId));
+        // One scan of each of the two indexes, and below one of each of the three segments.
+        Assert.Equal(2, metrics.GetSnapshot().VectorExactScanCount);
 
-        using var index = OpenVectors("rewrite-single", multiSegment: true);
+        using var index = OpenVectors("rewrite-single", multiSegment: true, config);
         Assert.Equal(["v0"], Ids(index.Searcher, index.Searcher.Search(query, 10)));
+        Assert.Equal(2 + 3, metrics.GetSnapshot().VectorExactScanCount);
     }
 
     [Fact]
     public void MultiReader_UnsupportedComposition_ThrowsBeforeVectorSelection()
     {
-        using var multi = OpenMultiReader("multi-unsupported");
+        var metrics = new DefaultMetricsCollector();
+        using var multi = OpenMultiReader("multi-unsupported", new IndexSearcherConfig { EnableQueryCache = false, Metrics = metrics });
         var reader = multi.Reader;
         var query = Bool(
             (new VectorQuery("vec", Target, topK: 1), Occur.Must),
             (new RrfQuery().Add(new TermQuery("type", "vector")), Occur.Should));
         Assert.Throws<NotSupportedException>(() => reader.Search(query, 10));
+        Assert.Equal(0, metrics.GetSnapshot().VectorExactScanCount);
     }
 
     [Fact]
@@ -358,7 +370,8 @@ public sealed class VectorQueryCompositionTests(TestDirectoryFixture fixture) : 
     [Fact]
     public void CancellationDuringPreparation_DoesNotLeakIntoLaterCalls()
     {
-        using var index = OpenVectors("cancel", multiSegment: true);
+        var metrics = new ScanMetrics();
+        using var index = OpenVectors("cancel", multiSegment: true, new IndexSearcherConfig { EnableQueryCache = false, Metrics = metrics });
         var searcher = index.Searcher;
         var query = Bool((new VectorQuery("vec", Target, topK: 2), Occur.Must), (new TermQuery("type", "vector"), Occur.Must));
         using var cancelled = new CancellationTokenSource();
@@ -368,6 +381,15 @@ public sealed class VectorQueryCompositionTests(TestDirectoryFixture fixture) : 
         var partial = searcher.Search(query, 10, new SearchOptions { CancellationToken = cancelled.Token });
         Assert.True(partial.IsPartial);
         Assert.Equal(["v0", "v1"], Ids(searcher, searcher.Search(query, 10)));
+
+        // Cancelled by the scan of the first segment, the selection leaves the other two alone.
+        using var later = new CancellationTokenSource();
+        metrics.Scanned = later.Cancel;
+        int scans = metrics.Scans;
+        Assert.True(searcher.Search(query, 10, new SearchOptions { CancellationToken = later.Token }).IsPartial);
+        Assert.Equal(1, metrics.Scans - scans);
+        metrics.Scanned = null;
+        Assert.Equal(["v0", "v1"], Ids(searcher, searcher.Search(query, 10)));
     }
 
     [Fact]
@@ -376,6 +398,11 @@ public sealed class VectorQueryCompositionTests(TestDirectoryFixture fixture) : 
         using var index = OpenVectors("recursive", multiSegment: false);
         var self = new SelfReferencingQuery();
         Assert.Throws<InvalidOperationException>(() => index.Searcher.Search(self, 10));
+
+        // The check of the query before the search cannot see this one.
+        var hidden = new SelfReferencingWeightQuery();
+        var exception = Assert.Throws<InvalidOperationException>(() => index.Searcher.Search(hidden.Vector, 10));
+        Assert.Contains("refers back to the same query", exception.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -449,7 +476,7 @@ public sealed class VectorQueryCompositionTests(TestDirectoryFixture fixture) : 
     /// Two components with composite IDs a20 = 0, a40 = 1, b10 = 2 and b30 = 3; b10 is nearest to
     /// the target, then a20.
     /// </summary>
-    private OpenMulti OpenMultiReader(string name)
+    private OpenMulti OpenMultiReader(string name, IndexSearcherConfig? config = null)
     {
         string first = SubDir(name + "-first");
         string second = SubDir(name + "-second");
@@ -468,12 +495,12 @@ public sealed class VectorQueryCompositionTests(TestDirectoryFixture fixture) : 
             writer.Commit();
         }
 
-        return new OpenMulti([new MMapDirectory(first), new MMapDirectory(second)]);
+        return new OpenMulti([new MMapDirectory(first), new MMapDirectory(second)], config);
     }
 
-    private sealed class OpenMulti(MMapDirectory[] directories) : IDisposable
+    private sealed class OpenMulti(MMapDirectory[] directories, IndexSearcherConfig? config) : IDisposable
     {
-        public MultiReader Reader { get; } = new(directories);
+        public MultiReader Reader { get; } = new(directories, config);
 
         public void Dispose()
         {
@@ -532,6 +559,26 @@ public sealed class VectorQueryCompositionTests(TestDirectoryFixture fixture) : 
         }
     }
 
+    private sealed class ScanMetrics : IMetricsCollector
+    {
+        public Action? Scanned { get; set; }
+        public int Scans { get; private set; }
+
+        public void RecordVectorExactScan(int vectorsScanned, bool retiredHnswGraphIgnored)
+        {
+            Scans++;
+            Scanned?.Invoke();
+        }
+
+        public void RecordSearchLatency(TimeSpan elapsed) { }
+        public void RecordCacheHit() { }
+        public void RecordCacheMiss() { }
+        public void RecordFlush(TimeSpan elapsed) { }
+        public void RecordMerge(TimeSpan elapsed, int segmentsMerged) { }
+        public void RecordCommit(TimeSpan elapsed) { }
+        public MetricsSnapshot GetSnapshot() => MetricsSnapshot.Empty;
+    }
+
     private sealed class ListingCollector : ICollector
     {
         public List<int> DocIds { get; } = [];
@@ -559,7 +606,7 @@ public sealed class VectorQueryCompositionTests(TestDirectoryFixture fixture) : 
         public override bool Equals(object? obj) => obj is WeightedVectorQuery;
         public override int GetHashCode() => typeof(WeightedVectorQuery).GetHashCode();
 
-        private sealed class PassThroughWeight(Rowles.LeanCorpus.Search.Query approximation) : Weight(approximation)
+        internal sealed class PassThroughWeight(Rowles.LeanCorpus.Search.Query approximation) : Weight(approximation)
         {
             public override Scorer CreateScorer(IndexSearcher searcher) => new PassThroughScorer();
         }
@@ -568,6 +615,21 @@ public sealed class VectorQueryCompositionTests(TestDirectoryFixture fixture) : 
         {
             public override float Score(int docId, float approximationScore) => approximationScore;
         }
+    }
+
+    /// <summary>Is the filter of a vector query, which its weight shows only after the first look.</summary>
+    private sealed class SelfReferencingWeightQuery : Rowles.LeanCorpus.Search.Query
+    {
+        private int _checked;
+
+        public SelfReferencingWeightQuery() => Vector = new VectorQuery("vec", Target, topK: 1, filter: this);
+
+        public VectorQuery Vector { get; }
+        public override string Field => "vec";
+        public override Weight CreateWeight(IndexSearcher searcher)
+            => new WeightedVectorQuery.PassThroughWeight(_checked++ == 0 ? new TermQuery("type", "vector") : Vector);
+        public override bool Equals(object? obj) => ReferenceEquals(this, obj);
+        public override int GetHashCode() => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this);
     }
 
     /// <summary>Rewrites to a vector query whose filter is this query, forming a cycle.</summary>

@@ -76,8 +76,8 @@ public sealed class PorterStemmerFilterTests
     public void Apply_ShortWords_Unchanged()
     {
         // Words with 2 or fewer chars should not be stemmed
-        Assert.Equal("a", Stem("a"));
-        Assert.Equal("an", Stem("an"));
+        foreach (string word in new[] { "a", "s", "an", "as", "is", "us", "ed", "ly", "be", "ss" })
+            Assert.Equal(word, Stem(word));
     }
 
     /// <summary>

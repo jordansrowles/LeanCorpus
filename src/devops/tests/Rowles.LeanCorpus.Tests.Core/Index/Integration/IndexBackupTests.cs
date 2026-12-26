@@ -38,6 +38,12 @@ public sealed class IndexBackupTests : IClassFixture<TestDirectoryFixture>
             Assert.True(file.Length > 0);
             Assert.NotEqual(0u, file.Crc32);
         });
+        // Nothing of the commit is left out, and nothing else is in it.
+        Assert.Equal(
+            Directory.GetFiles(indexPath).Select(static path => (Name: Path.GetFileName(path), new FileInfo(path).Length))
+                .Where(static file => file.Name != "write.lock").OrderBy(static file => file.Name, StringComparer.Ordinal),
+            manifest.Files.Select(static file => (Name: file.FileName, file.Length)));
+        Assert.Contains(manifest.Files, static file => file.FileName.EndsWith(".vec", StringComparison.Ordinal));
     }
 
     [Fact(DisplayName = "IndexBackup: Explicit Commit Generation Selects Old Commit")]
@@ -290,7 +296,12 @@ public sealed class IndexBackupTests : IClassFixture<TestDirectoryFixture>
 
         var backup = IndexBackup.Backup(indexPath, backupPath, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Contains(backup.Manifest.Files, file => file.FileName.EndsWith(".cfs", StringComparison.Ordinal) && file.IsRequired);
-        Assert.DoesNotContain(backup.Manifest.Files, file => file.FileName.EndsWith(".dic", StringComparison.Ordinal));
+        Assert.Equal([".cfs", ".json", ".seg", ".stats.json", "segments_1"], backup.Manifest.Files.Select(static file => file.FileName switch
+        {
+            "segments_1" => file.FileName,
+            var name when name.EndsWith(".stats.json", StringComparison.Ordinal) => ".stats.json",
+            var name => Path.GetExtension(name)
+        }).Order(StringComparer.Ordinal));
 
         var restored = IndexBackup.Restore(backupPath, restorePath, cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(restored.ValidationResult?.IsHealthy);
@@ -325,8 +336,13 @@ public sealed class IndexBackupTests : IClassFixture<TestDirectoryFixture>
         Assert.NotNull(delta.Manifest.ParentManifestSha256);
         Assert.Equal(64, delta.Manifest.ParentManifestSha256!.Length);
         var reusedFiles = delta.Manifest.Files.Where(static file => !file.PresentInBackup).ToArray();
-        Assert.NotEmpty(reusedFiles);
         var fullFilesByName = full.Manifest.Files.ToDictionary(static file => file.FileName, StringComparer.Ordinal);
+        Assert.NotEmpty(reusedFiles);
+        Assert.Equal(
+            delta.Manifest.Files.Where(file => fullFilesByName.TryGetValue(file.FileName, out var same) && (same.Length, same.Crc32) == (file.Length, file.Crc32)).Select(static file => file.FileName),
+            reusedFiles.Select(static file => file.FileName));
+        Assert.All(full.Manifest.Files.Where(static file => file.FileName.EndsWith(".dic", StringComparison.Ordinal)),
+            file => Assert.Contains(reusedFiles, reused => reused.FileName == file.FileName));
         foreach (var reused in reusedFiles)
         {
             Assert.True(fullFilesByName.TryGetValue(reused.FileName, out var previous));
@@ -355,9 +371,18 @@ public sealed class IndexBackupTests : IClassFixture<TestDirectoryFixture>
         var backup = IndexBackup.Backup(indexPath, backupPath, cancellationToken: TestContext.Current.CancellationToken);
         var fileToCorrupt = backup.Manifest.Files.First(file => !file.IsCommitFile);
 
-        File.AppendAllText(Path.Combine(backupPath, fileToCorrupt.FileName), "corruption");
+        // The size stays as it was, so only the checksum can tell.
+        string path = Path.Combine(backupPath, fileToCorrupt.FileName);
+        byte[] bytes = File.ReadAllBytes(path);
+        bytes[^1] ^= 1;
+        File.WriteAllBytes(path, bytes);
 
-        Assert.Throws<InvalidDataException>(() => IndexBackup.ValidateBackup(backupPath));
+        var error = Assert.Throws<InvalidDataException>(() => IndexBackup.ValidateBackup(backupPath));
+        Assert.Contains(fileToCorrupt.FileName, error.Message, StringComparison.Ordinal);
+        Assert.Contains("has CRC-32", error.Message, StringComparison.Ordinal);
+        bytes[^1] ^= 1;
+        File.WriteAllBytes(path, bytes);
+        Assert.Equal(1, IndexBackup.ValidateBackup(backupPath).CommitGeneration);
     }
 
     [Fact(DisplayName = "IndexBackup: Restore Verifies Streaming Checksum Before Commit Publication")]

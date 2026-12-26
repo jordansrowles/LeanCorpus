@@ -67,6 +67,10 @@ public class MoreLikeThisTests : IDisposable
             new MoreLikeThisParameters { MinTermFreq = 1, MinDocFreq = 1, MinWordLength = 3 });
 
         Assert.True(results.TotalHits > 0, "Should find at least one similar document");
+        // The other document about a cat is there; the one that shares no word is not.
+        var ids = results.ScoreDocs.Select(static hit => hit.DocId).ToArray();
+        Assert.Contains(1, ids);
+        Assert.DoesNotContain(3, ids);
     }
 
     /// <summary>

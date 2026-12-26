@@ -235,9 +235,15 @@ public sealed class PhysicalIndexRuntimeResourceTests
         {
             DurableCommits = false, MaxBufferedDocs = 1, MergeThreshold = 2,
         });
+        // A merge can start while the second document is added, so it waits for the commit before it fails.
+        using var secondCommitted = new ManualResetEventSlim();
         using var hooks = new WriterTestHooks(runtime.Writer)
         {
-            MergeStarting = () => throw failure
+            MergeStarting = () =>
+            {
+                secondCommitted.Wait(TimeSpan.FromSeconds(10));
+                throw failure;
+            }
         };
         try
         {
@@ -250,6 +256,7 @@ public sealed class PhysicalIndexRuntimeResourceTests
             runtime.Commit(refresh: true);
             Task? merging = runtime.Writer.MergeTask;
             Assert.NotNull(merging);
+            secondCommitted.Set();
             await merging.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
             var failed = runtime.GetDiagnostics();
             Assert.Equal(PhysicalIndexRuntimeHealth.Faulted, failed.Health);

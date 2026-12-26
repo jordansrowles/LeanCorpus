@@ -5,8 +5,23 @@ namespace Rowles.LeanCorpus.Tests.SourceGen;
 
 public sealed class DiagnosticTests
 {
-    private static bool Has(GeneratorRunResult result, string id)
-        => result.GeneratorDiagnostics.Any(d => d.Id == id);
+    private static GeneratorRunResult AssertReported(string source, string id, string at, string message) => AssertReported(source, id, [at], message);
+
+    /// <summary>
+    /// The generator reports this at each of these names, and no other error. A property left out because of an error can
+    /// lead to the warning that a stored document cannot be read back.
+    /// </summary>
+    private static GeneratorRunResult AssertReported(string source, string id, string[] at, string message)
+    {
+        var result = GeneratorTestHarness.Run(source);
+        Assert.Equal(
+            at.Select(name => (id, name, message)),
+            result.GeneratorDiagnostics.Where(diagnostic => diagnostic.Id == id).Select(diagnostic => (diagnostic.Id,
+                source.Substring(diagnostic.Location.SourceSpan.Start, diagnostic.Location.SourceSpan.Length),
+                diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture))));
+        Assert.All(result.GeneratorDiagnostics.Where(diagnostic => diagnostic.Id != id), static diagnostic => Assert.Equal("LCGEN012", diagnostic.Id));
+        return result;
+    }
 
     [Fact]
     public void LCGEN001_unsupported_property_type()
@@ -22,7 +37,7 @@ public sealed class DiagnosticTests
                 [LeanString("token")] public Guid Token { get; init; }
             }
             """;
-        Assert.True(Has(GeneratorTestHarness.Run(source), "LCGEN001"));
+        AssertReported(source, "LCGEN001", "Token", "Property 'Token' has unsupported type 'global::System.Guid' for LeanCorpus mapping");
     }
 
     [Fact]
@@ -38,7 +53,7 @@ public sealed class DiagnosticTests
                 [LeanText("id")] public string? AlsoId { get; init; }
             }
             """;
-        Assert.True(Has(GeneratorTestHarness.Run(source), "LCGEN002"));
+        AssertReported(source, "LCGEN002", ["Id", "AlsoId"], "Field name 'id' is used by more than one property on 'Dup'");
     }
 
     [Fact]
@@ -53,7 +68,7 @@ public sealed class DiagnosticTests
                 [LeanString("", Required = true)] public required string Id { get; init; }
             }
             """;
-        Assert.True(Has(GeneratorTestHarness.Run(source), "LCGEN003"));
+        AssertReported(source, "LCGEN003", "Id", "Field name '' on property 'Id' is null, empty, or contains invalid characters");
     }
 
     [Fact]
@@ -69,7 +84,7 @@ public sealed class DiagnosticTests
                 [LeanVector("embedding", Dimension = 4, Required = true)] public required float[] Embedding { get; init; }
             }
             """;
-        Assert.True(Has(GeneratorTestHarness.Run(source), "LCGEN004"));
+        AssertReported(source, "LCGEN004", "Vec", "FromStoredDocument for 'Vec' will throw at runtime because member 'Embedding' cannot be materialised from stored fields");
     }
 
     [Fact]
@@ -85,7 +100,7 @@ public sealed class DiagnosticTests
                 [LeanText("title")][LeanString("title2")] public string? Title { get; init; }
             }
             """;
-        Assert.True(Has(GeneratorTestHarness.Run(source), "LCGEN005"));
+        AssertReported(source, "LCGEN005", "Title", "Property 'Title' has more than one Lean field attribute; only one is allowed");
     }
 
     [Fact]
@@ -102,7 +117,7 @@ public sealed class DiagnosticTests
                 [LeanNumeric("at")] public DateTimeOffset At { get; init; }
             }
             """;
-        Assert.True(Has(GeneratorTestHarness.Run(source), "LCGEN006"));
+        AssertReported(source, "LCGEN006", "At", "Property 'At' of type 'global::System.DateTimeOffset' requires an explicit LeanNumericEncoding on [LeanNumeric]");
     }
 
     [Fact]
@@ -118,7 +133,7 @@ public sealed class DiagnosticTests
                 [LeanVector("embedding")] public float[]? Embedding { get; init; }
             }
             """;
-        Assert.True(Has(GeneratorTestHarness.Run(source), "LCGEN007"));
+        AssertReported(source, "LCGEN007", "Embedding", "Property 'Embedding' marked [LeanVector] must declare a positive Dimension");
     }
 
     [Fact]
@@ -135,7 +150,7 @@ public sealed class DiagnosticTests
                 [LeanText("body")] public List<string>? Body { get; init; }
             }
             """;
-        Assert.True(Has(GeneratorTestHarness.Run(source), "LCGEN008"));
+        AssertReported(source, "LCGEN008", "Body", "Property 'Body' has unsupported collection shape 'global::System.Collections.Generic.List<string>'; only IReadOnlyList<string>, string[], and float[] (for vectors) are supported");
     }
 
     [Fact]
@@ -151,7 +166,7 @@ public sealed class DiagnosticTests
                 [LeanGeoPoint("loc")] public string? Loc { get; init; }
             }
             """;
-        Assert.True(Has(GeneratorTestHarness.Run(source), "LCGEN009"));
+        AssertReported(source, "LCGEN009", "Loc", "Property 'Loc' marked [LeanGeoPoint] must be of type LeanGeoLocation");
     }
 
     [Fact]
@@ -166,7 +181,7 @@ public sealed class DiagnosticTests
                 [LeanString("id", Required = true)] public required string Id { get; init; }
             }
             """;
-        Assert.True(Has(GeneratorTestHarness.Run(source), "LCGEN010"));
+        AssertReported(source, "LCGEN010", "GenericDoc", "Type 'Sample.GenericDoc<T>' cannot be mapped by LeanCorpus source generation; generic, nested and file-local types are not supported");
     }
 
     [Fact]
@@ -184,7 +199,7 @@ public sealed class DiagnosticTests
                 }
             }
             """;
-        Assert.True(Has(GeneratorTestHarness.Run(source), "LCGEN010"));
+        AssertReported(source, "LCGEN010", "NestedDoc", "Type 'Sample.Outer.NestedDoc' cannot be mapped by LeanCorpus source generation; generic, nested and file-local types are not supported");
     }
 
     [Fact]
@@ -199,7 +214,7 @@ public sealed class DiagnosticTests
                 [LeanString("id", Required = true)] protected string Id { get; init; } = "1";
             }
             """;
-        Assert.True(Has(GeneratorTestHarness.Run(source), "LCGEN011"));
+        AssertReported(source, "LCGEN011", "Id", "Property 'Id' cannot be mapped because it is not an accessible instance property");
     }
 
     [Fact]
@@ -215,7 +230,8 @@ public sealed class DiagnosticTests
                 [LeanString("id", Required = true)] public string Id { get; init; }
             }
             """;
-        Assert.True(Has(GeneratorTestHarness.Run(source), "LCGEN012"));
+        var result = AssertReported(source, "LCGEN012", "CtorDoc", "FromStoredDocument for 'CtorDoc' will throw at runtime because member or constructor 'CtorDoc' cannot be assigned by generated code");
+        Assert.Contains("throw new NotSupportedException(\"FromStoredDocument is not available", result.CombinedSource);
     }
 
     [Fact]
@@ -230,7 +246,8 @@ public sealed class DiagnosticTests
                 [LeanString("id", Required = true)] public string Id { get; } = "1";
             }
             """;
-        Assert.True(Has(GeneratorTestHarness.Run(source), "LCGEN012"));
+        var result = AssertReported(source, "LCGEN012", "Id", "FromStoredDocument for 'GetterOnlyDoc' will throw at runtime because member or constructor 'Id' cannot be assigned by generated code");
+        Assert.Contains("throw new NotSupportedException(\"FromStoredDocument is not available", result.CombinedSource);
     }
 
     [Fact]
@@ -246,7 +263,8 @@ public sealed class DiagnosticTests
                 public required string Name { get; init; }
             }
             """;
-        Assert.True(Has(GeneratorTestHarness.Run(source), "LCGEN012"));
+        var result = AssertReported(source, "LCGEN012", "Name", "FromStoredDocument for 'RequiredDoc' will throw at runtime because member or constructor 'Name' cannot be assigned by generated code");
+        Assert.Contains("throw new NotSupportedException(\"FromStoredDocument is not available", result.CombinedSource);
     }
 
     [Fact]
@@ -263,6 +281,7 @@ public sealed class DiagnosticTests
                 [LeanNumeric("amount", Encoding = LeanNumericEncoding.DecimalAsString, Stored = false)] public decimal Amount { get; init; }
             }
             """;
-        Assert.True(Has(GeneratorTestHarness.Run(source), "LCGEN013"));
+        var error = Assert.Single(GeneratorTestHarness.Run(source).GeneratorDiagnostics, static diagnostic => diagnostic.Id == "LCGEN013");
+        Assert.Equal(Microsoft.CodeAnalysis.DiagnosticSeverity.Error, error.Severity);
     }
 }

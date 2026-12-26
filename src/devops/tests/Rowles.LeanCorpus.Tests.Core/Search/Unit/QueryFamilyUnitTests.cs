@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Tests.Core.Fixtures;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Rowles.LeanCorpus.Search;
@@ -119,6 +120,9 @@ public sealed class QueryFamilyUnitTests
             });
 
         Assert.Equal(a, b);
+        Assert.Equal(["body", "title"], a.Fields);
+        Assert.Equal(["alpha", "beta"], a.Terms);
+        Assert.Equal(["body", "title"], b.Fields);
         Assert.Equal(string.Empty, a.Field);
         Assert.Equal(2.0f, a.FieldWeights["title"]);
         Assert.Equal(1.0f, a.FieldWeights["body"]);
@@ -130,6 +134,9 @@ public sealed class QueryFamilyUnitTests
         Assert.Throws<ArgumentException>(() => new FieldExistsQuery(""));
         Assert.Throws<ArgumentNullException>(() => new MatchNoDocsQuery(null!));
         Assert.Throws<ArgumentException>(() => new TermInSetQuery("body", [""]));
+        Assert.Throws<ArgumentException>(() => new TermInSetQuery("body", Array.Empty<string>()));
+        Assert.Throws<ArgumentException>(() => new PointInSetQuery("price", Array.Empty<double>()));
+        Assert.Throws<ArgumentException>(() => new MultiPhraseQuery("body", Array.Empty<string[]>()));
         Assert.Throws<ArgumentException>(() => new TermInSetQuery("", ["alpha"]));
         Assert.Throws<ArgumentOutOfRangeException>(() => new PointInSetQuery("price", [double.NaN]));
         Assert.Throws<ArgumentException>(() => new PointInSetQuery("", [1.0]));
@@ -162,7 +169,9 @@ public sealed class QueryFamilyUnitTests
         float idf = Bm25Scorer.Idf(100, 5);
         float score = Bm25Scorer.ScoreCombinedWithIdf(idf, 3.5f);
 
-        Assert.True(score > idf);
+        // k1 is 1.2.
+        Assert.Equal(idf * (3.5f * 2.2f / 4.7f), score, 1e-5f);
+        Assert.Equal(2 * score, Bm25Scorer.ScoreCombinedWithIdf(2 * idf, 3.5f), 1e-5f);
     }
 
     [Fact(DisplayName = "QueryCache: Vector query fingerprint includes retrieval options and filter")]
@@ -202,73 +211,46 @@ public sealed class QueryFamilyUnitTests
     [Fact(DisplayName = "QueryCache: TermInSetQuery Fingerprint Is Order Invariant")]
     public void QueryCache_TermInSetQuery_Fingerprint_IsOrderInvariant()
     {
-        var cache = new QueryCache(10);
-        cache.Put(new TermInSetQuery("body", "beta", "alpha"), 5, TopDocs.Empty);
-
-        Assert.NotNull(cache.TryGet(new TermInSetQuery("body", "alpha", "beta"), 5));
+        int call = 0;
+        QueryIdentity.AssertCached(() => call++ % 2 == 0 ? new TermInSetQuery("body", "beta", "alpha") : new TermInSetQuery("body", "alpha", "beta"),
+            new TermInSetQuery("body", "alpha"), new TermInSetQuery("body", "alpha", "gamma"), new TermInSetQuery("title", "alpha", "beta"));
     }
 
     [Fact(DisplayName = "QueryCache: PointInSetQuery Fingerprint Is Order Invariant")]
     public void QueryCache_PointInSetQuery_Fingerprint_IsOrderInvariant()
     {
-        var cache = new QueryCache(10);
-        cache.Put(new PointInSetQuery("price", 2.0, 1.0), 5, TopDocs.Empty);
-
-        Assert.NotNull(cache.TryGet(new PointInSetQuery("price", 1.0, 2.0), 5));
+        int call = 0;
+        QueryIdentity.AssertCached(() => call++ % 2 == 0 ? new PointInSetQuery("price", 2, 1) : new PointInSetQuery("price", 1, 2),
+            new PointInSetQuery("price", 1), new PointInSetQuery("price", 1, 3), new PointInSetQuery("cost", 1, 2));
     }
 
     [Fact(DisplayName = "QueryCache: IntervalsQuery Fingerprint Matches Equivalent Source Tree")]
     public void QueryCache_IntervalsQuery_Fingerprint_MatchesEquivalentSourceTree()
     {
-        var cache = new QueryCache(10);
-        var cached = new IntervalsQuery(
-            new IntervalsContainingSource(
-                new IntervalsOrderedSource(1,
-                    new IntervalsTermSource("body", "alpha"),
-                    new IntervalsTermSource("body", "beta")),
-                new IntervalsTermSource("body", "beta")));
+        QueryIdentity.AssertCached(static () => Containing(1, "alpha", "beta", "beta"),
+            Containing(2, "alpha", "beta", "beta"), Containing(1, "beta", "alpha", "beta"), Containing(1, "alpha", "beta", "alpha"),
+            new IntervalsQuery(new IntervalsOrderedSource(1, Term("alpha"), Term("beta"))),
+            new IntervalsQuery(new IntervalsContainingSource(new IntervalsUnorderedSource(1, Term("alpha"), Term("beta")), Term("beta"))));
 
-        cache.Put(cached, 5, TopDocs.Empty);
-
-        var lookup = new IntervalsQuery(
-            new IntervalsContainingSource(
-                new IntervalsOrderedSource(1,
-                    new IntervalsTermSource("body", "alpha"),
-                    new IntervalsTermSource("body", "beta")),
-                new IntervalsTermSource("body", "beta")));
-
-        Assert.NotNull(cache.TryGet(lookup, 5));
+        static IntervalsQuery Containing(int gaps, string first, string second, string inside)
+            => new(new IntervalsContainingSource(new IntervalsOrderedSource(gaps, Term(first), Term(second)), Term(inside)));
+        static IntervalsTermSource Term(string term) => new("body", term);
     }
 
     [Fact(DisplayName = "Shape query equality and cache fingerprints include relation, geometry and boost")]
     public void ShapeQueries_UseValueEqualityAndDeterministicCacheIdentity()
     {
-        var first = new XYShapeQuery("area", SpatialRelation.Intersects, new XYRectangle(1, 2, 3, 4))
-        {
-            Boost = 2,
-        };
-        var same = new XYShapeQuery("area", SpatialRelation.Intersects, new XYRectangle(1, 2, 3, 4))
-        {
-            Boost = 2,
-        };
-        var otherGeometry = new XYShapeQuery("area", SpatialRelation.Intersects, new XYRectangle(1, 2, 3, 5))
-        {
-            Boost = 2,
-        };
-        var otherRelation = new XYShapeQuery("area", SpatialRelation.Within, new XYRectangle(1, 2, 3, 4))
-        {
-            Boost = 2,
-        };
+        Query[] others =
+        [
+            Shape("area", SpatialRelation.Intersects, 5, 2),
+            Shape("area", SpatialRelation.Within, 4, 2),
+            Shape("area", SpatialRelation.Intersects, 4, 3),
+            Shape("place", SpatialRelation.Intersects, 4, 2),
+        ];
+        QueryIdentity.AssertEquality(static () => Shape("area", SpatialRelation.Intersects, 4, 2), others);
+        QueryIdentity.AssertCached(static () => Shape("area", SpatialRelation.Intersects, 4, 2), others);
 
-        Assert.Equal(first, same);
-        Assert.Equal(first.GetHashCode(), same.GetHashCode());
-        Assert.NotEqual(first, otherGeometry);
-        Assert.NotEqual(first, otherRelation);
-
-        var cache = new QueryCache(4);
-        cache.Put(first, 12, TopDocs.Empty);
-        Assert.NotNull(cache.TryGet(same, 12));
-        Assert.Null(cache.TryGet(otherGeometry, 12));
-        Assert.Null(cache.TryGet(otherRelation, 12));
+        static XYShapeQuery Shape(string field, SpatialRelation relation, float top, float boost)
+            => new(field, relation, new XYRectangle(1, 2, 3, top)) { Boost = boost };
     }
 }

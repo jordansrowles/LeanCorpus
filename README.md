@@ -152,10 +152,10 @@ Validate Native AOT paths in the repository with:
 ./devops aot
 ```
 
-Optional compression packages normally register themselves through module initialisers. Native AOT applications should call the package's `Register()` method explicitly at startup.
+Optional compression packages register themselves when your code first uses one of their types, which has to be before an index is opened. Call the package's `Register()` method at startup to be sure of that, with or without Native AOT.
 
-> [!IMPORTANT]
-> LeanCorpus does not support Blazor WebAssembly. Its segment-centric design requires filesystem and memory-mapped I/O. Blazor Server and Blazor Hybrid remain suitable when indexing and search run server-side.
+> [!NOTE]
+> LeanCorpus also runs in the browser, in Blazor WebAssembly. The index is kept in memory and is gone when the page is reloaded. See the [browser guide](https://leancorpus.com/getting-started/browser-wasm.html).
 
 ## Monorepo map
 

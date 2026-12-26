@@ -60,7 +60,7 @@ public sealed class FieldQuery
     /// <summary>The queries that stand for every term matching a pattern, in every field.</summary>
     internal IReadOnlyList<TermPattern> Patterns => _patterns;
 
-    // -- internal helpers --
+    #region Internal helpers
 
     private void Collect(Query query)
     {
@@ -170,4 +170,6 @@ public sealed class FieldQuery
 internal static class ReadOnlySet
 {
     public static readonly IReadOnlySet<string> Empty = new HashSet<string>();
+
+    #endregion
 }

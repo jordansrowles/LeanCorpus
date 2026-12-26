@@ -20,7 +20,7 @@ public static class CodecFileHeader
         public ReadResult(byte[] body, byte version) { Body = body; Version = version; }
     }
 
-    // -- Streaming write (trailer format) -----------------------------------
+    #region Streaming write (trailer format)
 
     public sealed class StreamingWriteScope : IDisposable
     {
@@ -50,7 +50,9 @@ public static class CodecFileHeader
         return new StreamingWriteScope(output, bodyStart);
     }
 
-    // -- Streaming reader (IndexInput) --------------------------------------
+    #endregion
+
+    #region Streaming reader (IndexInput)
 
     /// <summary>
     /// Detects trailer vs envelope format, returns the version byte, and leaves
@@ -95,7 +97,9 @@ public static class CodecFileHeader
         return version;
     }
 
-    // -- Full-body materialising reads (IndexInput) -------------------------
+    #endregion
+
+    #region Full-body materialising reads (IndexInput)
 
     /// <summary>
     /// Detects format and returns the full body as a byte[].
@@ -141,8 +145,9 @@ public static class CodecFileHeader
     // ReadBody(BinaryReader) omitted; BinaryReader paths need a format
     // parameter for correct decode.  Use Read(BinaryReader, ICodec<byte[]>) instead.
 
+    #endregion
 
-    // -- Legacy Read / ReadVersion ------------------------------------------
+    #region Legacy Read / ReadVersion
 
     /// <summary>
     /// Reads and decodes a codec file.  Detects trailer format (raw body)
@@ -298,7 +303,9 @@ public static class CodecFileHeader
     public static byte ReadVersion(BinaryReader reader)
         => ReadVersionAndSkipHeader(reader);
 
-    // -- Existing Write methods ---------------------------------------------
+    #endregion
+
+    #region Existing Write methods
 
     public static void Write(IndexOutput output, ICodec<byte[]> format, byte[] body)
     {
@@ -349,7 +356,9 @@ public static class CodecFileHeader
         writer.Write(buf.WrittenSpan);
     }
 
-    // -- Private helpers ----------------------------------------------------
+    #endregion
+
+    #region Private helpers
 
     private static void SkipVarInt64(IndexInput input)
     {
@@ -409,4 +418,6 @@ public static class CodecFileHeader
         }
         throw new InvalidDataException("VarInt64 body length is malformed (exceeds 10 bytes).");
     }
+
+    #endregion
 }

@@ -91,8 +91,10 @@ public sealed class DocValuesUntrustedCountTests : IDisposable
         Assert.Equal([42d], reopened.Values["field"]);
     }
 
-    [Fact]
-    public void BinaryValueCount_IsCheckedAgainstFrameBodyBeforeOffsetArrayAllocation()
+    [Theory]
+    [InlineData(int.MaxValue)]
+    [InlineData(100_000_000)]
+    public void BinaryValueCount_IsCheckedAgainstFrameBodyBeforeOffsetArrayAllocation(int valueCount)
     {
         string path = Path.Combine(_directory, "malformed-value-count.dvb");
         CodecFileWriter.WriteAtomically(path, Descriptor(DocValuesKind.Binary), durable: false, body =>
@@ -102,12 +104,14 @@ public sealed class DocValuesUntrustedCountTests : IDisposable
             body.WriteInt32(1); // document count
             body.WriteInt32(0); // first document offset
             body.WriteInt32(0); // terminal document offset
-            body.WriteInt32(int.MaxValue); // value count cannot fit its offset table
+            body.WriteInt32(valueCount); // value count cannot fit its offset table
         });
 
         using var input = new IndexInput(path);
+        long before = GC.GetAllocatedBytesForCurrentThread();
         CodecFileException corruption = Assert.Throws<CodecFileException>(
             () => BinaryDocValuesReader.OpenColumns(input, expectedDocumentCount: 1));
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 1_000_000);
         Assert.Equal(CodecFileErrorCode.SemanticValidationFailure, corruption.ErrorCode);
     }
 

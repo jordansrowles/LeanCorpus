@@ -30,10 +30,10 @@ public sealed class LevenshteinDistanceEdgeCaseTests
     }
 
     /// <summary>
-    /// Verifies the Large Strings: Exercises Heap Fallback Path scenario.
+    /// Verifies the Large Strings: Lengths Above The Stack Limit Give The Same Answer scenario.
     /// </summary>
-    [Fact(DisplayName = "Large Strings: Exercises Heap Fallback Path")]
-    public void LargeStrings_ExercisesHeapFallbackPath()
+    [Fact(DisplayName = "Large Strings: Lengths Above The Stack Limit Give The Same Answer")]
+    public void LargeStrings_AboveTheStackLimit_GiveTheSameAnswer()
     {
         // Strings longer than 256 chars exercise the `new int[]` fallback past stackalloc
         var a = new string('a', 300);

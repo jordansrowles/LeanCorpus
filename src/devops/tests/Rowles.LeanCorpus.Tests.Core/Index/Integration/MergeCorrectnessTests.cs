@@ -190,6 +190,9 @@ public sealed class MergeCorrectnessTests : IClassFixture<TestDirectoryFixture>
 
         _output.WriteLine($"After merge: keeper={keeperResults.TotalHits}, disposable={disposableResults.TotalHits}");
         Assert.Equal(6, keeperResults.TotalHits);
+        SegmentReader merged = Assert.Single(searcher.GetSegmentReaders());
+        Assert.Equal((6, 6), (merged.MaxDoc, searcher.Stats.TotalDocCount));
+        Assert.DoesNotContain(merged.GetAllTermsForField("group\0"), static entry => entry.Term.EndsWith("disposable", StringComparison.Ordinal));
         Assert.Equal(0, disposableResults.TotalHits);
     }
 
@@ -271,7 +274,9 @@ public sealed class MergeCorrectnessTests : IClassFixture<TestDirectoryFixture>
         {
             var r = searcher.Search(new TermQuery("id", id), 10, TestContext.Current.CancellationToken);
             _output.WriteLine($"  {id} → {r.TotalHits} hits");
-            Assert.Equal(1, r.TotalHits);
+            var fields = searcher.GetStoredFields(Assert.Single(r.ScoreDocs).DocId);
+            Assert.Equal([id], fields["id"]);
+            Assert.Equal([$"content for doc {id[3..]}"], fields["body"]);
         }
     }
 

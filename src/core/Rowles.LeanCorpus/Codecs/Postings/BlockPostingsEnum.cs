@@ -24,7 +24,6 @@ public struct BlockPostingsEnum : IDisposable
     // Skip data
     private readonly SkipEntry[] _skipEntries;
     private readonly int _skipCount;
-    private readonly bool _hasPositions;
 
     // Current block state
     private readonly int[] _docIdBlock;
@@ -64,6 +63,11 @@ public struct BlockPostingsEnum : IDisposable
     /// Creates a BlockPostingsEnum positioned before the first document.
     /// Call <see cref="NextDoc"/> to advance to the first document.
     /// </summary>
+    /// <param name="docInput">The file with the postings.</param>
+    /// <param name="docStartOffset">Where the first block starts.</param>
+    /// <param name="skipOffset">Where the number of skip entries is, which come after it.</param>
+    /// <param name="docFreq">How many documents the list has.</param>
+    /// <param name="hasPositions">Whether each skip entry also has an offset in a file of positions, which is passed over. No index is written that way.</param>
     public static BlockPostingsEnum Create(IndexInput docInput, long docStartOffset,
         long skipOffset, int docFreq, bool hasPositions = false)
     {
@@ -82,29 +86,31 @@ public struct BlockPostingsEnum : IDisposable
         var skipEntries = ArrayPool<SkipEntry>.Shared.Rent(Math.Max(skipCount, 1));
         for (int i = 0; i < skipCount; i++)
         {
+            int lastDocId = reader.ReadInt32(ref cursor);
+            long docByteOffset = reader.ReadInt64(ref cursor);
+            if (hasPositions)
+                cursor += sizeof(long);
             skipEntries[i] = new SkipEntry
             {
-                LastDocId = reader.ReadInt32(ref cursor),
-                DocByteOffset = reader.ReadInt64(ref cursor),
-                PosFileOffset = hasPositions ? reader.ReadInt64(ref cursor) : 0,
+                LastDocId = lastDocId,
+                DocByteOffset = docByteOffset,
                 MaxFreqInBlock = (ushort)(reader.ReadByte(ref cursor) | (reader.ReadByte(ref cursor) << 8)),
                 MaxNormInBlock = reader.ReadByte(ref cursor)
             };
         }
 
         return new BlockPostingsEnum(docInput, docStartOffset, docFreq,
-            skipEntries, skipCount, hasPositions);
+            skipEntries, skipCount);
     }
 
     private BlockPostingsEnum(IndexInput docInput, long docStartOffset, int docFreq,
-        SkipEntry[] skipEntries, int skipCount, bool hasPositions)
+        SkipEntry[] skipEntries, int skipCount)
     {
         _docInput = docInput;
         _docStartOffset = docStartOffset;
         _docFreq = docFreq;
         _skipEntries = skipEntries;
         _skipCount = skipCount;
-        _hasPositions = hasPositions;
 
         _docIdBlock = ArrayPool<int>.Shared.Rent(BlockSize);
         _freqBlock = ArrayPool<int>.Shared.Rent(BlockSize);

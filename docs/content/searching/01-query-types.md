@@ -65,7 +65,7 @@ See [Phrase and proximity](03-phrase-and-proximity.md) and [Intervals](10-interv
 | `PrefixQuery` | Terms beginning with a fixed prefix | Longer fixed prefixes reduce dictionary expansion. |
 | `WildcardQuery` | `*` and `?` patterns | Avoid leading wildcards on large term dictionaries. |
 | `RegexpQuery` | Regular-expression matching of whole terms | Bound user patterns and test worst cases. |
-| `FuzzyQuery` | Terms within edit distance 0 to 2 | `MaxExpansions` limits candidate terms. |
+| `FuzzyQuery` | Terms within edit distance 0 to 2 | `MaxExpansions` limits candidate terms. The distance counts UTF-8 bytes: a letter outside ASCII counts as two to four, so `cafe` is two edits from `café`. |
 | `TermRangeQuery` | Lexicographic term range | Bounds may be inclusive, exclusive, or `null` for unbounded. |
 
 `WildcardQuery` also matches whole terms. `*` matches any sequence of

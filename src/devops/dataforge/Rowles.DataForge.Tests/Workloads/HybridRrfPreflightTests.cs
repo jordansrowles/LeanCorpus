@@ -26,6 +26,11 @@ public sealed class HybridRrfPreflightTests
 
         Assert.Equal(2 * BranchLength, complete.Length);
         Assert.True(HybridSearchBenchmarks.SameScore(complete[24].Score, complete[25].Score));
+        Assert.Equal(DisjointBranches().SelectMany(static branch => branch).Select(static hit => hit.DocId).Order(),
+            complete.Select(static hit => hit.DocId).Order());
+        // The two branches rank alike, so each pair of equal scores is one rank of both.
+        Assert.All(Enumerable.Range(0, BranchLength), rank => Assert.Equal([rank, 1_000 + rank],
+            complete.Skip(2 * rank).Take(2).Select(static hit => hit.DocId).Order()));
     }
 
     [Theory]

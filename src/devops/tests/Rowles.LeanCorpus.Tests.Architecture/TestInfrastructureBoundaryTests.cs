@@ -29,6 +29,8 @@ public sealed class TestInfrastructureBoundaryTests
     [InlineData("using Rowles.LeanCorpus.Tests.Shared.ChaosOther;", true)]
     [InlineData("using Store = global::Rowles.LeanCorpus.Store;", true)]
     [InlineData("class Sample { Xunit.FactAttribute Field; }", true)]
+    [InlineData("class Sample { Xunitish.FactAttribute Field; }", false)]
+    [InlineData("using Xunit;", true)]
     public void ChaosBoundaryChecksCompleteNames(string source, bool forbidden) =>
         Assert.Equal(forbidden, ForbiddenReferences(source).Any());
 
@@ -65,6 +67,7 @@ public sealed class TestInfrastructureBoundaryTests
     [InlineData("Core", "Foundation/Chaos/Recovery", "Core.Infrastructure.Chaos.Recovery")]
     [InlineData("Core", "Foundation/Chaos/Evidence", "Core.Infrastructure.Chaos.Evidence")]
     [InlineData("Core", "Foundation/Chaos/Fixtures", "Core.Infrastructure.Chaos.Fixtures")]
+    [InlineData("Core", "Foundation/Chaos/StateMachine", "Core.Infrastructure.Chaos.StateMachine")]
     [InlineData("Core", "Index/Chaos/StateMachine", "Core.Index.Chaos.StateMachine")]
     public void InfrastructureContractsHaveTheirOwnFileAndNamespace(string project, string folder, string prefix)
     {
@@ -84,5 +87,17 @@ public sealed class TestInfrastructureBoundaryTests
             Assert.DoesNotContain(declaration.DescendantNodes().OfType<BaseTypeDeclarationSyntax>(),
                 type => type.Modifiers.Any(SyntaxKind.InternalKeyword) || type.Modifiers.Any(SyntaxKind.PublicKeyword));
         }
+    }
+
+    [Fact]
+    public void EveryChaosInfrastructureFolderIsChecked()
+    {
+        var folders = Directory.GetDirectories(RepositoryPaths.FromRoot("src", "devops", "tests", "Rowles.LeanCorpus.Tests.Core", "Foundation", "Chaos"))
+            .Select(static path => "Foundation/Chaos/" + Path.GetFileName(path)).Order(StringComparer.Ordinal);
+        var tested = typeof(TestInfrastructureBoundaryTests).GetMethod(nameof(InfrastructureContractsHaveTheirOwnFileAndNamespace))!
+            .GetCustomAttributes(typeof(InlineDataAttribute), inherit: false).Cast<InlineDataAttribute>()
+            .Select(static attribute => (string)attribute.Data[1]!).Where(static folder => folder.StartsWith("Foundation/Chaos/", StringComparison.Ordinal))
+            .Order(StringComparer.Ordinal);
+        Assert.Equal(folders, tested);
     }
 }

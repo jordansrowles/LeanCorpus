@@ -23,6 +23,9 @@ public sealed class SearchProfileTests
                 nameof(SearchRecord.LatitudeE6), nameof(SearchRecord.LongitudeE6)
             ],
             typeof(SearchRecord).GetProperties().Select(static property => property.Name).ToArray());
+        Assert.Equal(
+            "Int64 String String String String String String String String String String String String Int64 Boolean Int32 Int32",
+            string.Join(' ', typeof(SearchRecord).GetProperties().Select(static property => property.PropertyType.Name)));
 
         var records = profile.Generate(new DataForgeGenerationOptions(42, 3)).ToArray();
         Assert.Equal(["search-00000000", "search-00000001", "search-00000002"], records.Select(static record => record.Id).ToArray());
@@ -33,21 +36,18 @@ public sealed class SearchProfileTests
     public void Increasing_record_count_preserves_the_earlier_canonical_prefix()
     {
         var profile = new LeanCorpusSearchProfile();
-        var prefix1k = WritePrefix(profile, new DataForgeGenerationOptions(42, 1_000), 1_000);
-        var prefix10k = WritePrefix(profile, new DataForgeGenerationOptions(42, 10_000), 1_000);
-        var prefix20k = WritePrefix(profile, new DataForgeGenerationOptions(42, 20_000), 1_000);
+        string[] shortest = Records(1_000), middle = Records(10_000), longest = Records(20_000);
 
-        Assert.Equal(prefix1k, prefix10k);
-        Assert.Equal(prefix1k, prefix20k);
+        Assert.Equal(shortest, middle.Take(1_000));
+        Assert.Equal(middle, longest.Take(10_000));
 
-        Assert.Equal(GetRecord(profile, 1_000, 0), GetRecord(profile, 10_000, 0));
-        Assert.Equal(GetRecord(profile, 1_000, 999), GetRecord(profile, 10_000, 999));
-        Assert.Equal(GetRecord(profile, 10_000, 9_999), GetRecord(profile, 20_000, 9_999));
+        string[] Records(int count) => [.. profile.Generate(new DataForgeGenerationOptions(42, count)).Select(static record => record.ToString())];
     }
 
     [Fact]
     public void Every_pinned_Bogus_locale_is_available_and_reproducible()
     {
+        Assert.Equal(["en_GB", "en", "fr", "de", "es", "nl", "pt_BR", "ru", "ja", "ar"], LeanCorpusSearchProfile.LocaleIds);
         foreach (var locale in LeanCorpusSearchProfile.LocaleIds)
         {
             var first = DataForgeFakerFactory.Create(locale, 123);
@@ -92,6 +92,12 @@ public sealed class SearchProfileTests
         Assert.Contains(bodies, static body => body.Contains("new york stock", StringComparison.Ordinal));
         Assert.Contains(bodies, static body => body.Contains("said public government", StringComparison.Ordinal));
         Assert.DoesNotContain(bodies, static body => body.Contains("zzzznomatch", StringComparison.OrdinalIgnoreCase));
+        // They appear in about 5%, 1% and 3% of the documents. "new york stock" also has "new york".
+        Assert.InRange(Having("new york"), 1_000, 1_400);
+        Assert.InRange(Having("new york stock"), 140, 260);
+        Assert.InRange(Having("said public government"), 500, 700);
+
+        int Having(string phrase) => bodies.Count(body => body.Contains(phrase, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -135,7 +141,4 @@ public sealed class SearchProfileTests
         }
         return Convert.ToHexString(writer.GetSha256()).ToLowerInvariant();
     }
-
-    private static SearchRecord GetRecord(LeanCorpusSearchProfile profile, int count, int ordinal) =>
-        profile.Generate(new DataForgeGenerationOptions(42, count)).ElementAt(ordinal);
 }

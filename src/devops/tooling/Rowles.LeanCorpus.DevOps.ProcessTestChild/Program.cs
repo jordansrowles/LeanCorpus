@@ -96,6 +96,8 @@ switch (args[0])
         return 0;
     }
     case "readiness":
+        if (args.Length > 2)
+            await File.WriteAllTextAsync(args[2], Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
         await Console.Out.WriteLineAsync("      Now listening: http://127.0.0.1:5080");
         await Task.Delay(int.Parse(args[1]));
         return 0;

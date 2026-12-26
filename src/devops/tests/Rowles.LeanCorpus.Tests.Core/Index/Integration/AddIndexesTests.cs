@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Tests.Core.Fixtures;
 using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Document.Fields;
 using Rowles.LeanCorpus.Index;
@@ -65,8 +66,7 @@ public sealed class AddIndexesTests : IClassFixture<TestDirectoryFixture>
 
         var results = searcher.Search(new TermQuery("body", "document"), 10, TestContext.Current.CancellationToken);
         Assert.Equal(100, results.TotalHits);
-        foreach (var sd in results.ScoreDocs)
-            Assert.True(sd.DocId is >= 0 and < 100);
+        Assert.Equal(IndexDescription.OfOneSegment(srcDir), IndexDescription.OfOneSegment(tgtDir));
     }
 
     /// <summary>
@@ -152,10 +152,10 @@ public sealed class AddIndexesTests : IClassFixture<TestDirectoryFixture>
         var results = searcher.Search(new TermQuery("body", "rare"), 10, TestContext.Current.CancellationToken);
         Assert.Equal(3, results.TotalHits);
 
-        // Doc 1 (freq 3) > Doc 2 (freq 2) > Doc 0 (freq 1).
-        for (int i = 1; i < results.ScoreDocs.Length; i++)
-            Assert.True(results.ScoreDocs[i - 1].Score >= results.ScoreDocs[i].Score,
-                $"Score at {i - 1} ({results.ScoreDocs[i - 1].Score}) should be >= score at {i} ({results.ScoreDocs[i].Score})");
+        // Three times the word, twice, once.
+        Assert.Equal([1, 2, 0], results.ScoreDocs.Select(static hit => hit.DocId));
+        using var source = new IndexSearcher(srcDir, new IndexSearcherConfig());
+        Assert.Equal(source.Search(new TermQuery("body", "rare"), 10, TestContext.Current.CancellationToken).ScoreDocs, results.ScoreDocs);
     }
 
     /// <summary>
@@ -197,6 +197,7 @@ public sealed class AddIndexesTests : IClassFixture<TestDirectoryFixture>
         // Sorted doc values: aggregate on category.
         var catResults = searcher.Search(new TermQuery("category", "alpha"), 50, TestContext.Current.CancellationToken);
         Assert.Equal(7, catResults.TotalHits); // i % 3 == 0 for i=0,3,6,9,12,15,18 = 7 docs
+        Assert.Equal(IndexDescription.OfOneSegment(srcDir), IndexDescription.OfOneSegment(tgtDir));
     }
 
     /// <summary>
@@ -267,6 +268,8 @@ public sealed class AddIndexesTests : IClassFixture<TestDirectoryFixture>
         using var searcher = new IndexSearcher(tgtDir, new IndexSearcherConfig());
         var results = searcher.Search(new TermQuery("body", "keep"), 20, TestContext.Current.CancellationToken);
         Assert.Equal(8, results.TotalHits);
+        Assert.Equal([0, 1, 2, 4, 5, 6, 8, 9], results.ScoreDocs.OrderBy(static hit => hit.DocId)
+            .Select(hit => int.Parse(searcher.GetStoredFields(hit.DocId)["id"][0]["doc-".Length..])));
     }
 
     [Fact(DisplayName = "AddIndexes: Missing Selected Deletion File Rejects Import And Preserves Target")]
@@ -313,6 +316,7 @@ public sealed class AddIndexesTests : IClassFixture<TestDirectoryFixture>
             Assert.Throws<InvalidDataException>(() => writer.AddIndexes(sourceDirectory));
 
         using var searcher = new IndexSearcher(targetDirectory);
+        Assert.Equal(1, searcher.Count(new MatchAllDocsQuery()));
         Assert.Equal(1, searcher.Search(new TermQuery("body", "existing"), 10, TestContext.Current.CancellationToken).TotalHits);
         Assert.Equal(0, searcher.Search(new TermQuery("body", "retained"), 10, TestContext.Current.CancellationToken).TotalHits);
     }
@@ -448,6 +452,8 @@ public sealed class AddIndexesTests : IClassFixture<TestDirectoryFixture>
             var doc = new LeanDocument();
             doc.Add(new TextField("body", "the quick brown fox jumps over the lazy dog"));
             writer.AddDocument(doc);
+            foreach (string other in new[] { "fox brown quick", "quick one brown fox" })
+                writer.AddDocument(SearchIndex.Document(new TextField("body", other)));
             writer.Commit();
         }
 
@@ -458,8 +464,7 @@ public sealed class AddIndexesTests : IClassFixture<TestDirectoryFixture>
         }
 
         using var searcher = new IndexSearcher(tgtDir, new IndexSearcherConfig());
-        var phraseResults = searcher.Search(new PhraseQuery("body", "quick", "brown", "fox"), 10, TestContext.Current.CancellationToken);
-        Assert.Equal(1, phraseResults.TotalHits);
+        searcher.AssertFinds(new PhraseQuery("body", "quick", "brown", "fox"), 0);
     }
 
     /// <summary>
@@ -502,6 +507,19 @@ public sealed class AddIndexesTests : IClassFixture<TestDirectoryFixture>
         // Doc values: range query should find docs 0-99.
         var rangeResults = searcher.Search(new RangeQuery("val", 0.0, 99.0), n, TestContext.Current.CancellationToken);
         Assert.Equal(100, rangeResults.TotalHits);
+
+        // The same as if every document had been written at once.
+        var whole = new MMapDirectory(SubDir("add_large_whole"));
+        using (var writer = new IndexWriter(whole, new IndexWriterConfig()))
+        {
+            for (int i = 0; i < n; i++)
+            {
+                writer.AddDocument(SearchIndex.Document(
+                    new TextField("body", $"item {i}"), new NumericField("val", i), new StringField("kind", i % 2 == 0 ? "even" : "odd")));
+            }
+            writer.Commit();
+        }
+        Assert.Equal(IndexDescription.OfOneSegment(whole), IndexDescription.OfOneSegment(tgtDir));
     }
 
     /// <summary>

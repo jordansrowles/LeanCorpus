@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Tests.Core.Fixtures;
 namespace Rowles.LeanCorpus.Tests.Core.Search;
 
 /// <summary>
@@ -8,26 +9,23 @@ namespace Rowles.LeanCorpus.Tests.Core.Search;
 [Area(TestArea.Search)]
 public sealed class QueryCacheClearTests
 {
-    // ── Clear ────────────────────────────────────────────────────────────────
+    #region Clear
 
-    /// <summary>
-    /// Verifies the Clear: Removes All Entries scenario.
-    /// </summary>
     [Fact(DisplayName = "Clear: Removes All Entries")]
     public void Clear_RemovesAllEntries()
     {
         var cache = new QueryCache(50);
         cache.Put(new TermQuery("f", "a"), 10, TopDocs.Empty);
         cache.Put(new TermQuery("f", "b"), 10, TopDocs.Empty);
+        Assert.Equal(2, cache.Count);
 
         cache.Clear();
 
         Assert.Equal(0, cache.Count);
+        Assert.Null(cache.TryGet(new TermQuery("f", "a"), 10));
+        Assert.Null(cache.TryGet(new TermQuery("f", "b"), 10));
     }
 
-    /// <summary>
-    /// Verifies the Clear: Resets Hit Counter scenario.
-    /// </summary>
     [Fact(DisplayName = "Clear: Resets Hit Counter")]
     public void Clear_ResetsHitCounter()
     {
@@ -41,23 +39,18 @@ public sealed class QueryCacheClearTests
         Assert.Equal(0, cache.Hits);
     }
 
-    /// <summary>
-    /// Verifies the Clear: Resets Miss Counter scenario.
-    /// </summary>
     [Fact(DisplayName = "Clear: Resets Miss Counter")]
     public void Clear_ResetsMissCounter()
     {
         var cache = new QueryCache(50);
-        cache.TryGet(new TermQuery("f", "z"), 10); // miss
+        cache.TryGet(new TermQuery("f", "z"), 10);
+        Assert.Equal(1, cache.Misses);
 
         cache.Clear();
 
         Assert.Equal(0, cache.Misses);
     }
 
-    /// <summary>
-    /// Verifies the Clear: Invalidates Previous Entries scenario.
-    /// </summary>
     [Fact(DisplayName = "Clear: Invalidates Previous Entries")]
     public void Clear_InvalidatesPreviousEntries()
     {
@@ -70,9 +63,6 @@ public sealed class QueryCacheClearTests
         Assert.Null(result);
     }
 
-    /// <summary>
-    /// Verifies the Clear: New Entries Can Be Added After Clear scenario.
-    /// </summary>
     [Fact(DisplayName = "Clear: New Entries Can Be Added After Clear")]
     public void Clear_NewEntriesCanBeAddedAfterClear()
     {
@@ -86,11 +76,10 @@ public sealed class QueryCacheClearTests
         Assert.NotNull(cache.TryGet(q, 10));
     }
 
-    // ── QueryCache constructor validation ─────────────────────────────────────
+    #endregion
 
-    /// <summary>
-    /// Verifies the Constructor: Throws When Max Entries Less Than One scenario.
-    /// </summary>
+    #region QueryCache constructor validation
+
     [Fact(DisplayName = "Constructor: Throws When Max Entries Less Than One")]
     public void Constructor_ThrowsWhenMaxEntriesLessThanOne()
     {
@@ -98,116 +87,88 @@ public sealed class QueryCacheClearTests
         Assert.Throws<ArgumentOutOfRangeException>(() => new QueryCache(-1));
     }
 
-    // ── QueryFingerprint paths (via Put/TryGet) ───────────────────────────────
+    #endregion
 
-    /// <summary>
-    /// Verifies the Cache: Disjunction Max Query Is Fingerprinted Correctly scenario.
-    /// </summary>
+    #region QueryFingerprint paths (via Put/TryGet)
+
     [Fact(DisplayName = "Cache: DisjunctionMaxQuery Is Fingerprinted Correctly")]
     public void Cache_DisjunctionMaxQuery_IsFingerprintedCorrectly()
     {
-        var cache = new QueryCache(10);
-        var q = new DisjunctionMaxQuery(0.2f);
-        q.Add(new TermQuery("title", "foo"));
-        q.Add(new TermQuery("body", "foo"));
+        static DisjunctionMaxQuery Make(float tie, string first, string second) => new DisjunctionMaxQuery(tie)
+            .Add(new TermQuery("title", first))
+            .Add(new TermQuery("body", second));
 
-        cache.Put(q, 5, TopDocs.Empty);
-
-        // Same structure should hit
-        var q2 = new DisjunctionMaxQuery(0.2f);
-        q2.Add(new TermQuery("title", "foo"));
-        q2.Add(new TermQuery("body", "foo"));
-
-        Assert.NotNull(cache.TryGet(q2, 5));
+        QueryIdentity.AssertCached(
+            static () => Make(0.2f, "foo", "foo"),
+            Make(0.3f, "foo", "foo"),
+            Make(0.2f, "bar", "foo"),
+            Make(0.2f, "foo", "bar"),
+            new DisjunctionMaxQuery(0.2f).Add(new TermQuery("title", "foo")));
     }
 
-    /// <summary>
-    /// Verifies the Cache: Constant Score Query Is Fingerprinted Correctly scenario.
-    /// </summary>
     [Fact(DisplayName = "Cache: ConstantScoreQuery Is Fingerprinted Correctly")]
     public void Cache_ConstantScoreQuery_IsFingerprintedCorrectly()
     {
-        var cache = new QueryCache(10);
-        var q = new ConstantScoreQuery(new TermQuery("f", "t"), 3.0f);
-
-        cache.Put(q, 5, TopDocs.Empty);
-
-        var q2 = new ConstantScoreQuery(new TermQuery("f", "t"), 3.0f);
-        Assert.NotNull(cache.TryGet(q2, 5));
+        QueryIdentity.AssertCached(
+            static () => new ConstantScoreQuery(new TermQuery("f", "t"), 3.0f),
+            new ConstantScoreQuery(new TermQuery("f", "t"), 4.0f),
+            new ConstantScoreQuery(new TermQuery("f", "u"), 3.0f),
+            new TermQuery("f", "t"));
     }
 
-    /// <summary>
-    /// Verifies the Cache: Range Query Is Fingerprinted Correctly scenario.
-    /// </summary>
     [Fact(DisplayName = "Cache: RangeQuery Is Fingerprinted Correctly")]
     public void Cache_RangeQuery_IsFingerprintedCorrectly()
     {
-        var cache = new QueryCache(10);
-        var q = new RangeQuery("price", 10.0, 50.0);
-
-        cache.Put(q, 5, TopDocs.Empty);
-
-        var q2 = new RangeQuery("price", 10.0, 50.0);
-        Assert.NotNull(cache.TryGet(q2, 5));
+        QueryIdentity.AssertCached(
+            static () => new RangeQuery("price", 10.0, 50.0),
+            new RangeQuery("cost", 10.0, 50.0),
+            new RangeQuery("price", 11.0, 50.0),
+            new RangeQuery("price", 10.0, 51.0),
+            new RangeQuery("price", 10.0, 50.0, includeMin: false),
+            new RangeQuery("price", 10.0, 50.0, includeMax: false));
     }
 
-    /// <summary>
-    /// Verifies the Cache: Fuzzy Query Is Fingerprinted Correctly scenario.
-    /// </summary>
     [Fact(DisplayName = "Cache: FuzzyQuery Is Fingerprinted Correctly")]
     public void Cache_FuzzyQuery_IsFingerprintedCorrectly()
     {
-        var cache = new QueryCache(10);
-        var q = new FuzzyQuery("body", "hello", maxEdits: 1);
-
-        cache.Put(q, 5, TopDocs.Empty);
-
-        var q2 = new FuzzyQuery("body", "hello", maxEdits: 1);
-        Assert.NotNull(cache.TryGet(q2, 5));
+        QueryIdentity.AssertCached(
+            static () => new FuzzyQuery("body", "hello", maxEdits: 1, maxExpansions: 20),
+            new FuzzyQuery("title", "hello", maxEdits: 1, maxExpansions: 20),
+            new FuzzyQuery("body", "hullo", maxEdits: 1, maxExpansions: 20),
+            new FuzzyQuery("body", "hello", maxEdits: 2, maxExpansions: 20),
+            new FuzzyQuery("body", "hello", maxEdits: 1, maxExpansions: 21));
     }
 
-    /// <summary>
-    /// Verifies the Cache: Block Join Query Is Fingerprinted Correctly scenario.
-    /// </summary>
     [Fact(DisplayName = "Cache: BlockJoinQuery Is Fingerprinted Correctly")]
     public void Cache_BlockJoinQuery_IsFingerprintedCorrectly()
     {
-        var cache = new QueryCache(10);
-        var q = new BlockJoinQuery(new TermQuery("category", "shoes"));
-
-        cache.Put(q, 5, TopDocs.Empty);
-
-        var q2 = new BlockJoinQuery(new TermQuery("category", "shoes"));
-        Assert.NotNull(cache.TryGet(q2, 5));
+        QueryIdentity.AssertCached(
+            static () => new BlockJoinQuery(new TermQuery("category", "shoes")),
+            new BlockJoinQuery(new TermQuery("category", "boots")),
+            new TermQuery("category", "shoes"));
     }
 
-    /// <summary>
-    /// Verifies the Cache: Prefix Query Is Fingerprinted Correctly scenario.
-    /// </summary>
     [Fact(DisplayName = "Cache: PrefixQuery Is Fingerprinted Correctly")]
     public void Cache_PrefixQuery_IsFingerprintedCorrectly()
     {
-        var cache = new QueryCache(10);
-        var q = new PrefixQuery("body", "hel");
-
-        cache.Put(q, 5, TopDocs.Empty);
-
-        var q2 = new PrefixQuery("body", "hel");
-        Assert.NotNull(cache.TryGet(q2, 5));
+        QueryIdentity.AssertCached(
+            static () => new PrefixQuery("body", "hel", 20),
+            new PrefixQuery("title", "hel", 20),
+            new PrefixQuery("body", "he", 20),
+            new PrefixQuery("body", "hel", 21),
+            new PrefixQuery("body", "hel"));
     }
 
-    /// <summary>
-    /// Verifies the Cache: Wildcard Query Is Fingerprinted Correctly scenario.
-    /// </summary>
     [Fact(DisplayName = "Cache: WildcardQuery Is Fingerprinted Correctly")]
     public void Cache_WildcardQuery_IsFingerprintedCorrectly()
     {
-        var cache = new QueryCache(10);
-        var q = new WildcardQuery("body", "hel*");
-
-        cache.Put(q, 5, TopDocs.Empty);
-
-        var q2 = new WildcardQuery("body", "hel*");
-        Assert.NotNull(cache.TryGet(q2, 5));
+        QueryIdentity.AssertCached(
+            static () => new WildcardQuery("body", "hel*", 20),
+            new WildcardQuery("title", "hel*", 20),
+            new WildcardQuery("body", "he*", 20),
+            new WildcardQuery("body", "hel*", 21),
+            new WildcardQuery("body", "hel*"));
     }
+
+    #endregion
 }

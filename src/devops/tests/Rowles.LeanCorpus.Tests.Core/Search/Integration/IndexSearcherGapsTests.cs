@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Tests.Core.Fixtures;
 using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Search;
 using Rowles.LeanCorpus.Tests.Shared.Fixtures;
@@ -67,7 +68,7 @@ public sealed class IndexSearcherGapsTests : IDisposable
         using var dir = EmptyIndex();
         using var searcher = new IndexSearcher(dir);
         var result = searcher.Search(new TermQuery("body", "hello"), 10, TestContext.Current.CancellationToken);
-        Assert.Empty(result.ScoreDocs);
+        result.AssertDocuments();
     }
 
     // SearchOptions validation
@@ -108,14 +109,18 @@ public sealed class IndexSearcherGapsTests : IDisposable
     [Fact(DisplayName = "IndexSearcher: SearchOptions Pre-Cancelled Token Returns Partial")]
     public void Search_WithOptions_PreCancelledToken_ReturnsPartial()
     {
-        using var dir = BuildIndex("hello world", "hello mars", "hello venus");
-        using var searcher = new IndexSearcher(dir);
+        using var index = SearchIndex.OfTexts("hello world", "hello mars", "hello venus");
+        var query = new TermQuery("body", "hello");
         using var cts = new CancellationTokenSource();
-        cts.Cancel();
         var opts = new SearchOptions { CancellationToken = cts.Token };
-        // Cancelled before any segment runs, so the result is partial and may or may not have hits.
-        var result = searcher.Search(new TermQuery("body", "hello"), 10, opts);
-        Assert.True(result.IsPartial);
+        var whole = index.Searcher.Search(query, 10, opts);
+        whole.AssertDocuments(0, 1, 2);
+        Assert.False(whole.IsPartial);
+
+        cts.Cancel();
+        var stopped = index.Searcher.Search(query, 10, opts);
+        stopped.AssertDocuments();
+        Assert.True(stopped.IsPartial);
     }
 
     // Timeout
@@ -123,13 +128,12 @@ public sealed class IndexSearcherGapsTests : IDisposable
     [Fact(DisplayName = "IndexSearcher: SearchOptions Expired Timeout Returns Partial")]
     public void Search_WithOptions_ExpiredTimeout_ReturnsPartialOrEmpty()
     {
-        using var dir = BuildIndex("hello world");
-        using var searcher = new IndexSearcher(dir);
-        // Use a zero, already-elapsed timeout.
-        var opts = SearchOptions.WithTimeout(TimeSpan.Zero);
-        var result = searcher.Search(new TermQuery("body", "hello"), 10, opts);
-        // May or may not be partial depending on timing; just assert it doesn't throw
-        Assert.NotNull(result);
+        using var index = SearchIndex.OfTexts("hello world");
+
+        var result = index.Searcher.Search(new TermQuery("body", "hello"), 10, SearchOptions.WithTimeout(TimeSpan.Zero));
+
+        result.AssertDocuments();
+        Assert.True(result.IsPartial);
     }
 
     // SearchStreaming
@@ -137,10 +141,12 @@ public sealed class IndexSearcherGapsTests : IDisposable
     [Fact(DisplayName = "IndexSearcher: SearchStreaming Returns Docs In Segment Order")]
     public void SearchStreaming_ReturnsDocs()
     {
-        using var dir = BuildIndex("hello world", "hello mars");
-        using var searcher = new IndexSearcher(dir);
-        var docs = searcher.SearchStreaming(new TermQuery("body", "hello")).ToList();
-        Assert.True(docs.Count > 0);
+        using var index = SearchIndex.OfSegments(null, ["hello world", "goodbye"], ["farewell"], ["hello", "hello hello hello"]);
+
+        var hits = index.Searcher.SearchStreaming(new TermQuery("body", "hello")).ToList();
+
+        // The best of each segment first, but no segment before an earlier one.
+        Assert.Equal([0, 4, 3], hits.Select(static hit => hit.DocId));
     }
 
     [Fact(DisplayName = "IndexSearcher: SearchStreaming Empty Index Yields Nothing")]
@@ -180,65 +186,60 @@ public sealed class IndexSearcherGapsTests : IDisposable
     [Fact(DisplayName = "IndexSearcher: Search String Overload Returns Results")]
     public void Search_StringOverload_ReturnsResults()
     {
-        using var dir = BuildIndex("the quick brown fox", "the lazy dog");
-        using var searcher = new IndexSearcher(dir);
-        var result = searcher.Search(
-            "quick",
-            "body",
-            10,
-            analyser: null,
-            cancellationToken: TestContext.Current.CancellationToken);
-        Assert.True(result.TotalHits > 0);
+        using var index = SearchIndex.OfTexts("the quick brown fox", "the lazy dog");
+
+        index.Searcher.Search("quick", "body", 10, analyser: null, cancellationToken: TestContext.Current.CancellationToken).AssertDocuments(0);
+        index.Searcher.Search("lazy OR fox", "body", 10, analyser: null, cancellationToken: TestContext.Current.CancellationToken).AssertDocuments(0, 1);
     }
 
-    [Fact(DisplayName = "IndexSearcher: Search String With Cancellation Returns Results")]
-    public void Search_StringOverloadWithCancellation_ReturnsResults()
+    [Fact(DisplayName = "IndexSearcher: Search String With A Cancelled Token Throws")]
+    public void Search_StringOverloadWithCancellation_Throws()
     {
-        using var dir = BuildIndex("the quick brown fox");
-        using var searcher = new IndexSearcher(dir);
-        var result = searcher.Search("quick", "body", 10, null, CancellationToken.None);
-        Assert.True(result.TotalHits > 0);
+        using var index = SearchIndex.OfTexts("the quick brown fox");
+        using var cts = new CancellationTokenSource();
+        index.Searcher.Search("quick", "body", 10, null, cts.Token).AssertDocuments(0);
+
+        cts.Cancel();
+        Assert.ThrowsAny<OperationCanceledException>(() => index.Searcher.Search("quick", "body", 10, null, cts.Token));
     }
 
     // Query type dispatchers
 
-    [Fact(DisplayName = "IndexSearcher: BooleanQuery All-Term Fast Path Returns Hits")]
-    public void Search_BooleanQueryAllTermFastPath_ReturnsHits()
+    [Fact(DisplayName = "IndexSearcher: BooleanQuery Of One Term Finds What The Term Finds")]
+    public void Search_BooleanQueryOfOneTerm_FindsWhatTheTermFinds()
     {
-        using var dir = BuildIndex("quick brown fox", "lazy brown dog");
-        using var searcher = new IndexSearcher(dir);
-        var bq = new BooleanQuery.Builder()
-            .Add(new TermQuery("body", "brown"), Occur.Must)
-            .Build();
-        var result = searcher.Search(bq, 10, TestContext.Current.CancellationToken);
-        Assert.True(result.TotalHits > 0);
+        using var index = SearchIndex.OfTexts("quick brown fox", "lazy dog", "lazy brown dog");
+        var term = new TermQuery("body", "brown");
+        var query = new BooleanQuery.Builder().Add(term, Occur.Must).Build();
+
+        index.AssertFinds(query, 0, 2);
+        Assert.Equal(index.Score(term, 0), index.Score(query, 0));
+        Assert.Equal(index.Score(term, 2), index.Score(query, 2));
     }
 
-    [Fact(DisplayName = "IndexSearcher: PrefixQuery Skips Global DF And Returns Hits")]
-    public void Search_PrefixQuery_SkipsGlobalDFAndReturnsHits()
+    [Fact(DisplayName = "IndexSearcher: PrefixQuery Finds Every Word With The Prefix")]
+    public void Search_PrefixQuery_FindsEveryWordWithThePrefix()
     {
-        using var dir = BuildIndex("programming language", "python rocks", "prolog fun");
-        using var searcher = new IndexSearcher(dir);
-        var result = searcher.Search(new PrefixQuery("body", "pro"), 10, TestContext.Current.CancellationToken);
-        Assert.True(result.TotalHits > 0);
+        using var index = SearchIndex.OfTexts("programming language", "python rocks", "prolog fun");
+
+        index.AssertFinds(new PrefixQuery("body", "pro"), 0, 2);
     }
 
-    [Fact(DisplayName = "IndexSearcher: WildcardQuery Skips Global DF And Returns Hits")]
-    public void Search_WildcardQuery_SkipsGlobalDFAndReturnsHits()
+    [Fact(DisplayName = "IndexSearcher: WildcardQuery Finds Every Word That Fits")]
+    public void Search_WildcardQuery_FindsEveryWordThatFits()
     {
-        using var dir = BuildIndex("jumper cable", "jumping jacks");
-        using var searcher = new IndexSearcher(dir);
-        var result = searcher.Search(new WildcardQuery("body", "jump*"), 10, TestContext.Current.CancellationToken);
-        Assert.True(result.TotalHits > 0);
+        using var index = SearchIndex.OfTexts("jumper cable", "junk", "jumping jacks");
+
+        index.AssertFinds(new WildcardQuery("body", "jump*"), 0, 2);
     }
 
-    [Fact(DisplayName = "IndexSearcher: FuzzyQuery Skips Global DF And Returns Hits")]
-    public void Search_FuzzyQuery_SkipsGlobalDFAndReturnsHits()
+    [Fact(DisplayName = "IndexSearcher: FuzzyQuery Finds Every Word Within The Distance")]
+    public void Search_FuzzyQuery_FindsEveryWordWithinTheDistance()
     {
-        using var dir = BuildIndex("colour theory", "color wheel");
-        using var searcher = new IndexSearcher(dir);
-        var result = searcher.Search(new FuzzyQuery("body", "colour", 1), 10, TestContext.Current.CancellationToken);
-        Assert.True(result.TotalHits > 0);
+        using var index = SearchIndex.OfTexts("colour theory", "color wheel", "collar", "colours");
+
+        index.AssertFinds(new FuzzyQuery("body", "colour", 1), 0, 1, 3);
+        index.AssertFinds(new FuzzyQuery("body", "colour", 0), 0);
     }
 
     // Constructor with segment list

@@ -28,8 +28,16 @@ public sealed class LabExecutionTests
         Assert.Equal(3, summary.RootElement.GetProperty("valid").GetInt32());
         Assert.Equal(4, summary.RootElement.GetProperty("failed").GetInt32());
         Assert.Equal(0, summary.RootElement.GetProperty("skipped").GetInt32());
+        // The file of each run says what the summary says about it.
+        var runs = summary.RootElement.GetProperty("runs").EnumerateArray().ToArray();
+        Assert.Equal(["valid", "invalid", "invalid", "invalid", "invalid", "valid", "valid"],
+            runs.Select(static run => run.GetProperty("measurement").GetString()));
         foreach (var ordinal in Enumerable.Range(1, 7))
-            Assert.True(File.Exists(Path.Combine(result.RunDirectory!, $"runs/{ordinal:D4}/result.json")));
+        {
+            using var record = JsonDocument.Parse(File.ReadAllText(Path.Combine(result.RunDirectory!, $"runs/{ordinal:D4}/result.json")));
+            Assert.Equal(ordinal, record.RootElement.GetProperty("ordinal").GetInt32());
+            Assert.True(JsonElement.DeepEquals(runs[ordinal - 1], record.RootElement), $"Run {ordinal} differs from the summary.");
+        }
     }
 
     [Fact]
@@ -56,7 +64,8 @@ public sealed class LabExecutionTests
         Assert.Equal(2, runner.Measurements);
         using var summary = JsonDocument.Parse(File.ReadAllText(Path.Combine(result.RunDirectory!, "review/summary.json")));
         Assert.Equal(5, summary.RootElement.GetProperty("skipped").GetInt32());
-        Assert.True(File.Exists(Path.Combine(result.RunDirectory!, "runs/0001/results.json")));
+        var evidence = LabProtocol.Read<LabEvidence>(Path.Combine(result.RunDirectory!, "runs/0001/results.json"));
+        Assert.Equal(("pass", "baseline", "passed"), (evidence.Scenario, evidence.Profile, evidence.Correctness.Status));
     }
 
     [Fact]

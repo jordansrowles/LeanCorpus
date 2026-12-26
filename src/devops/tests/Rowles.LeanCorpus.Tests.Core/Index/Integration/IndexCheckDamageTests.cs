@@ -65,6 +65,69 @@ public sealed class IndexCheckDamageTests(TestDirectoryFixture fixture) : IClass
         }
     }
 
+    [Fact(DisplayName = "Index check: Damage and missing files are reported in every segment")]
+    public void EverySegment_IsChecked()
+    {
+        const int segments = 3;
+        string template = Path.Combine(fixture.Path, "segments");
+        using (var directory = new MMapDirectory(template))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance }))
+        {
+            for (int segment = 0; segment < segments; segment++)
+            {
+                var document = new LeanDocument();
+                document.Add(new TextField("body", $"shared word{segment}"));
+                writer.AddDocument(document);
+                writer.Commit();
+            }
+        }
+        OldIndexFormat.RemoveFileRecords(template);
+        Assert.Empty(Check(template, new IndexCheckOptions { Deep = true }));
+
+        for (int segment = 0; segment < segments; segment++)
+        {
+            string name = $"seg_{segment}";
+            string damaged = Damage(template, name + ".pos", compound: false);
+            Assert.All(Check(damaged, new IndexCheckOptions { Deep = true }), issue => Assert.Equal(name, issue.SegmentId));
+            Assert.NotEmpty(Check(damaged, new IndexCheckOptions { Deep = true }));
+
+            string incomplete = Damage(template, name + ".pos", compound: false);
+            File.Delete(Path.Combine(incomplete, name + ".pos"));
+            Assert.Equal((name, name + ".pos"), Assert.Single(Check(incomplete, new IndexCheckOptions()).Select(static issue => (issue.SegmentId, issue.FileName))));
+        }
+    }
+
+    [Fact(DisplayName = "Index check: A missing or damaged HNSW file of an older index is reported")]
+    public void OlderGraph_IsChecked()
+    {
+        string template = Path.Combine(fixture.Path, "hnsw");
+        using (var directory = new MMapDirectory(template))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { BuildHnswOnFlush = false }))
+        {
+            for (int i = 1; i <= 3; i++)
+            {
+                var document = new LeanDocument();
+                document.Add(new VectorField("vector", new ReadOnlyMemory<float>([i, 1, 2])));
+                writer.AddDocument(document);
+            }
+            writer.Commit();
+        }
+        Fixtures.HistoricalHnswGraphFixtures.AttachToFloat32Index(template)[0].WriteTo(Path.Combine(template, "seg_0.seg"));
+        string graph = Path.GetFileName(Assert.Single(Directory.GetFiles(template, "*.hnsw")));
+        Assert.Empty(Check(template, new IndexCheckOptions { Deep = true }));
+
+        // The dimension and the normalised flag stay as they were, so the quick check finds nothing wrong.
+        string damaged = Damage(template, graph, compound: false, static body => [.. body[..5], .. Enumerable.Repeat((byte)0xFF, body.Length - 5)]);
+        Assert.Empty(Check(damaged, new IndexCheckOptions()));
+        foreach (var options in new[] { new IndexCheckOptions { VerifyHnsw = true }, new IndexCheckOptions { Deep = true } })
+            Assert.Equal((IndexCheckIssueCodes.HnswReadFailure, graph), Assert.Single(Check(damaged, options).Select(static issue => (issue.Code, issue.FileName))));
+
+        File.Delete(Path.Combine(damaged, graph));
+        Assert.Equal(
+            [(IndexCheckIssueCodes.RequiredFileMissing, graph), (IndexCheckIssueCodes.HnswFileMissing, graph)],
+            Check(damaged, new IndexCheckOptions()).Select(static issue => (issue.Code, issue.FileName)));
+    }
+
     [Theory(DisplayName = "Index check: Every file cut short under a valid checksum is reported")]
     [InlineData(false)]
     [InlineData(true)]

@@ -117,16 +117,25 @@ public sealed class CodecFileFrameTests : IDisposable
     public void Complete_FinalisesSessionExplicitly()
     {
         string path = TempFile("explicit-complete.lccf");
-        using var output = new IndexOutput(path, durable: false);
-        using CodecWriteSession session = CodecFileWriter.Begin(output, FormatId, 7);
+        ulong checksum;
+        using (var output = new IndexOutput(path, durable: false))
+        {
+            using CodecWriteSession session = CodecFileWriter.Begin(output, FormatId, 7);
 
-        session.Output.WriteBytes([0x10, 0x20, 0x30]);
-        session.Complete();
+            session.Output.WriteBytes([0x10, 0x20, 0x30]);
+            session.Complete();
 
-        Assert.Equal(3, session.Metadata.BodyLength);
-        Assert.NotEqual(0ul, session.Metadata.StoredChecksum);
-        Assert.Throws<InvalidOperationException>(() => session.Output.WriteByte(0x40));
-        Assert.Throws<InvalidOperationException>(() => session.Complete());
+            Assert.Equal(3, session.Metadata.BodyLength);
+            checksum = session.Metadata.StoredChecksum;
+            Assert.Throws<InvalidOperationException>(() => session.Output.WriteByte(0x40));
+            Assert.Throws<InvalidOperationException>(() => session.Complete());
+        }
+
+        using var input = new IndexInput(path);
+        using var frame = CodecFileReader.Open(input, Descriptor());
+        frame.ValidateChecksum();
+        Assert.Equal(checksum, frame.Metadata.StoredChecksum);
+        Assert.Equal([0x10, 0x20, 0x30], frame.ReadBody());
     }
 
     [Fact(DisplayName = "Disposal without Complete never writes a footer")]
@@ -250,10 +259,13 @@ public sealed class CodecFileFrameTests : IDisposable
         AssertOpenError(path, CodecFileErrorCode.InvalidFormatIdentifier);
     }
 
-    [Fact(DisplayName = "Open rejects non-positive format version")]
-    public void Open_InvalidFormatVersion_ThrowsStructuredError()
+    [Theory(DisplayName = "Open rejects non-positive format version")]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(int.MinValue)]
+    public void Open_InvalidFormatVersion_ThrowsStructuredError(int version)
     {
-        string path = CorruptValidFrame("invalid-format-version.lccf", bytes => Array.Clear(bytes, 6, 4));
+        string path = CorruptValidFrame($"invalid-format-version-{version}.lccf", bytes => BitConverter.TryWriteBytes(bytes.AsSpan(6), version));
 
         AssertOpenError(path, CodecFileErrorCode.UnsupportedFormatVersion);
     }

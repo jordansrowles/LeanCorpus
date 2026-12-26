@@ -117,6 +117,11 @@ public sealed class HistoricalFixtureGenerationServiceTests
         Assert.True(HistoricalFixtureGenerationService.ArchiveEntriesMatch(generated.Archive, canonical.Archive));
         Assert.Equal(HistoricalFixtureGenerationService.Hash(canonicalMetadata),
             manifest.RootElement.GetProperty("Files")[0].GetProperty("Sha256").GetString());
+        // Another value is another file, whatever the order of its properties.
+        File.WriteAllBytes(Path.Combine(generatedRoot, "seg_0.seg"), "{\"SegmentId\":\"seg_0\",\"CodecBytes\":{\".dic\":2,\".dvs\":7}}"u8);
+        File.WriteAllText(generatedManifest, CreateManifest(generatedRoot, "seg_0.seg"));
+        ArchiveBuildResult changed = HistoricalFixtureGenerationService.CreateArchive(generatedRoot, generatedManifest, canonicalEntries);
+        Assert.False(HistoricalFixtureGenerationService.ArchiveEntriesMatch(changed.Archive, canonical.Archive));
     }
 
     [Fact]
@@ -205,6 +210,10 @@ public sealed class HistoricalFixtureGenerationServiceTests
         Assert.Single(runner.Requests);
         Assert.Contains("--locked-mode", runner.Requests[0].Arguments);
         Assert.Equal(1, provenance.Calls);
+        Assert.True(Directory.Exists(runner.Requests[0].WorkingDirectory), "The generator's state is gone.");
+        using JsonDocument run = JsonDocument.Parse(await File.ReadAllBytesAsync(
+            Path.Combine(result.RunDirectory!, "run.json"), TestContext.Current.CancellationToken));
+        Assert.Equal("cancelled", run.RootElement.GetProperty("state").GetString());
     }
 
     private static string CreateManifest(string layoutDirectory, params string[] names)

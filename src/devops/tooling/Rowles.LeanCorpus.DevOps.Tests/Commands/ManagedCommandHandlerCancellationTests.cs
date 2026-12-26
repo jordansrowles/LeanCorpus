@@ -24,7 +24,8 @@ public sealed class ManagedCommandHandlerCancellationTests
             int exitCode = handler.Clean(new CleanCommandOptions("default", repositoryRoot));
 
             Assert.Equal(130, exitCode);
-            Assert.Contains("cancel", output.ToString() + error.ToString(), StringComparison.OrdinalIgnoreCase);
+            // The words of the service itself, which only the token can have stopped.
+            Assert.Contains("Clean was cancelled while waiting for active DevOps operations.", output.ToString() + error.ToString(), StringComparison.Ordinal);
         }
         finally
         {
@@ -48,6 +49,8 @@ public sealed class ManagedCommandHandlerCancellationTests
 
         Assert.Equal(130, exitCode);
         Assert.Contains("cancel", output.ToString() + error.ToString(), StringComparison.OrdinalIgnoreCase);
+        // Nothing else looks at the token: without the inventory the same call succeeds.
+        Assert.Equal(0, handler.ValidateConfiguration(new ConfigValidateCommandOptions(RepositoryPath: FindRepositoryRoot(), SolutionInventory: false)));
     }
 
     private static string FindRepositoryRoot()

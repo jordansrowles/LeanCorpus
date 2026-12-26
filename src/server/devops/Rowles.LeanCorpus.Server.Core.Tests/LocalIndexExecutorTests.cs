@@ -1,4 +1,8 @@
-﻿using System.Text.Json;
+﻿using Rowles.LeanCorpus.Search.Searcher;
+using Rowles.LeanCorpus.Search.Queries;
+using Rowles.LeanCorpus.Search;
+using Rowles.LeanCorpus.Store;
+using System.Text.Json;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Documents;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
@@ -36,6 +40,9 @@ public sealed class LocalIndexExecutorTests
         Assert.Equal(7, stream.Length);
         Assert.Equal(5, stream.Seek(-2, SeekOrigin.End));
         Assert.Equal((byte)'a', stream.ReadByte());
+        Assert.Throws<IOException>(() => stream.Seek(-1, SeekOrigin.Begin));
+        Assert.Throws<IOException>(() => stream.Seek(-8, SeekOrigin.End));
+        Assert.Equal(6, stream.Position);
         stream.Position = 100;
         Assert.Equal(-1, stream.ReadByte());
         stream.Position = 0;
@@ -142,8 +149,10 @@ public sealed class LocalIndexExecutorTests
             await using LocalIndexHandle handle = await store.CreateAsync(descriptor);
             LocalIndexExecutor executor = new(new ServerCoreOptions { DataRoot = root });
             var commits = handle.Runtime.Commits;
+            bool held = true;
             commits.BeforeReceiptPublicationForTesting = receipt =>
             {
+                held &= Monitor.IsEntered(handle.Runtime.WriteLock);
                 if (receipt.LastSequenceNumber == 1)
                 {
                     firstAtPublication.TrySetResult();
@@ -191,6 +200,7 @@ public sealed class LocalIndexExecutorTests
                 // A later receipt must remain observable after every commit returns.
             }
 
+            Assert.True(held, "A receipt was about to be published without the write lock.");
             Assert.False(overtook, "The later receipt was published before the earlier receipt.");
             Assert.Equal(firstWrite.SequenceNumber, firstPublished.Receipt.LastSequenceNumber);
             Assert.NotNull(secondWrite.Receipt);
@@ -218,12 +228,14 @@ public sealed class LocalIndexExecutorTests
                 "observer-schema", new MutableIndexSettings(null, null, "content", null), new IndexTopologySettings(1, 0));
             await using LocalIndexHandle handle = await store.CreateAsync(descriptor);
             observer.WriteLock = handle.Runtime.WriteLock;
+            observer.Coordinator = handle.Runtime.Commits;
             LocalIndexExecutor executor = new(new ServerCoreOptions { DataRoot = root });
             using JsonDocument document = JsonDocument.Parse("{\"content\":\"observed\"}");
             LocalWriteResult write = await executor.WriteAsync(new OperationContext("request-3", OperationKind.WriteDocuments, CallerIdentity.Anonymous, DateTimeOffset.UtcNow), handle,
                 new BulkDocumentsRequest("index", [new BulkDocumentOperation(DocumentOperationKind.Index, "one", document.RootElement.Clone())], Refresh: true));
             Assert.NotNull(write.Receipt);
             Assert.Same(write.Receipt, observer.Receipt);
+            Assert.Same(write.Receipt, observer.LastReceiptWhenNotified);
             Assert.Equal(descriptor.Id, observer.Index?.Id);
             Assert.False(observer.WasWriteLockHeld);
         }
@@ -254,6 +266,8 @@ public sealed class LocalIndexExecutorTests
             Assert.Equal(0, handle.Health.ConsecutiveCommitFailures);
             Assert.Null(handle.Runtime.Commits.LastFailure);
             Assert.Equal("observer failure", handle.Runtime.Commits.LastObserverFailure?.Message);
+            await handle.RefreshAsync();
+            Assert.Equal(1, (await SearchAsync(executor, handle, "content", "published")).TotalHits);
         }
         finally
         {
@@ -321,6 +335,7 @@ public sealed class LocalIndexExecutorTests
 
             Assert.True(write.Committed);
             Assert.False(observer.WasWriteLockHeld);
+            Assert.True(observer.WasReceiptPublished);
             Assert.True(observer.ReentrantResult is NothingToCommit);
         }
         finally
@@ -365,8 +380,8 @@ public sealed class LocalIndexExecutorTests
             int segmentsAfterAppend = handle.Runtime.Writer.GetNrtSegments().Count;
             int segmentGrowth = segmentsAfterAppend - segmentsBeforeAppend;
             _output.WriteLine($"Append batch: 100 documents, segments {segmentsBeforeAppend} -> {segmentsAfterAppend} (+{segmentGrowth}).");
-            Assert.True(segmentGrowth <= 2,
-                $"An append-only batch of 100 documents should add at most two segments, but added {segmentGrowth} ({segmentsBeforeAppend} to {segmentsAfterAppend}).");
+            Assert.True(segmentGrowth == 1,
+                $"An append-only batch of 100 documents should add one segment, but added {segmentGrowth} ({segmentsBeforeAppend} to {segmentsAfterAppend}).");
 
             Assert.True(handle.Runtime.Commits.Commit(refresh: true) is CommitPublished);
             SearchResponse search = await executor.SearchAsync(context with { Operation = OperationKind.Search }, handle,
@@ -565,6 +580,7 @@ public sealed class LocalIndexExecutorTests
             Assert.True(localFsync.Committed);
             Assert.True(localFsync.Receipt!.IsDurable);
             Assert.False(localFsync.Receipt.IsVisible);
+            Assert.Equal((0, 1), (CountOnDisk(root, "originalvalue"), CountOnDisk(root, "fsyncvalue")));
             Assert.Equal(1, (await SearchAsync(executor, handle, "content", "originalvalue")).TotalHits);
             Assert.Equal(0, (await SearchAsync(executor, handle, "content", "fsyncvalue")).TotalHits);
             await handle.RefreshAsync();
@@ -576,6 +592,7 @@ public sealed class LocalIndexExecutorTests
             ], Durability: RequestedWriteDurability.Memory));
             Assert.False(memory.Committed);
             Assert.Null(memory.Receipt);
+            Assert.Equal((1, 0), (CountOnDisk(root, "fsyncvalue"), CountOnDisk(root, "memoryvalue")));
             Assert.Equal(1, (await SearchAsync(executor, handle, "content", "fsyncvalue")).TotalHits);
             Assert.Equal(0, (await SearchAsync(executor, handle, "content", "memoryvalue")).TotalHits);
 
@@ -704,6 +721,8 @@ public sealed class LocalIndexExecutorTests
         internal object? WriteLock { get; set; }
         internal LocalIndexDescriptor? Index { get; private set; }
         internal LocalCommitReceipt? Receipt { get; private set; }
+        internal LocalCommitCoordinator? Coordinator { get; set; }
+        internal LocalCommitReceipt? LastReceiptWhenNotified { get; private set; }
         internal bool WasWriteLockHeld { get; private set; }
 
         public ValueTask OnCommittedAsync(LocalIndexDescriptor index, LocalCommitReceipt receipt, CancellationToken cancellationToken = default)
@@ -711,6 +730,7 @@ public sealed class LocalIndexExecutorTests
             WasWriteLockHeld = WriteLock is not null && Monitor.IsEntered(WriteLock);
             Index = index;
             Receipt = receipt;
+            LastReceiptWhenNotified = Coordinator?.LastReceipt;
             return ValueTask.CompletedTask;
         }
     }
@@ -737,12 +757,14 @@ public sealed class LocalIndexExecutorTests
         internal LocalCommitCoordinator? Coordinator { get; set; }
         internal object? WriteLock { get; set; }
         internal CommitResult? ReentrantResult { get; private set; }
+        internal bool WasReceiptPublished { get; private set; }
         internal bool WasWriteLockHeld { get; private set; }
 
         public ValueTask OnCommittedAsync(LocalIndexDescriptor index, LocalCommitReceipt receipt, CancellationToken cancellationToken = default)
         {
             WasWriteLockHeld = WriteLock is not null && Monitor.IsEntered(WriteLock);
-            ReentrantResult = Coordinator!.Commit();
+            WasReceiptPublished = ReferenceEquals(receipt, Coordinator!.LastReceipt);
+            ReentrantResult = Coordinator.Commit();
             return ValueTask.CompletedTask;
         }
     }
@@ -751,5 +773,50 @@ public sealed class LocalIndexExecutorTests
     {
         public ValueTask OnCommittedAsync(LocalIndexDescriptor index, LocalCommitReceipt receipt, CancellationToken cancellationToken = default) =>
             throw new InvalidOperationException("observer failure");
+    }
+
+    /// <summary>What another process would find now: the files are copied and opened by themselves.</summary>
+    private static int CountOnDisk(string root, string word)
+    {
+        string source = Path.GetDirectoryName(Directory.GetFiles(root, "segments_*", SearchOption.AllDirectories)[0])!;
+        string copy = RepositoryTemporaryStorage.NewPath("server-tests", "lean-corpus-on-disk-");
+        Directory.CreateDirectory(copy);
+        try
+        {
+            // The writer may remove a file between the listing and its copy. Then the copy starts again.
+            for (int attempt = 1; !TryCopy(); attempt++)
+                Assert.True(attempt < 50, "The files kept changing.");
+            using var directory = new MMapDirectory(copy);
+            using var searcher = new IndexSearcher(directory);
+            return searcher.Count(new TermQuery("content", word));
+        }
+        finally
+        {
+            Directory.Delete(copy, true);
+        }
+
+        bool TryCopy()
+        {
+            foreach (string stale in Directory.GetFiles(copy))
+                File.Delete(stale);
+            foreach (string file in Directory.GetFiles(source).Where(static file => !file.EndsWith(".lock", StringComparison.Ordinal)))
+            {
+                string target = Path.Combine(copy, Path.GetFileName(file));
+                try
+                {
+                    File.Copy(file, target);
+                }
+                catch (FileNotFoundException)
+                {
+                    return false;
+                }
+                catch (IOException)
+                {
+                    // Still being written, so no commit has it. If one did, the copy could not be opened.
+                    File.Delete(target);
+                }
+            }
+            return true;
+        }
     }
 }

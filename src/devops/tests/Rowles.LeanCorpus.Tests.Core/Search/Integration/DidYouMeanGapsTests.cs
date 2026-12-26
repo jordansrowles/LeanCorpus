@@ -42,7 +42,7 @@ public sealed class DidYouMeanGapsTests : IDisposable
         return new IndexSearcher(mmap);
     }
 
-    // ── First overload argument validation ────────────────────────────────────
+    #region First overload argument validation
 
     /// <summary>Verifies the first Suggest overload throws for null searcher.</summary>
     [Fact(DisplayName = "DidYouMeanSuggester: Null Searcher Throws")]
@@ -88,7 +88,9 @@ public sealed class DidYouMeanGapsTests : IDisposable
             DidYouMeanSuggester.Suggest(searcher, "word", "search", topN: 0));
     }
 
-    // ── Second overload (SpellIndex direct) ───────────────────────────────────
+    #endregion
+
+    #region Second overload (SpellIndex direct)
 
     /// <summary>Verifies the second Suggest overload throws for null index.</summary>
     [Fact(DisplayName = "DidYouMeanSuggester: Null SpellIndex Throws")]
@@ -126,6 +128,8 @@ public sealed class DidYouMeanGapsTests : IDisposable
             ("searches", 1)
         ]);
         var suggestions = DidYouMeanSuggester.Suggest(index, "search");
-        Assert.NotEmpty(suggestions);
+        Assert.Equal(["searcher", "searches"], suggestions.Select(static suggestion => suggestion.Term).Order(StringComparer.Ordinal));
     }
+
+    #endregion
 }

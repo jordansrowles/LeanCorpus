@@ -29,14 +29,15 @@ public sealed class QuantisationRoundTripTests : IClassFixture<TestDirectoryFixt
         frame.ValidateChecksum();
     }
 
-    // --------------- Historical Int8 scalar quantisation ---------------
+    #region Historical Int8 scalar quantisation
 
     [Theory(DisplayName = "Int8: New writes are rejected before output creation")]
     [InlineData(false)]
     [InlineData(true)]
     public void Int8_WritersRejectRetiredWritesBeforeOutputCreation(bool streaming)
     {
-        string path = TempFile($"int8_retired_{streaming}.vq");
+        // The directory does not exist, so creating the file first would throw something else.
+        string path = Path.Combine(TempFile("no-such-directory"), $"int8_retired_{streaming}.vq");
         var vectors = new Dictionary<int, ReadOnlyMemory<float>> { [0] = new float[] { 1f, 0f } };
 
         InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() =>
@@ -51,7 +52,6 @@ public sealed class QuantisationRoundTripTests : IClassFixture<TestDirectoryFixt
         });
 
         Assert.Contains("Int8WriteRetired", exception.Message, StringComparison.Ordinal);
-        Assert.False(File.Exists(path));
     }
 
     [Fact(DisplayName = "Int8: Historical v3 tag 1 remains readable")]
@@ -72,7 +72,9 @@ public sealed class QuantisationRoundTripTests : IClassFixture<TestDirectoryFixt
             Assert.InRange(MathF.Abs(decoded[component] - original[0].Span[component]), 0f, reader.Alpha * 0.51f);
     }
 
-    // --------------- BBQ binary quantisation ---------------
+    #endregion
+
+    #region BBQ binary quantisation
 
     [Fact(DisplayName = "BBQ: Random vectors round-trip with binary sign fidelity")]
     public void BBQ_RandomVectors_SignFidelity()
@@ -107,28 +109,16 @@ public sealed class QuantisationRoundTripTests : IClassFixture<TestDirectoryFixt
         Assert.Equal(VectorQuantisation.BBQ, reader.Quantisation);
 
         // Check centroid matches
-        var storedCentroid = reader.Centroid;
+        float[] storedCentroid = reader.Centroid.ToArray();
         for (int d = 0; d < dim; d++)
             Assert.Equal(centroid[d], storedCentroid[d], 1e-6f);
 
-        // Check sign agreement for half the vectors
-        int mismatches = 0;
+        // One bit is kept for each number: whether it is above the centroid. It is read back as one more or one less.
         for (int i = 0; i < docCount; i++)
         {
-            var deq = reader.ReadVector(i);
-            var orig = original[i].Span;
-            for (int d = 0; d < dim; d++)
-            {
-                float residual = orig[d] - centroid[d];
-                float deqResidual = deq[d] - centroid[d];
-                // Both should have the same sign (both positive or both negative)
-                if (MathF.Sign(residual) != MathF.Sign(deqResidual) && MathF.Abs(residual) > 0.001f)
-                    mismatches++;
-            }
+            var expected = original[i].ToArray().Select((value, d) => storedCentroid[d] + (value > centroid[d] ? 1f : -1f));
+            Assert.Equal(expected, reader.ReadVector(i).ToArray());
         }
-
-        double mismatchRate = mismatches / (double)(docCount * dim);
-        Assert.True(mismatchRate < 0.01, $"Sign mismatch rate {mismatchRate:P2} exceeds 1%");
     }
 
     [Fact(DisplayName = "BBQ: Centroid subtraction yields zero-centred residuals")]
@@ -156,13 +146,8 @@ public sealed class QuantisationRoundTripTests : IClassFixture<TestDirectoryFixt
         var deq0 = reader.ReadVector(0);
         var deq1 = reader.ReadVector(1);
 
-        // Vector 0 is below centroid: all bits should be 0 → dequantised as centroid - 1
-        for (int d = 0; d < dim; d++)
-            Assert.True(deq0[d] < centroid[d], $"Expected below centroid, got {deq0[d]} vs {centroid[d]}");
-
-        // Vector 1 is above centroid: all bits should be 1 → dequantised as centroid + 1
-        for (int d = 0; d < dim; d++)
-            Assert.True(deq1[d] > centroid[d], $"Expected above centroid, got {deq1[d]} vs {centroid[d]}");
+        Assert.Equal(Enumerable.Repeat(-0.5f, dim), deq0.ToArray()); // Below the centroid: one less than it.
+        Assert.Equal(Enumerable.Repeat(1.5f, dim), deq1.ToArray()); // Above the centroid: one more than it.
     }
 
     [Theory]
@@ -236,7 +221,9 @@ public sealed class QuantisationRoundTripTests : IClassFixture<TestDirectoryFixt
         }
     }
 
-    // --------------- Cross-type validation ---------------
+    #endregion
+
+    #region Cross-type validation
 
     [Fact(DisplayName = "Quantisation: New default output is Float32 and historical .vq remains readable")]
     public void DefaultConfig_WritesVecAndHistoricalVqRemainsReadable()
@@ -246,10 +233,11 @@ public sealed class QuantisationRoundTripTests : IClassFixture<TestDirectoryFixt
             [0] = new float[] { 1f, 2f, 3f },
         };
 
-        // None path: .vec file
+        Assert.Equal(VectorQuantisation.None, new IndexWriterConfig().VectorQuantisation);
         var vecPath = TempFile("none_test.vec");
         VectorWriter.WriteField(vecPath, 1, 3, original);
-        Assert.True(File.Exists(vecPath));
+        using (var reader = VectorReader.Open(vecPath))
+            Assert.Equal([1f, 2f, 3f], reader.ReadVector(0).ToArray());
 
         // New Int8 output is retired before creating a .vq file.
         var int8Path = TempFile("int8_test.vq");
@@ -260,7 +248,10 @@ public sealed class QuantisationRoundTripTests : IClassFixture<TestDirectoryFixt
         var bbqPath = TempFile("bbq_test.vq");
         HistoricalBbqVectorFixtures.CopyLegacyDictionary(bbqPath, 1, 3, "DefaultConfig_WritesVecNotVq");
         using (var r = QuantisedVectorReader.Open(bbqPath))
+        {
             Assert.Equal(VectorQuantisation.BBQ, r.Quantisation);
+            Assert.Equal(3, r.ReadVector(0).Length);
+        }
     }
 
     [Fact(DisplayName = "Quantisation: Production reader reads legacy envelope")]
@@ -286,5 +277,10 @@ public sealed class QuantisationRoundTripTests : IClassFixture<TestDirectoryFixt
         Assert.Equal(VectorQuantisation.Int8, reader.Quantisation);
         Assert.Equal(3, reader.Dimension);
         Assert.Equal(1, reader.DocCount);
+        using var canonical = QuantisedVectorReader.Open(canonicalPath);
+        Assert.Equal(canonical.ReadVector(0).ToArray(), reader.ReadVector(0).ToArray());
+        Assert.All(reader.ReadVector(0).ToArray().Zip([-1f, 0f, 1f]), static pair => Assert.Equal(pair.Second, pair.First, 0.01f));
     }
+
+    #endregion
 }

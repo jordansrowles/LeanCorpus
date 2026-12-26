@@ -94,6 +94,7 @@ public sealed class VectorGraphEndToEndTests(TestDirectoryFixture fixture) : ICl
         {
             var hits = searcher.Search(new VectorQuery(Field, query, topK: 10), 100);
             Assert.Equal(10, hits.ScoreDocs.Length);
+            Assert.Equal(10, hits.TotalHits);
             Assert.Equal(10, hits.ScoreDocs.Select(static hit => hit.DocId).Distinct().Count());
             recall += TieAwareRecall(vectors, query, hits.ScoreDocs.Select(hit => Ordinal(searcher, hit.DocId)).ToArray(), 10);
         }
@@ -114,7 +115,9 @@ public sealed class VectorGraphEndToEndTests(TestDirectoryFixture fixture) : ICl
             writer.Commit();
         }
 
-        using var searcher = new IndexSearcher(directory, SearcherConfig());
+        var metrics = new RouteMetrics();
+        using var searcher = new IndexSearcher(directory, SearcherConfig(metrics));
+        Assert.True(Assert.Single(searcher.GetSegmentReaders()).Info.VectorFields.Single().HasGraph);
         foreach (var query in QueriesNear(vectors, 20, seed: 132))
         {
             var hits = searcher.Search(new VectorQuery(Field, query, topK: 10), 10);
@@ -124,6 +127,8 @@ public sealed class VectorGraphEndToEndTests(TestDirectoryFixture fixture) : ICl
                 10, ordinal => ordinal % 3 != 0);
             Assert.True(recall >= 0.8, $"Tie-aware recall@10 with deletes was {recall:F3}.");
         }
+        Assert.Equal(20, metrics.Routes.Count);
+        Assert.All(metrics.Routes, static route => Assert.Equal(VectorSearchRoute.Graph, route));
     }
 
     // Selectivity 0%, 0.1% and 1% leave fewer than 64 eligible documents and scan exactly; an empty
@@ -197,6 +202,13 @@ public sealed class VectorGraphEndToEndTests(TestDirectoryFixture fixture) : ICl
         var metrics = new DefaultMetricsCollector();
         using var searcher = new IndexSearcher(directory, SearcherConfig(metrics));
         var query = Normalise(vectors[3]);
+
+        // The graph itself works: without the filter it is searched.
+        var plain = new RouteMetrics();
+        using (var unfiltered = new IndexSearcher(directory, SearcherConfig(plain)))
+            unfiltered.Search(new VectorQuery(Field, query, topK: 10), 10);
+        Assert.Equal(VectorSearchRoute.Graph, Assert.Single(plain.Routes));
+
         var hits = searcher.Search(new VectorQuery(Field, query, topK: 10, filter: new TermQuery("bucket", "keep")), 10);
 
         var ordinals = hits.ScoreDocs.Select(hit => Ordinal(searcher, hit.DocId)).ToArray();
@@ -277,22 +289,31 @@ public sealed class VectorGraphEndToEndTests(TestDirectoryFixture fixture) : ICl
         Assert.True(TieAwareRecall(vectors, query, ordinals, 10, Eligible) >= 0.9);
     }
 
-    [Fact(DisplayName = "Graph: Field Boosts And Non-Positive Query Boosts Use The Exact Route")]
-    public void ScoreTransforms_UseExactRoute()
+    [Theory(DisplayName = "Graph: Field Boosts And Non-Positive Query Boosts Use The Exact Route")]
+    [InlineData(true, 1f)]
+    [InlineData(false, 0f)]
+    [InlineData(false, -1f)]
+    public void ScoreTransforms_UseExactRoute(bool boostedFields, float queryBoost)
     {
-        var vectors = Clustered(800, 8, clusters: 8, spread: 0.2f, seed: 161);
-        using var directory = new MMapDirectory(SubDir("transforms"));
+        // Large enough that the graph is searched when no score is changed.
+        var vectors = Clustered(3_000, 32, clusters: 30, spread: 0.1f, seed: 161);
+        using var directory = new MMapDirectory(SubDir($"transforms-{boostedFields}-{queryBoost}"));
         using (var writer = new IndexWriter(directory, GraphConfig(normalise: true)))
         {
             for (int ordinal = 0; ordinal < vectors.Length; ordinal++)
-                writer.AddDocument(Document(ordinal, vectors[ordinal], keep: true, boost: ordinal % 2 == 0 ? 1f : 3f));
+                writer.AddDocument(Document(ordinal, vectors[ordinal], keep: true, boost: boostedFields && ordinal % 2 != 0 ? 3f : 1f));
             writer.Commit();
         }
 
         var metrics = new RouteMetrics();
         using var searcher = new IndexSearcher(directory, SearcherConfig(metrics));
-        searcher.Search(new VectorQuery(Field, vectors[1], topK: 10), 10);
+        searcher.Search(new VectorQuery(Field, vectors[1], topK: 10) { Boost = queryBoost }, 10);
         Assert.Equal(VectorSearchRoute.ExactScoreTransform, Assert.Single(metrics.Routes));
+        if (!boostedFields)
+        {
+            searcher.Search(new VectorQuery(Field, vectors[1], topK: 10), 10);
+            Assert.Equal(VectorSearchRoute.Graph, metrics.Routes.Last());
+        }
     }
 
     [Fact(DisplayName = "Graph: Merge Rebuilds The Graph And Preserves Stored Vectors")]
@@ -356,7 +377,9 @@ public sealed class VectorGraphEndToEndTests(TestDirectoryFixture fixture) : ICl
                 writer.Commit();
                 writer.ForceMerge(1);
                 writer.Commit();
-                using var searcher = new IndexSearcher(directory, SearcherConfig());
+                var metrics = new RouteMetrics();
+                using var searcher = new IndexSearcher(directory, SearcherConfig(metrics));
+                Assert.True(Assert.Single(searcher.GetSegmentReaders()).Info.VectorFields.Single().HasGraph);
                 double total = 0;
                 foreach (var query in queries)
                 {
@@ -364,6 +387,8 @@ public sealed class VectorGraphEndToEndTests(TestDirectoryFixture fixture) : ICl
                     total += TieAwareRecall(vectors, query, hits.ScoreDocs.Select(hit => Ordinal(searcher, hit.DocId)).ToArray(), 10);
                 }
                 recalls.Add(total / queries.Length);
+                Assert.Equal(queries.Length, metrics.Routes.Count);
+                Assert.All(metrics.Routes, static route => Assert.Equal(VectorSearchRoute.Graph, route));
             }
         }
 
@@ -448,6 +473,7 @@ public sealed class VectorGraphEndToEndTests(TestDirectoryFixture fixture) : ICl
         {
             var query = Normalise(vectors[i * 7]);
             var hits = searcher.Search(new VectorQuery(Field, query, topK: 10), 10);
+            Assert.Equal(0, searcher.CachedSegmentReaderCount);
             Assert.Equal(1.0, TieAwareRecall(vectors, query, hits.ScoreDocs.Select(hit => Ordinal(searcher, hit.DocId)).ToArray(), 10));
         }
 
@@ -595,6 +621,9 @@ public sealed class VectorGraphEndToEndTests(TestDirectoryFixture fixture) : ICl
             recalls.Add(TieAwareRecall(vectors, query, hits.ScoreDocs.Select(hit => Ordinal(searcher, hit.DocId)).ToArray(), 10));
         });
 
+        Assert.Equal(queries.Length, recalls.Count);
+        Assert.True(recalls.Min() >= 0.5, $"The worst recall@10 was {recalls.Min():F3}.");
+        Assert.Equal(2 * queries.Length, metrics.Routes.Count);
         Assert.True(recalls.Average() >= 0.95, $"Tie-aware recall@10 was {recalls.Average():F3}.");
         Assert.All(metrics.Routes, route => Assert.Equal(VectorSearchRoute.Graph, route));
     }
@@ -717,6 +746,13 @@ public sealed class VectorGraphEndToEndTests(TestDirectoryFixture fixture) : ICl
         var hits = searcher.Search(new VectorQuery(Field, vectors[1], topK: 5), 5);
         var ordinals = hits.ScoreDocs.Select(hit => Ordinal(searcher, hit.DocId)).ToArray();
         Assert.Contains(vectors.Length, ordinals);
+
+        // The other four come from the large segment, beginning with the vector itself.
+        Assert.Equal(5, ordinals.Distinct().Count());
+        Assert.Contains(1, ordinals);
+        var nearest = Enumerable.Range(0, vectors.Length).Where(static ordinal => ordinal % 5 != 0)
+            .OrderByDescending(ordinal => Normalise(vectors[ordinal]).Zip(Normalise(vectors[1]), static (a, b) => a * b).Sum()).Take(20);
+        Assert.All(ordinals.Where(ordinal => ordinal < vectors.Length), ordinal => Assert.Contains(ordinal, nearest));
         Assert.DoesNotContain(ordinals, ordinal => ordinal < vectors.Length && ordinal % 5 == 0);
     }
 

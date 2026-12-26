@@ -31,9 +31,7 @@ public sealed class CodecFileHeaderTests : IDisposable
 
     private string TempFile(string name) => Path.Combine(_tempDirectory, name);
 
-    // ═══════════════════════════════════════════════════
-    //  BinaryWriter / BinaryReader tests
-    // ═══════════════════════════════════════════════════
+    #region BinaryWriter / BinaryReader tests
 
     [Fact(DisplayName = "Write(BinaryWriter) → Read(BinaryReader) round-trip with empty body")]
     public void BinaryWriter_Read_BinaryReader_EmptyBody()
@@ -138,9 +136,9 @@ public sealed class CodecFileHeaderTests : IDisposable
         }
     }
 
-    // ═══════════════════════════════════════════════════
-    //  IndexOutput / IndexInput tests
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region IndexOutput / IndexInput tests
 
     [Fact(DisplayName = "Write(IndexOutput) → Read(IndexInput) round-trip with empty body")]
     public void IndexOutput_Read_IndexInput_EmptyBody()
@@ -216,8 +214,7 @@ public sealed class CodecFileHeaderTests : IDisposable
         byte version = CodecFileHeader.ReadVersion(input, CodecFormats.TermDictionary);
 
         Assert.Equal(CodecConstants.TermDictionaryVersion, version);
-        // Position should be past the header
-        Assert.True(input.Position > 0);
+        Assert.Equal(body, input.ReadBytes((int)(input.Length - input.Position)));
     }
 
     [Fact(DisplayName = "Read<T> generic overload chains decode correctly")]
@@ -240,9 +237,9 @@ public sealed class CodecFileHeaderTests : IDisposable
         Assert.Equal(1u, value);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Error path tests
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Error path tests
 
     [Fact(DisplayName = "Truncated version byte (empty file) via BinaryReader throws")]
     public void BinaryReader_EmptyFile_Throws()
@@ -384,9 +381,10 @@ public sealed class CodecFileHeaderTests : IDisposable
         Assert.Equal(unknownVersion, result.Version);
         Assert.Equal(body, result.Body);
     }
-    // ═══════════════════════════════════════════════════
-    //  VarInt64 body-length edge cases
-    // ═══════════════════════════════════════════════════
+
+    #endregion
+
+    #region VarInt64 body-length edge cases
 
     private static void WriteBinaryHeader(BinaryWriter w, byte version, long bodyLen)
     {
@@ -400,104 +398,37 @@ public sealed class CodecFileHeaderTests : IDisposable
         w.Write((byte)v);
     }
 
-    [Fact(DisplayName = "Body-length VarInt correct for 0 (1 byte)")]
-    public void BodyLength_VarInt_0_Is1Byte()
+    [Theory(DisplayName = "The body length takes as few bytes as it needs, and is doubled so that a sign fits")]
+    [InlineData(0, 1)]
+    [InlineData(63, 1)]
+    [InlineData(64, 2)]
+    [InlineData(127, 2)]
+    [InlineData(128, 2)]
+    [InlineData(8191, 2)]
+    [InlineData(8192, 3)]
+    [InlineData(16383, 3)]
+    [InlineData(16384, 3)]
+    public void BodyLength_TakesAsFewBytesAsNeeded(int bodyLength, int lengthBytes)
     {
-        var path = TempFile("varlen_0.dat");
-        using (var fs = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None))
-        using (var w = new BinaryWriter(fs, System.Text.Encoding.UTF8, leaveOpen: false))
-        {
-            WriteBinaryHeader(w, CodecConstants.TermDictionaryVersion, 0);
-        }
+        var path = TempFile($"varlen_{bodyLength}.dat");
+        byte[] body = [.. Enumerable.Range(0, bodyLength).Select(static i => (byte)(i * 7))];
+        using (var output = new IndexOutput(path))
+            CodecFileHeader.Write(output, CodecFormats.TermDictionary, body);
 
-        using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
-        using (var r = new BinaryReader(fs, System.Text.Encoding.UTF8, leaveOpen: false))
-        {
-            byte version = CodecFileHeader.ReadVersion(r, CodecFormats.TermDictionary);
-            Assert.Equal(CodecConstants.TermDictionaryVersion, version);
-            Assert.Equal(2, fs.Position); // 1 version + 1 VarInt
-        }
+        Assert.Equal(1 + lengthBytes + bodyLength, new FileInfo(path).Length);
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        using var reader = new BinaryReader(stream);
+        Assert.Equal(CodecConstants.TermDictionaryVersion, CodecFileHeader.ReadVersion(reader, CodecFormats.TermDictionary));
+        Assert.Equal(1 + lengthBytes, stream.Position);
+        using var input = new IndexInput(path);
+        Assert.Equal(CodecConstants.TermDictionaryVersion, CodecFileHeader.ReadVersion(input, CodecFormats.TermDictionary));
+        Assert.Equal(1 + lengthBytes, input.Position);
+        Assert.Equal(body, input.ReadBytes(bodyLength));
     }
 
-    [Fact(DisplayName = "Body-length VarInt correct for 127 (1 byte)")]
-    public void BodyLength_VarInt_127_Is1Byte()
-    {
-        var path = TempFile("varlen_127.dat");
-        using (var fs = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None))
-        using (var w = new BinaryWriter(fs, System.Text.Encoding.UTF8, leaveOpen: false))
-        {
-            WriteBinaryHeader(w, CodecConstants.TermDictionaryVersion, 127);
-        }
+    #endregion
 
-        using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
-        using (var r = new BinaryReader(fs, System.Text.Encoding.UTF8, leaveOpen: false))
-        {
-            byte version = CodecFileHeader.ReadVersion(r, CodecFormats.TermDictionary);
-            Assert.Equal(CodecConstants.TermDictionaryVersion, version);
-            Assert.Equal(2, fs.Position);
-        }
-    }
-
-    [Fact(DisplayName = "Body-length VarInt correct for 128 (2 bytes)")]
-    public void BodyLength_VarInt_128_Is2Bytes()
-    {
-        var path = TempFile("varlen_128.dat");
-        using (var fs = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None))
-        using (var w = new BinaryWriter(fs, System.Text.Encoding.UTF8, leaveOpen: false))
-        {
-            WriteBinaryHeader(w, CodecConstants.TermDictionaryVersion, 128);
-        }
-
-        using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
-        using (var r = new BinaryReader(fs, System.Text.Encoding.UTF8, leaveOpen: false))
-        {
-            byte version = CodecFileHeader.ReadVersion(r, CodecFormats.TermDictionary);
-            Assert.Equal(CodecConstants.TermDictionaryVersion, version);
-            Assert.Equal(3, fs.Position); // 1 version + 2 VarInt
-        }
-    }
-
-    [Fact(DisplayName = "Body-length VarInt correct for 16383 (2 bytes)")]
-    public void BodyLength_VarInt_16383_Is2Bytes()
-    {
-        var path = TempFile("varlen_16383.dat");
-        using (var fs = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None))
-        using (var w = new BinaryWriter(fs, System.Text.Encoding.UTF8, leaveOpen: false))
-        {
-            WriteBinaryHeader(w, CodecConstants.TermDictionaryVersion, 16383);
-        }
-
-        using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
-        using (var r = new BinaryReader(fs, System.Text.Encoding.UTF8, leaveOpen: false))
-        {
-            byte version = CodecFileHeader.ReadVersion(r, CodecFormats.TermDictionary);
-            Assert.Equal(CodecConstants.TermDictionaryVersion, version);
-            Assert.Equal(3, fs.Position);
-        }
-    }
-
-    [Fact(DisplayName = "Body-length VarInt correct for 16384 (3 bytes)")]
-    public void BodyLength_VarInt_16384_Is3Bytes()
-    {
-        var path = TempFile("varlen_16384.dat");
-        using (var fs = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None))
-        using (var w = new BinaryWriter(fs, System.Text.Encoding.UTF8, leaveOpen: false))
-        {
-            WriteBinaryHeader(w, CodecConstants.TermDictionaryVersion, 16384);
-        }
-
-        using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
-        using (var r = new BinaryReader(fs, System.Text.Encoding.UTF8, leaveOpen: false))
-        {
-            byte version = CodecFileHeader.ReadVersion(r, CodecFormats.TermDictionary);
-            Assert.Equal(CodecConstants.TermDictionaryVersion, version);
-            Assert.Equal(4, fs.Position);
-        }
-    }
-
-    // ═══════════════════════════════════════════════════
-    //  All CodecKit-envelope formats produce correct version byte
-    // ═══════════════════════════════════════════════════
+    #region All CodecKit-envelope formats produce correct version byte
 
     private static readonly (ICodec<byte[]> Format, byte ExpectedVersion, string Name)[] AllFormats =
     [
@@ -510,7 +441,10 @@ public sealed class CodecFileHeaderTests : IDisposable
         (CodecFormats.SortedNumericDocValues, CodecConstants.SortedNumericDocValuesVersion, "SortedNumericDocValues"),
         (CodecFormats.TermDictionary, CodecConstants.TermDictionaryVersion, "TermDictionary"),
         (CodecFormats.TermVectors, CodecConstants.TermVectorsVersion, "TermVectors"),
-        (CodecFormats.TermDictionary, CodecConstants.TermDictionaryVersion, "TermDictionary"),
+        (CodecFormats.Postings, 1, "Postings"), // Later versions are not written in an envelope.
+        (CodecFormats.Int64DocValues, CodecConstants.Int64DocValuesVersion, "Int64DocValues"),
+        (CodecFormats.Int64SortedNumericDocValues, CodecConstants.Int64SortedNumericDocValuesVersion, "Int64SortedNumericDocValues"),
+        (CodecFormats.Int64Bkd, CodecConstants.Int64BKDVersion, "Int64Bkd"),
         (CodecFormats.Hnsw, CodecConstants.HnswVersion, "Hnsw"),
         (CodecFormats.Vectors, CodecConstants.VectorVersion, "Vectors"),
         (CodecFormats.QuantisedVectors, CodecConstants.QuantisedVectorVersion, "QuantisedVectors"),
@@ -518,44 +452,24 @@ public sealed class CodecFileHeaderTests : IDisposable
         (CodecFormats.RoaringBitmap, CodecConstants.RoaringBitmapVersion, "RoaringBitmap"),
     ];
 
-    [Fact(DisplayName = "All CodecKit-envelope formats produce correct version byte in header")]
+    [Fact(DisplayName = "Every envelope format writes and reads its own version")]
     public void AllEnvelopeFormats_ProduceCorrectVersion()
     {
+        // A format that is not in the list above would not be checked.
+        Assert.Equal(
+            typeof(CodecFormats).GetFields(System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)
+                .Where(static field => field.FieldType == typeof(ICodec<byte[]>)).Select(static field => field.Name).Order(StringComparer.Ordinal),
+            AllFormats.Select(static format => format.Name).Order(StringComparer.Ordinal));
+
         foreach (var (format, expectedVersion, name) in AllFormats)
         {
             var path = TempFile($"fmt_{name}.dat");
-            byte[] body = [0x42];
-
             using (var output = new IndexOutput(path))
-            {
-                CodecFileHeader.Write(output, format, body);
-                output.Flush();
-            }
+                CodecFileHeader.Write(output, format, [0x42]);
 
+            Assert.Equal([expectedVersion, 2, 0x42], File.ReadAllBytes(path));
             using var input = new IndexInput(path);
-            // Verify first byte is the version
-            byte versionByte = input.ReadByte();
-            Assert.Equal(expectedVersion, versionByte);
-        }
-    }
-
-    [Fact(DisplayName = "Each format's version constant matches CodecConstants")]
-    public void EachFormat_VersionMatchesReadVersion()
-    {
-        foreach (var (format, expectedVersion, name) in AllFormats)
-        {
-            var path = TempFile($"fmt_readv_{name}.dat");
-            byte[] body = [0x42];
-
-            using (var output = new IndexOutput(path))
-            {
-                CodecFileHeader.Write(output, format, body);
-                output.Flush();
-            }
-
-            using var input = new IndexInput(path);
-            byte version = CodecFileHeader.ReadVersion(input, format);
-            Assert.Equal(expectedVersion, version);
+            Assert.Equal(expectedVersion, CodecFileHeader.ReadVersion(input, format));
         }
     }
 
@@ -582,4 +496,6 @@ public sealed class CodecFileHeaderTests : IDisposable
         }
         output.WriteByte((byte)zigzag);
     }
+
+    #endregion
 }

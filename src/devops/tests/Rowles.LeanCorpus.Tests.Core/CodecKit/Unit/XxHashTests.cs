@@ -11,7 +11,8 @@ namespace Rowles.LeanCorpus.Tests.Core.Codecs;
 [Area(TestArea.CodecKit)]
 public class XxHashTests
 {
-    // ─── Test vectors from the xxHash specification ─────────────
+    #region Test vectors from the xxHash specification
+
     // Source: https://github.com/Cyan4973/xxHash/blob/dev/doc/xxhash_spec.md
 
     public static TheoryData<string, uint> XxHash32Vectors => new()
@@ -36,7 +37,9 @@ public class XxHashTests
         { "12345678901234567890123456789012345678901234567890123456789012345678901234567890", 0xE04A477F19EE145Dul },
     };
 
-    // ─── XXH32 direct ───────────────────────────────────────────
+    #endregion
+
+    #region XXH32 direct
 
     [Theory(DisplayName = "XxHash32.Compute matches spec test vectors")]
     [MemberData(nameof(XxHash32Vectors))]
@@ -70,7 +73,9 @@ public class XxHashTests
     [Fact(DisplayName = "XxHash32 stripe boundary (16 bytes)")]
     public void XxHash32_StripeExact() => Assert.Equal(0x03BF5152u, XxHash32.Compute("1234567890123456"u8));
 
-    // ─── XXH64 direct ───────────────────────────────────────────
+    #endregion
+
+    #region XXH64 direct
 
     [Theory(DisplayName = "XxHash64.Compute matches spec test vectors")]
     [MemberData(nameof(XxHash64Vectors))]
@@ -95,7 +100,9 @@ public class XxHashTests
     [Fact(DisplayName = "XxHash64 empty input")]
     public void XxHash64_Empty() => Assert.Equal(0xEF46DB3751D8E999ul, XxHash64.Compute([]));
 
-    // ─── Cross-consistency: XXH32 output matches own bytes ──────
+    #endregion
+
+    #region Cross-consistency: XXH32 output matches own bytes
 
     [Theory(DisplayName = "XxHash32 round-trip: hash → LE bytes → hash")]
     [MemberData(nameof(XxHash32Vectors))]
@@ -148,7 +155,9 @@ public class XxHashTests
         }
     }
 
-    // ─── Provider integration ──────────────────────────────────
+    #endregion
+
+    #region Provider integration
 
     [Fact(DisplayName = "XxHash32 provider registered and returns 4-byte checksums")]
     public void XxHash32_Provider_Registered()
@@ -156,6 +165,8 @@ public class XxHashTests
         var provider = CodecRegistry.Default.GetChecksumProvider(ChecksumAlgorithms.XxHash32);
         Assert.NotNull(provider);
         Assert.Equal(4, provider.ChecksumByteLength);
+        Assert.Equal(4, provider.Compute(new ReadOnlySequence<byte>([1, 2, 3])).Length);
+        Assert.Equal(4, provider.Compute(ReadOnlySequence<byte>.Empty).Length);
     }
 
     [Fact(DisplayName = "XxHash64 provider registered and returns 8-byte checksums")]
@@ -164,6 +175,8 @@ public class XxHashTests
         var provider = CodecRegistry.Default.GetChecksumProvider(ChecksumAlgorithms.XxHash64);
         Assert.NotNull(provider);
         Assert.Equal(8, provider.ChecksumByteLength);
+        Assert.Equal(8, provider.Compute(new ReadOnlySequence<byte>([1, 2, 3])).Length);
+        Assert.Equal(8, provider.Compute(ReadOnlySequence<byte>.Empty).Length);
     }
 
     [Fact(DisplayName = "XxHash32 provider writes the known value of abc, lowest byte first")]
@@ -176,7 +189,9 @@ public class XxHashTests
         => Assert.Equal([0x99, 0x09, 0x77, 0xAD, 0xF5, 0x2C, 0xBC, 0x44],
             CodecRegistry.Default.GetChecksumProvider(ChecksumAlgorithms.XxHash64).Compute(new ReadOnlySequence<byte>("abc"u8.ToArray())));
 
-    // ─── Multi-segment (provider path) ──────────────────────────
+    #endregion
+
+    #region Multi-segment (provider path)
 
     [Fact(DisplayName = "XxHash32 provider: single vs multi-segment produce identical output")]
     public void XxHash32_Provider_SingleVsMultiSegment()
@@ -197,18 +212,21 @@ public class XxHashTests
     public void XxHash64_Provider_SingleVsMultiSegment()
     {
         var provider = CodecRegistry.Default.GetChecksumProvider(ChecksumAlgorithms.XxHash64);
-        byte[] data = new byte[500];
-        new Random(42).NextBytes(data);
+        foreach (int length in new[] { 500, 4096, 4097, 20_000 })
+        {
+            byte[] data = [.. Enumerable.Range(0, length).Select(static i => (byte)(i * 31 >> 3))];
+            byte[] single = provider.Compute(new ReadOnlySequence<byte>(data));
+            byte[] multi = provider.Compute(MultiSegment(data, 7));
+            byte[] multiLargeChunks = provider.Compute(MultiSegment(data, 128));
 
-        byte[] single = provider.Compute(new ReadOnlySequence<byte>(data));
-        byte[] multi = provider.Compute(MultiSegment(data, 7));
-        byte[] multiLargeChunks = provider.Compute(MultiSegment(data, 128));
-
-        Assert.Equal(single, multi);
-        Assert.Equal(single, multiLargeChunks);
+            Assert.Equal(single, multi);
+            Assert.Equal(single, multiLargeChunks);
+        }
     }
 
-    // ─── Verify ─────────────────────────────────────────────────
+    #endregion
+
+    #region Verify
 
     [Fact(DisplayName = "XxHash32 provider.Verify returns true for correct checksum")]
     public void XxHash32_Provider_Verify_True()
@@ -232,7 +250,12 @@ public class XxHashTests
     public void XxHash32_Provider_Verify_WrongLength()
     {
         var provider = CodecRegistry.Default.GetChecksumProvider(ChecksumAlgorithms.XxHash32);
-        Assert.False(provider.Verify(new ReadOnlySequence<byte>(Encoding.ASCII.GetBytes("x")), [1, 2]));
+        var data = new ReadOnlySequence<byte>(Encoding.ASCII.GetBytes("x"));
+        byte[] checksum = provider.Compute(data);
+        Assert.True(provider.Verify(data, checksum));
+        Assert.False(provider.Verify(data, checksum[..2]));
+        Assert.False(provider.Verify(data, [.. checksum, 0]));
+        Assert.False(provider.Verify(data, []));
     }
 
     [Fact(DisplayName = "XxHash64 provider.Verify returns true for correct checksum")]
@@ -253,7 +276,9 @@ public class XxHashTests
         Assert.False(provider.Verify(new ReadOnlySequence<byte>(data), new byte[8]));
     }
 
-    // ─── Determinism ────────────────────────────────────────────
+    #endregion
+
+    #region Determinism
 
     [Fact(DisplayName = "XxHash32 is deterministic across repeated calls")]
     public void XxHash32_Deterministic()
@@ -273,7 +298,9 @@ public class XxHashTests
         Assert.Equal(h1, h2);
     }
 
-    // ─── All-zero and all-0xFF payloads ─────────────────────────
+    #endregion
+
+    #region All-zero and all-0xFF payloads
 
     [Fact(DisplayName = "XxHash32 all-zero payload matches the reference value")]
     public void XxHash32_AllZero()
@@ -303,39 +330,47 @@ public class XxHashTests
         Assert.Equal(0x07E978883FE453A5ul, XxHash64.Compute(d));
     }
 
-    // ─── Thread safety for providers ────────────────────────────
+    #endregion
+
+    #region Thread safety for providers
 
     [Fact(DisplayName = "XxHash32 provider is thread-safe")]
     public void XxHash32_Provider_ThreadSafe()
     {
         var provider = CodecRegistry.Default.GetChecksumProvider(ChecksumAlgorithms.XxHash32);
-        byte[] data = new byte[1000];
-        new Random(42).NextBytes(data);
-        byte[] expected = provider.Compute(new ReadOnlySequence<byte>(data));
-
-        System.Threading.Tasks.Parallel.For(0, 100, _ =>
+        // Data in one piece and in several, short and long, with a different answer for each.
+        var inputs = Enumerable.Range(0, 16).Select(i =>
         {
-            byte[] result = provider.Compute(new ReadOnlySequence<byte>(data));
-            Assert.Equal(expected, result);
-        });
+            byte[] data = [.. Enumerable.Range(0, 100 + i * 600).Select(j => (byte)(j * (i + 3)))];
+            return i % 2 == 0 ? new ReadOnlySequence<byte>(data) : MultiSegment(data, 97);
+        }).ToArray();
+        byte[][] expected = [.. inputs.Select(input => provider.Compute(input))];
+        Assert.Equal(inputs.Length, expected.Select(Convert.ToHexString).Distinct().Count());
+
+        System.Threading.Tasks.Parallel.For(0, 2000, i =>
+            Assert.Equal(expected[i % inputs.Length], provider.Compute(inputs[i % inputs.Length])));
     }
 
     [Fact(DisplayName = "XxHash64 provider is thread-safe")]
     public void XxHash64_Provider_ThreadSafe()
     {
         var provider = CodecRegistry.Default.GetChecksumProvider(ChecksumAlgorithms.XxHash64);
-        byte[] data = new byte[1000];
-        new Random(42).NextBytes(data);
-        byte[] expected = provider.Compute(new ReadOnlySequence<byte>(data));
-
-        System.Threading.Tasks.Parallel.For(0, 100, _ =>
+        // Data in one piece and in several, short and long, with a different answer for each.
+        var inputs = Enumerable.Range(0, 16).Select(i =>
         {
-            byte[] result = provider.Compute(new ReadOnlySequence<byte>(data));
-            Assert.Equal(expected, result);
-        });
+            byte[] data = [.. Enumerable.Range(0, 100 + i * 600).Select(j => (byte)(j * (i + 3)))];
+            return i % 2 == 0 ? new ReadOnlySequence<byte>(data) : MultiSegment(data, 97);
+        }).ToArray();
+        byte[][] expected = [.. inputs.Select(input => provider.Compute(input))];
+        Assert.Equal(inputs.Length, expected.Select(Convert.ToHexString).Distinct().Count());
+
+        System.Threading.Tasks.Parallel.For(0, 2000, i =>
+            Assert.Equal(expected[i % inputs.Length], provider.Compute(inputs[i % inputs.Length])));
     }
 
-    // ─── Helpers ─────────────────────────────────────────────────
+    #endregion
+
+    #region Helpers
 
     private static ReadOnlySequence<byte> MultiSegment(byte[] data, int chunkSize)
     {
@@ -362,4 +397,6 @@ public class XxHashTests
             return seg;
         }
     }
+
+    #endregion
 }

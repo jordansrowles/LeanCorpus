@@ -77,7 +77,7 @@ public sealed class LanguageAnalyserConcurrencyTests
             {
                 var matSink = new MaterialisingTokenSink();
                 analyser.Analyse(t, matSink);
-                return matSink.Tokens.Select(tok => tok.Text).ToArray();
+                return matSink.Tokens.Select(static tok => (tok.Text, tok.StartOffset, tok.EndOffset, tok.PositionIncrement)).ToArray();
             })
             .ToArray();
 
@@ -92,7 +92,7 @@ public sealed class LanguageAnalyserConcurrencyTests
                 var idx = i % inputs.Length;
                 var matSink = new MaterialisingTokenSink();
                 workerAnalyser.Analyse(inputs[idx], matSink);
-                var actual = matSink.Tokens.Select(t => t.Text).ToArray();
+                var actual = matSink.Tokens.Select(static tok => (tok.Text, tok.StartOffset, tok.EndOffset, tok.PositionIncrement)).ToArray();
                 Assert.Equal(baseline[idx], actual);
                 return workerAnalyser;
             },

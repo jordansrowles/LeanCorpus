@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Tests.Core.Fixtures;
 using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Store;
 using Rowles.LeanCorpus.Tests.Shared.Fixtures;
@@ -53,7 +54,7 @@ public sealed class SegmentReaderVectorTests: IDisposable
             var reader = searcher.GetSegmentReaders()[0];
             var vec = reader.GetVector(0);
             Assert.NotNull(vec);
-            Assert.Equal(3, vec.Length);
+            AssertUnitVector([1f, 2f, 3f], vec);
         }
     }
 
@@ -67,13 +68,13 @@ public sealed class SegmentReaderVectorTests: IDisposable
             var doc = new LeanDocument();
             doc.Add(new VectorField("embed", source));
             writer.AddDocument(doc);
-            source[0] = 99f;
+            Array.Fill(source, 99f);
             writer.Commit();
         }
 
         using var searcher = new IndexSearcher(mmap);
         float[] vector = Assert.IsType<float[]>(searcher.GetSegmentReaders()[0].GetVector("embed", 0));
-        Assert.Equal(1f, vector[0]);
+        Assert.Equal([1f, 2f, 3f], vector);
     }
 
     [Fact(DisplayName = "SegmentReader: Vector Dimension Mismatch Rejects Only That Document")]
@@ -97,7 +98,10 @@ public sealed class SegmentReaderVectorTests: IDisposable
         }
 
         using var searcher = new IndexSearcher(mmap);
-        Assert.Equal(2, searcher.GetSegmentReaders().Sum(static reader => reader.MaxDoc));
+        var reader = Assert.Single(searcher.GetSegmentReaders());
+        Assert.Equal(2, reader.MaxDoc);
+        Assert.Equal([1f, 2f, 3f], reader.GetVector("embed", 0));
+        Assert.Equal([4f, 5f, 6f], reader.GetVector("embed", 1));
     }
 
     [Fact]
@@ -158,7 +162,7 @@ public sealed class SegmentReaderVectorTests: IDisposable
             var reader = searcher.GetSegmentReaders()[0];
             var vec = reader.GetVector("embed", 0);
             Assert.NotNull(vec);
-            Assert.Equal(3, vec.Length);
+            AssertUnitVector([1f, 2f, 3f], vec);
         }
     }
 
@@ -194,7 +198,7 @@ public sealed class SegmentReaderVectorTests: IDisposable
             var reader = searcher.GetSegmentReaders()[0];
             var vec = reader.GetVector(string.Empty, 0);
             Assert.NotNull(vec);
-            Assert.Equal(3, vec.Length);
+            AssertUnitVector([4f, 5f, 6f], vec);
         }
     }
 
@@ -213,12 +217,13 @@ public sealed class SegmentReaderVectorTests: IDisposable
         using (dir) using (searcher)
         {
             var reader = searcher.GetSegmentReaders()[0];
+            using var lease = reader.AcquireReadLease();
+            Assert.Null(VectorFieldInternals.Reader(lease.State, "embed"));
             var first = reader.GetVector("embed", 0);
-            var second = reader.GetVector("embed", 0);
-            // Both calls should succeed and return equal vectors (reader is cached).
-            Assert.NotNull(first);
-            Assert.NotNull(second);
-            Assert.Equal(first, second);
+            var open = VectorFieldInternals.Reader(lease.State, "embed");
+            Assert.NotNull(open);
+            Assert.Equal(first, reader.GetVector("embed", 0));
+            Assert.Same(open, VectorFieldInternals.Reader(lease.State, "embed"));
         }
     }
 
@@ -245,5 +250,14 @@ public sealed class SegmentReaderVectorTests: IDisposable
             });
             Assert.Contains(Path.GetFileName(file), error.Message, StringComparison.Ordinal);
         }
+    }
+
+    /// <summary>The writer stores a vector at length one by default.</summary>
+    private static void AssertUnitVector(float[] written, float[] actual)
+    {
+        float length = MathF.Sqrt(written.Sum(static value => value * value));
+        Assert.Equal(written.Length, actual.Length);
+        for (int i = 0; i < written.Length; i++)
+            Assert.Equal(written[i] / length, actual[i], 5);
     }
 }

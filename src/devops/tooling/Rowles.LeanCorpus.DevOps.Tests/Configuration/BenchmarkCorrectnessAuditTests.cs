@@ -22,8 +22,7 @@ public sealed class BenchmarkCorrectnessAuditTests
         var repositoryRoot = Path.GetFullPath(checkout.RepositoryRoot);
         foreach (var gate in gates)
         {
-            var status = gate.GetProperty("status").GetString();
-            Assert.True(status is "Failing" or "Quarantined", $"Unexpected gate status '{status}'.");
+            Assert.Equal("Quarantined", gate.GetProperty("status").GetString());
             Assert.False(gate.GetProperty("competitiveClaimAllowed").GetBoolean());
 
             var fixturePath = gate.GetProperty("fixturePath").GetString()!;

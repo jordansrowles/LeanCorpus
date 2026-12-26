@@ -23,7 +23,8 @@ public sealed class StorageFunnelTests
     private static readonly string[] FileSystemTypes =
     [
         "System.IO.File", "System.IO.Directory", "System.IO.FileStream", "System.IO.FileInfo", "System.IO.DirectoryInfo",
-        "System.IO.FileSystemInfo", "System.IO.RandomAccess", "System.IO.MemoryMappedFiles.MemoryMappedFile"
+        "System.IO.FileSystemInfo", "System.IO.RandomAccess", "System.IO.MemoryMappedFiles.MemoryMappedFile",
+        "System.IO.Path", "System.IO.StreamWriter"
     ];
 
     [Fact]
@@ -66,6 +67,11 @@ public sealed class StorageFunnelTests
                     new FileStream(path, FileMode.Open);
                     File.WriteAllBytes(path, []);
                     File.Delete(path);
+                    new DirectoryInfo(path).CreateSubdirectory("sub");
+                    Directory.CreateTempSubdirectory();
+                    Path.GetTempFileName();
+                    new StreamWriter(path);
+                    new StreamWriter(Stream.Null);
                     File.Open(path, FileMode.Open, FileAccess.Read);
                     File.OpenHandle(path, FileMode.Open);
                     File.ReadAllBytes(path);
@@ -74,8 +80,8 @@ public sealed class StorageFunnelTests
             }
             """;
         var failures = Scan([("Bypass.cs", source)], [], []);
-        // Lines 7 to 21 bypass the funnel; lines 22 to 25 only read.
-        Assert.Equal(Enumerable.Range(7, 15).Select(line => $"line {line} "),
+        // Lines 7 to 25 bypass the funnel; lines 26 to 30 open nothing for writing.
+        Assert.Equal(Enumerable.Range(7, 19).Select(line => $"line {line} "),
             failures.Select(failure => failure[failure.IndexOf("line ", StringComparison.Ordinal)..(failure.IndexOf(" uses", StringComparison.Ordinal) + 1)]));
     }
 
@@ -132,6 +138,9 @@ public sealed class StorageFunnelTests
         string type = method.ContainingType.ToDisplayString();
         if (type == "System.IO.FileStream" && method.MethodKind == MethodKind.Constructor)
             return true;
+        // A writer over a stream that somebody else opened is fine; one that opens a path itself is not.
+        if (type == "System.IO.StreamWriter")
+            return method.MethodKind == MethodKind.Constructor && method.Parameters.FirstOrDefault()?.Type.SpecialType == SpecialType.System_String;
         if (type == "System.IO.RandomAccess")
             return method.Name is "Write" or "WriteAsync" or "SetLength";
         if (type == "System.IO.MemoryMappedFiles.MemoryMappedFile")
@@ -140,7 +149,7 @@ public sealed class StorageFunnelTests
         if (method.Name is "Open" or "OpenHandle")
             return !ReadOnlyOpen(method, node, model);
         return method.Name is "Move" or "MoveTo" or "Delete" or "Copy" or "CopyTo" or "Replace" or "Create" or
-            "CreateDirectory" or "CreateText" or "OpenWrite" or "SetAttributes" or "CreateSymbolicLink" or
+            "CreateDirectory" or "CreateSubdirectory" or "CreateTempSubdirectory" or "GetTempFileName" or "CreateText" or "OpenWrite" or "SetAttributes" or "CreateSymbolicLink" or
             "Encrypt" or "Decrypt" or "SetUnixFileMode" or "SetLength" ||
             method.Name.StartsWith("WriteAll", StringComparison.Ordinal) ||
             method.Name.StartsWith("Append", StringComparison.Ordinal) ||

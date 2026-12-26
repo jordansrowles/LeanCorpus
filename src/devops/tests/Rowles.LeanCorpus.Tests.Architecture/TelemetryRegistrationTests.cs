@@ -14,6 +14,10 @@ public sealed class TelemetryRegistrationTests
         using var document = JsonDocument.Parse(File.ReadAllBytes(
             RepositoryPaths.FromRoot(".config", "devops", "telemetry-contract.json")));
         var root = document.RootElement;
+        Assert.All(root.GetProperty("producers").EnumerateArray().Where(static item => item.GetProperty("assembly").GetString() == "Rowles.LeanCorpus"),
+            static item => Assert.Equal(item.GetProperty("path").GetString()!.EndsWith("/FileSystemMeasurement.cs", StringComparison.Ordinal)
+                ? Rowles.LeanCorpus.Diagnostics.LeanCorpusTelemetry.InvestigationActivitySourceName
+                : Rowles.LeanCorpus.Diagnostics.LeanCorpusTelemetry.MeterName, item.GetProperty("name").GetString()));
         var expected = new List<string>();
         foreach (var item in root.GetProperty("producers").EnumerateArray())
         {
@@ -51,19 +55,7 @@ public sealed class TelemetryRegistrationTests
         using var schema = JsonDocument.Parse(File.ReadAllBytes(
             RepositoryPaths.FromRoot(".config", "devops", "telemetry-contract.schema.json")));
         var root = document.RootElement;
-        var properties = schema.RootElement.GetProperty("properties");
-        Assert.Equal(properties.GetProperty("schemaVersion").GetProperty("const").GetInt32(),
-            root.GetProperty("schemaVersion").GetInt32());
-        foreach (var key in schema.RootElement.GetProperty("required").EnumerateArray())
-        {
-            var entries = root.GetProperty(key.GetString()!);
-            if (entries.ValueKind != JsonValueKind.Array)
-                continue;
-            var required = properties.GetProperty(key.GetString()!).GetProperty("items").GetProperty("required");
-            foreach (var entry in entries.EnumerateArray())
-                foreach (var field in required.EnumerateArray())
-                    Assert.True(entry.TryGetProperty(field.GetString()!, out _), $"{key} missing {field}");
-        }
+        AssertMatches(schema.RootElement, root, "$");
 
         var instruments = root.GetProperty("instruments").EnumerateArray().ToArray();
         Assert.Distinct(instruments.Select(item => item.GetProperty("name").GetString()));
@@ -124,6 +116,61 @@ public sealed class TelemetryRegistrationTests
                 var argument = call.ArgumentList.Arguments.FirstOrDefault()?.Expression;
                 string name = argument is LiteralExpressionSyntax literal ? literal.Token.ValueText : "<dynamic>";
                 yield return $"{method[6..]} {name}";
+            }
+        }
+    }
+
+    /// <summary>Checks a value against the parts of JSON Schema that this schema uses, and refuses any other keyword.</summary>
+    private static void AssertMatches(JsonElement schema, JsonElement value, string path)
+    {
+        foreach (var rule in schema.EnumerateObject())
+        {
+            switch (rule.Name)
+            {
+                case "$schema":
+                    break;
+                case "const":
+                    Assert.True(JsonElement.DeepEquals(rule.Value, value), $"{path} is {value}, not {rule.Value}");
+                    break;
+                case "type":
+                    string kind = value.ValueKind switch
+                    {
+                        JsonValueKind.True or JsonValueKind.False => "boolean",
+                        var other => other.ToString().ToLowerInvariant()
+                    };
+                    var allowed = rule.Value.ValueKind == JsonValueKind.Array ? rule.Value.EnumerateArray().Select(static type => type.GetString()) : [rule.Value.GetString()];
+                    Assert.True(allowed.Contains(kind), $"{path} is a {kind}");
+                    break;
+                case "required":
+                    foreach (var name in rule.Value.EnumerateArray())
+                        Assert.True(value.TryGetProperty(name.GetString()!, out _), $"{path} misses {name}");
+                    break;
+                case "properties":
+                    foreach (var property in rule.Value.EnumerateObject())
+                    {
+                        if (value.TryGetProperty(property.Name, out var member))
+                            AssertMatches(property.Value, member, path + "." + property.Name);
+                    }
+                    break;
+                case "additionalProperties":
+                    Assert.False(schema.TryGetProperty("properties", out _), "Not supported together.");
+                    foreach (var member in value.EnumerateObject())
+                        AssertMatches(rule.Value, member.Value, path + "." + member.Name);
+                    break;
+                case "minItems":
+                    Assert.True(value.GetArrayLength() >= rule.Value.GetInt32(), $"{path} has {value.GetArrayLength()} entries");
+                    break;
+                case "uniqueItems":
+                    Assert.Distinct(value.EnumerateArray().Select(static item => item.GetRawText()));
+                    break;
+                case "items":
+                    int index = 0;
+                    foreach (var item in value.EnumerateArray())
+                        AssertMatches(rule.Value, item, $"{path}[{index++}]");
+                    break;
+                default:
+                    Assert.Fail($"The schema uses '{rule.Name}', which this check does not know.");
+                    break;
             }
         }
     }

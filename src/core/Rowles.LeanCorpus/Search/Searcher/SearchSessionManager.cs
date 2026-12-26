@@ -109,6 +109,8 @@ public sealed class SearchSessionManager : IDisposable
             if (decoded.SessionId != id || decoded.IndexIdentity != _indexIdentity || decoded.Generation != operation.State.Generation ||
                 decoded.QueryIdentity != queryIdentity || decoded.SortIdentity != sortIdentity || decoded.RankingIdentity != effectiveRankingIdentity)
                 throw new SearchSessionException(SearchSessionFailureReason.IncompatibleCursor, "Cursor does not belong to this session, query, sort, generation, index, or ranking identity.");
+            if (decoded.After.DocId >= operation.State.Searcher.Stats.TotalDocCount)
+                throw new SearchSessionException(SearchSessionFailureReason.IncompatibleCursor, "Cursor document is outside the retained snapshot.");
             var actual = operation.State.Searcher.CaptureCursorSortValues(decoded.After, effectiveSorts);
             if (!actual.SequenceEqual(decoded.SortValues))
                 throw new SearchSessionException(SearchSessionFailureReason.IncompatibleCursor, "Cursor sort values do not match the retained snapshot.");

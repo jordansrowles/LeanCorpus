@@ -42,6 +42,21 @@ public sealed class BbqV3RetrievalTests : IClassFixture<TestDirectoryFixture>
             detail => detail.Description.Contains("shortlistSize=5", StringComparison.Ordinal));
         Assert.Contains(bbqSearcher.Explain(explicitZero, 0)!.Details,
             detail => detail.Description.Contains("shortlistSize=5", StringComparison.Ordinal));
+        // The search does what the explanation says: always as with three, and not always as with one.
+        bool differs = false;
+        for (int seed = 100; seed < 130; seed++)
+        {
+            float[] vector = BuildVector(seed);
+            foreach (IndexSearcher searcher in new[] { bbqSearcher, bbqFlatSearcher })
+            {
+                ScoreDoc[] Found(int? factor) => searcher.Search(factor is { } value
+                    ? new VectorQuery("embedding", vector, topK: 5, efSearch: 64, oversamplingFactor: value)
+                    : new VectorQuery("embedding", vector, topK: 5, efSearch: 64), 5, TestContext.Current.CancellationToken).ScoreDocs;
+                Assert.Equal(Found(3), Found(null));
+                differs |= !Found(1).SequenceEqual(Found(null));
+            }
+        }
+        Assert.True(differs);
     }
 
     [Fact(DisplayName = "BBQ v3: Final ranking and scores use decoded canonical Int8 vectors")]
@@ -107,6 +122,18 @@ public sealed class BbqV3RetrievalTests : IClassFixture<TestDirectoryFixture>
         Assert.NotEmpty(results.ScoreDocs);
         Assert.DoesNotContain(results.ScoreDocs, static hit => hit.DocId == 12);
         Assert.All(results.ScoreDocs, static hit => Assert.InRange(hit.DocId, 0, 79));
+        // Without the filter other documents are nearest for some of these vectors.
+        var unfiltered = new HashSet<int>();
+        for (int seed = 200; seed < 220; seed++)
+        {
+            ScoreDoc[] Found(Query? filter) => searcher.Search(new VectorQuery("embedding", BuildVector(seed), topK: 5, efSearch: 64, filter: filter), 5, TestContext.Current.CancellationToken).ScoreDocs;
+            unfiltered.UnionWith(Found(null).Select(static hit => hit.DocId));
+            ScoreDoc[] filtered = Found(new TermQuery("category", "keep"));
+            Assert.Equal(5, filtered.Length);
+            Assert.All(filtered, static hit => Assert.InRange(hit.DocId, 0, 79));
+            Assert.DoesNotContain(filtered, static hit => hit.DocId == 12);
+        }
+        Assert.Contains(unfiltered, static document => document >= 80);
     }
 
     private string SubDir(string name)

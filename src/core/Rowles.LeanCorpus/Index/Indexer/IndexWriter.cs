@@ -2,16 +2,10 @@
 using System.Threading.Channels;
 using System.Runtime.ExceptionServices;
 using Rowles.LeanCorpus.Analysis.Analysers;
-using Rowles.LeanCorpus.Codecs.StoredFields;
-using Rowles.LeanCorpus.Diagnostics;
-using Rowles.LeanCorpus.Codecs.Vectors;
 using Rowles.LeanCorpus.Document;
-using Rowles.LeanCorpus.Document.Fields;
 using Rowles.LeanCorpus.Index.Backup;
 using Rowles.LeanCorpus.Index.Compatibility;
-using Rowles.LeanCorpus.Index.Segment;
 using Rowles.LeanCorpus.Search;
-using Rowles.LeanCorpus.Search.Queries;
 using Rowles.LeanCorpus.Store;
 
 namespace Rowles.LeanCorpus.Index.Indexer;
@@ -34,7 +28,8 @@ public sealed partial class IndexWriter : IDisposable
     private readonly Dictionary<string, int> _vectorDimensions = new(StringComparer.Ordinal);
     private readonly HashSet<string> _documentVectorFields = new(StringComparer.Ordinal);
 
-    // --- Commit state ---
+    #region Commit state
+
     private long _nextSequenceNumber;
     private int _nextSegmentOrdinal;
     private int _publishedGeneration;
@@ -53,7 +48,9 @@ public sealed partial class IndexWriter : IDisposable
     private readonly SegmentDeleteFilters _segmentDeleteFilters = new();
     private readonly Dictionary<string, int> _fieldOrdinals = new(StringComparer.Ordinal);
 
-    // --- Backpressure state ---
+    #endregion
+
+    // Backpressure state
     private SemaphoreSlim? _backpressureSemaphore;
     private SemaphoreSlim? _blockAdmissionGate;
     private int _flushElection;
@@ -61,7 +58,8 @@ public sealed partial class IndexWriter : IDisposable
     private long _activeDwptBytes;
     private long _pendingFlushBytes;
 
-    // --- Merge state ---
+    #region Merge state
+
     private Task? _mergeTask;
     private readonly List<Task> _mergeTasks = [];
     private readonly HashSet<string> _reservedMergeSegments = new(StringComparer.Ordinal);
@@ -73,17 +71,20 @@ public sealed partial class IndexWriter : IDisposable
     private readonly Lock _mergeLock = new();
     private readonly Lock _mergeIoLock = new();
 
-    // --- Snapshot state ---
+    #endregion
+
+    // Snapshot state
     private readonly List<IndexSnapshot> _heldSnapshots = [];
 
-    // --- DWPT state ---
+    // DWPT state
     private DocumentsWriterPerThread[]? _dwptPool;
 
-    // --- Detached flush state ---
+    // Detached flush state
     private readonly FlushCoordinator _flushCoordinator;
     private int _activeFlushCount;
 
-    // --- Async write channel ---
+    #region Async write channel
+
     private readonly Lock _asyncWriteLock = new();
     private Channel<AsyncWriteCommand>? _asyncWriteChannel;
     private Task? _asyncWriteConsumer;
@@ -91,11 +92,15 @@ public sealed partial class IndexWriter : IDisposable
     private readonly Action? _beforeAsyncConsumerExit;
     private int _queuedAsyncWrites;
 
+    #endregion
+
     private readonly Lock _writeLock = new();
     private readonly Lock _disposeLock = new();
     private readonly OperationDrain _indexingOperations = new();
     private int _disposed;      // 0 = resources remain owned, 1 = teardown completed
+
     private int _closing;       // 0 = open, 1 = Dispose has started draining (prevents TOCTOU)
+
     private int _indexingFailed;
     private int _failureReconciliationOwner;
     private Exception? _indexingFailure;
@@ -730,38 +735,6 @@ public sealed partial class IndexWriter : IDisposable
         }, "dispose-write-lock-handle");
     }
 
-    private Exception? WaitForAsyncWriteConsumer()
-    {
-        Task? consumer;
-        lock (_asyncWriteLock)
-            consumer = _asyncWriteConsumer;
-
-        if (consumer is null)
-            return null;
-
-        bool stopped;
-        try
-        {
-            stopped = consumer.Wait(DisposeTimeout, CancellationToken.None);
-        }
-        catch (AggregateException ex) when (consumer.IsCompleted)
-        {
-            // The consumer has relinquished its resources even when faulted.
-            // Shutdown must still release the writer's exclusive file lock.
-            return ex;
-        }
-        if (!stopped)
-        {
-            throw new TimeoutException(
-                $"IndexWriter.Dispose timed out after {DisposeTimeout.TotalSeconds:0.###} seconds " +
-                "waiting for the asynchronous write consumer to stop; " +
-                $"state=Closing, activeOperations={_indexingOperations.ActiveCount}, " +
-                $"queuedCommands={GetQueuedAsyncWriteCount()}, consumer={GetAsyncConsumerState()}, " +
-                $"channelCompleted={_asyncWriteChannel?.Reader.Completion.IsCompleted}.");
-        }
-        return null;
-    }
-
     private static void CaptureDisposeFailure(ref Exception? failure, Action action, string operation)
     {
         try
@@ -843,154 +816,6 @@ public sealed partial class IndexWriter : IDisposable
             "The writer is unusable after an unrecoverable failure. Dispose the writer and reopen from the last commit.",
             Volatile.Read(ref _indexingFailure));
 
-    internal void ValidateDocument(LeanDocument doc)
-    {
-        ArgumentNullException.ThrowIfNull(doc);
-        VectorCodecFiles.EnsureCanCreate(_config.VectorQuantisation);
-        _config.Schema?.Validate(doc);
-        ValidateAnalysisIdentities(doc);
-    }
-
-    /// <summary>
-    /// Rejects a document before any mutation when one of its analysed fields would change analysis
-    /// identity (ADR051), so the rejection leaves the writer usable.
-    /// </summary>
-    private void ValidateAnalysisIdentities(LeanDocument doc)
-    {
-        var fields = doc.Fields;
-        for (int i = 0; i < fields.Count; i++)
-        {
-            if (fields[i] is TextField text)
-                AnalysisIdentities.EnsureField(text.Name);
-        }
-    }
-
-    internal void ValidateDocuments(IReadOnlyList<LeanDocument> documents)
-    {
-        VectorCodecFiles.EnsureCanCreate(_config.VectorQuantisation);
-        if (_config.Schema is not { } schema)
-        {
-            for (int i = 0; i < documents.Count; i++)
-            {
-                ArgumentNullException.ThrowIfNull(documents[i]);
-                ValidateAnalysisIdentities(documents[i]);
-            }
-            return;
-        }
-
-        for (int i = 0; i < documents.Count; i++)
-        {
-            ArgumentNullException.ThrowIfNull(documents[i]);
-            schema.Validate(documents[i]);
-            ValidateAnalysisIdentities(documents[i]);
-        }
-    }
-
-    /// <summary>
-    /// Reserves vector dimensions only after DWPT-local token preflight has succeeded.
-    /// The complete document or block is checked before a new field dimension is recorded.
-    /// </summary>
-    internal void ValidateVectorDimensions(LeanDocument document)
-    {
-        string? fieldName = null;
-        int dimension = 0;
-        Dictionary<string, int>? incoming = null;
-        foreach (var field in document.Fields)
-        {
-            if (field is not VectorField vector)
-                continue;
-            VectorField.EnsureFinite(vector.Value.Span);
-            if (fieldName is null)
-            {
-                fieldName = vector.Name;
-                dimension = vector.Value.Length;
-                continue;
-            }
-
-            incoming ??= new Dictionary<string, int>(StringComparer.Ordinal) { [fieldName] = dimension };
-            if (incoming.TryGetValue(vector.Name, out int existing) && existing != vector.Value.Length)
-                throw new ArgumentException($"Vector field '{vector.Name}' has inconsistent dimensions within one document.", nameof(document));
-            incoming[vector.Name] = vector.Value.Length;
-        }
-        if (fieldName is null)
-            return;
-        ValidateIncomingVectorDimensions(incoming ?? new Dictionary<string, int>(1, StringComparer.Ordinal) { [fieldName] = dimension });
-    }
-
-    internal void ValidateVectorDimensions(IEnumerable<LeanDocument> documents)
-    {
-        Dictionary<string, int>? incoming = null;
-        foreach (var document in documents)
-        {
-            foreach (var field in document.Fields)
-            {
-                if (field is not VectorField vector)
-                    continue;
-                VectorField.EnsureFinite(vector.Value.Span);
-                incoming ??= new Dictionary<string, int>(StringComparer.Ordinal);
-                if (incoming.TryGetValue(vector.Name, out int existing) && existing != vector.Value.Length)
-                    throw new ArgumentException($"Vector field '{vector.Name}' has inconsistent dimensions within one admission batch.", nameof(documents));
-                incoming[vector.Name] = vector.Value.Length;
-            }
-        }
-        if (incoming is not null)
-            ValidateIncomingVectorDimensions(incoming);
-    }
-
-    private void ValidateIncomingVectorDimensions(Dictionary<string, int> incoming)
-    {
-        VectorCodecFiles.EnsureCanCreate(_config.VectorQuantisation);
-
-        lock (_vectorDimensionLock)
-        {
-            EnsureVectorDimensionsMatch(incoming);
-            foreach (var (fieldName, dimension) in incoming)
-            {
-                _vectorDimensions.TryAdd(fieldName, dimension);
-                _documentVectorFields.Add(fieldName);
-            }
-        }
-    }
-
-    /// <summary>
-    /// Forgets the vector fields that only a rolled-back import had. A field that any document used stays, because that
-    /// document can still be buffered. Call after the segments were rolled back.
-    /// </summary>
-    internal void ReleaseRolledBackVectorDimensions()
-    {
-        lock (_vectorDimensionLock)
-        {
-            var used = _committedSegments
-                .SelectMany(static segment => segment.VectorFields, static (_, field) => field.FieldName)
-                .Concat(_documentVectorFields)
-                .ToHashSet(StringComparer.Ordinal);
-            foreach (string field in _vectorDimensions.Keys.Where(field => !used.Contains(field)).ToList())
-                _vectorDimensions.Remove(field);
-        }
-    }
-
-    private void EnsureImportedVectorDimensionsMatch(Dictionary<string, int> incoming)
-    {
-        EnsureVectorDimensionsMatch(incoming);
-        foreach (var segment in _committedSegments)
-        {
-            foreach (var field in segment.VectorFields)
-            {
-                if (incoming.TryGetValue(field.FieldName, out int dimension) && dimension != field.Dimension)
-                    throw new ArgumentException($"Imported vector field '{field.FieldName}' conflicts with an existing segment's dimension {field.Dimension}.");
-            }
-        }
-    }
-
-    private void EnsureVectorDimensionsMatch(Dictionary<string, int> incoming)
-    {
-        foreach (var (fieldName, dimension) in incoming)
-        {
-            if (_vectorDimensions.TryGetValue(fieldName, out int existingDimension) && existingDimension != dimension)
-                throw new ArgumentException($"Vector field '{fieldName}' has dimension {dimension}, but the index requires {existingDimension}.");
-        }
-    }
-
     /// <summary>
     /// Per-document check, so it reads counters without locking: the committed segment count (an
     /// atomic read of the list size, which may lag one mutation), the published pending flush count
@@ -1039,376 +864,4 @@ public sealed partial class IndexWriter : IDisposable
         _config.Metrics.RecordWriterMemory(bytes, Volatile.Read(ref _pendingFlushBytes), _deleteQueue.Count * 96L);
         return bytes;
     }
-
-    // --- Async write channel types and consumer ---
-    private enum AsyncWriteKind { Single, Batch, ConcurrentBatch, Block }
-    private readonly record struct AsyncWriteCommand(
-        object Payload, AsyncWriteKind Kind, TaskCompletionSource Tcs)
-    {
-        /// <summary>Admission request timestamp, or zero when async indexing diagnostics are disabled.</summary>
-        public long RequestedTimestamp { get; init; }
-
-        public int DocumentCount => Kind == AsyncWriteKind.Single ? 1 : ((IReadOnlyList<LeanDocument>)Payload).Count;
-    }
-
-    private Channel<AsyncWriteCommand> EnsureAsyncWriteChannel()
-    {
-        lock (_asyncWriteLock)
-        {
-            if (Volatile.Read(ref _disposed) != 0 || Volatile.Read(ref _closing) != 0)
-                throw new ObjectDisposedException(nameof(IndexWriter), "The writer is shutting down.");
-
-            if (_asyncWriteChannel is not null)
-                return _asyncWriteChannel;
-
-            int channelCapacity = _config.MaxQueuedDocs > 0 ? _config.MaxQueuedDocs : 4096;
-            var channel = Channel.CreateBounded<AsyncWriteCommand>(new BoundedChannelOptions(channelCapacity)
-            {
-                SingleWriter = false, SingleReader = true, FullMode = BoundedChannelFullMode.Wait
-            });
-            _asyncWriteChannel = channel;
-            _asyncWriteAvailable = new AutoResetEvent(false);
-            _asyncWriteConsumer = Task.Factory.StartNew(
-                RunAsyncWriteLoop,
-                CancellationToken.None,
-                TaskCreationOptions.LongRunning,
-                TaskScheduler.Default);
-            return channel;
-        }
-    }
-
-    private void CompleteAsyncWrites()
-    {
-        lock (_asyncWriteLock)
-        {
-            _asyncWriteChannel?.Writer.TryComplete();
-            _asyncWriteAvailable?.Set();
-        }
-    }
-
-    private async ValueTask EnqueueAsyncWrite(AsyncWriteCommand command, CancellationToken cancellationToken)
-    {
-        if (OperatingSystem.IsBrowser())
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            // A streaming source can suspend between entering the operation and admitting a batch.
-            _config.ValidatePlatform();
-            if (AsyncIndexingDiagnostics.IsEnabled)
-            {
-                command = command with { RequestedTimestamp = System.Diagnostics.Stopwatch.GetTimestamp() };
-                AsyncIndexingDiagnostics.RecordAdmission(command.DocumentCount);
-                AsyncIndexingDiagnostics.RecordDequeued(command.RequestedTimestamp, command.DocumentCount);
-            }
-            try
-            {
-                NotifySyncPoint(WriterSyncPoint.AsyncCommandAdmitted, command.DocumentCount);
-                ProcessAsyncWriteCommand(command);
-                command.Tcs.TrySetResult();
-            }
-            catch (Exception error) { command.Tcs.TrySetException(error); }
-            finally { AsyncIndexingDiagnostics.RecordCompleted(command.RequestedTimestamp); }
-            return;
-        }
-        try
-        {
-            var writer = EnsureAsyncWriteChannel().Writer;
-            if (!AsyncIndexingDiagnostics.IsEnabled)
-            {
-                await writer.WriteAsync(command, cancellationToken).ConfigureAwait(false);
-            }
-            else
-            {
-                command = command with { RequestedTimestamp = System.Diagnostics.Stopwatch.GetTimestamp() };
-                var write = writer.WriteAsync(command, cancellationToken);
-                if (write.IsCompleted)
-                {
-                    write.GetAwaiter().GetResult();
-                }
-                else
-                {
-                    AsyncIndexingDiagnostics.RecordProducerWaitStarted();
-                    try
-                    {
-                        await write.ConfigureAwait(false);
-                    }
-                    finally
-                    {
-                        AsyncIndexingDiagnostics.RecordProducerWaitEnded();
-                    }
-                }
-                AsyncIndexingDiagnostics.RecordAdmission(command.DocumentCount);
-            }
-            NotifySyncPoint(WriterSyncPoint.AsyncCommandAdmitted, command.DocumentCount);
-            Interlocked.Increment(ref _queuedAsyncWrites);
-            _asyncWriteAvailable!.Set();
-        }
-        catch (ChannelClosedException) when (IsClosing)
-        {
-            throw new ObjectDisposedException(nameof(IndexWriter), "The writer is shutting down.");
-        }
-    }
-
-    private void RunAsyncWriteLoop()
-    {
-        Channel<AsyncWriteCommand> channel;
-        lock (_asyncWriteLock)
-            channel = _asyncWriteChannel ?? throw new InvalidOperationException("Async write channel was not initialised.");
-
-        var reader = channel.Reader;
-        // This dedicated thread must be able to wake without a ThreadPool
-        // continuation completing a ValueTask-to-Task bridge. Producers retain
-        // asynchronous bounded-channel admission and command completion.
-        while (true)
-        {
-            while (reader.TryRead(out var cmd))
-            {
-                Interlocked.Decrement(ref _queuedAsyncWrites);
-                if (Volatile.Read(ref _closing) != 0 || Volatile.Read(ref _disposed) != 0)
-                {
-                    cmd.Tcs.TrySetException(new ObjectDisposedException(nameof(IndexWriter)));
-                    continue;
-                }
-                AsyncIndexingDiagnostics.RecordDequeued(cmd.RequestedTimestamp, cmd.DocumentCount);
-                try
-                {
-                    ProcessAsyncWriteCommand(cmd);
-                    AsyncIndexingDiagnostics.RecordCompleted(cmd.RequestedTimestamp);
-                    cmd.Tcs.TrySetResult();
-                }
-                catch (Exception ex)
-                {
-                    AsyncIndexingDiagnostics.RecordCompleted(cmd.RequestedTimestamp);
-                    cmd.Tcs.TrySetException(ex);
-                }
-            }
-            if (reader.Completion.IsCompleted)
-                break;
-            _asyncWriteAvailable!.WaitOne();
-        }
-        _beforeAsyncConsumerExit?.Invoke();
-    }
-
-    private int GetQueuedAsyncWriteCount() => Math.Max(0, Volatile.Read(ref _queuedAsyncWrites));
-
-    private string GetAsyncConsumerState()
-    {
-        lock (_asyncWriteLock)
-            return _asyncWriteConsumer is null ? "not-started" : _asyncWriteConsumer.Status.ToString();
-    }
-
-    private void ProcessAsyncWriteCommand(AsyncWriteCommand cmd)
-    {
-        if (Volatile.Read(ref _closing) != 0 || Volatile.Read(ref _disposed) != 0)
-            throw new ObjectDisposedException(nameof(IndexWriter));
-        switch (cmd.Kind)
-        {
-            case AsyncWriteKind.Single:
-                AddDocument((LeanDocument)cmd.Payload);
-                break;
-            case AsyncWriteKind.Batch:
-                AddDocuments((IReadOnlyList<LeanDocument>)cmd.Payload);
-                break;
-            case AsyncWriteKind.ConcurrentBatch:
-                DwptManager.AddDocumentsConcurrentOperationOwned(this, (IReadOnlyList<LeanDocument>)cmd.Payload);
-                break;
-            case AsyncWriteKind.Block:
-                AddDocumentBlock((IReadOnlyList<LeanDocument>)cmd.Payload);
-                break;
-        }
-    }
-    /// <summary>Gets the latest locally published commit generation.</summary>
-    public int CurrentCommitGeneration => Volatile.Read(ref _publishedGeneration);
-
-    /// <summary>Gets the content token for the latest locally published commit.</summary>
-    public long CurrentContentToken => Volatile.Read(ref _publishedContentToken);
-
-    internal void RecordPublication(int generation)
-    {
-        Volatile.Write(ref _publishedContentToken, _contentToken);
-        Volatile.Write(ref _publishedGeneration, generation);
-    }
-
-    /// <summary>
-    /// Gets a bounded breakdown of this writer's most recent commit-publishing operation: phase
-    /// timings, durability candidates and persistence requests, directory barrier results,
-    /// compound packing and the reopen durability baseline. <see langword="null"/> until the first
-    /// <see cref="Commit"/>, <see cref="PrepareCommit"/>, compaction or forced merge. A failed
-    /// operation is reported with the evidence of the phases it completed.
-    /// </summary>
-    public Diagnostics.CommitDiagnostics? LastCommitDiagnostics => Volatile.Read(ref _lastCommitDiagnostics);
-
-    private Diagnostics.CommitDiagnostics? _lastCommitDiagnostics;
-    private IReadOnlyList<Diagnostics.StoreCheckpointRecord> _lastCommitCheckpoints = [];
-
-    /// <summary>
-    /// Captures a point-in-time view of this writer's Store state: the directory snapshot, the last
-    /// commit diagnostics, the reopen durability baseline and, when <see cref="IndexWriterConfig.StoreTraceLevel"/>
-    /// keeps one, the bounded Store trace. Capturing is observational and does no filesystem work
-    /// while Store locks are held.
-    /// </summary>
-    /// <param name="options">What to include. File names and paths are omitted by default.</param>
-    public Diagnostics.StoreDiagnosticSnapshot CaptureStoreDiagnostics(Diagnostics.StoreSnapshotOptions? options = null)
-    {
-        var snapshot = _directory.CaptureDiagnostics(options);
-        var (trace, dropped) = Trace?.Snapshot() ?? ([], 0);
-        return snapshot with
-        {
-            LastCommit = LastCommitDiagnostics,
-            DurabilityBaseline = DurabilityBaseline,
-            Trace = trace,
-            DroppedTraceEvents = dropped,
-        };
-    }
-
-    /// <summary>The bounded Store trace, or <see langword="null"/> at <see cref="Diagnostics.StoreTraceLevel.Summary"/>.</summary>
-    internal Diagnostics.StoreTrace? Trace => _storeTrace;
-
-    private Diagnostics.StoreTrace? _storeTrace;
-
-    /// <summary>The writer's running compound packing totals (flushes and merges).</summary>
-    internal Diagnostics.CompoundPackAccumulator CompoundPacks { get; } = new();
-
-    /// <summary>The pack totals when the previous commit-publishing operation finished.</summary>
-    internal Diagnostics.CompoundPackTotals PackTotalsAtLastOperation { get; set; }
-
-    /// <summary>The commit-publishing operation in progress, owned by the write lock holder.</summary>
-    internal Diagnostics.CommitDiagnosticsContext? ActiveCommit { get; set; }
-
-    /// <summary>The reopen durability baseline established when the writer opened its index.</summary>
-    internal Diagnostics.DurabilityBaselineDiagnostics DurabilityBaseline { get; set; } =
-        new(OpenedGeneration: -1, Required: false, FilesExamined: 0, FilesRegistered: 0, ConsumedByOperation: false);
-
-    /// <summary>Whether a durable commit has yet to persist the reopen durability baseline.</summary>
-    internal bool DurabilityBaselinePending { get; set; }
-
-    /// <summary>Checkpoints reached by the most recent commit-publishing operation, in order.</summary>
-    internal IReadOnlyList<Diagnostics.StoreCheckpointRecord> LastCommitCheckpoints => Volatile.Read(ref _lastCommitCheckpoints);
-
-    internal void PublishCommitDiagnostics(
-        Diagnostics.CommitDiagnostics diagnostics,
-        IReadOnlyList<Diagnostics.StoreCheckpointRecord> checkpoints)
-    {
-        Volatile.Write(ref _lastCommitCheckpoints, checkpoints);
-        Volatile.Write(ref _lastCommitDiagnostics, diagnostics);
-    }
-
-    internal MMapDirectory Directory => _directory;
-    internal IndexWriterConfig Config => _config;
-    internal IAnalyser DefaultAnalyser => _defaultAnalyser;
-    internal Lock WriteLock => _writeLock;
-    internal CancellationTokenSource MergeCts => _mergeCts;
-    internal Lock MergeLock => _mergeLock;
-    internal Lock MergeIoLock => _mergeIoLock;
-
-    // --- Internal accessors for mutable scalars (managers need ref access) ---
-    internal ref long NextSequenceNumberMut => ref _nextSequenceNumber;
-    /// <summary>
-    /// Reserves one globally unique segment ordinal. Every segment-producing
-    /// path uses this allocator so detached flushes cannot collide with merges.
-    /// </summary>
-    internal int ReserveSegmentOrdinal()
-        => Interlocked.Increment(ref _nextSegmentOrdinal) - 1;
-
-    /// <summary>
-    /// Reserves a contiguous globally unique ordinal range and returns its start.
-    /// </summary>
-    internal int ReserveSegmentOrdinalRange(int count)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);
-        return Interlocked.Add(ref _nextSegmentOrdinal, count) - count;
-    }
-
-    /// <summary>Initialises ordinal allocation while reopening an index.</summary>
-    internal void InitialiseNextSegmentOrdinal(int nextOrdinal)
-        => Volatile.Write(ref _nextSegmentOrdinal, nextOrdinal);
-    internal ref int CommitGeneration => ref _commitGeneration;
-    internal ref long ContentToken => ref _contentToken;
-    internal ref bool ContentChangedSinceCommit => ref _contentChangedSinceCommit;
-    internal ref int PreparedGeneration => ref _preparedGeneration;
-    internal ref long PreparedContentToken => ref _preparedContentToken;
-    internal ref long PreparedRollbackContentToken => ref _preparedRollbackContentToken;
-    /// <summary>The published segments to return to when the prepared commit is rolled back.</summary>
-    internal ref List<SegmentInfo>? PreparedSegments => ref _preparedSegments;
-    /// <summary>The segments of the prepared commit as they were then. Any other segment was added after preparing.</summary>
-    internal IReadOnlyList<SegmentInfo> StagedSegments { get; set; } = [];
-    /// <summary>Segments this writer opened, or whose files it has recorded as checked. Guarded by the write lock.</summary>
-    internal HashSet<string> CheckedSegmentIds { get; } = new(StringComparer.Ordinal);
-    internal ref int FlushElection => ref _flushElection;
-    internal ref int SemaphoreSlotsHeld => ref _semaphoreSlotsHeld;
-    internal ref long ActiveDwptBytes => ref _activeDwptBytes;
-    internal ref long PendingFlushBytes => ref _pendingFlushBytes;
-    internal ref Task? MergeTask => ref _mergeTask;
-    internal List<Task> MergeTasks => _mergeTasks;
-    internal HashSet<string> ReservedMergeSegments => _reservedMergeSegments;
-    /// <summary>Total bytes of segments reserved by scheduled merges; updated with <see cref="Interlocked"/>.</summary>
-    internal long ReservedMergeBytes;
-    /// <summary>Background merges scheduled and not yet finished; bounds <see cref="IndexWriterConfig.MaxConcurrentMerges"/>.</summary>
-    internal int RunningMergeCount;
-    /// <summary>The numbers that the segments of this writer give their stored fields.</summary>
-    internal readonly StoredFieldNumbering StoredFieldNumbering = new();
-    /// <summary>Operations that wait until no merge is running. Guarded by <see cref="MergeLock"/>; no merge starts while there are any.</summary>
-    internal int MergeWaiterCount;
-    internal HashSet<string> ObsoleteMergeSegments => _obsoleteMergeSegments;
-
-    /// <summary>The segments that <see cref="GetNrtSegments"/> returned since the last commit. The write lock guards it.</summary>
-    internal HashSet<string> HandedOutSegments { get; } = new(StringComparer.Ordinal);
-    /// <summary>Merge outputs adopted since the last published commit; guarded by the write lock.</summary>
-    internal HashSet<string> UnpublishedMergeOutputs => _unpublishedMergeOutputs;
-    internal int ResolvedIndexingConcurrency => _resolvedIndexingConcurrency;
-
-    internal List<SegmentInfo> CommittedSegments => _committedSegments;
-
-    /// <summary>Records and enforces each analysed field's analysis identity (ADR051).</summary>
-    internal AnalysisIdentityTracker AnalysisIdentities { get; set; } = null!;
-
-    internal List<DeleteTerm> PendingDeletes => _deleteQueue.GetOrderedList();
-    internal PendingDeleteQueue DeleteQueue => _deleteQueue;
-    internal AdmissionSequence AdmissionSequence => _admissionSequence;
-    internal SegmentDeleteFilters SegmentDeleteFilters => _segmentDeleteFilters;
-    /// <summary>Returns or creates a compact field ordinal for the given field name.</summary>
-    internal int GetFieldOrdinal(string fieldName)
-    {
-        if (!_fieldOrdinals.TryGetValue(fieldName, out int ordinal))
-        {
-            ordinal = _fieldOrdinals.Count;
-            _fieldOrdinals[fieldName] = ordinal;
-        }
-        return ordinal;
-    }
-    internal Dictionary<string, int> FieldOrdinals => _fieldOrdinals;
-    internal List<IndexSnapshot> HeldSnapshots => _heldSnapshots;
-    internal DocumentsWriterPerThread[]? DwptPool { get => _dwptPool; set => _dwptPool = value; }
-    internal SemaphoreSlim? BackpressureSemaphore => _backpressureSemaphore;
-
-    /// <summary>
-    /// Serialises multi-permit acquisition for document blocks. Without it, concurrent blocks
-    /// can each hold part of the admission permits while none can complete (#166).
-    /// </summary>
-    internal SemaphoreSlim? BlockAdmissionGate => _blockAdmissionGate;
-    internal SemaphoreSlim? BackpressureSemaphoreForTests => _backpressureSemaphore;
-
-    internal CancellationToken ShutdownToken => _shutdownToken;
-    internal bool IsClosing => Volatile.Read(ref _closing) != 0;
-
-    internal bool WriteLockOwned => Volatile.Read(ref _writeLockReleased) == 0;
-    internal int ActiveMergeCount { get { lock (_mergeLock) return _mergeTasks.Count(static task => !task.IsCompleted); } }
-    /// <summary>Gets or sets how long disposal waits for running operations before it fails. For tests.</summary>
-    internal TimeSpan DisposeTimeout { get; set; }
-
-    internal bool DisposalCompleted => Volatile.Read(ref _disposed) != 0;
-
-    internal bool IsFaulted => Volatile.Read(ref _indexingFailed) != 0;
-
-    internal Exception? IndexingFailure => Volatile.Read(ref _indexingFailure);
-    internal int InFlightIndexingOperationsForTests => _indexingOperations.ActiveCount;
-    internal bool AsyncWriteConsumerStartedForTests
-    {
-        get
-        {
-            lock (_asyncWriteLock)
-                return _asyncWriteConsumer is not null;
-        }
-    }
-    internal FlushCoordinator FlushCoordinator => _flushCoordinator;
-    internal ref int ActiveFlushCount => ref _activeFlushCount;
 }

@@ -38,7 +38,7 @@ public sealed class PhraseQueryScaleTests : IClassFixture<TestDirectoryFixture>
     {
         const int docCount = 1000;
         const string targetPhrase = "quick brown fox";
-        int expectedHits = 0;
+        var expected = new List<int>();
 
         var dir = new MMapDirectory(SubDir("phrase_1k"));
         using (var writer = new IndexWriter(dir, new IndexWriterConfig()))
@@ -52,7 +52,12 @@ public sealed class PhraseQueryScaleTests : IClassFixture<TestDirectoryFixture>
                 if (i % 50 == 0)
                 {
                     doc.Add(new TextField("body", targetPhrase));
-                    expectedHits++;
+                    expected.Add(i);
+                }
+                else if (i % 50 == 1)
+                {
+                    // The same words, but not as the query wants them.
+                    doc.Add(new TextField("body", "quick fox brown"));
                 }
                 else
                 {
@@ -65,10 +70,10 @@ public sealed class PhraseQueryScaleTests : IClassFixture<TestDirectoryFixture>
         }
 
         using var searcher = new IndexSearcher(dir);
-        var results = searcher.Search(new PhraseQuery("body", "quick", "brown", "fox"), expectedHits + 10, TestContext.Current.CancellationToken);
+        var results = searcher.Search(new PhraseQuery("body", "quick", "brown", "fox"), expected.Count + 10, TestContext.Current.CancellationToken);
 
-        _output.WriteLine($"1K docs: expected {expectedHits} hits, got {results.TotalHits}");
-        Assert.Equal(expectedHits, results.TotalHits);
+        _output.WriteLine($"1K docs: expected {expected.Count} hits, got {results.TotalHits}");
+        results.AssertDocuments([.. expected]);
     }
 
     /// <summary>
@@ -79,7 +84,7 @@ public sealed class PhraseQueryScaleTests : IClassFixture<TestDirectoryFixture>
     {
         const int docCount = 5000;
         const string targetPhrase = "search engine optimisation";
-        int expectedHits = 0;
+        var expected = new List<int>();
 
         var dir = new MMapDirectory(SubDir("phrase_5k"));
         using (var writer = new IndexWriter(dir, new IndexWriterConfig()))
@@ -93,7 +98,12 @@ public sealed class PhraseQueryScaleTests : IClassFixture<TestDirectoryFixture>
                 if (i % 100 == 7)
                 {
                     doc.Add(new TextField("body", targetPhrase));
-                    expectedHits++;
+                    expected.Add(i);
+                }
+                else if (i % 100 == 8)
+                {
+                    // The same words, but not as the query wants them.
+                    doc.Add(new TextField("body", "search optimisation engine"));
                 }
                 else
                 {
@@ -106,10 +116,10 @@ public sealed class PhraseQueryScaleTests : IClassFixture<TestDirectoryFixture>
         }
 
         using var searcher = new IndexSearcher(dir);
-        var results = searcher.Search(new PhraseQuery("body", "search", "engine", "optimisation"), expectedHits + 10, TestContext.Current.CancellationToken);
+        var results = searcher.Search(new PhraseQuery("body", "search", "engine", "optimisation"), expected.Count + 10, TestContext.Current.CancellationToken);
 
-        _output.WriteLine($"5K docs: expected {expectedHits} hits, got {results.TotalHits}");
-        Assert.Equal(expectedHits, results.TotalHits);
+        _output.WriteLine($"5K docs: expected {expected.Count} hits, got {results.TotalHits}");
+        results.AssertDocuments([.. expected]);
     }
 
     /// <summary>
@@ -119,7 +129,7 @@ public sealed class PhraseQueryScaleTests : IClassFixture<TestDirectoryFixture>
     public void PhraseQuery_2WordPhrase_1500Docs_MatchesCorrectly()
     {
         const int docCount = 1500;
-        int expectedHits = 0;
+        var expected = new List<int>();
 
         var dir = new MMapDirectory(SubDir("phrase_2w_1500"));
         using (var writer = new IndexWriter(dir, new IndexWriterConfig()))
@@ -133,7 +143,12 @@ public sealed class PhraseQueryScaleTests : IClassFixture<TestDirectoryFixture>
                 if (i % 30 == 0)
                 {
                     doc.Add(new TextField("body", "hello world and more words"));
-                    expectedHits++;
+                    expected.Add(i);
+                }
+                else if (i % 30 == 1)
+                {
+                    // The same words, but not as the query wants them.
+                    doc.Add(new TextField("body", "world hello and hello more world"));
                 }
                 else
                 {
@@ -146,10 +161,10 @@ public sealed class PhraseQueryScaleTests : IClassFixture<TestDirectoryFixture>
         }
 
         using var searcher = new IndexSearcher(dir);
-        var results = searcher.Search(new PhraseQuery("body", "hello", "world"), expectedHits + 10, TestContext.Current.CancellationToken);
+        var results = searcher.Search(new PhraseQuery("body", "hello", "world"), expected.Count + 10, TestContext.Current.CancellationToken);
 
-        _output.WriteLine($"1.5K docs, 2-word phrase: expected {expectedHits} hits, got {results.TotalHits}");
-        Assert.Equal(expectedHits, results.TotalHits);
+        _output.WriteLine($"1.5K docs, 2-word phrase: expected {expected.Count} hits, got {results.TotalHits}");
+        results.AssertDocuments([.. expected]);
     }
 
     /// <summary>
@@ -159,7 +174,7 @@ public sealed class PhraseQueryScaleTests : IClassFixture<TestDirectoryFixture>
     public void SlopPhrase_1000Docs_MatchesWithinSlop()
     {
         const int docCount = 1000;
-        int expectedHits = 0;
+        var expected = new List<int>();
 
         var dir = new MMapDirectory(SubDir("slop_1k"));
         using (var writer = new IndexWriter(dir, new IndexWriterConfig()))
@@ -174,7 +189,12 @@ public sealed class PhraseQueryScaleTests : IClassFixture<TestDirectoryFixture>
                 {
                     // "quick" and "fox" are 2 positions apart (slop=2 should match)
                     doc.Add(new TextField("body", "the quick brown fox jumps"));
-                    expectedHits++;
+                    expected.Add(i);
+                }
+                else if (i % 40 == 1)
+                {
+                    // The same words, but not as the query wants them.
+                    doc.Add(new TextField("body", "the quick red and brown fox jumps"));
                 }
                 else
                 {
@@ -187,10 +207,10 @@ public sealed class PhraseQueryScaleTests : IClassFixture<TestDirectoryFixture>
         }
 
         using var searcher = new IndexSearcher(dir);
-        var results = searcher.Search(new PhraseQuery("body", 2, "quick", "fox"), expectedHits + 10, TestContext.Current.CancellationToken);
+        var results = searcher.Search(new PhraseQuery("body", 2, "quick", "fox"), expected.Count + 10, TestContext.Current.CancellationToken);
 
-        _output.WriteLine($"1K docs, slop phrase: expected {expectedHits} hits, got {results.TotalHits}");
-        Assert.Equal(expectedHits, results.TotalHits);
+        _output.WriteLine($"1K docs, slop phrase: expected {expected.Count} hits, got {results.TotalHits}");
+        results.AssertDocuments([.. expected]);
     }
 
     /// <summary>
@@ -201,7 +221,7 @@ public sealed class PhraseQueryScaleTests : IClassFixture<TestDirectoryFixture>
     {
         const int docsPerSegment = 1000;
         const int segmentCount = 3;
-        int expectedHits = 0;
+        var expected = new List<int>();
 
         var dir = new MMapDirectory(SubDir("phrase_multi_seg"));
         using (var writer = new IndexWriter(dir, new IndexWriterConfig { MaxBufferedDocs = docsPerSegment }))
@@ -217,7 +237,12 @@ public sealed class PhraseQueryScaleTests : IClassFixture<TestDirectoryFixture>
                     if (i % 100 == 0)
                     {
                         doc.Add(new TextField("body", "machine learning pipeline"));
-                        expectedHits++;
+                        expected.Add((seg * docsPerSegment) + i);
+                    }
+                    else if (i % 100 == 1)
+                    {
+                        // The same words, but not as the query wants them.
+                        doc.Add(new TextField("body", "learning machine for a learning pipeline"));
                     }
                     else
                     {
@@ -231,9 +256,10 @@ public sealed class PhraseQueryScaleTests : IClassFixture<TestDirectoryFixture>
         }
 
         using var searcher = new IndexSearcher(dir);
-        var results = searcher.Search(new PhraseQuery("body", "machine", "learning"), expectedHits + 10, TestContext.Current.CancellationToken);
+        var results = searcher.Search(new PhraseQuery("body", "machine", "learning"), expected.Count + 10, TestContext.Current.CancellationToken);
 
-        _output.WriteLine($"Multi-segment ({segmentCount}×{docsPerSegment}): expected {expectedHits} hits, got {results.TotalHits}");
-        Assert.Equal(expectedHits, results.TotalHits);
+        _output.WriteLine($"Multi-segment ({segmentCount}×{docsPerSegment}): expected {expected.Count} hits, got {results.TotalHits}");
+        results.AssertDocuments([.. expected]);
+        Assert.Equal([docsPerSegment, docsPerSegment, docsPerSegment], searcher.GetSegmentReaders().Select(static reader => reader.MaxDoc));
     }
 }

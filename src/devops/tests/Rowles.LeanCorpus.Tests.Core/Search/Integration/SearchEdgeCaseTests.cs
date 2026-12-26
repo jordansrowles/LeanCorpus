@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Tests.Core.Fixtures;
 using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Document.Fields;
 using Rowles.LeanCorpus.Index;
@@ -35,90 +36,47 @@ public sealed class SearchEdgeCaseTests : IClassFixture<TestDirectoryFixture>
         return path;
     }
 
-    // ── ConstantScoreQuery — wrapping various inner queries ─────────────────
+    #region ConstantScoreQuery — wrapping various inner queries
 
-    /// <summary>
-    /// Verifies the Constant Score Query: Wrapping Boolean Query All Matches Have Same Score scenario.
-    /// </summary>
     [Fact(DisplayName = "Constant Score Query: Wrapping Boolean Query All Matches Have Same Score")]
     public void ConstantScoreQuery_WrappingBooleanQuery_AllMatchesHaveSameScore()
     {
-        var dir = new MMapDirectory(SubDir("csq_bool"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
-        foreach (var text in new[] { "alpha beta", "alpha gamma", "beta gamma" })
-        {
-            var doc = new LeanDocument();
-            doc.Add(new TextField("body", text));
-            writer.AddDocument(doc);
-        }
-        writer.Commit();
-
-        using var searcher = new IndexSearcher(dir);
-        var boolQ = new BooleanQuery.Builder()
+        using var index = SearchIndex.OfTexts("alpha beta", "alpha gamma", "gamma delta", "beta gamma");
+        var either = new BooleanQuery.Builder()
             .Add(new TermQuery("body", "alpha"), Occur.Should)
             .Add(new TermQuery("body", "beta"), Occur.Should)
             .Build();
 
-        var results = searcher.Search(new ConstantScoreQuery(boolQ, 7.5f), 10, TestContext.Current.CancellationToken);
+        var results = index.Search(new ConstantScoreQuery(either, 7.5f));
 
-        _output.WriteLine($"ConstantScoreQuery(BooleanQuery) → {results.TotalHits} hits");
-        Assert.Equal(3, results.TotalHits);
-        Assert.All(results.ScoreDocs, sd =>
-        {
-            _output.WriteLine($"  DocId={sd.DocId} Score={sd.Score:F2}");
-            Assert.Equal(7.5f, sd.Score);
-        });
+        results.AssertDocuments(0, 1, 3);
+        Assert.All(results.ScoreDocs, static hit => Assert.Equal(7.5f, hit.Score));
     }
 
-    /// <summary>
-    /// Verifies the Constant Score Query: Wrapping Range Query All Matches Have Same Score scenario.
-    /// </summary>
     [Fact(DisplayName = "Constant Score Query: Wrapping Range Query All Matches Have Same Score")]
     public void ConstantScoreQuery_WrappingRangeQuery_AllMatchesHaveSameScore()
     {
-        var dir = new MMapDirectory(SubDir("csq_range"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
-        for (int i = 0; i < 5; i++)
-        {
-            var doc = new LeanDocument();
-            doc.Add(new NumericField("price", i * 10));
-            writer.AddDocument(doc);
-        }
-        writer.Commit();
+        using var index = SearchIndex.Of([.. Enumerable.Range(0, 5).Select(static i => SearchIndex.Document(new NumericField("price", i * 10)))]);
 
-        using var searcher = new IndexSearcher(dir);
-        var results = searcher.Search(new ConstantScoreQuery(new RangeQuery("price", 15, 35), 3.0f), 10, TestContext.Current.CancellationToken);
+        var results = index.Search(new ConstantScoreQuery(new RangeQuery("price", 15, 35), 3.0f));
 
-        _output.WriteLine($"ConstantScoreQuery(RangeQuery 15..35) → {results.TotalHits} hits");
-        Assert.Equal(2, results.TotalHits); // 20, 30
-        Assert.All(results.ScoreDocs, sd => Assert.Equal(3.0f, sd.Score));
+        results.AssertDocuments(2, 3);
+        Assert.All(results.ScoreDocs, static hit => Assert.Equal(3.0f, hit.Score));
     }
 
-    /// <summary>
-    /// Verifies the Constant Score Query: Wrapping Zero Result Query Returns Empty scenario.
-    /// </summary>
-    [Fact(DisplayName = "Constant Score Query: Wrapping Zero Result Query Returns Empty")]
+    [Fact(DisplayName = "Constant Score Query: Finds Nothing Where Its Query Finds Nothing")]
     public void ConstantScoreQuery_WrappingZeroResultQuery_ReturnsEmpty()
     {
-        var dir = new MMapDirectory(SubDir("csq_zero"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
-        var doc = new LeanDocument();
-        doc.Add(new TextField("body", "hello"));
-        writer.AddDocument(doc);
-        writer.Commit();
+        using var index = SearchIndex.OfTexts("hello");
 
-        using var searcher = new IndexSearcher(dir);
-        var results = searcher.Search(new ConstantScoreQuery(new TermQuery("body", "nonexistent"), 10f), 10, TestContext.Current.CancellationToken);
-
-        _output.WriteLine($"ConstantScoreQuery(zero result inner) → {results.TotalHits} hits");
-        Assert.Equal(0, results.TotalHits);
+        index.AssertFinds(new ConstantScoreQuery(new TermQuery("body", "hello"), 10f), 0);
+        index.AssertFinds(new ConstantScoreQuery(new TermQuery("body", "nonexistent"), 10f));
     }
 
-    // ── DisjunctionMaxQuery — with deleted documents ────────────────────────
+    #endregion
 
-    /// <summary>
-    /// Verifies the Disjunction Max Query: Deleted Docs Excluded From Results scenario.
-    /// </summary>
+    #region DisjunctionMaxQuery — with deleted documents
+
     [Fact(DisplayName = "Disjunction Max Query: Deleted Docs Excluded From Results")]
     public void DisjunctionMaxQuery_DeletedDocs_ExcludedFromResults()
     {
@@ -155,183 +113,75 @@ public sealed class SearchEdgeCaseTests : IClassFixture<TestDirectoryFixture>
         Assert.DoesNotContain(1, docIds);
     }
 
-    // ── SpanNearQuery — out-of-order matching ───────────────────────────────
+    #endregion
 
-    /// <summary>
-    /// Verifies the Span Near Query: In Order False Matches Reversed Terms scenario.
-    /// </summary>
+    #region SpanNearQuery — out-of-order matching
+
     [Fact(DisplayName = "Span Near Query: In Order False Matches Reversed Terms")]
     public void SpanNearQuery_InOrderFalse_MatchesReversedTerms()
     {
-        var dir = new MMapDirectory(SubDir("span_ooo"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
-        var doc = new LeanDocument();
-        doc.Add(new TextField("body", "the brown quick fox"));
-        writer.AddDocument(doc);
-        writer.Commit();
+        using var index = SearchIndex.OfTexts("the brown quick fox", "quick then brown", "brown one two three four quick", "quick fox");
 
-        using var searcher = new IndexSearcher(dir);
-        // "quick" appears after "brown" — with inOrder=false and enough slop, should match
-        var q = new SpanNearQuery(
+        index.AssertFinds(new SpanNearQuery(
             [new SpanTermQuery("body", "quick"), new SpanTermQuery("body", "brown")],
-            slop: 2, inOrder: false);
-        var results = searcher.Search(q, 10, TestContext.Current.CancellationToken);
-
-        _output.WriteLine($"SpanNearQuery inOrder=false (reversed terms) → {results.TotalHits} hits");
-        Assert.Equal(1, results.TotalHits);
+            slop: 2, inOrder: false), 0, 1);
     }
 
-    /// <summary>
-    /// Verifies the Span Near Query: In Order True Does Not Match Reversed Terms scenario.
-    /// </summary>
     [Fact(DisplayName = "Span Near Query: In Order True Does Not Match Reversed Terms")]
     public void SpanNearQuery_InOrderTrue_DoesNotMatchReversedTerms()
     {
-        var dir = new MMapDirectory(SubDir("span_inorder"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
-        var doc = new LeanDocument();
-        doc.Add(new TextField("body", "the brown quick fox"));
-        writer.AddDocument(doc);
-        writer.Commit();
+        using var index = SearchIndex.OfTexts("the brown quick fox", "quick then brown", "quick one two three four brown", "quick fox");
 
-        using var searcher = new IndexSearcher(dir);
-        // "quick" appears after "brown" — with inOrder=true, should NOT match
-        var q = new SpanNearQuery(
+        index.AssertFinds(new SpanNearQuery(
             [new SpanTermQuery("body", "quick"), new SpanTermQuery("body", "brown")],
-            slop: 2, inOrder: true);
-        var results = searcher.Search(q, 10, TestContext.Current.CancellationToken);
-
-        _output.WriteLine($"SpanNearQuery inOrder=true (reversed terms) → {results.TotalHits} hits");
-        Assert.Equal(0, results.TotalHits);
+            slop: 2, inOrder: true), 1);
     }
 
-    // ── WildcardQuery — leading wildcard ────────────────────────────────────
+    #endregion
 
-    /// <summary>
-    /// Verifies the Wildcard Query: Leading Wildcard Matches Suffix scenario.
-    /// </summary>
+    #region WildcardQuery — leading wildcard
+
     [Fact(DisplayName = "Wildcard Query: Leading Wildcard Matches Suffix")]
     public void WildcardQuery_LeadingWildcard_MatchesSuffix()
     {
-        var dir = new MMapDirectory(SubDir("wc_leading"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
-        foreach (var t in new[] { "running", "swimming", "coding", "testing" })
-        {
-            var doc = new LeanDocument();
-            doc.Add(new TextField("body", t));
-            writer.AddDocument(doc);
-        }
-        writer.Commit();
+        using var index = SearchIndex.OfTexts("running", "swimming", "coding", "planning", "testing", "planningly");
 
-        using var searcher = new IndexSearcher(dir);
-        var results = searcher.Search(new WildcardQuery("body", "*ning"), 10, TestContext.Current.CancellationToken);
-
-        _output.WriteLine($"WildcardQuery('*ning') → {results.TotalHits} hits");
-        // "running" and "swimming" end in "ning"... wait, only "running" ends in "ning"
-        // swimming ends in "mming", testing ends in "ting"
-        Assert.True(results.TotalHits >= 1,
-            $"Expected at least 1 doc matching '*ning', got {results.TotalHits}");
+        index.AssertFinds(new WildcardQuery("body", "*ning"), 0, 3);
+        index.AssertFinds(new WildcardQuery("body", "*xyz"));
     }
 
-    /// <summary>
-    /// Verifies the Wildcard Query: Leading Wildcard No Match Returns Empty scenario.
-    /// </summary>
-    [Fact(DisplayName = "Wildcard Query: Leading Wildcard No Match Returns Empty")]
-    public void WildcardQuery_LeadingWildcard_NoMatch_ReturnsEmpty()
-    {
-        var dir = new MMapDirectory(SubDir("wc_leading_nomatch"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
-        var doc = new LeanDocument();
-        doc.Add(new TextField("body", "hello"));
-        writer.AddDocument(doc);
-        writer.Commit();
+    #endregion
 
-        using var searcher = new IndexSearcher(dir);
-        var results = searcher.Search(new WildcardQuery("body", "*xyz"), 10, TestContext.Current.CancellationToken);
+    #region RegexpQuery — complex patterns
 
-        _output.WriteLine($"WildcardQuery('*xyz') → {results.TotalHits} hits");
-        Assert.Equal(0, results.TotalHits);
-    }
-
-    // ── RegexpQuery — complex patterns ──────────────────────────────────────
-
-    /// <summary>
-    /// Verifies the Regexp Query: Character Class Matches Vowel Only Terms scenario.
-    /// </summary>
     [Fact(DisplayName = "Regexp Query: Character Class Matches Vowel Only Terms")]
     public void RegexpQuery_CharacterClass_MatchesVowelOnlyTerms()
     {
-        var dir = new MMapDirectory(SubDir("rxq_charclass"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
-        foreach (var word in new[] { "aaa", "bee", "ooo", "cat", "dog" })
-        {
-            var doc = new LeanDocument();
-            doc.Add(new StringField("word", word));
-            writer.AddDocument(doc);
-        }
-        writer.Commit();
+        using var index = SearchIndex.OfValues("word", "aaa", "bee", "ooo", "cat", "dog");
 
-        using var searcher = new IndexSearcher(dir);
-        // Match terms consisting only of vowels
-        var results = searcher.Search(new RegexpQuery("word", "^[aeiou]+$"), 10, TestContext.Current.CancellationToken);
-
-        _output.WriteLine($"RegexpQuery('^[aeiou]+$') → {results.TotalHits} hits");
-        // "aaa" and "ooo" are all-vowel; "bee" has 'b'
-        Assert.Equal(2, results.TotalHits);
+        index.AssertFinds(new RegexpQuery("word", "^[aeiou]+$"), 0, 2);
     }
 
-    /// <summary>
-    /// Verifies the Regexp Query: Anchored Full Match Only Exact Term Matches scenario.
-    /// </summary>
     [Fact(DisplayName = "Regexp Query: Anchored Full Match Only Exact Term Matches")]
     public void RegexpQuery_AnchoredFullMatch_OnlyExactTermMatches()
     {
-        var dir = new MMapDirectory(SubDir("rxq_anchored"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
-        foreach (var word in new[] { "exact", "exactly", "inexact" })
-        {
-            var doc = new LeanDocument();
-            doc.Add(new StringField("word", word));
-            writer.AddDocument(doc);
-        }
-        writer.Commit();
+        using var index = SearchIndex.OfValues("word", "exactly", "exact", "inexact");
 
-        using var searcher = new IndexSearcher(dir);
-        var results = searcher.Search(new RegexpQuery("word", "^exact$"), 10, TestContext.Current.CancellationToken);
-
-        _output.WriteLine($"RegexpQuery('^exact$') → {results.TotalHits} hits");
-        Assert.Equal(1, results.TotalHits);
+        index.AssertFinds(new RegexpQuery("word", "^exact$"), 1);
     }
 
-    /// <summary>
-    /// Verifies the Regexp Query: Dot Wildcard Matches Single Char scenario.
-    /// </summary>
     [Fact(DisplayName = "Regexp Query: Dot Wildcard Matches Single Char")]
     public void RegexpQuery_DotWildcard_MatchesSingleChar()
     {
-        var dir = new MMapDirectory(SubDir("rxq_dot"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
-        foreach (var word in new[] { "cat", "cut", "cot", "coat" })
-        {
-            var doc = new LeanDocument();
-            doc.Add(new StringField("word", word));
-            writer.AddDocument(doc);
-        }
-        writer.Commit();
+        using var index = SearchIndex.OfValues("word", "cat", "coat", "cut", "cot", "ct");
 
-        using var searcher = new IndexSearcher(dir);
-        // "c.t" matches 3-char words: cat, cut, cot — not coat (4 chars)
-        var results = searcher.Search(new RegexpQuery("word", "^c.t$"), 10, TestContext.Current.CancellationToken);
-
-        _output.WriteLine($"RegexpQuery('^c.t$') → {results.TotalHits} hits");
-        Assert.Equal(3, results.TotalHits);
+        index.AssertFinds(new RegexpQuery("word", "^c.t$"), 0, 2, 3);
     }
 
-    // ── FunctionScoreQuery — missing numeric field ──────────────────────────
+    #endregion
 
-    /// <summary>
-    /// Verifies the Function Score Query: Missing Numeric Field Doc Still Returned scenario.
-    /// </summary>
+    #region FunctionScoreQuery — missing numeric field
+
     [Fact(DisplayName = "Function Score Query: Missing Numeric Field Doc Still Returned")]
     public void FunctionScoreQuery_MissingNumericField_DocStillReturned()
     {
@@ -364,11 +214,10 @@ public sealed class SearchEdgeCaseTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(2, results.TotalHits);
     }
 
-    // ── TopDocs — topN > totalHits ──────────────────────────────────────────
+    #endregion
 
-    /// <summary>
-    /// Verifies the Search: Top N Greater Than Total Hits Returns Total Hits Only scenario.
-    /// </summary>
+    #region TopDocs — topN > totalHits
+
     [Fact(DisplayName = "Search: Top N Greater Than Total Hits Returns Total Hits Only")]
     public void Search_TopNGreaterThanTotalHits_ReturnsTotalHitsOnly()
     {
@@ -389,4 +238,6 @@ public sealed class SearchEdgeCaseTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(3, results.TotalHits);
         Assert.Equal(3, results.ScoreDocs.Length);
     }
+
+    #endregion
 }

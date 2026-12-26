@@ -57,14 +57,17 @@ public sealed class AnalyserExecutionContextTests
         AssertToken(nestedSink, "inner", 0, 5, 1, 1);
     }
 
-    [Fact(DisplayName = "Analyser: downstream sink failure does not poison the next analysis")]
-    public void DownstreamSinkFailure_NextAnalysisStartsClean()
+    [Theory(DisplayName = "Analyser: downstream sink failure does not poison the next analysis")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DownstreamSinkFailure_NextAnalysisStartsClean(bool reusable)
     {
-        var analyser = new Analyser(
-            new Tokeniser(),
-            new CommonGramsFilter(["the", "quick"]));
+        // The stop word filter keeps its state between calls on a thread. Here it still has a gap to pass on.
+        ISpanTokenFilter filter = reusable ? new StopWordFilter(["the"]) : new CommonGramsFilter(["the", "quick"]);
+        Assert.Equal(reusable, filter is IReusableAnalysisFilter);
+        var analyser = new Analyser(new Tokeniser(), filter);
 
-        Assert.Throws<InvalidOperationException>(() => analyser.Analyse("the", new ThrowOnFirstAddSink()));
+        Assert.Throws<InvalidOperationException>(() => analyser.Analyse("the cat", new ThrowOnFirstAddSink()));
 
         var nextSink = new MaterialisingTokenSink();
         analyser.Analyse("quick", nextSink);
@@ -72,12 +75,16 @@ public sealed class AnalyserExecutionContextTests
         AssertToken(nextSink, "quick", 0, 5, 1, 1);
     }
 
-    [Fact(DisplayName = "Analyser: stateful filter failure does not poison the next analysis")]
-    public void StatefulFilterFailure_NextAnalysisStartsClean()
+    [Theory(DisplayName = "Analyser: stateful filter failure does not poison the next analysis")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StatefulFilterFailure_NextAnalysisStartsClean(bool reusable)
     {
         var failure = new ThrowOnce();
-        var analyser = new Analyser(new Tokeniser(), new ThrowingStatefulFilter(failure));
+        var analyser = new Analyser(new Tokeniser(), reusable ? new ReusableThrowingFilter(failure) : new ThrowingStatefulFilter(failure));
 
+        // The first analysis leaves a filter to use again, and the second fails with a word still held back.
+        analyser.Analyse("before", new MaterialisingTokenSink());
         Assert.Throws<InvalidOperationException>(() => analyser.Analyse("poison break", new MaterialisingTokenSink()));
 
         var nextSink = new MaterialisingTokenSink();
@@ -90,7 +97,8 @@ public sealed class AnalyserExecutionContextTests
     public void ExecutionContext_PreservesGraphMetadata()
     {
         var payload = new byte[] { 7, 11 };
-        var analyser = new Analyser(new GraphTokeniser(payload), new LowercaseFilter());
+        var analyser = new Analyser(new GraphTokeniser(payload),
+            new LowercaseFilter(), new CachingTokenFilter(), new LengthFilter(1, 20), new StopWordFilter(["the"]));
         var sink = new MaterialisingTokenSink();
 
         analyser.Analyse("Straße".AsSpan(), sink);
@@ -122,6 +130,11 @@ public sealed class AnalyserExecutionContextTests
         analyser.Analyse("second", secondSink);
 
         Assert.Equal(["second"], cache.Tokens.Select(static token => token.Text));
+        // Nobody sees half of an analysis: until it ends, the one before is shown.
+        var watching = new WatchingSink(cache);
+        analyser.Analyse("one two three", watching);
+        Assert.Equal(["second", "second", "second"], watching.Seen);
+        Assert.Equal(["one", "two", "three"], cache.Tokens.Select(static token => token.Text));
     }
 
     private static void AssertToken(
@@ -212,7 +225,7 @@ public sealed class AnalyserExecutionContextTests
         public bool TryThrow() => Interlocked.Exchange(ref _remaining, 0) == 1;
     }
 
-    private sealed class ThrowingStatefulFilter(ThrowOnce failure) : ISpanTokenFilter
+    private class ThrowingStatefulFilter(ThrowOnce failure) : ISpanTokenFilter
     {
         private string? _pending;
         private int _pendingStart;
@@ -257,7 +270,25 @@ public sealed class AnalyserExecutionContextTests
             _pending = null;
         }
 
-        public ISpanTokenFilter Clone() => new ThrowingStatefulFilter(failure);
+        public virtual ISpanTokenFilter Clone() => new ThrowingStatefulFilter(failure);
+    }
+
+    private sealed class ReusableThrowingFilter(ThrowOnce failure) : ThrowingStatefulFilter(failure), IReusableAnalysisFilter
+    {
+        private readonly ThrowOnce _failure = failure;
+        public override ISpanTokenFilter Clone() => new ReusableThrowingFilter(_failure);
+    }
+
+    /// <summary>Looks at a cache each time a token arrives.</summary>
+    private sealed class WatchingSink(CachingTokenFilter cache) : ISpanTokenSink
+    {
+        public List<string> Seen { get; } = [];
+
+        public void Add(ReadOnlySpan<char> text, int startOffset, int endOffset, string type = Token.DefaultType, int positionIncrement = 1, byte[]? payload = null)
+            => Seen.Add(string.Join(" ", cache.Tokens.Select(static token => token.Text)));
+
+        public void Add(ReadOnlySpan<char> text, int startOffset, int endOffset, string type, int positionIncrement, int positionLength, byte[]? payload)
+            => Add(text, startOffset, endOffset, type, positionIncrement, payload);
     }
 
     private sealed class RecursiveAnalysisSink(

@@ -25,9 +25,11 @@ public sealed class OperationDrainTests
         finally
         {
             copy.Dispose();
-            lease.Dispose();
         }
+
+        // The copy was enough; the original has nothing left to release.
         dispose.Join();
+        lease.Dispose();
 
         Assert.Throws<ObjectDisposedException>(() => drain.Acquire(owner));
     }

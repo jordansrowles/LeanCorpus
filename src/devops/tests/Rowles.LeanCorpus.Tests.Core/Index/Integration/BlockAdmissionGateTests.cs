@@ -160,6 +160,9 @@ public sealed class BlockAdmissionGateTests : IClassFixture<TestDirectoryFixture
         second.Start();
         Assert.False(second.Join(TimeSpan.FromMilliseconds(250)), "The second block did not wait on the gate.");
 
+        // It waits at the gate: the first block holds that, and the two free permits are untouched.
+        Assert.Equal((0, 2), (writer.BlockAdmissionGate!.CurrentCount, writer.BackpressureSemaphoreForTests!.CurrentCount));
+
         // Disposal cancels the gate wait before it drains the paused first block.
         var disposer = new Thread(writer.Dispose);
         disposer.Start();

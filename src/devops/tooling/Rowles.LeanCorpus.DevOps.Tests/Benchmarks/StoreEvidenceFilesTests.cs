@@ -62,9 +62,12 @@ public sealed class StoreEvidenceFilesTests : IDisposable
     [Fact]
     public void An_empty_evidence_file_fails()
     {
-        WriteEvidence(string.Empty);
+        foreach (string text in new[] { string.Empty, "\n", " \n\t\n\n" })
+        {
+            WriteEvidence(text);
 
-        Assert.Contains("is empty", StoreEvidenceFiles.Collect(_run, _project, []), StringComparison.Ordinal);
+            Assert.Contains("is empty", StoreEvidenceFiles.Collect(_run, _project, []), StringComparison.Ordinal);
+        }
     }
 
     private string WriteEvidence(string content)

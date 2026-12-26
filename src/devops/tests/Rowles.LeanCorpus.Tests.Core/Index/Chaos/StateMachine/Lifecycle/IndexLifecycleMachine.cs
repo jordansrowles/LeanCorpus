@@ -107,6 +107,10 @@ internal sealed class IndexLifecycleMachine : Machine<IndexHarness, IndexModel>
 
     private sealed class IndexLifecycleTearDown : TearDown<IndexHarness>
     {
-        public override void Actual(IndexHarness actual) => actual.Dispose();
+        public override void Actual(IndexHarness actual)
+        {
+            using (actual)
+                actual.CommitTheRest();
+        }
     }
 }

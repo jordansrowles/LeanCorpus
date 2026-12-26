@@ -14,6 +14,7 @@ public sealed class PackedBkdWriterTests
     [InlineData("é", "ê")]
     [InlineData("é", "😀")]
     [InlineData("😀", "😀a")]
+    [InlineData("\uE000", "😀")] // The other way round when UTF-16 units are compared.
     public void FieldNameComparer_OrdersPrefixesAndUnicode(string lower, string higher)
     {
         Assert.True(PackedBkdFieldNameComparer.Instance.Compare(lower, higher) < 0);
@@ -43,6 +44,11 @@ public sealed class PackedBkdWriterTests
             XYEncodingUtils.Encode(34, packed[4..]);
             dwpt.AddPackedBkdValue("location", PackedBkdConfig.Point2D(), packed, 0);
             Assert.True(dwpt.EstimatedRamBytes > before);
+
+            // 100,000 points of eight bytes with a four byte document number need the buffer to grow many times.
+            for (int document = 1; document < 100_000; document++)
+                dwpt.AddPackedBkdValue("location", PackedBkdConfig.Point2D(), packed, document);
+            Assert.InRange(dwpt.EstimatedRamBytes - before, 1_200_000, 3_000_000);
         }
         finally
         {
@@ -61,6 +67,9 @@ public sealed class PackedBkdWriterTests
 
         Assert.False(buffer.DocumentIdsAreOrdered);
         Assert.Equal(10, buffer.UniqueDocumentCount);
+        int recordLength = buffer.Records.Length / buffer.Count;
+        Assert.Equal([9, 8, 7, 6, 5, 4, 3, 2, 1, 0],
+            Enumerable.Range(0, 10).Select(point => buffer.GetDocId(buffer.Records.Slice(point * recordLength, recordLength))));
     }
 
     [Fact(DisplayName = "Packed BKD writes deterministic multidimensional fields")]
@@ -69,8 +78,17 @@ public sealed class PackedBkdWriterTests
         string directory = PackedBkdTestSupport.CreateDirectory();
         try
         {
-            using var first = PackedBkdTestSupport.CreateBuffer(reverse: false);
-            using var second = PackedBkdTestSupport.CreateBuffer(reverse: true);
+            var random = new Random(7); // NOSONAR: S2245, repeatable test data.
+            var points = Enumerable.Range(0, 200).Select(_ => new XYPoint(random.Next(20), random.Next(-30, 5))).ToArray();
+            using var first = new PackedBkdFieldBuffer(PackedBkdConfig.Point2D(maxPointsPerLeaf: 4));
+            using var second = new PackedBkdFieldBuffer(PackedBkdConfig.Point2D(maxPointsPerLeaf: 4));
+            for (int i = 0; i < points.Length; i++)
+            {
+                int last = points.Length - 1 - i;
+                PackedBkdTestSupport.AppendPoint(first, points[i].X, points[i].Y, i);
+                PackedBkdTestSupport.AppendPoint(second, points[last].X, points[last].Y, last);
+            }
+
             string firstPath = Path.Combine(directory, "first.pbkd");
             string secondPath = Path.Combine(directory, "second.pbkd");
             PackedBkdWriter.Write(firstPath, new Dictionary<string, PackedBkdFieldBuffer> { ["location"] = first });
@@ -79,14 +97,22 @@ public sealed class PackedBkdWriterTests
 
             using var reader = PackedBkdReader.Open(firstPath);
             var metadata = reader.GetFieldMetadata("location");
-            Assert.Equal(10, metadata.PointCount);
-            Assert.Equal(10, metadata.DocumentCount);
+            Assert.Equal(200, metadata.PointCount);
+            Assert.Equal(200, metadata.DocumentCount);
             Assert.Equal(2, metadata.Config.Dimensions);
             Assert.True(metadata.LeafCount > 1);
 
-            var visitor = new PackedBkdTestSupport.RangeVisitor(new XYPoint(2, 2), new XYPoint(7, 7));
-            Assert.True(reader.Intersect("location", ref visitor));
-            Assert.Equal(Enumerable.Range(2, 6), visitor.Documents.Order());
+            for (int query = 0; query < 50; query++)
+            {
+                var minimum = new XYPoint(random.Next(20), random.Next(-30, 5));
+                var maximum = new XYPoint(minimum.X + random.Next(12), minimum.Y + random.Next(12));
+                var visitor = new PackedBkdTestSupport.RangeVisitor(minimum, maximum);
+                Assert.True(reader.Intersect("location", ref visitor));
+                Assert.Equal(
+                    Enumerable.Range(0, points.Length).Where(i => points[i].X >= minimum.X && points[i].X <= maximum.X
+                        && points[i].Y >= minimum.Y && points[i].Y <= maximum.Y),
+                    visitor.Documents.Order());
+            }
         }
         finally
         {
@@ -102,12 +128,12 @@ public sealed class PackedBkdWriterTests
         {
             string path = Path.Combine(directory, "spill.pbkd");
             using var buffer = PackedBkdTestSupport.CreateBuffer(reverse: false);
+            using var builds = new CapturedBuilds();
             PackedBkdWriter.Write(path,
                 new Dictionary<string, PackedBkdFieldBuffer> { ["location"] = buffer },
                 new PackedBkdBuildOptions(1024, directory, ForceSpill: true));
-            Assert.Empty(Directory.EnumerateFiles(directory, "*.spill"));
-            Assert.Empty(Directory.EnumerateFiles(directory, "*.leaf"));
-            Assert.True(File.Exists(path));
+            Assert.Equal(["spill"], builds.Paths);
+            Assert.Equal([path], Directory.EnumerateFileSystemEntries(directory));
         }
         finally
         {
@@ -125,10 +151,12 @@ public sealed class PackedBkdWriterTests
             string spillPath = Path.Combine(directory, "spill.pbkd");
             using var memory = PackedBkdTestSupport.CreateBuffer(reverse: false);
             using var spill = PackedBkdTestSupport.CreateBuffer(reverse: false);
+            using var builds = new CapturedBuilds();
             PackedBkdWriter.Write(memoryPath, new Dictionary<string, PackedBkdFieldBuffer> { ["location"] = memory });
             PackedBkdWriter.Write(spillPath, new Dictionary<string, PackedBkdFieldBuffer> { ["location"] = spill },
                 new PackedBkdBuildOptions(1024, directory, ForceSpill: true));
 
+            Assert.Equal(["memory", "spill"], builds.Paths);
             Assert.Equal(File.ReadAllBytes(memoryPath), File.ReadAllBytes(spillPath));
             Assert.Empty(Directory.EnumerateFiles(directory, "*.spill"));
             Assert.Empty(Directory.EnumerateFiles(directory, "*.leaf"));
@@ -168,7 +196,8 @@ public sealed class PackedBkdWriterTests
                 candidate => candidate.RootId == scope.RootId
                     && candidate.OperationName == LeanCorpusActivitySource.PackedBkdBuild);
             long peak = Assert.IsType<long>(activity.GetTagItem("packed_bkd.build_peak_bytes"));
-            Assert.InRange(peak, 0, budget);
+            // The points themselves are counted, so the peak is never less than their size.
+            Assert.InRange(peak, buffer.Count * sizeof(int), budget);
         }
         finally
         {
@@ -180,20 +209,10 @@ public sealed class PackedBkdWriterTests
     public void Writer_PreflightSelectsSpillAtMemoryBoundary()
     {
         string directory = PackedBkdTestSupport.CreateDirectory();
-        var captured = new ConcurrentBag<Activity>();
-        using var testSource = new ActivitySource("Rowles.LeanCorpus.Tests.PackedBkd.Preflight");
-        using var listener = new ActivityListener
-        {
-            ShouldListenTo = static source => source.Name is "Rowles.LeanCorpus" or "Rowles.LeanCorpus.Tests.PackedBkd.Preflight",
-            Sample = static (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
-            ActivityStarted = activity => captured.Add(activity)
-        };
-        ActivitySource.AddActivityListener(listener);
         try
         {
             const long budget = 8L * 1024;
-            using var scope = testSource.StartActivity("packed-bkd-preflight-test")
-                ?? throw new InvalidOperationException("The Packed BKD test scope activity could not be started.");
+            using var builds = new CapturedBuilds();
             using var buffer = new PackedBkdFieldBuffer(PackedBkdConfig.Point2D(maxPointsPerLeaf: 2));
             for (int document = 0; document < 256; document++)
                 PackedBkdTestSupport.AppendPoint(buffer, document, document, document);
@@ -204,13 +223,8 @@ public sealed class PackedBkdWriterTests
             PackedBkdWriter.Write(spillPath, fields, new PackedBkdBuildOptions(budget, directory));
             PackedBkdWriter.Write(memoryPath, fields, new PackedBkdBuildOptions(1024 * 1024, directory));
 
-            Activity activity = Assert.Single(captured,
-                candidate => candidate.RootId == scope.RootId
-                    && candidate.OperationName == LeanCorpusActivitySource.PackedBkdBuild
-                    && candidate.GetTagItem("packed_bkd.memory_budget_bytes") is long requested
-                    && requested == budget);
-            Assert.Equal("spill", activity.GetTagItem("packed_bkd.build_path"));
-            Assert.InRange(Assert.IsType<long>(activity.GetTagItem("packed_bkd.build_peak_bytes")), 0, budget);
+            Assert.Equal(["spill", "memory"], builds.Paths);
+            Assert.InRange(Assert.IsType<long>(builds.All[0].GetTagItem("packed_bkd.build_peak_bytes")), 0, budget);
             Assert.Equal(File.ReadAllBytes(memoryPath), File.ReadAllBytes(spillPath));
         }
         finally
@@ -226,7 +240,7 @@ public sealed class PackedBkdWriterTests
         try
         {
             string path = Path.Combine(directory, "multiple-fields.pbkd");
-            string[] expected = ["a", "aa", "ab", "zeta", "é", "ê", "😀", "😀a"];
+            string[] expected = ["a", "aa", "ab", "zeta", "é", "ê", "\uE000", "😀", "😀a"];
             var buffers = new Dictionary<string, PackedBkdFieldBuffer>(StringComparer.Ordinal);
             try
             {
@@ -328,10 +342,16 @@ public sealed class PackedBkdWriterTests
                 string path = Path.Combine(directory, $"leaf-{leafSize}.pbkd");
                 using var buffer = new PackedBkdFieldBuffer(PackedBkdConfig.Point2D(maxPointsPerLeaf: leafSize));
                 for (int document = 0; document < 3; document++)
-                    PackedBkdTestSupport.AppendPoint(buffer, document, document, document);
+                    PackedBkdTestSupport.AppendPoint(buffer, document, document + 10, document);
                 PackedBkdWriter.Write(path, new Dictionary<string, PackedBkdFieldBuffer> { ["location"] = buffer });
                 using var reader = PackedBkdReader.Open(path);
                 Assert.Equal(leafSize == 1 ? 3 : 1, reader.GetFieldMetadata("location").LeafCount);
+                for (int document = 0; document < 3; document++)
+                {
+                    var visitor = new PackedBkdTestSupport.RangeVisitor(new XYPoint(document, document + 10), new XYPoint(document, document + 10));
+                    Assert.True(reader.Intersect("location", ref visitor));
+                    Assert.Equal([document], visitor.Documents);
+                }
             }
         }
         finally
@@ -440,5 +460,94 @@ public sealed class PackedBkdWriterTests
             buffer.Append(packed, point / 2);
         }
         return buffer;
+    }
+
+    /// <summary>The builds of this test, in order, as their activities report them.</summary>
+    private sealed class CapturedBuilds : IDisposable
+    {
+        private readonly ActivityListener _listener;
+        private readonly ActivityTraceId _trace;
+        private readonly Activity _scope;
+        private readonly ConcurrentQueue<Activity> _builds = new();
+
+        internal CapturedBuilds()
+        {
+            _scope = new Activity("packed-bkd-test").SetIdFormat(ActivityIdFormat.W3C).Start();
+            _trace = _scope.TraceId;
+            _listener = new ActivityListener
+            {
+                ShouldListenTo = static source => source.Name == "Rowles.LeanCorpus",
+                Sample = static (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+                ActivityStopped = activity =>
+                {
+                    if (activity.TraceId == _trace && activity.OperationName == LeanCorpusActivitySource.PackedBkdBuild)
+                        _builds.Enqueue(activity);
+                },
+            };
+            ActivitySource.AddActivityListener(_listener);
+        }
+
+        internal Activity[] All => [.. _builds];
+        internal IEnumerable<object?> Paths => All.Select(static build => build.GetTagItem("packed_bkd.build_path"));
+
+        public void Dispose()
+        {
+            _listener.Dispose();
+            _scope.Dispose();
+        }
+    }
+
+    [Theory(DisplayName = "Packed BKD cancellation at any time leaves either nothing or the whole file")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Writer_CancellationAtAnyTimeCleansOutput(bool forceSpill)
+    {
+        const int Points = 40_000;
+        const int Moments = 10;
+        string directory = PackedBkdTestSupport.CreateDirectory();
+        try
+        {
+            string path = Path.Combine(directory, "cancelled.pbkd");
+            using var buffer = CreateLargeBuffer(Points);
+            var watch = Stopwatch.StartNew();
+            Write(CancellationToken.None);
+            TimeSpan whole = watch.Elapsed;
+            byte[] expected = File.ReadAllBytes(path);
+            File.Delete(path);
+
+            for (int moment = 0; moment < Moments; moment++)
+            {
+                using var cancellation = new CancellationTokenSource();
+                if (moment == 0)
+                    cancellation.Cancel();
+                else
+                    cancellation.CancelAfter(whole * moment / Moments);
+
+                Exception? error = Record.Exception(() => Write(cancellation.Token));
+                if (error is null)
+                {
+                    Assert.NotEqual(0, moment);
+                    Assert.Equal([path], Directory.EnumerateFileSystemEntries(directory));
+                    Assert.Equal(expected, File.ReadAllBytes(path));
+                    File.Delete(path);
+                }
+                else
+                {
+                    Assert.IsAssignableFrom<OperationCanceledException>(error);
+                    Assert.Empty(Directory.EnumerateFileSystemEntries(directory));
+                }
+
+                Assert.Equal(Points, buffer.Count);
+            }
+
+            void Write(CancellationToken cancellationToken) => PackedBkdWriter.Write(
+                path,
+                new Dictionary<string, PackedBkdFieldBuffer> { ["location"] = buffer },
+                new PackedBkdBuildOptions(MemoryBudgetBytes: 64L * 1024 * 1024, SpillDirectory: directory, ForceSpill: forceSpill, CancellationToken: cancellationToken));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
     }
 }

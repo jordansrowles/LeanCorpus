@@ -88,7 +88,9 @@ internal sealed class VersionEnvelopeCodec<TBase, TVersion> : ICodec<TBase> wher
                 using var pathGuard = context.PushPath($"<{caseDef.Label}>");
                 using var body = context.EnterBody(bodyLen);
                 using var depthGuard = context.PushDepth();
-                TBase value = caseDef.Handler.Decode(ref bodyReader, context);
+                TBase value;
+                using (context.SetByteOffsetBase(context.GetByteOffset(ref reader)))
+                    value = caseDef.Handler.Decode(ref bodyReader, context);
 
                 if (bodyReader.Remaining > 0)
                 {

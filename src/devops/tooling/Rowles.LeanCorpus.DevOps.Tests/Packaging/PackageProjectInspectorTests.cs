@@ -77,14 +77,17 @@ public sealed class PackageProjectInspectorTests
             """);
         Assert.Empty(PackageProjectInspector.ReadPrunedPackageIds(project, repository.Root));
 
-        // net11.0 supplies Framework.Supplied 10.0.0, so pack prunes it there. net10.0 only supplies older versions,
+        // net11.0 supplies Framework.Supplied 10.0.0, so pack prunes it there. net10.0 supplies an older version of it and Older.Package,
         // Newer.Package is referenced above net11.0's range, and Not.Referenced is not a dependency of the project.
         repository.WriteProject("artifacts/obj/Example/project.assets.json", """
             {
               "project": { "frameworks": {
                 "net10.0": {
-                  "dependencies": { "Framework.Supplied": { "target": "Package", "version": "[10.0.0, )" } },
-                  "packagesToPrune": { "Framework.Supplied": "(,9.0.32767]" }
+                  "dependencies": {
+                    "Framework.Supplied": { "target": "Package", "version": "[10.0.0, )" },
+                    "Older.Package": { "target": "Package", "version": "[8.0.0, )" }
+                  },
+                  "packagesToPrune": { "Framework.Supplied": "(,9.0.32767]", "Older.Package": "(,9.0.32767]" }
                 },
                 "net11.0": {
                   "dependencies": {
@@ -99,7 +102,7 @@ public sealed class PackageProjectInspectorTests
 
         var pruned = PackageProjectInspector.ReadPrunedPackageIds(project, repository.Root);
 
-        Assert.False(pruned.ContainsKey("net10.0"));
+        Assert.Equal("Older.Package", Assert.Single(pruned["net10.0"]));
         Assert.Equal("Framework.Supplied", Assert.Single(pruned["net11.0"]));
     }
 

@@ -264,8 +264,12 @@ internal static class BenchmarkCaseCoverage
                         .Distinct(StringComparer.Ordinal)
                         .Order(StringComparer.Ordinal)
                         .ToArray();
-                    if (codes.Length > 0)
-                        result[display.GetString()!] = codes;
+                    if (codes.Length == 0)
+                        continue;
+                    string name = display.GetString()!;
+                    result[name] = result.TryGetValue(name, out var earlier)
+                        ? codes.Union(earlier, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray()
+                        : codes;
                 }
             }
         }

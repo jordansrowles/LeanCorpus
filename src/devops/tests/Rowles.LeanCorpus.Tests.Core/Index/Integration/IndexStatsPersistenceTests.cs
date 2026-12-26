@@ -458,15 +458,22 @@ public sealed class IndexStatsPersistenceTests : IDisposable
         var dir = new MMapDirectory(_dir);
         using (var writer = new IndexWriter(dir, new IndexWriterConfig()))
         {
-            writer.AddDocument(CreateDoc("test document"));
+            writer.AddDocument(CreateDoc("one two three"));
+            writer.AddDocument(CreateDoc("one two"));
+            writer.AddDocument(CreateDoc("gone"));
+            writer.Commit();
+            writer.DeleteDocuments(new TermQuery("body", "gone"));
             writer.Commit();
         }
 
-        File.Delete(IndexStats.GetStatsPath(_dir, 1));
+        var expected = IndexStats.TryLoadFrom(IndexStats.GetStatsPath(_dir, 2))!;
+        File.Delete(IndexStats.GetStatsPath(_dir, 2));
 
         using var searcher = new IndexSearcher(dir);
-        Assert.Equal(1, searcher.Stats.TotalDocCount);
-        Assert.Equal(1, searcher.Stats.LiveDocCount);
+        Assert.Equal((3, 2), (searcher.Stats.TotalDocCount, searcher.Stats.LiveDocCount));
+        Assert.Equal((expected.GetFieldDocCount("body"), expected.GetFieldLengthSum("body"), expected.GetAvgFieldLength("body")),
+            (searcher.Stats.GetFieldDocCount("body"), searcher.Stats.GetFieldLengthSum("body"), searcher.Stats.GetAvgFieldLength("body")));
+        Assert.Equal((2, 5L, 2.5f), (searcher.Stats.GetFieldDocCount("body"), searcher.Stats.GetFieldLengthSum("body"), searcher.Stats.GetAvgFieldLength("body")));
     }
 
     /// <summary>
@@ -478,14 +485,22 @@ public sealed class IndexStatsPersistenceTests : IDisposable
         var dir = new MMapDirectory(_dir);
         using (var writer = new IndexWriter(dir, new IndexWriterConfig()))
         {
-            writer.AddDocument(CreateDoc("test"));
+            writer.AddDocument(CreateDoc("one two three"));
+            writer.AddDocument(CreateDoc("one two"));
+            writer.AddDocument(CreateDoc("gone"));
+            writer.Commit();
+            writer.DeleteDocuments(new TermQuery("body", "gone"));
             writer.Commit();
         }
 
-        File.WriteAllText(IndexStats.GetStatsPath(_dir, 1), "NOT VALID JSON{{{");
+        var expected = IndexStats.TryLoadFrom(IndexStats.GetStatsPath(_dir, 2))!;
+        File.WriteAllText(IndexStats.GetStatsPath(_dir, 2), "NOT VALID JSON{{{");
 
         using var searcher = new IndexSearcher(dir);
-        Assert.Equal(1, searcher.Stats.TotalDocCount);
+        Assert.Equal((3, 2), (searcher.Stats.TotalDocCount, searcher.Stats.LiveDocCount));
+        Assert.Equal((expected.GetFieldDocCount("body"), expected.GetFieldLengthSum("body"), expected.GetAvgFieldLength("body")),
+            (searcher.Stats.GetFieldDocCount("body"), searcher.Stats.GetFieldLengthSum("body"), searcher.Stats.GetAvgFieldLength("body")));
+        Assert.Equal((2, 5L, 2.5f), (searcher.Stats.GetFieldDocCount("body"), searcher.Stats.GetFieldLengthSum("body"), searcher.Stats.GetAvgFieldLength("body")));
     }
 
     /// <summary>
@@ -518,6 +533,8 @@ public sealed class IndexStatsPersistenceTests : IDisposable
         Assert.Equal(142.7f, loaded.GetAvgFieldLength("body"));
         Assert.Equal(9800, loaded.GetFieldDocCount("title"));
         Assert.Equal(9500, loaded.GetFieldDocCount("body"));
+        Assert.Equal((50_000L, 1_350_000L), (loaded.GetFieldLengthSum("title"), loaded.GetFieldLengthSum("body")));
+        Assert.Equal((0, 0L), (loaded.GetFieldDocCount("other"), loaded.GetFieldLengthSum("other")));
     }
 
     /// <summary>
@@ -557,6 +574,9 @@ public sealed class IndexStatsPersistenceTests : IDisposable
         Assert.NotNull(stats);
         Assert.Equal(0, stats.TotalDocCount);
         Assert.Equal(0, stats.LiveDocCount);
+        using var json = System.Text.Json.JsonDocument.Parse(File.ReadAllText(IndexStats.GetStatsPath(_dir, 1)));
+        Assert.All(json.RootElement.EnumerateObject().Where(static property => property.Value.ValueKind == System.Text.Json.JsonValueKind.Object),
+            static property => Assert.Empty(property.Value.EnumerateObject()));
     }
 
     private static LeanDocument CreateDoc(string bodyText)

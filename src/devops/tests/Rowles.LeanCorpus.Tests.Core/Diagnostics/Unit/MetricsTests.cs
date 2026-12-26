@@ -57,7 +57,7 @@ public class MetricsTests : IDisposable
         var snap = metrics.GetSnapshot();
         Assert.Equal(2, snap.CacheHits);
         Assert.Equal(1, snap.CacheMisses);
-        Assert.True(snap.CacheHitRate > 0.6);
+        Assert.Equal(2.0 / 3.0, snap.CacheHitRate, 10);
     }
 
     /// <summary>
@@ -76,7 +76,9 @@ public class MetricsTests : IDisposable
         Assert.Equal(50, snap.FlushTotalMs);
         Assert.Equal(1, snap.MergeCount);
         Assert.Equal(3, snap.MergeSegments);
+        Assert.Equal(100, snap.MergeTotalMs);
         Assert.Equal(1, snap.CommitCount);
+        Assert.Equal(30, snap.CommitTotalMs);
     }
 
     /// <summary>Verifies that durable synchronisation volume is observable.</summary>
@@ -109,8 +111,12 @@ public class MetricsTests : IDisposable
 
         var snap = metrics.GetSnapshot();
         Assert.NotNull(snap.LatencyHistogram);
-        Assert.Equal(8, snap.LatencyHistogram.Length);
-        Assert.True(snap.LatencyHistogram[7] >= 1); // ≥1000ms bucket
+        Assert.Equal([1, 1, 1, 1, 0, 0, 0, 1], snap.LatencyHistogram);
+
+        // Every limit belongs to the bucket above it.
+        foreach (int limit in new[] { 1, 5, 10, 50, 100, 500, 1000 })
+            metrics.RecordSearchLatency(TimeSpan.FromMilliseconds(limit));
+        Assert.Equal([1, 2, 2, 2, 1, 1, 1, 2], metrics.GetSnapshot().LatencyHistogram);
     }
 
     /// <summary>
@@ -122,9 +128,14 @@ public class MetricsTests : IDisposable
         var metrics = NullMetricsCollector.Instance;
         metrics.RecordSearchLatency(TimeSpan.FromMilliseconds(10));
         metrics.RecordCacheHit();
+        metrics.RecordCacheMiss();
+        metrics.RecordFlush(TimeSpan.FromMilliseconds(10));
+        metrics.RecordMerge(TimeSpan.FromMilliseconds(10), 2);
+        metrics.RecordCommit(TimeSpan.FromMilliseconds(10));
 
         var snap = metrics.GetSnapshot();
-        Assert.Equal(0, snap.SearchCount);
+        Assert.Same(MetricsSnapshot.Empty, snap);
+        Assert.Equal((0L, 0L, 0L, 0L, 0L, 0L), (snap.SearchCount, snap.CacheHits, snap.CacheMisses, snap.FlushCount, snap.MergeCount, snap.CommitCount));
     }
 
     /// <summary>
@@ -133,7 +144,7 @@ public class MetricsTests : IDisposable
     [Fact(DisplayName = "Index Searcher: Records Metrics When Configured")]
     public void IndexSearcher_RecordsMetrics_WhenConfigured()
     {
-        var metrics = new DefaultMetricsCollector();
+        var metrics = new TimeCollector();
 
         using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig());
         var doc = new LeanDocument();
@@ -145,12 +156,12 @@ public class MetricsTests : IDisposable
         var config = new IndexSearcherConfig { Metrics = metrics };
         using var searcher = new IndexSearcher(new MMapDirectory(_dir), config);
 
+        var started = System.Diagnostics.Stopwatch.StartNew();
         searcher.Search(new TermQuery("body", "hello"), 10, TestContext.Current.CancellationToken);
         searcher.Search(new TermQuery("body", "world"), 10, TestContext.Current.CancellationToken);
 
-        var snap = metrics.GetSnapshot();
-        Assert.Equal(2, snap.SearchCount);
-        Assert.True(snap.SearchTotalMs >= 0);
+        Assert.Equal(2, metrics.Searches.Count);
+        Assert.All(metrics.Searches, elapsed => Assert.InRange(elapsed, TimeSpan.FromTicks(1), started.Elapsed));
     }
 
     /// <summary>
@@ -159,17 +170,31 @@ public class MetricsTests : IDisposable
     [Fact(DisplayName = "Index Writer: Records Commit Metrics")]
     public void IndexWriter_RecordsCommitMetrics()
     {
-        var metrics = new DefaultMetricsCollector();
+        var metrics = new TimeCollector();
         var config = new IndexWriterConfig { Metrics = metrics };
 
         using var writer = new IndexWriter(new MMapDirectory(_dir), config);
         var doc = new LeanDocument();
         doc.Add(new TextField("body", "commit metrics test"));
         writer.AddDocument(doc);
+        var started = System.Diagnostics.Stopwatch.StartNew();
         writer.Commit();
 
-        var snap = metrics.GetSnapshot();
-        Assert.Equal(1, snap.CommitCount);
-        Assert.True(snap.CommitTotalMs >= 0);
+        Assert.InRange(Assert.Single(metrics.Commits), TimeSpan.FromTicks(1), started.Elapsed);
+    }
+
+    /// <summary>Keeps the times as they are, because a short one is zero whole milliseconds.</summary>
+    private sealed class TimeCollector : IMetricsCollector
+    {
+        public List<TimeSpan> Searches { get; } = [];
+        public List<TimeSpan> Commits { get; } = [];
+
+        public void RecordSearchLatency(TimeSpan elapsed) => Searches.Add(elapsed);
+        public void RecordCommit(TimeSpan elapsed) => Commits.Add(elapsed);
+        public void RecordCacheHit() { }
+        public void RecordCacheMiss() { }
+        public void RecordFlush(TimeSpan elapsed) { }
+        public void RecordMerge(TimeSpan elapsed, int segmentsMerged) { }
+        public MetricsSnapshot GetSnapshot() => MetricsSnapshot.Empty;
     }
 }

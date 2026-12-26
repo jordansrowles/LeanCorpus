@@ -99,6 +99,8 @@ public sealed class TestRunPlannerTests
     [Fact]
     public async Task RunsRealManagedChildWithEnvironmentOverrideWithoutPersistingValue()
     {
+        // The child can only have it from the override.
+        Assert.Null(Environment.GetEnvironmentVariable("LEANCORPUS_TEST_ENV_PROBE"));
         var (checkout, configuration) = Load();
         var suite = new TestSuiteConfiguration("Managed DevOps", "src/devops/tooling/Rowles.LeanCorpus.DevOps.Tests/Rowles.LeanCorpus.DevOps.Tests.csproj",
             "Mtp", ["net10.0"], null, false, ["Trx"], false, false, null);
@@ -127,7 +129,11 @@ public sealed class TestRunPlannerTests
             .RunAsync(request, TestContext.Current.CancellationToken);
 
         Assert.Equal(OutcomeKind.Success, result.CommandResult.Outcome);
-        Assert.Equal(TestExecutionOutcome.Passed, Assert.Single(result.Aggregate!.Attempts).Outcome);
+        var attempt = Assert.Single(result.Aggregate!.Attempts);
+        Assert.Equal(TestExecutionOutcome.Passed, attempt.Outcome);
+        var probe = Assert.Single(attempt.Tests);
+        Assert.Contains("ManagedChildReceivesOverride", probe.TestName, StringComparison.Ordinal);
+        Assert.Equal(TestCaseOutcome.Passed, probe.Outcome);
         var manifest = Assert.IsType<RunManifest>(result.Manifest);
         Assert.Equal("[\"LEANCORPUS_TEST_ENV_PROBE\"]", manifest.Inputs["environmentOverrideNames"]);
         Assert.DoesNotContain("managed-child-probe", JsonSerializer.Serialize(manifest));
@@ -144,6 +150,7 @@ public sealed class TestRunPlannerTests
         Assert.Equal(0, attempt.ExitCode);
         var test = Assert.Single(attempt.Tests);
         Assert.Contains("OneOffProbeCase", test.TestName, StringComparison.Ordinal);
+        Assert.Equal(TestCaseOutcome.Passed, test.Outcome);
         Assert.NotNull(attempt.TrxPath);
         Assert.True(File.Exists(attempt.TrxPath));
         Assert.Equal(RunState.Succeeded, Assert.IsType<RunManifest>(result.Manifest).State);

@@ -1,8 +1,5 @@
 using Rowles.LeanCorpus.Codecs.Hnsw;
 using Rowles.LeanCorpus.Codecs.CodecKit;
-using Rowles.LeanCorpus.Codecs.DocValues;
-using Rowles.LeanCorpus.Codecs.Postings;
-using Rowles.LeanCorpus.Codecs.StoredFields;
 using Rowles.LeanCorpus.Codecs.TermVectors;
 using Rowles.LeanCorpus.Codecs.Fst;
 using Rowles.LeanCorpus.Diagnostics;
@@ -597,6 +594,7 @@ public sealed partial class SegmentReader : IDisposable
     internal IReadOnlyDictionary<string, IReadOnlyList<StoredFieldValue>> GetStoredFieldValues(int docId, ISet<string>? fieldsToLoad) { using var lease = AcquireReadLease(); return lease.State.GetStoredFieldValues(docId, fieldsToLoad); }
     public IReadOnlyDictionary<string, IReadOnlyList<string>> GetStoredFields(int docId) { using var lease = AcquireReadLease(); return lease.State.GetStoredFields(docId); }
     public IReadOnlyDictionary<string, IReadOnlyList<string>> GetStoredFields(int docId, ISet<string>? fieldsToLoad) { using var lease = AcquireReadLease(); return lease.State.GetStoredFields(docId, fieldsToLoad); }
+    internal string? GetFirstStoredString(int docId, string field) { using var lease = AcquireReadLease(); return lease.State.GetFirstStoredString(docId, field); }
     public IReadOnlyDictionary<string, IReadOnlyList<byte[]>> GetStoredBinaryFields(int docId) { using var lease = AcquireReadLease(); return lease.State.GetStoredBinaryFields(docId); }
     public IReadOnlyDictionary<string, IReadOnlyList<byte[]>> GetStoredBinaryFields(int docId, ISet<string>? fieldsToLoad) { using var lease = AcquireReadLease(); return lease.State.GetStoredBinaryFields(docId, fieldsToLoad); }
 
@@ -969,83 +967,5 @@ public sealed partial class SegmentReader : IDisposable
 
         if (failures is not null)
             throw new AggregateException("Segment reader cleanup failed.", failures);
-    }
-}
-
-internal struct SegmentReaderLease : IDisposable
-{
-    private BoundedLruCache<string, SegmentReaderState>.Lease _lease;
-    private readonly SegmentReaderState _state;
-    private LifetimeLease _operationLease;
-    private LifetimeLease _directoryLease;
-
-    internal SegmentReaderLease(
-        BoundedLruCache<string, SegmentReaderState>.Lease lease,
-        LifetimeLease operationLease,
-        LifetimeLease directoryLease)
-    {
-        _lease = lease;
-        _state = lease.Value;
-        _operationLease = operationLease;
-        _directoryLease = directoryLease;
-    }
-
-    internal SegmentReaderLease(SegmentReaderState state)
-    {
-        _lease = default;
-        _state = state;
-        _operationLease = default;
-        _directoryLease = default;
-    }
-
-    internal SegmentReaderLease(
-        SegmentReaderState state,
-        LifetimeLease operationLease,
-        LifetimeLease directoryLease)
-    {
-        _lease = default;
-        _state = state;
-        _operationLease = operationLease;
-        _directoryLease = directoryLease;
-    }
-
-    internal SegmentReaderState State => _state;
-
-    internal LifetimeLease DetachStateLifetimeLease() => _lease.Detach();
-
-    public void Dispose()
-    {
-        Exception? firstFailure = null;
-        try { _lease.Dispose(); }
-        catch (Exception exception) { firstFailure = exception; }
-        try { _operationLease.Dispose(); }
-        catch (Exception exception) { firstFailure ??= exception; }
-        try { _directoryLease.Dispose(); }
-        catch (Exception exception) { firstFailure ??= exception; }
-
-        if (firstFailure is not null)
-            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(firstFailure).Throw();
-    }
-}
-
-internal struct SegmentQueryLease : IDisposable
-{
-    private SegmentReader.QueryPinContext? _context;
-    private readonly long _token;
-
-    internal SegmentQueryLease(SegmentReader.QueryPinContext context, long token)
-    {
-        _context = context;
-        _token = token;
-    }
-
-    public void Dispose()
-    {
-        var context = _context;
-        if (context is null)
-            return;
-
-        context.Release(_token);
-        _context = null;
     }
 }

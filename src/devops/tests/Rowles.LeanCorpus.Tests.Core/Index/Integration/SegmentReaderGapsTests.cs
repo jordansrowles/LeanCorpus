@@ -221,12 +221,18 @@ public sealed class SegmentReaderGapsTests: IDisposable
             var doc = new LeanDocument();
             doc.Add(new TextField("body", "apple banana cherry"));
             w.AddDocument(doc);
+            foreach (string text in new[] { "apple", "banana banana", "cherry" })
+            {
+                var other = new LeanDocument();
+                other.Add(new TextField("body", text));
+                w.AddDocument(other);
+            }
         });
         using (dir) using (searcher)
         {
             var reader = searcher.GetSegmentReaders()[0];
             var ids = reader.GetDocIds("body", "banana");
-            Assert.NotEmpty(ids);
+            Assert.Equal([0, 2], ids);
         }
     }
 
@@ -422,7 +428,9 @@ public sealed class SegmentReaderGapsTests: IDisposable
         using (dir) using (searcher)
         {
             var reader = searcher.GetSegmentReaders()[0];
-            Assert.NotNull(reader.Info.SegmentId);
+            string file = Assert.Single(Directory.GetFiles(dir.DirectoryPath, "*.seg"));
+            Assert.Equal(Path.GetFileNameWithoutExtension(file), reader.Info.SegmentId);
+            Assert.Equal(["body"], reader.Info.FieldNames);
             Assert.Equal(1, reader.Info.DocCount);
         }
     }
@@ -503,7 +511,7 @@ public sealed class SegmentReaderGapsTests: IDisposable
         {
             var reader = searcher.GetSegmentReaders()[0];
             var ids = reader.GetDocIds("body\x00hello");
-            Assert.Contains(0, ids);
+            Assert.Equal([0], ids);
         }
     }
 
@@ -605,7 +613,7 @@ public sealed class SegmentReaderGapsTests: IDisposable
             var reader = searcher.GetSegmentReaders()[0];
             var hits = reader.GetNumericRange("score", 0.0, 100.0);
             Assert.All(hits, h => Assert.True(reader.IsLive(h.DocId)));
-            Assert.DoesNotContain(hits, h => h.Value == 20.0);
+            Assert.Equal([(0, 10.0)], hits);
         }
     }
 

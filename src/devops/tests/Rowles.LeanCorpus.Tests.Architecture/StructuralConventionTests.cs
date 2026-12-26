@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Rowles.LeanCorpus.Store;
 using Rowles.LeanCorpus.Tests.Architecture.Infrastructure;
 
@@ -38,13 +39,26 @@ public sealed class StructuralConventionTests
     }
 
     [Fact]
+    public void Parts_of_a_file_are_regions_and_not_lines_drawn_in_comments()
+    {
+        var drawn = new Regex(@"^\s*//\s*(?:[─═]{2,}|[-=*#_]{4,}|-{2,}\s+\S.*-{3,}\s*$)", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
+        var failures = Directory.EnumerateFiles(RepositoryPaths.FromRoot("src"), "*.cs", SearchOption.AllDirectories)
+            .Where(static file => !file.Split(Path.DirectorySeparatorChar).Any(static part => part is "bin" or "obj"))
+            .SelectMany(file => File.ReadLines(file).Select((line, index) => (line, index))
+                .Where(entry => drawn.IsMatch(entry.line))
+                .Select(entry => $"{Path.GetRelativePath(RepositoryPaths.FromRoot("src"), file)}:{entry.index + 1}"));
+
+        RuleAssert.Empty("Use #region in place of a line drawn in a comment:", failures);
+    }
+
+    [Fact]
     public void Core_global_usings_must_not_import_internal_namespaces()
     {
         string path = RepositoryPaths.FromRoot("src", "core", "Rowles.LeanCorpus", "GlobalUsings.cs");
         var failures = File.ReadLines(path)
             .Select(static line => line.Trim())
             .Where(static line => line.StartsWith("global using ", StringComparison.Ordinal)
-                && line.TrimEnd(';').EndsWith(".Internal", StringComparison.Ordinal))
+                && line.TrimEnd(';').Split('.').Contains("Internal", StringComparer.Ordinal))
             .Select(line => $"{path}: {line}");
 
         RuleAssert.Empty("Core global usings must not import implementation namespaces:", failures);

@@ -1,3 +1,4 @@
+using static Rowles.LeanCorpus.Tests.Core.Index.NumberedDocuments;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
@@ -73,15 +74,22 @@ public sealed class MergeLifecycleTests : IClassFixture<TestDirectoryFixture>
     public void Dispose_DeletesAdoptedUnpublishedOutput()
     {
         string path = SubDir("dispose-adopted");
+        string merged;
+        HashSet<string> published;
         using (var directory = new MMapDirectory(path))
         using (var writer = new IndexWriter(directory, Config(new TieredMergePolicy(2))))
         {
             Seed(writer, batches: 2);
             writer.WaitForMerges(TestContext.Current.CancellationToken);
-            Assert.Single(writer.CommittedSegments);
-            Assert.Equal(2, LatestCommitSegments(path).Count);
+            merged = Assert.Single(writer.CommittedSegments).SegmentId;
+            published = LatestCommitSegments(path);
+            Assert.Equal(2, published.Count);
+            Assert.DoesNotContain(merged, published);
+            Assert.NotEmpty(Directory.GetFiles(path, merged + ".*"));
         }
 
+        Assert.Equal(published, LatestCommitSegments(path));
+        Assert.Empty(Directory.GetFiles(path, merged + ".*"));
         AssertPhysicalSegmentsMatchLatestCommit(path);
         Assert.Equal(Expected(2 * BatchSize), Ids(path));
 
@@ -223,11 +231,17 @@ public sealed class MergeLifecycleTests : IClassFixture<TestDirectoryFixture>
         using var directory = new MMapDirectory(path);
         using var writer = new IndexWriter(directory, Config(new TieredMergePolicy(2)));
 
+        // Nothing runs yet, so there is nothing to wait for.
         writer.WaitForMerges(TestContext.Current.CancellationToken);
+        int started = 0;
+        using var hooks = new WriterTestHooks(writer);
+        hooks.MergeStarting = () => { Interlocked.Increment(ref started); Thread.Sleep(200); };
         Seed(writer, batches: 4);
         writer.WaitForMerges(TestContext.Current.CancellationToken);
 
         Assert.Equal(0, writer.ActiveMergeCount);
+        Assert.True(started > 0);
+        Assert.True(writer.CommittedSegments.Count < 4, $"{writer.CommittedSegments.Count} segments after {started} merges");
         writer.Commit();
         Assert.Equal(Expected(4 * BatchSize), Ids(path));
     }
@@ -348,17 +362,6 @@ public sealed class MergeLifecycleTests : IClassFixture<TestDirectoryFixture>
     }
 
     private static int[] Expected(int count) => Enumerable.Range(0, count).ToArray();
-
-    private static int[] Ids(string path)
-    {
-        using var directory = new MMapDirectory(path);
-        using var searcher = new IndexSearcher(directory);
-        var top = searcher.Search(new MatchAllDocsQuery(), 10_000, TestContext.Current.CancellationToken);
-        return top.ScoreDocs
-            .Select(hit => int.Parse(searcher.GetStoredFields(hit.DocId)["id"][0], CultureInfo.InvariantCulture))
-            .Order()
-            .ToArray();
-    }
 
     private static HashSet<string> LatestCommitSegments(string path)
     {

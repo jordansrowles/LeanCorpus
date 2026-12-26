@@ -158,20 +158,11 @@ public sealed class ExceptionTests
     [Fact(DisplayName = "All exception types inherit from CodecException")]
     public void AllExceptionTypes_InheritFromCodecException()
     {
-        Assert.IsAssignableFrom<CodecException>(new CodecFormatException(CodecErrorCode.MagicMismatch, 0, "", ""));
-        Assert.IsAssignableFrom<CodecException>(new MagicMismatchException(0, "", [], []));
-        Assert.IsAssignableFrom<CodecException>(new InvalidPaddingException(0, "", 0x00));
-        Assert.IsAssignableFrom<CodecException>(new TrailingDataException(0, "", 0));
-        Assert.IsAssignableFrom<CodecException>(new UnknownDiscriminatorException(0, "", 0));
-        Assert.IsAssignableFrom<CodecException>(new UnknownVersionException(0, "", 1));
-        Assert.IsAssignableFrom<CodecException>(new CodecIntegrityException(CodecErrorCode.ChecksumMismatch, 0, "", ""));
-        Assert.IsAssignableFrom<CodecException>(new ChecksumMismatchException(0, "", "", [], []));
-        Assert.IsAssignableFrom<CodecException>(new CodecValidationException(CodecErrorCode.InvalidBoolean, 0, "", ""));
-        Assert.IsAssignableFrom<CodecException>(new InvalidBooleanException(0, "", 0x02));
-        Assert.IsAssignableFrom<CodecException>(new InvalidUtf8Exception(0, ""));
-        Assert.IsAssignableFrom<CodecException>(new LimitExceededException(CodecErrorCode.DepthExceeded, 0, "", "", 1, 1));
-        Assert.IsAssignableFrom<CodecException>(new FrameOverflowException(0, "", 100, 200));
-        Assert.IsAssignableFrom<CodecException>(new CodecValidationException(0, "", ""));
-        Assert.IsAssignableFrom<CodecException>(new InsufficientDataException(0, "", 1, 0));
+        var types = typeof(CodecException).Assembly.GetTypes()
+            .Where(static type => type.Namespace == typeof(CodecException).Namespace && type.IsAssignableTo(typeof(Exception)))
+            .ToArray();
+
+        Assert.InRange(types.Length, 18, 100);
+        Assert.All(types, static type => Assert.True(type.IsAssignableTo(typeof(CodecException)), type.Name));
     }
 }

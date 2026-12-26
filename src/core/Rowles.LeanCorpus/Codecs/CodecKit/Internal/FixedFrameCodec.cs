@@ -43,7 +43,9 @@ internal sealed class FixedFrameCodec<T> : ICodec<T>
 
             using var body = context.EnterBody(_size);
             using var depthGuard = context.PushDepth();
-            T value = _innerCodec.Decode(ref frameReader, context);
+            T value;
+            using (context.SetByteOffsetBase(context.GetByteOffset(ref reader)))
+                value = _innerCodec.Decode(ref frameReader, context);
 
             long trailingBytes = frameReader.Remaining;
 

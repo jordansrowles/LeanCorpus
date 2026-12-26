@@ -204,6 +204,8 @@ public sealed class TemporaryStorageScannerTests
             class Sample
             {
                 const string Name = "TMP";
+                const string Harmless = "LEANCORPUS_ARTIFACT_DIR";
+                string Other() => System.Environment.GetEnvironmentVariable(Harmless);
                 string Implicit() => Path.GetTempPath();
                 string Constant() => System.Environment.GetEnvironmentVariable(Name);
             }

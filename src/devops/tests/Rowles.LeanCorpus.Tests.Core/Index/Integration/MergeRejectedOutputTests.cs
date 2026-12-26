@@ -39,12 +39,14 @@ public sealed class MergeRejectedOutputTests : IClassFixture<TestDirectoryFixtur
             var committedIds = SegmentIds(writer);
 
             // This boundary follows source capture and precedes the task's first cancellation check.
-            metrics.Callback = writer.MergeCts.Cancel;
+            int captured = 0;
+            metrics.Callback = () => { captured++; writer.MergeCts.Cancel(); };
             policy.Enabled = true;
             MergeScheduler.ScheduleBackgroundMerge(writer);
             Assert.NotNull(writer.MergeTask);
             await writer.MergeTask.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
 
+            Assert.True(captured > 0);
             Assert.Equal(0, mergesStarted);
             AssertNotAdopted(writer, committedIds);
             AssertNoOrphanSegmentFiles(directory, writer);
@@ -71,12 +73,18 @@ public sealed class MergeRejectedOutputTests : IClassFixture<TestDirectoryFixtur
             var committedIds = SegmentIds(writer);
 
             // The merge output is complete; cancelling here leaves only the adoption check.
-            metrics.MergeCompleted = writer.MergeCts.Cancel;
+            string[] outputs = [];
+            metrics.MergeCompleted = () =>
+            {
+                outputs = [.. SegmentFileSet.FindSegmentIds(System.IO.Directory.EnumerateFiles(directory.DirectoryPath).Select(Path.GetFileName).OfType<string>()).Where(id => !committedIds.Contains(id))];
+                writer.MergeCts.Cancel();
+            };
             policy.Enabled = true;
             MergeScheduler.ScheduleBackgroundMerge(writer);
             Assert.NotNull(writer.MergeTask);
             await writer.MergeTask.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
 
+            Assert.Single(outputs);
             AssertNotAdopted(writer, committedIds);
             AssertNoOrphanSegmentFiles(directory, writer);
         }

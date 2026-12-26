@@ -32,14 +32,30 @@ public sealed class FuzzyExpansionCachePolicyTests : IClassFixture<TestDirectory
     [Fact]
     public void QueryResultAndFuzzyExpansionCachePoliciesAreIndependent()
     {
-        var property = typeof(IndexSearcherConfig).GetProperty("UseFuzzyExpansionCache", BindingFlags.Instance | BindingFlags.NonPublic);
-        Assert.NotNull(property);
+        string path = Path.Combine(_fixture.Path, "fuzzy-policy-independent");
+        Directory.CreateDirectory(path);
+        using var directory = new MMapDirectory(path);
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        {
+            var document = new LeanDocument();
+            document.Add(new TextField("body", "hello"));
+            writer.AddDocument(document);
+            writer.Commit();
+        }
 
-        var config = new IndexSearcherConfig { EnableQueryCache = true };
-        property!.SetValue(config, false);
+        foreach (bool results in new[] { false, true })
+        {
+            foreach (bool expansions in new[] { false, true })
+            {
+                using var searcher = new IndexSearcher(directory, new IndexSearcherConfig { EnableQueryCache = results, UseFuzzyExpansionCache = expansions });
+                for (int i = 0; i < 3; i++)
+                    Assert.Equal(1, searcher.Search(new FuzzyQuery("body", "hallo", 1), 10, TestContext.Current.CancellationToken).TotalHits);
 
-        Assert.True(config.EnableQueryCache);
-        Assert.False((bool)property.GetValue(config)!);
+                Assert.Equal(results, (searcher.Cache?.Hits ?? 0) > 0);
+                SegmentReader reader = Assert.Single(searcher.GetSegmentReaders());
+                Assert.Equal(expansions, reader.TryGetCachedFuzzyMatches("body\0", "hallo", 1, new FuzzyQuery("body", "hallo", 1).MaxExpansions, out _));
+            }
+        }
     }
 
     [Fact]
@@ -93,7 +109,7 @@ public sealed class FuzzyExpansionCachePolicyTests : IClassFixture<TestDirectory
     }
 
     [Fact]
-    public void EmptyFuzzyExpansionBypassExecutesFstIntersectionOnEveryCall()
+    public void EmptyFuzzyExpansionBypassReachesTheFstIntersectionOnEveryCall()
     {
         using var reader = OpenDictionary("fuzzy-policy-empty-fst-probe");
         int intersections = 0;
@@ -167,6 +183,15 @@ public sealed class FuzzyExpansionCachePolicyTests : IClassFixture<TestDirectory
 
         Assert.Equal(terms.Take(4), matches.Select(static match => match.Term));
         Assert.All(matches, static match => Assert.Equal(1, match.Distance));
+        // Beyond the first plane the order of UTF-8 bytes is not that of UTF-16 characters.
+        string[] wide = [fieldPrefix + "ca\uFF41", fieldPrefix + "ca\U00010400"];
+        Assert.True(string.CompareOrdinal(wide[0], wide[1]) > 0);
+        string widePath = Path.Combine(_fixture.Path, "fuzzy-policy-wide-expansions.dic");
+        TermDictionaryWriter.Write(widePath, [.. wide], new Dictionary<string, long> { [wide[0]] = 0, [wide[1]] = 1 });
+        using var wideReader = TermDictionaryReader.Open(widePath);
+        // Both terms are four byte edits away from this one.
+        Assert.Equal(wide, wideReader.GetFuzzyMatches(fieldPrefix, "cawxyz".AsSpan(), 4, maxExpansions: 2, useCache: false).Select(static match => match.Term));
+        Assert.Equal(wide[0], Assert.Single(wideReader.GetFuzzyMatches(fieldPrefix, "cawxyz".AsSpan(), 4, maxExpansions: 1, useCache: false)).Term);
     }
 
     [Fact]

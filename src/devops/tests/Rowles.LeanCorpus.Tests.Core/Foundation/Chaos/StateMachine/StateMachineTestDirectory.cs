@@ -1,4 +1,4 @@
-﻿namespace Rowles.LeanCorpus.Tests.Core.Infrastructure;
+﻿namespace Rowles.LeanCorpus.Tests.Core.Infrastructure.Chaos.StateMachine;
 
 /// <summary>
 /// Owns an isolated temporary directory for one state-machine execution.

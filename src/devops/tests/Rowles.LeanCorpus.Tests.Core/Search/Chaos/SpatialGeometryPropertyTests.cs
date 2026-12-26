@@ -11,26 +11,27 @@ namespace Rowles.LeanCorpus.Tests.Core.Search;
 public sealed class SpatialGeometryPropertyTests
 {
     [Property(DisplayName = "Geo sortable encoding is monotonic", MaxTest = 200, StartSize = 1, EndSize = 128)]
-    public void GeoEncoding_IsMonotonic(NonEmptyArray<byte> input)
+    public void GeoEncoding_IsMonotonic(NonEmptyArray<int> input)
     {
-        byte[] values = input.Get;
         int previous = int.MinValue;
-        foreach (byte value in values.Order())
+        foreach (double latitude in input.Get.Select(static value => Coordinate(value, 90)).Order())
         {
-            double latitude = -90.0 + value / 255.0 * 180.0;
             int encoded = GeoEncodingUtils.EncodeLatFloor(latitude);
             Assert.True(encoded >= previous);
+            Assert.InRange(encoded, GeoEncodingUtils.EncodeLatFloor(Math.BitDecrement(latitude)), GeoEncodingUtils.EncodeLatFloor(Math.BitIncrement(latitude)));
             previous = encoded;
         }
     }
 
     [Property(DisplayName = "XY sortable encoding round-trips generated finite values", MaxTest = 200, StartSize = 1, EndSize = 128)]
-    public void XYEncoding_RoundTripsFiniteValues(NonEmptyArray<byte> input)
+    public void XYEncoding_RoundTripsFiniteValues(NonEmptyArray<int> input)
     {
         Span<byte> encoded = stackalloc byte[4];
-        foreach (byte value in input.Get)
+        foreach (int value in input.Get)
         {
-            float coordinate = value - 127.0f;
+            float coordinate = BitConverter.Int32BitsToSingle(Scatter(value));
+            if (!float.IsFinite(coordinate))
+                continue;
             XYEncodingUtils.Encode(coordinate, encoded);
             Assert.Equal(coordinate, XYEncodingUtils.Decode(encoded));
         }
@@ -60,17 +61,22 @@ public sealed class SpatialGeometryPropertyTests
     }
 
     [Property(DisplayName = "Geo floor and ceiling bounds contain generated coordinates", MaxTest = 200, StartSize = 1, EndSize = 128)]
-    public void GeoEncoding_FloorAndCeilingContainValues(NonEmptyArray<byte> input)
+    public void GeoEncoding_FloorAndCeilingContainValues(NonEmptyArray<int> input)
     {
-        foreach (byte value in input.Get)
+        foreach (int value in input.Get)
         {
-            double latitude = -90.0 + value / 255.0 * 180.0;
-            double longitude = -180.0 + value / 255.0 * 360.0;
-            const double quantisationTolerance = 1e-6;
-            Assert.True(GeoEncodingUtils.DecodeLat(GeoEncodingUtils.EncodeLatFloor(latitude)) <= latitude + quantisationTolerance);
-            Assert.True(GeoEncodingUtils.DecodeLat(GeoEncodingUtils.EncodeLatCeil(latitude)) >= latitude - quantisationTolerance);
-            Assert.True(GeoEncodingUtils.DecodeLon(GeoEncodingUtils.EncodeLonFloor(longitude)) <= longitude + quantisationTolerance);
-            Assert.True(GeoEncodingUtils.DecodeLon(GeoEncodingUtils.EncodeLonCeil(longitude)) >= longitude - quantisationTolerance);
+            double latitude = Coordinate(value, 90);
+            double longitude = Coordinate(value, 180);
+
+            // The floor is the last step that is not above the coordinate, and the ceiling the first that is not below it.
+            int floor = GeoEncodingUtils.EncodeLatFloor(latitude);
+            Assert.True(GeoEncodingUtils.DecodeLat(floor) <= latitude && GeoEncodingUtils.DecodeLat(floor + 1) > latitude);
+            int ceiling = GeoEncodingUtils.EncodeLatCeil(latitude);
+            Assert.True(GeoEncodingUtils.DecodeLat(ceiling) >= latitude && GeoEncodingUtils.DecodeLat(ceiling - 1) < latitude);
+            floor = GeoEncodingUtils.EncodeLonFloor(longitude);
+            Assert.True(GeoEncodingUtils.DecodeLon(floor) <= longitude && GeoEncodingUtils.DecodeLon(floor + 1) > longitude);
+            ceiling = GeoEncodingUtils.EncodeLonCeil(longitude);
+            Assert.True(GeoEncodingUtils.DecodeLon(ceiling) >= longitude && GeoEncodingUtils.DecodeLon(ceiling - 1) < longitude);
         }
     }
 
@@ -113,6 +119,10 @@ public sealed class SpatialGeometryPropertyTests
         Assert.Equal(first, second);
         Assert.Contains(first.Shell, point => point.Longitude == 180);
         Assert.Contains(first.Shell, point => point.Longitude == -180);
+        // Both sides cross the line half way.
+        double[] crossings = [(south + 10 + south) / 2, (south + 10 + north) / 2];
+        foreach (double side in new[] { -180.0, 180.0 })
+            Assert.Equal(crossings, first.Shell.Where(point => Math.Abs(point.Longitude - side) < 1e-9).Select(static point => Math.Round(point.Latitude, 9)).Distinct().Order());
     }
 
     [Property(DisplayName = "Generated XY simplification returns valid deterministic lines and polygons", MaxTest = 200, StartSize = 1, EndSize = 128)]
@@ -153,5 +163,20 @@ public sealed class SpatialGeometryPropertyTests
         XYPolygon repeatedPolygon = XYSimplifier.Simplify(polygon, 0.1f);
         Assert.Equal(simplifiedPolygon, repeatedPolygon);
         _ = new XYPolygon(simplifiedPolygon.Shell, simplifiedPolygon.Holes);
+        // Everything between the corners is nearer to the straight line than the tolerance.
+        Assert.Equal([line.Points[0], line.Points[^1]], simplifiedLine.Points);
+        Assert.Equal([new XYPoint(0, 0), new XYPoint(0, 10), new XYPoint(10, 0), new XYPoint(10, 10)],
+            simplifiedPolygon.Shell.Distinct().OrderBy(static point => point.X).ThenBy(static point => point.Y));
+
+        // A point that is further away stays.
+        linePoints[1] = new XYPoint(1, 5);
+        Assert.Contains(linePoints[1], XYSimplifier.Simplify(new XYLineString(linePoints), 0.1f).Points);
     }
+
+    /// <summary>Spreads small generated numbers over all numbers.</summary>
+    private static int Scatter(int value) => unchecked((int)((uint)value * 2654435761u + 12345u));
+
+    /// <summary>A coordinate that is strictly inside the limits and between two steps of the encoding.</summary>
+    private static double Coordinate(int value, double limit)
+        => (Scatter(value) + 0.3 + (Math.Abs(value % 5) / 10.0)) / 2147483649.0 * limit;
 }

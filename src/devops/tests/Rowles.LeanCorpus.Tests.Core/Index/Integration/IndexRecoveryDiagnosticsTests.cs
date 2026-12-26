@@ -164,7 +164,9 @@ public sealed class IndexRecoveryDiagnosticsTests : IDisposable
 
         Assert.Contains("is corrupt", error.Message, StringComparison.Ordinal);
         Assert.Contains("Rejected: segments_", error.Message, StringComparison.Ordinal);
-        Assert.Contains("invalid_data", error.Message, StringComparison.Ordinal);
+        Assert.Equal(2, error.Message.Split("invalid_data").Length - 1);
+        Assert.Contains("segments_1", error.Message, StringComparison.Ordinal);
+        Assert.Contains("segments_2", error.Message, StringComparison.Ordinal);
         Assert.Contains(_measurements, static m => m.Instrument == "leancorpus.index.recovery.refusals" && m.Tags == "outcome=corrupt");
         Assert.Equal("corrupt", RecoveryActivity().GetTagItem("index.recovery.outcome"));
     }

@@ -1,5 +1,4 @@
 ﻿using System.Text.Json;
-using System.Threading.Channels;
 using Rowles.LeanCorpus.Serialisation;
 
 namespace Rowles.LeanCorpus.Diagnostics;
@@ -11,21 +10,15 @@ namespace Rowles.LeanCorpus.Diagnostics;
 /// </summary>
 public sealed class SearchAnalytics
 {
-    private readonly Channel<SearchEvent> _channel;
+    private readonly LinkedList<SearchEvent> _events = new();
     private readonly int _capacity;
-    private readonly Lock _readLock = new();
+    private readonly Lock _lock = new();
 
     /// <summary>Creates a new analytics buffer with the given capacity (drop-oldest on overflow).</summary>
     public SearchAnalytics(int capacity = 1000)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(capacity);
         _capacity = capacity;
-        _channel = Channel.CreateBounded<SearchEvent>(new BoundedChannelOptions(capacity)
-        {
-            FullMode = BoundedChannelFullMode.DropOldest,
-            SingleReader = false,
-            SingleWriter = false
-        });
     }
 
     /// <summary>Records a search event. Called internally by IndexSearcher.</summary>
@@ -41,26 +34,50 @@ public sealed class SearchAnalytics
             CacheHit = cacheHit
         };
 
-        _channel.Writer.TryWrite(evt);
+        lock (_lock)
+        {
+            if (_events.Count == _capacity)
+                _events.RemoveFirst();
+            _events.AddLast(evt);
+        }
     }
 
-    /// <summary>Returns up to <paramref name="count"/> most recent events.</summary>
+    /// <summary>
+    /// Removes up to <paramref name="count"/> of the most recent events from the buffer and returns them, oldest first.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is negative.</exception>
     public List<SearchEvent> GetRecentEvents(int count)
     {
-        var events = new List<SearchEvent>(Math.Min(count, _capacity));
-        lock (_readLock)
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        lock (_lock)
         {
-            while (events.Count < count && _channel.Reader.TryRead(out var evt))
-                events.Add(evt);
+            var events = new List<SearchEvent>(Math.Min(count, _events.Count));
+            for (; count > 0 && _events.Last is { } last; count--)
+            {
+                events.Add(last.Value);
+                _events.RemoveLast();
+            }
+            events.Reverse();
+            return events;
         }
-        return events;
     }
 
     /// <summary>Returns all buffered events as an enumerable, draining the buffer.</summary>
     public IEnumerable<SearchEvent> DrainEvents()
     {
-        while (_channel.Reader.TryRead(out var evt))
+        while (TakeOldest() is { } evt)
             yield return evt;
+    }
+
+    private SearchEvent? TakeOldest()
+    {
+        lock (_lock)
+        {
+            var first = _events.First;
+            if (first is not null)
+                _events.RemoveFirst();
+            return first?.Value;
+        }
     }
 
     /// <summary>Exports all buffered events as JSON to the given writer, draining the buffer.</summary>

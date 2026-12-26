@@ -37,7 +37,7 @@ public sealed class DidYouMeanTests : IClassFixture<TestDirectoryFixture>
 
         using (var writer = new IndexWriter(mmap, new IndexWriterConfig()))
         {
-            foreach (var word in new[] { "hello", "help", "hero", "world" })
+            foreach (var word in new[] { "shell", "world", "hero", "hello", "help" })
             {
                 var doc = new LeanDocument();
                 doc.Add(new TextField("body", word));
@@ -49,8 +49,9 @@ public sealed class DidYouMeanTests : IClassFixture<TestDirectoryFixture>
         using var searcher = new IndexSearcher(mmap);
         var suggestions = DidYouMeanSuggester.Suggest(searcher, "body", "helo", maxEdits: 2, topN: 5);
 
-        Assert.NotEmpty(suggestions);
-        Assert.Contains(suggestions, s => s.Term == "hello");
+        // Three words are one edit away, one word two and "world" more.
+        Assert.Equal(["hello", "help", "hero"], suggestions.Take(3).Select(static s => s.Term).Order(StringComparer.Ordinal));
+        Assert.Equal("shell", Assert.Single(suggestions.Skip(3)).Term);
     }
 
     /// <summary>
@@ -122,7 +123,7 @@ public sealed class DidYouMeanTests : IClassFixture<TestDirectoryFixture>
         Assert.Empty(suggestions);
     }
 
-    // ── New game-plan tests ─────────────────────────────────────────────
+    #region Edge cases
 
     /// <summary>
     /// Verifies the Suggest: Search Typo Inserted Letter scenario.
@@ -184,7 +185,7 @@ public sealed class DidYouMeanTests : IClassFixture<TestDirectoryFixture>
     [Fact(DisplayName = "Suggest: Language Typo Edit Distance 2")]
     public void Suggest_LanguageTypo_EditDistance2()
     {
-        // "languge" → suggests "language" (edit distance 2)
+        // "langueg" → suggests "language" (edit distance 2)
         var mmap = new MMapDirectory(SubDir(nameof(Suggest_LanguageTypo_EditDistance2)));
 
         using (var writer = new IndexWriter(mmap, new IndexWriterConfig()))
@@ -199,10 +200,10 @@ public sealed class DidYouMeanTests : IClassFixture<TestDirectoryFixture>
         }
 
         using var searcher = new IndexSearcher(mmap);
-        var suggestions = DidYouMeanSuggester.Suggest(searcher, "body", "languge", maxEdits: 2);
+        var suggestions = DidYouMeanSuggester.Suggest(searcher, "body", "langueg", maxEdits: 2);
 
-        Assert.NotEmpty(suggestions);
-        Assert.Contains(suggestions, s => s.Term == "language");
+        Assert.Equal(["language"], suggestions.Select(static s => s.Term));
+        Assert.Empty(DidYouMeanSuggester.Suggest(searcher, "body", "langueg", maxEdits: 1));
     }
 
     /// <summary>
@@ -262,4 +263,6 @@ public sealed class DidYouMeanTests : IClassFixture<TestDirectoryFixture>
         Assert.True(suggestions.Count >= 2);
         Assert.Equal("help", suggestions[0].Term);
     }
+
+    #endregion
 }

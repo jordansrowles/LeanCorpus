@@ -35,6 +35,7 @@ public sealed class QueryFamilyChaosTests : IClassFixture<ChaosDirectoryFixture>
             using var searcher = new IndexSearcher(directory);
             var results = searcher.Search(new PointInSetQuery("price", 10.0, 30.0), 10, TestContext.Current.CancellationToken);
             Assert.Equal(2, results.TotalHits);
+            Assert.Equal([0, 2], results.ScoreDocs.Select(static hit => hit.DocId).Order());
         }
         finally
         {

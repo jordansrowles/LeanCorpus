@@ -8,8 +8,8 @@ public sealed class KStemmerTests
 {
     private static readonly IKStemLexicon Lexicon = KStemLexicon.From(
     [
-        "be", "berry", "box", "cat", "child", "church", "city", "create", "cry", "dance",
-        "die", "dish", "do", "gas", "generalization", "generalize", "go", "goose", "happy", "have",
+        "be", "berry", "box", "cat", "child", "church", "city", "create", "cry", "dance", "dangerous",
+        "die", "dish", "do", "fame", "gas", "generalization", "generalize", "glass", "go", "goose", "happy", "have",
         "jump", "kind", "leaf", "lie", "live", "love", "make", "man", "mouse", "move",
         "national", "organize", "peach", "pie", "plan", "quick", "run", "sky", "smile", "stop",
         "tie", "tomato", "use", "woman", "wolf"
@@ -74,6 +74,7 @@ public sealed class KStemmerTests
 
     [Theory(DisplayName = "KStemmer: Plural Forms Return Base Form")]
     [InlineData("cats", "cat")]
+    [InlineData("glasses", "glass")]
     [InlineData("cities", "city")]
     [InlineData("cries", "cry")]
     [InlineData("berries", "berry")]
@@ -118,16 +119,10 @@ public sealed class KStemmerTests
     [InlineData("useful", "use")]
     [InlineData("useless", "use")]
     [InlineData("usefully", "use")]
+    [InlineData("famous", "fame")]
+    [InlineData("dangerousness", "dangerous")]
     public void Stem_DerivationalForms_ReturnsLexiconBase(string input, string expected)
         => Assert.Equal(expected, _stemmer.Stem(input));
-
-    [Theory(DisplayName = "KStemmer: Protected Words Return Self")]
-    [InlineData("news")]
-    [InlineData("proceed")]
-    [InlineData("succeed")]
-    [InlineData("exceed")]
-    public void Stem_ProtectedWords_ReturnSelf(string word)
-        => Assert.Equal(word, _stemmer.Stem(word));
 
     [Fact(DisplayName = "KStemmer: Null Input Throws")]
     public void Stem_NullInput_Throws()
@@ -135,7 +130,7 @@ public sealed class KStemmerTests
 
     [Fact(DisplayName = "KStemmer: Mixed Case Normalises To Lower")]
     public void Stem_MixedCase_NormalisesToLower()
-        => Assert.Equal("cat", _stemmer.Stem("CATS"));
+        => Assert.All(new[] { "CATS", "CaTs", "cATs", "Cats" }, word => Assert.Equal("cat", _stemmer.Stem(word)));
 
     [Fact(DisplayName = "KStemmer: Null Lexicon Throws")]
     public void Ctor_NullLexicon_Throws()
@@ -146,6 +141,8 @@ public sealed class KStemmerTests
     {
         var lexicon = KStemLexicon.FromFile(ResolveLexiconPath("kstem-dict.txt"));
         Assert.True(lexicon.Contains("abandon"));
+        Assert.True(lexicon.Contains(File.ReadLines(ResolveLexiconPath("kstem-dict.txt")).Last(static line => line.Trim().Length > 0).Trim()));
+        Assert.False(lexicon.Contains("abandonedly"));
     }
 
     [Fact(DisplayName = "KStemmer: FromFile Lexicon Works End-to-End")]
@@ -155,6 +152,9 @@ public sealed class KStemmerTests
         var stemmer = new KStemmer(lexicon);
         Assert.Equal("tie", stemmer.Stem("tying"));
         Assert.Equal("news", stemmer.Stem("news"));
+        // Only the word list says that these end in a word.
+        Assert.Equal("walk", stemmer.Stem("walked"));
+        Assert.Equal("walked", new KStemmer(KStemLexicon.From(["other"])).Stem("walked"));
     }
 
     private static string ResolveLexiconPath(string fileName)
@@ -173,5 +173,67 @@ public sealed class KStemmerTests
         // Root "bcdfg" has no vowels, so the -ed stripping rule (which requires
         // ContainsVowel on the root) is rejected and the word is unchanged.
         Assert.Equal("bcdfged", _stemmer.Stem("bcdfged"));
+    }
+
+    [Fact(DisplayName = "KStemmer: Every Irregular Form Has Its Word")]
+    public void Stem_EveryIrregularForm_ReturnsItsWord()
+    {
+        const string forms = """
+            are be, been be, bled bleed, blew blow, blown blow, bore bear, borne bear, born bear, bought buy,
+            breaks break, broken break, brought bring, built build, came come, caught catch, children child,
+            chosen choose, did do, dies die, drew draw, drawn draw, drove drive, driven drive, dying die, fallen fall,
+            feet foot, felt feel, flew fly, flown fly, fought fight, forgot forget, forgotten forget, forgiven forgive,
+            froze freeze, frozen freeze, gave give, geese goose, given give, gone go, got get, gotten get, grew grow,
+            grown grow, had have, has have, knew know, known know, leaves leaf, led lead, left leave, lies lie,
+            lives life, lying lie, made make, men man, mice mouse, pies pie, ran run, ridden ride, rode ride, rose rise,
+            said say, saw see, seen see, shown show, skies sky, slept sleep, sought seek, spoken speak, sworn swear,
+            taken take, taught teach, teeth tooth, ties tie, tying tie, thought think, threw throw, thrown throw,
+            took take, torn tear, was be, went go, were be, women woman, wolves wolf, worn wear, written write,
+            wrote write
+            """;
+        string[] pairs = forms.Split(',', StringSplitOptions.TrimEntries);
+        // The lexicon knows every word, so no rule and no lexicon gives these.
+        var stemmer = new KStemmer(new EveryWord());
+        Assert.Equal(88, pairs.Length);
+        Assert.All(pairs, pair => Assert.Equal(pair.Split(' ')[1], stemmer.Stem(pair.Split(' ')[0])));
+    }
+
+    [Theory(DisplayName = "KStemmer: Protected Words Stay Even When A Rule Would Give A Known Word")]
+    [InlineData("alias")]
+    [InlineData("atlas")]
+    [InlineData("axis")]
+    [InlineData("basis")]
+    [InlineData("bonus")]
+    [InlineData("campus")]
+    [InlineData("census")]
+    [InlineData("chorus")]
+    [InlineData("circus")]
+    [InlineData("corpus")]
+    [InlineData("exceed")]
+    [InlineData("focus")]
+    [InlineData("genus")]
+    [InlineData("innings")]
+    [InlineData("news")]
+    [InlineData("nexus")]
+    [InlineData("proceed")]
+    [InlineData("proceedings")]
+    [InlineData("radius")]
+    [InlineData("status")]
+    [InlineData("succeed")]
+    [InlineData("syllabus")]
+    [InlineData("virus")]
+    public void Stem_EveryProtectedWord_StaysWhenARuleFits(string word)
+        => Assert.Equal(word, new KStemmer(new EveryWordExcept(word)).Stem(word));
+
+    private sealed class EveryWord : IKStemLexicon
+    {
+        public bool Contains(string word) => true;
+        public bool Contains(ReadOnlySpan<char> word) => true;
+    }
+
+    private sealed class EveryWordExcept(string missing) : IKStemLexicon
+    {
+        public bool Contains(string word) => word != missing;
+        public bool Contains(ReadOnlySpan<char> word) => !word.SequenceEqual(missing);
     }
 }

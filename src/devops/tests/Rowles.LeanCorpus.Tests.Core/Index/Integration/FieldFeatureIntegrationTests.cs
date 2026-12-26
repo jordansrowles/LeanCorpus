@@ -153,6 +153,22 @@ public sealed class FieldFeatureIntegrationTests : IClassFixture<TestDirectoryFi
         Assert.Equal(new byte[] { (byte)'B', (byte)'L', (byte)'U', (byte)'E' }, postings.GetPayload(0).ToArray());
         Assert.True(postings.Advance(1));
         Assert.Equal([1], postings.GetCurrentPositions());
+        Assert.Equal("BLUE"u8.ToArray(), postings.GetPayload(0).ToArray());
+
+        // The word that only one of them has shows whose data it is.
+        (string Term, int Position, int Start, string Payload)[] Vector(Dictionary<string, List<TermVectorEntry>> vectors) =>
+            [.. vectors["body"].Select(static entry => (entry.Term, entry.Positions[0], entry.StartOffsets![0], System.Text.Encoding.ASCII.GetString(entry.Payloads![0]!))).OrderBy(static entry => entry.Item2)];
+        Assert.Equal([("low", 0, 0, "LOW"), ("blue", 1, 4, "BLUE")], Vector(lowVectors));
+        Assert.Equal([("high", 0, 0, "HIGH"), ("blue", 1, 5, "BLUE")], Vector(highVectors));
+        foreach (var (document, word) in new[] { (0, "low"), (1, "high") })
+        {
+            using var own = reader.GetPostingsEnumWithPositions("body\0" + word);
+            Assert.True(own.MoveNext());
+            Assert.Equal(document, own.DocId);
+            Assert.Equal([0], own.GetCurrentPositions());
+            Assert.Equal(System.Text.Encoding.ASCII.GetBytes(word.ToUpperInvariant()), own.GetPayload(0).ToArray());
+            Assert.False(own.MoveNext());
+        }
     }
 
     [Fact(DisplayName = "Payload Term Vectors: Survive Merge And Postings Round-Trip")]
@@ -201,6 +217,22 @@ public sealed class FieldFeatureIntegrationTests : IClassFixture<TestDirectoryFi
         _ = postings.GetCurrentPositions();
         var payload = postings.GetPayload(0).ToArray();
         Assert.Equal(new byte[] { (byte)'B', (byte)'L', (byte)'U', (byte)'E' }, payload);
+        // Every word of both documents.
+        foreach (var (id, words) in new[] { ("payload-a", new[] { "blue", "green" }), ("payload-b", ["blue", "amber"]) })
+        {
+            int document = Assert.Single(searcher.Search(new TermQuery("id", id), 10, TestContext.Current.CancellationToken).ScoreDocs).DocId - reader.DocBase;
+            var vector = reader.GetTermVectors(document)!["body"];
+            Assert.Equal(words.Order(StringComparer.Ordinal), vector.Select(static entry => entry.Term).Order(StringComparer.Ordinal));
+            for (int position = 0; position < words.Length; position++)
+            {
+                byte[] expected = System.Text.Encoding.ASCII.GetBytes(words[position].ToUpperInvariant());
+                Assert.Equal(expected, Assert.Single(vector, entry => entry.Term == words[position]).Payloads![0]);
+                using var list = reader.GetPostingsEnumWithPositions("body\0" + words[position]);
+                Assert.True(list.Advance(document));
+                Assert.Equal([position], list.GetCurrentPositions());
+                Assert.Equal(expected, list.GetPayload(0).ToArray());
+            }
+        }
     }
 
     private string SubDir(string name)

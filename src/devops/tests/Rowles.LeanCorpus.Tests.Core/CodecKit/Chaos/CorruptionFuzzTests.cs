@@ -33,6 +33,11 @@ public sealed class CorruptionFuzzTests : IClassFixture<ChaosDirectoryFixture>
         Assert.False(result.IsHealthy);
         Assert.NotEmpty(result.DetailedIssues);
         Assert.All(result.DetailedIssues, static issue => Assert.NotEmpty(issue.SuggestedActions));
+
+        // One of them names the file, and says to put it right from a backup or from the documents.
+        var named = result.DetailedIssues.Where(issue => issue.FileName is not null && target.EndsWith(issue.FileName, StringComparison.Ordinal)).ToArray();
+        Assert.NotEmpty(named);
+        Assert.All(named, static issue => Assert.Contains(issue.SuggestedActions, static action => action.Contains("estore", StringComparison.Ordinal)));
     }
 
     private static void FlipByte(string path, long offset)

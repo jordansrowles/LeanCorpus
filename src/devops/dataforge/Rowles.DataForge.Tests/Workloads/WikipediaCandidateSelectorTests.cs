@@ -46,6 +46,15 @@ public sealed class WikipediaCandidateSelectorTests
     [InlineData("0:0:title")]
     [InlineData("0::title")]
     [InlineData("0:2:")]
+    [InlineData("0:2")]
+    [InlineData("0")]
+    [InlineData("")]
+    [InlineData("::title")]
+    [InlineData("0:+2:title")]
+    [InlineData(" 0:2:title")]
+    [InlineData("0: 2:title")]
+    [InlineData("9223372036854775808:2:title")]
+    [InlineData("0:18446744073709551616:title")]
     public void Rejects_malformed_index_lines(string line)
     {
         Assert.Throws<InvalidDataException>(() => WikipediaCandidateSelector.ParseIndexLine(line, 4));

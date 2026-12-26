@@ -112,7 +112,7 @@ public class CompressionBenchmarks
         return null;
     }
 
-    // ---- config ----
+    #region Config
 
     private sealed class CompressionBenchmarkConfig : ManualConfig
     {
@@ -137,7 +137,9 @@ public class CompressionBenchmarks
         }
     }
 
-    // ---- custom columns ----
+    #endregion
+
+    #region Custom columns
 
     /// <summary>Shows estimated throughput in MB/s derived from payload size and mean time.</summary>
     private sealed class ThroughputColumn : IColumn
@@ -214,4 +216,6 @@ public class CompressionBenchmarks
         public bool IsAvailable(Summary summary) => true;
         public bool IsDefault(Summary summary, BenchmarkCase benchmarkCase) => false;
     }
+
+    #endregion
 }

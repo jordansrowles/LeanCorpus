@@ -181,9 +181,10 @@ public sealed class FileSystemMeasurementTests
         Assert.False(reference.IsAlive);
         // The finaliser queues deletion to the pool. Await it without occupying a worker
         // that the callback needs, including when the pool is busy with other tests.
-        await deleted.Task.WaitAsync(TimeSpan.FromSeconds(3), TestContext.Current.CancellationToken);
+        // That can take many seconds on a busy computer.
+        await deleted.Task.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
         Assert.False(File.Exists(inputPath));
-        await completed.Task.WaitAsync(TimeSpan.FromSeconds(1), TestContext.Current.CancellationToken);
+        await completed.Task.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]

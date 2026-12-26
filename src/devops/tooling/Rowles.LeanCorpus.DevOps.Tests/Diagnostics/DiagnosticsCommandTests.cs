@@ -71,6 +71,12 @@ public sealed class DiagnosticsCommandTests
         Assert.Equal("dotnet-trace", invocations[1].ToolName);
         Assert.Equal("trace.nettrace", invocations[1].OutputName);
         Assert.Equal(TimeSpan.FromSeconds(31.5), invocations[1].Timeout);
+        string[] outputs = invocations.Select(static invocation =>
+        {
+            string[] arguments = invocation.Arguments.ToArray();
+            return arguments[Array.IndexOf(arguments, "--output") + 1];
+        }).ToArray();
+        Assert.Equal([Path.Combine(runDirectory, "counters.json"), Path.Combine(runDirectory, "trace.nettrace")], outputs);
     }
 
     [Fact]
@@ -102,11 +108,14 @@ public sealed class DiagnosticsCommandTests
         Assert.Equal("succeeded", writtenManifest.RootElement.GetProperty("state").GetString());
     }
 
-    [Fact]
-    public async Task CaptureFailsWhenEitherToolOmitsItsExpectedResult()
+    [Theory]
+    [InlineData("counters.json")]
+    [InlineData("trace.nettrace")]
+    [InlineData("counters.json", "trace.nettrace")]
+    public async Task CaptureFailsWhenEitherToolOmitsItsExpectedResult(params string[] omitted)
     {
         using var checkout = TemporaryCheckout.Create();
-        var process = new FakeProcessRunner { OmitOutputFiles = true };
+        var process = new FakeProcessRunner { OmittedOutputFiles = omitted };
         var service = CreateService(checkout, process);
         var parsed = DiagnosticsArgumentParser.Parse(
             ["capture", "--pid", Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture)],
@@ -118,26 +127,33 @@ public sealed class DiagnosticsCommandTests
         Assert.Equal(OutcomeKind.InfrastructureFailure, result.CommandResult.Outcome);
         Assert.Equal(RunState.Failed, result.Manifest!.State);
         Assert.Equal(2, process.Requests.Count);
-        Assert.Contains("did not produce 'counters.json'", result.Manifest.Failure, StringComparison.Ordinal);
-        Assert.Contains("did not produce 'trace.nettrace'", result.Manifest.Failure, StringComparison.Ordinal);
+        foreach (string name in new[] { "counters.json", "trace.nettrace" })
+            Assert.Equal(omitted.Contains(name), result.Manifest.Failure!.Contains($"did not produce '{name}'", StringComparison.Ordinal));
     }
 
     [Fact]
     public async Task CaptureTimeoutProducesTimedOutRunState()
     {
-        using var checkout = TemporaryCheckout.Create();
-        var process = new FakeProcessRunner { FirstOutcome = OutcomeKind.Timeout };
-        var service = CreateService(checkout, process);
-        var parsed = DiagnosticsArgumentParser.Parse(
-            ["capture", "--pid", Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture)],
-            checkout.Root);
-        Assert.True(parsed.Success, parsed.Failure);
+        foreach (bool firstTimesOut in new[] { true, false })
+        {
+            using var checkout = TemporaryCheckout.Create();
+            var process = new FakeProcessRunner
+            {
+                FirstOutcome = firstTimesOut ? OutcomeKind.Timeout : OutcomeKind.Success,
+                SecondOutcome = firstTimesOut ? OutcomeKind.Success : OutcomeKind.Timeout
+            };
+            var service = CreateService(checkout, process);
+            var parsed = DiagnosticsArgumentParser.Parse(
+                ["capture", "--pid", Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture)],
+                checkout.Root);
+            Assert.True(parsed.Success, parsed.Failure);
 
-        var result = await service.RunAsync(new DiagnosticsCommandRequest(checkout.Identity, parsed.Request!), TestContext.Current.CancellationToken);
+            var result = await service.RunAsync(new DiagnosticsCommandRequest(checkout.Identity, parsed.Request!), TestContext.Current.CancellationToken);
 
-        Assert.Equal(OutcomeKind.Timeout, result.CommandResult.Outcome);
-        Assert.Equal(RunState.TimedOut, result.Manifest!.State);
-        Assert.Equal(2, process.Requests.Count);
+            Assert.Equal(OutcomeKind.Timeout, result.CommandResult.Outcome);
+            Assert.Equal(RunState.TimedOut, result.Manifest!.State);
+            Assert.Equal(2, process.Requests.Count);
+        }
     }
 
     [Fact]
@@ -171,7 +187,7 @@ public sealed class DiagnosticsCommandTests
     {
         public List<ProcessRequest> Requests { get; } = [];
 
-        public bool OmitOutputFiles { get; init; }
+        public IReadOnlyList<string> OmittedOutputFiles { get; init; } = [];
 
         public OutcomeKind FirstOutcome { get; init; } = OutcomeKind.Success;
 
@@ -184,7 +200,8 @@ public sealed class DiagnosticsCommandTests
             File.WriteAllText(request.StandardOutputLogPath, string.Empty);
             File.WriteAllText(request.StandardErrorLogPath, string.Empty);
             var outputIndex = Array.IndexOf(request.Arguments.ToArray(), "--output");
-            if (!OmitOutputFiles && outputIndex >= 0 && outputIndex + 1 < request.Arguments.Count)
+            if (outputIndex >= 0 && outputIndex + 1 < request.Arguments.Count
+                && !OmittedOutputFiles.Contains(Path.GetFileName(request.Arguments[outputIndex + 1])))
             {
                 var outputPath = request.Arguments[outputIndex + 1];
                 Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);

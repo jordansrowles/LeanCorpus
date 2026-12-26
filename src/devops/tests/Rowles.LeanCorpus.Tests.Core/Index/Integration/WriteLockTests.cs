@@ -33,6 +33,8 @@ public sealed class WriteLockTests : IClassFixture<TestDirectoryFixture>
         var dir = new MMapDirectory(SubDir("lock_acquired"));
         using var writer = new IndexWriter(dir, new IndexWriterConfig());
         Assert.True(File.Exists(Path.Combine(dir.DirectoryPath, "write.lock")));
+        // The file is held, not only there.
+        Assert.ThrowsAny<IOException>(() => new FileStream(Path.Combine(dir.DirectoryPath, "write.lock"), FileMode.Open, FileAccess.ReadWrite, FileShare.None).Dispose());
     }
 
     /// <summary>
@@ -48,6 +50,13 @@ public sealed class WriteLockTests : IClassFixture<TestDirectoryFixture>
         }
         // After dispose: lock file should be removed
         Assert.False(File.Exists(Path.Combine(dir.DirectoryPath, "write.lock")));
+        // Linux lists the open files of the process, also those that were deleted.
+        if (OperatingSystem.IsLinux())
+        {
+            string lockFile = Path.Combine(Path.GetFullPath(dir.DirectoryPath), "write.lock");
+            Assert.DoesNotContain(Directory.EnumerateFileSystemEntries("/proc/self/fd"), handle => new FileInfo(handle).LinkTarget?.StartsWith(lockFile, StringComparison.Ordinal) == true);
+        }
+        using var next = new IndexWriter(dir, new IndexWriterConfig());
     }
 
     /// <summary>

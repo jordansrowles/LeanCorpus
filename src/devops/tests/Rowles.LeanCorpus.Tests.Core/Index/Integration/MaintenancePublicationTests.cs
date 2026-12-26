@@ -1,3 +1,4 @@
+using static Rowles.LeanCorpus.Tests.Core.Index.NumberedDocuments;
 using System.Diagnostics;
 using System.Text.Json;
 using Rowles.LeanCorpus.Document;
@@ -122,7 +123,9 @@ public sealed class MaintenancePublicationTests : IClassFixture<TestDirectoryFix
         int before = LatestGeneration(path);
         var diagnostics = writer.LastCommitDiagnostics;
 
+        string[] files = Files();
         Maintain(writer, forceMerge);
+        Assert.Equal(files, Files());
         Assert.Equal(before, LatestGeneration(path));
         Assert.Same(diagnostics, writer.LastCommitDiagnostics);
 
@@ -134,9 +137,14 @@ public sealed class MaintenancePublicationTests : IClassFixture<TestDirectoryFix
 
         int published = LatestGeneration(path);
         diagnostics = writer.LastCommitDiagnostics;
+        files = Files();
         Maintain(writer, forceMerge);
+        Assert.Equal(files, Files());
         Assert.Equal(published, LatestGeneration(path));
         Assert.Same(diagnostics, writer.LastCommitDiagnostics);
+
+        string[] Files() => [.. Directory.GetFiles(path).Where(static file => Path.GetFileName(file) != "write.lock").Order(StringComparer.Ordinal)
+            .Select(static file => $"{Path.GetFileName(file)} {File.GetLastWriteTimeUtc(file):O} {Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(file)))}")];
     }
 
     [Theory(DisplayName = "Maintenance: Buffered Documents Become Durable And Cannot Be Rolled Back")]
@@ -294,6 +302,10 @@ public sealed class MaintenancePublicationTests : IClassFixture<TestDirectoryFix
             WaitForMerges(writer);
         }
 
+        // Background merges ran and were adopted: fewer segments than batches, one of them with documents of several batches.
+        Assert.True(writer.CommittedSegments.Count < 4);
+        Assert.Contains(writer.CommittedSegments, static segment => segment.DocCount > BatchSize);
+
         Maintain(writer, forceMerge);
 
         Assert.Equal(Expected(48), Ids(path));
@@ -335,17 +347,6 @@ public sealed class MaintenancePublicationTests : IClassFixture<TestDirectoryFix
 
     private static int[] Expected(int count, int? except = null)
         => Enumerable.Range(0, count).Where(id => id != except).ToArray();
-
-    private static int[] Ids(string path)
-    {
-        using var directory = new MMapDirectory(path);
-        using var searcher = new IndexSearcher(directory);
-        var top = searcher.Search(new MatchAllDocsQuery(), 10_000, TestContext.Current.CancellationToken);
-        return top.ScoreDocs
-            .Select(hit => int.Parse(searcher.GetStoredFields(hit.DocId)["id"][0], System.Globalization.CultureInfo.InvariantCulture))
-            .Order()
-            .ToArray();
-    }
 
     private static int[] Generations(string path)
         => Directory.GetFiles(path, "segments_*")

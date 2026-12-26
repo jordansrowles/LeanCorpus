@@ -14,7 +14,7 @@ public class CompressionSmokeTests
         Lz4Compression.Register();
         Assert.True(
             CompressionCodecRegistry.TryGet((byte)FieldCompressionPolicy.Lz4, out var codec));
-        Assert.NotNull(codec);
+        AssertRestores(codec);
     }
 
     [Fact]
@@ -23,7 +23,7 @@ public class CompressionSmokeTests
         SnappyCompression.Register();
         Assert.True(
             CompressionCodecRegistry.TryGet((byte)FieldCompressionPolicy.Snappy, out var codec));
-        Assert.NotNull(codec);
+        AssertRestores(codec);
     }
 
     [Fact]
@@ -32,6 +32,15 @@ public class CompressionSmokeTests
         ZstandardCompression.Register();
         Assert.True(
             CompressionCodecRegistry.TryGet((byte)FieldCompressionPolicy.Zstandard, out var codec));
+        AssertRestores(codec);
+    }
+
+    private static void AssertRestores(IFieldCompressionCodec? codec)
+    {
         Assert.NotNull(codec);
+        byte[] original = System.Text.Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("the quick brown fox ", 100)));
+        byte[] compressed = codec.Compress(original);
+        Assert.InRange(compressed.Length, 1, original.Length / 2);
+        Assert.Equal(original, codec.Decompress(compressed, original.Length));
     }
 }

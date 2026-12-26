@@ -24,11 +24,11 @@ public sealed class RankingProfilesAndRulesTests : IDisposable
     {
         using var searcher = CreateSearcher();
         var rules = new QueryRuleSet([
-            new QueryRule("low", 1, new QueryRuleMatch("quick fox"), [new ScoreQueryRuleAction([0], 0f)]),
-            new QueryRule("high", 2, new QueryRuleMatch("QUICK   FOX"), [new ScoreQueryRuleAction([1], 4f)])]);
+            new QueryRule("earlier", 1, new QueryRuleMatch("quick fox"), [new ScoreQueryRuleAction([0], 0f)]),
+            new QueryRule("later", 2, new QueryRuleMatch("QUICK   FOX"), [new ScoreQueryRuleAction([1], 4f)])]);
         var result = searcher.Search(new RankingSearchRequest(new TermQuery("body", "quick"), 3, new RankingProfile("web", "1"), rules, new RankingRequestContext(" Quick fox ")));
         Assert.Equal(["high", "medium", "low"], Ids(searcher, result));
-        Assert.Equal(["high", "low"], result.MatchedRuleIds);
+        Assert.Equal(["later", "earlier"], result.MatchedRuleIds);
     }
 
     [Fact]
@@ -37,10 +37,15 @@ public sealed class RankingProfilesAndRulesTests : IDisposable
         using var searcher = CreateSearcher();
         var rule = new QueryRule("curated", 10, new QueryRuleMatch("quick"), [
             new FilterQueryRuleAction(new TermQuery("category", "public")),
-            new PinQueryRuleAction(new Dictionary<int, int> { [1] = 1 })]);
+            new PinQueryRuleAction(new Dictionary<int, int> { [0] = 1 })]);
         var result = searcher.Search(new RankingSearchRequest(new TermQuery("body", "quick"), 3, new RankingProfile("web", "1"), new QueryRuleSet([rule]), new RankingRequestContext("quick")));
-        Assert.Equal(["high", "low"], Ids(searcher, result));
+        Assert.Equal(["low", "high"], Ids(searcher, result));
         Assert.Equal(2, result.TopDocs.TotalHits);
+
+        // The best document of all does not take the only place from the one that the filter wants.
+        var hidden = new QueryRule("hidden", 10, new QueryRuleMatch("quick"), [new FilterQueryRuleAction(new TermQuery("category", "private"))]);
+        result = searcher.Search(new RankingSearchRequest(new TermQuery("body", "quick"), 1, new RankingProfile("web", "1"), new QueryRuleSet([hidden]), new RankingRequestContext("quick")));
+        Assert.Equal(["medium"], Ids(searcher, result));
     }
 
     [Theory]
@@ -57,13 +62,24 @@ public sealed class RankingProfilesAndRulesTests : IDisposable
         Assert.Equal(expected, Ids(searcher, result));
     }
 
-    [Fact]
-    public void Pipeline_AppliesNumericFunctionWithinCandidateBudget()
+    [Theory]
+    [InlineData(3, "high", "medium", "low")]
+    [InlineData(2, "high", "low")]
+    [InlineData(1, "high")]
+    public void Pipeline_AppliesNumericFunctionWithinCandidateBudget(int budget, params string[] expected)
     {
         using var searcher = CreateSearcher();
-        var pipeline = new RankingPipeline([new ScoreFunctionStage("rank", DoubleValuesSource.FromDoubleField("rank"), RankingScoreCombination.Add, 3)]);
-        var result = searcher.Search(new RankingSearchRequest(new TermQuery("body", "quick"), 3, new RankingProfile("web", "1", pipeline)));
-        Assert.Equal(["high", "medium", "low"], Ids(searcher, result));
+        var query = new TermQuery("body", "quick");
+        var plain = searcher.Search(query, 3);
+        var pipeline = new RankingPipeline([new ScoreFunctionStage("rank", DoubleValuesSource.FromDoubleField("rank"), RankingScoreCombination.Add, budget)]);
+
+        var result = searcher.Search(new RankingSearchRequest(query, 3, new RankingProfile("web", "1", pipeline)));
+
+        // Only so many of the best documents go on to the stage, and the others are left out.
+        double[] ranks = [1, 10, 5];
+        Assert.Equal(expected, Ids(searcher, result));
+        Assert.Equal(plain.ScoreDocs.Take(budget).Select(hit => (hit.DocId, Math.Round(hit.Score + ranks[hit.DocId], 4))).Order(),
+            result.TopDocs.ScoreDocs.Select(static hit => (hit.DocId, Math.Round(hit.Score, 4))).Order());
     }
 
     [Fact]
@@ -76,6 +92,10 @@ public sealed class RankingProfilesAndRulesTests : IDisposable
         var third = searcher.Search(new RankingSearchRequest(new TermQuery("body", "quick"), 2, new RankingProfile("web", "2"), changedRules, new RankingRequestContext(safeCacheIdentity: "safe")));
         Assert.NotEqual(first.CompatibilityIdentity, second.CompatibilityIdentity);
         Assert.NotEqual(second.CompatibilityIdentity, third.CompatibilityIdentity);
+        // The same rule with another action is another rule.
+        var editedRules = new QueryRuleSet([new QueryRule("x", 1, new QueryRuleMatch(), [new ScoreQueryRuleAction([0], 2f)])]);
+        var fourth = searcher.Search(new RankingSearchRequest(new TermQuery("body", "quick"), 2, new RankingProfile("web", "2"), editedRules, new RankingRequestContext(safeCacheIdentity: "safe")));
+        Assert.NotEqual(third.CompatibilityIdentity, fourth.CompatibilityIdentity);
     }
 
     [Fact]
@@ -87,16 +107,18 @@ public sealed class RankingProfilesAndRulesTests : IDisposable
     }
 
     [Fact]
-    public void ProfileAndRulesAreImmutableSnapshots()
+    public void ProfileAndRules_DoNotChangeWithTheirInputs()
     {
         var weights = new Dictionary<string, float> { ["title"] = 2f };
         var profile = new RankingProfile("web", "1", fieldWeights: weights);
         weights["title"] = 9f;
-        var rules = new List<QueryRule> { new("a", 1, new QueryRuleMatch(), []) };
+        var actions = new List<QueryRuleAction> { new ScoreQueryRuleAction([0], 2f) };
+        var rules = new List<QueryRule> { new("a", 1, new QueryRuleMatch(), actions) };
         var set = new QueryRuleSet(rules);
         rules.Clear();
+        actions.Clear();
         Assert.Equal(2f, profile.FieldWeights["title"]);
-        Assert.Single(set.Rules);
+        Assert.Single(Assert.Single(set.Rules).Actions);
     }
 
     private IndexSearcher CreateSearcher(bool cache = false)

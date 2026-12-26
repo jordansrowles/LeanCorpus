@@ -13,10 +13,19 @@ public sealed class HunspellStemmerAdapterTests
         Assert.Contains("dictionary", exception.Message, StringComparison.OrdinalIgnoreCase);
     }
 
-    [Fact(DisplayName = "HunspellStemmerAdapter: Stem returns original word spanning")]
-    public void Stem_Span_ReturnsOriginalWordLength()
+    [Theory(DisplayName = "Hunspell: A stem that is longer than its word is indexed")]
+    [InlineData("parlo", "parlare")]
+    [InlineData("parla", "parlare")]
+    [InlineData("parlare", "parlare")]
+    [InlineData("casa", "casa")]
+    public void LongerStem_IsIndexed(string word, string expected)
     {
-        Assert.True(typeof(HunspellStemmerAdapter).IsAssignableTo(typeof(ISpanStemmer)));
+        // An Italian verb is listed with its infinitive, which is longer than most of its forms.
+        var dictionary = HunspellDictionary.Parse("SFX A Y 2\nSFX A are o are\nSFX A are a are\n", "2\nparlare/A\ncasa\n");
+        var sink = new MaterialisingTokenSink();
+        StemmerAnalyser.Hunspell(dictionary).Analyse(word, sink);
+
+        Assert.Equal(expected, Assert.Single(sink.Tokens).Text);
     }
 
     [Fact(DisplayName = "HunspellStemmerAdapter: Type is internal sealed class")]

@@ -38,6 +38,8 @@ public sealed class HostingSmokeTests
             Assert.Throws<OptionsValidationException>(() => catalogue.Get("bad"));
             LeanCorpusIndexOptions products = catalogue.Get("products");
             Assert.Equal(2, products.CreateProfile().CreateWriterConfig().IndexingConcurrency);
+            Assert.False(products.CreateProfile().CreateWriterConfig().DurableCommits);
+            Assert.Equal(TimeSpan.FromHours(1), products.CreateProfile().CreateSearcherManagerConfig().RefreshInterval);
 
             LeanCorpusIndexReference index;
             await using (ServiceProvider services = new ServiceCollection()

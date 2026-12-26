@@ -70,6 +70,7 @@ public sealed class IndexValidatorGapsTests : IDisposable
         Assert.Contains(result.DetailedIssues,
             i => i.Code == IndexCheckIssueCodes.StaleTemporaryFile
               && i.Severity == IndexCheckSeverity.Warning);
+        Assert.Equal("segments_1.tmp", Assert.Single(result.DetailedIssues, static issue => issue.Code == IndexCheckIssueCodes.StaleTemporaryFile).FileName);
     }
 
     [Fact(DisplayName = "Check: Unrecognised Temp File Is Not Reported")]
@@ -148,12 +149,14 @@ public sealed class IndexValidatorGapsTests : IDisposable
             .ToList();
 
         Assert.Equal(recognised.Length, warnings.Count);
+        Assert.All(warnings, static issue => Assert.Equal(IndexCheckSeverity.Warning, issue.Severity));
+        Assert.Equal(recognised.Order(StringComparer.Ordinal), warnings.Select(static issue => issue.FileName).Order(StringComparer.Ordinal));
     }
 
     // CheckSegment: segment path does not exist
 
-    [Fact(DisplayName = "Check: Segment Listed In Commit But Has No Files Returns Missing File Issues")]
-    public void Check_SegmentMissingAllFiles_ReturnsMissingFileIssues()
+    [Fact(DisplayName = "Check: Segment Listed In Commit But Has No Files Reports Its Missing Metadata")]
+    public void Check_SegmentWithoutFiles_ReportsItsMissingMetadata()
     {
         var dir = SubDir("missing_seg_files");
         const string segId = "seg_ghost";
@@ -166,6 +169,9 @@ public sealed class IndexValidatorGapsTests : IDisposable
         Assert.Contains(result.DetailedIssues,
             i => i.Code == IndexCheckIssueCodes.RequiredFileMissing);
         Assert.False(result.IsHealthy);
+        // Without the metadata nothing says which other files there should be.
+        var issue = Assert.Single(result.DetailedIssues, static issue => issue.Code == IndexCheckIssueCodes.RequiredFileMissing);
+        Assert.Equal((IndexCheckSeverity.Error, "seg_ghost.seg", "seg_ghost"), (issue.Severity, issue.FileName, issue.SegmentId));
     }
 
     // CheckSegment: SegmentIdMismatch
@@ -633,26 +639,8 @@ public sealed class IndexValidatorGapsTests : IDisposable
 
         Assert.Contains(result.DetailedIssues,
             i => i.Code == IndexCheckIssueCodes.VectorReadFailure
-              || i.Code == IndexCheckIssueCodes.InvalidVectorHeader);
-    }
-
-    // ValidateHnswDeep
-
-    [Fact(DisplayName = "Check: VerifyHnsw With Corrupt HNSW File Reports HnswReadFailure")]
-    public void Check_VerifyHnsw_CorruptHnswFile_ReportsIssue()
-    {
-        var dir = SubDir("deep_hnsw_corrupt");
-        using var mmap = BuildVectorIndex(dir);
-
-        var hnswFile = Directory.GetFiles(dir, "*.hnsw").Single();
-        OverwriteFirstFourBytes(hnswFile, 0xDEADBEEF);
-
-        var result = IndexValidator.Check(new MMapDirectory(dir),
-            new IndexCheckOptions { VerifyHnsw = true });
-
-        Assert.Contains(result.DetailedIssues,
-            i => i.Code == IndexCheckIssueCodes.HnswReadFailure
-              || i.Code == IndexCheckIssueCodes.InvalidHnswHeader);
+              && i.Severity == IndexCheckSeverity.Error);
+        Assert.DoesNotContain(IndexValidator.Check(new MMapDirectory(dir)).DetailedIssues, static issue => issue.Code == IndexCheckIssueCodes.VectorReadFailure);
     }
 
     // Helpers

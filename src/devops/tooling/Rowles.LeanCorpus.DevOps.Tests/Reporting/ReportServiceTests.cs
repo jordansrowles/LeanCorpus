@@ -51,7 +51,10 @@ public sealed class ReportServiceTests
         Assert.Equal(2, git["Overview"]!["Commits"]!.GetValue<int>());
         Assert.Equal(1, git["Overview"]!["BranchCount"]!.GetValue<int>());
         Assert.Equal("main", git["Overview"]!["Branch"]!.GetValue<string>());
-        Assert.Single(Assert.IsType<JsonArray>(git["Contributors"]));
+        var contributor = Assert.Single(Assert.IsType<JsonArray>(git["Contributors"]))!.ToJsonString();
+        Assert.Contains("Report Test", contributor, StringComparison.Ordinal);
+        Assert.Contains("report-test@example.invalid", contributor, StringComparison.Ordinal);
+        Assert.True(git["Overview"]!["HistoryComplete"]!.GetValue<bool>());
         Assert.Contains(Assert.IsType<JsonArray>(git["Churn"]!["TopAdded"]),
             item => item!["Path"]!.GetValue<string>() == "src/Feature/Alpha.cs");
     }
@@ -77,6 +80,14 @@ public sealed class ReportServiceTests
         Assert.False(overview["HistoryComplete"]!.GetValue<bool>());
         Assert.Contains(Assert.IsType<JsonArray>(result.Document["warnings"]), item =>
             item!.GetValue<string>().Contains("checkout is shallow", StringComparison.Ordinal));
+        var complete = await new ReportService(new ProcessRunner()).GenerateAsync(new ReportRequest
+        {
+            Checkout = repository.Identity,
+            Group = "git"
+        }, TestContext.Current.CancellationToken);
+        Assert.True(complete.Document!["report"]!["Git"]!["Overview"]!["HistoryComplete"]!.GetValue<bool>());
+        Assert.DoesNotContain(Assert.IsType<JsonArray>(complete.Document["warnings"]), item =>
+            item!.GetValue<string>().Contains("checkout is shallow", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -87,6 +98,8 @@ public sealed class ReportServiceTests
         await repository.CommitAsync("FIX: uppercase type", DateTimeOffset.UtcNow.AddDays(-1));
         await repository.WriteAsync("README.md", "updated\n");
         await repository.CommitAsync("feat: lowercase type", DateTimeOffset.UtcNow);
+        await repository.WriteAsync("README.md", "tidied\n");
+        await repository.CommitAsync("Tidy the readme", DateTimeOffset.UtcNow);
 
         var result = await new ReportService(new ProcessRunner()).GenerateAsync(new ReportRequest
         {
@@ -97,7 +110,7 @@ public sealed class ReportServiceTests
         Assert.Equal(OutcomeKind.Success, result.CommandResult.Outcome);
         var hygiene = result.Document!["report"]!["Git"]!["Hygiene"]!;
         Assert.Equal(2, hygiene["Conventional"]!.GetValue<int>());
-        Assert.Equal(100.0, hygiene["ConventionalPct"]!.GetValue<double>());
+        Assert.Equal(66.7, hygiene["ConventionalPct"]!.GetValue<double>(), 1);
     }
 
     [Fact]
@@ -140,6 +153,15 @@ public sealed class ReportServiceTests
 
         Assert.Equal(OutcomeKind.Success, result.CommandResult.Outcome);
         Assert.False(result.Document!["sourceIdentity"]!["dirty"]!.GetValue<bool>());
+
+        // A real change does count.
+        await repository.WriteAsync("README.md", "changed input\n");
+        var changed = await new ReportService(new ProcessRunner()).GenerateAsync(new ReportRequest
+        {
+            Checkout = repository.Identity,
+            Group = "git"
+        }, TestContext.Current.CancellationToken);
+        Assert.True(changed.Document!["sourceIdentity"]!["dirty"]!.GetValue<bool>());
     }
 
     [Fact]
@@ -162,6 +184,17 @@ public sealed class ReportServiceTests
         var git = Assert.IsType<JsonObject>(result.Document["report"]!["Git"]);
         Assert.True(git["Status"]!["Clean"]!.GetValue<bool>());
         Assert.Empty(Assert.IsType<JsonArray>(git["Status"]!["Entries"]));
+
+        // A new file that is not ignored does count.
+        await repository.WriteAsync("notes.md", "new\n");
+        result = await new ReportService(new ProcessRunner()).GenerateAsync(new ReportRequest
+        {
+            Checkout = repository.Identity,
+            Group = "git"
+        }, TestContext.Current.CancellationToken);
+        var status = result.Document!["report"]!["Git"]!["Status"]!;
+        Assert.False(status["Clean"]!.GetValue<bool>());
+        Assert.Contains("notes.md", Assert.Single(Assert.IsType<JsonArray>(status["Entries"]))!.ToJsonString(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -170,6 +203,9 @@ public sealed class ReportServiceTests
         using var repository = await TemporaryGitRepository.CreateAsync();
         await repository.WriteAsync("docs/one.md", "one\n");
         await repository.WriteAsync("docs/two.md", "two\n");
+        await repository.WriteAsync("docs/three.yml", "three: 3\n");
+        await repository.WriteAsync("docs/four.json", "{}\n");
+        await repository.WriteAsync("docs/LICENCE", "licence\n");
         await repository.WriteAsync("src/ignored.cs", "class Ignored {}\n");
         await repository.CommitAsync("docs: add files", DateTimeOffset.UtcNow);
 
@@ -183,9 +219,9 @@ public sealed class ReportServiceTests
 
         Assert.Equal(OutcomeKind.Success, result.CommandResult.Outcome);
         var byType = Assert.IsType<JsonArray>(result.Document!["report"]!["Files"]!["ByType"]);
-        var markdown = Assert.Single(byType);
-        Assert.Equal("md", markdown!["Extension"]!.GetValue<string>());
-        Assert.Equal(2, markdown["Count"]!.GetValue<int>());
+        // The most frequent first, then by name.
+        Assert.Equal(["md=2", "(none)=1", "json=1", "yml=1"],
+            byType.Select(static row => $"{row!["Extension"]!.GetValue<string>()}={row["Count"]!.GetValue<int>()}"));
     }
 
     [Fact]
@@ -227,6 +263,7 @@ public sealed class ReportServiceTests
         await repository.CommitTreeAsync(
             "feat: add a non-portable file name",
             DateTimeOffset.UtcNow,
+            ("src/core/Good-name_1.cs", "namespace Example; public sealed class GoodName { }\n"),
             ("src/core/Bad?.cs", "namespace Example; public sealed class BadName { }\n"));
 
         var result = await new ReportService(new ProcessRunner()).GenerateAsync(new ReportRequest
@@ -246,6 +283,7 @@ public sealed class ReportServiceTests
     {
         using var repository = await TemporaryGitRepository.CreateAsync();
         await repository.WriteAsync("src/core/Product.cs", "namespace Product; public partial class Product { public dynamic Create() => Activator.CreateInstance(typeof(Product))!; }\n");
+        await repository.WriteAsync("src/core/Plain.cs", "namespace Product; public sealed class Plain { }\n");
         await repository.WriteAsync("src/devops/tests/Rowles.LeanCorpus.Tests.Core/ProductTests.cs", "namespace Tests; public sealed class ProductTests { }\n");
         await repository.CommitAsync("feat: add product", DateTimeOffset.UtcNow);
 
@@ -259,16 +297,16 @@ public sealed class ReportServiceTests
         Assert.Equal(OutcomeKind.Success, result.CommandResult.Outcome);
         var code = Assert.IsType<JsonObject>(result.Document!["report"]!["Code"]);
         var syntax = Assert.IsType<JsonObject>(code["Syntax"]);
-        Assert.Equal(2, syntax["TypeCount"]!.GetValue<int>());
+        Assert.Equal(3, syntax["TypeCount"]!.GetValue<int>());
         Assert.Equal(1, syntax["PartialTypeCount"]!.GetValue<int>());
         var aotFiles = Assert.IsType<JsonArray>(code["AotHygiene"]!["AotFiles"]);
-        Assert.Contains(aotFiles, item => item!["Path"]!.GetValue<string>() == "src/core/Product.cs");
+        Assert.Equal("src/core/Product.cs", Assert.Single(aotFiles)!["Path"]!.GetValue<string>());
         Assert.Contains(Assert.IsType<JsonArray>(result.Document!["warnings"]), item =>
             item!.GetValue<string>().Contains("do not prove runtime or reflection behaviour", StringComparison.Ordinal));
     }
 
     [Fact]
-    public async Task CodeReportUsesTheSelectedSdkToEvaluateProjectReferencesAndPackages()
+    public async Task CodeReportEvaluatesProjectReferencesAndPackages()
     {
         using var repository = await TemporaryGitRepository.CreateAsync();
         await repository.WriteAsync("global.json", "{\"sdk\":{\"version\":\"11.0.100-preview.7.26381.103\",\"rollForward\":\"latestPatch\",\"allowPrerelease\":true}}\n");

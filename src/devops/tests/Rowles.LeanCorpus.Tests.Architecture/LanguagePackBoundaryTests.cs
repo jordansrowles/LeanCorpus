@@ -82,10 +82,12 @@ public sealed class LanguagePackBoundaryTests
 
         var failures = libraries
             .SelectMany(static library => XDocument.Load(Path.Combine(RepositoryPaths.Root, library))
-                .Descendants("ProjectReference")
+                .Descendants()
+                .Where(static item => item.Name.LocalName is "ProjectReference" or "PackageReference")
                 .Select(static reference => (string?)reference.Attribute("Include"))
                 .OfType<string>()
-                .Where(static include => include.Replace('\\', '/').Contains("/langs/", StringComparison.Ordinal))
+                .Where(static include => include.Replace('\\', '/').Contains("/langs/", StringComparison.Ordinal)
+                    || PackProjects.Any(pack => include.EndsWith(Path.GetFileNameWithoutExtension(pack)["Rowles.".Length..], StringComparison.OrdinalIgnoreCase)))
                 .Select(include => $"{library} references {include}"))
             .Concat(ArchitectureContext.CoreAssembly.GetReferencedAssemblies()
                 .Where(static assembly => assembly.Name is "Rowles.LeanCorpus.Chinese" or "Rowles.LeanCorpus.Japanese"
@@ -102,6 +104,10 @@ public sealed class LanguagePackBoundaryTests
 
         Assert.Equal("true", props.Descendants("IsAotCompatible").Single().Value.Trim());
         Assert.Equal("net10.0;net11.0", props.Descendants("TargetFrameworks").Single().Value.Trim());
+        // No pack sets them again for itself.
+        Assert.Equal(4, PackProjects.Length);
+        Assert.All(PackProjects, static path => Assert.DoesNotContain(XDocument.Load(path).Descendants(), static element =>
+            element.Name.LocalName is "IsAotCompatible" or "TargetFramework" or "TargetFrameworks"));
     }
 
     [Fact]
@@ -137,5 +143,11 @@ public sealed class LanguagePackBoundaryTests
         }
 
         RuleAssert.Empty("Language packs must ship their licences and the manifest's resources:", failures);
+        // The data is built, not checked in, so a pack without it must not reach a package.
+        var required = Assert.Single(XDocument.Load(Path.Combine(LangsRoot, "LanguagePack.targets")).Descendants("Target"),
+            static target => (string?)target.Attribute("Name") == "RequireLexiconDataForPack");
+        Assert.Equal("GenerateNuspec", (string?)required.Attribute("BeforeTargets"));
+        Assert.Null(required.Attribute("Condition"));
+        Assert.Equal("!Exists('$(LexiconDataDirectory)%(LexiconResource.Identity)')", (string?)Assert.Single(required.Elements("Error")).Attribute("Condition"));
     }
 }

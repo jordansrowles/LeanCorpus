@@ -149,7 +149,7 @@ internal sealed class CoverageService(
                     "The managed test run completed without producing Cobertura coverage reports.",
                     Details: testResult.RunDirectory);
             }
-            else if (commandResult.Outcome == OutcomeKind.Success && coverageFiles.Length < testRequest.Targets.Count)
+            else if (commandResult.Outcome == OutcomeKind.Success && LacksCoverage(testRequest.Targets, coverageFiles))
             {
                 commandResult = new CommandResult(OutcomeKind.InfrastructureFailure,
                     "Coverage reports are missing for one or more selected test targets.");
@@ -315,6 +315,13 @@ internal sealed class CoverageService(
             File.Copy(sourcePath, destinationPath, overwrite: false);
         }
     }
+
+    // A target writes its reports into a directory of its own, named after its suite and framework,
+    // so that two reports of one target cannot stand in for those of another.
+    private static bool LacksCoverage(IReadOnlyList<TestTarget> targets, IReadOnlyList<string> coverageFiles)
+        => targets.GroupBy(static target => $"{target.Suite}-{target.Framework}.", StringComparer.OrdinalIgnoreCase)
+            .Any(group => coverageFiles.Where(file => Path.GetFileName(file).StartsWith(group.Key, StringComparison.OrdinalIgnoreCase))
+                .Select(Path.GetDirectoryName).Distinct(StringComparer.Ordinal).Count() < group.Count());
 
     private static IEnumerable<string> FindCoverageFiles(string root)
         => EnumerateCoverageFiles(root).Order(StringComparer.Ordinal).ToArray();

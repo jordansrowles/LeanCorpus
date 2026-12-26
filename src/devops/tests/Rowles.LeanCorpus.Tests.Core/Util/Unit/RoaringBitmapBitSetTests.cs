@@ -109,5 +109,7 @@ public sealed class RoaringBitmapBitSetTests
 
         var bitSet = new RoaringBitmapBitSet(bitmap);
         Assert.Equal(100, bitSet.Cardinality);
+        bitmap.Add(1);
+        Assert.Equal(101, bitSet.Cardinality);
     }
 }

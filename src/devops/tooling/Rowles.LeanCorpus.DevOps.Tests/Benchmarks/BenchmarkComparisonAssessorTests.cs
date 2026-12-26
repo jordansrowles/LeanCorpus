@@ -13,7 +13,7 @@ public sealed class BenchmarkComparisonAssessorTests
     private const string ProofDigest = "d3d0bfead0e32241fcb0c7d0e954f64c72d7a1e0f08e2b18b46b9a983ef88c14";
 
     [Fact]
-    public void MatchedSyntheticPairQualifiesOnlyWithCompleteParityAndPreflightEvidence()
+    public void MatchedSyntheticPairWithCompleteEvidenceQualifies()
     {
         var result = Assess(CreateEvidence());
 
@@ -488,7 +488,12 @@ public sealed class BenchmarkComparisonAssessorTests
         Assert.Equal(12, lean.SampleCount);
         Assert.Equal(4d, lean.CoefficientOfVariationPercent);
         Assert.Equal(["InsufficientSamples"], lean.FailingGates);
-        Assert.Empty(Assert.Single(pair.Cases, static item => item.EngineId == "lucenenet").FailingGates);
+        BenchmarkComparisonCase other = CreateRow("LuceneNet_Search", 125);
+        var lucene = Assert.Single(pair.Cases, static item => item.EngineId == "lucenenet");
+        Assert.NotEqual(12, other.SampleCount);
+        Assert.Equal(other.SampleCount, lucene.SampleCount);
+        Assert.Equal(other.CoefficientOfVariationPercent, lucene.CoefficientOfVariationPercent);
+        Assert.Empty(lucene.FailingGates);
     }
 
     [Theory]
@@ -517,6 +522,29 @@ public sealed class BenchmarkComparisonAssessorTests
     /// Both children report only the vector width and intrinsics fingerprint: equal missing GC,
     /// PGO, framework or instruction-set observations must not pass as a match.
     /// </summary>
+    [Theory]
+    [InlineData("none", 256)]
+    [InlineData("", 256)]
+    [InlineData("complete", 0)]
+    [InlineData("complete", -1)]
+    [InlineData("complete", null)]
+    public void PairWithoutVectorWidthOrFingerprintFailsClosed(string fingerprint, int? width)
+    {
+        BenchmarkEffectiveRuntime complete = Runtime();
+        BenchmarkEffectiveRuntime incomplete = complete with
+        {
+            VectorWidthBits = width,
+            IntrinsicsFingerprintSha256 = fingerprint == "complete" ? complete.IntrinsicsFingerprintSha256 : fingerprint
+        };
+        BenchmarkComparisonCase left = CreateRow("LeanCorpus_Search", 100), right = CreateRow("LuceneNet_Search", 125);
+        foreach (var rows in new[] { [left with { EffectiveRuntime = incomplete }, right], new[] { left, right with { EffectiveRuntime = incomplete } } })
+        {
+            var result = Assess(CreateEvidence() with { Reports = [CreateReport(rows: rows)] });
+            Assert.False(result.EligibleForRatio);
+            Assert.Contains("EffectiveRuntimeMissing", Assert.Single(result.Comparisons).ReasonCodes);
+        }
+    }
+
     [Theory]
     [InlineData("runtime-framework")]
     [InlineData("gc-server")]

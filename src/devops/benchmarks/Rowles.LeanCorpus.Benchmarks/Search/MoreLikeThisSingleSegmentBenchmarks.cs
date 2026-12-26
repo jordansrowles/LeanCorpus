@@ -75,7 +75,7 @@ public class MoreLikeThisSingleSegmentBenchmarks
             IODirectory.Delete(_luceneIndexPath, recursive: true);
     }
 
-    // --- LeanCorpus scalar benchmarks ---
+    #region LeanCorpus scalar benchmarks
 
     [Benchmark(Baseline = true, Description = "LC MLT SingleSeg Scalar")]
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -93,7 +93,9 @@ public class MoreLikeThisSingleSegmentBenchmarks
         return _leanSearcher!.Search(q, TopN).TotalHits;
     }
 
-    // --- Lucene.NET parity benchmark ---
+    #endregion
+
+    #region Lucene.NET parity benchmark
 
     [Benchmark(Description = "Lucene.NET MLT SingleSeg")]
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -113,7 +115,9 @@ public class MoreLikeThisSingleSegmentBenchmarks
         return _luceneSearcher!.Search(query, TopN).TotalHits;
     }
 
-    // --- Index builders ---
+    #endregion
+
+    #region Index builders
 
     private void BuildLeanIndex(string[] documents)
     {
@@ -196,4 +200,6 @@ public class MoreLikeThisSingleSegmentBenchmarks
 
         _luceneSearcher = new Lucene.Net.Search.IndexSearcher(_luceneReader);
     }
+
+    #endregion
 }

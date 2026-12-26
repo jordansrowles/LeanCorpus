@@ -12,6 +12,8 @@ public sealed class CharFilterOffsetCorrectionTests
 
         Assert.Equal("prefix target", result.Text);
         AssertTargetOffsets(result, source, 10, 16);
+        // Also when the text goes on after it.
+        AssertTargetOffsets(Apply(source + " after", new PatternReplaceCharFilter(@"\d+", "")), source + " after", 10, 16);
     }
 
     [Fact(DisplayName = "Char filter offsets: insertion before token maps to original source")]
@@ -86,6 +88,8 @@ public sealed class CharFilterOffsetCorrectionTests
 
         Assert.Equal(" target", result.Text);
         AssertTargetOffsets(result, source, 8, 14);
+        // Also when the text goes on after it.
+        AssertTargetOffsets(Apply(source + " after", filter), source + " after", 8, 14);
     }
 
     [Fact(DisplayName = "Char filter offsets: source positions count UTF-16 code units")]

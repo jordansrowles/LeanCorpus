@@ -23,6 +23,9 @@ public sealed class RuleInfrastructureTests
     [InlineData("Rowles.LeanCorpus.Index", "Index", true)]
     [InlineData("Rowles.LeanCorpus.Indexing", "Index", false)]
     [InlineData("Rowles.LeanCorpus.FileInfo", "File", false)]
+    [InlineData("Rowles.LeanCorpus.index", "Index", false)]
+    [InlineData("Index", "Index", true)]
+    [InlineData("", "Index", false)]
     public void Namespace_segments_are_matched_exactly(string value, string segment, bool expected)
     {
         Assert.Equal(expected, NamespaceSegments.Contains(value, segment));
@@ -55,6 +58,11 @@ public sealed class RuleInfrastructureTests
         string fixtureName = typeof(DynamicCodeGenerationFixture).FullName!;
         Assert.Equal([fixtureName], dynamicMethodFailures);
         Assert.Equal([fixtureName], ilGeneratorFailures);
+        // And every type that the engine may not use, one by one.
+        Assert.All(AotBoundaryTests.ForbiddenTypes, static forbidden => Assert.Equal([typeof(EveryForbiddenTypeFixture).FullName!],
+            DependencyInspector.FindViolations(typeof(EveryForbiddenTypeFixture).Assembly,
+                static type => type == typeof(EveryForbiddenTypeFixture),
+                dependency => DependencyInspector.IsExactType(dependency, forbidden))));
     }
 
     [Fact]
@@ -88,4 +96,11 @@ public sealed class RuleInfrastructureTests
         }
     }
 
+    private abstract class EveryForbiddenTypeFixture
+    {
+        internal abstract void Use(System.Reflection.Emit.DynamicMethod method, System.Reflection.Emit.ILGenerator generator,
+            System.Reflection.Emit.AssemblyBuilder assembly, System.Reflection.Emit.ModuleBuilder module, System.Reflection.Emit.TypeBuilder type,
+            System.Reflection.Emit.MethodBuilder builder, System.Reflection.Emit.ConstructorBuilder constructor, System.Reflection.Emit.FieldBuilder field,
+            System.Reflection.Emit.PropertyBuilder property, System.Reflection.Emit.EventBuilder @event);
+    }
 }

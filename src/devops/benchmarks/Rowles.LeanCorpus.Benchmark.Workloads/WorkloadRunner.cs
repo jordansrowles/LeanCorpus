@@ -84,6 +84,9 @@ internal sealed class WorkloadRunner(Func<WorkloadRequest, IWorkloadEngine>? eng
 
         void CheckBudget()
         {
+            // The timer needs a free pool thread, which a busy machine may not have in time.
+            if (clock.ElapsedMilliseconds >= request.DurationMilliseconds)
+                deadline.Cancel();
             token.ThrowIfCancellationRequested();
             lock (process)
             {

@@ -9,25 +9,32 @@ namespace Rowles.LeanCorpus.OrchardCore.Search.Tests;
 
 internal sealed class ProviderFixture : IAsyncDisposable
 {
-    private readonly string _root = Path.Combine(RepositoryTemporaryStorage.GetAreaRoot("server-tests"), "leancorpus-orchard-tests", Guid.NewGuid().ToString("N"));
+    private readonly string _root;
+    private readonly bool _ownsRoot;
     private LeanCorpusIndexHandleCache _handles;
 
     public SwitchableFailureInjector Failures { get; } = new();
-    internal object RootHostContext { get; } = new();
+    internal object RootHostContext { get; }
     public LeanCorpusIndexPathResolver Paths { get; }
     public LeanCorpusSchemaStore Schemas { get; }
     public LeanCorpusDocumentMapper Mapper { get; }
-    public LeanCorpusIndexNameProvider Names { get; } = new("Default");
+    public LeanCorpusIndexNameProvider Names { get; }
     internal LeanCorpusIndexHandleCache Handles => _handles;
     public LeanCorpusIndexManager Indexes { get; private set; }
     public LeanCorpusDocumentIndexManager Documents { get; private set; }
     public LeanCorpusSearchService Search { get; private set; }
     public IndexProfile Profile { get; } = new();
 
-    public ProviderFixture()
+    /// <summary>A tenant with its own folder and host, or a second tenant beside another one.</summary>
+    public ProviderFixture(ProviderFixture? beside = null)
     {
+        string tenant = beside is null ? "Default" : "Second";
+        _ownsRoot = beside is null;
+        _root = beside?._root ?? Path.Combine(RepositoryTemporaryStorage.GetAreaRoot("server-tests"), "leancorpus-orchard-tests", Guid.NewGuid().ToString("N"));
+        RootHostContext = beside?.RootHostContext ?? new object();
+        Names = new LeanCorpusIndexNameProvider(tenant);
         Directory.CreateDirectory(_root);
-        Paths = new LeanCorpusIndexPathResolver(_root, "Default");
+        Paths = new LeanCorpusIndexPathResolver(_root, tenant);
         _handles = new LeanCorpusIndexHandleCache(Paths, lifetime: null, manualRootLifetimeContext: RootHostContext);
         Schemas = new LeanCorpusSchemaStore(Failures);
         Mapper = new LeanCorpusDocumentMapper(NullLogger<LeanCorpusDocumentMapper>.Instance);
@@ -42,6 +49,8 @@ internal sealed class ProviderFixture : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await _handles.DisposeAsync();
+        if (!_ownsRoot)
+            return;
         try { Directory.Delete(_root, recursive: true); }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }

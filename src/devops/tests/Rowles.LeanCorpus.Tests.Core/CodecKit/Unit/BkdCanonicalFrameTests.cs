@@ -33,15 +33,17 @@ public sealed class BkdCanonicalFrameTests : IClassFixture<TestDirectoryFixture>
     {
         string doublePath = Path.Combine(_fixture.Path, $"legacy-{Guid.NewGuid():N}.bkd");
         string int64Path = Path.Combine(_fixture.Path, $"legacy-{Guid.NewGuid():N}.bkdl");
-        BKDWriter.Write(doublePath, new() { ["price"] = [(10.0, 7)] });
-        Int64BKDWriter.Write(int64Path, new() { ["count"] = [(42L, 8)] });
+        BKDWriter.Write(doublePath, new() { ["price"] = [(10.0, 7)], ["width"] = [(3.5, 1), (4.5, 2)] });
+        Int64BKDWriter.Write(int64Path, new() { ["count"] = [(42L, 8)], ["pages"] = [(5L, 3), (6L, 4)] });
         RewriteAsLegacyEnvelope(doublePath, BkdCodecFiles.Double);
         RewriteAsLegacyEnvelope(int64Path, BkdCodecFiles.Int64);
 
         using var doubles = BKDReader.Open(doublePath);
         Assert.Equal(7, Assert.Single(doubles.RangeQuery("price", 10, 10)).DocId);
+        Assert.Equal([(1, 3.5), (2, 4.5)], doubles.RangeQuery("width", 0, 10).Select(static hit => (hit.DocId, hit.Value)).Order());
         using var integers = Int64BKDReader.Open(int64Path);
         Assert.Equal(8, Assert.Single(integers.RangeQuery("count", 42, 42)).DocId);
+        Assert.Equal([(3, 5L), (4, 6L)], integers.RangeQuery("pages", 0, 10).Select(static hit => (hit.DocId, hit.Value)).Order());
     }
 
     private static void AssertCanonical(string path, CodecFileDescriptor descriptor)

@@ -62,13 +62,15 @@ public sealed class WorkbenchCommandsTests : IClassFixture<TestDirectoryFixture>
 
         Assert.Equal(CliExitCodes.Success, WorkbenchBrowser.Browse(console, inspector));
         Assert.Contains("Unable to open this view", console.Output);
-        Assert.Contains("LeanCorpus CLI Workbench", console.Output);
+        int error = console.Output.IndexOf("Unable to open this view", StringComparison.Ordinal);
+        Assert.Contains("LeanCorpus CLI Workbench", console.Output[error..]);
     }
 
     [Fact(DisplayName = "Workbench: compaction releases its writer before verifying the result")]
     public void Compact_MergesCopiedIndexAndPreservesSource()
     {
-        string source = CreateSimpleIndex("workbench-compact-source");
+        string source = Path.Combine(_fixture.Path, "workbench-compact-source");
+        IndexCreator.CreatePreset("vector-flat", source, 42, 8, 8, "Clustered", "en");
         string mutated = Path.Combine(_fixture.Path, "workbench-compact-mutated");
         string destination = Path.Combine(_fixture.Path, "workbench-compact-result");
         using var output = new StringWriter();
@@ -85,6 +87,8 @@ public sealed class WorkbenchCommandsTests : IClassFixture<TestDirectoryFixture>
         IndexFingerprintResult after = IndexFingerprinter.Calculate(destination);
         Assert.Equal(1, after.SegmentCount);
         Assert.Equal(before.LogicalFingerprint, after.LogicalFingerprint);
+        using var inspector = new IndexInspector(destination);
+        Assert.True(inspector.Overview.HasVectors);
         Assert.Equal(before.PhysicalFingerprint, IndexFingerprinter.Calculate(mutated).PhysicalFingerprint);
     }
 
@@ -97,8 +101,9 @@ public sealed class WorkbenchCommandsTests : IClassFixture<TestDirectoryFixture>
         int exitCode = IndexCheckerCli.Run(["analyse", "Hello, world!"], output, error);
 
         Assert.Equal(CliExitCodes.Success, exitCode);
-        Assert.Contains("hello", output.ToString(), StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain('\u001b', output.ToString());
+        Assert.Equal(
+            ["0\thello\t0..5\tpos+1/1\tterm", "1\tworld\t7..12\tpos+1/1\tterm"],
+            output.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
         Assert.Empty(error.ToString());
     }
 
@@ -122,7 +127,21 @@ public sealed class WorkbenchCommandsTests : IClassFixture<TestDirectoryFixture>
         Assert.True(File.Exists(dataForgeManifestPath));
         using JsonDocument recipe = JsonDocument.Parse(File.ReadAllBytes(recipePath));
         Assert.Equal("search-small", recipe.RootElement.GetProperty("preset").GetString());
-        Assert.False(string.IsNullOrWhiteSpace(recipe.RootElement.GetProperty("recipeIdentity").GetString()));
+        Assert.Equal(42, recipe.RootElement.GetProperty("seed").GetInt32());
+        Assert.Equal(8, recipe.RootElement.GetProperty("recordCount").GetInt32());
+        using JsonDocument manifest = JsonDocument.Parse(File.ReadAllBytes(dataForgeManifestPath));
+        Assert.Equal(42, manifest.RootElement.GetProperty("seed").GetInt32());
+        Assert.Equal(8, manifest.RootElement.GetProperty("recordCount").GetInt32());
+
+        // The same recipe again gives the same index, another seed a different one.
+        string again = Path.Combine(_fixture.Path, "workbench-created-preset-again");
+        string other = Path.Combine(_fixture.Path, "workbench-created-preset-other");
+        IndexCreationResult repeated = IndexCreator.CreatePreset("search-small", again, 42, 8, 32, "Clustered", "en");
+        IndexCreationResult different = IndexCreator.CreatePreset("search-small", other, 43, 8, 32, "Clustered", "en");
+        Assert.Equal(recipe.RootElement.GetProperty("recipeIdentity").GetString(), repeated.RecipeIdentity);
+        Assert.NotEqual(repeated.RecipeIdentity, different.RecipeIdentity);
+        Assert.Equal(IndexFingerprinter.Calculate(path).LogicalFingerprint, IndexFingerprinter.Calculate(again).LogicalFingerprint);
+        Assert.NotEqual(IndexFingerprinter.Calculate(path).LogicalFingerprint, IndexFingerprinter.Calculate(other).LogicalFingerprint);
     }
 
     [Fact(DisplayName = "Workbench: retired BBQ preset is rejected before creating an index")]
@@ -236,7 +255,15 @@ public sealed class WorkbenchCommandsTests : IClassFixture<TestDirectoryFixture>
         Assert.True(mutation.RootElement.TryGetProperty("BaseRecipeIdentity", out _));
         Assert.Equal("truncate", mutation.RootElement.GetProperty("Mode").GetString());
         Assert.Equal(7UL, mutation.RootElement.GetProperty("Seed").GetUInt64());
-        Assert.False(string.IsNullOrWhiteSpace(mutation.RootElement.GetProperty("TargetFile").GetString()));
+        Assert.Equal("seg_0.pos", mutation.RootElement.GetProperty("TargetFile").GetString());
+
+        // Half of the postings are left, and nothing else was touched.
+        byte[] whole = File.ReadAllBytes(Path.Combine(source, "seg_0.pos"));
+        Assert.Equal(whole[..(whole.Length / 2)], File.ReadAllBytes(Path.Combine(destination, "seg_0.pos")));
+        Assert.Equal(whole.Length, mutation.RootElement.GetProperty("OriginalLength").GetInt64());
+        Assert.Equal(whole.Length / 2, mutation.RootElement.GetProperty("ResultingLength").GetInt64());
+        Assert.All(Directory.GetFiles(source).Where(static file => !file.EndsWith(".pos", StringComparison.Ordinal) && !file.EndsWith(".lock", StringComparison.Ordinal)),
+            file => Assert.Equal(File.ReadAllBytes(file), File.ReadAllBytes(Path.Combine(destination, Path.GetFileName(file)))));
     }
 
     [Fact(DisplayName = "Workbench: frozen migration preset preserves release fixture provenance")]
@@ -246,7 +273,9 @@ public sealed class WorkbenchCommandsTests : IClassFixture<TestDirectoryFixture>
         IndexCreationResult result = IndexCreator.CreatePreset("codec-migration-required", path, 42, null, 32, "Clustered", "en");
 
         Assert.Equal(8, result.DocumentCount);
-        Assert.True(File.Exists(Path.Combine(path, ".leancorpus", "migration-fixture-manifest.json")));
+        using JsonDocument manifest = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(path, ".leancorpus", "migration-fixture-manifest.json")));
+        Assert.Equal("3.1.1", manifest.RootElement.GetProperty("LeanCorpusPackageVersion").GetString());
+        Assert.Equal("cf124d5a2b9b3bf623cd69f98ea25c5a2e3f7d67ac9bdb4c017a60a00d00e478", manifest.RootElement.GetProperty("PackageSha256").GetString());
         using JsonDocument recipe = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(path, ".leancorpus", "recipe.json")));
         Assert.Equal("fixture", recipe.RootElement.GetProperty("mode").GetString());
         Assert.Equal("codec-migration-required", recipe.RootElement.GetProperty("preset").GetString());
@@ -254,20 +283,40 @@ public sealed class WorkbenchCommandsTests : IClassFixture<TestDirectoryFixture>
         using var inspector = new IndexInspector(path);
         Assert.Equal(8, inspector.Overview.DocumentCount);
         Assert.True(inspector.Overview.HasVectors);
+        Assert.Equal("be1bf636c7cb75038a0d50a1d5995a0ad9465eaef95c927e2146f57525ac7b44", result.RecipeIdentity);
+        Assert.Equal("ecbffc14996b10374beb92d86a71648ad470c0c4c23889647e4950a72574830f",
+            recipe.RootElement.GetProperty("parameters").GetProperty("archiveSha256").GetString());
+
+        // It holds what the release's own manifest says it holds.
+        using var directory = new MMapDirectory(path);
+        using var searcher = new IndexSearcher(directory);
+        Assert.Equal(6, searcher.Count(new MatchAllDocsQuery()));
+        var geo = manifest.RootElement.GetProperty("GeoQuery");
+        var hit = Assert.Single(searcher.Search(new GeoDistanceQuery("location", geo.GetProperty("Latitude").GetDouble(),
+            geo.GetProperty("Longitude").GetDouble(), geo.GetProperty("RadiusMetres").GetDouble()), 10, TestContext.Current.CancellationToken).ScoreDocs);
+        Assert.Equal([geo.GetProperty("ExpectedIds")[0].GetString()!], searcher.GetStoredFields(hit.DocId)["id"]);
     }
 
     [Fact(DisplayName = "Workbench: Spectre renderer writes structured field table")]
     public void SpectreFieldsRenderer_RendersFieldCapabilities()
     {
-        var console = new TestConsole();
+        var console = new TestConsole { Profile = { Width = 200 } };
         IndexInspectionRenderer.Fields(console,
         [
-            new IndexInspectionField("body", true, true, false, true, false, 1, 2, 3, 4, null, null, null, null, null, null)
+            new IndexInspectionField("body", true, false, true, true, false, 1, 2, 3, 4, null, null, null, null, null, null),
+            new IndexInspectionField("embedding", false, true, false, false, false, 1, 5, null, null, 16, true, false, null, VectorQuantisation.Int8, null) { HasVectorGraph = true, VectorGraphNodeCount = 7 },
+            new IndexInspectionField("place", false, false, false, false, false, 1, 6, null, null, null, null, null, null, null, SpatialFieldKind.GeoPoint)
         ]);
 
-        Assert.Contains("body", console.Output);
-        Assert.Contains("Indexed", console.Output);
-        Assert.Contains("Stored", console.Output);
+        Assert.Equal(
+            [
+                ["Field", "Indexed", "Stored", "DocValues", "Docs", "Terms / TF", "Vector", "Spatial"],
+                ["body", "yes", "no", "yes", "2", "3 / 4", "", ""],
+                ["embedding", "no", "yes", "no", "5", "", "16d, Int8, HNSW no (0), graph yes (7)", ""],
+                ["place", "no", "no", "no", "6", "", "", "GeoPoint"],
+            ],
+            console.Output.Split('\n').Where(static line => line.Contains('│'))
+                .Select(static line => line.Trim().Trim('│').Split('│').Select(static cell => cell.Trim()).ToArray()));
     }
 
     [Fact(DisplayName = "Workbench: workload replay checks deterministic expected results")]
@@ -448,18 +497,22 @@ public sealed class WorkbenchCommandsTests : IClassFixture<TestDirectoryFixture>
     [Fact(DisplayName = "Workbench: seed search evaluates a bounded seed range")]
     public void SeedSearch_ReportsRangeAndRemovesItsTemporaryFixtures()
     {
+        string temporary = Path.GetDirectoryName(RepositoryTemporaryStorage.NewPath("cli", "leancorpus-seed-search-"))!;
+        string[] before = Directory.Exists(temporary) ? Directory.GetDirectories(temporary, "leancorpus-seed-search-*") : [];
         using var output = new StringWriter();
         using var error = new StringWriter();
 
         int exitCode = IndexCheckerCli.Run(
-            ["testlab", "seed-search", "--from", "5", "--to", "5", "--find", "zero-results", "--count", "8", "--json"], output, error);
+            ["testlab", "seed-search", "--from", "3", "--to", "5", "--find", "segment-count", "--threshold", "1", "--count", "8", "--json"], output, error);
 
         Assert.Equal(CliExitCodes.Success, exitCode);
         Assert.Empty(error.ToString());
         using JsonDocument report = JsonDocument.Parse(output.ToString());
-        Assert.Equal(5UL, report.RootElement.GetProperty("FirstSeed").GetUInt64());
+        Assert.Equal(3UL, report.RootElement.GetProperty("FirstSeed").GetUInt64());
         Assert.Equal(5UL, report.RootElement.GetProperty("LastSeed").GetUInt64());
-        Assert.Equal(1, report.RootElement.GetProperty("SeedsEvaluated").GetInt32());
+        Assert.Equal(3, report.RootElement.GetProperty("SeedsEvaluated").GetInt32());
+        Assert.Equal([3UL, 4UL, 5UL], report.RootElement.GetProperty("Matches").EnumerateArray().Select(static match => match.GetProperty("Seed").GetUInt64()));
+        Assert.Empty(Directory.GetDirectories(temporary, "leancorpus-seed-search-*").Except(before));
     }
 
     private string CreateSimpleIndex(string name)

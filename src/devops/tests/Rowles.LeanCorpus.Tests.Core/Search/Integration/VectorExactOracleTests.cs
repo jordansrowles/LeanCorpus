@@ -75,6 +75,9 @@ public sealed class VectorExactOracleTests(TestDirectoryFixture fixture) : IClas
             second.ScoreDocs.Select(hit => SourceOrdinal(searcher, hit.DocId)));
 
         var allPresent = AssertOracleTopK(searcher, documents, [1f, 0f], topK: 10, queryBoost: 1f, filterToKeep: false);
+        // The first of the tied documents take the places.
+        Assert.Equal([0, 8, 1], first.ScoreDocs.Select(hit => SourceOrdinal(searcher, hit.DocId)));
+        Assert.Equal([0, 8, 1, 2, 3, 6, 4, 5], allPresent.ScoreDocs.Select(hit => SourceOrdinal(searcher, hit.DocId)));
         Assert.Contains(allPresent.ScoreDocs, hit => hit.Score < 0f);
         Assert.Contains(allPresent.ScoreDocs, hit => hit.Score == 0f);
         Assert.DoesNotContain(allPresent.ScoreDocs, hit => SourceOrdinal(searcher, hit.DocId) == 7);
@@ -158,6 +161,7 @@ public sealed class VectorExactOracleTests(TestDirectoryFixture fixture) : IClas
         using var searcher = new IndexSearcher(directory, ExactSearcherConfig());
         var results = searcher.Search(new VectorQuery("embedding", [0f, 0f], topK: 10), 10);
         Assert.Equal(0, results.TotalHits);
+        Assert.Empty(results.ScoreDocs);
     }
 
     [Theory]
@@ -186,7 +190,7 @@ public sealed class VectorExactOracleTests(TestDirectoryFixture fixture) : IClas
     }
 
     [Fact]
-    public void VectorQuery_NegativeBoostUsesExactRanking()
+    public void VectorQuery_NegativeBoostRanksTheFurthestFirst()
     {
         OracleDocument[] documents =
         [
@@ -196,7 +200,7 @@ public sealed class VectorExactOracleTests(TestDirectoryFixture fixture) : IClas
             new(3, [0f, -1f], "all", 1f),
         ];
 
-        using var directory = new MMapDirectory(SubDir(nameof(VectorQuery_NegativeBoostUsesExactRanking)));
+        using var directory = new MMapDirectory(SubDir(nameof(VectorQuery_NegativeBoostRanksTheFurthestFirst)));
         using (var writer = new IndexWriter(directory, new IndexWriterConfig
         {
             BuildHnswOnFlush = false,
@@ -218,7 +222,7 @@ public sealed class VectorExactOracleTests(TestDirectoryFixture fixture) : IClas
     }
 
     [Fact]
-    public void QualificationDefaults_ResolveExpectedFloat32AndInt8SearchBudgets()
+    public void Defaults_ResolveTheExpectedSearchBudgets()
     {
         var snapshot = LeanCorpusDefaults.CaptureSnapshotForTests();
         try
