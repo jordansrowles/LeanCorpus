@@ -22,6 +22,8 @@
 - LINQ queries return every match. Before, they stopped at 10,000 without `Take`. ([355f7f820](https://github.com/jordansrowles/LeanCorpus/commit/355f7f820))
 - Generated mappings do not require a collection to have values unless the attribute says `Required = true`, so an empty one can be indexed and read. ([e111229c3](https://github.com/jordansrowles/LeanCorpus/commit/e111229c3))
 - The source generator reports a decimal with a date encoding (LCGEN014), a file-local type, and a number field that uses the `_lat` or `_lon` name of a geo point. ([e111229c3](https://github.com/jordansrowles/LeanCorpus/commit/e111229c3))
+- Ranges in a range facet count towards `MaxExactFacetBuckets`, as other buckets do. ([60774d84c](https://github.com/jordansrowles/LeanCorpus/commit/60774d84c))
+- Sorting by a number that is only stored as text no longer reads commas as digits: `1,5` counted as 15. An index sort already ignored such text, so the two could disagree. ([60774d84c](https://github.com/jordansrowles/LeanCorpus/commit/60774d84c))
 
 ### Fixed
 
@@ -47,3 +49,7 @@
 - Geo points are stored in the same way in every culture. Before, a culture with decimal commas stored points that could not be read back. Generated mappings now read those too. ([e111229c3](https://github.com/jordansrowles/LeanCorpus/commit/e111229c3))
 - Generated mappings refuse a `ulong` above `long.MaxValue`, which was stored as a negative number, and can read back `DateTimeOffset.MaxValue` stored as ticks. ([e111229c3](https://github.com/jordansrowles/LeanCorpus/commit/e111229c3))
 - Fixed generated code that did not compile for field names with quotes, similar property names, arrays with several dimensions, and required members that are not mapped. Generated schemas check vector dimensions, and an unrelated edit no longer runs the generator again. ([e111229c3](https://github.com/jordansrowles/LeanCorpus/commit/e111229c3))
+- Facets count every value when segments or documents hold a field in different string DocValues. Before, some values were left out, or the search was refused. ([60774d84c](https://github.com/jordansrowles/LeanCorpus/commit/60774d84c))
+- Sorting by an indexed sort finds the right first documents when a field with several numbers includes NaN. Existing segments are recognised, and need no rewrite. ([60774d84c](https://github.com/jordansrowles/LeanCorpus/commit/60774d84c))
+- The first estimate of a cardinality sketch could be zero at low precision. ([60774d84c](https://github.com/jordansrowles/LeanCorpus/commit/60774d84c))
+- `MultiReader` marks a hit count that was cut short as partial, and gives equal facet values one bucket. ([60774d84c](https://github.com/jordansrowles/LeanCorpus/commit/60774d84c))
