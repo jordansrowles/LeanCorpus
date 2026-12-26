@@ -13,6 +13,10 @@ namespace Rowles.LeanCorpus.Codecs.Postings;
 /// <c>byte*</c> pointer into a memory-mapped <see cref="IndexInput"/>. The cursor retains the
 /// input mapping until the cursor is disposed, so disposing the source input or its owning
 /// searcher waits for active cursor operations to finish.</para>
+/// <para><b>Copies:</b> a copy shares its buffers with the original. Read one of them at a time: a
+/// span of positions is valid until any copy reads the positions of another document, and moving a
+/// copy past a block of 128 documents changes <see cref="DocId"/> and <see cref="Freq"/> of the
+/// original. Create a second cursor to read a list in two places.</para>
 /// </summary>
 public unsafe struct PostingsEnum : IDisposable
 {
@@ -33,21 +37,16 @@ public unsafe struct PostingsEnum : IDisposable
     private long[]? _positionByteOffsets;
     private int[]? _positionCounts;
     private byte* _posBasePtr;
-    private int[]? _lazyPosBuffer;
-    private int _lastDecodedPosIndex; // cache: skip re-decode if same doc
-    private int _lastDecodedPosCount; // number of valid positions in _lazyPosBuffer
     // Prevents the IndexInput from being disposed/GC'd while this PostingsEnum holds a raw pointer
     private readonly IndexInput? _sourceInput;
     private readonly long _posDataEnd; // exclusive byte offset bound for _posBasePtr reads
 
     // Payload support
     private readonly bool _hasPayloads;
-    private long[]? _payloadByteOffsets;
-    private int[]? _payloadLengths;
 
-    // Shared disposal guard: all copies of this struct reference the same guard.
-    // When any copy is disposed, the guard is marked and all other copies detect it.
-    private readonly DisposalGuard? _guard;
+    // All copies of this struct reference the same shared state. When any copy is disposed, all
+    // other copies detect it, and each sees which document the decoded positions belong to.
+    private readonly SharedState? _guard;
 
     // Thread-static recycled buffer pools for position metadata arrays.
     // A 4-slot pool allows reuse when phrase queries create multiple PostingsEnums
@@ -243,17 +242,12 @@ public unsafe struct PostingsEnum : IDisposable
         _positionByteOffsets = null;
         _positionCounts = null;
         _posBasePtr = null;
-        _lazyPosBuffer = null;
-        _lastDecodedPosIndex = -1;
-        _lastDecodedPosCount = 0;
         _sourceInput = null;
         _posDataEnd = 0;
         _hasPayloads = false;
-        _payloadByteOffsets = null;
-        _payloadLengths = null;
         _blockEnum = default;
         _lazyMode = false;
-        _guard = new DisposalGuard();
+        _guard = new SharedState();
     }
 
     private PostingsEnum(int[]? docIds, int[]? freqs, int count,
@@ -270,17 +264,12 @@ public unsafe struct PostingsEnum : IDisposable
         _positionByteOffsets = positionByteOffsets;
         _positionCounts = positionCounts;
         _posBasePtr = posBasePtr;
-        _lazyPosBuffer = null;
-        _lastDecodedPosIndex = -1;
-        _lastDecodedPosCount = 0;
         _sourceInput = sourceInput;
         _posDataEnd = sourceInput?.Length ?? 0;
         _hasPayloads = hasPayloads;
-        _payloadByteOffsets = null;
-        _payloadLengths = null;
         _blockEnum = default;
         _lazyMode = false;
-        _guard = new DisposalGuard();
+        _guard = new SharedState();
     }
 
     /// <summary>Lazy mode: wraps a BlockPostingsEnum without pre-decoding.</summary>
@@ -298,15 +287,10 @@ public unsafe struct PostingsEnum : IDisposable
         _positionByteOffsets = null;
         _positionCounts = null;
         _posBasePtr = null;
-        _lazyPosBuffer = null;
-        _lastDecodedPosIndex = -1;
-        _lastDecodedPosCount = 0;
         _sourceInput = null;
         _posDataEnd = 0;
         _hasPayloads = false;
-        _payloadByteOffsets = null;
-        _payloadLengths = null;
-        _guard = new DisposalGuard();
+        _guard = new SharedState();
     }
 
     /// <summary>Lazy mode with positions: wraps a BlockPostingsEnum and preloaded position metadata.</summary>
@@ -326,15 +310,10 @@ public unsafe struct PostingsEnum : IDisposable
         _positionByteOffsets = positionByteOffsets;
         _positionCounts = positionCounts;
         _posBasePtr = posBasePtr;
-        _lazyPosBuffer = null;
-        _lastDecodedPosIndex = -1;
-        _lastDecodedPosCount = 0;
         _sourceInput = sourceInput;
         _posDataEnd = sourceInput?.Length ?? 0;
         _hasPayloads = hasPayloads;
-        _payloadByteOffsets = null;
-        _payloadLengths = null;
-        _guard = new DisposalGuard();
+        _guard = new SharedState();
     }
 
     /// <summary>Creates a PostingsEnum by reading from a memory-mapped IndexInput at the specified offset.</summary>
@@ -544,29 +523,30 @@ public unsafe struct PostingsEnum : IDisposable
         if (posCount == 0)
             return ReadOnlySpan<int>.Empty;
 
-        if (_index == _lastDecodedPosIndex && _lazyPosBuffer is not null)
-            return new ReadOnlySpan<int>(_lazyPosBuffer, 0, _lastDecodedPosCount);
+        SharedState shared = _guard!;
+        if (_index == shared.DecodedPositionIndex && shared.PositionBuffer is not null)
+            return new ReadOnlySpan<int>(shared.PositionBuffer, 0, shared.DecodedPositionCount);
 
-        if (_lazyPosBuffer is null || _lazyPosBuffer.Length < posCount)
+        if (shared.PositionBuffer is null || shared.PositionBuffer.Length < posCount)
         {
-            if (_lazyPosBuffer is not null)
-                ReturnLazyPosBuffer(_lazyPosBuffer);
-            _lazyPosBuffer = RentLazyPosBuffer(posCount);
+            if (shared.PositionBuffer is not null)
+                ReturnLazyPosBuffer(shared.PositionBuffer);
+            shared.PositionBuffer = RentLazyPosBuffer(posCount);
         }
 
         if (_hasPayloads)
         {
-            if (_payloadByteOffsets is null || _payloadByteOffsets.Length < posCount)
+            if (shared.PayloadByteOffsets is null || shared.PayloadByteOffsets.Length < posCount)
             {
-                if (_payloadByteOffsets is not null)
-                    ArrayPool<long>.Shared.Return(_payloadByteOffsets);
-                _payloadByteOffsets = ArrayPool<long>.Shared.Rent(posCount);
+                if (shared.PayloadByteOffsets is not null)
+                    ArrayPool<long>.Shared.Return(shared.PayloadByteOffsets);
+                shared.PayloadByteOffsets = ArrayPool<long>.Shared.Rent(posCount);
             }
-            if (_payloadLengths is null || _payloadLengths.Length < posCount)
+            if (shared.PayloadLengths is null || shared.PayloadLengths.Length < posCount)
             {
-                if (_payloadLengths is not null)
-                    ArrayPool<int>.Shared.Return(_payloadLengths);
-                _payloadLengths = ArrayPool<int>.Shared.Rent(posCount);
+                if (shared.PayloadLengths is not null)
+                    ArrayPool<int>.Shared.Return(shared.PayloadLengths);
+                shared.PayloadLengths = ArrayPool<int>.Shared.Rent(posCount);
             }
         }
 
@@ -575,21 +555,24 @@ public unsafe struct PostingsEnum : IDisposable
             return ReadOnlySpan<int>.Empty;
 
         // The buffers are about to be overwritten, and damaged data can stop that part way.
-        _lastDecodedPosIndex = -1;
+        shared.DecodedPositionIndex = -1;
+        int[] positions = shared.PositionBuffer;
+        long[]? payloadByteOffsets = shared.PayloadByteOffsets;
+        int[]? payloadLengths = shared.PayloadLengths;
         int previousPosition = 0;
         for (int i = 0; i < posCount; i++)
         {
             if (!TryReadVarIntFromPtr(_posBasePtr, ref pos, _posDataEnd, out int delta))
                 return ReadOnlySpan<int>.Empty;
             previousPosition += delta;
-            _lazyPosBuffer[i] = previousPosition;
+            positions[i] = previousPosition;
 
             if (_hasPayloads)
             {
                 if (!TryReadVarIntFromPtr(_posBasePtr, ref pos, _posDataEnd, out int payloadLength))
                     return ReadOnlySpan<int>.Empty;
-                _payloadLengths![i] = payloadLength;
-                _payloadByteOffsets![i] = pos;
+                payloadLengths![i] = payloadLength;
+                payloadByteOffsets![i] = pos;
                 long nextPosition = pos + (long)(uint)payloadLength;
                 if (nextPosition > _posDataEnd || nextPosition < pos)
                     return ReadOnlySpan<int>.Empty;
@@ -597,9 +580,9 @@ public unsafe struct PostingsEnum : IDisposable
             }
         }
 
-        _lastDecodedPosIndex = _index;
-        _lastDecodedPosCount = posCount;
-        return new ReadOnlySpan<int>(_lazyPosBuffer, 0, posCount);
+        shared.DecodedPositionIndex = _index;
+        shared.DecodedPositionCount = posCount;
+        return new ReadOnlySpan<int>(positions, 0, posCount);
     }
 
     /// <summary>Reads a VarInt from a raw byte pointer with bounds checking.</summary>
@@ -641,22 +624,22 @@ public unsafe struct PostingsEnum : IDisposable
         }
         try
         {
-            if (!_hasPayloads || _payloadByteOffsets is null || _payloadLengths is null || _posBasePtr == null)
+            if (!_hasPayloads || _guard is not { PayloadByteOffsets: { } payloadByteOffsets, PayloadLengths: { } payloadLengths } shared || _posBasePtr == null)
                 return ReadOnlySpan<byte>.Empty;
 
         // Reading a document's positions finds its payloads, so before that they belong to another document.
-        if (_index < 0 || _index != _lastDecodedPosIndex || (_lazyMode ? _blockEnum.IsExhausted : _index >= _count))
+        if (_index < 0 || _index != shared.DecodedPositionIndex || (_lazyMode ? _blockEnum.IsExhausted : _index >= _count))
             return ReadOnlySpan<byte>.Empty;
 
         int posCount = _positionCounts is not null ? _positionCounts[_index] : 0;
         if ((uint)positionIndex >= (uint)posCount)
             return ReadOnlySpan<byte>.Empty;
 
-        int len = _payloadLengths[positionIndex];
+        int len = payloadLengths[positionIndex];
         if (len <= 0)
             return ReadOnlySpan<byte>.Empty;
 
-        long offset = _payloadByteOffsets[positionIndex];
+        long offset = payloadByteOffsets[positionIndex];
         if ((ulong)offset + (ulong)(uint)len > (ulong)_posDataEnd)
             return ReadOnlySpan<byte>.Empty;
 
@@ -869,12 +852,7 @@ public unsafe struct PostingsEnum : IDisposable
                 ReturnPosCounts(_positionCounts);
                 _positionCounts = null;
             }
-            if (_lazyPosBuffer is not null)
-            {
-                ReturnLazyPosBuffer(_lazyPosBuffer);
-                _lazyPosBuffer = null;
-            }
-            ReturnPayloadBuffers();
+            _guard?.ReturnPositionBuffers();
             _guard?.ReleaseReaderLease();
             return;
         }
@@ -909,27 +887,8 @@ public unsafe struct PostingsEnum : IDisposable
             ReturnPosCounts(_positionCounts);
             _positionCounts = null;
         }
-        if (_lazyPosBuffer is not null)
-        {
-            ReturnLazyPosBuffer(_lazyPosBuffer);
-            _lazyPosBuffer = null;
-        }
-        ReturnPayloadBuffers();
+        _guard?.ReturnPositionBuffers();
         _guard?.ReleaseReaderLease();
-    }
-
-    private void ReturnPayloadBuffers()
-    {
-        if (_payloadByteOffsets is not null)
-        {
-            ArrayPool<long>.Shared.Return(_payloadByteOffsets);
-            _payloadByteOffsets = null;
-        }
-        if (_payloadLengths is not null)
-        {
-            ArrayPool<int>.Shared.Return(_payloadLengths);
-            _payloadLengths = null;
-        }
     }
 
     /// <summary>A pre-built empty postings enum that is immediately exhausted.</summary>
@@ -947,11 +906,11 @@ public unsafe struct PostingsEnum : IDisposable
     private readonly void ExitLease() => _guard?.Exit();
 
     /// <summary>
-    /// Shared lifetime lease referenced by every copy of a <see cref="PostingsEnum"/>.
+    /// Lifetime lease and decoded positions, shared by every copy of a <see cref="PostingsEnum"/>.
     /// It grants exactly one disposer ownership of the rented buffers and waits for any
     /// in-progress enum operation before those buffers are returned to their pools.
     /// </summary>
-    private sealed class DisposalGuard
+    private sealed class SharedState
     {
         private const int DisposeRequested = int.MinValue;
         private int _state;
@@ -959,6 +918,34 @@ public unsafe struct PostingsEnum : IDisposable
         private bool _hasLifetimeLease;
         private IndexInputLifetimeLease _inputLifetimeLease;
         private bool _hasInputLifetimeLease;
+
+        // The positions decoded last, for whichever copy asked. Copies share one buffer, so the
+        // document it belongs to has to be shared too.
+        public int[]? PositionBuffer;
+        public int DecodedPositionIndex = -1;
+        public int DecodedPositionCount;
+        public long[]? PayloadByteOffsets;
+        public int[]? PayloadLengths;
+
+        public void ReturnPositionBuffers()
+        {
+            DecodedPositionIndex = -1;
+            if (PositionBuffer is not null)
+            {
+                ReturnLazyPosBuffer(PositionBuffer);
+                PositionBuffer = null;
+            }
+            if (PayloadByteOffsets is not null)
+            {
+                ArrayPool<long>.Shared.Return(PayloadByteOffsets);
+                PayloadByteOffsets = null;
+            }
+            if (PayloadLengths is not null)
+            {
+                ArrayPool<int>.Shared.Return(PayloadLengths);
+                PayloadLengths = null;
+            }
+        }
 
         public void AttachLifetimeLease(LifetimeLease stateLease)
         {

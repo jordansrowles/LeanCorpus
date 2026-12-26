@@ -624,8 +624,9 @@ internal static class DwptManager
     {
         IAnalyser threadLocalDefaultAnalyser = CreateOwnedAnalyser(defaultAnalyser, "DefaultAnalyser");
 
-        var threadLocalFieldAnalysers = new Dictionary<string, IAnalyser>(config.FieldAnalysers.Count);
-        foreach (var kvp in config.FieldAnalysers)
+        var fieldAnalysers = config.GetEffectiveFieldAnalysers();
+        var threadLocalFieldAnalysers = new Dictionary<string, IAnalyser>(fieldAnalysers.Count, StringComparer.Ordinal);
+        foreach (var kvp in fieldAnalysers)
             threadLocalFieldAnalysers[kvp.Key] = CreateOwnedAnalyser(kvp.Value, $"FieldAnalysers['{kvp.Key}']");
 
         return new DocumentsWriterPerThread(threadLocalDefaultAnalyser, threadLocalFieldAnalysers, config);

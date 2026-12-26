@@ -82,15 +82,22 @@ internal static class NumericFieldValues
 
     private static NumericFieldAccessor DetermineSegmentAccessor(SegmentReader reader, string fieldName)
     {
+        bool hasInt64 = reader.HasSortedInt64DocValues(fieldName) || reader.HasInt64Index(fieldName) || reader.HasInt64DocValues(fieldName);
+        bool hasDouble = reader.HasSortedNumericDocValues(fieldName) || reader.HasNumericIndex(fieldName) || reader.HasNumericDocValues(fieldName);
+        // A merge can put both in one segment. Reading only one of them would leave documents out without a word.
+        if (hasInt64 && hasDouble)
+            throw new InvalidOperationException(
+                $"Numeric field '{fieldName}' has both Int64 and floating-point values in segment '{reader.Info.SegmentId}'.");
+
         // Sorted-numeric takes priority because it is the multi-value form.
         if (reader.HasSortedNumericDocValues(fieldName))
             return new NumericFieldAccessor(IsInt64: false, IsSortedNumeric: true, IsSingleNumeric: false);
         if (reader.HasSortedInt64DocValues(fieldName))
             return new NumericFieldAccessor(IsInt64: true, IsSortedNumeric: true, IsSingleNumeric: false);
 
-        if (reader.HasInt64Index(fieldName) || reader.HasInt64DocValues(fieldName))
+        if (hasInt64)
             return new NumericFieldAccessor(IsInt64: true, IsSortedNumeric: false, IsSingleNumeric: true);
-        if (reader.HasNumericIndex(fieldName) || reader.HasNumericDocValues(fieldName))
+        if (hasDouble)
             return new NumericFieldAccessor(IsInt64: false, IsSortedNumeric: false, IsSingleNumeric: true);
 
         throw new InvalidOperationException($"Numeric field '{fieldName}' has no readable numeric representation.");

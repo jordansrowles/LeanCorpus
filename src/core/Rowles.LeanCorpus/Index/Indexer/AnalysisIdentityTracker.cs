@@ -50,7 +50,7 @@ internal sealed class AnalysisIdentityTracker
         // Writer-level character filters change every field's output, so no field can claim the
         // analyser's identity while they are configured.
         bool charFiltered = config.CharFilters.Count > 0;
-        var fieldAnalysers = config.FieldAnalysers;
+        var fieldAnalysers = config.GetEffectiveFieldAnalysers();
         string defaultIdentity = Effective(defaultAnalyser, charFiltered);
         var fieldIdentities = new Dictionary<string, string>(fieldAnalysers.Count, StringComparer.Ordinal);
         foreach (var (field, analyser) in fieldAnalysers)

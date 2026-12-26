@@ -169,6 +169,27 @@ public sealed class IndexWriterConfig
     public Dictionary<string, IAnalyser> FieldAnalysers { get; set; } = new();
 
     /// <summary>
+    /// Returns the analyser overrides of <see cref="Schema"/> and <see cref="FieldAnalysers"/>.
+    /// An entry in <see cref="FieldAnalysers"/> wins when a field has both.
+    /// </summary>
+    internal Dictionary<string, IAnalyser> GetEffectiveFieldAnalysers()
+    {
+        var analysers = new Dictionary<string, IAnalyser>(FieldAnalysers.Count, StringComparer.Ordinal);
+        if (Schema is { } schema)
+        {
+            foreach (var (field, mapping) in schema.Mappings)
+            {
+                if (mapping.Analyser is { } analyser)
+                    analysers[field] = analyser;
+            }
+        }
+
+        foreach (var (field, analyser) in FieldAnalysers)
+            analysers[field] = analyser;
+        return analysers;
+    }
+
+    /// <summary>
     /// Whether the writer records a changed analysis identity instead of refusing it. Default:
     /// <see langword="false"/>.
     /// </summary>
