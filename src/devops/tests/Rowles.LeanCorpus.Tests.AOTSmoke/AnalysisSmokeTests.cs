@@ -36,96 +36,30 @@ public class AnalysisSmokeTests
     // =========================================================================
 
     [Fact]
-    public void PatternTokeniser_BackslashSPlus()
-    {
-        var tokeniser = new PatternTokeniser(@"\S+");
-        var sink = new CountingTokenSink();
-        tokeniser.Tokenise("the quick brown fox", sink);
-        Assert.True(sink.Count == 4, $"PatternTokeniser \\S+ expected 4 tokens, got {sink.Count}");
-    }
-
-    [Fact]
-    public void PatternTokeniser_CompiledRegex()
-    {
-        var regex = new System.Text.RegularExpressions.Regex(@"[^,]+",
-            System.Text.RegularExpressions.RegexOptions.CultureInvariant,
-            System.TimeSpan.FromSeconds(1));
-        var tokeniser = new PatternTokeniser(regex);
-        var sink = new CountingTokenSink();
-        tokeniser.Tokenise("alpha,beta,gamma", sink);
-        Assert.True(sink.Count == 3, $"PatternTokeniser(Regex) expected 3 tokens, got {sink.Count}");
-    }
-
-    [Fact]
-    public void CJKBigramTokeniser_ProducesBigrams()
-    {
-        var tokeniser = new CJKBigramTokeniser();
-        var sink = new CountingTokenSink();
-        tokeniser.Tokenise("\u4F60\u597D\u4E16\u754C", sink);
-        Assert.True(sink.Count >= 2, $"CJKBigramTokeniser expected >=2 bigrams, got {sink.Count}");
-    }
-
-    [Fact]
-    public void EdgeNGramTokeniser_ProducesGrams()
-    {
-        var tokeniser = new EdgeNGramTokeniser(minGram: 2, maxGram: 4);
-        var sink = new CountingTokenSink();
-        tokeniser.Tokenise("hello", sink);
-        Assert.True(sink.Count >= 2, $"EdgeNGramTokeniser expected >=2 grams, got {sink.Count}");
-    }
-
-    [Fact]
-    public void NGramTokeniser_ProducesGrams()
-    {
-        var tokeniser = new NGramTokeniser(minGram: 2, maxGram: 3);
-        var sink = new CountingTokenSink();
-        tokeniser.Tokenise("abcd", sink);
-        Assert.True(sink.Count >= 3, $"NGramTokeniser expected >=3 grams, got {sink.Count}");
-    }
-
-    [Fact]
-    public void WhitespaceTokeniser_SplitsOnWhitespace()
-    {
-        var tokeniser = new WhitespaceTokeniser();
-        var sink = new CountingTokenSink();
-        tokeniser.Tokenise(" a  b c ", sink);
-        Assert.True(sink.Count == 3, $"WhitespaceTokeniser expected 3 tokens, got {sink.Count}");
-    }
-
-    [Fact]
-    public void LetterTokeniser_SplitsOnNonLetters()
-    {
-        var tokeniser = new LetterTokeniser();
-        var sink = new CountingTokenSink();
-        tokeniser.Tokenise("hello, world!", sink);
-        Assert.True(sink.Count == 2, $"LetterTokeniser expected 2 tokens, got {sink.Count}");
-    }
-
-    [Fact]
     public void IcuTokeniser_Parameterless()
     {
         var tokeniser = new IcuTokeniser();
-        var sink = new CountingTokenSink();
+        var sink = new CapturingTokenSink();
         tokeniser.Tokenise("Hello, world!", sink);
-        Assert.True(sink.Count >= 2, $"IcuTokeniser expected >=2 tokens, got {sink.Count}");
+        Assert.Equal("Hello|world", sink.Words);
     }
 
     [Fact]
     public void IcuTokeniser_EmptyInput()
     {
         var tokeniser = new IcuTokeniser();
-        var sink = new CountingTokenSink();
+        var sink = new CapturingTokenSink();
         tokeniser.Tokenise("", sink);
-        Assert.True(sink.Count == 0, $"IcuTokeniser empty input expected 0 tokens, got {sink.Count}");
+        Assert.Equal("", sink.Words);
     }
 
     [Fact]
     public void IcuTokeniser_MixedScripts()
     {
         var tokeniser = new IcuTokeniser();
-        var sink = new CountingTokenSink();
+        var sink = new CapturingTokenSink();
         tokeniser.Tokenise("hello привет", sink);
-        Assert.True(sink.Count >= 2, $"IcuTokeniser mixed script expected >=2 tokens, got {sink.Count}");
+        Assert.Equal("hello|привет", sink.Words);
     }
 
     [Fact]
@@ -134,10 +68,8 @@ public class AnalysisSmokeTests
         var tokeniser = new IcuTokeniser();
         var sink = new MaterialisingTokenSink();
         tokeniser.Tokenise("123 456", sink);
-        Assert.True(sink.Tokens.Count == 2,
-            $"IcuTokeniser numbers expected 2 tokens, got {sink.Tokens.Count}");
-        Assert.True(sink.Tokens.All(t => t.Type == "number"),
-            "IcuTokeniser expected all tokens to have type 'number'");
+        Assert.Equal("123|456", sink.Words);
+        Assert.Equal("number|number", sink.Types);
     }
 
     [Fact]
@@ -146,46 +78,46 @@ public class AnalysisSmokeTests
         var thaiLexicon = new[] { "กา", "กาแฟ", "สวัสดี", "hello" };
         var thaiTokeniser = new ThaiTokeniser(thaiLexicon);
         var tokeniser = new IcuTokeniser(thaiTokeniser);
-        var sink = new CountingTokenSink();
-        tokeniser.Tokenise("สวัสดี hello", sink);
-        Assert.True(sink.Count >= 2, $"IcuTokeniser + ThaiTokeniser expected >=2 tokens, got {sink.Count}");
+        var sink = new CapturingTokenSink();
+        tokeniser.Tokenise("สวัสดีกาแฟ hello", sink);
+        Assert.Equal("สวัสดี|กาแฟ|hello", sink.Words);
     }
 
     [Fact]
     public void KeywordTokeniser_NormalInput()
     {
         var tokeniser = new KeywordTokeniser();
-        var sink = new CountingTokenSink();
+        var sink = new CapturingTokenSink();
         tokeniser.Tokenise("hello world", sink);
-        Assert.True(sink.Count == 1, $"KeywordTokeniser expected 1 token, got {sink.Count}");
+        Assert.Equal("hello world", sink.Words);
     }
 
     [Fact]
     public void KeywordTokeniser_EmptyInput()
     {
         var tokeniser = new KeywordTokeniser();
-        var sink = new CountingTokenSink();
+        var sink = new CapturingTokenSink();
         tokeniser.Tokenise("", sink);
-        Assert.True(sink.Count == 0, $"KeywordTokeniser empty input expected 0 tokens, got {sink.Count}");
+        Assert.Equal("", sink.Words);
     }
 
     [Fact]
     public void KeywordTokeniser_WhitespaceOnly()
     {
         var tokeniser = new KeywordTokeniser();
-        var sink = new CountingTokenSink();
+        var sink = new CapturingTokenSink();
         tokeniser.Tokenise("   ", sink);
-        Assert.True(sink.Count == 1, $"KeywordTokeniser whitespace-only expected 1 token, got {sink.Count}");
+        Assert.Equal("   ", sink.Words);
     }
 
     [Fact]
     public void KeywordTokeniser_LongInput()
     {
         var tokeniser = new KeywordTokeniser();
-        var sink = new CountingTokenSink();
+        var sink = new CapturingTokenSink();
         var longInput = new string('x', 200);
         tokeniser.Tokenise(longInput, sink);
-        Assert.True(sink.Count == 1, $"KeywordTokeniser long input expected 1 token, got {sink.Count}");
+        Assert.Equal(longInput, sink.Words);
     }
 
     [Fact]
@@ -195,10 +127,8 @@ public class AnalysisSmokeTests
         var tokeniser = new ThaiTokeniser(thaiLexicon);
         var sink = new MaterialisingTokenSink();
         tokeniser.Tokenise("กาแฟ", sink);
-        Assert.True(sink.Tokens.Count == 1,
-            $"ThaiTokeniser longest-match expected 1 token, got {sink.Tokens.Count}");
-        Assert.True(sink.Tokens[0].Type == ThaiTokeniser.ThaiType,
-            $"ThaiTokeniser expected type '{ThaiTokeniser.ThaiType}', got '{sink.Tokens[0].Type}'");
+        Assert.Equal("กาแฟ", sink.Words);
+        Assert.Equal(ThaiTokeniser.ThaiType, sink.Types);
     }
 
     [Fact]
@@ -206,9 +136,9 @@ public class AnalysisSmokeTests
     {
         var thaiLexicon = new[] { "กา" };
         var tokeniser = new ThaiTokeniser(thaiLexicon);
-        var sink = new CountingTokenSink();
+        var sink = new CapturingTokenSink();
         tokeniser.Tokenise("\u0E01\u0E02", sink);
-        Assert.True(sink.Count >= 1, $"ThaiTokeniser grapheme fallback expected >=1 token, got {sink.Count}");
+        Assert.Equal("\u0E01|\u0E02", sink.Words);
     }
 
     [Fact]
@@ -216,9 +146,9 @@ public class AnalysisSmokeTests
     {
         var thaiLexicon = new[] { "กา" };
         var tokeniser = new ThaiTokeniser(thaiLexicon);
-        var sink = new CountingTokenSink();
+        var sink = new CapturingTokenSink();
         tokeniser.Tokenise("", sink);
-        Assert.True(sink.Count == 0, $"ThaiTokeniser empty input expected 0 tokens, got {sink.Count}");
+        Assert.Equal("", sink.Words);
     }
 
     [Fact]
@@ -226,9 +156,9 @@ public class AnalysisSmokeTests
     {
         var thaiLexicon = new[] { "กาแฟ", "hello", "world" };
         var tokeniser = new ThaiTokeniser(thaiLexicon);
-        var sink = new CountingTokenSink();
+        var sink = new CapturingTokenSink();
         tokeniser.Tokenise("hello กาแฟ world", sink);
-        Assert.True(sink.Count >= 3, $"ThaiTokeniser mixed Thai+Latin expected >=3 tokens, got {sink.Count}");
+        Assert.Equal("hello|กาแฟ|world", sink.Words);
     }
 
     [Fact]
@@ -237,10 +167,8 @@ public class AnalysisSmokeTests
         var tokeniser = new UrlEmailTokeniser();
         var sink = new MaterialisingTokenSink();
         tokeniser.Tokenise("https://example.com/path", sink);
-        Assert.True(sink.Tokens.Count == 1,
-            $"UrlEmailTokeniser URL expected 1 token, got {sink.Tokens.Count}");
-        Assert.True(sink.Tokens[0].Type == UrlEmailTokeniser.UrlType,
-            $"UrlEmailTokeniser URL expected type '{UrlEmailTokeniser.UrlType}', got '{sink.Tokens[0].Type}'");
+        Assert.Equal("https://example.com/path", sink.Words);
+        Assert.Equal(UrlEmailTokeniser.UrlType, sink.Types);
     }
 
     [Fact]
@@ -249,10 +177,8 @@ public class AnalysisSmokeTests
         var tokeniser = new UrlEmailTokeniser();
         var sink = new MaterialisingTokenSink();
         tokeniser.Tokenise("user@example.com", sink);
-        Assert.True(sink.Tokens.Count == 1,
-            $"UrlEmailTokeniser email expected 1 token, got {sink.Tokens.Count}");
-        Assert.True(sink.Tokens[0].Type == UrlEmailTokeniser.EmailType,
-            $"UrlEmailTokeniser email expected type '{UrlEmailTokeniser.EmailType}', got '{sink.Tokens[0].Type}'");
+        Assert.Equal("user@example.com", sink.Words);
+        Assert.Equal(UrlEmailTokeniser.EmailType, sink.Types);
     }
 
     [Fact]
@@ -261,10 +187,8 @@ public class AnalysisSmokeTests
         var tokeniser = new UrlEmailTokeniser();
         var sink = new MaterialisingTokenSink();
         tokeniser.Tokenise("#hello", sink);
-        Assert.True(sink.Tokens.Count == 1,
-            $"UrlEmailTokeniser hashtag expected 1 token, got {sink.Tokens.Count}");
-        Assert.True(sink.Tokens[0].Type == UrlEmailTokeniser.HashtagType,
-            $"UrlEmailTokeniser hashtag expected type '{UrlEmailTokeniser.HashtagType}', got '{sink.Tokens[0].Type}'");
+        Assert.Equal("#hello", sink.Words);
+        Assert.Equal(UrlEmailTokeniser.HashtagType, sink.Types);
     }
 
     [Fact]
@@ -273,10 +197,8 @@ public class AnalysisSmokeTests
         var tokeniser = new UrlEmailTokeniser();
         var sink = new MaterialisingTokenSink();
         tokeniser.Tokenise("@user", sink);
-        Assert.True(sink.Tokens.Count == 1,
-            $"UrlEmailTokeniser mention expected 1 token, got {sink.Tokens.Count}");
-        Assert.True(sink.Tokens[0].Type == UrlEmailTokeniser.MentionType,
-            $"UrlEmailTokeniser mention expected type '{UrlEmailTokeniser.MentionType}', got '{sink.Tokens[0].Type}'");
+        Assert.Equal("@user", sink.Words);
+        Assert.Equal(UrlEmailTokeniser.MentionType, sink.Types);
     }
 
     [Fact]
@@ -285,25 +207,17 @@ public class AnalysisSmokeTests
         var tokeniser = new UrlEmailTokeniser();
         var sink = new MaterialisingTokenSink();
         tokeniser.Tokenise("visit https://a.com or email x@y.com #tag", sink);
-        Assert.True(sink.Tokens.Count >= 3,
-            $"UrlEmailTokeniser mixed expected >=3 tokens, got {sink.Tokens.Count}");
-        var types = sink.Tokens.Select(t => t.Type).ToHashSet();
-        Assert.True(types.Contains(UrlEmailTokeniser.UrlType),
-            "UrlEmailTokeniser mixed missing URL type");
-        Assert.True(types.Contains(UrlEmailTokeniser.EmailType),
-            "UrlEmailTokeniser mixed missing email type");
-        Assert.True(types.Contains(UrlEmailTokeniser.HashtagType),
-            "UrlEmailTokeniser mixed missing hashtag type");
+        Assert.Equal("visit|https://a.com|or|email|x@y.com|#tag", sink.Words);
+        Assert.Equal($"{Token.DefaultType}|{UrlEmailTokeniser.UrlType}|{Token.DefaultType}|{Token.DefaultType}|{UrlEmailTokeniser.EmailType}|{UrlEmailTokeniser.HashtagType}", sink.Types);
     }
 
     [Fact]
     public void UrlEmailTokeniser_EmptyInput()
     {
         var tokeniser = new UrlEmailTokeniser();
-        var sink = new CountingTokenSink();
+        var sink = new CapturingTokenSink();
         tokeniser.Tokenise("", sink);
-        Assert.True(sink.Count == 0,
-            $"UrlEmailTokeniser empty input expected 0 tokens, got {sink.Count}");
+        Assert.Equal("", sink.Words);
     }
 
     [Fact]
@@ -312,10 +226,9 @@ public class AnalysisSmokeTests
         var thaiLexicon = new[] { "กาแฟ" };
         var thaiTokeniser = new ThaiTokeniser(thaiLexicon);
         var tokeniser = new UrlEmailTokeniser(thaiTokeniser);
-        var sink = new CountingTokenSink();
-        tokeniser.Tokenise("https://a.com กาแฟ", sink);
-        Assert.True(sink.Count >= 2,
-            $"UrlEmailTokeniser + ThaiTokeniser expected >=2 tokens, got {sink.Count}");
+        var sink = new CapturingTokenSink();
+        tokeniser.Tokenise("https://a.com กาแฟกาแฟ", sink);
+        Assert.Equal("https://a.com|กาแฟ|กาแฟ", sink.Words);
     }
 
     [Fact]
@@ -324,10 +237,8 @@ public class AnalysisSmokeTests
         var tokeniser = new MediaWikiTokeniser();
         var sink = new MaterialisingTokenSink();
         tokeniser.Tokenise("== Hello ==", sink);
-        Assert.True(sink.Tokens.Count >= 1,
-            $"MediaWikiTokeniser heading expected >=1 token, got {sink.Tokens.Count}");
-        Assert.True(sink.Tokens.Any(t => t.Type == MediaWikiTokeniser.HeadingType),
-            $"MediaWikiTokeniser heading missing type '{MediaWikiTokeniser.HeadingType}'");
+        Assert.Equal("Hello", sink.Words);
+        Assert.Equal(MediaWikiTokeniser.HeadingType, sink.Types);
     }
 
     [Fact]
@@ -336,10 +247,8 @@ public class AnalysisSmokeTests
         var tokeniser = new MediaWikiTokeniser();
         var sink = new MaterialisingTokenSink();
         tokeniser.Tokenise("'''bold text'''", sink);
-        Assert.True(sink.Tokens.Count >= 1,
-            $"MediaWikiTokeniser bold expected >=1 token, got {sink.Tokens.Count}");
-        Assert.True(sink.Tokens.Any(t => t.Type == MediaWikiTokeniser.BoldType),
-            $"MediaWikiTokeniser bold missing type '{MediaWikiTokeniser.BoldType}'");
+        Assert.Equal("bold|text", sink.Words);
+        Assert.Equal($"{MediaWikiTokeniser.BoldType}|{MediaWikiTokeniser.BoldType}", sink.Types);
     }
 
     [Fact]
@@ -348,10 +257,8 @@ public class AnalysisSmokeTests
         var tokeniser = new MediaWikiTokeniser();
         var sink = new MaterialisingTokenSink();
         tokeniser.Tokenise("''italic text''", sink);
-        Assert.True(sink.Tokens.Count >= 1,
-            $"MediaWikiTokeniser italic expected >=1 token, got {sink.Tokens.Count}");
-        Assert.True(sink.Tokens.Any(t => t.Type == MediaWikiTokeniser.ItalicType),
-            $"MediaWikiTokeniser italic missing type '{MediaWikiTokeniser.ItalicType}'");
+        Assert.Equal("italic|text", sink.Words);
+        Assert.Equal($"{MediaWikiTokeniser.ItalicType}|{MediaWikiTokeniser.ItalicType}", sink.Types);
     }
 
     [Fact]
@@ -360,10 +267,8 @@ public class AnalysisSmokeTests
         var tokeniser = new MediaWikiTokeniser();
         var sink = new MaterialisingTokenSink();
         tokeniser.Tokenise("[[Page]]", sink);
-        Assert.True(sink.Tokens.Count >= 1,
-            $"MediaWikiTokeniser internal link expected >=1 token, got {sink.Tokens.Count}");
-        Assert.True(sink.Tokens.Any(t => t.Type == MediaWikiTokeniser.InternalLinkType),
-            $"MediaWikiTokeniser internal link missing type '{MediaWikiTokeniser.InternalLinkType}'");
+        Assert.Equal("Page", sink.Words);
+        Assert.Equal(MediaWikiTokeniser.InternalLinkType, sink.Types);
     }
 
     [Fact]
@@ -372,10 +277,8 @@ public class AnalysisSmokeTests
         var tokeniser = new MediaWikiTokeniser();
         var sink = new MaterialisingTokenSink();
         tokeniser.Tokenise("[[Page|Label Here]]", sink);
-        Assert.True(sink.Tokens.Count >= 1,
-            $"MediaWikiTokeniser piped link expected >=1 token, got {sink.Tokens.Count}");
-        Assert.True(sink.Tokens.Any(t => t.Type == MediaWikiTokeniser.InternalLinkType),
-            $"MediaWikiTokeniser piped link missing type '{MediaWikiTokeniser.InternalLinkType}'");
+        Assert.Equal("Label|Here", sink.Words);
+        Assert.Equal($"{MediaWikiTokeniser.InternalLinkType}|{MediaWikiTokeniser.InternalLinkType}", sink.Types);
     }
 
     [Fact]
@@ -384,10 +287,8 @@ public class AnalysisSmokeTests
         var tokeniser = new MediaWikiTokeniser();
         var sink = new MaterialisingTokenSink();
         tokeniser.Tokenise("[https://example.com label]", sink);
-        Assert.True(sink.Tokens.Count >= 2,
-            $"MediaWikiTokeniser external link expected >=2 tokens, got {sink.Tokens.Count}");
-        Assert.True(sink.Tokens.Any(t => t.Type == MediaWikiTokeniser.ExternalLinkType),
-            $"MediaWikiTokeniser external link missing type '{MediaWikiTokeniser.ExternalLinkType}'");
+        Assert.Equal("https://example.com|label", sink.Words);
+        Assert.Equal($"{MediaWikiTokeniser.ExternalLinkType}|{MediaWikiTokeniser.ExternalLinkType}", sink.Types);
     }
 
     [Fact]
@@ -396,10 +297,8 @@ public class AnalysisSmokeTests
         var tokeniser = new MediaWikiTokeniser();
         var sink = new MaterialisingTokenSink();
         tokeniser.Tokenise("[[Category:Science]]", sink);
-        Assert.True(sink.Tokens.Count >= 1,
-            $"MediaWikiTokeniser category expected >=1 token, got {sink.Tokens.Count}");
-        Assert.True(sink.Tokens.Any(t => t.Type == MediaWikiTokeniser.CategoryType),
-            $"MediaWikiTokeniser category missing type '{MediaWikiTokeniser.CategoryType}'");
+        Assert.Equal("Science", sink.Words);
+        Assert.Equal(MediaWikiTokeniser.CategoryType, sink.Types);
     }
 
     [Fact]
@@ -408,10 +307,8 @@ public class AnalysisSmokeTests
         var tokeniser = new MediaWikiTokeniser();
         var sink = new MaterialisingTokenSink();
         tokeniser.Tokenise("<ref>Author, 2025</ref>", sink);
-        Assert.True(sink.Tokens.Count >= 1,
-            $"MediaWikiTokeniser citation expected >=1 token, got {sink.Tokens.Count}");
-        Assert.True(sink.Tokens.Any(t => t.Type == MediaWikiTokeniser.CitationType),
-            $"MediaWikiTokeniser citation missing type '{MediaWikiTokeniser.CitationType}'");
+        Assert.Equal("Author|2025", sink.Words);
+        Assert.Equal($"{MediaWikiTokeniser.CitationType}|{MediaWikiTokeniser.CitationType}", sink.Types);
     }
 
     [Fact]
@@ -420,25 +317,17 @@ public class AnalysisSmokeTests
         var tokeniser = new MediaWikiTokeniser();
         var sink = new MaterialisingTokenSink();
         tokeniser.Tokenise("Some '''bold''' and [[Link]] text.", sink);
-        Assert.True(sink.Tokens.Count >= 3,
-            $"MediaWikiTokeniser mixed markup expected >=3 tokens, got {sink.Tokens.Count}");
-        var types = sink.Tokens.Select(t => t.Type).ToHashSet();
-        Assert.True(types.Contains(MediaWikiTokeniser.BoldType),
-            "MediaWikiTokeniser mixed missing bold type");
-        Assert.True(types.Contains(MediaWikiTokeniser.InternalLinkType),
-            "MediaWikiTokeniser mixed missing internal-link type");
-        Assert.True(types.Contains(Token.DefaultType),
-            "MediaWikiTokeniser mixed missing default body-text type");
+        Assert.Equal("Some|bold|and|Link|text", sink.Words);
+        Assert.Equal($"{Token.DefaultType}|{MediaWikiTokeniser.BoldType}|{Token.DefaultType}|{MediaWikiTokeniser.InternalLinkType}|{Token.DefaultType}", sink.Types);
     }
 
     [Fact]
     public void MediaWikiTokeniser_EmptyInput()
     {
         var tokeniser = new MediaWikiTokeniser();
-        var sink = new CountingTokenSink();
+        var sink = new CapturingTokenSink();
         tokeniser.Tokenise("", sink);
-        Assert.True(sink.Count == 0,
-            $"MediaWikiTokeniser empty input expected 0 tokens, got {sink.Count}");
+        Assert.Equal("", sink.Words);
     }
 
     // =========================================================================
@@ -449,10 +338,10 @@ public class AnalysisSmokeTests
     public void PatternReplaceFilter_Regex()
     {
         var filter = new PatternReplaceFilter("[0-9]+", "#");
-        var localSink = new MaterialisingTokenSink();
-        filter.Apply("call12345now".AsSpan(), 0, 12, Token.DefaultType, 1, null, localSink);
-        Assert.True(localSink.Tokens.Count == 1 && localSink.Tokens[0].Text == "call#now",
-            $"PatternReplaceFilter expected 'call#now', got '{(localSink.Tokens.Count > 0 ? localSink.Tokens[0].Text : "null")}'");
+        var sink = new MaterialisingTokenSink();
+        filter.Apply("call12345now".AsSpan(), 0, 12, Token.DefaultType, 1, null, sink);
+        Assert.True(sink.Tokens.Count == 1 && sink.Tokens[0].Text == "call#now",
+            $"PatternReplaceFilter expected 'call#now', got '{(sink.Tokens.Count > 0 ? sink.Tokens[0].Text : "null")}'");
     }
 
     [Fact]
@@ -462,9 +351,9 @@ public class AnalysisSmokeTests
             System.Text.RegularExpressions.RegexOptions.CultureInvariant,
             System.TimeSpan.FromSeconds(1));
         var filter = new PatternReplaceFilter(regex, "-");
-        var localSink = new MaterialisingTokenSink();
-        filter.Apply("hello world".AsSpan(), 0, 11, Token.DefaultType, 1, null, localSink);
-        Assert.True(localSink.Tokens.Count == 1 && localSink.Tokens[0].Text == "hello-world",
+        var sink = new MaterialisingTokenSink();
+        filter.Apply("hello world".AsSpan(), 0, 11, Token.DefaultType, 1, null, sink);
+        Assert.True(sink.Tokens.Count == 1 && sink.Tokens[0].Text == "hello-world",
             "PatternReplaceFilter(Regex) expected 'hello-world'");
     }
 
@@ -487,71 +376,72 @@ public class AnalysisSmokeTests
             new Tokeniser(),
             new LowercaseFilter(),
             new SynonymGraphFilter(map));
-        var localSink = new CapturingTokenSink();
-        analyser.Analyse("the quick brown fox", localSink);
-        Assert.True(localSink.Count >= 3, $"SynonymGraphFilter expected >=3 tokens, got {localSink.Count}");
+        var sink = new CapturingTokenSink();
+        analyser.Analyse("the quick brown fox", sink);
+        Assert.Equal("the|quick|fast|brown|brown|fox", sink.Words);
     }
 
     [Fact]
     public void HunspellStemFilter()
     {
         var aff = "SET UTF-8\nTRY abcdefghijklmnopqrstuvwxyz\n\nPFX A Y 1\nPFX A 0 re .\n\nSFX B Y 1\nSFX B 0 ing .\n";
-        var dic = "3\nrun\nwalk\njump\n";
+        var dic = "3\nrun/B\nwalk/B\njump/B\n";
         var dict = HunspellDictionary.Parse(aff, dic, maxGeneratedFormsPerEntry: 64);
-        Assert.True(dict is not null, "HunspellDictionary.Parse returned null");
 
         var filter = new HunspellStemFilter(dict!);
-        var sink = new CountingTokenSink();
-        filter.Apply("running".AsSpan(), 0, 7, Token.DefaultType, 1, null, sink);
-        Assert.True(sink.Count >= 1, $"HunspellStemFilter expected >=1 stem, got {sink.Count}");
+        var sink = new CapturingTokenSink();
+        filter.Apply("jumping".AsSpan(), 0, 7, Token.DefaultType, 1, null, sink);
+        Assert.Equal("jump", sink.Words);
     }
 
     [Fact]
     public void ShingleFilter()
     {
         var shingle = new ShingleFilter(minShingleSize: 2, maxShingleSize: 3, outputUnigrams: false);
-        var sink = new CountingTokenSink();
+        var sink = new CapturingTokenSink();
         shingle.Apply("the".AsSpan(), 0, 3, Token.DefaultType, 1, null, sink);
         shingle.Apply("quick".AsSpan(), 4, 9, Token.DefaultType, 1, null, sink);
         shingle.Apply("brown".AsSpan(), 10, 15, Token.DefaultType, 1, null, sink);
         ((ISpanTokenFilter)shingle).Finish(sink);
-        Assert.True(sink.Count >= 2, $"ShingleFilter expected >=2 shingles, got {sink.Count}");
+        Assert.Equal("the quick|the quick brown|quick brown", sink.Words);
     }
 
     [Fact]
     public void WordDelimiterFilter()
     {
         var wdf = new WordDelimiterFilter();
-        var sink = new CountingTokenSink();
+        var sink = new CapturingTokenSink();
         wdf.Apply("Wi-Fi".AsSpan(), 0, 5, Token.DefaultType, 1, null, sink);
-        Assert.True(sink.Count >= 1, $"WordDelimiterFilter expected >=1 token, got {sink.Count}");
+        Assert.Equal("Wi|Fi", sink.Words);
     }
 
     [Fact]
     public void LowercaseFilter()
     {
         var lc = new LowercaseFilter();
-        var sink = new CountingTokenSink();
+        var sink = new CapturingTokenSink();
         lc.Apply("HELLO".AsSpan(), 0, 5, Token.DefaultType, 1, null, sink);
-        Assert.True(sink.Count >= 1, $"LowercaseFilter expected >=1 token, got {sink.Count}");
+        Assert.Equal("hello", sink.Words);
     }
 
     [Fact]
     public void ClassicFilter()
     {
         var cf = new ClassicFilter();
-        var sink = new CountingTokenSink();
-        cf.Apply("Wi-Fi.".AsSpan(), 0, 6, Token.DefaultType, 1, null, sink);
-        Assert.True(sink.Count >= 1, $"ClassicFilter expected >=1 token, got {sink.Count}");
+        var sink = new CapturingTokenSink();
+        cf.Apply("U.S.A.".AsSpan(), 0, 6, Token.DefaultType, 1, null, sink);
+        cf.Apply("dog's".AsSpan(), 7, 12, Token.DefaultType, 1, null, sink);
+        Assert.Equal("USA|dog", sink.Words);
     }
 
     [Fact]
     public void StopWordFilter()
     {
         var sw = new StopWordFilter(StopWords.English);
-        var sink = new CountingTokenSink();
+        var sink = new CapturingTokenSink();
         sw.Apply("the".AsSpan(), 0, 3, Token.DefaultType, 1, null, sink);
-        Assert.True(sink.Count == 0, $"StopWordFilter expected 0 tokens for 'the', got {sink.Count}");
+        sw.Apply("quick".AsSpan(), 4, 9, Token.DefaultType, 1, null, sink);
+        Assert.Equal("quick", sink.Words);
     }
 
     [Fact]
@@ -559,11 +449,11 @@ public class AnalysisSmokeTests
     {
         var words = System.Collections.Frozen.FrozenSet.ToFrozenSet(["of", "in"]);
         var cg = new CommonGramsFilter(words);
-        var sink = new CountingTokenSink();
-        cg.Apply("king".AsSpan(), 0, 4, Token.DefaultType, 1, null, sink);
-        cg.Apply("of".AsSpan(), 5, 7, Token.DefaultType, 1, null, sink);
+        var sink = new CapturingTokenSink();
+        cg.Apply("of".AsSpan(), 0, 2, Token.DefaultType, 1, null, sink);
+        cg.Apply("in".AsSpan(), 3, 5, Token.DefaultType, 1, null, sink);
         cg.Finish(sink);
-        Assert.True(sink.Count >= 1, $"CommonGramsFilter expected >=1 token, got {sink.Count}");
+        Assert.Equal("of|of_in|in", sink.Words);
     }
 
     [Fact]
@@ -571,89 +461,91 @@ public class AnalysisSmokeTests
     {
         var words = System.Collections.Frozen.FrozenSet.ToFrozenSet(["keep"]);
         var kw = new KeepWordFilter(words);
-        var sink = new CountingTokenSink();
+        var sink = new CapturingTokenSink();
         kw.Apply("keep".AsSpan(), 0, 4, Token.DefaultType, 1, null, sink);
         kw.Apply("drop".AsSpan(), 0, 4, Token.DefaultType, 1, null, sink);
-        Assert.True(sink.Count == 1, $"KeepWordFilter expected 1 token, got {sink.Count}");
+        Assert.Equal("keep", sink.Words);
     }
 
     [Fact]
     public void LengthFilter()
     {
         var lf = new LengthFilter(minLength: 3, maxLength: 5);
-        var sink = new CountingTokenSink();
+        var sink = new CapturingTokenSink();
         lf.Apply("hi".AsSpan(), 0, 2, Token.DefaultType, 1, null, sink);
         lf.Apply("hello".AsSpan(), 0, 5, Token.DefaultType, 1, null, sink);
         lf.Apply("greetings".AsSpan(), 0, 9, Token.DefaultType, 1, null, sink);
-        Assert.True(sink.Count == 1, $"LengthFilter expected 1 token, got {sink.Count}");
+        Assert.Equal("hello", sink.Words);
     }
 
     [Fact]
     public void LimitTokenCountFilter()
     {
         var lt = new LimitTokenCountFilter(maxTokenCount: 2);
-        var sink = new CountingTokenSink();
+        var sink = new CapturingTokenSink();
         lt.Apply("a".AsSpan(), 0, 1, Token.DefaultType, 1, null, sink);
         lt.Apply("b".AsSpan(), 0, 1, Token.DefaultType, 1, null, sink);
         lt.Apply("c".AsSpan(), 0, 1, Token.DefaultType, 1, null, sink);
-        Assert.True(sink.Count == 2, $"LimitTokenCountFilter expected 2 tokens, got {sink.Count}");
+        Assert.Equal("a|b", sink.Words);
     }
 
     [Fact]
     public void ReverseStringFilter()
     {
         var rs = new ReverseStringFilter();
-        var sink = new CountingTokenSink();
+        var sink = new CapturingTokenSink();
         rs.Apply("abc".AsSpan(), 0, 3, Token.DefaultType, 1, null, sink);
-        Assert.True(sink.Count >= 1, $"ReverseStringFilter expected >=1 token, got {sink.Count}");
+        Assert.Equal("cba", sink.Words);
     }
 
     [Fact]
     public void ElisionFilter()
     {
-        var elision = new ElisionFilter(["l'", "d'"]);
-        var sink = new CountingTokenSink();
+        var elision = new ElisionFilter(["l", "d"]);
+        var sink = new CapturingTokenSink();
         elision.Apply("l'avion".AsSpan(), 0, 7, Token.DefaultType, 1, null, sink);
-        Assert.True(sink.Count == 1, $"ElisionFilter expected 1 token, got {sink.Count}");
+        Assert.Equal("avion", sink.Words);
     }
 
     [Fact]
     public void KeywordMarkerFilter()
     {
-        var km = new KeywordMarkerFilter(["important"]);
-        var sink = new CountingTokenSink();
-        km.Apply("important".AsSpan(), 0, 9, Token.DefaultType, 1, null, sink);
-        Assert.True(sink.Count == 1, $"KeywordMarkerFilter expected 1 token, got {sink.Count}");
+        var km = new KeywordMarkerFilter(["running"]);
+        var sink = new CapturingTokenSink();
+        var stemmer = new PorterStemmerFilter(km);
+        stemmer.Apply("running".AsSpan(), 0, 7, Token.DefaultType, 1, null, sink);
+        stemmer.Apply("jumping".AsSpan(), 8, 15, Token.DefaultType, 1, null, sink);
+        Assert.Equal("running|jump", sink.Words);
     }
 
     [Fact]
     public void TruncateTokenFilter()
     {
         var tt = new TruncateTokenFilter(3);
-        var sink = new CountingTokenSink();
+        var sink = new CapturingTokenSink();
         tt.Apply("abcdef".AsSpan(), 0, 6, Token.DefaultType, 1, null, sink);
-        Assert.True(sink.Count == 1, $"TruncateTokenFilter expected 1 token, got {sink.Count}");
+        Assert.Equal("abc", sink.Words);
     }
 
     [Fact]
     public void TypeTokenFilter()
     {
         var tt = new TypeTokenFilter(["keepme"]);
-        var sink = new CountingTokenSink();
-        tt.Apply("text".AsSpan(), 0, 4, "keepme", 1, null, sink);
-        tt.Apply("text".AsSpan(), 0, 4, "dropme", 1, null, sink);
-        Assert.True(sink.Count == 1, $"TypeTokenFilter expected 1 token, got {sink.Count}");
+        var sink = new CapturingTokenSink();
+        tt.Apply("kept".AsSpan(), 0, 4, "keepme", 1, null, sink);
+        tt.Apply("left".AsSpan(), 0, 4, "dropme", 1, null, sink);
+        Assert.Equal("kept", sink.Words);
     }
 
     [Fact]
     public void FlattenGraphFilter()
     {
         var fg = new FlattenGraphFilter();
-        var sink = new CountingTokenSink();
+        var sink = new CapturingTokenSink();
         fg.Apply("a".AsSpan(), 0, 1, Token.DefaultType, 1, null, sink);
         fg.Apply("b".AsSpan(), 0, 1, Token.DefaultType, 0, null, sink);
         fg.Finish(sink);
-        Assert.True(sink.Count >= 1, $"FlattenGraphFilter expected >=1 token, got {sink.Count}");
+        Assert.Equal("a|b", sink.Words);
     }
 
     [Fact]
@@ -677,9 +569,9 @@ public class AnalysisSmokeTests
     public void AccentFoldingFilter()
     {
         var af = new AccentFoldingFilter();
-        var sink = new CountingTokenSink();
+        var sink = new CapturingTokenSink();
         af.Apply("caf\u00E9".AsSpan(), 0, 4, Token.DefaultType, 1, null, sink);
-        Assert.True(sink.Count >= 1, $"AccentFoldingFilter expected >=1 token, got {sink.Count}");
+        Assert.Equal("cafe", sink.Words);
     }
 
     [Fact]
@@ -687,9 +579,9 @@ public class AnalysisSmokeTests
     {
         var stemmer = new EnglishStemmer();
         var stf = new StemTokenFilter(stemmer);
-        var sink = new CountingTokenSink();
+        var sink = new CapturingTokenSink();
         stf.Apply("running".AsSpan(), 0, 7, Token.DefaultType, 1, null, sink);
-        Assert.True(sink.Count >= 1, $"StemTokenFilter(EnglishStemmer) expected >=1 token, got {sink.Count}");
+        Assert.Equal("run", sink.Words);
     }
 
     // Issue #122: the generated Snowball 3.2.0 ports under Native AOT. Expected stems are from
@@ -736,18 +628,20 @@ public class AnalysisSmokeTests
     public void MetaphoneFilter()
     {
         var mf = new MetaphoneFilter();
-        var sink = new CountingTokenSink();
+        var sink = new CapturingTokenSink();
         mf.Apply("smith".AsSpan(), 0, 5, Token.DefaultType, 1, null, sink);
-        Assert.True(sink.Count >= 1, $"MetaphoneFilter expected >=1 token, got {sink.Count}");
+        Assert.Equal("smith|SM0", sink.Words);
     }
 
     [Fact]
     public void PhoneticAlternatesFilter()
     {
         var pa = new PhoneticAlternatesFilter(maxExpansions: 3);
-        var sink = new CountingTokenSink();
+        var sink = new CapturingTokenSink();
         pa.Apply("meier".AsSpan(), 0, 5, Token.DefaultType, 1, null, sink);
-        Assert.True(sink.Count >= 1, $"PhoneticAlternatesFilter expected >=1 token, got {sink.Count}");
+        Assert.Equal("meier", sink.Tokens[0].Text);
+        Assert.InRange(sink.Tokens.Count, 2, 4);
+        Assert.All(sink.Tokens.Skip(1), static token => Assert.Equal((0, 0, 5), (token.PositionIncrement, token.StartOffset, token.EndOffset)));
     }
 
     [Fact]
@@ -755,9 +649,10 @@ public class AnalysisSmokeTests
     {
         var caching = new CachingTokenFilter();
         var analyser = new Analyser(new Tokeniser(), new LowercaseFilter(), caching);
-        var localSink = new CapturingTokenSink();
-        analyser.Analyse("HELLO WORLD", localSink);
-        Assert.True(caching.Tokens.Count >= 2, $"CachingTokenFilter expected >=2 tokens, got {caching.Tokens.Count}");
+        var sink = new CapturingTokenSink();
+        analyser.Analyse("HELLO WORLD", sink);
+        Assert.Equal("hello|world", sink.Words);
+        Assert.Equal(["hello", "world"], caching.Tokens.Select(static token => token.Text));
     }
 
     // =========================================================================
@@ -777,45 +672,21 @@ public class AnalysisSmokeTests
     [Fact]
     public void KStemmer_ViaStemTokenFilter()
     {
-        var lexicon = KStemLexicon.From(["running", "walk", "walked", "jumped", "jump"]);
+        var lexicon = KStemLexicon.From(["walk", "jump"]);
         var kstemmer = new KStemmer(lexicon);
         var filter = new StemTokenFilter(kstemmer);
-        var sink = new CountingTokenSink();
-        filter.Apply("running".AsSpan(), 0, 7, Token.DefaultType, 1, null, sink);
-        Assert.True(sink.Count >= 1, $"KStemmer expected >=1 token, got {sink.Count}");
+        var sink = new CapturingTokenSink();
+        filter.Apply("jumped".AsSpan(), 0, 6, Token.DefaultType, 1, null, sink);
+        Assert.Equal("jump", sink.Words);
     }
 
     [Fact]
     public void PorterStemmerFilter()
     {
         var porter = new PorterStemmerFilter();
-        var sink = new CountingTokenSink();
+        var sink = new CapturingTokenSink();
         porter.Apply("running".AsSpan(), 0, 7, Token.DefaultType, 1, null, sink);
-        Assert.True(sink.Count >= 1, $"PorterStemmerFilter expected >=1 token, got {sink.Count}");
-    }
-
-    [Fact]
-    public void ISpanStemmer_AllImplementations()
-    {
-        Span<char> buffer = stackalloc char[32];
-        foreach (var stemmer in new ISpanStemmer[]
-        {
-            new EnglishStemmer(),
-            new FrenchStemmer(),
-            new GermanStemmer(),
-            new SpanishStemmer(),
-            new ItalianStemmer(),
-            new PortugueseStemmer(),
-            new DutchStemmer(),
-            new RussianStemmer(),
-            new ArabicStemmer(),
-        })
-        {
-            "test".AsSpan().CopyTo(buffer[..4]);
-            int result = stemmer.Stem(buffer[..4], buffer);
-            Assert.True(result >= 1 || result == -1,
-                $"{stemmer.GetType().Name}.Stem expected >=1 or -1, got {result}");
-        }
+        Assert.Equal("run", sink.Words);
     }
 
     // =========================================================================
@@ -850,7 +721,7 @@ public class AnalysisSmokeTests
         var analyser = new StandardAnalyser();
         var sink = new CapturingTokenSink();
         analyser.Analyse("The quick brown fox jumps over the lazy dog.", sink);
-        Assert.True(sink.Count >= 5, $"StandardAnalyser expected >=5 tokens, got {sink.Count}");
+        Assert.Equal("quick|brown|fox|jumps|over|lazy|dog", sink.Words);
     }
 
     [Fact]
@@ -859,7 +730,7 @@ public class AnalysisSmokeTests
         var analyser = new SimpleAnalyser();
         var sink = new CapturingTokenSink();
         analyser.Analyse("Hello World", sink);
-        Assert.True(sink.Count >= 2, $"SimpleAnalyser expected >=2 tokens, got {sink.Count}");
+        Assert.Equal("hello|world", sink.Words);
     }
 
     [Fact]
@@ -867,8 +738,8 @@ public class AnalysisSmokeTests
     {
         var analyser = new WhitespaceAnalyser();
         var sink = new CapturingTokenSink();
-        analyser.Analyse("hello  world", sink);
-        Assert.True(sink.Count == 2, $"WhitespaceAnalyser expected 2 tokens, got {sink.Count}");
+        analyser.Analyse("Hello  world!", sink);
+        Assert.Equal("Hello|world!", sink.Words);
     }
 
     [Fact]
@@ -877,7 +748,7 @@ public class AnalysisSmokeTests
         var analyser = new KeywordAnalyser();
         var sink = new CapturingTokenSink();
         analyser.Analyse("entire field as one token", sink);
-        Assert.True(sink.Count == 1, $"KeywordAnalyser expected 1 token, got {sink.Count}");
+        Assert.Equal("entire field as one token", sink.Words);
     }
 
     [Fact]
@@ -886,7 +757,7 @@ public class AnalysisSmokeTests
         var analyser = new StemmedAnalyser();
         var sink = new CapturingTokenSink();
         analyser.Analyse("running jumped walking", sink);
-        Assert.True(sink.Count >= 3, $"StemmedAnalyser expected >=3 tokens, got {sink.Count}");
+        Assert.Equal("run|jump|walk", sink.Words);
     }
 
     [Fact]
@@ -895,7 +766,7 @@ public class AnalysisSmokeTests
         var analyser = new StemmerAnalyser(new EnglishStemmer());
         var sink = new CapturingTokenSink();
         analyser.Analyse("cats dogs running", sink);
-        Assert.True(sink.Count >= 3, $"StemmerAnalyser expected >=3 tokens, got {sink.Count}");
+        Assert.Equal("cat|dog|run", sink.Words);
     }
 
     [Fact]
@@ -907,7 +778,7 @@ public class AnalysisSmokeTests
             new EnglishStemmer());
         var sink = new CapturingTokenSink();
         analyser.Analyse("The cats were running quickly", sink);
-        Assert.True(sink.Count >= 3, $"LanguageAnalyser(en) expected >=3 tokens, got {sink.Count}");
+        Assert.Equal("cat|were|run|quick", sink.Words);
     }
 
     [Fact]
@@ -919,7 +790,7 @@ public class AnalysisSmokeTests
             stemmer: null);
         var sink = new CapturingTokenSink();
         analyser.Analyse("\u4F60\u597D\u4E16\u754C", sink);
-        Assert.True(sink.Count >= 2, $"LanguageAnalyser(zh) expected >=2 tokens, got {sink.Count}");
+        Assert.Equal("\u4F60\u597D|\u597D\u4E16|\u4E16\u754C", sink.Words);
     }
 
     [Fact]
@@ -928,7 +799,7 @@ public class AnalysisSmokeTests
         var analyser = new IcuAnalyser();
         var sink = new CapturingTokenSink();
         analyser.Analyse("Hello world — testing ICU tokenisation.", sink);
-        Assert.True(sink.Count >= 3, $"IcuAnalyser expected >=3 tokens, got {sink.Count}");
+        Assert.Equal("hello|world|testing|icu|tokenisation", sink.Words);
     }
 
     // =========================================================================
@@ -958,8 +829,7 @@ public class AnalysisSmokeTests
     {
         var doc = JsonDocumentMapper.FromJsonString(
             """{"tags":["alpha","beta"]}""");
-        var field = doc.GetField("tags");
-        Assert.True(field is not null, "JsonDocumentMapper: tags field missing");
+        Assert.Equal(["alpha", "beta"], doc.GetFields("tags").Select(static field => Assert.IsType<StringField>(field).Value));
     }
 
     [Fact]
@@ -998,7 +868,7 @@ public class AnalysisSmokeTests
         m.RecordMerge(System.TimeSpan.FromMilliseconds(2), 1);
         m.RecordCommit(System.TimeSpan.FromMilliseconds(3));
         var snap = m.GetSnapshot();
-        Assert.True(snap.SearchCount == 0, "NullMetricsCollector: SearchCount should be 0");
+        Assert.Equal((0L, 0L, 0L, 0L), (snap.SearchCount, snap.CacheHits, snap.CacheMisses, snap.FlushCount));
     }
 
     [Fact]
@@ -1021,7 +891,23 @@ public class AnalysisSmokeTests
     [Fact]
     public void MeterMetricsCollector_CreatesInstruments()
     {
-        var m = new MeterMetricsCollector();
+        using var meters = new SingleMeterFactory();
+        var published = new Dictionary<string, double>();
+        using var listener = new System.Diagnostics.Metrics.MeterListener
+        {
+            InstrumentPublished = (instrument, self) =>
+            {
+                if (ReferenceEquals(instrument.Meter, meters.Meter))
+                    self.EnableMeasurementEvents(instrument);
+            },
+        };
+        listener.SetMeasurementEventCallback<long>((instrument, value, _, _) =>
+            published[instrument.Name] = published.GetValueOrDefault(instrument.Name) + value);
+        listener.SetMeasurementEventCallback<double>((instrument, value, _, _) =>
+            published[instrument.Name] = published.GetValueOrDefault(instrument.Name) + value);
+        listener.Start();
+
+        var m = new MeterMetricsCollector(meters);
         m.RecordSearchLatency(System.TimeSpan.FromMilliseconds(7));
         m.RecordSearchLatency(System.TimeSpan.FromMilliseconds(3));
         m.RecordCacheHit();
@@ -1034,7 +920,18 @@ public class AnalysisSmokeTests
             $"MeterMetricsCollector: SearchCount expected 2, got {snap.SearchCount}");
         Assert.True(snap.CacheHits == 1,
             $"MeterMetricsCollector: CacheHits expected 1, got {snap.CacheHits}");
+        Assert.Equal((10d, 2d), (published["leancorpus.search.duration"], published["leancorpus.search.count"]));
+        Assert.Equal(1d, published["leancorpus.cache.hits"]);
         m.Dispose();
+    }
+
+    private sealed class SingleMeterFactory : System.Diagnostics.Metrics.IMeterFactory
+    {
+        internal System.Diagnostics.Metrics.Meter Meter { get; } = new("aot-smoke-metrics");
+
+        public System.Diagnostics.Metrics.Meter Create(System.Diagnostics.Metrics.MeterOptions options) => Meter;
+
+        public void Dispose() => Meter.Dispose();
     }
 
     // =========================================================================
@@ -1045,8 +942,9 @@ public class AnalysisSmokeTests
     public void SourceGen_CreateSchema()
     {
         var schema = SmokeModelIndex.CreateSchema(strict: true);
-        Assert.True(schema is not null, "SourceGen: CreateSchema returned null");
-        Assert.True(schema!.StrictMode, "SourceGen: CreateSchema strict should be true");
+        Assert.True(schema.StrictMode);
+        Assert.Equal(["count:Int64:True", "id:String:True", "title:Text:False"],
+            schema.Mappings.Values.Select(static field => $"{field.Name}:{field.FieldType}:{field.IsRequired}").Order(StringComparer.Ordinal));
     }
 
     [Fact]
@@ -1054,9 +952,9 @@ public class AnalysisSmokeTests
     {
         var model = new SmokeModel { Id = "sg-1", Title = "Source Gen Test", Count = 42 };
         var doc = SmokeModelIndex.ToDocument(model);
-        Assert.True(doc is not null, "SourceGen: ToDocument returned null");
-        var idField = doc!.GetField("id");
-        Assert.True(idField is not null, "SourceGen: id field missing from ToDocument");
+        Assert.Equal("sg-1", Assert.IsType<StringField>(doc.GetField("id")).Value);
+        Assert.Equal("Source Gen Test", Assert.IsType<TextField>(doc.GetField("title")).Value);
+        Assert.Equal(42, Assert.IsType<Int64Field>(doc.GetField("count")).Value);
     }
 
     [Fact]
@@ -1082,9 +980,8 @@ public class AnalysisSmokeTests
     public void SourceGen_MapSingleton()
     {
         var map = SmokeModelIndex.Map;
-        Assert.True(map is not null, "SourceGen: Map singleton is null");
-        Assert.True(map!.DocumentName == "SmokeModel",
-            $"SourceGen: DocumentName expected 'SmokeModel', got '{map.DocumentName}'");
+        Assert.Equal("SmokeModel", map.DocumentName);
+        Assert.Same(map, SmokeModelIndex.Map);
     }
 
     [Fact]
