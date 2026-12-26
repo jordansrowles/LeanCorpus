@@ -292,38 +292,24 @@ internal static class DeletionApplier
         {
             CodecCatalog = codecCatalog,
             CompatibilityMode = compatibilityMode,
+            // Every query goes through every segment, so a smaller cache would open each of them again for each query.
+            MaxCachedSegmentReaders = segments.Count,
         });
         var readers = searcher.GetSegmentReaders();
         foreach (var qd in queryDeletes)
         {
-            int count = searcher.Count(qd.Query);
-            if (count == 0)
-                continue;
-
-            foreach (var hit in searcher.Search(qd.Query, count).ScoreDocs)
+            int segmentIndex = 0;
+            foreach (int docId in searcher.SelectDocuments(qd.Query))
             {
-                int segmentIndex = FindSegment(readers, hit.DocId);
+                while (segmentIndex + 1 < readers.Count && readers[segmentIndex + 1].DocBase <= docId)
+                    segmentIndex++;
                 matches ??= [];
                 if (!matches.TryGetValue(segmentIndex, out var list))
                     matches[segmentIndex] = list = [];
-                list.Add(new QueryMatch(hit.DocId - readers[segmentIndex].DocBase, qd.Sequence, qd.IsSoftDelete));
+                list.Add(new QueryMatch(docId - readers[segmentIndex].DocBase, qd.Sequence, qd.IsSoftDelete));
             }
         }
         return matches;
-    }
-
-    private static int FindSegment(IReadOnlyList<SegmentReader> readers, int globalDocId)
-    {
-        int low = 0, high = readers.Count - 1;
-        while (low < high)
-        {
-            int mid = (low + high + 1) >>> 1;
-            if (readers[mid].DocBase <= globalDocId)
-                low = mid;
-            else
-                high = mid - 1;
-        }
-        return low;
     }
 
     private static void MarkDeleted(LiveDocs liveDocs, int docId, bool softDelete, long softDeleteTimestamp, ref bool changed)

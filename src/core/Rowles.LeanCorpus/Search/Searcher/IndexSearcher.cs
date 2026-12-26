@@ -1315,9 +1315,19 @@ public sealed partial class IndexSearcher : IDisposable
 
         var segmentStats = new List<SegmentStats>(_readers.Count);
         foreach (var reader in _readers)
-            segmentStats.Add(SegmentStats.FromSegmentReader(reader));
+            segmentStats.Add(ReadSegmentStats(reader) ?? SegmentStats.FromSegmentReader(reader));
 
         return IndexStats.FromSegmentStats(segmentStats);
+    }
+
+    /// <summary>Reads the statistics stored with a segment, unless they describe other deletions than the reader has.</summary>
+    private SegmentStats? ReadSegmentStats(SegmentReader reader)
+    {
+        var stats = SegmentStats.TryLoadFrom(SegmentStats.GetStatsPathForRead(
+            _directory.DirectoryPath, reader.Info.SegmentId, reader.Info.DelGeneration));
+        return stats is not null && stats.TotalDocCount == reader.MaxDoc && stats.LiveDocCount == reader.Info.LiveDocCount
+            ? stats
+            : null;
     }
 
     private static bool ShouldSkipGlobalDocFreqs(Query query) =>

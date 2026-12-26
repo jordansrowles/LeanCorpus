@@ -6,7 +6,8 @@ namespace Rowles.LeanCorpus.Index.Segment;
 internal sealed class LooseSegmentFileSource : ISegmentFileSource
 {
     private readonly MMapDirectory _directory;
-    private readonly IReadOnlyList<string> _fileNames;
+    private readonly string _segmentId;
+    private IReadOnlyList<string>? _fileNames;
 
     internal LooseSegmentFileSource(MMapDirectory directory, string segmentId)
     {
@@ -14,13 +15,14 @@ internal sealed class LooseSegmentFileSource : ISegmentFileSource
         ArgumentException.ThrowIfNullOrWhiteSpace(segmentId);
 
         _directory = directory;
-        _fileNames = Array.AsReadOnly(SegmentFileSet
-            .FromFileNames(segmentId, directory.ListAll(), includeTemporary: false)
-            .FileNames
-            .ToArray());
+        _segmentId = segmentId;
     }
 
-    public IReadOnlyList<string> EnumerateFiles() => _fileNames;
+    // Listing the folder takes longer the more segments it has, and most callers know the names they want.
+    public IReadOnlyList<string> EnumerateFiles() => _fileNames ??= Array.AsReadOnly(SegmentFileSet
+        .FromFileNames(_segmentId, _directory.ListAll(), includeTemporary: false)
+        .FileNames
+        .ToArray());
 
     public bool FileExists(string fileName) => _directory.FileExists(fileName);
 

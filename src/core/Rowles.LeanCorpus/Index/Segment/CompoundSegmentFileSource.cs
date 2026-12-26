@@ -8,7 +8,8 @@ internal sealed class CompoundSegmentFileSource : ISegmentFileSource
     private readonly LooseSegmentFileSource _looseFiles;
     private readonly MMapDirectory _directory;
     private readonly CompoundFileReader _compound;
-    private readonly IReadOnlyList<string> _fileNames;
+    private readonly string _segmentId;
+    private IReadOnlyList<string>? _fileNames;
 
     internal CompoundSegmentFileSource(MMapDirectory directory, string segmentId)
     {
@@ -16,17 +17,17 @@ internal sealed class CompoundSegmentFileSource : ISegmentFileSource
         ArgumentException.ThrowIfNullOrWhiteSpace(segmentId);
 
         _directory = directory;
+        _segmentId = segmentId;
         _looseFiles = new LooseSegmentFileSource(directory, segmentId);
         _compound = CompoundFileReader.Open(directory, segmentId + ".cfs");
-        _fileNames = Array.AsReadOnly(_looseFiles.EnumerateFiles()
-            .Where(fileName => !fileName.Equals(segmentId + ".cfs", StringComparison.Ordinal))
-            .Concat(_compound.FileNames)
-            .Distinct(StringComparer.Ordinal)
-            .OrderBy(static fileName => fileName, StringComparer.Ordinal)
-            .ToArray());
     }
 
-    public IReadOnlyList<string> EnumerateFiles() => _fileNames;
+    public IReadOnlyList<string> EnumerateFiles() => _fileNames ??= Array.AsReadOnly(_looseFiles.EnumerateFiles()
+        .Where(fileName => !fileName.Equals(_segmentId + ".cfs", StringComparison.Ordinal))
+        .Concat(_compound.FileNames)
+        .Distinct(StringComparer.Ordinal)
+        .OrderBy(static fileName => fileName, StringComparer.Ordinal)
+        .ToArray());
 
     public bool FileExists(string fileName)
         => _compound.HasFile(fileName) || _looseFiles.FileExists(fileName);

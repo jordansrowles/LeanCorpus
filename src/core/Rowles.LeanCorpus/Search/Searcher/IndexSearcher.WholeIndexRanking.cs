@@ -74,6 +74,17 @@ public sealed partial class IndexSearcher
     internal TopDocs SearchFusionPart(Query part, int windowSize)
         => _readers.Count == 0 ? TopDocs.Empty : SearchCore(part, NormaliseTopN(windowSize));
 
+    /// <summary>Gets every document that a search for the query would find, in ascending order, by running it once.</summary>
+    internal IEnumerable<int> SelectDocuments(Query query)
+    {
+        ValidateQueryComposition(RewriteQuery(query));
+        if (_readers.Count == 0)
+            return [];
+        var matched = new MatchedDocuments(_totalDocCount);
+        SearchCore(query, 1, matched);
+        return matched.Documents;
+    }
+
     /// <summary>
     /// Ranks every document that a part of the query matches. The rank in a part counts when it is within the window,
     /// so the ranking does not depend on how much of it is asked for. Documents outside every window come last, with no score.
