@@ -14,6 +14,20 @@ namespace Rowles.LeanCorpus.Tests.Core.Index;
 [Scope(TestScope.Mutation)]
 public sealed class BufferMemoryTests(TestDirectoryFixture fixture) : IClassFixture<TestDirectoryFixture>
 {
+    [Theory(DisplayName = "Buffer memory: One thread never buffers more than its buffers can address")]
+    [InlineData(0, 1_945)]
+    [InlineData(1, 1)]
+    [InlineData(1_945, 1_945)]
+    [InlineData(1_946, 1_945)]
+    [InlineData(double.PositiveInfinity, 1_945)]
+    public void PerThreadLimit_StaysWithinTheAddresses(double setting, int megabytes)
+    {
+        long limit = DwptManager.PerThreadLimit(new IndexWriterConfig { RamPerThreadHardLimitMB = setting });
+
+        Assert.Equal(megabytes * 1024L * 1024, limit);
+        Assert.InRange(limit, 1, int.MaxValue - 64L * 1024 * 1024);
+    }
+
     private static readonly Dictionary<string, Func<int, IField>> s_fields = new(StringComparer.Ordinal)
     {
         ["text, few words"] = static i => new TextField("field", "one two three four", stored: false),

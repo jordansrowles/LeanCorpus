@@ -13,7 +13,7 @@ The tables below describe desktop defaults. Browser WebAssembly selects smaller 
 | Setting | Default | Guidance |
 |---|---:|---|
 | `RamBufferSizeMB` | `512` | Flush target across buffered indexing work. Lower values reduce peak memory and create more segments. |
-| `RamPerThreadHardLimitMB` | `256` | Hard limit for one documents-writer-per-thread buffer. |
+| `RamPerThreadHardLimitMB` | `256` | Hard limit for one documents-writer-per-thread buffer. `0` or more than `1945` flushes at `1945`, the most a buffer can address. |
 | `MaxConcurrentFlushes` | `1` | Concurrent segment flushes. More concurrency increases I/O and temporary memory. |
 | `MaxBufferedDocs` | `10,000` | Document-count flush trigger. |
 | `MaxQueuedDocs` | `20,000` | Backpressure limit. `0` disables this guard and is not recommended. |
