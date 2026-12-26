@@ -42,6 +42,10 @@ internal sealed class DocumentsWriterPerThread : IDisposable
     internal List<int> StoredFieldIds = [];
     internal List<StoredFieldValue> StoredValues = [];
     internal List<string> StoredFieldIdToName = [];
+
+    /// <summary>The numbers that the writer's segments share, or null when this buffer is used on its own.</summary>
+    internal StoredFieldNumbering? StoredFieldNumbering { get; set; }
+
     private Dictionary<string, int> _storedFieldNameToId = new(StringComparer.Ordinal);
 
     internal Dictionary<string, Dictionary<int, double>> NumericIndex = new();
@@ -829,14 +833,32 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         }
     }
 
-    private void AppendStored(string name, StoredFieldValue value, bool mirrorStringToBinaryDocValues = true, bool storeDocValues = true)
+    private int NumberStoredField(string name)
     {
+        StoredFieldNumbering?.Add(name);
+        if (StoredFieldIdToName.Count == 0 && StoredFieldNumbering is { } shared)
+        {
+            foreach (string known in shared.Names)
+            {
+                _storedFieldNameToId.Add(known, StoredFieldIdToName.Count);
+                StoredFieldIdToName.Add(known);
+            }
+        }
+
         if (!_storedFieldNameToId.TryGetValue(name, out int id))
         {
             id = StoredFieldIdToName.Count;
-            _storedFieldNameToId[name] = id;
+            _storedFieldNameToId.Add(name, id);
             StoredFieldIdToName.Add(name);
         }
+
+        return id;
+    }
+
+    private void AppendStored(string name, StoredFieldValue value, bool mirrorStringToBinaryDocValues = true, bool storeDocValues = true)
+    {
+        if (!_storedFieldNameToId.TryGetValue(name, out int id))
+            id = NumberStoredField(name);
         StoredFieldIds.Add(id);
         StoredValues.Add(value);
         if (storeDocValues)

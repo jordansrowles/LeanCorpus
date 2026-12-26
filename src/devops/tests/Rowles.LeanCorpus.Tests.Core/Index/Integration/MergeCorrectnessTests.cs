@@ -108,6 +108,48 @@ public sealed class MergeCorrectnessTests : IClassFixture<TestDirectoryFixture>
         }
     }
 
+    [Theory(DisplayName = "Merge: The segments of a writer number their stored fields the same way, so that blocks can be copied")]
+    [InlineData(4)]
+    [InlineData(400)]
+    public void Segments_NumberStoredFieldsTheSameWay(int optionalFields)
+    {
+        using var dir = new MMapDirectory(SubDir($"merge_numbering_{optionalFields}"));
+        using var writer = new IndexWriter(dir, new IndexWriterConfig { MaxBufferedDocs = 50, MergePolicy = NoMergePolicy.Instance, UseCompoundFile = false });
+        for (int i = 0; i < 1_000; i++)
+        {
+            var document = new LeanDocument();
+            // Each document lacks most of the fields, so the segments meet them in different orders.
+            document.Add(new StringField($"optional{i * 7 % optionalFields}", $"value{i}", stored: true));
+            document.Add(new StringField("id", $"doc{i}", stored: true));
+            writer.AddDocument(document);
+        }
+
+        writer.Commit();
+        string[][] names = [.. writer.CommittedSegments.OrderBy(static segment => int.Parse(segment.SegmentId[4..], System.Globalization.CultureInfo.InvariantCulture)).Select(segment =>
+        {
+            string path = Path.Combine(dir.DirectoryPath, segment.SegmentId);
+            using var reader = Rowles.LeanCorpus.Codecs.StoredFields.StoredFieldsReader.Open(path + ".fdt", path + ".fdx");
+            return reader.FieldNames.ToArray();
+        })];
+        Assert.Equal(20, names.Length);
+        string[] longest = names.MaxBy(static table => table.Length)!;
+        foreach (string[] table in names)
+        {
+            // Only so many names are shared, because each segment stores them all.
+            int shared = Math.Min(table.Length, StoredFieldNumbering.MaxNames);
+            Assert.Equal(longest[..shared], table[..shared]);
+            Assert.InRange(table.Length, 2, StoredFieldNumbering.MaxNames + 51);
+        }
+
+        writer.ForceMerge(1);
+        using var searcher = new IndexSearcher(dir);
+        for (int i = 0; i < 1_000; i += 37)
+        {
+            var hit = Assert.Single(searcher.Search(new TermQuery("id", $"doc{i}"), 2, TestContext.Current.CancellationToken).ScoreDocs);
+            Assert.Equal($"value{i}", searcher.GetStoredFields(hit.DocId)[$"optional{i * 7 % optionalFields}"][0]);
+        }
+    }
+
     /// <summary>
     /// Verifies the Delete All Docs In One Group: After Merge Only Kept Docs Remain scenario.
     /// </summary>

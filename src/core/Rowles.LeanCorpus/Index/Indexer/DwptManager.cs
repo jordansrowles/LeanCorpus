@@ -22,6 +22,7 @@ internal static class DwptManager
         {
             var dwpt = CreateThreadLocalDocumentWriter(writer.DefaultAnalyser, writer.Config);
             dwpt.SequenceSource = writer.AdmissionSequence;
+            dwpt.StoredFieldNumbering = writer.StoredFieldNumbering;
             writer.DwptPool[i] = dwpt;
             Interlocked.Add(ref writer.ActiveDwptBytes, dwpt.EstimatedRamBytes);
         }

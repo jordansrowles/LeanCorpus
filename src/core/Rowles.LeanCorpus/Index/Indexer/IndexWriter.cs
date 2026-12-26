@@ -1344,6 +1344,8 @@ public sealed partial class IndexWriter : IDisposable
     internal long ReservedMergeBytes;
     /// <summary>Background merges scheduled and not yet finished; bounds <see cref="IndexWriterConfig.MaxConcurrentMerges"/>.</summary>
     internal int RunningMergeCount;
+    /// <summary>The numbers that the segments of this writer give their stored fields.</summary>
+    internal readonly StoredFieldNumbering StoredFieldNumbering = new();
     /// <summary>Operations that wait until no merge is running. Guarded by <see cref="MergeLock"/>; no merge starts while there are any.</summary>
     internal int MergeWaiterCount;
     internal HashSet<string> ObsoleteMergeSegments => _obsoleteMergeSegments;
