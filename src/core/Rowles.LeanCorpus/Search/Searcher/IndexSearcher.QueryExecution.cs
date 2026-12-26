@@ -128,16 +128,17 @@ public sealed partial class IndexSearcher
             ExecuteQuery(rewritten, reader, globalDFs, ref collector);
             return;
         }
+
+        // Keep the heavy state alive for this segment operation. Nested query
+        // scopes push LIFO tokens so same-reader calls can reuse its state safely.
+        using var segmentLease = reader.AcquireQueryLease();
+        collector.SetSideCollectorContext(reader);
         if (query.CreateWeight(this) is { } weight)
         {
             ExecuteWeightOnSegment(query, weight, reader, globalDFs, ref collector);
             return;
         }
 
-        // Keep the heavy state alive for this segment operation. Nested query
-        // scopes push LIFO tokens so same-reader calls can reuse its state safely.
-        using var segmentLease = reader.AcquireQueryLease();
-        collector.SetSideCollectorContext(reader);
         switch (query)
         {
             case TermQuery tq:

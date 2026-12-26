@@ -1387,7 +1387,7 @@ public sealed partial class IndexSearcher : IDisposable
         // A single segment's own document frequencies are already global. Across segments, every
         // expanded and span term needs its frequency summed over all of them (ADR048), looked up
         // once per term here rather than per posting during scoring.
-        if (_readers.Count <= 1 || !ExpansionDocFreqVisitor.Requires(query))
+        if (_readers.Count <= 1 || !ExpansionDocFreqVisitor.Requires(this, query))
             return globalDFs;
         var merged = new Dictionary<(string Field, string Term), int>(globalDFs);
         query.Visit(new ExpansionDocFreqVisitor(this, merged, checkResources));
@@ -1405,9 +1405,9 @@ public sealed partial class IndexSearcher : IDisposable
     {
         private readonly HashSet<Query> _visited = new(ReferenceEqualityComparer.Instance);
 
-        public static bool Requires(Query query)
+        public static bool Requires(IndexSearcher searcher, Query query)
         {
-            var probe = new RequirementProbe();
+            var probe = new RequirementProbe(searcher);
             query.Visit(probe);
             return probe.Required;
         }
@@ -1454,6 +1454,9 @@ public sealed partial class IndexSearcher : IDisposable
                         foreach (var match in reader.GetFuzzyMatches(string.Concat(fuzzy.Field, "\0"), fuzzy.Term.AsSpan(),
                                      fuzzy.MaxEdits, fuzzy.MaxExpansions, searcher._config.UseFuzzyExpansionCache))
                             AddTerm(fuzzy.Field, match.Term[(fuzzy.Field.Length + 1)..]);
+                    break;
+                default:
+                    searcher.GetExecutedForm(query)?.Visit(this);
                     break;
             }
         }
@@ -1514,12 +1517,17 @@ public sealed partial class IndexSearcher : IDisposable
                 docFreqs.TryAdd((field, qualified[(field.Length + 1)..]), total);
         }
 
-        private sealed class RequirementProbe : QueryVisitor
+        private sealed class RequirementProbe(IndexSearcher searcher) : QueryVisitor
         {
             public bool Required { get; private set; }
 
             public override void VisitLeaf(Query query)
-                => Required |= query is PrefixQuery or WildcardQuery or RegexpQuery or FuzzyQuery or TermRangeQuery;
+            {
+                if (query is PrefixQuery or WildcardQuery or RegexpQuery or FuzzyQuery or TermRangeQuery)
+                    Required = true;
+                else if (!Required)
+                    searcher.GetExecutedForm(query)?.Visit(this);
+            }
 
             public override void ConsumeTerm(Query query, string field, string term)
                 => Required |= query is SpanTermQuery;

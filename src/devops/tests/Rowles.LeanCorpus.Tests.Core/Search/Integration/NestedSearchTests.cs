@@ -35,6 +35,76 @@ public sealed class NestedSearchTests(TestDirectoryFixture fixture) : IClassFixt
         Assert.Equal(plain.ScoreDocs, nested.ScoreDocs);
     }
 
+    [Theory(DisplayName = "Custom Query: Gives what its approximation gives on every route")]
+    [MemberData(nameof(Approximations))]
+    public void CustomQuery_GivesWhatItsApproximationGives(string kind)
+    {
+        using var directory = Create($"routes_{kind}");
+        foreach (int concurrency in new[] { 1, 4 })
+        {
+            using var searcher = new IndexSearcher(directory, new IndexSearcherConfig { MaxConcurrency = concurrency, ParallelSearch = concurrency > 1 });
+            Query word = new TermQuery("body", "bridge");
+            foreach (var (plain, custom) in new[]
+                     {
+                         (QueryFor(kind), new PassingQuery(QueryFor(kind))),
+                         (QueryFor(kind), new RewritingQuery(QueryFor(kind))),
+                         (Both(QueryFor(kind), word), Both(new PassingQuery(QueryFor(kind)), word)),
+                         (Both(QueryFor(kind), word), Both(new RewritingQuery(QueryFor(kind)), word)),
+                     })
+                CompareRoutes(searcher, plain, custom);
+        }
+
+        static Query Both(Query first, Query second)
+            => new BooleanQuery.Builder().Add(first, Occur.Must).Add(second, Occur.Should).Build();
+    }
+
+    private static void CompareRoutes(IndexSearcher searcher, Query plain, Query custom)
+    {
+        SortField[] sorts = [SortField.Numeric("rank", descending: true), SortField.DocId];
+        var budget = SearchOptions.WithBudget(1 << 20);
+
+        Same(static (searcher, query, _) => searcher.Search(query, 7));
+        Same(static (searcher, query, _) => searcher.Search(query, DocumentCount, SortField.Numeric("rank", descending: true)));
+        Same(static (searcher, query, sorts) => searcher.Search(query, 7, sorts));
+        Same((searcher, query, sorts) => searcher.Search(query, 7, sorts, budget));
+        Same((searcher, query, _) => searcher.Search(query, 7, SortField.Numeric("rank"), budget));
+        Same((searcher, query, _) => searcher.Search(query, 7, budget));
+        Same(static (searcher, query, sorts) => searcher.SearchAfter(searcher.Search(query, 7, sorts).ScoreDocs[^1], query, 7, sorts));
+        Same(static (searcher, query, _) => searcher.SearchWithCollapse(query, 7, new CollapseField("group")));
+        Assert.Equal(searcher.Count(plain), searcher.Count(custom));
+
+        var (_, facets) = searcher.SearchWithFacets(custom, 7, "group");
+        Assert.Equal(DocumentCount, Assert.Single(facets).Buckets.Sum(static bucket => bucket.Count));
+
+        void Same(Func<IndexSearcher, Query, SortField[], TopDocs> search)
+        {
+            TopDocs expected = search(searcher, plain, sorts), actual = search(searcher, custom, sorts);
+            Assert.Equal(expected.ScoreDocs, actual.ScoreDocs);
+            Assert.Equal(expected.TotalHits, actual.TotalHits);
+            Assert.NotEmpty(actual.ScoreDocs);
+        }
+    }
+
+    [Theory(DisplayName = "Custom Query: The limit on expanded words counts for its approximation too")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CustomQuery_KeepsTheLimitOnExpandedWords(bool rewrites)
+    {
+        using var directory = Create($"limit_{rewrites}");
+        using var searcher = new IndexSearcher(directory);
+        // "river" and "bridge" both match.
+        var words = new WildcardQuery("body", "*ri*", maximumExpansions: 1);
+        Query custom = rewrites ? new RewritingQuery(words) : new PassingQuery(words);
+        Query combined = new BooleanQuery.Builder().Add(custom, Occur.Must).Add(new TermQuery("body", "river"), Occur.Should).Build();
+
+        var expected = Assert.ThrowsAny<Exception>(() => searcher.Search(words, 5));
+        foreach (Query query in new[] { custom, combined })
+        {
+            Assert.IsType(expected.GetType(), Record.Exception(() => searcher.Search(query, 5)));
+            Assert.IsType(expected.GetType(), Record.Exception(() => searcher.Search(query, 5, SortField.Numeric("rank"))));
+        }
+    }
+
     [Theory(DisplayName = "Nested Search: A Similarity That Throws Leaves No Postings Open")]
     [InlineData(false)]
     [InlineData(true)]
@@ -80,12 +150,41 @@ public sealed class NestedSearchTests(TestDirectoryFixture fixture) : IClassFixt
             var document = new LeanDocument();
             document.Add(new TextField("body", i % 3 == 0 ? "river bridge" : "river"));
             document.Add(new NumericField("rank", i + 1));
+            document.Add(new StringField("group", $"{i % 4}"));
             writer.AddDocument(document);
             if (i % 10 == 9)
                 writer.Commit();
         }
 
         return directory;
+    }
+
+    /// <summary>A query of its own that leaves every score as it was.</summary>
+    private sealed class PassingQuery(Query approximation) : Query
+    {
+        public override string Field => approximation.Field;
+        public override Weight CreateWeight(IndexSearcher searcher) => new PassingWeight(approximation);
+        public override bool Equals(object? obj) => ReferenceEquals(this, obj);
+        public override int GetHashCode() => approximation.GetHashCode();
+    }
+
+    /// <summary>A query of its own that stands for another one.</summary>
+    private sealed class RewritingQuery(Query other) : Query
+    {
+        public override string Field => other.Field;
+        public override Query Rewrite() => other;
+        public override bool Equals(object? obj) => ReferenceEquals(this, obj);
+        public override int GetHashCode() => other.GetHashCode();
+    }
+
+    private sealed class PassingWeight(Query approximation) : Weight(approximation)
+    {
+        public override Scorer CreateScorer(IndexSearcher searcher) => new PassingScorer();
+    }
+
+    private sealed class PassingScorer : Scorer
+    {
+        public override float Score(int docId, float approximationScore) => approximationScore;
     }
 
     private sealed class SearchingQuery(Query approximation) : Query

@@ -223,21 +223,7 @@ public sealed partial class IndexSearcher
                 return;
             }
 
-            var rewritten = RewriteQuery(query);
-            if (!ReferenceEquals(rewritten, query))
-            {
-                rewritten.Visit(this);
-                return;
-            }
-
-            // A custom query can also extend execution through a weight (ADR013). Its approximation
-            // executes like a rewrite, so its vector queries need the same global selection.
-            if (query.GetType().Assembly != typeof(Query).Assembly
-                && query.CreateWeight(searcher) is { } weight
-                && !ReferenceEquals(weight.Approximation, query))
-            {
-                weight.Approximation.Visit(this);
-            }
+            searcher.GetExecutedForm(query)?.Visit(this);
         }
     }
 }
