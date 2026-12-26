@@ -93,9 +93,7 @@ public sealed class FrameScanResultTests
         var source = new ReadOnlySequence<byte>([0xFF, 0xFE, 0xFD]);
         IReadOnlyList<FrameScanResult<int>> results = CodecRecovery.ScanFrames(source, Codec.Int32LE);
 
-        Assert.NotEmpty(results);
-        Assert.All(results, r => Assert.False(r.Success));
-        Assert.Equal(0, results[0].Offset);
+        Assert.Equal([(0L, false), (1L, false), (2L, false)], results.Select(static result => (result.Offset, result.Success)));
     }
 
     [Fact(DisplayName = "FrameScanResult: Mixed valid/invalid data has mixed success/failure")]
