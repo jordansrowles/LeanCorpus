@@ -602,8 +602,32 @@ internal static class CommitManager
             .DeleteAllOwnedFiles(directory, "segment file delete");
     }
 
+    /// <summary>
+    /// Deletes the deletion files that no commit and no held snapshot uses. The directory is listed once, and the kept
+    /// commits are read once, only when a segment has a file that could go.
+    /// </summary>
     internal static void PruneDeletionGenerations(IndexWriter writer)
     {
+        string directoryPath = writer.Directory.DirectoryPath;
+        CodecCatalog catalog = writer.Config.CodecCatalog;
+        var deletionFiles = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (string path in FileOpenRetry.EnumerateFiles(directoryPath))
+        {
+            string fileName = Path.GetFileName(path);
+            if (!SegmentFileSet.MayBeGenerationFile(fileName) || !SegmentFileSet.TryGetOwnerCandidate(fileName, out string? owner))
+                continue;
+            if (!deletionFiles.TryGetValue(owner, out var fileNames))
+                deletionFiles.Add(owner, fileNames = []);
+            fileNames.Add(fileName);
+        }
+
+        var candidates = writer.CommittedSegments.Where(segment =>
+            deletionFiles.TryGetValue(segment.SegmentId, out var fileNames)
+            && fileNames.Exists(fileName => SegmentFileSet.IsUnselectedGenerationFile(segment.SegmentId, fileName, segment.DelGeneration, catalog))).ToList();
+        if (candidates.Count == 0)
+            return;
+
+        List<CommitData> commits = IndexRecovery.ReadRetainedCommits(directoryPath, includePrepared: true);
         var snapshotsBySegment = new Dictionary<string, HashSet<int?>>(StringComparer.Ordinal);
         foreach (IndexSnapshot snapshot in writer.HeldSnapshots)
         {
@@ -618,18 +642,14 @@ internal static class CommitManager
             }
         }
 
-        foreach (SegmentInfo current in writer.CommittedSegments)
+        foreach (SegmentInfo current in candidates)
         {
             var protectedGenerations = new HashSet<int?> { current.DelGeneration };
             if (snapshotsBySegment.TryGetValue(current.SegmentId, out var snapshotGenerations))
                 protectedGenerations.UnionWith(snapshotGenerations);
-            protectedGenerations.UnionWith(IndexRecovery.GetRetainedDeletionGenerations(
-                writer.Directory.DirectoryPath, current));
+            protectedGenerations.UnionWith(IndexRecovery.GetRetainedDeletionGenerations(commits, current));
 
-            SegmentFileSet.Enumerate(
-                    writer.Directory.DirectoryPath,
-                    current.SegmentId,
-                    writer.Config.CodecCatalog)
+            SegmentFileSet.FromFileNames(current.SegmentId, deletionFiles[current.SegmentId], catalog)
                 .PruneDeletionFiles(
                     writer.Directory,
                     protectedGenerations,

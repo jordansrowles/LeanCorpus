@@ -708,6 +708,7 @@ public static class IndexRecovery
                 .DeleteAllOwnedFiles(directory, "orphan cleanup");
         }
 
+        List<CommitData> commits = ReadRetainedCommits(directoryPath, includePrepared: true);
         var segmentInfosById = activeSegments.ToDictionary(static segment => segment.SegmentId, StringComparer.Ordinal);
         foreach (string segmentId in retainedSegmentIds)
         {
@@ -729,7 +730,7 @@ public static class IndexRecovery
             }
 
             var protectedGenerations = new HashSet<int?> { segmentInfo.DelGeneration };
-            protectedGenerations.UnionWith(GetRetainedDeletionGenerations(directoryPath, segmentInfo));
+            protectedGenerations.UnionWith(GetRetainedDeletionGenerations(commits, segmentInfo));
             SegmentFileSet.FromFileNames(segmentId, fileNames, catalog)
                 .PruneDeletionFiles(directory, protectedGenerations, "obsolete deletion generation cleanup");
         }
@@ -738,7 +739,16 @@ public static class IndexRecovery
     internal static HashSet<string> GetRetainedSegmentIds(string directoryPath)
     {
         var segmentIds = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var (generation, commitPath) in FindCommitFiles(directoryPath))
+        foreach (CommitData commit in ReadRetainedCommits(directoryPath, includePrepared: false))
+            segmentIds.UnionWith(commit.Segments);
+        return segmentIds;
+    }
+
+    /// <summary>Reads every commit in the directory that recovery could select.</summary>
+    internal static List<CommitData> ReadRetainedCommits(string directoryPath, bool includePrepared)
+    {
+        var commits = new List<CommitData>();
+        foreach (var (generation, commitPath) in FindCommitFiles(directoryPath, includePrepared))
         {
             try
             {
@@ -749,7 +759,7 @@ public static class IndexRecovery
                 if (commitData is null || commitData.Generation != generation)
                     continue;
                 commitData.Validate();
-                segmentIds.UnionWith(commitData.Segments);
+                commits.Add(commitData);
             }
             catch (Exception ex) when (ex is InvalidDataException or JsonException)
             {
@@ -757,26 +767,19 @@ public static class IndexRecovery
             }
         }
 
-        return segmentIds;
+        return commits;
     }
 
+    /// <summary>Returns the deletion generations of a segment that the given commits need a file for.</summary>
     internal static HashSet<int?> GetRetainedDeletionGenerations(
-        string directoryPath,
+        List<CommitData> commits,
         Segment.SegmentInfo segmentInfo)
     {
         var generations = new HashSet<int?>();
-        foreach (var (generation, commitPath) in FindCommitFiles(directoryPath, includePrepared: true))
+        foreach (CommitData commitData in commits)
         {
             try
             {
-                string? json = CommitFileFormat.TryReadJson(commitPath);
-                if (json is null)
-                    continue;
-                var commitData = JsonSerializer.Deserialize(json, LeanCorpusJsonContext.Default.CommitData);
-                if (commitData is null || commitData.Generation != generation)
-                    continue;
-                commitData.Validate();
-
                 for (int i = 0; i < commitData.Segments.Count; i++)
                 {
                     if (!string.Equals(commitData.Segments[i], segmentInfo.SegmentId, StringComparison.Ordinal))
@@ -790,7 +793,7 @@ public static class IndexRecovery
                         generations.Add(resolved.DelGeneration);
                 }
             }
-            catch (Exception ex) when (ex is InvalidDataException or JsonException)
+            catch (InvalidDataException)
             {
                 // A malformed historical commit cannot be selected by recovery.
             }

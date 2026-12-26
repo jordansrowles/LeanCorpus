@@ -197,8 +197,7 @@ internal sealed class SegmentFileSet
         ArgumentException.ThrowIfNullOrWhiteSpace(segmentId);
         ArgumentNullException.ThrowIfNull(fileName);
         fileName = Path.GetFileName(fileName);
-        if (!fileName.EndsWith(".del", StringComparison.OrdinalIgnoreCase)
-            && !fileName.EndsWith(".stats.json", StringComparison.OrdinalIgnoreCase))
+        if (!MayBeGenerationFile(fileName))
             return false;
         if (!IsOwnedFileName(segmentId, fileName))
             return false;
@@ -209,6 +208,11 @@ internal sealed class SegmentFileSet
                 or SegmentFileKind.Statistics
             && file.DeletionGeneration != selectedGeneration;
     }
+
+    /// <summary>Whether a file name has the ending of a deletion file or a statistics cache.</summary>
+    internal static bool MayBeGenerationFile(string fileName)
+        => fileName.EndsWith(".del", StringComparison.OrdinalIgnoreCase)
+            || fileName.EndsWith(".stats.json", StringComparison.OrdinalIgnoreCase);
 
     internal static bool TryGetOwnerCandidate(string fileName, [NotNullWhen(true)] out string? segmentId)
     {
