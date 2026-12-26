@@ -265,9 +265,12 @@ public sealed class QueryCompilationTests
         Assert.All(groups.Clauses, clause =>
         {
             var acrossFields = Assert.IsType<BooleanQuery>(clause.Query);
-            Assert.Equal(2, acrossFields.Clauses.Count);
             Assert.All(acrossFields.Clauses, fieldClause => Assert.Equal(Occur.Should, fieldClause.Occur));
+            Assert.Equal(1, acrossFields.MinimumNumberShouldMatch);
         });
+        Assert.Equal(["Body:green Title:green", "Body:guide Title:guide"], groups.Clauses.Select(static clause =>
+            string.Join(' ', ((BooleanQuery)clause.Query).Clauses.Select(static field => (TermQuery)field.Query)
+                .Select(static term => $"{term.Field}:{term.Term}"))));
     }
 
     [Fact]
@@ -293,7 +296,9 @@ public sealed class QueryCompilationTests
         Assert.Equal(2, compiled.Request.Skip);
         Assert.Equal(7, compiled.Request.Take);
         var boolean = Assert.IsType<BooleanQuery>(compiled.Compiled);
-        Assert.Equal(4, boolean.Clauses.Count);
+        Assert.All(boolean.Clauses, static clause => Assert.Equal(Occur.Must, clause.Occur));
+        Assert.Equal([typeof(TermQuery), typeof(Int64RangeQuery), typeof(BooleanQuery), typeof(TermQuery)],
+            boolean.Clauses.Select(static clause => clause.Query.GetType()));
 
         Assert.Throws<InvalidDataException>(() => _compiler.Compile(
             "{\"index\":\"Search\",\"query\":{\"type\":\"wildcard\",\"field\":\"Title\",\"value\":\"g*\"}}", schema));
@@ -392,7 +397,12 @@ public sealed class QueryCompilationTests
             DocumentIndex.Types.Text, DocumentIndexOptions.Keyword | DocumentIndexOptions.Store));
         article.Entries.Add(new DocumentIndex.DocumentIndexEntry("Optional", null,
             DocumentIndex.Types.Text, DocumentIndexOptions.Store));
-        Assert.True(await fixture.Documents.AddOrUpdateDocumentsAsync(fixture.Profile, [article]));
+        var filled = new DocumentIndex("filled");
+        filled.Set("Tags", "meadow", DocumentIndexOptions.Keyword | DocumentIndexOptions.Store);
+        filled.Set("Optional", "present", DocumentIndexOptions.Store);
+        var without = new DocumentIndex("without");
+        without.Set("Tags", "moor", DocumentIndexOptions.Keyword | DocumentIndexOptions.Store);
+        Assert.True(await fixture.Documents.AddOrUpdateDocumentsAsync(fixture.Profile, [article, filled, without]));
 
         LeanCorpusSchemaManifest schema = await fixture.Schemas.ReadAsync(
             fixture.Paths.Resolve(fixture.Profile.IndexFullName).SchemaPath, TestContext.Current.CancellationToken);
@@ -411,7 +421,8 @@ public sealed class QueryCompilationTests
 
         Assert.Equal(new[] { "field-semantics" }, await fixture.SearchCompiledAsync(keyword.Compiled, 10));
         Assert.Equal(new[] { "field-semantics" }, await fixture.SearchCompiledAsync(isNull.Compiled, 10));
-        Assert.Equal(new[] { "field-semantics" }, await fixture.SearchCompiledAsync(exists.Compiled, 10));
+        Assert.Equal(["field-semantics", "filled"],
+            (await fixture.SearchCompiledAsync(exists.Compiled, 10)).Order(StringComparer.Ordinal));
     }
 
     [Fact]

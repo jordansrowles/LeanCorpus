@@ -55,6 +55,7 @@ public sealed class MappingAndStorageTests
     [InlineData("null")]
     [InlineData("""{"version":2,"lastTaskId":1}""")]
     [InlineData("""{"version":1,"lastTaskId":-1}""")]
+    [InlineData("""{"version":1,"lastTask":7}""")]
     public async Task InvalidCursorCannotBeMistakenForAnEmptyIndex(string json)
     {
         await using var fixture = new ProviderFixture();
