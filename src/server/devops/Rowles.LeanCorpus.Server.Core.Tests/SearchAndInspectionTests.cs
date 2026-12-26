@@ -200,7 +200,27 @@ public sealed class SearchAndInspectionTests
                 InspectionResource.Documents
             })
             {
-                Assert.True((await server.InspectAsync("books", new InspectionRequest(resource, 10))).IsSuccess, resource.ToString());
+                var complete = await server.InspectAsync("books", new InspectionRequest(resource, 10));
+                Assert.True(complete.IsSuccess, resource.ToString());
+                Assert.False(complete.Value!.IsTruncated, resource.ToString());
+            }
+
+            // A second segment, so that every list below holds more than one item.
+            using JsonDocument third = JsonDocument.Parse("{\"title\":\"third guide\",\"category\":\"guide\",\"year\":2027}");
+            Assert.True((await server.BulkAsync(new BulkDocumentsRequest("books",
+                [new BulkDocumentOperation(DocumentOperationKind.Index, "third", third.RootElement.Clone())], Refresh: true))).IsSuccess);
+            foreach (InspectionResource resource in new[]
+            {
+                InspectionResource.Storage,
+                InspectionResource.Fields,
+                InspectionResource.Segments,
+                InspectionResource.Documents
+            })
+            {
+                InspectionResponse limited = (await server.InspectAsync("books", new InspectionRequest(resource, 1))).Value!;
+                Assert.True(limited.IsTruncated, resource.ToString());
+                JsonElement items = resource == InspectionResource.Storage ? limited.Data.GetProperty("segments") : limited.Data;
+                Assert.Equal(1, items.GetArrayLength());
             }
 
             Assert.Equal("inspection_not_supported", (await server.InspectAsync("books", new InspectionRequest(InspectionResource.Postings, 10))).Failure?.Code);

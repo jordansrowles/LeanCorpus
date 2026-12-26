@@ -77,6 +77,7 @@ public sealed class PortPipelineTests
             Assert.Equal("route_unavailable", (await server.BulkAsync(new BulkDocumentsRequest("books", [new BulkDocumentOperation(DocumentOperationKind.Index, "one", document.RootElement.Clone())]))).Failure?.Code);
 
             ports.Route = new LocalRoute();
+            Assert.Equal(0, Assert.Single((await server.ListAsync()).Value!).DocumentCount);
             ports.AllowConsistency = false;
             Assert.Equal("consistency_unavailable", (await server.SearchAsync("books", new SearchRequest(new TermQueryDefinition("content", "blocked")))).Failure?.Code);
         }

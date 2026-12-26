@@ -264,7 +264,8 @@ public sealed class TwoCopyAcceptanceTests
             Assert.Equal(LocalIndexOpenMode.ReadOnly, source.Mode);
             Assert.True(await source.InstallCommitAsync(promoted) is CommitInstalled);
             Assert.Equal(promoted.CommitGeneration, source.Health.VisibleGeneration);
-            Assert.Single((await SearchAsync(executor, source, new TermQueryDefinition("_id", "doc-2"))).Hits);
+            for (int i = 0; i < 3; i++)
+                Assert.Equal($"doc-{i}", Assert.Single((await SearchAsync(executor, source, new TermQueryDefinition("_id", $"doc-{i}"))).Hits).DocumentId);
         }
         finally
         {
