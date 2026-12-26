@@ -1,3 +1,4 @@
+using static Rowles.LeanCorpus.Tests.Core.Index.NumberedDocuments;
 using System.Globalization;
 using System.Text.Json;
 using Rowles.LeanCorpus.Document;
@@ -202,27 +203,6 @@ public sealed class MergeEquivalenceTests : IClassFixture<TestDirectoryFixture>
             JsonSerializer.Serialize(new { Segments = new[] { merged.SegmentId }, Generation = generation }));
         foreach (var source in sourceSegments)
             merger.CleanupSegmentFiles(source);
-    }
-
-    private static void AssertMatches(IndexSearcher searcher, Query query, IEnumerable<int> expected)
-    {
-        var results = searcher.Search(query, 200);
-        string[] names = Names(expected);
-        Assert.Equal(names, Ids(searcher, results));
-        Assert.Equal(names.Length, results.TotalHits);
-    }
-
-    private static string[] Ids(IndexSearcher searcher, TopDocs results) =>
-        [.. results.ScoreDocs.Select(hit => searcher.GetStoredFields(hit.DocId)["id"][0]).OrderBy(static id => id, StringComparer.Ordinal)];
-
-    private static string[] Names(IEnumerable<int> numbers) =>
-        [.. numbers.Select(static n => n.ToString("D2", CultureInfo.InvariantCulture))];
-
-    private static LeanDocument NewDocument(int number)
-    {
-        var document = new LeanDocument();
-        document.Add(new StringField("id", number.ToString("D2", CultureInfo.InvariantCulture), stored: true));
-        return document;
     }
 
     #endregion

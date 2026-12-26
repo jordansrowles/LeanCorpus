@@ -921,37 +921,6 @@ public sealed class DevOpsWorkbenchTests
         public IReadOnlyList<WorkbenchRun> ReadRecentRuns() => Runs;
     }
 
-    private sealed class RecordingCommandHandler : ICommandHandler
-    {
-        public int Lab(LabCommandOptions options) => 0;
-        public int BenchmarkRelease(ReleaseBenchmarkCommandOptions options) => 0;
-        public int Build(BuildCommandOptions options) => 0;
-        public int Clean(CleanCommandOptions options) => 0;
-        public int Docs(DocsCommandOptions options) => 0;
-        public int StartServer(ServerStartCommandOptions options) => 0;
-        public int Report(ReportCommandOptions options) => 0;
-        public int Coverage(CoverageCommandOptions options) => 0;
-        public int Pack(PackCommandOptions options) => 0;
-        public int Distribute(DistributeCommandOptions options) => 0;
-        public int Data(DataCommandOptions options) => 0;
-        public int DataFixtures(HistoricalFixturesCommandOptions options) => 0;
-        public int DataForge(DataForgeCommandOptions options) => 0;
-        public int Diagnostics(DiagnosticsCommandOptions options) => 0;
-        public int Benchmark(BenchmarkCommandOptions options) => 0;
-        public int BenchmarkRemote(BenchmarkRemoteCommandOptions options) => 0;
-        public int BenchmarkQualificationSummary(BenchmarkQualificationSummaryCommandOptions options) => 0;
-        public int Test(TestCommandOptions options) => 0;
-        public int Ui(UiCommandOptions options) => 0;
-        public int ShowConfiguration(ConfigSummaryCommandOptions options) => 0;
-        public int ValidateConfiguration(ConfigValidateCommandOptions options) => 0;
-        public int BackupRestoreMatrix(BackupRestoreMatrixCommandOptions options) => 0;
-        public int Snowball(SnowballCommandOptions options) => 0;
-
-        public int CiPlan(CiPlanOptions options) => 0;
-        public int Stryker(StrykerCommandOptions options) => 0;
-        public int Lexicon(LexiconCommandOptions options) => 0;
-    }
-
     private sealed class GatedDataForgeProcessRunner(string childPath, string temporaryRoot) : IProcessRunner
     {
         private readonly ProcessRunner _inner = new();

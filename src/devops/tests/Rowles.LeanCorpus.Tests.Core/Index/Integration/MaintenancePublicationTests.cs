@@ -1,3 +1,4 @@
+using static Rowles.LeanCorpus.Tests.Core.Index.NumberedDocuments;
 using System.Diagnostics;
 using System.Text.Json;
 using Rowles.LeanCorpus.Document;
@@ -346,17 +347,6 @@ public sealed class MaintenancePublicationTests : IClassFixture<TestDirectoryFix
 
     private static int[] Expected(int count, int? except = null)
         => Enumerable.Range(0, count).Where(id => id != except).ToArray();
-
-    private static int[] Ids(string path)
-    {
-        using var directory = new MMapDirectory(path);
-        using var searcher = new IndexSearcher(directory);
-        var top = searcher.Search(new MatchAllDocsQuery(), 10_000, TestContext.Current.CancellationToken);
-        return top.ScoreDocs
-            .Select(hit => int.Parse(searcher.GetStoredFields(hit.DocId)["id"][0], System.Globalization.CultureInfo.InvariantCulture))
-            .Order()
-            .ToArray();
-    }
 
     private static int[] Generations(string path)
         => Directory.GetFiles(path, "segments_*")

@@ -26,7 +26,7 @@ public sealed class ManagedCliWorkflowContractTests
         Assert.Contains(invocations, invocation => invocation.Command == "aot");
 
         // The options that the command line of this very build knows, with those of its subcommands.
-        var root = Program.BuildRootCommand(new CommandLineContractTests.RecordingCommandHandler());
+        var root = Program.BuildRootCommand(new RecordingCommandHandler());
         var registered = root.Subcommands.Where(static command => command.Name is "test" or "aot")
             .ToDictionary(static command => command.Name, OptionsOf, StringComparer.Ordinal);
         Assert.Contains("--hang-timeout", registered["test"]);

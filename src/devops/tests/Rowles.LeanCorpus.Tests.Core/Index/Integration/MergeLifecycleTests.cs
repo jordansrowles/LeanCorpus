@@ -1,3 +1,4 @@
+using static Rowles.LeanCorpus.Tests.Core.Index.NumberedDocuments;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
@@ -361,17 +362,6 @@ public sealed class MergeLifecycleTests : IClassFixture<TestDirectoryFixture>
     }
 
     private static int[] Expected(int count) => Enumerable.Range(0, count).ToArray();
-
-    private static int[] Ids(string path)
-    {
-        using var directory = new MMapDirectory(path);
-        using var searcher = new IndexSearcher(directory);
-        var top = searcher.Search(new MatchAllDocsQuery(), 10_000, TestContext.Current.CancellationToken);
-        return top.ScoreDocs
-            .Select(hit => int.Parse(searcher.GetStoredFields(hit.DocId)["id"][0], CultureInfo.InvariantCulture))
-            .Order()
-            .ToArray();
-    }
 
     private static HashSet<string> LatestCommitSegments(string path)
     {
