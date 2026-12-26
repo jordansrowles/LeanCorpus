@@ -509,17 +509,8 @@ public sealed partial class IndexSearcher
         {
             var reader = _readers[readerOrdinal];
             int localDocId = globalId - _docBases[readerOrdinal];
-            // Single-valued fields are the common case: read the value in place instead of copying a slice.
-            if (reader.TryGetSingleSortedNumericValue(fieldName, localDocId, out double single, out bool multiValued))
-                return single;
-            if (multiValued && reader.TryGetSortedNumericDocValues(fieldName, localDocId, out var values)
-                && values.Count > 0)
-                return selector == SortValueSelector.Max ? values[^1] : values[0];
-            if (reader.TryGetNumericValue(fieldName, localDocId, out double value))
+            if (reader.TryGetNumericSortValue(fieldName, localDocId, selector, out double value))
                 return value;
-            // A field of whole numbers has its values in another column.
-            if (FindInt64Column(reader, localDocId, fieldName, selector) is { } whole)
-                return whole;
         }
         var stored = GetStoredFields(globalId, new HashSet<string> { fieldName });
         if (stored.TryGetValue(fieldName, out var sv) && sv.Count > 0
@@ -583,7 +574,7 @@ public sealed partial class IndexSearcher
         int readerOrdinal = FindReaderOrdinal(globalId);
         if (readerOrdinal >= 0)
         {
-            if (FindInt64Column(_readers[readerOrdinal], globalId - _docBases[readerOrdinal], fieldName, selector) is { } value)
+            if (_readers[readerOrdinal].TryGetInt64SortValue(fieldName, globalId - _docBases[readerOrdinal], selector, out long value))
                 return value;
         }
         var stored = GetStoredFields(globalId, new HashSet<string> { fieldName });
@@ -591,16 +582,6 @@ public sealed partial class IndexSearcher
             && long.TryParse(sv[0], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var parsed))
             return parsed;
         return null;
-    }
-
-    private static long? FindInt64Column(SegmentReader reader, int localDocId, string fieldName, SortValueSelector selector)
-    {
-        if (reader.TryGetSingleSortedInt64Value(fieldName, localDocId, out long single, out bool multiValued))
-            return single;
-        if (multiValued && reader.TryGetSortedInt64DocValues(fieldName, localDocId, out var values)
-            && values.Count > 0)
-            return selector == SortValueSelector.Max ? values[^1] : values[0];
-        return reader.TryGetInt64Value(fieldName, localDocId, out long value) ? value : null;
     }
 
     private string ResolveString(int globalId, string fieldName)
@@ -654,8 +635,10 @@ public sealed partial class IndexSearcher
             if (readerSort.Type == SortFieldType.DocId || (!reader.Info.HasFormatVersions && !reader.IsOrderedAsSearched(readerSort)))
                 return false;
 
-            // Before 4.4, NaN among a document's numbers was not seen as the smallest when the segment was written.
-            if (readerSort.Type == SortFieldType.Numeric && reader.HasNaNAmongRepeatedNumbers(readerSort.FieldName))
+            // Before 4.4, a segment was written without seeing NaN as the smallest of a document's numbers, or whole
+            // numbers that were not stored.
+            if (readerSort.Type == SortFieldType.Numeric
+                && (reader.HasNaNAmongRepeatedNumbers(readerSort.FieldName) || !reader.OrdersWholeNumbersAsSearched(readerSort)))
                 return false;
 
             if (commonSort is not null && !MatchesSort(commonSort, readerSort))

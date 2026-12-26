@@ -1,6 +1,8 @@
+using System.Reflection;
 using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Document.Fields;
 using Rowles.LeanCorpus.Index.Indexer;
+using Rowles.LeanCorpus.Index.Segment;
 using Rowles.LeanCorpus.Search.Scoring;
 using Rowles.LeanCorpus.Search.Queries;
 using Rowles.LeanCorpus.Search.Searcher;
@@ -209,6 +211,34 @@ public sealed class BlockJoinDeletionTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(0, Search(searcher, new TermQuery("body", "orphanterm")).TotalHits);
         Assert.Equal(1, Search(searcher, new TermQuery("body", "firstlive")).TotalHits);
         Assert.Equal(1, Search(searcher, new TermQuery("body", "laterlive")).TotalHits);
+    }
+
+    [Fact(DisplayName = "Block Join: A child kept without its parent does not join the next block")]
+    public void ChildWithoutItsParent_DoesNotJoinTheNextBlock()
+    {
+        string path = CreateIndexPath();
+        using (var writer = CreateWriter(path))
+        {
+            writer.AddDocumentBlock([Child("orphan-child", "orphanterm"), Parent("dead-parent")]);
+            writer.AddDocumentBlock([Child("live-child", "liveterm"), Parent("live-parent")]);
+            writer.Commit();
+            // Older versions did not mark every block. A document in front of a parent may then be on its own, so a merge keeps it.
+            typeof(SegmentInfo).GetProperty(nameof(SegmentInfo.MarksEveryBlock), BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(Assert.Single(writer.CommittedSegments), false);
+            writer.DeleteDocuments(new TermQuery("id", "dead-parent"));
+            for (int merge = 0; merge < 2; merge++)
+            {
+                writer.AddDocumentBlock([Child($"later-child-{merge}", "laterterm"), Parent($"later-parent-{merge}")]);
+                Assert.Equal(2, writer.ForceMerge(1));
+            }
+        }
+
+        using var searcher = new IndexSearcher(new MMapDirectory(path));
+        Assert.Equal(7, Assert.Single(searcher.GetSegmentReaders()).MaxDoc);
+        Assert.Equal(1, searcher.Count(new TermQuery("body", "orphanterm")));
+        Assert.Equal(0, Search(searcher, new TermQuery("body", "orphanterm")).TotalHits);
+        Assert.Equal("live-parent", ParentId(searcher, Assert.Single(Search(searcher, new TermQuery("body", "liveterm")).ScoreDocs).DocId));
+        Assert.Equal(2, Search(searcher, new TermQuery("body", "laterterm")).TotalHits);
     }
 
     [Fact(DisplayName = "Block Join: Parallel Searches Remain Isolated After Deletions")]

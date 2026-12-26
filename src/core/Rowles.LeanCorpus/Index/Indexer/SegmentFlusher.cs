@@ -948,23 +948,30 @@ internal static class SegmentFlusher
             && indexedValues.TryGetValue(docId, out var indexedValue))
             return indexedValue;
 
-        return ResolveStoredDouble(source, field.FieldName, docId);
+        // Whole numbers have columns of their own, which a search by decimals also reads.
+        return TryGetInt64SortValue(source, field, docId, out long whole)
+            ? whole
+            : ResolveStoredDouble(source, field.FieldName, docId);
     }
 
     private static long ResolveInt64SortValue(DwptFlushSnapshot source, SortField field, int docId)
+        => TryGetInt64SortValue(source, field, docId, out long value)
+            ? value
+            : ResolveStoredInt64(source, field.FieldName, docId);
+
+    private static bool TryGetInt64SortValue(DwptFlushSnapshot source, SortField field, int docId, out long value)
     {
         if (source.Int64SortedDocValues.TryGetValue(field.FieldName, out var sortedValues)
             && sortedValues.TryGetValue(docId, out var multiValues)
             && multiValues.Count > 0)
         {
-            return SelectInt64Value(multiValues, field.Selector);
+            value = SelectInt64Value(multiValues, field.Selector);
+            return true;
         }
 
-        if (source.Int64Index.TryGetValue(field.FieldName, out var indexedValues)
-            && indexedValues.TryGetValue(docId, out var indexedValue))
-            return indexedValue;
-
-        return ResolveStoredInt64(source, field.FieldName, docId);
+        value = 0;
+        return source.Int64Index.TryGetValue(field.FieldName, out var indexedValues)
+            && indexedValues.TryGetValue(docId, out value);
     }
 
     private static string? ResolveStringSortValue(DwptFlushSnapshot source, SortField field, int docId)

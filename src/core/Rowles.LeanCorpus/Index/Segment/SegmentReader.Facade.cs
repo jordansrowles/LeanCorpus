@@ -672,6 +672,30 @@ public sealed partial class SegmentReader : IDisposable
         return lease.State.IsOrderedAsSearched(sort);
     }
 
+    internal bool OrdersWholeNumbersAsSearched(Search.Scoring.SortField sort)
+    {
+        if (TryGetFastState(out var state))
+            return state.OrdersWholeNumbersAsSearched(sort);
+        using var lease = AcquireReadLease();
+        return lease.State.OrdersWholeNumbersAsSearched(sort);
+    }
+
+    internal bool TryGetNumericSortValue(string field, int docId, Search.Scoring.SortValueSelector selector, out double value)
+    {
+        if (TryGetFastState(out var state))
+            return state.TryGetNumericSortValue(field, docId, selector, out value);
+        using var lease = AcquireReadLease();
+        return lease.State.TryGetNumericSortValue(field, docId, selector, out value);
+    }
+
+    internal bool TryGetInt64SortValue(string field, int docId, Search.Scoring.SortValueSelector selector, out long value)
+    {
+        if (TryGetFastState(out var state))
+            return state.TryGetInt64SortValue(field, docId, selector, out value);
+        using var lease = AcquireReadLease();
+        return lease.State.TryGetInt64SortValue(field, docId, selector, out value);
+    }
+
     internal bool HasNaNAmongRepeatedNumbers(string field)
     {
         if (TryGetFastState(out var state))

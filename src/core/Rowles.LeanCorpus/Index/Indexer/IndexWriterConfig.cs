@@ -124,7 +124,10 @@ public sealed class IndexWriterConfig
     /// <summary>RAM buffer size in megabytes before an automatic flush. Default: 16 in a browser, 512 elsewhere.</summary>
     public double RamBufferSizeMB { get; set; } = OperatingSystem.IsBrowser() ? 16.0 : 512.0;
 
-    /// <summary>Hard memory limit for one DWPT before it must be flushed. Default: 8 MiB in a browser, 256 MiB elsewhere.</summary>
+    /// <summary>
+    /// Hard memory limit for one DWPT before it must be flushed. Default: 8 MiB in a browser, 256 MiB elsewhere. With
+    /// zero or more than 1,945 MiB, a DWPT is flushed at 1,945 MiB, because its buffers cannot address more than 2 GiB.
+    /// </summary>
     public double RamPerThreadHardLimitMB { get; set; } = OperatingSystem.IsBrowser() ? 8.0 : 256.0;
 
     /// <summary>

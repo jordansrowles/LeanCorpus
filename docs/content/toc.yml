@@ -308,12 +308,16 @@
           href: changelog/engine/4.1.0 - 2026-12-04.md
         - name: LeanCorpus 3.1.1
           href: changelog/engine/3.1.1 - 2026-09-13.md
+        - name: LeanCorpus.SourceGen
+          href: changelog/sourcegen/unreleased.md
         - name: Rowles.Text 2.1.1
           href: changelog/text/2.1.1 - 2026-12-25.md
         - name: LeanCorpus.DI
           href: changelog/di/1.0.0-preview.1 - 2026-12-18.md
         - name: LeanCorpus.Options
           href: changelog/options/1.0.0-preview.2 - 2026-12-25.md
+        - name: Rowles.NativeABI
+          href: changelog/native/unreleased.md
         - name: LeanCorpus.OrchardCore.Search
           href: changelog/orchard/1.0.0-preview.2 - 2026-12-20.md
         - name: Community Server

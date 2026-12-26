@@ -91,7 +91,7 @@ finally
 Snapshots retain near-real-time search visibility and do not implicitly commit.
 `BackupSnapshot` and `CreateBackupManifest` reject a snapshot whose segment or
 deletion state differs from its selected durable commit, including a snapshot
-created before the first commit. If writes race the commit and snapshot capture,
+created before the first commit. If writes or a finished merge come between the commit and the snapshot,
 commit again and capture a new snapshot before retrying the backup.
 
 Keep the snapshot only for the copy window. A long-lived snapshot pins old segment files and can increase disk use.

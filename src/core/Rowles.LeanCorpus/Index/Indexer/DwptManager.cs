@@ -415,9 +415,7 @@ internal static class DwptManager
         long pendingBytes = Volatile.Read(ref writer.PendingFlushBytes);
         writer.Config.Metrics.RecordWriterMemory(activeBytes, pendingBytes, writer.DeleteQueue.Count * 96L);
 
-        long hardLimit = writer.Config.RamPerThreadHardLimitMB > 0
-            ? (long)(writer.Config.RamPerThreadHardLimitMB * 1024 * 1024)
-            : long.MaxValue;
+        long hardLimit = PerThreadLimit(writer.Config);
         long budget = RetainedMemoryBudget(writer.Config);
 
         if (ReachesPerDwptLimit(writer.Config, hardLimit, observedDwptBytes, observedDocCount))
@@ -435,6 +433,17 @@ internal static class DwptManager
                 writer.FlushCoordinator.PublishCompletedPrefix();
         }
     }
+
+    /// <summary>
+    /// The most that one DWPT may buffer, whatever the settings say. Places in its buffers are 31-bit numbers, so
+    /// beyond 2 GB a document could not be added. The rest is room for the document or block that crosses the limit.
+    /// </summary>
+    internal const long LargestPerThreadBytes = 1_945L * 1024 * 1024;
+
+    internal static long PerThreadLimit(IndexWriterConfig config)
+        => config.RamPerThreadHardLimitMB > 0
+            ? Math.Min((long)(config.RamPerThreadHardLimitMB * 1024 * 1024), LargestPerThreadBytes)
+            : LargestPerThreadBytes;
 
     private static bool ReachesPerDwptLimit(IndexWriterConfig config, long hardLimit, long bytes, int docCount)
         => bytes >= hardLimit || (config.MaxBufferedDocs > 0 && docCount >= config.MaxBufferedDocs);
