@@ -174,10 +174,10 @@ internal static class SegmentMergePlanner
                         $"Cannot merge vector field '{field.FieldName}': segment '{segment.SegmentId}' has dimension {contract.Dimension}, " +
                         $"which differs from dimension {existing.Dimension} in segment '{firstSourceSegments[field.FieldName]}'.");
 
-                if (existing.Normalised != contract.Normalised)
-                    throw new InvalidDataException(
-                        $"Cannot merge vector field '{field.FieldName}': segment '{segment.SegmentId}' has Normalised={contract.Normalised}, " +
-                        $"which differs from Normalised={existing.Normalised} in segment '{firstSourceSegments[field.FieldName]}'.");
+                // NormaliseVectors can change between writers. Unit vectors are valid beside others, and cosine
+                // similarity does not depend on length, so the merged field keeps every vector as it is stored.
+                if (!contract.Normalised)
+                    contracts[field.FieldName] = contract;
             }
         }
 

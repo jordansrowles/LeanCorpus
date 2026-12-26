@@ -1609,19 +1609,16 @@ public sealed partial class IndexSearcher
         SegmentReader reader,
         Dictionary<(string Field, string Term), int> globalDFs)
     {
-        int cap = Math.Max(reader.MaxDoc, 1);
-        var inner = new TopNCollector(cap);
-
-        // Execute the filter query. ExecuteQuery adds reader.DocBase to produce
-        // global doc IDs; subtract it back to recover segment-local IDs for the bitmap.
-        int docBase = reader.DocBase;
-        ExecuteQuery(filter, reader, globalDFs, ref inner);
-
+        // Only which documents match is needed, so no scores are kept.
         var bitmap = new Util.RoaringBitmap();
-        var topDocs = inner.ToTopDocs();
-        foreach (var sd in topDocs.ScoreDocs)
-            bitmap.Add(sd.DocId - docBase);
+        var collector = new TopNCollector(0, new BitmapSideCollector(bitmap));
+        ExecuteQuery(filter, reader, globalDFs, ref collector);
         return bitmap;
+    }
+
+    private sealed class BitmapSideCollector(Util.RoaringBitmap bitmap) : ISideCollector
+    {
+        public void Collect(int globalDocId, float score, SegmentReader reader, int localDocId) => bitmap.Add(localDocId);
     }
 
     private void ExecuteFunctionScoreQuery(FunctionScoreQuery query, SegmentReader reader,
