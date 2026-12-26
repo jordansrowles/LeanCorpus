@@ -74,6 +74,17 @@ internal static unsafe class NativeCommon
     [NativeExport("~list_get_char")]
     public static char ListGetChar(NativeList list, int index) => (char)list.Items.GetValue(index)!;
 
+    [NativeExport("~list_get_nuint")]
+    public static nuint ListGetNuint(NativeList list, int index) => (nuint)list.Items.GetValue(index)!;
+
+    [NativeExport("~list_copy_bool")]
+    public static void ListCopyBool(NativeList list, Span<byte> destination, out nuint written) =>
+        written = list.Copy(MemoryMarshal.Cast<byte, bool>(destination));
+
+    [NativeExport("~list_copy_char")]
+    public static void ListCopyChar(NativeList list, Span<ushort> destination, out nuint written) =>
+        written = list.Copy(MemoryMarshal.Cast<ushort, char>(destination));
+
     [NativeExport("~list_copy_int")]
     public static void ListCopyInt(NativeList list, Span<int> destination, out nuint written) =>
         written = list.Copy(destination);

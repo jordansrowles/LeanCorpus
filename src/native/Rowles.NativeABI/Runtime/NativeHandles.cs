@@ -54,7 +54,7 @@ internal static class NativeHandles
         {
             if (!Entries.TryGetValue(handle, out var entry) || entry.Target is not T value)
                 throw new NativeHandleException($"'{name}' is not an open handle of the required type.");
-            if (entry.Owns)
+            if (entry.Owns && entry.Target is IDisposable or IAsyncDisposable)
             {
                 (t_held ??= new()).Push(entry);
                 Interlocked.Increment(ref entry.References);

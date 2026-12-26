@@ -189,7 +189,17 @@ public sealed class NativeABIGenerator : IIncrementalGenerator
                 foreach (var missing in only.Except(available.Select(Selection)).OrderBy(v => v, StringComparer.Ordinal))
                     context.ReportDiagnostic(Diagnostic.Create(Unsupported, null, missing, "no public member selected"));
             var candidates = available.Where(m => only == null || only.Contains(Selection(m)))
-                .Where(m => !replacements.ContainsValue(m.ContainingType.ToDisplayString() + "." + m.Name) || lockByIdentity.TryGetValue(TypeMapper.Cs(type) + "|" + m.GetDocumentationCommentId(), out var existing) && !replacements.ContainsKey(existing.Symbol)).ToList();
+                .Where(m => !Replaced(m)).ToList();
+
+            bool Replaced(ISymbol member)
+            {
+                var key = TypeMapper.Cs(type) + "|" + member.GetDocumentationCommentId();
+                if (lockByIdentity.TryGetValue(key, out var locked))
+                    return replacements.ContainsKey(locked.Symbol);
+                var name = member.ContainingType.ToDisplayString() + "." + member.Name;
+                return replacements.Any(pair => pair.Value == name &&
+                    !lockByIdentity.Any(row => row.Value.Symbol == pair.Key && row.Key.StartsWith("global::", StringComparison.Ordinal)));
+            }
             foreach (var group in candidates.GroupBy(m => BaseName(prefix, m)).OrderBy(g => g.Key, StringComparer.Ordinal))
             {
                 foreach (var member in group.OrderBy(m => (m as IMethodSymbol)?.Parameters.Length ?? 0).ThenBy(m => m.GetDocumentationCommentId(), StringComparer.Ordinal))
@@ -240,6 +250,9 @@ public sealed class NativeABIGenerator : IIncrementalGenerator
         var typeNames = new HashSet<string>(mapper.UsedHandles.Concat(mapper.UsedEnums.Keys).Concat(structTypes.Select(x => x.Name)), StringComparer.Ordinal);
         foreach (var e in exports.Where(e => typeNames.Contains(e.Symbol))) context.ReportDiagnostic(Diagnostic.Create(Duplicate, null, e.Symbol));
         foreach (var g in exports.GroupBy(e => e.Symbol).Where(g => g.Count() > 1)) context.ReportDiagnostic(Diagnostic.Create(Duplicate, null, g.Key));
+        foreach (var rule in closedBy)
+            if (!exports.Any(export => export.Symbol == rule.Function))
+                context.ReportDiagnostic(Diagnostic.Create(Unsupported, null, rule.Function, "missing custom release export"));
         foreach (var export in exports)
         {
             if (export.Symbol == library + "_free")

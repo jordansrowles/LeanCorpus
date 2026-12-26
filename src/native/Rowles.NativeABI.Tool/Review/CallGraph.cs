@@ -5,6 +5,7 @@ namespace Rowles.NativeABI.Tool.Review;
 internal sealed class CallGraph(HashSet<Assembly> scope)
 {
     public readonly Dictionary<MethodBase, MethodNode> Bodies = [];
+    private readonly Dictionary<(Module, int), int> instantiations = [];
     private readonly Dispatch dispatch = new(scope);
 
     public void Visit(string symbol, MethodBase entry, SortedSet<int>? literals = null)
@@ -15,13 +16,25 @@ internal sealed class CallGraph(HashSet<Assembly> scope)
         {
             var (method, indirect) = next;
             if (!scope.Contains(method.Module.Assembly)) continue;
-            // Keep concrete arguments in the caller. Collapse inherited views onto one declaration.
-            if (method.IsGenericMethod || method.DeclaringType?.IsGenericType == true || method.ReflectedType != method.DeclaringType)
+            // Collapse inherited views. Keep closed arguments when resolving interface calls.
+            if (method.ReflectedType != method.DeclaringType)
                 method = method.Module.ResolveMethod(method.MetadataToken)!;
             if (!Bodies.TryGetValue(method, out var node))
             {
                 node = new MethodNode();
-                node.Hash = SemanticLock.Fingerprint(method, node, dispatch, literals);
+                var key = (method.Module, method.MetadataToken);
+                // Recursive generic calls can construct ever deeper closed types.
+                int count = instantiations.GetValueOrDefault(key);
+                if (count >= 64)
+                {
+                    node.Hash = "unresolved";
+                    node.Unresolved.Add("generic expansion limit");
+                }
+                else
+                {
+                    instantiations[key] = count + 1;
+                    node.Hash = SemanticLock.Fingerprint(method, node, dispatch, literals);
+                }
                 Bodies.Add(method, node);
             }
             // If a direct path appears later, propagate the stronger evidence to descendants.

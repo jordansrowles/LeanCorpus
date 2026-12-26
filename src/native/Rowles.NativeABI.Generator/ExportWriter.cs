@@ -48,9 +48,17 @@ internal static class ExportWriter
         var first = "";
         var always = "";
         var arguments = new List<string>();
+        bool Receiver(IParameterSymbol p) => origin == "written" && identity.StartsWith("global::", StringComparison.Ordinal)
+            && p.Ordinal == 0 && p.Name == "self" && p.RefKind == RefKind.None && mapper.IsHandle(p.Type)
+            && p.NullableAnnotation != NullableAnnotation.Annotated;
         foreach (var p in method.Parameters)
         {
             var reason = mapper.TryParameter(p, out var m);
+            if (reason == null && Receiver(p))
+            {
+                m.Parameters[0].Name = "self";
+                m.Argument = "global::Rowles.NativeABI.Runtime.NativeHandles.Get<" + TypeMapper.Cs(p.Type) + ">(self, nameof(self))";
+            }
             if (reason != null) return reason;
             native.AddRange(m.Parameters);
             if (m.Before.Length > 0) before.Append("        " + m.Before + "\n");
@@ -74,13 +82,14 @@ internal static class ExportWriter
         if (contract.Meaning != null) terms.Add("meaning=" + SymbolDisplay.FormatLiteral(contract.Meaning, true));
         foreach (var p in method.Parameters)
         {
-            if (p.Type.IsReferenceType) terms.Add(p.Name + (p.NullableAnnotation == NullableAnnotation.Annotated ? "=optional" : "=required"));
+            if (p.Type.IsReferenceType && !Receiver(p)) terms.Add(p.Name + (p.NullableAnnotation == NullableAnnotation.Annotated ? "=optional" : "=required"));
             if (p.HasExplicitDefaultValue)
                 terms.Add(p.Name + "=" + (p.ExplicitDefaultValue == null ? "default" : SymbolDisplay.FormatPrimitive(p.ExplicitDefaultValue, true, false)));
             if (p.RefKind == RefKind.Ref || p.RefKind == RefKind.Out) terms.Add(p.Name + "=" + p.RefKind + (p.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "Rowles.NativeABI.Attributes.NativeProgressAttribute") ? ", stored on failure too" : ""));
             if (p.Type.TypeKind == TypeKind.Delegate) terms.Add(p.Name + "=synchronous");
         }
         if (method.ReturnType.IsReferenceType) terms.Add(method.ReturnNullableAnnotation == NullableAnnotation.Annotated ? "nullable result" : "required result");
+        terms.AddRange(r.Elements);
         var detail = string.Join(", ", terms);
         var seen = new HashSet<string>();
         foreach (var parameter in native.Concat(r.Parameters))

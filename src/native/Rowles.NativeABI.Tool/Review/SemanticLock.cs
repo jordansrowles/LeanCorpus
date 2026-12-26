@@ -16,23 +16,48 @@ public static class SemanticLock
         .ToDictionary(code => code.Value);
 
     private static string Name(MemberInfo member) =>
-        $"{member.Module.Assembly.GetName().Name}:{member.DeclaringType}::{member}";
+        $"{member.Module.Assembly.GetName().Name}:{member.DeclaringType}::{member}" +
+        (member is MethodInfo { IsGenericMethod: true } method
+            ? "<" + string.Join(",", method.GetGenericArguments().Select(t => t.ToString())) + ">" : "");
 
     public static Dictionary<string, MethodInfo> Exports(Assembly library) =>
         library.GetType("Rowles.NativeABI.Runtime.NativeExports", true)!.GetMethods(BindingFlags.Public | BindingFlags.Static)
             .Where(m => m.GetCustomAttribute<UnmanagedCallersOnlyAttribute>()?.EntryPoint != null)
             .ToDictionary(m => m.GetCustomAttribute<UnmanagedCallersOnlyAttribute>()!.EntryPoint!);
 
+    public static Dictionary<string, string> Read(string path)
+    {
+        var rows = File.ReadLines(path).Select(line => line.Split('\t', 2))
+            .ToDictionary(row => row[0], row => row.Length == 2 && row[1].Contains('\t')
+                ? row[1] : throw new InvalidDataException("Invalid review row."), StringComparer.Ordinal);
+        if (rows.Count == 0) throw new InvalidDataException("Empty review.");
+        return rows;
+    }
+
     public static SortedDictionary<string, string> Capture(Assembly library, params Assembly[] dependencies)
     {
-        var graph = new CallGraph(dependencies.Append(library).ToHashSet());
+        var scope = dependencies.Append(library).ToHashSet();
+        var graph = new CallGraph(scope);
         var exports = Exports(library);
         if (exports.Count == 0) throw new InvalidDataException("No generated exports found.");
         foreach (var (symbol, entry) in exports) graph.Visit(symbol, entry);
         var rows = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach (var assembly in scope)
+        {
+            var configuration = assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration;
+            var compiler = assembly.GetCustomAttribute<System.Runtime.Versioning.TargetPlatformAttribute>()?.PlatformName;
+            var references = string.Join(",", assembly.GetReferencedAssemblies().Select(a => a.FullName).Order(StringComparer.Ordinal));
+            var flags = assembly.GetCustomAttribute<System.Diagnostics.DebuggableAttribute>()?.DebuggingFlags;
+            var framework = assembly.GetCustomAttribute<System.Runtime.Versioning.TargetFrameworkAttribute>()?.FrameworkName;
+            rows.Add("scope " + assembly.GetName().Name, $"{assembly.FullName} {framework} {configuration} {flags} {compiler} {references}\t");
+        }
         foreach (var (method, node) in graph.Bodies)
         {
             var roots = node.ViaDispatch.Select(pair => pair.Value ? "?" + pair.Key : pair.Key);
+            foreach (var edge in node.Direct.Where(edge => !scope.Contains(edge.Module.Assembly)))
+                rows["outside " + Name(method) + " -> " + Name(edge)] = "external\t" + string.Join(",", roots);
+            foreach (var token in node.Unresolved)
+                rows["unresolved " + Name(method) + " -> " + token] = "unknown\t" + string.Join(",", roots);
             rows.Add(Name(method), node.Hash + "\t" + string.Join(",", roots));
         }
         return rows;
@@ -62,6 +87,8 @@ public static class SemanticLock
         using var input = new BinaryReader(new MemoryStream(il));
         using var buffer = new MemoryStream();
         using var writer = new BinaryWriter(buffer, Encoding.UTF8, true);
+        writer.Write((int)method.Attributes);
+        writer.Write((int)method.MethodImplementationFlags);
         writer.Write(body.InitLocals);
         writer.Write(body.LocalVariables.Count);
         foreach (var local in body.LocalVariables)
@@ -97,7 +124,23 @@ public static class SemanticLock
                 case OperandType.InlineField:
                 case OperandType.InlineType:
                 case OperandType.InlineTok:
-                    var member = method.Module.ResolveMember(input.ReadInt32(), types, args)!;
+                    int token = input.ReadInt32();
+                    MemberInfo member;
+                    try { member = method.Module.ResolveMember(token, types, args) ?? throw new MissingMemberException(); }
+                    catch (Exception ex) when (ex is ArgumentException or TypeLoadException or MissingMemberException or FileNotFoundException)
+                    {
+                        node.Unresolved.Add($"{token:X8} {ex.GetType().Name}");
+                        writer.Write(token);
+                        break;
+                    }
+                    if (member is FieldInfo info) writer.Write((int)info.Attributes);
+                    var layout = member as Type ?? member.DeclaringType;
+                    if (layout is { IsValueType: true, IsPrimitive: false } && layout.StructLayoutAttribute is { } format)
+                    {
+                        writer.Write($"{format.Value} {format.Pack} {format.Size}");
+                        foreach (var item in layout.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+                            writer.Write($"{item} {item.GetCustomAttribute<FieldOffsetAttribute>()?.Value}");
+                    }
                     writer.Write(Name(member));
                     if (member is MethodBase target) edges.Add(target);
                     if ((op == OpCodes.Callvirt || op == OpCodes.Ldvirtftn) && member is MethodInfo called)
@@ -145,8 +188,10 @@ public static class SemanticLock
             before.TryGetValue(key, out var previous);
             after.TryGetValue(key, out var current);
             if (previous == current) continue;
-            var kind = previous == null ? "added" : current == null ? "removed" : "changed";
-            var roots = new[] { previous, current }.OfType<string>().SelectMany(row => row.Split('\t')[1].Split(','));
+            var kind = key.StartsWith("scope ", StringComparison.Ordinal) ? "configuration"
+                : previous == null ? "reachable" : current == null ? "unreachable"
+                : previous.Split('\t')[0] == current.Split('\t')[0] ? "reachability" : "implementation";
+            var roots = new[] { previous, current }.OfType<string>().SelectMany(row => row.Split('\t')[1].Split(',', StringSplitOptions.RemoveEmptyEntries));
             yield return new BehaviourChange(kind, key, roots.Distinct().Order(StringComparer.Ordinal).ToArray());
         }
     }

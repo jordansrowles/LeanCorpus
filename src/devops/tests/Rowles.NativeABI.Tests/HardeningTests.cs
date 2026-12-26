@@ -120,4 +120,49 @@ public sealed partial class GeneratorTests
             """;
         Generate(api.Replace("ClosedBy = \"test_close", "ClosedBy = \"test_other"), Generate(api).Lock, "NABI004");
     }
+
+    [Fact]
+    public void InstanceAdapterKeepsItsReceiverAndOtherOverloads()
+    {
+        const string api = """
+            [assembly: NativeProject(typeof(Park), "test_park")]
+            public class Park {
+                public int Read() => 1;
+                public int Read(int number) => number;
+            }
+            """;
+        const string adapter = """
+            public static class Adapter {
+                [NativeExport("test_park_read", Replaces = "Park.Read")]
+                public static int Read(Park self) => self.Read();
+            }
+            """;
+        var baseline = Generate(api).Lock;
+        Assert.Equal(baseline, Generate(api + adapter, baseline).Lock);
+    }
+
+    [Fact]
+    public void GuidUsesNetworkByteOrder()
+    {
+        var id = Guid.Parse("00112233-4455-6677-8899-aabbccddeeff");
+        var value = Runtime.NativeGuid.From(id);
+        Assert.Equal(0x00, value.Octet0);
+        Assert.Equal(0x33, value.Octet3);
+        Assert.Equal(0x44, value.Octet4);
+        Assert.Equal(0xff, value.Octet15);
+    }
+
+    [Theory]
+    [InlineData("int[]", "double[]")]
+    [InlineData("ReadOnlyMemory<int>", "ReadOnlyMemory<double>")]
+    public void BulkElementTypeIsLocked(string before, string after)
+    {
+        const string template = """
+            public static class Api {
+                [NativeExport("test_items")] public static ELEMENT Items() => default!;
+            }
+            """;
+        var baseline = Generate(template.Replace("ELEMENT", before)).Lock;
+        Generate(template.Replace("ELEMENT", after), baseline, "NABI004");
+    }
 }

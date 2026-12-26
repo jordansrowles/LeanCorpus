@@ -92,6 +92,26 @@ public sealed class RuntimeTests
     }
 
     [Fact]
+    public void BulkCopyPreservesTypeAndDoesNotWritePartialResults()
+    {
+        var source = new[] { 2, 4 };
+        var handle = NativeHandles.AddList(source);
+        var list = NativeHandles.Get<NativeList>(handle, "list");
+        source[0] = 9;
+        var target = new[] { -1, -1 };
+        try
+        {
+            Assert.IsType<int[]>(list.Items);
+            Assert.Throws<ArgumentException>(() => list.Copy(target.AsSpan(0, 1)));
+            Assert.Throws<ArgumentException>(() => list.Copy<long>(new long[2]));
+            Assert.Equal([-1, -1], target);
+            Assert.Equal((nuint)2, list.Copy(target.AsSpan()));
+            Assert.Equal([2, 4], target);
+        }
+        finally { NativeCommon.Free(handle); }
+    }
+
+    [Fact]
     public void DetectsChangedProcess()
     {
         Assert.False(NativeProcess.Forked);

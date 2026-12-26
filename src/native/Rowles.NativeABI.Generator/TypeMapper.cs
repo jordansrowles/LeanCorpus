@@ -390,8 +390,9 @@ internal sealed class TypeMapper
         {
             if (shape == "span" || shape == "rospan" || t is INamedTypeSymbol mem && mem.Name.EndsWith("Memory", StringComparison.Ordinal))
             {
-                if (!TryPlain(element, out _, out _) || element.TypeKind == TypeKind.Enum || element.SpecialType == SpecialType.System_IntPtr)
+                if (!TryPlain(element, out var bufferType, out _) || element.TypeKind == TypeKind.Enum || element.SpecialType == SpecialType.System_IntPtr)
                     return "unsupported buffer element";
+                made.Elements.Add(name + " bytes of " + bufferType);
                 var span = value + (shape == "array" ? ".Span" : "");
                 Out(Prefix + "buffer", "global::Rowles.NativeABI.Runtime.NativeBuffer", name,
                     "global::Rowles.NativeABI.Runtime.NativeBuffer.From(global::System.Runtime.InteropServices.MemoryMarshal.AsBytes(" + span + "))");
@@ -401,6 +402,7 @@ internal sealed class TypeMapper
                 value = "(" + value + " == null ? null : global::System.Array.ConvertAll(" + value + ", static item_ => " + FromManaged(element, "item_") + "))";
             else if (element.TypeKind == TypeKind.Enum || element.SpecialType == SpecialType.System_IntPtr || !(TryPlain(element, out _, out _) || element.SpecialType == SpecialType.System_String || TryHandle(element, out _)))
                 return "collection of " + element.ToDisplayString();
+            if (TryPlain(element, out var itemType, out _)) made.Elements.Add(name + " list of " + itemType);
             Out(Prefix + "list*", "nint", name, "global::Rowles.NativeABI.Runtime.NativeHandles.AddList(" + value + ")"); UsedHandles.Add(Prefix + "list");
             return null;
         }

@@ -7,6 +7,7 @@ internal sealed class MarshalledReturn
 {
     public List<NativeParameter> Parameters = new List<NativeParameter>();
     public bool Handle;
+    public List<string> Elements = new List<string>();
     public string Declare = "";
     public string Prepare = "";
     public string Cleanup = "";
