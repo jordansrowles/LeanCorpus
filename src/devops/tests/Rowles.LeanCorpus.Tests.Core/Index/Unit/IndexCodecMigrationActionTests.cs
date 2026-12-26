@@ -152,5 +152,6 @@ public sealed class IndexCodecMigrationActionTests
         var b = a with { SourcePath = "/data/b.pos" };
 
         Assert.NotEqual(a, b);
+        Assert.Equal(a, b with { SourcePath = "/data/a.pos" });
     }
 }

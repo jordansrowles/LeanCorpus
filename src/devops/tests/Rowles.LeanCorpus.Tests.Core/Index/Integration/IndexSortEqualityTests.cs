@@ -157,8 +157,7 @@ public sealed class IndexSortEqualityTests
     {
         var sort = new IndexSort(SortField.Numeric("price"), SortField.String("name"));
         var str = sort.ToString();
-        Assert.Contains("price", str);
-        Assert.Contains("name", str);
-        Assert.Contains(",", str);
+        Assert.Equal("price:Numeric, name:String", str);
+        Assert.Equal("price:Numeric DESC", new IndexSort(SortField.Numeric("price", descending: true)).ToString());
     }
 }

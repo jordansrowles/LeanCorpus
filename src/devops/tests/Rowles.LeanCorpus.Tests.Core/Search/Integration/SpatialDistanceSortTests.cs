@@ -108,8 +108,8 @@ public sealed class SpatialDistanceSortTests : IDisposable
         using (var directory = new MMapDirectory(_path))
         using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
         {
-            AddGeo(writer, 0, 1);
             AddGeo(writer, 0, 2);
+            AddGeo(writer, 0, 1);
             writer.AddDocument(new LeanDocument());
             writer.AddDocument(new LeanDocument());
             writer.Commit();
@@ -120,6 +120,7 @@ public sealed class SpatialDistanceSortTests : IDisposable
         var query = new MatchAllDocsQuery();
         var sort = SortField.GeoDistance("location", new GeoPoint(0, 0));
         TopDocs full = searcher.Search(query, 10, sort);
+        Assert.Equal([1, 0, 2, 3], full.ScoreDocs.Select(static hit => hit.DocId));
         TopDocs first = searcher.Search(query, 2, sort);
         TopDocs second = searcher.SearchAfter(first.ScoreDocs[^1], query, 2, sort);
         var boundary = searcher.CaptureSortValues(first.ScoreDocs[^1], [sort]);

@@ -82,6 +82,18 @@ public sealed class DocumentBlockAdmissionChaosTests : IClassFixture<ChaosDirect
             writer.Commit();
             Assert.Equal(maxQueuedDocs, semaphore!.CurrentCount);
             Assert.Equal(0, Volatile.Read(ref writer.SemaphoreSlotsHeld));
+
+            // Every document of every block is there once.
+            using var searcher = new IndexSearcher(new MMapDirectory(path));
+            Assert.Equal(producers * blocksPerProducer * blockSize, searcher.Count(new MatchAllDocsQuery()));
+            for (int producer = 0; producer < producers; producer++)
+            {
+                for (int block = 0; block < blocksPerProducer; block++)
+                {
+                    for (int i = 0; i < blockSize; i++)
+                        Assert.Equal(1, searcher.Count(new TermQuery("id", $"p{producer}-b{block}-d{i}")));
+                }
+            }
         }
         finally
         {

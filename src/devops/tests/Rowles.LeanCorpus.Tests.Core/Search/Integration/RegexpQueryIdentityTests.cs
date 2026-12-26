@@ -98,7 +98,8 @@ public sealed class RegexpQueryIdentityTests : IDisposable
             }
         }
 
-        using var searcher = new IndexSearcher(directory, new IndexSearcherConfig { EnableQueryCache = enableCache, ParallelSearch = false });
+        var metrics = new Rowles.LeanCorpus.Diagnostics.DefaultMetricsCollector();
+        using var searcher = new IndexSearcher(directory, new IndexSearcherConfig { EnableQueryCache = enableCache, ParallelSearch = false, Metrics = metrics });
         var ct = TestContext.Current.CancellationToken;
         Query plain = new RegexpQuery("word", "cat");
         Query ignoreCase = new RegexpQuery("word", "cat", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -114,5 +115,7 @@ public sealed class RegexpQueryIdentityTests : IDisposable
         // Repeating the searches exercises cache hits after both identities are stored.
         foreach (var (query, expected) in order)
             Assert.Equal(expected, searcher.Search(query, 10, ct).TotalHits);
+        // The second round came from the cache, when there is one.
+        Assert.Equal(enableCache ? order.Length : 0, metrics.GetSnapshot().CacheHits);
     }
 }

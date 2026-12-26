@@ -173,7 +173,7 @@ public sealed class SnowballPortContractTests
     public void SpanPath_DoesNotAllocateAfterWarmUp(string algorithm)
     {
         var stemmer = ProductionStemmers.Create(algorithm);
-        var words = SnowballFixtures.Vectors(algorithm).Select(static pair => pair.Input).Take(10_000).ToArray();
+        var words = SnowballFixtures.Vectors(algorithm).Select(static pair => pair.Input).ToArray();
         var buffer = new char[256];
         foreach (var word in words)
             stemmer.Stem(word, buffer);

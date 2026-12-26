@@ -254,6 +254,8 @@ public sealed class UnicodeScalarTests
                 Assert.Equal(input, Assert.Single(Apply(new ReverseStringFilter(), reversed)).Text);
             Assert.Equal(OracleDigits(input), Assert.Single(Apply(new DecimalDigitFilter(), input, 0, input.Length)).Text);
             var ngrams = NGrams(new NGramTokeniser(1, maximum, iteration % 2 == 0), input);
+            if (iteration % 2 != 0)
+                Assert.Equal(Enumerable.Range(1, maximum).Sum(length => Math.Max(0, units.Count - length + 1)), ngrams.Count);
             var edges = EdgeGrams(new EdgeNGramTokeniser(1, maximum), input);
             foreach (var (_, start, end) in ngrams.Concat(edges))
             {

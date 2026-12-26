@@ -49,8 +49,8 @@ public sealed class SpatialNearestChaosTests : IDisposable
         Assert.Equal([0, 1, 2], nearest.ScoreDocs.Select(static hit => hit.DocId));
     }
 
-    [Fact(DisplayName = "Cancelled nearest search leaves the next search complete")]
-    public void CancelledSearchDoesNotLeakNearestCandidateState()
+    [Fact(DisplayName = "A nearest search cancelled before it starts leaves the next search complete")]
+    public void SearchCancelledBeforeItStarts_LeavesTheNextSearchComplete()
     {
         string path = Path.Combine(_path, "cancelled");
         BuildIndex(path);

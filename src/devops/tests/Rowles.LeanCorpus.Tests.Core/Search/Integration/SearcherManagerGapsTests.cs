@@ -175,10 +175,14 @@ public sealed class SearcherManagerGapsTests : IDisposable
         using var dir = BuildIndex("smgr_errtime_corrupt");
         using var mgr = new SearcherManager(dir);
 
+        mgr.MaybeRefresh();
+        Assert.Null(mgr.LastRefreshErrorAt);
+
+        DateTime before = DateTime.UtcNow;
         CorruptAllCommitFiles(dir.DirectoryPath);
         mgr.MaybeRefresh();
 
-        Assert.NotNull(mgr.LastRefreshErrorAt);
+        Assert.InRange(mgr.LastRefreshErrorAt!.Value, before.AddSeconds(-1), DateTime.UtcNow.AddSeconds(1));
     }
 
     [Fact(DisplayName = "SearcherManager: ConsecutiveRefreshFailures increments after corrupt commit")]

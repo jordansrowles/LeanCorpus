@@ -57,6 +57,7 @@ public sealed class ExplainTests : IClassFixture<TestDirectoryFixture>
         Assert.True(explanation.Score > 0);
         Assert.Contains("BM25", explanation.Description);
         Assert.True(explanation.Details.Length >= 3);
+        Assert.Equal(searcher.Search(query, 1, TestContext.Current.CancellationToken).ScoreDocs[0].Score, explanation.Score, 0.0001f);
     }
 
     /// <summary>

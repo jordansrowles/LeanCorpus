@@ -31,6 +31,8 @@ public sealed class ProviderOwnershipTests
         Assert.False(LeanCorpusIndexProfileMetadataExtensions.MetadataEquals(empty, new() { DefaultAnalyser = "keyword" }));
         Assert.False(LeanCorpusIndexProfileMetadataExtensions.MetadataEquals(
             new() { SearchFields = ["Title", "Body"] }, new() { SearchFields = ["Body", "Title"] }));
+        Assert.True(LeanCorpusIndexProfileMetadataExtensions.MetadataEquals(
+            new() { SearchFields = ["Title", "Body"] }, new() { SearchFields = ["Title", "Body"] }));
     }
 
     [Fact]

@@ -48,7 +48,7 @@ public sealed class RankingEvaluationTests
     public void Mmr_ZeroNoveltyPreservesRelevanceOrder()
     {
         var selected = MaximumMarginalRelevance.Select([
-            new ScoreDoc(3, 4), new ScoreDoc(1, 3), new ScoreDoc(2, 2)], 3, 1,
+            new ScoreDoc(1, 3), new ScoreDoc(2, 2), new ScoreDoc(3, 4)], 3, 1,
             static (_, _) => 1);
         Assert.Equal([3, 1, 2], selected.Select(static s => s.Document.DocId));
     }

@@ -84,7 +84,9 @@ public sealed class LocalIndexRegistryRollbackTests
                 await registry.CreateAsync(registration, TestContext.Current.CancellationToken));
 
             Assert.Equal(2, failure.InnerExceptions.Count);
-            Assert.NotSame(cleanupFailure, failure.InnerExceptions[0]);
+            // The registry's path is a directory, so saving it fails with a message that names it.
+            Assert.True(failure.InnerExceptions[0] is IOException or UnauthorizedAccessException, failure.InnerExceptions[0].ToString());
+            Assert.Contains("registry.json", failure.InnerExceptions[0].Message, StringComparison.Ordinal);
             Assert.Same(cleanupFailure, failure.InnerExceptions[1]);
             Assert.False(registry.TryGet("books", out _));
             Assert.True(Directory.Exists(physicalPath));

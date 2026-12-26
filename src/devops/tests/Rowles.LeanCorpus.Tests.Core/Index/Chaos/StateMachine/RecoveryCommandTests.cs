@@ -71,7 +71,8 @@ public sealed partial class RecoveryCommandTests
     [Fact]
     public void MalformedCommandsAreRejected()
     {
-        foreach (string command in new[] { "Add(1)", "Arm(Unknown, 1)", "Arm(PartialMarker, 999)", "PowerLoss(Soft)", "Drop()" })
+        foreach (string command in new[] { "Add(1)", "Arm(Unknown, 1)", "Arm(PartialMarker, 999)", "PowerLoss(Soft)", "Drop()", "", " ", "Add", "add()", " Add()", "Add() ",
+            "Add()\n", "Commit(2)", "Arm(PartialMarker)", "Arm(PartialMarker, 16)", "Arm(PartialMarker, -1)", "Arm(PartialMarker,3)", "Arm(99, 1)", "PowerLoss()", "PowerLoss(7)", "Add()Commit()" })
         {
             var replay = new ChaosReplayEnvelope(1, new("recovery", "commands", "malformed"), [], [])
             {
@@ -131,7 +132,7 @@ public sealed partial class RecoveryCommandTests
 
     #region Commands
 
-    [GeneratedRegex(@"^(?<name>Add|Commit|Clear|Restart|Corrupt|Delete)\(\)$|^Arm\((?<fault>[A-Za-z]+), (?<prefix>\d{1,2})\)$|^PowerLoss\((?<mode>[A-Za-z]+)\)$",
+    [GeneratedRegex(@"^(?<name>Add|Commit|Clear|Restart|Corrupt|Delete)\(\)\z|^Arm\((?<fault>[A-Za-z]+), (?<prefix>\d{1,2})\)\z|^PowerLoss\((?<mode>[A-Za-z]+)\)\z",
         RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
     private static partial Regex CommandPattern();
 

@@ -132,6 +132,17 @@ public sealed class QuantisedHnswRecallTests : IClassFixture<TestDirectoryFixtur
         var query = BuildRandomVectors(1, dim, seed: 77)[0];
         using var searcher = new IndexSearcher(dir);
         var results = searcher.Search(new VectorQuery("v", query, topK: 5), 5, TestContext.Current.CancellationToken);
-        Assert.True(results.TotalHits > 0, "Default quantisation search returned no hits.");
+        static double Cosine(float[] left, float[] right)
+        {
+            double dot = 0, a = 0, b = 0;
+            for (int i = 0; i < left.Length; i++)
+            {
+                dot += (double)left[i] * right[i];
+                a += (double)left[i] * left[i];
+                b += (double)right[i] * right[i];
+            }
+            return dot / Math.Sqrt(a * b);
+        }
+        Assert.Equal(Enumerable.Range(0, n).OrderByDescending(id => Cosine(vectors[id], query)).Take(5), results.ScoreDocs.Select(static hit => hit.DocId));
     }
 }

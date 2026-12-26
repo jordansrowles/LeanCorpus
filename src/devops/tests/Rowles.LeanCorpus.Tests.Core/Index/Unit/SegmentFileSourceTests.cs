@@ -36,6 +36,11 @@ public sealed class SegmentFileSourceTests : IDisposable
 
         Assert.Equal(looseNames, compound.EnumerateFiles());
         Assert.Equal(3, compound.GetFileLength(segmentId + ".pos"));
+        using (var terms = compound.OpenInput(segmentId + ".dic"))
+        {
+            Assert.Equal(2, terms.Length);
+            Assert.Equal(new byte[] { 2, 3 }, terms.ReadBytes(2));
+        }
         using var input = compound.OpenInput(segmentId + ".pos");
         Assert.Equal(new byte[] { 4, 5, 6 }, input.ReadBytes(3));
     }

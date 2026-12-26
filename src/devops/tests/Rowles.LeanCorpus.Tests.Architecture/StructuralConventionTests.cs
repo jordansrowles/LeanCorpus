@@ -44,7 +44,7 @@ public sealed class StructuralConventionTests
         var failures = File.ReadLines(path)
             .Select(static line => line.Trim())
             .Where(static line => line.StartsWith("global using ", StringComparison.Ordinal)
-                && line.TrimEnd(';').EndsWith(".Internal", StringComparison.Ordinal))
+                && line.TrimEnd(';').Split('.').Contains("Internal", StringComparer.Ordinal))
             .Select(line => $"{path}: {line}");
 
         RuleAssert.Empty("Core global usings must not import implementation namespaces:", failures);

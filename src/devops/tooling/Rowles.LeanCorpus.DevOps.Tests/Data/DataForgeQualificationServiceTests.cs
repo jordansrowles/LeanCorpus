@@ -22,17 +22,17 @@ public sealed class DataForgeQualificationServiceTests
         var paths = new ArtifactPaths(checkout.Identity.RepositoryRoot);
         var service = new DataForgeQualificationService(paths, new AtomicFileWriter(), runner, LoadConfiguration(), provenance, sdk, output.Add);
 
-        var result = await service.RunAsync(checkout.Identity, new DataForgeQualificationOptions("/tmp/wikipedia", Dry: true), TestContext.Current.CancellationToken);
+        var result = await service.RunAsync(checkout.Identity, new DataForgeQualificationOptions("/reference/wikipedia", Dry: true), TestContext.Current.CancellationToken);
 
         Assert.Equal(OutcomeKind.Success, result.CommandResult.Outcome);
         Assert.Null(result.QualificationDirectory);
         Assert.Equal(24, output.Count);
-        Assert.Equal(["DataForge release qualification dry run", "Wikipedia reference: /tmp/wikipedia"], output.Take(2));
+        Assert.Equal(["DataForge release qualification dry run", "Wikipedia reference: /reference/wikipedia"], output.Take(2));
         // Every other line names its group and the whole command, and no two steps are the same.
         Assert.All(output.Skip(2), static line => Assert.Matches(@"^\[[a-z0-9-]+\] \S+ \S+", line));
         Assert.Equal(22, output.Skip(2).Distinct(StringComparer.Ordinal).Count());
         Assert.Contains(output, static line => line.StartsWith("[wikipedia-benchmarks] ", StringComparison.Ordinal)
-            && line.Contains("/tmp/wikipedia", StringComparison.Ordinal));
+            && line.Contains("/reference/wikipedia", StringComparison.Ordinal));
         Assert.Contains(output, line => line.Contains("[wikipedia-reference]", StringComparison.Ordinal));
         Assert.Empty(runner.Steps);
         Assert.Equal(0, provenance.Calls);

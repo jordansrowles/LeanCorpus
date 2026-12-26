@@ -324,7 +324,7 @@ play/D
         tokens.Clear();
         tokens.AddRange(matSink.Tokens);
 
-        Assert.Equal("play", tokens[0].Text);
+        Assert.Equal("play", Assert.Single(tokens).Text);
     }
 
     [Fact(DisplayName = "Hunspell Dictionary: AF Alias Resolves Numeric Flag References")]

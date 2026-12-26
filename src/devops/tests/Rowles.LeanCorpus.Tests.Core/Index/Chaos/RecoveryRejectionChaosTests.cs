@@ -122,4 +122,27 @@ public sealed class RecoveryRejectionChaosTests(ChaosDirectoryFixture fixture) :
 
     private static string[] Listing(string root) => Directory.EnumerateFiles(root).Order(StringComparer.Ordinal)
         .Select(file => $"{Path.GetFileName(file)}:{new FileInfo(file).Length}").ToArray();
+
+    [Theory]
+    [InlineData("missing", "missing_file")]
+    [InlineData("damaged", "invalid_data")]
+    public void AGenerationWithAMissingOrDamagedFileIsRejectedWithItsReason(string fault, string reason)
+    {
+        string root = Directory.CreateDirectory(Path.Combine(fixture.Path, Guid.NewGuid().ToString("N"))).FullName;
+        var config = ChaosIndexes.Config();
+        config.DeletionPolicy = new KeepLastNCommitsPolicy(2);
+        Assert.Equal(2, ChaosIndexes.Create(root, config, "first", "second"));
+        string file = Directory.GetFiles(root, "*.seg").OrderBy(static path => path, StringComparer.Ordinal).Last();
+        if (fault == "missing")
+            File.Delete(file);
+        else
+            File.WriteAllText(file, "{damaged");
+
+        RecoveryRecord record = RecoveryProbe.Recover(root, path => IndexRecovery.RecoverLatestCommit(path, cleanupOrphans: false));
+
+        Assert.Equal(1, record.Generation);
+        var rejection = Assert.Single(record.Rejections);
+        Assert.Equal((2, reason), (rejection.Generation, rejection.Reason));
+        Assert.EndsWith(".seg", rejection.FileName, StringComparison.Ordinal);
+    }
 }

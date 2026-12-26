@@ -415,6 +415,8 @@ public sealed class BlockMaxWandScorerTests
 
             AssertEquivalentResults(scalarResults, wandResults);
             Assert.Equal(3, wandResults.TotalHits);
+            Assert.True(searcherWand.BlockMaxWandSegmentSearches > 0, "The block-max route did not run.");
+            Assert.Equal(0, searcherScalar.BlockMaxWandSegmentSearches);
         }
         finally { Directory.Delete(dir, true); }
     }

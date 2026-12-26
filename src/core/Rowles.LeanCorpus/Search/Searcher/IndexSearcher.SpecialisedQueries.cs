@@ -738,7 +738,7 @@ public sealed partial class IndexSearcher
     /// it is not part of the prefix; an escaped letter or digit is a class such as <c>\d</c>, so it
     /// ends the prefix; and any alternation makes the prefix unsafe, so none is returned.
     /// </summary>
-    private static bool TryGetRegexLiteralPrefix(string pattern, out string prefix)
+    internal static bool TryGetRegexLiteralPrefix(string pattern, out string prefix)
     {
         prefix = string.Empty;
         if (string.IsNullOrEmpty(pattern) || pattern.Contains('|'))
@@ -787,7 +787,7 @@ public sealed partial class IndexSearcher
         => (regex.Options & ~(System.Text.RegularExpressions.RegexOptions.CultureInvariant |
                               System.Text.RegularExpressions.RegexOptions.ExplicitCapture)) == 0;
 
-    private static bool TryGetSimpleContainsRegexLiteral(string pattern, out string literal)
+    internal static bool TryGetSimpleContainsRegexLiteral(string pattern, out string literal)
     {
         literal = string.Empty;
         if (pattern.Length <= 4 || !pattern.StartsWith(".*", StringComparison.Ordinal) ||

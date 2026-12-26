@@ -20,6 +20,7 @@ public sealed class StandalonePackageTests
         Assert.False(annotation.IsVisible);
         Assert.DoesNotContain(assembly.GetReferencedAssemblies(), reference =>
             reference.Name == "Rowles.LeanCorpus.Analysers" || reference.Name!.StartsWith("Microsoft.CodeAnalysis", StringComparison.Ordinal));
+        Assert.All(assembly.GetReferencedAssemblies(), static reference => Assert.StartsWith("System", reference.Name, StringComparison.Ordinal));
         var deadlines = assembly.GetTypes()
             .SelectMany(type => type.GetMembers(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic |
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.DeclaredOnly).Cast<System.Reflection.MemberInfo>().Append(type))

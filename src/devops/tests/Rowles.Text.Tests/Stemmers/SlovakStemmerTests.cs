@@ -425,7 +425,7 @@ public sealed class SlovakStemmerTests
     [Fact(DisplayName = "SlovakStemmer: Stem(Span) allocates nothing in the steady state")]
     public void StemSpan_SteadyState_DoesNotAllocate()
     {
-        string[] words = ["mestami", "kostiach", "učiteľmi", "škôl", "automatoch", "otcovi", "výsledok", "centrum", "príčinách", "dlaňami", new string('k', 70) + "ami"];
+        string[] words = ["ľudia", "deti", "dni", "psovi", "mestami", "kostiach", "učiteľmi", "škôl", "automatoch", "otcovi", "výsledok", "centrum", "príčinách", "dlaňami", new string('k', 70) + "ami"];
         var buffer = new char[128];
         foreach (var word in words)
             _stemmer.Stem(word, buffer);

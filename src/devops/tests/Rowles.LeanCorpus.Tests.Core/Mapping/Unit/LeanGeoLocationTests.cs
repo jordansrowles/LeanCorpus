@@ -45,6 +45,8 @@ public sealed class LeanGeoLocationTests
 
         Assert.NotEqual(a, b);
         Assert.True(a != b);
+        Assert.NotEqual(a, new LeanGeoLocation(51.5074, 2.3522));
+        Assert.NotEqual(a, new LeanGeoLocation(48.8566, -0.1278));
     }
 
     [Fact(DisplayName = "LeanGeoLocation: Deconstruction Produces Expected Values")]

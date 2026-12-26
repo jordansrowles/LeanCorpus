@@ -45,6 +45,8 @@ public sealed class LightEnglishStemmerTests
     [InlineData("jumped", "jump")]
     [InlineData("stopped", "stop")]
     [InlineData("planned", "plan")]
+    [InlineData("shred", "shred")]
+    [InlineData("sled", "sled")]
     public void Stem_PastTense_ReturnsBase(string input, string expected)
         => Assert.Equal(expected, _stemmer.Stem(input));
 

@@ -44,8 +44,8 @@ public class AccentFoldingFilterTests
     /// Tests that tokens already containing only ASCII characters are left unchanged,
     /// and the original string reference is preserved (no unnecessary new allocations).
     /// </summary>
-    [Fact(DisplayName = "Apply: ASCII-only tokens remain unchanged and keep original reference")]
-    public void Apply_AsciiTokens_UnchangedReferences()
+    [Fact(DisplayName = "Apply: ASCII-only tokens remain unchanged")]
+    public void Apply_AsciiTokens_AreUnchanged()
     {
         // Arrange
         var original = "hello";
@@ -57,7 +57,7 @@ public class AccentFoldingFilterTests
         tokens.Clear();
         tokens.AddRange(matSink.Tokens);
 
-        // Assert — original reference returned when no change needed
+        // Assert
         Assert.Equal(original, tokens[0].Text);
     }
 

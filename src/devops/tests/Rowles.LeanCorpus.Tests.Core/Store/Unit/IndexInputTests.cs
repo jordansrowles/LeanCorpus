@@ -301,7 +301,7 @@ public sealed class IndexInputTests : IDisposable
     [Fact(DisplayName = "IndexInput: ReadLengthPrefixedString Decodes BinaryWriter String")]
     public void ReadLengthPrefixedString_DecodesString()
     {
-        const string text = "hello";
+        const string text = "hello, žluťoučký kůň 東京 \U0001F600";
         using var ms = new MemoryStream();
         using (var bw = new BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true))
             bw.Write(text);

@@ -94,6 +94,8 @@ public sealed class IndexWriterVectorImportAuditTests : IDisposable
             filesBeforeImport.OrderBy(static name => name, StringComparer.Ordinal),
             targetDirectory.ListAll().OrderBy(static name => name, StringComparer.Ordinal));
         writer.AddDocument(CreateVectorDocument([0f, 1f, 0f], "unpoisoned target registry"));
+        // The registry has the length of this vector, not of either one in the refused source.
+        Assert.Throws<ArgumentException>(() => writer.AddDocument(CreateVectorDocument([1f, 0f], "of two")));
         writer.Commit();
 
         using var searcher = new IndexSearcher(targetDirectory);

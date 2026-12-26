@@ -84,8 +84,7 @@ public sealed class SearcherManagerChaosTests : IClassFixture<ChaosDirectoryFixt
         mgr.MaybeRefresh();
         long after2 = mgr.ConsecutiveRefreshFailures;
 
-        Assert.True(after1 > 0);
-        Assert.True(after2 > after1, $"Expected counter to grow: after1={after1}, after2={after2}");
+        Assert.Equal((1, 2), (after1, after2));
     }
 
     [Fact(DisplayName = "SearcherManager: a refresh with no new commit opens and reads no file")]

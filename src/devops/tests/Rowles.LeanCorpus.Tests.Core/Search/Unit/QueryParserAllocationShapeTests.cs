@@ -18,6 +18,8 @@ public sealed class QueryParserAllocationShapeTests
 
         Assert.Equal(2, tokens.Count);
         Assert.True(tokens[0].IsSourceBackedValue);
+        var text = typeof(QueryToken).GetField("_materialisedValue", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        Assert.All(tokens, token => Assert.Null(text.GetValue(token)));
         Assert.Equal(new QuerySourceSpan(0, 5), tokens[0].SourceSpan);
         Assert.Equal("quick", tokens[0].Value);
         Assert.True(tokens[0].IsSourceBackedValue);

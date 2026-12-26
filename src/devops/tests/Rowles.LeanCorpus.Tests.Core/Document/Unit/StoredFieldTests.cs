@@ -113,8 +113,7 @@ public sealed class StoredFieldTests
         Assert.Equal("price", f.Name);
         Assert.True(f.IsStored);
         Assert.False(f.IsIndexed);
-        // Just verify it round-trips to a non-empty string
-        Assert.False(string.IsNullOrEmpty(f.Value));
+        Assert.Equal("3.14", f.Value);
     }
 
     /// <summary>

@@ -58,7 +58,10 @@ public sealed class AnalysisTests
     {
         var filter = new LowercaseFilter();
         char[] buffer = "Hello WORLD FoO".ToCharArray();
+        filter.Apply("WARM UP".ToCharArray().AsSpan());
+        long before = GC.GetAllocatedBytesForCurrentThread();
         filter.Apply(buffer.AsSpan());
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
         Assert.Equal("hello world foo", new string(buffer));
     }
 

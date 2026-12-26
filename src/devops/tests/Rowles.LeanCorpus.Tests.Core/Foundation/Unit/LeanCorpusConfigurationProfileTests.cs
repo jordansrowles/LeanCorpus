@@ -11,6 +11,8 @@ public sealed class LeanCorpusConfigurationProfileTests
     {
         RunWithRestoredDefaults(() =>
         {
+            var writerBefore = new IndexWriterConfig();
+            var managerBefore = new SearcherManagerConfig();
             LeanCorpusConfigurationProfile shared = LeanCorpusConfigurationProfile.Create(options =>
             {
                 options.IndexWriter.RamBufferSizeMB = 96;
@@ -27,8 +29,11 @@ public sealed class LeanCorpusConfigurationProfileTests
             Assert.Equal(TimeSpan.FromSeconds(5), audit.CreateSearcherManagerConfig().RefreshInterval);
 
             // Nothing was published process-wide.
-            Assert.NotEqual(96, new IndexWriterConfig().RamBufferSizeMB);
-            Assert.NotEqual(TimeSpan.FromSeconds(5), new SearcherManagerConfig().RefreshInterval);
+            var writerAfter = new IndexWriterConfig();
+            Assert.Equal((writerBefore.RamBufferSizeMB, writerBefore.IndexingConcurrency, writerBefore.DurableCommits),
+                (writerAfter.RamBufferSizeMB, writerAfter.IndexingConcurrency, writerAfter.DurableCommits));
+            Assert.Equal(managerBefore.RefreshInterval, new SearcherManagerConfig().RefreshInterval);
+            Assert.NotEqual(96, writerAfter.RamBufferSizeMB);
         });
     }
 

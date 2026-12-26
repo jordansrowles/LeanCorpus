@@ -51,6 +51,13 @@ public sealed class SearchAnalyticsTests : IClassFixture<TestDirectoryFixture>
         var events = analytics.GetRecentEvents(10);
         Assert.Equal(2, events.Count);
         Assert.All(events, e => Assert.Equal("TermQuery", e.QueryType));
+        Assert.All(events, static e =>
+        {
+            Assert.Equal(1, e.TotalHits);
+            Assert.False(string.IsNullOrEmpty(e.Query));
+            Assert.InRange(e.ElapsedMs, 0, 60_000);
+            Assert.InRange(e.Timestamp, DateTime.UtcNow.AddMinutes(-5), DateTime.UtcNow);
+        });
     }
 
     /// <summary>

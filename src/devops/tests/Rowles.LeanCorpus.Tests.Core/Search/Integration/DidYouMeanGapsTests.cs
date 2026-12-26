@@ -126,6 +126,6 @@ public sealed class DidYouMeanGapsTests : IDisposable
             ("searches", 1)
         ]);
         var suggestions = DidYouMeanSuggester.Suggest(index, "search");
-        Assert.NotEmpty(suggestions);
+        Assert.Equal(["searcher", "searches"], suggestions.Select(static suggestion => suggestion.Term).Order(StringComparer.Ordinal));
     }
 }

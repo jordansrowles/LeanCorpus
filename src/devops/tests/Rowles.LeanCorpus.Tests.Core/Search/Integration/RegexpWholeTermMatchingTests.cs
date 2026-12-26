@@ -184,4 +184,29 @@ public sealed class RegexpWholeTermMatchingTests : IClassFixture<TestDirectoryFi
         static System.Reflection.MethodInfo Route(string name)
             => typeof(IndexSearcher).GetMethod(name, System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
     }
+
+    [Theory(DisplayName = "Regexp: A pattern takes the prefix or the contains route when it has the literal for it")]
+    [InlineData("gov.*", "gov", null)]
+    [InlineData("gov.*ment", "gov", null)]
+    [InlineData("^gov.*$", "gov", null)]
+    [InlineData("gov", "gov", null)]
+    [InlineData("gov+", "go", null)]
+    [InlineData("ab*c", "a", null)]
+    [InlineData("a\\d", "a", null)]
+    [InlineData("a\\.b", "a.b", null)]
+    [InlineData("car|cat", null, null)]
+    [InlineData("\\w+ment", null, null)]
+    [InlineData(".*", null, null)]
+    [InlineData(".*ment", null, null)]
+    [InlineData(".*nation.*", null, "nation")]
+    [InlineData(".*(nation).*", null, null)]
+    [InlineData(".*na.ion.*", null, null)]
+    [InlineData(".*nat\nion.*", null, null)]
+    public void Regexp_RouteSelection_FindsTheLiteral(string pattern, string? prefix, string? contained)
+    {
+        Assert.Equal(prefix is not null, IndexSearcher.TryGetRegexLiteralPrefix(pattern, out string foundPrefix));
+        Assert.Equal(prefix ?? string.Empty, foundPrefix);
+        Assert.Equal(contained is not null, IndexSearcher.TryGetSimpleContainsRegexLiteral(pattern, out string foundLiteral));
+        Assert.Equal(contained ?? string.Empty, foundLiteral);
+    }
 }

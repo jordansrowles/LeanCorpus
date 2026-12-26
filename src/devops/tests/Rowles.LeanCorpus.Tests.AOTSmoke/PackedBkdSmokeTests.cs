@@ -229,8 +229,16 @@ public sealed class PackedBkdSmokeTests
                 bounds => Assert.Equal("bounds", bounds.Name));
             Assert.Equal(1, Assert.IsType<AggregationResult>(aggregations[0]).Count);
             Assert.Equal(1, Assert.IsType<GeoDistanceAggregationResult>(aggregations[1]).Buckets[0].DocumentCount);
-            Assert.Equal(1, Assert.IsType<GeoCentroidAggregationResult>(aggregations[2]).ContributingDocumentCount);
-            Assert.Equal(1, Assert.IsType<GeoBoundsAggregationResult>(aggregations[3]).ContributingDocumentCount);
+            var centre = Assert.IsType<GeoCentroidAggregationResult>(aggregations[2]);
+            Assert.Equal(1, centre.ContributingDocumentCount);
+            Assert.InRange(centre.Centroid!.Value.Latitude, -0.001, 0.001);
+            // The polygon lies over the date line, so its middle is at 180 degrees, east or west.
+            Assert.InRange(Math.Abs(centre.Centroid.Value.Longitude), 179.999, 180);
+            var box = Assert.IsType<GeoBoundsAggregationResult>(aggregations[3]);
+            Assert.Equal(1, box.ContributingDocumentCount);
+            Assert.True(box.Bounds!.Value.CrossesDateline);
+            Assert.InRange(box.Bounds.Value.West, 169.999, 170.001);
+            Assert.InRange(box.Bounds.Value.East, -170.001, -169.999);
         }
         finally
         {

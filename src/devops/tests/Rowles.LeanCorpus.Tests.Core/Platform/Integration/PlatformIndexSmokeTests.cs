@@ -40,6 +40,10 @@ public sealed class PlatformIndexSmokeTests
                 var alphaTags = searcher.Search(new PrefixQuery("tag", "alpha-"), 10, TestContext.Current.CancellationToken);
                 Assert.Equal(["doc-1", "doc-2", "doc-4"], GetIds(searcher, alphaTags));
             }
+
+            // Linux lets a mapped file be deleted, so look for the mapping itself.
+            if (OperatingSystem.IsLinux())
+                Assert.DoesNotContain(Path.GetFileName(root), File.ReadAllText("/proc/self/maps"), StringComparison.Ordinal);
         }
         finally
         {

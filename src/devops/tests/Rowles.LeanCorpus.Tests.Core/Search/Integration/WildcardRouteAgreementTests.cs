@@ -79,14 +79,14 @@ public sealed class WildcardRouteAgreementTests : IDisposable
         var terms = reader.GetTermsMatching("word\0", pattern).Select(static match => match.Term[5..]).Order(StringComparer.Ordinal).ToArray();
         var offsets = reader.GetTermOffsetsMatching("word\0", pattern);
         Assert.Equal(expected, terms);
-        Assert.Equal(expected.Length, offsets.Count);
+        Assert.Equal(reader.GetTermsMatching("word\0", pattern).Select(static match => match.Offset).Order(), offsets.Order());
 
         var (prefix, suffix) = WildcardPattern.SplitLeadingLiteral(pattern);
         if (prefix.Length > 0)
         {
             var narrowed = reader.GetTermsMatchingWithPrefix("word", prefix, suffix).Select(static match => match.Term[5..]).Order(StringComparer.Ordinal).ToArray();
             Assert.Equal(expected, narrowed);
-            Assert.Equal(expected.Length, reader.GetTermOffsetsMatchingWithPrefix("word", prefix, suffix).Count);
+            Assert.Equal(offsets.Order(), reader.GetTermOffsetsMatchingWithPrefix("word", prefix, suffix).Order());
         }
     }
 

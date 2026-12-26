@@ -71,6 +71,10 @@ public class VectorGraphSmokeTests : IClassFixture<IndexSmokeFixture>
                 var hits = searcher.Search(new VectorQuery("embedding", vectors[q * 50], topK: 5), 5, TestContext.Current.CancellationToken);
                 Assert.Equal(5, hits.ScoreDocs.Length);
                 Assert.InRange(hits.ScoreDocs[0].Score, 0.999f, 1.001f);
+                // The other hits are of the same cluster as the query, which one in twelve documents is.
+                Assert.Equal((q * 50).ToString(System.Globalization.CultureInfo.InvariantCulture), searcher.GetStoredFields(hits.ScoreDocs[0].DocId)["id"][0]);
+                Assert.All(hits.ScoreDocs, hit => Assert.Equal(q * 50 % 12,
+                    int.Parse(searcher.GetStoredFields(hit.DocId)["id"][0], System.Globalization.CultureInfo.InvariantCulture) % 12));
             }
 
             var snapshot = metrics.GetSnapshot();

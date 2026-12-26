@@ -24,7 +24,7 @@ internal sealed record StrykerArea(string Name, string TestProject, string Proje
         "LazySegmentReaderTests.Constructor_ManyMinimalSegments_LoadsNoHeavyReaderStates",
         "MetadataClassificationTests.Test_source_folder_matches_its_area_and_category",
         "SegmentMergerTests.ForceMerge_KeepsTermsMatchingMoreThan4096Blocks",
-        "BkdSearchBench.NumericRange_Versus_LinearScan",
+        "BkdSearchBench.NumericRange_NarrowAndOpen_PrintsTimes",
         "MergeConcurrencyTests.Cascade_DoesNotDeadlockWithFrequentCommits",
         "DwptTests.DwptPool_ConcurrentProducersOverBudget_DoNotFlushNearEmptySegments",
         "PhysicalIndexRuntimeProcessTests.SeparateProcessCannotOpenTheWriterUntilTerminalClose",

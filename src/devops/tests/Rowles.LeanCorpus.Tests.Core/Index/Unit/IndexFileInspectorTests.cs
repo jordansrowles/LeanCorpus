@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Tests.Core.Infrastructure.Chaos.Storage;
 using Rowles.LeanCorpus.Codecs;
 using Rowles.LeanCorpus.Index;
 using Rowles.LeanCorpus.Codecs.CodecKit.Formats;
@@ -8,7 +9,7 @@ namespace Rowles.LeanCorpus.Tests.Core.Index;
 [Area(TestArea.Index)]
 public sealed class IndexFileInspectorTests : IDisposable
 {
-    private readonly string _dir = RepositoryTemporaryStorage.NewPath("tests", "ll-ifi-");
+    private readonly string _dir = RepositoryTemporaryStorage.NewPath("chaos", "ll-ifi-");
 
     public IndexFileInspectorTests() => Directory.CreateDirectory(_dir);
 
@@ -139,7 +140,7 @@ public sealed class IndexFileInspectorTests : IDisposable
     // -------------------------------------------------------------------------
 
     [Fact]
-    public void CheckCodecHeader_FileLocked_AddsInvalidCodecMagicIssue()
+    public void CheckCodecHeader_FileThatCannotBeOpened_AddsInvalidCodecMagicIssue()
     {
         var filePath = Path.Combine(_dir, "seg_0.dic");
         // Write a minimal CodecKit file with version then truncate (no VarInt body length).
@@ -152,8 +153,8 @@ public sealed class IndexFileInspectorTests : IDisposable
 
         var result = new IndexCheckResult();
 
-        // Lock the file to force an IOException when CheckCodecHeader opens it.
-        using var lockHandle = new FileStream(filePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        // The open fails with a message of its own; the truncated content would give another.
+        using var faults = new StorageFaultPlan(_dir, new StorageRule(FileOperation.Open, StorageEffect.Locked, ".dic"));
 
         IndexFileInspector.CheckCodecHeader(
             filePath,
@@ -165,5 +166,6 @@ public sealed class IndexFileInspectorTests : IDisposable
 
         Assert.Single(result.DetailedIssues);
         Assert.Equal(IndexCheckIssueCodes.InvalidCodecMagic, result.DetailedIssues[0].Code);
+        Assert.True(faults.HitCount(0) > 0);
     }
 }

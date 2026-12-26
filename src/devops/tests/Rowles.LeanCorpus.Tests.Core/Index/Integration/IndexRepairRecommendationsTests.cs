@@ -16,7 +16,11 @@ public sealed class IndexRepairRecommendationsTests
             .Where(static item => item.Code != IndexCheckIssueCodes.LegacyIssue);
 
         foreach (var (name, code) in codes)
-            Assert.NotEmpty(IndexRepairRecommendations.ForIssue(code));
+        {
+            var actions = IndexRepairRecommendations.ForIssue(code);
+            Assert.True(actions.Count > 0, name);
+            Assert.All(actions, action => Assert.True(action.Length > 20 && action.EndsWith('.'), $"{name}: '{action}'"));
+        }
     }
 
     [Fact]

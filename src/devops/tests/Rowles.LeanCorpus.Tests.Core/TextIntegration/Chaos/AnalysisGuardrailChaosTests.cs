@@ -59,5 +59,10 @@ FLAG long
         var exception = Record.Exception(() => writer.AddDocument(document));
 
         Assert.IsType<TokenBudgetExceededException>(exception);
+        // The two words alone are within the budget.
+        config.DefaultAnalyser = new Analyser(new UrlEmailTokeniser(), new LowercaseFilter());
+        using var plainDirectory = new MMapDirectory(Path.Combine(_fixture.Path, "analysis_budget_plain"));
+        using var plain = new IndexWriter(plainDirectory, config);
+        plain.AddDocument(document);
     }
 }

@@ -37,6 +37,14 @@ public sealed class IndexSortPostingScratchTests
         Assert.True(positionPool.RentCount > 1);
         Assert.True(payloadPool.RentCount > 1);
 
+        // What was there before a buffer grew is still there.
+        for (int i = 0; i < 300; i++)
+        {
+            Assert.Equal((300 - i, i, 1), (scratch.Docs[i].NewDocId, scratch.Docs[i].PositionStart, scratch.Docs[i].PositionCount));
+            Assert.Equal((i, 2 * i, 2), (scratch.Positions[i].Position, scratch.Positions[i].PayloadOffset, scratch.Positions[i].PayloadLength));
+            Assert.Equal(((byte)i, (byte)i), (scratch.PayloadBytes[2 * i], scratch.PayloadBytes[2 * i + 1]));
+        }
+
         scratch.Reset();
         Assert.Equal(0, scratch.DocCount);
         Assert.Equal(0, scratch.PositionCount);

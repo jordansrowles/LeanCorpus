@@ -326,6 +326,7 @@ public sealed class LanguagePackIntegrationTests : IClassFixture<TestDirectoryFi
         string path = Path.Combine(SubDir("codec-file"), "fixture.jlc");
         File.WriteAllBytes(path, LexiconFixtures.Codec("ko"));
 
+        Assert.Equal("IndexInputStorage", LexiconStorage.OpenFile(path).GetType().Name);
         var lexicon = LanguageLexicon.FromFile("ko", path);
         var sink = new MaterialisingTokenSink();
         AnalyserFactory.CreateWithLexicon("ko", lexicon).Analyse("가곡역에서 친구를", sink);

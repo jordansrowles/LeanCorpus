@@ -171,7 +171,9 @@ public sealed class IndexOpenGuardTests : IClassFixture<TestDirectoryFixture>
     {
         var dir = new MMapDirectory(SubDir(nameof(EnsureNoBlockingMigration_UnsafeMode_SkipsCheck)));
 
-        // Should not throw regardless of migration state.
+        File.WriteAllText(Path.Combine(dir.DirectoryPath, IndexMigrationRecovery.MarkerFileName), "damaged");
+        Assert.Throws<InvalidDataException>(() => IndexOpenGuard.EnsureNoBlockingMigration(dir, IndexOpenCompatibilityMode.Strict));
+
         IndexOpenGuard.EnsureNoBlockingMigration(dir, IndexOpenCompatibilityMode.UnsafeIgnoreCompatibility);
     }
 

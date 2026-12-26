@@ -136,9 +136,8 @@ public sealed class HnswFilteredTests : IClassFixture<TestDirectoryFixture>
             filter: new TermQuery("tag", "rare"));
 
         var results = searcher.Search(query, 5, TestContext.Current.CancellationToken);
-        Assert.True(results.TotalHits > 0);
-        Assert.True(results.TotalHits <= 2);
-        Assert.Equal(5, results.ScoreDocs[0].DocId);
+        Assert.Equal(2, results.TotalHits);
+        Assert.Equal([5, 42], results.ScoreDocs.Select(static hit => hit.DocId));
 
         var metrics = searcherMetrics.GetSnapshot();
         Assert.Equal(0, metrics.HnswSearchCount);

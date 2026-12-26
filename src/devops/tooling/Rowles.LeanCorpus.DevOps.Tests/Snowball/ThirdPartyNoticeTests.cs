@@ -9,7 +9,7 @@ public sealed class ThirdPartyNoticeTests
     [Theory]
     [InlineData("src/core/Rowles.Text/Rowles.Text.csproj")]
     [InlineData("src/core/Rowles.LeanCorpus/Rowles.LeanCorpus.csproj")]
-    public void PackagesThatCompileSnowballCodePackTheNotice(string project)
+    public void ProjectsThatCompileSnowballCodeListTheNoticeForTheirPackage(string project)
     {
         string root = SnowballTransformTests.FindRepositoryRoot();
         string content = File.ReadAllText(Path.Combine(root, project.Replace('/', Path.DirectorySeparatorChar)));

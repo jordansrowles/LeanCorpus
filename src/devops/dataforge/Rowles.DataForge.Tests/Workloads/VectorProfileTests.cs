@@ -105,7 +105,8 @@ public sealed class VectorProfileTests
             for (var member = 1; member < 16; member++)
             {
                 var changed = Enumerable.Range(0, 64)
-                    .Where(dimension => records[first].Vector[dimension] != records[first + member].Vector[dimension])
+                    .Where(dimension => BitConverter.SingleToInt32Bits(records[first].Vector[dimension]) !=
+                        BitConverter.SingleToInt32Bits(records[first + member].Vector[dimension]))
                     .ToArray();
                 Assert.Equal([member], changed);
             }
