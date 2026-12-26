@@ -50,8 +50,14 @@ public sealed class MergeDuringLoadTests(TestDirectoryFixture fixture) : IClassF
         writer.WaitForMerges();
         for (int id = 30; id < 600; id++)
             writer.AddDocument(Document(id));
-        Assert.True(SpinWait.SpinUntil(() => writer.UnpublishedMergeOutputs.Count > 0, TimeSpan.FromSeconds(30)));
-        writer.WaitForMerges();
+        Assert.True(SpinWait.SpinUntil(() =>
+        {
+            // The last flushes can start merges too, and those delete files while they are copied below.
+            if (!AllWritten(writer))
+                return false;
+            writer.WaitForMerges();
+            return writer.UnpublishedMergeOutputs.Count > 0;
+        }, TimeSpan.FromSeconds(30)));
 
         // A process that stopped here would leave exactly this folder.
         using (var stopped = NewDirectory())
