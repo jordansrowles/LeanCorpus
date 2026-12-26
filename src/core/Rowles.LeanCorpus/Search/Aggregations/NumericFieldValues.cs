@@ -60,19 +60,19 @@ internal static class NumericFieldValues
         NumericFieldAccessor? resolved = null;
         foreach (var reader in readers)
         {
-            bool fieldIsPresent = reader.Info.FieldNames.Contains(fieldName, StringComparer.Ordinal);
-            bool hasNumeric = reader.HasNumericField(fieldName);
-            if (!fieldIsPresent && !hasNumeric)
-                continue;
-
-            if (!hasNumeric)
+            // One pin covers every question about the segment, instead of a read lease for each.
+            var current = reader.WithQueryPin(fieldName, static (pinned, field) => DetermineSegmentAccessor(pinned, field));
+            if (current is null)
+            {
+                if (!reader.Info.FieldNames.Contains(fieldName, StringComparer.Ordinal))
+                    continue;
                 throw new InvalidOperationException(
                     $"Numeric field '{fieldName}' has an incompatible non-numeric representation in segment '{reader.Info.SegmentId}'.");
+            }
 
-            var current = DetermineSegmentAccessor(reader, fieldName);
             if (resolved is null)
                 resolved = current;
-            else if (resolved.Value != current)
+            else if (resolved.Value != current.Value)
                 throw new InvalidOperationException(
                     $"Numeric field '{fieldName}' has incompatible DocValues representations across segments.");
         }
@@ -80,19 +80,22 @@ internal static class NumericFieldValues
         return resolved ?? default;
     }
 
-    private static NumericFieldAccessor DetermineSegmentAccessor(SegmentReader reader, string fieldName)
+    /// <summary>Returns how a segment holds the numbers of a field, or null when it has none.</summary>
+    private static NumericFieldAccessor? DetermineSegmentAccessor(SegmentReader reader, string fieldName)
     {
-        bool hasInt64 = reader.HasSortedInt64DocValues(fieldName) || reader.HasInt64Index(fieldName) || reader.HasInt64DocValues(fieldName);
-        bool hasDouble = reader.HasSortedNumericDocValues(fieldName) || reader.HasNumericIndex(fieldName) || reader.HasNumericDocValues(fieldName);
+        bool hasSortedInt64 = reader.HasSortedInt64DocValues(fieldName);
+        bool hasSortedDouble = reader.HasSortedNumericDocValues(fieldName);
+        bool hasInt64 = hasSortedInt64 || reader.HasInt64Index(fieldName) || reader.HasInt64DocValues(fieldName);
+        bool hasDouble = hasSortedDouble || reader.HasNumericIndex(fieldName) || reader.HasNumericDocValues(fieldName);
         // A merge can put both in one segment. Reading only one of them would leave documents out without a word.
         if (hasInt64 && hasDouble)
             throw new InvalidOperationException(
                 $"Numeric field '{fieldName}' has both Int64 and floating-point values in segment '{reader.Info.SegmentId}'.");
 
         // Sorted-numeric takes priority because it is the multi-value form.
-        if (reader.HasSortedNumericDocValues(fieldName))
+        if (hasSortedDouble)
             return new NumericFieldAccessor(IsInt64: false, IsSortedNumeric: true, IsSingleNumeric: false);
-        if (reader.HasSortedInt64DocValues(fieldName))
+        if (hasSortedInt64)
             return new NumericFieldAccessor(IsInt64: true, IsSortedNumeric: true, IsSingleNumeric: false);
 
         if (hasInt64)
@@ -100,7 +103,7 @@ internal static class NumericFieldValues
         if (hasDouble)
             return new NumericFieldAccessor(IsInt64: false, IsSortedNumeric: false, IsSingleNumeric: true);
 
-        throw new InvalidOperationException($"Numeric field '{fieldName}' has no readable numeric representation.");
+        return null;
     }
 
     public static bool TryRead(
@@ -126,12 +129,9 @@ internal static class NumericFieldValues
         out NumericFieldAccessor segmentAccessor)
     {
         // One query pin covers the several facade lookups below instead of a read lease each.
-        var resolved = reader.WithQueryPin(fieldName, static (pinned, field) =>
-            pinned.HasNumericField(field)
-                ? (HasValues: true, Accessor: ResolveFieldAccessor(field, [pinned]))
-                : (HasValues: false, Accessor: default(NumericFieldAccessor)));
-        segmentAccessor = resolved.Accessor;
-        if (!resolved.HasValues)
+        var resolved = reader.WithQueryPin(fieldName, static (pinned, field) => DetermineSegmentAccessor(pinned, field));
+        segmentAccessor = resolved.GetValueOrDefault();
+        if (resolved is null)
             return false;
 
         // Segment layouts may legitimately differ when old and new segments coexist.
