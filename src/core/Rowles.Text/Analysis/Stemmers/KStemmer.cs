@@ -342,8 +342,8 @@ public sealed class KStemmer : IShareableSpanStemmer
         if (!s_lastLetters.Contains(lowered[^1]))
             return len;
 
-        // A word of the lexicon is its own stem. Words such as "corpus" are left alone by the conditions of the rules.
-        if (_lexicon.ContainsPreLowered(lowered))
+        // A word of the lexicon is its own stem. Some words only look like a form of another one, and a small lexicon may lack them.
+        if (_lexicon.ContainsPreLowered(lowered) || ProtectedWords.GetAlternateLookup<ReadOnlySpan<char>>().Contains(lowered))
             return len;
 
         return ApplyRulesCore(output, len);
