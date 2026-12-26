@@ -1,5 +1,7 @@
 using System.Buffers;
 using Rowles.LeanCorpus.Codecs.CodecKit;
+using Rowles.LeanCorpus.Codecs.CodecKit.Checksum;
+using Rowles.LeanCorpus.Codecs.CodecKit.Checksum.Providers;
 using Rowles.LeanCorpus.Codecs.CodecKit.Codecs;
 using Rowles.LeanCorpus.Codecs.CodecKit.Exceptions;
 
@@ -138,42 +140,38 @@ public sealed class CodecExtensionsTests
     [Fact(DisplayName = "CodecExtensions: Decode from byte[] with explicit options parameter works")]
     public void Decode_ByteArray_WithOptions()
     {
-        var options = new CodecOptions { MaxNestingDepth = 5 };
-        int value = 42;
-        byte[] encoded = Codec.Int32LE.EncodeToArray(value);
-        int decoded = Codec.Int32LE.Decode(encoded, options);
-        Assert.Equal(value, decoded);
+        var codec = Prefixed(Prefixed(Codec.UInt8));
+
+        Assert.Equal(9, codec.Decode((byte[])[2, 1, 9], new CodecOptions { MaxNestingDepth = 2 }));
+        Assert.Throws<LimitExceededException>(() => codec.Decode((byte[])[2, 1, 9], new CodecOptions { MaxNestingDepth = 1 }));
     }
 
     [Fact(DisplayName = "CodecExtensions: Decode from byte[] with explicit registry parameter works")]
     public void Decode_ByteArray_WithRegistry()
     {
-        var registry = CodecRegistry.Default;
-        int value = 42;
-        byte[] encoded = Codec.Int32LE.EncodeToArray(value);
-        int decoded = Codec.Int32LE.Decode(encoded, registry: registry);
-        Assert.Equal(value, decoded);
+        var codec = Codec.WithChecksum(Codec.UInt8, OwnChecksum, ChecksumPlacement.Trailer);
+
+        Assert.Equal(9, codec.Decode((byte[])[9, 0x77], registry: WithOwnChecksum()));
+        Assert.ThrowsAny<CodecException>(() => codec.Decode((byte[])[9, 0x77]));
     }
 
     [Fact(DisplayName = "CodecExtensions: Decode from byte[] with both options and registry works")]
     public void Decode_ByteArray_WithOptionsAndRegistry()
     {
-        var options = new CodecOptions { MaxNestingDepth = 10 };
-        var registry = CodecRegistry.Default;
-        int value = 42;
-        byte[] encoded = Codec.Int32LE.EncodeToArray(value);
-        int decoded = Codec.Int32LE.Decode(encoded, options, registry);
-        Assert.Equal(value, decoded);
+        var codec = Prefixed(Prefixed(Codec.WithChecksum(Codec.UInt8, OwnChecksum, ChecksumPlacement.Trailer)));
+
+        Assert.Equal(9, codec.Decode((byte[])[3, 2, 9, 0x77], new CodecOptions { MaxNestingDepth = 5 }, WithOwnChecksum()));
+        Assert.Throws<LimitExceededException>(() => codec.Decode((byte[])[3, 2, 9, 0x77], new CodecOptions { MaxNestingDepth = 1 }, WithOwnChecksum()));
     }
 
     [Fact(DisplayName = "CodecExtensions: EncodeToArray with explicit options works")]
     public void EncodeToArray_WithOptions()
     {
-        var options = new CodecOptions { MaxNestingDepth = 3 };
-        int value = 100;
-        byte[] encoded = Codec.Int32LE.EncodeToArray(value, options);
-        Assert.Equal(4, encoded.Length);
-        Assert.Equal(100, BitConverter.ToInt32(encoded));
+        var seen = new List<int>();
+        var codec = new OptionsProbe(seen);
+
+        Assert.Equal([100], codec.EncodeToArray((byte)100, new CodecOptions { MaxNestingDepth = 3 }));
+        Assert.Equal([3], seen);
     }
 
     // ═══════════════════════════════════════════════════
@@ -235,5 +233,31 @@ public sealed class CodecExtensionsTests
         byte[] encoded = Codec.Float64LE.EncodeToArray(value);
         Assert.Equal(value, Codec.Float64LE.Decode(encoded));
         Assert.Equal(value, Codec.Float64LE.Decode(new ReadOnlySequence<byte>(encoded)));
+    }
+
+    private static readonly ChecksumAlgorithmId OwnChecksum = new("test.constant");
+
+    private static ICodec<byte> Prefixed(ICodec<byte> inner)
+        => Codec.LengthPrefixed(Codec.UInt8.Map(static n => (int)n, static n => (byte)n), inner, TrailingDataPolicy.Allow);
+
+    private static CodecRegistry WithOwnChecksum() => CodecRegistry.Default.WithChecksum(OwnChecksum, new ConstantChecksum());
+
+    private sealed class ConstantChecksum : IChecksumProvider
+    {
+        public int ChecksumByteLength => 1;
+        public byte[] Compute(ReadOnlySequence<byte> data) => [0x77];
+        public bool Verify(ReadOnlySequence<byte> data, ReadOnlySpan<byte> checksum) => checksum.SequenceEqual<byte>([0x77]);
+    }
+
+    /// <summary>Writes a byte and keeps the nesting depth that it was allowed.</summary>
+    private sealed class OptionsProbe(List<int> seen) : ICodec<byte>
+    {
+        public byte Decode(ref SequenceReader<byte> reader, CodecContext context) => Codec.UInt8.Decode(ref reader, context);
+
+        public void Encode(byte value, IBufferWriter<byte> writer, CodecContext context)
+        {
+            seen.Add(context.Options.MaxNestingDepth);
+            Codec.UInt8.Encode(value, writer, context);
+        }
     }
 }

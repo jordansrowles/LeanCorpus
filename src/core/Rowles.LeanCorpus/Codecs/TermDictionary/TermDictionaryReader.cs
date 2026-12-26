@@ -36,7 +36,7 @@ internal sealed class TermDictionaryReader : IDisposable
         _input = input;
     }
 
-    /// <summary>Opens a dictionary; throws with a clear "run migrate" hint for older versions.</summary>
+    /// <summary>Opens a dictionary, or throws <see cref="CodecFileException"/> when it is damaged or of another version.</summary>
     public static TermDictionaryReader Open(string filePath)
     {
         return Open(new IndexInput(filePath));
