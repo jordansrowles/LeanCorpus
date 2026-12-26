@@ -98,3 +98,6 @@
 - Highlighters mark the words that a prefix, wildcard or fuzzy query finds, and not only its own text. ([0f675211b](https://github.com/jordansrowles/LeanCorpus/commit/0f675211b))
 - A snippet never cuts an emoji or an accented letter in half, and shows a match that is nearly as long as the snippet. ([0f675211b](https://github.com/jordansrowles/LeanCorpus/commit/0f675211b))
 - Highlighting a short piece of a long text takes far less memory. ([0f675211b](https://github.com/jordansrowles/LeanCorpus/commit/0f675211b))
+- `HtmlStripCharFilter` turns entities such as `&eacute;` and `&#233;` into their characters, keeps a `<` that starts no tag, and reads comments and quoted attribute values as one piece. Before, a text such as `a < b` lost everything after the `<`, and `caf&eacute;` became `caf`. Index text with such markup again. ([aa21d06bf](https://github.com/jordansrowles/LeanCorpus/commit/aa21d06bf))
+- `MappingCharFilter` replaces the longest match, and does not map a replacement again. Before, the result depended on the order of the dictionary. ([aa21d06bf](https://github.com/jordansrowles/LeanCorpus/commit/aa21d06bf))
+- `MetaphoneFilter` gives the right codes for words such as `ghost`, `night`, `school`, `science` and `white`. Index fields that use it again. ([aa21d06bf](https://github.com/jordansrowles/LeanCorpus/commit/aa21d06bf))
