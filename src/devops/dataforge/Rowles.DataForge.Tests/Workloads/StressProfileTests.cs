@@ -54,6 +54,8 @@ public sealed class StressProfileTests
             new Dictionary<string, string> { ["mode"] = "search" });
         var records = profile.Generate(options).Select(static item => (SearchRecord)item.Payload).ToArray();
         var lengths = records.Select(static record => record.Body.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length).ToArray();
+        Assert.Equal(records.Select(static record => record.Body),
+            profile.Generate(options).Select(static item => ((SearchRecord)item.Payload).Body));
         Assert.InRange(lengths.Count(static length => length >= 1_500), 30, 70);
         Assert.InRange(lengths.Count(static length => length is >= 500 and < 1_500), 150, 250);
         Assert.All(records, static record =>

@@ -21,12 +21,14 @@ public sealed class GutenbergCorpusLoaderTests
             Assert.Equal(2, paragraphs.Length);
             Assert.Equal("11-0", paragraphs[0].Id);
             Assert.Equal("Alice's Adventures in Wonderland", paragraphs[0].Title);
-            Assert.DoesNotContain("PROJECT GUTENBERG", paragraphs[0].Body, StringComparison.Ordinal);
+            const string first = "A long opening paragraph with enough text to meet the fifty character paragraph requirement exactly.";
+            const string second = "A second long paragraph with enough text to meet the fifty character paragraph requirement.";
+            Assert.Equal([first, second], paragraphs.Select(static paragraph => paragraph.Body));
 
             var books = GutenbergCorpusLoader.LoadBookTexts(directory);
             Assert.Single(books);
             Assert.Equal("Alice's Adventures in Wonderland", books[0].Title);
-            Assert.DoesNotContain("PROJECT GUTENBERG", books[0].Text, StringComparison.Ordinal);
+            Assert.Equal($"{first}\n\n{second}", books[0].Text.Trim());
         }
         finally
         {

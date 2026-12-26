@@ -59,6 +59,8 @@ public sealed class ExactFloat32ContractTests
             new VectorQueryCase("query", 0, [1f, 0f]), returned, topK: 2);
 
         Assert.False(result.Passed);
+        Assert.True(BenchmarkExactFloat32Quality.Evaluate(records,
+            new VectorQueryCase("query", 0, [1f, 0f]), [new(0, 1), new(1, boundary)], topK: 2).Passed);
     }
 
     [Theory]

@@ -733,7 +733,7 @@ public sealed class CommandLineContractTests
         var exitCode = CommandLineApplication.Run(["test", "-Suite", "core"], output, error, handler);
 
         Assert.Equal(0, exitCode);
-        Assert.Single(handler.Calls);
+        Assert.IsType<TestCommandOptions>(Assert.Single(handler.Calls));
         Assert.Empty(error.ToString());
     }
 

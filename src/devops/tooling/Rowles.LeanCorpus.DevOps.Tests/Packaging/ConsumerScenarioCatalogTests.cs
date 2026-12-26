@@ -37,6 +37,8 @@ public sealed class ConsumerScenarioCatalogTests
         Assert.Equal(6, scenarios.Count);
         Assert.All(scenarios, static scenario => Assert.StartsWith("compression-", scenario.Name, StringComparison.Ordinal));
         Assert.Equal(3, scenarios.Select(static scenario => scenario.PackageId).Distinct(StringComparer.Ordinal).Count());
+        Assert.All(scenarios.GroupBy(static scenario => scenario.PackageId), static package =>
+            Assert.Equal(["net10.0", "net11.0"], package.Select(static scenario => scenario.Framework).Order(StringComparer.Ordinal)));
         Assert.All(scenarios, static scenario => Assert.Equal(["LeanCorpus", scenario.PackageId], scenario.PackageIds));
     }
 
@@ -60,12 +62,12 @@ public sealed class ConsumerScenarioCatalogTests
         var repositoryRoot = FindRepositoryRoot();
         var policy = PackagePolicyReader.Read(Path.Combine(repositoryRoot, ".config/devops/package-policy.json"), repositoryRoot);
         var narrowedText = policy.Packages.Select(entry => entry.PackageId == "Rowles.Text"
-            ? entry with { ExpectedFrameworks = ["net10.0"] }
+            ? entry with { ExpectedFrameworks = ["net11.0"] }
             : entry).ToArray();
 
         var scenarios = ConsumerScenarioCatalog.Create(policy with { Packages = narrowedText }, "all", repositoryRoot);
 
-        Assert.Equal("net10.0", Assert.Single(scenarios, static scenario => scenario.PackageId == "Rowles.Text").Framework);
+        Assert.Equal("net11.0", Assert.Single(scenarios, static scenario => scenario.PackageId == "Rowles.Text").Framework);
     }
 
     private static string FindRepositoryRoot()

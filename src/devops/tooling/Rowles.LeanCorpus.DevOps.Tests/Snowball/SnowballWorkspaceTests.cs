@@ -68,12 +68,15 @@ public sealed class SnowballWorkspaceTests
         string versions = File.ReadAllText(copy.VersionsPath);
         string identities = Path.Combine(copy.GeneratedRoot, SnowballWorkspace.IdentitiesFile);
         File.WriteAllText(identities, "// placeholder\n");
+        string checkedIn = new SnowballWorkspace(SnowballTransformTests.FindRepositoryRoot()).GeneratedRoot;
 
         var written = copy.WriteCodeOnly();
 
         Assert.Equal(9, written.Count);
         Assert.DoesNotContain(SnowballWorkspace.IdentitiesFile, written);
-        Assert.All(written, name => Assert.True(File.Exists(Path.Combine(copy.GeneratedRoot, name))));
+        Assert.All(written, name => Assert.Equal(
+            File.ReadAllText(Path.Combine(checkedIn, name)).ReplaceLineEndings("\n"),
+            File.ReadAllText(Path.Combine(copy.GeneratedRoot, name)).ReplaceLineEndings("\n")));
         Assert.Equal(versions, File.ReadAllText(copy.VersionsPath));
         Assert.Equal("// placeholder\n", File.ReadAllText(identities));
     }

@@ -87,6 +87,8 @@ public sealed class ReportServiceTests
         await repository.CommitAsync("FIX: uppercase type", DateTimeOffset.UtcNow.AddDays(-1));
         await repository.WriteAsync("README.md", "updated\n");
         await repository.CommitAsync("feat: lowercase type", DateTimeOffset.UtcNow);
+        await repository.WriteAsync("README.md", "tidied\n");
+        await repository.CommitAsync("Tidy the readme", DateTimeOffset.UtcNow);
 
         var result = await new ReportService(new ProcessRunner()).GenerateAsync(new ReportRequest
         {
@@ -97,7 +99,7 @@ public sealed class ReportServiceTests
         Assert.Equal(OutcomeKind.Success, result.CommandResult.Outcome);
         var hygiene = result.Document!["report"]!["Git"]!["Hygiene"]!;
         Assert.Equal(2, hygiene["Conventional"]!.GetValue<int>());
-        Assert.Equal(100.0, hygiene["ConventionalPct"]!.GetValue<double>());
+        Assert.Equal(66.7, hygiene["ConventionalPct"]!.GetValue<double>(), 1);
     }
 
     [Fact]

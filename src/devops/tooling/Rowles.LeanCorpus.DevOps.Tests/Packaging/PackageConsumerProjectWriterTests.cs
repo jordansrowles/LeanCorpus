@@ -68,7 +68,11 @@ public sealed class PackageConsumerProjectWriterTests
 
             Assert.True(new FileInfo(consumer.ProjectPath).Length > 0, scenario.Name);
             Assert.True(new FileInfo(consumer.ProgramPath).Length > 0, scenario.Name);
-            Assert.DoesNotContain("PACKAGE_REFERENCES", File.ReadAllText(consumer.ProjectPath), StringComparison.Ordinal);
+            string project = File.ReadAllText(consumer.ProjectPath);
+            foreach (string placeholder in new[] { "PACKAGE_REFERENCES", "SDK_NAME", "FRAMEWORK", "EXTRA_PROPERTIES" })
+                Assert.DoesNotContain(placeholder, project, StringComparison.Ordinal);
+            Assert.Contains($"<TargetFramework>{scenario.Framework}</TargetFramework>", project, StringComparison.Ordinal);
+            Assert.All(scenario.PackageIds, id => Assert.Contains($"\"{id}\"", project, StringComparison.Ordinal));
         }
     }
 

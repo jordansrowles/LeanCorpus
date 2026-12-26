@@ -446,9 +446,25 @@ public sealed class RepositoryDocumentationImporterTests
               ]
             }
             """);
+        CopyRun("run-0", "Passed", "2026-01-01T03:04:05Z", "aaaaaaaaaaaaaaaa");
+        CopyRun("run-8", "Failed", "2026-01-03T03:04:05Z", "bbbbbbbbbbbbbbbb");
+        CopyRun("run-9", "Passed", "2025-12-31T03:04:05Z", "cccccccccccccccc");
 
         var result = new BenchmarkDocumentationGenerator().Generate(runs, output,
             Path.Combine(chartDirectory, "chart.umd.js"), chartScript, LoadConfiguration());
+
+        void CopyRun(string name, string status, string completed, string commit)
+        {
+            foreach (string file in Directory.GetFiles(run, "*", SearchOption.AllDirectories))
+            {
+                string copy = Path.Combine(runs, name, Path.GetRelativePath(run, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+                File.WriteAllText(copy, File.ReadAllText(file)
+                    .Replace("\"status\": \"Passed\"", $"\"status\": \"{status}\"", StringComparison.Ordinal)
+                    .Replace("2026-01-02T03:04:05Z", completed, StringComparison.Ordinal)
+                    .Replace("0123456789abcdef", commit, StringComparison.Ordinal));
+            }
+        }
 
         Assert.Equal(3, result.PageCount);
         var page = File.ReadAllText(Path.Combine(output, "query.md"));

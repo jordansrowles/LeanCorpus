@@ -49,10 +49,26 @@ public sealed class VectorProfileTests
         var full = VectorGroundTruth.Compute(records, query, 10);
         var filtered = VectorGroundTruth.Compute(records, query, 10, static ordinal => ordinal % 2 == 0);
         Assert.Equal("cosine", full.Metric);
+        Assert.Equal(Nearest(records, query), full.NeighbourOrdinals);
+        Assert.Equal(Nearest(records.Where(static record => record.Ordinal % 2 == 0), query),
+            filtered.NeighbourOrdinals);
         Assert.Equal(10, full.NeighbourOrdinals.Length);
         Assert.Equal(10, filtered.NeighbourOrdinals.Length);
         Assert.All(filtered.NeighbourOrdinals, static ordinal => Assert.Equal(0, ordinal % 2));
         Assert.Equal(full.NeighbourOrdinals, VectorGroundTruth.Compute(records, query, 10).NeighbourOrdinals);
+
+        static IEnumerable<long> Nearest(IEnumerable<VectorRecord> candidates, VectorQueryCase query) => candidates
+            .OrderByDescending(record =>
+            {
+                double dot = 0, length = 0;
+                for (int i = 0; i < query.Vector.Length; i++)
+                {
+                    dot += (double)record.Vector[i] * query.Vector[i];
+                    length += (double)record.Vector[i] * record.Vector[i];
+                }
+                return dot / Math.Sqrt(length);
+            })
+            .Take(10).Select(static record => (long)record.Ordinal);
     }
 
     [Fact]

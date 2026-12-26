@@ -17,12 +17,14 @@ public sealed class ReleaseBenchmarkPlanTests
             passes.Select(static pass => pass.Label));
         Assert.Equal(passes[0] with { Label = passes[^1].Label }, passes[^1]);
         Assert.Equal("leancorpus-4.1.0", passes[0].BuildKey);
+        Assert.Equal("lucenenet", passes[0].Engine);
     }
 
     [Fact]
     public void All_includes_patch_releases_and_a_list_keeps_release_order()
     {
-        Assert.Contains(ReleaseBenchmarkPlan.Create(Matrix, "all"), static pass => pass.EngineVersion == "2.1.0");
+        Assert.Equal(["1.3.0", "2.1.0", "2.1.1", "4.1.0"], ReleaseBenchmarkPlan.Create(Matrix, "all")
+            .Where(static pass => pass.Engine == "leancorpus").Select(static pass => pass.EngineVersion));
         Assert.Equal(["1.3.0", "4.1.0"], ReleaseBenchmarkPlan.Create(Matrix, "4.1.0, 1.3.0")
             .Where(static pass => pass.Engine == "leancorpus").Select(static pass => pass.EngineVersion));
     }
