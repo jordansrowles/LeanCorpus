@@ -89,8 +89,8 @@ public sealed class NativeQualificationTests
         {
             var client = cpp ? "consumer" : "contracts";
             if (windows)
-                await Run(original, "cl", "/nologo", "/W4", "/WX", "/I.", cpp ? "/TP" : "/TC",
-                    cpp ? "/std:c++17" : "/std:c11", source, Path.ChangeExtension(first, ".lib"), "/Fe:" + client + ".exe");
+                await Run(original, "cl", "/nologo", "/W4", "/WX", "/I.",
+                    cpp ? "/std:c++17" : "/std:c11", (cpp ? "/Tp" : "/Tc") + source, Path.ChangeExtension(first, ".lib"), "/Fe:" + client + ".exe");
             else
                 await Run(original, cpp ? "c++" : "cc", cpp ? "-std=c++17" : "-std=c11",
                     "-Wall", "-Wextra", "-Werror", "-pedantic", "-I.", "-x", cpp ? "c++" : "c", source,

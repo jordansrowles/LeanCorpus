@@ -13,6 +13,10 @@
     <Exec Command="git ls-files --error-unmatch -- native-abi.lock" />
     <Exec Command="git diff --quiet HEAD -- native-abi.lock" />
   </Target>
+  <!-- .NET leaves the import library, which C and C++ clients link against, in the build folder. -->
+  <Target Name="NativeABIPublishImportLibrary" AfterTargets="Publish" Condition="$(RuntimeIdentifier.StartsWith('win'))">
+    <Copy SourceFiles="$(NativeOutputPath)$(TargetName).lib" DestinationFolder="$(PublishDir)" Condition="Exists('$(NativeOutputPath)$(TargetName).lib')" />
+  </Target>
   <Target Name="NativeABICheckPlatform" BeforeTargets="CoreCompile">
     <Error Condition="('$(RuntimeIdentifier)' != '' And !$(RuntimeIdentifier.EndsWith('64'))) Or '$(PlatformTarget)' == 'x86' Or '$(PlatformTarget)' == 'ARM'" Text="Native ABI handles require a 64-bit target." />
   </Target>

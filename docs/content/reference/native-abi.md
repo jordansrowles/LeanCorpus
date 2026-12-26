@@ -43,6 +43,9 @@ dotnet "$tool" review "$dll" candidate.tsv -
 dotnet publish -c Release -r linux-x64
 ```
 
+On Windows, publishing also places the import library (`Park.lib`) beside the DLL
+for C and C++ clients to link against.
+
 Review and commit the lock. Keep it in place for future builds. Adding an overload
 preserves existing names. Enum numbers belong to the published C names. Fixed structs
 cannot change. A sized struct must start with `uint StructSize` and can grow only at
