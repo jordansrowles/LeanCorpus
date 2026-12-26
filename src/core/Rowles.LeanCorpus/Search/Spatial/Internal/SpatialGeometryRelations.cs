@@ -13,6 +13,9 @@ internal static class SpatialGeometryRelations
     // How exactly the edge of a circle is found, as a part of the line that crosses it.
     private const double CoverageTolerance = 1e-10;
 
+    // For intervals that already allow for the rounding of their own ends.
+    private const double ParameterRounding = 1e-15;
+
     // The rounding of a few steps in a row, as a part of the numbers in them.
     private const double RoundingError = 64 * 2.220446049250313e-16;
 
@@ -743,12 +746,12 @@ internal static class SpatialGeometryRelations
                 double coveredUntil = 0;
                 foreach (ParameterInterval interval in covered)
                 {
-                    if (interval.Minimum > coveredUntil + CoverageTolerance
+                    if (interval.Minimum > coveredUntil + ParameterRounding
                         && reaches(PointAt(a, b, coveredUntil), PointAt(a, b, interval.Minimum)))
                         return false;
                     coveredUntil = Math.Max(coveredUntil, interval.Maximum);
                 }
-                if (coveredUntil < 1 - CoverageTolerance && reaches(PointAt(a, b, coveredUntil), b))
+                if (coveredUntil < 1 - ParameterRounding && reaches(PointAt(a, b, coveredUntil), b))
                     return false;
             }
         }
