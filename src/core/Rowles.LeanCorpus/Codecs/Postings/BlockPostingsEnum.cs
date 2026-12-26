@@ -24,7 +24,6 @@ public struct BlockPostingsEnum : IDisposable
     // Skip data
     private readonly SkipEntry[] _skipEntries;
     private readonly int _skipCount;
-    private readonly bool _hasPositions;
 
     // Current block state
     private readonly int[] _docIdBlock;
@@ -65,7 +64,7 @@ public struct BlockPostingsEnum : IDisposable
     /// Call <see cref="NextDoc"/> to advance to the first document.
     /// </summary>
     public static BlockPostingsEnum Create(IndexInput docInput, long docStartOffset,
-        long skipOffset, int docFreq, bool hasPositions = false)
+        long skipOffset, int docFreq)
     {
         // Use a local cursor so we do not mutate the shared docInput._position.
         long cursor = skipOffset;
@@ -77,7 +76,7 @@ public struct BlockPostingsEnum : IDisposable
         if (skipCount != Math.Max(docFreq, 0) / BlockSize)
             throw new InvalidDataException("Postings data is corrupt: skip count does not match the document frequency.");
         // Callers reserve memory for every document next, so the entries must be there.
-        if (skipCount > (docInput.Length - cursor) / (hasPositions ? 23 : 15))
+        if (skipCount > (docInput.Length - cursor) / 15)
             throw new InvalidDataException("Postings data is corrupt: the skip entries do not fit in the file.");
         var skipEntries = ArrayPool<SkipEntry>.Shared.Rent(Math.Max(skipCount, 1));
         for (int i = 0; i < skipCount; i++)
@@ -86,25 +85,23 @@ public struct BlockPostingsEnum : IDisposable
             {
                 LastDocId = reader.ReadInt32(ref cursor),
                 DocByteOffset = reader.ReadInt64(ref cursor),
-                PosFileOffset = hasPositions ? reader.ReadInt64(ref cursor) : 0,
                 MaxFreqInBlock = (ushort)(reader.ReadByte(ref cursor) | (reader.ReadByte(ref cursor) << 8)),
                 MaxNormInBlock = reader.ReadByte(ref cursor)
             };
         }
 
         return new BlockPostingsEnum(docInput, docStartOffset, docFreq,
-            skipEntries, skipCount, hasPositions);
+            skipEntries, skipCount);
     }
 
     private BlockPostingsEnum(IndexInput docInput, long docStartOffset, int docFreq,
-        SkipEntry[] skipEntries, int skipCount, bool hasPositions)
+        SkipEntry[] skipEntries, int skipCount)
     {
         _docInput = docInput;
         _docStartOffset = docStartOffset;
         _docFreq = docFreq;
         _skipEntries = skipEntries;
         _skipCount = skipCount;
-        _hasPositions = hasPositions;
 
         _docIdBlock = ArrayPool<int>.Shared.Rent(BlockSize);
         _freqBlock = ArrayPool<int>.Shared.Rent(BlockSize);

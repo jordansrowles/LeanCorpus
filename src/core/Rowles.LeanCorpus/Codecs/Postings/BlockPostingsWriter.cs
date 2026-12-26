@@ -14,14 +14,11 @@ internal sealed class BlockPostingsWriter : IDisposable
     private const int MaxVarIntBytes = 5;
 
     private readonly ISequentialIndexOutput _docOut;
-    private readonly ISequentialIndexOutput? _posOut;
 
     // Buffered values for the current block
     private readonly int[] _docBuffer = new int[BlockSize];
     private readonly int[] _freqBuffer = new int[BlockSize];
-    private readonly int[] _posBuffer = new int[BlockSize];
     private int _bufferCount;
-    private int _posBufCount;
 
     // Skip data: one entry per block
     private readonly List<SkipEntry> _skipEntries = [];
@@ -38,10 +35,9 @@ internal sealed class BlockPostingsWriter : IDisposable
     // Scratch space for bit-packing
     private readonly byte[] _packScratch = new byte[1 + 32 * 16]; // max output of Pack
 
-    public BlockPostingsWriter(ISequentialIndexOutput docOut, ISequentialIndexOutput? posOut = null)
+    public BlockPostingsWriter(ISequentialIndexOutput docOut)
     {
         _docOut = docOut;
-        _posOut = posOut;
     }
 
     /// <summary>
@@ -50,7 +46,6 @@ internal sealed class BlockPostingsWriter : IDisposable
     public void StartTerm()
     {
         _bufferCount = 0;
-        _posBufCount = 0;
         _lastDocId = 0;
         _lastAddedDocId = -1;
         _totalDocCount = 0;
@@ -78,20 +73,6 @@ internal sealed class BlockPostingsWriter : IDisposable
     }
 
     /// <summary>
-    /// Adds a position for the current document. Must be called freq times
-    /// between consecutive AddPosting calls.
-    /// </summary>
-    public void AddPosition(int position)
-    {
-        if (_posOut == null) return;
-
-        if (_posBufCount == BlockSize)
-            FlushPosBlock();
-
-        _posBuffer[_posBufCount++] = position;
-    }
-
-    /// <summary>
     /// Finishes the current term's posting list. Writes any remaining tail
     /// (less than a full block) as VarInt-encoded values, then the skip index.
     /// Returns a <see cref="TermPostingMetadata"/> with the byte offsets needed
@@ -99,10 +80,6 @@ internal sealed class BlockPostingsWriter : IDisposable
     /// </summary>
     public TermPostingMetadata FinishTerm()
     {
-        // Flush remaining positions
-        if (_posOut != null && _posBufCount > 0)
-            FlushPosTail();
-
         long docBytesStart = _docStartOffset;
         int skipCount = _skipEntries.Count;
 
@@ -117,8 +94,6 @@ internal sealed class BlockPostingsWriter : IDisposable
         {
             _docOut.WriteInt32(skip.LastDocId);
             _docOut.WriteInt64(skip.DocByteOffset);
-            if (_posOut != null)
-                _docOut.WriteInt64(skip.PosFileOffset);
             // Impact metadata
             _docOut.WriteByte((byte)(skip.MaxFreqInBlock & 0xFF));
             _docOut.WriteByte((byte)(skip.MaxFreqInBlock >> 8));
@@ -151,7 +126,6 @@ internal sealed class BlockPostingsWriter : IDisposable
         {
             LastDocId = _docBuffer[BlockSize - 1],
             DocByteOffset = _docOut.Position - _docStartOffset,
-            PosFileOffset = _posOut?.Position ?? 0,
             MaxFreqInBlock = maxFreq,
             MaxNormInBlock = maxNorm
         });
@@ -210,38 +184,6 @@ internal sealed class BlockPostingsWriter : IDisposable
         return offset;
     }
 
-    private void FlushPosBlock()
-    {
-        if (_posOut == null || _posBufCount == 0) return;
-
-        // Write block size and VarInt-encode delta positions.
-        // Using VarInt instead of PackDelta so the reader's per-document
-        // VarInt decoder stays consistent. Positions can cross document
-        // boundaries and reset, making them non-monotonic across the block.
-        _posOut.WriteVarInt(_posBufCount);
-        int prev = 0;
-        for (int i = 0; i < _posBufCount; i++)
-        {
-            _posOut.WriteVarInt(_posBuffer[i] - prev);
-            prev = _posBuffer[i];
-        }
-        _posBufCount = 0;
-    }
-
-    private void FlushPosTail()
-    {
-        if (_posOut == null || _posBufCount == 0) return;
-
-        _posOut.WriteVarInt(_posBufCount);
-        int prev = 0;
-        for (int i = 0; i < _posBufCount; i++)
-        {
-            _posOut.WriteVarInt(_posBuffer[i] - prev);
-            prev = _posBuffer[i];
-        }
-        _posBufCount = 0;
-    }
-
     public void Dispose()
     {
         // Writer does not own the output streams
@@ -265,7 +207,6 @@ internal struct SkipEntry
 {
     public int LastDocId;
     public long DocByteOffset;
-    public long PosFileOffset;
     /// <summary>Highest term frequency in the block (for WAND scoring). 0 if not available.</summary>
     public ushort MaxFreqInBlock;
     /// <summary>Highest quantised norm in the block (for WAND scoring). 0 if not available.</summary>
