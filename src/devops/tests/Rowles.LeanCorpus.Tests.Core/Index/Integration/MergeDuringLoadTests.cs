@@ -154,7 +154,7 @@ public sealed class MergeDuringLoadTests(TestDirectoryFixture fixture) : IClassF
         using var writer = new IndexWriter(directory, Config(compound: false));
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         int next = 0;
-        Task[] loads = [.. Enumerable.Range(0, 3).Select(_ => Task.Run(() =>
+        Task[] loads = [.. Enumerable.Range(0, 3).Select(_ => OnOwnThread(() =>
         {
             while (!stop.IsCancellationRequested)
             {
@@ -163,12 +163,13 @@ public sealed class MergeDuringLoadTests(TestDirectoryFixture fixture) : IClassF
                 // Slower than segments are written, or the backlog alone would take most of the time.
                 stop.Token.WaitHandle.WaitOne(30);
             }
-        }, TestContext.Current.CancellationToken))];
+        }))];
         try
         {
+            Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref next) > 0, TimeSpan.FromSeconds(30)));
             for (int round = 0; round < 5; round++)
             {
-                var call = Task.Run(() =>
+                var call = OnOwnThread(() =>
                 {
                     switch (operation)
                     {
@@ -176,7 +177,7 @@ public sealed class MergeDuringLoadTests(TestDirectoryFixture fixture) : IClassF
                         case "force": writer.ForceMerge(1); break;
                         default: writer.Compact(); break;
                     }
-                }, TestContext.Current.CancellationToken);
+                });
                 await call.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
             }
         }
@@ -214,7 +215,7 @@ public sealed class MergeDuringLoadTests(TestDirectoryFixture fixture) : IClassF
             int next = 0;
             while (Volatile.Read(ref merges) == 0 && next < 5_000)
                 writer.AddDocument(Document(next++));
-            var call = Task.Run(() =>
+            var call = OnOwnThread(() =>
             {
                 switch (operation)
                 {
@@ -222,7 +223,7 @@ public sealed class MergeDuringLoadTests(TestDirectoryFixture fixture) : IClassF
                     case "force": writer.ForceMerge(1); break;
                     default: writer.Compact(); break;
                 }
-            }, TestContext.Current.CancellationToken);
+            });
             try
             {
                 Assert.True(SpinWait.SpinUntil(() => writer.MergeWaiterCount == 1, TimeSpan.FromSeconds(30)));
@@ -268,7 +269,7 @@ public sealed class MergeDuringLoadTests(TestDirectoryFixture fixture) : IClassF
             add.Join();
         }))
         {
-            var call = Task.Run(() =>
+            var call = OnOwnThread(() =>
             {
                 lock (writer.WriteLock) // As the operation holds it, so that the first segment is not written before.
                 {
@@ -281,7 +282,7 @@ public sealed class MergeDuringLoadTests(TestDirectoryFixture fixture) : IClassF
                         default: writer.Compact(); break;
                     }
                 }
-            }, TestContext.Current.CancellationToken);
+            });
             try
             {
                 await call.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
@@ -387,6 +388,10 @@ public sealed class MergeDuringLoadTests(TestDirectoryFixture fixture) : IClassF
         using var searcher = new IndexSearcher(directory);
         Assert.Equal(expected.Values.Order(), Ids(searcher));
     }
+
+    /// <summary>Runs an operation at once, also while other tests keep every pool thread waiting.</summary>
+    private static Task OnOwnThread(Action operation) =>
+        Task.Factory.StartNew(operation, TestContext.Current.CancellationToken, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
     private MMapDirectory NewDirectory() => new(Path.Combine(fixture.Path, Guid.NewGuid().ToString("N")));
 
