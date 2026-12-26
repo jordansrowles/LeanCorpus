@@ -355,6 +355,8 @@ internal sealed partial class SegmentReaderState
         switch (sort.Type)
         {
             case Search.Scoring.SortFieldType.Numeric:
+                if (!OrdersWholeNumbersAsSearched(sort))
+                    return false;
                 if (!EnsureSortedNumericDocValueColumns().TryGetValue(field, out var numbers))
                     return !HasNumericDocValues(field);
                 return numbers.DocumentsWithValues == numbers.DocumentCount
@@ -371,6 +373,65 @@ internal sealed partial class SegmentReaderState
             default:
                 return false;
         }
+    }
+
+    /// <summary>
+    /// Whether the segment's own index sort, by decimals, placed a field of whole numbers by the values that a search
+    /// sorts it by. Before 4.4 only their stored copies counted. Read once for each reader.
+    /// </summary>
+    internal bool OrdersWholeNumbersAsSearched(Search.Scoring.SortField sort)
+    {
+        string field = sort.FieldName;
+        if (!HasInt64DocValues(field) && !HasSortedInt64DocValues(field) && !HasInt64Index(field))
+            return true;
+        if (_ordersWholeNumbersAsSearched is { } known)
+            return known;
+
+        bool ordered = true;
+        double previous = 0;
+        for (int docId = 0; docId < MaxDoc && ordered; docId++)
+        {
+            // A document without a value here can still have a stored one, so its place is not known.
+            ordered = TryGetNumericSortValue(field, docId, sort.Selector, out double value);
+            int comparison = docId == 0 ? 0 : previous.CompareTo(value);
+            ordered &= sort.Descending ? comparison >= 0 : comparison <= 0;
+            previous = value;
+        }
+
+        _ordersWholeNumbersAsSearched = ordered;
+        return ordered;
+    }
+    private bool? _ordersWholeNumbersAsSearched;
+
+    /// <summary>Gets the decimal to sort a document by from its columns. Whole numbers have columns of their own.</summary>
+    internal bool TryGetNumericSortValue(string field, int docId, Search.Scoring.SortValueSelector selector, out double value)
+    {
+        // Single-valued fields are the common case: read the value in place instead of copying a slice.
+        if (TryGetSingleSortedNumericValue(field, docId, out value, out bool multiValued))
+            return true;
+        if (multiValued && TryGetSortedNumericDocValues(field, docId, out var values) && values.Count > 0)
+        {
+            value = selector == Search.Scoring.SortValueSelector.Max ? values[^1] : values[0];
+            return true;
+        }
+        if (TryGetNumericValue(field, docId, out value))
+            return true;
+        bool found = TryGetInt64SortValue(field, docId, selector, out long whole);
+        value = whole;
+        return found;
+    }
+
+    /// <summary>Gets the whole number to sort a document by from its columns.</summary>
+    internal bool TryGetInt64SortValue(string field, int docId, Search.Scoring.SortValueSelector selector, out long value)
+    {
+        if (TryGetSingleSortedInt64Value(field, docId, out value, out bool multiValued))
+            return true;
+        if (multiValued && TryGetSortedInt64DocValues(field, docId, out var values) && values.Count > 0)
+        {
+            value = selector == Search.Scoring.SortValueSelector.Max ? values[^1] : values[0];
+            return true;
+        }
+        return TryGetInt64Value(field, docId, out value);
     }
 
     /// <summary>Whether a document has NaN beside another number in a repeated field.</summary>

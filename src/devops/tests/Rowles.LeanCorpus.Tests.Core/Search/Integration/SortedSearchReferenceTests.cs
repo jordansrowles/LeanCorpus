@@ -45,6 +45,9 @@ public sealed class SortedSearchReferenceTests : IClassFixture<TestDirectoryFixt
         .. Both(static down => Whole(SortField.Int64("mixedWhole", down), static item => item.MixedWhole)),
         .. Both(static down => Whole(SortField.Int64("storedWhole", down), static item => item.StoredWhole)),
         .. Both(static down => Number(SortField.Numeric("whole", down), static item => [.. item.Whole.Select(static value => (double)value)])),
+        .. Both(static down => Number(SortField.Numeric("mixedWhole", down), static item => [.. item.MixedWhole.Select(static value => (double)value)])),
+        .. Both(static down => Number(SortField.SortedNumeric("wholes", SortValueSelector.Min, down), static item => [.. item.Wholes.Select(static value => (double)value)])),
+        .. Both(static down => Number(SortField.SortedNumeric("wholes", SortValueSelector.Max, down), static item => [.. item.Wholes.Select(static value => (double)value)])),
         .. Both(static down => Text(SortField.String("bytes", down), static item => item.Bytes)),
         .. Both(static down => Text(SortField.String("name", down), static item => item.Name)),
         .. Both(static down => Text(new SortField(SortFieldType.String, "names", down), static item => item.Names)),
@@ -153,6 +156,23 @@ public sealed class SortedSearchReferenceTests : IClassFixture<TestDirectoryFixt
         using var migrated = new IndexSearcher(index.Directory);
         Assert.All(migrated.GetSegmentReaders(), static reader => Assert.True(reader.Info.HasFormatVersions));
         Assert.Equal(trustworthy, migrated.Search(query, 5, field).IsPartial);
+    }
+
+    [Fact(DisplayName = "Sorting: Segments from before 4.4 that ignored whole numbers give the right answers")]
+    public void SegmentsFromBefore44ThatIgnoredWholeNumbers_GiveTheRightAnswers()
+    {
+        // Earlier versions kept such documents as they came, and still called that the order of the numbers.
+        using var index = new SortedIndex(_fixture, segments: 3, new IndexSort(SortField.Numeric("absent")));
+        OldIndexFormat.RemoveMetadataChecksums(index.Path);
+        foreach (string file in Directory.GetFiles(index.Path, "*.seg"))
+        {
+            string segment = File.ReadAllText(file);
+            string changed = segment.Replace("Numeric:absent:False", "Numeric:mixedWhole:False", StringComparison.Ordinal);
+            Assert.NotEqual(segment, changed);
+            File.WriteAllText(file, changed);
+        }
+
+        index.CheckOrders([[SingleOrders.Single(static order => order.Field is { FieldName: "mixedWhole", Type: SortFieldType.Numeric, Descending: false })]]);
     }
 
     [Fact(DisplayName = "Sorting: Segments from before 4.3 in another order give the right answers")]

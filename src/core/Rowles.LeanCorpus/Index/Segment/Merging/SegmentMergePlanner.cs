@@ -425,11 +425,7 @@ internal static class SegmentMergePlanner
             switch (_field.Type)
             {
                 case SortFieldType.Numeric:
-                    if (_reader.TryGetSortedNumericDocValues(_field.FieldName, oldDocId, out var sortedNumericValues)
-                        && sortedNumericValues.Count > 0)
-                        return MergeSortValue.Numeric(SegmentFlusher.SelectNumericValue(
-                            sortedNumericValues, _field.Selector));
-                    if (_reader.TryGetNumericValue(_field.FieldName, oldDocId, out double numericValue))
+                    if (_reader.TryGetNumericSortValue(_field.FieldName, oldDocId, _field.Selector, out double numericValue))
                         return MergeSortValue.Numeric(numericValue);
                     if (TryGetStoredSortValue(_reader, _field.FieldName, oldDocId, storedFieldFilter, out var numericStored))
                     {
@@ -443,11 +439,7 @@ internal static class SegmentMergePlanner
                     return MergeSortValue.Numeric(0);
 
                 case SortFieldType.Int64:
-                    if (_reader.TryGetSortedInt64DocValues(_field.FieldName, oldDocId, out var sortedInt64Values)
-                        && sortedInt64Values.Count > 0)
-                        return MergeSortValue.Int64(SegmentFlusher.SelectInt64Value(
-                            sortedInt64Values, _field.Selector));
-                    if (_reader.TryGetInt64Value(_field.FieldName, oldDocId, out long int64Value))
+                    if (_reader.TryGetInt64SortValue(_field.FieldName, oldDocId, _field.Selector, out long int64Value))
                         return MergeSortValue.Int64(int64Value);
                     if (TryGetStoredSortValue(_reader, _field.FieldName, oldDocId, storedFieldFilter, out var int64Stored))
                     {
