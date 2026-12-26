@@ -1385,8 +1385,8 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
         Assert.Equal(before.OrderBy(static pair => pair.Key, StringComparer.Ordinal), after.OrderBy(static pair => pair.Key, StringComparer.Ordinal));
     }
 
-    [Fact(DisplayName = "Migrate: Stored-fields family rewrites when only the index member is legacy")]
-    public void Migrate_StoredFieldsIndexOnlyLegacy_RewritesFamily()
+    [Fact(DisplayName = "Migrate: Stored-fields family rewrites when the index member is older than the data")]
+    public void Migrate_StoredFieldsIndexOlderThanData_RewritesFamily()
     {
         var path = CreateCurrentVersionIndex("migrate_rewrite_fdx_only");
         DowngradeStoredFieldsToV4(path);

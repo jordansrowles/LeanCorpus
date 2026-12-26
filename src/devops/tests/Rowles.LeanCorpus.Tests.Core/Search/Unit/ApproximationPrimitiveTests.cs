@@ -23,6 +23,8 @@ public sealed class ApproximationPrimitiveTests
         for (int i = 0; i < 50_000; i++) (i < 25_000 ? left : right).Add((long)i);
         Assert.False(left.IsSparse);
         left.MergeFrom(right);
+        left.MergeFrom(right);
+        for (int i = 0; i < 50_000; i++) left.Add((long)i);
         Assert.InRange(Math.Abs(left.Estimate() - 50_000d) / 50_000d, 0, left.ExpectedRelativeError * 4);
         Assert.Throws<ArgumentException>(() => left.MergeFrom(new HyperLogLogPlusPlus(13)));
     }
@@ -36,13 +38,13 @@ public sealed class ApproximationPrimitiveTests
     public void HyperLogLogPlusPlus_EstimatesKnownCardinalities(int cardinality)
     {
         var sketch = new HyperLogLogPlusPlus();
-        for (int i = 0; i < cardinality; i++) sketch.Add((long)i);
+        for (int i = 0; i < 3 * cardinality; i++) sketch.Add((long)(i % cardinality));
 
         Assert.InRange(Math.Abs(sketch.Estimate() - cardinality) / cardinality, 0, sketch.ExpectedRelativeError * 4);
     }
 
-    [Fact(DisplayName = "HLL++: Precision Thresholds And Bias Neighbours Match Reference Data")]
-    public void HyperLogLogPlusPlus_ReferenceDataMatchesPublishedValues()
+    [Fact(DisplayName = "HLL++: Precision Thresholds Match Reference Data")]
+    public void HyperLogLogPlusPlus_ThresholdsMatchPublishedValues()
     {
         double[] expected = [10, 20, 40, 80, 220, 400, 900, 1_800, 3_100, 6_500, 11_500, 20_000, 50_000, 120_000, 350_000];
         for (int precision = 4; precision <= 18; precision++)
@@ -155,6 +157,14 @@ public sealed class ApproximationPrimitiveTests
     [Fact(DisplayName = "HLL++: Sparse Storage Deduplicates Compresses And Converts Without Register Loss")]
     public void HyperLogLogPlusPlus_SparseStorageAndDenseTransitionPreserveState()
     {
+        // While it is sparse, a value is stored once, and in less room than its four bytes.
+        var small = new HyperLogLogPlusPlus();
+        for (ulong i = 0; i < 900; i++)
+            small.AddHash(Mix(i % 300));
+        Assert.True(small.IsSparse);
+        Assert.Equal(300, small.SparseCountForTesting);
+        Assert.InRange(small.SparsePayloadBytesForTesting, 300, 300 * sizeof(uint) - 1);
+
         var sketch = new HyperLogLogPlusPlus(4);
         var expected = new byte[sketch.RegisterCount];
         for (ulong i = 0; i < 200; i++)
@@ -204,7 +214,11 @@ public sealed class ApproximationPrimitiveTests
             for (int trial = 0; trial < trials; trial++)
             {
                 var sketch = new HyperLogLogPlusPlus(precision);
-                for (ulong i = 0; i < cardinality; i++) sketch.AddHash(Mix(i + (ulong)trial * cardinality));
+                for (ulong i = 0; i < cardinality; i++)
+                {
+                    sketch.AddHash(Mix(i + (ulong)trial * cardinality));
+                    sketch.AddHash(Mix(i / 2 + (ulong)trial * cardinality));
+                }
                 double relative = (sketch.Estimate() - cardinality) / cardinality;
                 squaredError += relative * relative;
             }
@@ -260,7 +274,9 @@ public sealed class ApproximationPrimitiveTests
         for (int i = 1; i <= 10_000; i++) (i <= 5_000 ? left : right).Add(i);
         left.MergeFrom(right);
         Assert.InRange(left.Quantile(.5), 4_800, 5_200);
-        Assert.InRange(left.Quantile(.99), 9_700, 10_000);
+        foreach (double part in new[] { .9, .99, .999, .9999 })
+            Assert.InRange(left.Quantile(part), 10_000 * part - 25, 10_000 * part + 25);
+        Assert.Equal((1, 10_000), (left.Quantile(0), left.Quantile(1)));
         Assert.Equal(0, new TDigest().Quantile(0));
         Assert.Throws<ArgumentOutOfRangeException>(() => left.Add(double.NaN));
         Assert.Throws<ArgumentOutOfRangeException>(() => left.Quantile(1.1));
@@ -307,8 +323,15 @@ public sealed class ApproximationPrimitiveTests
         foreach (long value in new long[] { 10_000, 100_000 }) right.RecordValue(value);
         left.MergeFrom(right);
         Assert.Equal(6, left.TotalCount); Assert.Equal(1, left.Min); Assert.Equal(100_000, left.Max);
-        Assert.InRange(left.ValueAtPercentile(90), 10_000, 100_000);
-        Assert.NotEmpty(left.EnumerateDistribution());
+        long[] values = [1, 10, 100, 1_000, 10_000, 100_000];
+        var distribution = left.EnumerateDistribution().OrderBy(static bucket => bucket.Value).ToArray();
+        Assert.Equal(values.Length, distribution.Length);
+        for (int i = 0; i < values.Length; i++)
+        {
+            Assert.Equal(1, distribution[i].Count);
+            Assert.InRange(distribution[i].Value, values[i] * .999, values[i]);
+            Assert.InRange(left.ValueAtPercentile(100d * (i + 1) / values.Length - 1), values[i] * .999, values[i]);
+        }
         Assert.Throws<ArgumentOutOfRangeException>(() => left.RecordValue(1_000_001));
         Assert.Throws<ArgumentException>(() => left.MergeFrom(new HdrHistogram(10_000, 3)));
     }
@@ -322,9 +345,12 @@ public sealed class ApproximationPrimitiveTests
 
         Assert.Equal(10_010, histogram.TotalCount);
         Assert.Equal(1, histogram.Min); Assert.Equal(1_000_000, histogram.Max);
-        Assert.InRange(histogram.ValueAtPercentile(50), 4_900, 5_100);
-        Assert.InRange(histogram.ValueAtPercentile(90), 8_900, 9_100);
-        Assert.InRange(histogram.ValueAtPercentile(99), 9_800, 10_100);
+        foreach (double percentile in new[] { 1, 50, 90, 95, 99, 99.9 })
+        {
+            // The value of this rank, less at most a thousandth.
+            double exact = Math.Ceiling(percentile * 10_010 / 100);
+            Assert.InRange(histogram.ValueAtPercentile(percentile), exact * .999, exact);
+        }
         Assert.InRange(histogram.ValueAtPercentile(100), 999_000, 1_000_000);
     }
 

@@ -18,9 +18,7 @@ public sealed class AdditionalSimilarityTests
     private const int Tf = 5;
     private const int Dl = 100;
 
-    // ═══════════════════════════════════════════════════════════════════════
-    //  BM25+ Similarity
-    // ═══════════════════════════════════════════════════════════════════════
+    #region BM25+ Similarity
 
     [Fact]
     public void Bm25Plus_DoesNotRequireCollectionStatistics()
@@ -35,18 +33,18 @@ public sealed class AdditionalSimilarityTests
         // idf = log(1 + (200-30+0.5)/(30+0.5)) = log(1 + 170.5/30.5) ≈ 1.8852
         // normalised_tf = (5*2.2)/(5 + 1.2*(1-0.75+0.75*100/15)) = 11/11.3 ≈ 0.9735
         // score = 1.8852 * (0.9735 + 1.0) ≈ 3.7205
-        Assert.True(score > 3.0f && float.IsFinite(score));
+        Assert.Equal(3.72109685f, score, 1e-5f);
     }
 
     [Fact]
     public void Bm25Plus_TfZero_GivesIdfTimesDelta()
     {
-        var sim = Bm25PlusSimilarity.Instance;
+        var sim = new Bm25PlusSimilarity(delta: 0.4f);
         var (idf, k1BOverAvgDL) = sim.PrecomputeFactors(N, Df, AvgDl);
         float score = sim.ScorePrecomputed(idf, k1BOverAvgDL, 0, Dl);
 
-        // normalised_tf = 0, so score = idf * delta (delta=1.0)
-        Assert.Equal(idf, score, 1e-6f);
+        // The term does not occur, so only the lower bound is left.
+        Assert.Equal(idf * 0.4f, score, 1e-6f);
     }
 
     [Fact]
@@ -72,9 +70,9 @@ public sealed class AdditionalSimilarityTests
         Assert.True(highScore > defaultScore);
     }
 
-    // ═══════════════════════════════════════════════════════════════════════
-    //  BM25L Similarity
-    // ═══════════════════════════════════════════════════════════════════════
+    #endregion
+
+    #region BM25L Similarity
 
     [Fact]
     public void Bm25L_DoesNotRequireCollectionStatistics()
@@ -88,7 +86,7 @@ public sealed class AdditionalSimilarityTests
 
         // idf ≈ 1.8852, normalised_tf ≈ 0.9735, deltaTerm = 0.5*5/6 ≈ 0.4167
         // score ≈ 1.8852 * 1.3902 ≈ 2.62
-        Assert.True(score > 2.0f && float.IsFinite(score));
+        Assert.Equal(2.62117622f, score, 1e-5f);
     }
 
     [Fact]
@@ -124,14 +122,14 @@ public sealed class AdditionalSimilarityTests
         float scoreTf100 = sim.ScorePrecomputed(idf, k1BOverAvgDL, 100, Dl);
         float scoreTf1000 = sim.ScorePrecomputed(idf, k1BOverAvgDL, 1000, Dl);
 
-        // Both should be finite; delta contribution plateaus
-        Assert.True(float.IsFinite(scoreTf100));
-        Assert.True(float.IsFinite(scoreTf1000));
+        // What is above plain BM25 grows towards idf * 0.5.
+        Assert.Equal(0.5 * 100 / 101, (scoreTf100 / idf) - (100 * 2.2 / 106.3), 1e-5);
+        Assert.Equal(0.5 * 1000 / 1001, (scoreTf1000 / idf) - (1000 * 2.2 / 1006.3), 1e-5);
     }
 
-    // ═══════════════════════════════════════════════════════════════════════
-    //  TF-IDF Augmented Similarity
-    // ═══════════════════════════════════════════════════════════════════════
+    #endregion
+
+    #region TF-IDF Augmented Similarity
 
     [Fact]
     public void TfIdfAugmented_DoesNotRequireCollectionStatistics()
@@ -147,7 +145,7 @@ public sealed class AdditionalSimilarityTests
         // idf = 1 + log(200/31) ≈ 2.8643
         // lengthNorm = 1/10 = 0.1
         // score ≈ 0.9545 * 2.8643 * 0.1 ≈ 0.2734
-        Assert.True(score > 0.2f && float.IsFinite(score));
+        Assert.Equal(0.27341333f, score, 1e-5f);
     }
 
     [Fact]
@@ -189,9 +187,9 @@ public sealed class AdditionalSimilarityTests
         Assert.Equal(0.278531f, scoreHighK, 1e-5f);
     }
 
-    // ═══════════════════════════════════════════════════════════════════════
-    //  TF-IDF Pivoted Similarity
-    // ═══════════════════════════════════════════════════════════════════════
+    #endregion
+
+    #region TF-IDF Pivoted Similarity
 
     [Fact]
     public void TfIdfPivoted_DoesNotRequireCollectionStatistics()
@@ -207,7 +205,7 @@ public sealed class AdditionalSimilarityTests
         // idf = 1 + log(200/31) ≈ 2.8643
         // len_norm = 1/(0.8 + 0.2*100/15) = 1/2.1333 ≈ 0.4688
         // score ≈ 2.2361 * 2.8643 * 0.4688 ≈ 3.003
-        Assert.True(score > 2.0f && float.IsFinite(score));
+        Assert.Equal(3.00226732f, score, 1e-5f);
     }
 
     [Fact]
@@ -247,9 +245,9 @@ public sealed class AdditionalSimilarityTests
         Assert.True(scoreS0 > scoreS1);
     }
 
-    // ═══════════════════════════════════════════════════════════════════════
-    //  TF-IDF Double-Normalised Similarity
-    // ═══════════════════════════════════════════════════════════════════════
+    #endregion
+
+    #region TF-IDF Double-Normalised Similarity
 
     [Fact]
     public void TfIdfDoubleNorm_DoesNotRequireCollectionStatistics()
@@ -263,7 +261,7 @@ public sealed class AdditionalSimilarityTests
 
         // tf_norm = 0.9545, idf = 2.8643, len_norm = 0.4688
         // score ≈ 1.2818
-        Assert.True(score > 0.8f && float.IsFinite(score));
+        Assert.Equal(1.28162500f, score, 1e-5f);
     }
 
     [Fact]
@@ -301,9 +299,9 @@ public sealed class AdditionalSimilarityTests
         Assert.Equal(0.717610f, custom.Score(Tf, Dl, AvgDl, N, Df), 1e-5f);
     }
 
-    // ═══════════════════════════════════════════════════════════════════════
-    //  ISimilarity default interface methods (verify LM delegation)
-    // ═══════════════════════════════════════════════════════════════════════
+    #endregion
+
+    #region ISimilarity default interface methods (verify LM delegation)
 
     [Theory]
     [InlineData(nameof(Bm25PlusSimilarity))]
@@ -355,9 +353,9 @@ public sealed class AdditionalSimilarityTests
         Assert.Equal(classic, lm, 1e-6f);
     }
 
-    // ═══════════════════════════════════════════════════════════════════════
-    //  DocLength = 1 edge case
-    // ═══════════════════════════════════════════════════════════════════════
+    #endregion
+
+    #region DocLength = 1 edge case
 
     [Fact]
     public void All_ShortDocument_ReturnsFiniteScores()
@@ -378,9 +376,9 @@ public sealed class AdditionalSimilarityTests
         }
     }
 
-    // ═══════════════════════════════════════════════════════════════════════
-    //  Singleton identity
-    // ═══════════════════════════════════════════════════════════════════════
+    #endregion
+
+    #region Singleton identity
 
     [Fact]
     public void All_Singletons_AreNotNull()
@@ -391,4 +389,6 @@ public sealed class AdditionalSimilarityTests
         Assert.NotNull(TfIdfPivotedSimilarity.Instance);
         Assert.NotNull(TfIdfDoubleNormSimilarity.Instance);
     }
+
+    #endregion
 }

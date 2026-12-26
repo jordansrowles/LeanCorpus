@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Tests.Core.Fixtures;
 using System.Net;
 using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Document.Fields;
@@ -38,20 +39,15 @@ public sealed class QueryFamilyIntegrationTests : IClassFixture<TestDirectoryFix
         var dir = new MMapDirectory(SubDir(nameof(MatchAllDocsQuery_ReturnsAllLiveDocuments)));
         using (var writer = new IndexWriter(dir, new IndexWriterConfig()))
         {
-            for (int i = 0; i < 3; i++)
-            {
-                var doc = new LeanDocument();
-                doc.Add(new StringField("id", i.ToString()));
-                doc.Add(new TextField("body", $"doc {i}"));
-                writer.AddDocument(doc);
-            }
+            for (int i = 0; i < 4; i++)
+                writer.AddDocument(SearchIndex.Document(new StringField("id", i.ToString())));
+            writer.Commit();
+            writer.DeleteDocuments(new TermQuery("id", "1"));
             writer.Commit();
         }
 
         using var searcher = new IndexSearcher(dir);
-        var results = searcher.Search(new MatchAllDocsQuery(), 10, TestContext.Current.CancellationToken);
-
-        Assert.Equal(3, results.TotalHits);
+        searcher.AssertFinds(new MatchAllDocsQuery(), 0, 2, 3);
     }
 
     [Fact(DisplayName = "MatchNoDocsQuery: Returns No Documents")]
@@ -124,52 +120,27 @@ public sealed class QueryFamilyIntegrationTests : IClassFixture<TestDirectoryFix
     [Fact(DisplayName = "SynonymQuery: Matches Alternatives As One Scoring Unit")]
     public void SynonymQuery_MatchesAlternatives_AsOneScoringUnit()
     {
-        var dir = new MMapDirectory(SubDir(nameof(SynonymQuery_MatchesAlternatives_AsOneScoringUnit)));
-        using (var writer = new IndexWriter(dir, new IndexWriterConfig()))
-        {
-            foreach (var (id, body) in new[]
-                     {
-                         ("quick", "quick"),
-                         ("fast", "fast"),
-                         ("both", "quick fast"),
-                         ("other", "slow")
-                     })
-            {
-                var doc = new LeanDocument();
-                doc.Add(new StringField("id", id));
-                doc.Add(new TextField("body", body));
-                writer.AddDocument(doc);
-            }
-            writer.Commit();
-        }
+        // "swift" is as common as each of the synonyms, and stands twice where they stand together.
+        using var index = SearchIndex.Of(
+            SearchIndex.Document(new TextField("body", "quick one two"), new TextField("same", "swift one two")),
+            SearchIndex.Document(new TextField("body", "fast one two"), new TextField("same", "other one two")),
+            SearchIndex.Document(new TextField("body", "quick fast one"), new TextField("same", "swift swift one")),
+            SearchIndex.Document(new TextField("body", "slow one two"), new TextField("same", "slow one two")));
+        var synonyms = new SynonymQuery("body", "quick", "fast");
 
-        using var searcher = new IndexSearcher(dir);
-        var results = searcher.Search(new SynonymQuery("body", "quick", "fast"), 10, TestContext.Current.CancellationToken);
-        var ids = results.ScoreDocs
-            .Select(scoreDoc => searcher.GetStoredFields(scoreDoc.DocId)["id"][0])
-            .ToArray();
-
-        Assert.Equal(3, results.TotalHits);
-        Assert.Equal("both", ids[0]);
-        Assert.DoesNotContain("other", ids);
+        index.AssertFinds(synonyms, 0, 1, 2);
+        Assert.Equal(index.Score(new TermQuery("same", "swift"), 2), index.Score(synonyms, 2));
+        Assert.Equal(index.Score(new TermQuery("same", "swift"), 0), index.Score(synonyms, 0));
+        Assert.Equal(index.Score(synonyms, 0), index.Score(synonyms, 1));
     }
 
     [Fact(DisplayName = "Query Rewrite: Custom Query Executes Through Built In Query")]
     public void QueryRewrite_CustomQuery_ExecutesThroughBuiltInQuery()
     {
-        var dir = new MMapDirectory(SubDir(nameof(QueryRewrite_CustomQuery_ExecutesThroughBuiltInQuery)));
-        using (var writer = new IndexWriter(dir, new IndexWriterConfig()))
-        {
-            var document = new LeanDocument();
-            document.Add(new TextField("body", "rewritten"));
-            writer.AddDocument(document);
-            writer.Commit();
-        }
+        using var index = SearchIndex.OfTexts("another", "rewritten", "nothing");
 
-        using var searcher = new IndexSearcher(dir);
-        var results = searcher.Search(new RewritingQuery(), 10, TestContext.Current.CancellationToken);
-
-        Assert.Single(results.ScoreDocs);
+        index.AssertFinds(new RewritingQuery(), 1);
+        Assert.Equal(index.Score(new TermQuery("body", "rewritten"), 1), index.Score(new RewritingQuery(), 1));
     }
 
     [Fact(DisplayName = "Query Weight: Custom Scorer Reranks Approximation Candidates")]
@@ -382,95 +353,45 @@ public sealed class QueryFamilyIntegrationTests : IClassFixture<TestDirectoryFix
     [Fact(DisplayName = "Typed Point Queries: Rewrite To Native Numeric Pipelines")]
     public void TypedPointQueries_RewriteToNativeNumericPipelines()
     {
-        var dir = new MMapDirectory(SubDir(nameof(TypedPointQueries_RewriteToNativeNumericPipelines)));
-        using (var writer = new IndexWriter(dir, new IndexWriterConfig()))
-        {
-            foreach (var (id, number) in new[] { ("one", 1), ("two", 2), ("three", 3) })
-            {
-                var doc = new LeanDocument();
-                doc.Add(new StringField("id", id));
-                doc.Add(new Int64Field("integer", number));
-                doc.Add(new NumericField("single", number));
-                writer.AddDocument(doc);
-            }
-            writer.Commit();
-        }
+        using var index = SearchIndex.Of([.. new[] { 1, 2, 3 }.Select(static number =>
+            SearchIndex.Document(new Int64Field("integer", number), new NumericField("single", number)))]);
 
-        using var searcher = new IndexSearcher(dir);
+        Assert.Equal(new Int64RangeQuery("integer", 1, 3, false, false), new Int32RangeQuery("integer", 1, 3, false, false).Rewrite());
+        Assert.Equal(new Int64PointInSetQuery("integer", 1, 3), new Int32PointInSetQuery("integer", 1, 3).Rewrite());
+        Assert.Equal(new RangeQuery("single", 1, 3, false, false), new SingleRangeQuery("single", 1, 3, false, false).Rewrite());
+        Assert.Equal(new PointInSetQuery("single", 1, 3), new SinglePointInSetQuery("single", 1, 3).Rewrite());
 
-        Assert.Equal(
-            1,
-            searcher.Search(new Int32RangeQuery("integer", 1, 3, false, false), 10, TestContext.Current.CancellationToken).TotalHits);
-        Assert.Equal(
-            2,
-            searcher.Search(new Int32PointInSetQuery("integer", 1, 3), 10, TestContext.Current.CancellationToken).TotalHits);
-        Assert.Equal(
-            1,
-            searcher.Search(new SingleRangeQuery("single", 1, 3, false, false), 10, TestContext.Current.CancellationToken).TotalHits);
-        Assert.Equal(
-            2,
-            searcher.Search(new SinglePointInSetQuery("single", 1, 3), 10, TestContext.Current.CancellationToken).TotalHits);
+        index.AssertFinds(new Int32RangeQuery("integer", 1, 3, false, false), 1);
+        index.AssertFinds(new Int32PointInSetQuery("integer", 1, 3), 0, 2);
+        index.AssertFinds(new SingleRangeQuery("single", 1, 3, false, false), 1);
+        index.AssertFinds(new SinglePointInSetQuery("single", 1, 3), 0, 2);
     }
 
     [Fact(DisplayName = "Binary Queries: Match Ranges And Point Sets")]
     public void BinaryQueries_MatchRangesAndPointSets()
     {
-        var dir = new MMapDirectory(SubDir(nameof(BinaryQueries_MatchRangesAndPointSets)));
-        using (var writer = new IndexWriter(dir, new IndexWriterConfig()))
-        {
-            foreach (byte value in new byte[] { 1, 2, 3 })
-            {
-                var doc = new LeanDocument();
-                doc.Add(new BinaryField("binary", new byte[] { value }));
-                writer.AddDocument(doc);
-            }
-            writer.Commit();
-        }
+        using var index = SearchIndex.Of([.. new byte[] { 1, 2, 3, 4 }.Select(static value =>
+            SearchIndex.Document(new BinaryField("binary", new[] { value })))]);
 
-        using var searcher = new IndexSearcher(dir);
-
-        Assert.Equal(
-            1,
-            searcher.Search(new BinaryRangeQuery("binary", new byte[] { 1 }, new byte[] { 3 }, false, false), 10, TestContext.Current.CancellationToken).TotalHits);
-        Assert.Equal(
-            2,
-            searcher.Search(new BinaryPointInSetQuery("binary", [1], [3]), 10, TestContext.Current.CancellationToken).TotalHits);
+        index.AssertFinds(new BinaryRangeQuery("binary", new byte[] { 1 }, new byte[] { 3 }, false, false), 1);
+        index.AssertFinds(new BinaryRangeQuery("binary", new byte[] { 1 }, new byte[] { 3 }, true, false), 0, 1);
+        index.AssertFinds(new BinaryRangeQuery("binary", new byte[] { 1 }, new byte[] { 3 }, false, true), 1, 2);
+        index.AssertFinds(new BinaryPointInSetQuery("binary", [1], [3]), 0, 2);
     }
 
     [Fact(DisplayName = "IP Address Queries: Match IPv4 And IPv6 Values")]
     public void InetAddressQueries_MatchIpv4AndIpv6Values()
     {
-        var dir = new MMapDirectory(SubDir(nameof(InetAddressQueries_MatchIpv4AndIpv6Values)));
-        using (var writer = new IndexWriter(dir, new IndexWriterConfig()))
-        {
-            foreach (var address in new[]
-                     {
-                         IPAddress.Parse("10.0.0.1"),
-                         IPAddress.Parse("10.0.0.2"),
-                         IPAddress.Parse("2001:db8::1")
-                     })
-            {
-                var doc = new LeanDocument();
-                doc.Add(new InetAddressField("address", address));
-                writer.AddDocument(doc);
-            }
-            writer.Commit();
-        }
+        string[] addresses = ["10.0.0.1", "10.0.0.2", "10.0.1.0", "2001:db8::1", "2001:db8::2"];
+        using var index = SearchIndex.Of([.. addresses.Select(static address =>
+            SearchIndex.Document(new InetAddressField("address", IPAddress.Parse(address))))]);
 
-        using var searcher = new IndexSearcher(dir);
+        index.AssertFinds(Range("10.0.0.1", "10.0.0.2"), 0, 1);
+        index.AssertFinds(Range("10.0.0.2", "10.0.255.255"), 1, 2);
+        index.AssertFinds(Range("2001:db8::", "2001:db8::1"), 3);
+        index.AssertFinds(new InetAddressPointInSetQuery("address", IPAddress.Parse("10.0.0.2"), IPAddress.Parse("2001:db8::1")), 1, 3);
 
-        Assert.Equal(
-            2,
-            searcher.Search(new InetAddressRangeQuery(
-                    "address",
-                    IPAddress.Parse("10.0.0.1"),
-                    IPAddress.Parse("10.0.0.2")), 10, TestContext.Current.CancellationToken).TotalHits);
-        Assert.Equal(
-            2,
-            searcher.Search(new InetAddressPointInSetQuery(
-                    "address",
-                    IPAddress.Parse("10.0.0.2"),
-                    IPAddress.Parse("2001:db8::1")), 10, TestContext.Current.CancellationToken).TotalHits);
+        static InetAddressRangeQuery Range(string first, string last) => new("address", IPAddress.Parse(first), IPAddress.Parse(last));
     }
 
     [Fact(DisplayName = "MultiPhraseQuery: Alternative Slot Matches Multiple Documents")]
@@ -510,45 +431,14 @@ public sealed class QueryFamilyIntegrationTests : IClassFixture<TestDirectoryFix
     [Fact(DisplayName = "IntervalsQuery: Ordered And NotContaining Honour Span Semantics")]
     public void IntervalsQuery_OrderedAndNotContaining_HonourSpanSemantics()
     {
-        var dir = new MMapDirectory(SubDir(nameof(IntervalsQuery_OrderedAndNotContaining_HonourSpanSemantics)));
-        using (var writer = new IndexWriter(dir, new IndexWriterConfig()))
-        {
-            foreach (var (id, body) in new[]
-                     {
-                         ("contains", "alpha beta gamma"),
-                         ("clean", "alpha gamma"),
-                         ("ordered", "alpha middle beta")
-                     })
-            {
-                var doc = new LeanDocument();
-                doc.Add(new StringField("id", id));
-                doc.Add(new TextField("body", body));
-                writer.AddDocument(doc);
-            }
-            writer.Commit();
-        }
+        using var index = SearchIndex.OfTexts("alpha beta gamma", "alpha gamma", "alpha middle beta", "beta alpha", "alpha one two beta");
+        var alpha = new IntervalsTermSource("body", "alpha");
+        var beta = new IntervalsTermSource("body", "beta");
+        var gamma = new IntervalsTermSource("body", "gamma");
 
-        using var searcher = new IndexSearcher(dir);
-        var ordered = new IntervalsQuery(
-            new IntervalsOrderedSource(
-                1,
-                new IntervalsTermSource("body", "alpha"),
-                new IntervalsTermSource("body", "beta")));
-
-        var orderedResults = searcher.Search(ordered, 10, TestContext.Current.CancellationToken);
-        Assert.Equal(2, orderedResults.TotalHits);
-
-        var notContaining = new IntervalsQuery(
-            new IntervalsNotContainingSource(
-                new IntervalsUnorderedSource(
-                    2,
-                    new IntervalsTermSource("body", "alpha"),
-                    new IntervalsTermSource("body", "gamma")),
-                new IntervalsTermSource("body", "beta")));
-
-        var notContainingResults = searcher.Search(notContaining, 10, TestContext.Current.CancellationToken);
-        Assert.Single(notContainingResults.ScoreDocs);
-        Assert.Equal("clean", searcher.GetStoredFields(notContainingResults.ScoreDocs[0].DocId)["id"][0]);
+        index.AssertFinds(new IntervalsQuery(new IntervalsOrderedSource(1, alpha, beta)), 0, 2);
+        index.AssertFinds(new IntervalsQuery(new IntervalsUnorderedSource(1, alpha, beta)), 0, 2, 3);
+        index.AssertFinds(new IntervalsQuery(new IntervalsNotContainingSource(new IntervalsUnorderedSource(2, alpha, gamma), beta)), 1);
     }
 
     [Fact(DisplayName = "CombinedFieldsQuery: Matches Across Fields And Honours Weights")]
