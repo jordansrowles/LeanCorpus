@@ -17,9 +17,9 @@ internal static class Int64DocValuesWriter
 {
     public static void Write(
         string filePath,
-        IReadOnlyDictionary<string, long[]> fields,
+        IReadOnlyCollection<KeyValuePair<string, long[]>> fields,
         int docCount,
-        IReadOnlyDictionary<string, IReadOnlySet<int>>? presenceSets = null,
+        IReadOnlyDictionary<string, IReadOnlyCollection<int>>? presenceSets = null,
         bool durable = false)
     {
         CodecFileWriter.WriteAtomically(filePath, DocValuesCodecFiles.Int64, durable, bodyOutput =>
@@ -27,7 +27,7 @@ internal static class Int64DocValuesWriter
             bodyOutput.WriteInt32(fields.Count);
             foreach (var (fieldName, values) in fields)
             {
-                IReadOnlySet<int>? presenceSet = null;
+                IReadOnlyCollection<int>? presenceSet = null;
                 presenceSets?.TryGetValue(fieldName, out presenceSet);
                 WriteFieldBlock(bodyOutput, fieldName, values, docCount, presenceSet);
             }
@@ -39,7 +39,7 @@ internal static class Int64DocValuesWriter
         string fieldName,
         long[] values,
         int docCount,
-        IReadOnlySet<int>? presenceSet = null)
+        IReadOnlyCollection<int>? presenceSet = null)
     {
         bw.WriteString(fieldName);
 

@@ -66,6 +66,43 @@ public sealed class FileLifetimeRegistryLifecycleTests
         }
     }
 
+    [Fact(DisplayName = "Snapshot lease: threads that release it together release its files")]
+    public void SnapshotReleasedByTwoThreads_ReleasesItsFiles()
+    {
+        string path = Path.Combine(RepositoryTemporaryStorage.GetAreaRoot("tests"), "leancorpus-directory-release", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(path);
+        File.WriteAllText(Path.Combine(path, "shared.bin"), "Severn");
+        using var directory = new MMapDirectory(path);
+        var state = directory.FileLifetimeStateForTesting;
+        FileSnapshotLease[] snapshots = [.. Enumerable.Range(0, 200_000).Select(_ => state.AcquireSnapshot(["shared.bin"]))];
+        int[] reached = [-1, -1];
+        try
+        {
+            Task.WaitAll(
+                Task.Factory.StartNew(() => ReleaseAll(0), TestContext.Current.CancellationToken, TaskCreationOptions.LongRunning, TaskScheduler.Default),
+                Task.Factory.StartNew(() => ReleaseAll(1), TestContext.Current.CancellationToken, TaskCreationOptions.LongRunning, TaskScheduler.Default));
+
+            Assert.Equal(0, FileLifetimeRegistry.GetDiagnostics(path).FileLeases);
+        }
+        finally
+        {
+            Directory.Delete(path, recursive: true);
+        }
+
+        void ReleaseAll(int thread)
+        {
+            for (int i = 0; i < snapshots.Length; i++)
+            {
+                // Both threads release the same snapshot at the same moment.
+                Volatile.Write(ref reached[thread], i);
+                var wait = new SpinWait();
+                while (Volatile.Read(ref reached[1 - thread]) < i)
+                    wait.SpinOnce();
+                snapshots[i].Dispose();
+            }
+        }
+    }
+
     [Fact]
     public void FailedDeferredDeleteRemainsRegisteredUntilLaterCleanupSucceeds()
     {

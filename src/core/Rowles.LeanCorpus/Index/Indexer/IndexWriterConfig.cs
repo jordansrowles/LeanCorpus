@@ -396,8 +396,9 @@ public sealed class IndexWriterConfig
 
     /// <summary>
     /// Maximum number of unmerged segments before AddDocument schedules a background merge
-    /// and blocks until it completes. Provides backpressure to prevent unbounded segment
-    /// accumulation. Default: 0 (disabled).
+    /// and blocks until it completes, however long that takes. Provides backpressure to prevent
+    /// unbounded segment accumulation. AddDocument goes on without waiting when the merge policy
+    /// finds nothing to merge, or while a commit is prepared. Default: 0 (disabled).
     /// </summary>
     public int MergeThrottleSegments { get; set; }
 

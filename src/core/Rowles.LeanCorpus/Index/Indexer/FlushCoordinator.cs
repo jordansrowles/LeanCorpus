@@ -14,6 +14,8 @@ internal sealed class FlushCoordinator
     // Published copy of _pending.Count for the per-document merge throttle, which must not take _gate.
     private int _pendingCountSnapshot;
     private int _activeExecutions;
+    // The states before this one have been started. They start in order.
+    private int _startedCount;
 
     internal FlushCoordinator(IndexWriter writer) => _writer = writer;
 
@@ -88,6 +90,7 @@ internal sealed class FlushCoordinator
                 if (published > 0)
                 {
                     _pending.RemoveRange(0, published);
+                    _startedCount -= published;
                     Volatile.Write(ref _pendingCountSnapshot, _pending.Count);
                 }
             }
@@ -105,7 +108,7 @@ internal sealed class FlushCoordinator
                 StartEligibleExecutions();
                 if (_pending.Count == 0)
                     return;
-                active = _pending.Where(static state => state.ExecutionTask is not null).ToArray();
+                active = _pending.Take(_startedCount).Where(static state => !state.ExecutionTask!.IsCompleted).ToArray();
             }
 
             // This happens with WriteLock held by the caller. Execution never
@@ -124,7 +127,7 @@ internal sealed class FlushCoordinator
             lock (_gate)
             {
                 StartEligibleExecutions();
-                if (_pending.Any(static state => state.ExecutionTask is null || !state.ExecutionTask.IsCompleted))
+                if (_startedCount < _pending.Count || _pending.Exists(static state => !state.ExecutionTask!.IsCompleted))
                     continue;
 
                 int published = 0;
@@ -154,6 +157,7 @@ internal sealed class FlushCoordinator
                 // All snapshots are terminal and have released their owned memory.
                 // A failed reserved state prevents later work from becoming writer-visible.
                 _pending.Clear();
+                _startedCount = 0;
                 Volatile.Write(ref _pendingCountSnapshot, 0);
             }
 
@@ -169,7 +173,7 @@ internal sealed class FlushCoordinator
         lock (_gate)
         {
             StartEligibleExecutions();
-            active = _pending.Where(static state => state.ExecutionTask is { IsCompleted: false }).ToArray();
+            active = _pending.Take(_startedCount).Where(static state => !state.ExecutionTask!.IsCompleted).ToArray();
             if (active.Length == 0)
                 return false;
         }
@@ -212,12 +216,9 @@ internal sealed class FlushCoordinator
 
     private void StartEligibleExecutions()
     {
-        while (_activeExecutions < _writer.Config.MaxConcurrentFlushes)
+        while (_activeExecutions < _writer.Config.MaxConcurrentFlushes && _startedCount < _pending.Count)
         {
-            var next = _pending.FirstOrDefault(static state => state.ExecutionTask is null);
-            if (next is null)
-                return;
-
+            var next = _pending[_startedCount++];
             _activeExecutions++;
             if (OperatingSystem.IsBrowser())
             {

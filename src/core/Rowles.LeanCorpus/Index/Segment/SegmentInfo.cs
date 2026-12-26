@@ -29,10 +29,10 @@ public sealed class SegmentInfo
     /// <summary>Gets the number of live (non-deleted) documents in this segment.</summary>
     public int LiveDocCount { get; set; }
 
-    /// <summary>Gets the total bytes occupied by this segment's files.</summary>
+    /// <summary>Gets the bytes of this segment's data files. Its metadata, deletion and statistics files do not count.</summary>
     public long TotalBytes { get; set; }
 
-    /// <summary>Gets segment bytes grouped by file extension.</summary>
+    /// <summary>Gets the bytes of the data files by file extension.</summary>
     public Dictionary<string, long> CodecBytes { get; set; } = new(StringComparer.Ordinal);
 
     /// <summary>Gets the fraction of documents currently deleted from this segment.</summary>

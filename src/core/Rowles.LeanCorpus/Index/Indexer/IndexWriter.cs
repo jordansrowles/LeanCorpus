@@ -1020,7 +1020,8 @@ public sealed partial class IndexWriter : IDisposable
         var task = _mergeTask;
         if (task is not null)
         {
-            try { task.Wait(TimeSpan.FromMinutes(2)); }
+            // Closing the writer cancels the merge, so this wait ends then too.
+            try { task.Wait(); }
             catch (AggregateException) { MarkIndexingFailed(); }
         }
     }

@@ -56,7 +56,7 @@ public sealed class SegmentDescriptor
     /// <summary>Gets the live document count captured for this reader.</summary>
     public int LiveDocCount { get; }
 
-    /// <summary>Gets the total byte size captured for this reader.</summary>
+    /// <summary>Gets the bytes of the data files captured for this reader. Metadata, deletion and statistics files do not count.</summary>
     public long TotalBytes { get; }
 
     /// <summary>Gets immutable byte counts grouped by file extension.</summary>

@@ -1587,7 +1587,7 @@ public static class IndexCodecMigrator
             if (values.Length > maxDocCount) maxDocCount = values.Length;
 
         var fields = new Dictionary<string, double[]>(allFields.Count, StringComparer.Ordinal);
-        var presence = new Dictionary<string, IReadOnlySet<int>>(allFields.Count, StringComparer.Ordinal);
+        var presence = new Dictionary<string, IReadOnlyCollection<int>>(allFields.Count, StringComparer.Ordinal);
         foreach (var (fieldName, fieldValues, fieldPresence) in allFields)
         {
             fields.Add(fieldName, fieldValues);
@@ -1706,7 +1706,7 @@ public static class IndexCodecMigrator
             return;
 
         int maxDocCount = fields.Values.Max(static values => values.Length);
-        var presence = new Dictionary<string, IReadOnlySet<int>>(bitmaps.Count, StringComparer.Ordinal);
+        var presence = new Dictionary<string, IReadOnlyCollection<int>>(bitmaps.Count, StringComparer.Ordinal);
         foreach (var (fieldName, bitmap) in bitmaps)
         {
             if (bitmap is not null)

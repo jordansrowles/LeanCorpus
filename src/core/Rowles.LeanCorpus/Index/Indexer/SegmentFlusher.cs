@@ -31,7 +31,8 @@ internal static class SegmentFlusher
         long flushSeqNoStart,
         long nextSequenceNumber,
         int minDocsForHnsw,
-        out int[]? inversePerm)
+        out int[]? inversePerm,
+        out TimeSpan elapsed)
     {
         inversePerm = null;
         VectorCodecFiles.EnsureCanCreate(config.VectorQuantisation);
@@ -78,7 +79,6 @@ internal static class SegmentFlusher
             MaxSequenceNumber = config.TrackSequenceNumbers ? nextSequenceNumber - 1 : null
 #pragma warning restore CS0618
         };
-        segInfo.WriteTo(basePath + ".seg");
 
         // Norms and field lengths (computed before postings so impact metadata can carry norms).
         var normFields = new HashSet<string>(source.DocTokenCounts.Keys, StringComparer.Ordinal);
@@ -88,14 +88,14 @@ internal static class SegmentFlusher
         var fieldNorms = new Dictionary<string, float[]>(normFields.Count, StringComparer.Ordinal);
         var quantisedNorms = new Dictionary<string, byte[]>(normFields.Count, StringComparer.Ordinal);
         var fieldLengths = new Dictionary<string, int[]>(source.DocTokenCounts.Count, StringComparer.Ordinal);
-        var normsReturnList = new List<float[]>(normFields.Count);
-        var lengthsReturnList = new List<int[]>(source.DocTokenCounts.Count);
+        using var rentedNorms = new RentedArrays<float>();
+        using var rentedLengths = new RentedArrays<int>();
         foreach (var fieldName in normFields)
         {
             source.DocTokenCounts.TryGetValue(fieldName, out var counts);
-            var norms = ArrayPool<float>.Shared.Rent(docCount);
+            var norms = rentedNorms.Rent(docCount);
             var qNorms = new byte[docCount];
-            int[]? lengths = counts is not null ? ArrayPool<int>.Shared.Rent(docCount) : null;
+            int[]? lengths = counts is not null ? rentedLengths.Rent(docCount) : null;
             int countsLen = counts?.Length ?? 0;
             for (int i = 0; i < docCount; i++)
             {
@@ -112,9 +112,6 @@ internal static class SegmentFlusher
             quantisedNorms[fieldName] = qNorms;
             if (lengths is not null)
                 fieldLengths[fieldName] = lengths;
-            normsReturnList.Add(norms);
-            if (lengths is not null)
-                lengthsReturnList.Add(lengths);
         }
 
         // Sort by UTF-8 byte order and build the dictionary without re-encoding.
@@ -162,10 +159,10 @@ internal static class SegmentFlusher
         }
 
         NormsWriter.Write(basePath + ".nrm", fieldNorms, docCount: docCount, sparseFieldBoosts: source.FieldBoosts);
-        foreach (var arr in normsReturnList) ArrayPool<float>.Shared.Return(arr, clearArray: false);
+        rentedNorms.Dispose();
 
         FieldLengthWriter.Write(basePath + ".fln", fieldLengths, docCount);
-        foreach (var arr in lengthsReturnList) ArrayPool<int>.Shared.Return(arr, clearArray: false);
+        rentedLengths.Dispose();
 
         // Stored fields
         StoredFieldsWriter.Write(basePath + ".fdt", basePath + ".fdx",
@@ -207,31 +204,15 @@ internal static class SegmentFlusher
                             perField[k] = copy;
                     }
                 }
+                // The writer creates float32 vectors only (EnsureCanCreate above).
                 var quantisation = config.VectorQuantisation;
-                float int8Min = 0f, int8Alpha = 0f;
-
-                if (quantisation == VectorQuantisation.None)
-                {
-                    var vecPath = Codecs.Vectors.VectorFilePaths.ForStem(basePath, stem, "vec");
-                    Codecs.Vectors.VectorWriter.WriteField(vecPath, docCount, dimension, perField, quantisation);
-                }
-                else if (quantisation == VectorQuantisation.Int8)
-                {
-                    (int8Min, int8Alpha) = ComputeInt8Params(perField);
-                }
-
-                if (quantisation == VectorQuantisation.Int8)
-                {
-                    // Unreachable while Int8 creation is retired (EnsureCanCreate above), kept for the
-                    // catalogue lifecycle to decide. Int8 never receives a graph.
-                    var vqPath = Codecs.Vectors.VectorFilePaths.ForStem(basePath, stem, "vq");
-                    Codecs.Vectors.QuantisedVectorWriter.WriteInt8(vqPath, docCount, dimension, perField);
-                }
+                var vecPath = Codecs.Vectors.VectorFilePaths.ForStem(basePath, stem, "vec");
+                Codecs.Vectors.VectorWriter.WriteField(vecPath, docCount, dimension, perField, quantisation);
 
                 // Float32 vector graph (ADR052): opt-in, built over the stored (normalised when
                 // configured) vectors and written before segment publication like every other file.
                 bool hasGraph = false;
-                bool wantsGraph = config.BuildHnswOnFlush && quantisation == VectorQuantisation.None
+                bool wantsGraph = config.BuildHnswOnFlush
                     && perField.Count >= 2 && perField.Count >= minDocsForHnsw;
                 if (wantsGraph && !Codecs.Hnsw.VectorGraphBuilder.CanBuild(perField.Count, config.HnswBuildConfig))
                     config.Metrics.RecordVectorGraphBuildSkipped(Diagnostics.VectorGraphBuildSkipReason.TooLarge);
@@ -269,77 +250,37 @@ internal static class SegmentFlusher
                     FileStem = fileStem,
                 });
             }
-
-            segInfo.WriteTo(basePath + ".seg");
         }
 
         // DocValues
         if (source.NumericDocValues.Count > 0)
         {
-            var dvn = new Dictionary<string, double[]>(source.NumericDocValues.Count, StringComparer.Ordinal);
-            var dvnReturnList = new List<double[]>(source.NumericDocValues.Count);
-            var dvnPresence = new Dictionary<string, IReadOnlySet<int>>(source.NumericIndex.Count, StringComparer.Ordinal);
-            foreach (var (field, list) in source.NumericDocValues)
-            {
-                var arr = ArrayPool<double>.Shared.Rent(docCount);
-                Array.Clear(arr, 0, docCount);
-                for (int i = 0; i < Math.Min(list.Count, docCount); i++)
-                    arr[i] = list[i];
-                dvn[field] = arr;
-                dvnReturnList.Add(arr);
-                // Only documents that wrote doc values for the field are present. A document that indexed the
-                // field without doc values reads as missing, not as zero.
-                if (source.SortedNumericDocValues.TryGetValue(field, out var withDocValues))
-                    dvnPresence[field] = withDocValues.Keys.ToHashSet();
-            }
-            NumericDocValuesWriter.Write(basePath + ".dvn", dvn, docCount, dvnPresence);
-            foreach (var arr in dvnReturnList) ArrayPool<double>.Shared.Return(arr, clearArray: false);
+            // Only documents that wrote doc values for the field are present. A document that indexed the
+            // field without doc values reads as missing, not as zero.
+            NumericDocValuesWriter.Write(basePath + ".dvn", DenseColumns(source.NumericDocValues, docCount), docCount,
+                PresentDocuments(source.NumericDocValues.Keys, source.SortedNumericDocValues));
         }
 
         if (source.Int64DocValues.Count > 0)
         {
-            var dvnl = new Dictionary<string, long[]>(source.Int64DocValues.Count, StringComparer.Ordinal);
-            var dvnlReturnList = new List<long[]>(source.Int64DocValues.Count);
-            var dvnlPresence = new Dictionary<string, IReadOnlySet<int>>(source.Int64Index.Count, StringComparer.Ordinal);
-            foreach (var (field, list) in source.Int64DocValues)
-            {
-                var arr = ArrayPool<long>.Shared.Rent(docCount);
-                Array.Clear(arr, 0, docCount);
-                for (int i = 0; i < Math.Min(list.Count, docCount); i++)
-                    arr[i] = list[i];
-                dvnl[field] = arr;
-                dvnlReturnList.Add(arr);
-                if (source.Int64SortedDocValues.TryGetValue(field, out var withDocValues))
-                    dvnlPresence[field] = withDocValues.Keys.ToHashSet();
-            }
-            Int64DocValuesWriter.Write(basePath + ".dvnl", dvnl, docCount, dvnlPresence);
-            foreach (var arr in dvnlReturnList) ArrayPool<long>.Shared.Return(arr, clearArray: false);
+            Int64DocValuesWriter.Write(basePath + ".dvnl", DenseColumns(source.Int64DocValues, docCount), docCount,
+                PresentDocuments(source.Int64DocValues.Keys, source.Int64SortedDocValues));
         }
 
         if (source.SortedDocValues.Count > 0)
-        {
-            var dvs = new Dictionary<string, string?[]>(source.SortedDocValues.Count, StringComparer.Ordinal);
-            foreach (var (field, list) in source.SortedDocValues)
-            {
-                var arr = new string?[docCount];
-                for (int i = 0; i < Math.Min(list.Count, docCount); i++)
-                    arr[i] = list[i];
-                dvs[field] = arr;
-            }
-            SortedDocValuesWriter.Write(basePath + ".dvs", dvs, docCount);
-        }
+            SortedDocValuesWriter.Write(basePath + ".dvs", DenseColumns(source.SortedDocValues, docCount), docCount);
 
         if (source.SortedSetDocValues.Count > 0)
-            SortedSetDocValuesWriter.Write(basePath + ".dss", ToDenseMultiValueColumns(source.SortedSetDocValues, docCount), docCount);
+            SortedSetDocValuesWriter.Write(basePath + ".dss", DenseMultiValueColumns(source.SortedSetDocValues, docCount), docCount);
 
         if (source.SortedNumericDocValues.Count > 0)
-            SortedNumericDocValuesWriter.Write(basePath + ".dsn", ToDenseMultiValueColumns(source.SortedNumericDocValues, docCount), docCount);
+            SortedNumericDocValuesWriter.Write(basePath + ".dsn", DenseMultiValueColumns(source.SortedNumericDocValues, docCount), docCount);
 
         if (source.Int64SortedDocValues.Count > 0)
-            Int64SortedNumericDocValuesWriter.Write(basePath + ".dsnl", ToDenseMultiValueColumns(source.Int64SortedDocValues, docCount), docCount);
+            Int64SortedNumericDocValuesWriter.Write(basePath + ".dsnl", DenseMultiValueColumns(source.Int64SortedDocValues, docCount), docCount);
 
         if (source.BinaryDocValues.Count > 0)
-            BinaryDocValuesWriter.Write(basePath + ".dvb", ToDenseMultiValueColumns(source.BinaryDocValues, docCount), docCount);
+            BinaryDocValuesWriter.Write(basePath + ".dvb", DenseMultiValueColumns(source.BinaryDocValues, docCount), docCount);
 
         // BKD tree
         if (source.NumericIndex.Count > 0)
@@ -394,11 +335,7 @@ internal static class SegmentFlusher
 
         flushSw.Stop();
         config.Metrics.RecordFlush(flushSw.Elapsed);
-        long codecBytes = 0;
-        foreach (string fileName in SegmentFileSet.Enumerate(directoryPath, segId, config.CodecCatalog).FileNames)
-            codecBytes += FileOpenRetry.GetFileLength(Path.Combine(directoryPath, fileName));
-        config.Metrics.RecordCodecFlush("all", flushSw.Elapsed, codecBytes);
-
+        elapsed = flushSw.Elapsed;
         return segInfo;
     }
 
@@ -502,7 +439,7 @@ internal static class SegmentFlusher
     {
         var segId = $"seg_{ordinal}";
         var segInfo = FlushCore(snapshot, config, directoryPath, segId,
-            commitGeneration, seqStart, seqEnd, minDocsForHnsw: 0, out inversePerm);
+            commitGeneration, seqStart, seqEnd, minDocsForHnsw: 0, out inversePerm, out TimeSpan elapsed);
 
         var basePath = Path.Combine(directoryPath, segId);
 
@@ -525,6 +462,7 @@ internal static class SegmentFlusher
         }
 
         CompleteSegment(segInfo, config, directoryPath, packStatistics, checkpoints);
+        config.Metrics.RecordCodecFlush("all", elapsed, segInfo.TotalBytes);
 
         if (snapshot.FailedDocs is { Count: > 0 } failedDocs)
             DeletionApplier.DeleteFailedDocuments(basePath, segInfo, failedDocs, inversePerm, commitGeneration);
@@ -538,6 +476,10 @@ internal static class SegmentFlusher
         return segInfo;
     }
 
+    /// <summary>
+    /// Records the sizes of a segment's data files and writes its metadata. The metadata itself, and the deletion and
+    /// statistics files, which can change later, do not count. So a segment has the same size however it was made.
+    /// </summary>
     internal static void RefreshSegmentSize(
         SegmentInfo segment,
         string directoryPath,
@@ -545,9 +487,11 @@ internal static class SegmentFlusher
     {
         long totalBytes = 0;
         var codecBytes = new Dictionary<string, long>(StringComparer.Ordinal);
-        foreach (string fileName in SegmentFileSet.Enumerate(directoryPath, segment.SegmentId, catalog).FileNames)
+        foreach (SegmentFileEntry file in SegmentFileSet.Enumerate(directoryPath, segment.SegmentId, catalog).Files)
         {
-            string path = Path.Combine(directoryPath, fileName);
+            if (file.Kind is SegmentFileKind.Metadata or SegmentFileKind.Statistics or SegmentFileKind.DeletionGeneration or SegmentFileKind.LegacyDeletionFile)
+                continue;
+            string path = Path.Combine(directoryPath, file.FileName);
             var metadata = FileOpenRetry.GetFileMetadata(path);
             totalBytes += metadata.Length;
             codecBytes[metadata.Extension] = codecBytes.GetValueOrDefault(metadata.Extension) + metadata.Length;
@@ -1324,29 +1268,88 @@ internal static class SegmentFlusher
         }
     }
 
-    internal static Dictionary<string, IReadOnlyList<T>?[]> ToDenseMultiValueColumns<T>(
+    /// <summary>Gives each column a value for every document. Documents without one get the default.</summary>
+    internal static IReadOnlyCollection<KeyValuePair<string, T[]>> DenseColumns<T>(Dictionary<string, List<T>> source, int docCount)
+        => new DenseColumnSequence<List<T>, T>(source, docCount, static (list, values) =>
+            System.Runtime.InteropServices.CollectionsMarshal.AsSpan(list)[..Math.Min(list.Count, values.Length)].CopyTo(values));
+
+    /// <summary>
+    /// Gives each column the list of values of every document, and leaves out the columns that have none.
+    /// </summary>
+    internal static IReadOnlyCollection<KeyValuePair<string, IReadOnlyList<T>?[]>> DenseMultiValueColumns<T>(
         Dictionary<string, Dictionary<int, List<T>>> source,
         int docCount)
     {
-        var dense = new Dictionary<string, IReadOnlyList<T>?[]>(source.Count, StringComparer.Ordinal);
-        foreach (var (field, sparseDocs) in source)
+        var withValues = source
+            .Where(column => column.Value.Any(document => (uint)document.Key < (uint)docCount && document.Value.Count > 0))
+            .ToDictionary(StringComparer.Ordinal);
+        return new DenseColumnSequence<Dictionary<int, List<T>>, IReadOnlyList<T>?>(withValues, docCount, static (documents, values) =>
         {
-            var values = new IReadOnlyList<T>?[docCount];
-            bool hasAnyValue = false;
-            foreach (var (docId, docValues) in sparseDocs)
+            foreach (var (docId, docValues) in documents)
             {
-                if ((uint)docId >= (uint)docCount || docValues.Count == 0)
-                    continue;
-
-                values[docId] = docValues;
-                hasAnyValue = true;
+                if ((uint)docId < (uint)values.Length && docValues.Count > 0)
+                    values[docId] = docValues;
             }
+        });
+    }
 
-            if (hasAnyValue)
-                dense[field] = values;
+    private static Dictionary<string, IReadOnlyCollection<int>> PresentDocuments<T>(
+        IEnumerable<string> fields, Dictionary<string, Dictionary<int, List<T>>> withDocValues)
+    {
+        var present = new Dictionary<string, IReadOnlyCollection<int>>(StringComparer.Ordinal);
+        foreach (string field in fields)
+        {
+            if (withDocValues.TryGetValue(field, out var documents))
+                present[field] = documents.Keys;
         }
 
-        return dense;
+        return present;
+    }
+
+    /// <summary>
+    /// Fills one array for one column after the other, so that many columns take no more memory than one. An array is
+    /// only valid until the next column.
+    /// </summary>
+    private sealed class DenseColumnSequence<TSource, T>(
+        Dictionary<string, TSource> source, int docCount, FillColumn<TSource, T> fill) : IReadOnlyCollection<KeyValuePair<string, T[]>>
+    {
+        public int Count => source.Count;
+
+        public IEnumerator<KeyValuePair<string, T[]>> GetEnumerator()
+        {
+            using var rented = new RentedArrays<T>();
+            T[] values = rented.Rent(docCount);
+            foreach (var (field, column) in source)
+            {
+                Array.Clear(values, 0, docCount);
+                fill(column, values.AsSpan(0, docCount));
+                yield return KeyValuePair.Create(field, values);
+            }
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    private delegate void FillColumn<TSource, T>(TSource column, Span<T> values);
+
+    /// <summary>Arrays from the shared pool that go back together, also after a failure.</summary>
+    private sealed class RentedArrays<T> : IDisposable
+    {
+        private readonly List<T[]> _arrays = [];
+
+        internal T[] Rent(int length)
+        {
+            T[] array = ArrayPool<T>.Shared.Rent(length);
+            _arrays.Add(array);
+            return array;
+        }
+
+        public void Dispose()
+        {
+            foreach (T[] array in _arrays)
+                ArrayPool<T>.Shared.Return(array, clearArray: System.Runtime.CompilerServices.RuntimeHelpers.IsReferenceOrContainsReferences<T>());
+            _arrays.Clear();
+        }
     }
 
     private static void WriteNumericIndex(Dictionary<string, Dictionary<int, double>> numericIndex, string filePath)
@@ -1359,25 +1362,6 @@ internal static class SegmentFlusher
     {
         if (int64Index.Count == 0) return;
         NumericIndexCodec.WriteInt64(filePath, int64Index);
-    }
-
-    internal static (float min, float alpha) ComputeInt8Params(
-        IReadOnlyDictionary<int, ReadOnlyMemory<float>> perField)
-    {
-        ArgumentNullException.ThrowIfNull(perField);
-        float maximumMagnitude = 0f;
-        foreach (var v in perField.Values)
-        {
-            var span = v.Span;
-            for (int j = 0; j < span.Length; j++)
-            {
-                float val = span[j];
-                if (!float.IsFinite(val))
-                    throw new InvalidDataException("Int8 vector input contains a non-finite component.");
-                maximumMagnitude = MathF.Max(maximumMagnitude, MathF.Abs(val));
-            }
-        }
-        return Codecs.Vectors.QuantisedVectorWriter.ComputeInt8Parameters(maximumMagnitude);
     }
 
     /// <summary>

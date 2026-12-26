@@ -523,7 +523,7 @@ internal static class SegmentMergeDocValuesWriter
         checkpoint?.Invoke();
         if (ctx.Int64DocValues.Count > 0)
         {
-            var int64Presence = new Dictionary<string, IReadOnlySet<int>>(ctx.Int64DocValues.Count, StringComparer.Ordinal);
+            var int64Presence = new Dictionary<string, IReadOnlyCollection<int>>(ctx.Int64DocValues.Count, StringComparer.Ordinal);
             foreach (var field in ctx.Int64DocValues.Keys)
             {
                 if (!ctx.Int64DocValuesPresence.TryGetValue(field, out var presenceSet))
