@@ -88,7 +88,8 @@ internal static class ExportWriter
         if (method.ReturnType.IsReferenceType) terms.Add(method.ReturnNullableAnnotation == NullableAnnotation.Annotated ? "nullable result" : "required result");
         var detail = string.Join(", ", terms);
         var seen = new HashSet<string>();
-        foreach (var n in native.Concat(r.Parameters)) while (!seen.Add(n.Name)) return "parameter name clash";
+        foreach (var parameter in native.Concat(r.Parameters))
+            if (!seen.Add(parameter.Name)) return "parameter name clash";
         native.AddRange(r.Parameters);
 
         var csParameters = string.Join(", ", native.Select(n => n.CsType + " " + n.Name));

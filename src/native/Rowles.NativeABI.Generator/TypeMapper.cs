@@ -367,7 +367,9 @@ internal sealed class TypeMapper
     }
 
     public static bool Valid(string name) => !string.IsNullOrEmpty(name) && !IsKeyword(name)
-        && System.Text.RegularExpressions.Regex.IsMatch(name, @"^[a-zA-Z][a-zA-Z0-9_]*\z");
+        && IsLetter(name[0]) && name.All(c => IsLetter(c) || c is >= '0' and <= '9' or '_');
+
+    private static bool IsLetter(char c) => c is >= 'a' and <= 'z' or >= 'A' and <= 'Z';
 
     public static string Identifier(string raw)
     {

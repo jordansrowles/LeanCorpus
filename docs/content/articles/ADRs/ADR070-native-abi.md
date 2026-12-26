@@ -2,7 +2,6 @@
 adr: ADR070
 title: "Compile native ABI support into each wrapper"
 date: 2026-12-25
-last-updated: 2026-12-25
 status: Accepted
 version-added: v4.4.0
 summary: "A source package keeps the exports, marshalling helpers and handle table private to each Native AOT library."
@@ -49,3 +48,9 @@ unloading a running runtime can terminate the host. Other platforms need their o
 publish and host checks before support can be claimed.
 
 See [Generating a C ABI](../../reference/native-abi.md).
+
+## Changes
+
+| Date | Type | Change | Reference |
+| --- | --- | --- | --- |
+| 2026-12-25 | Accepted | Compile runtime support and attributes into each native wrapper. | [3313e4dab](https://github.com/jordansrowles/LeanCorpus/commit/3313e4dab) |

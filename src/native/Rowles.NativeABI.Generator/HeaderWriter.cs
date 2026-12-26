@@ -22,7 +22,7 @@ internal static class HeaderWriter
             if (summary == null) return "";
             foreach (var see in summary.Descendants().Where(e => e.Name == "see" || e.Name == "paramref").ToList())
                 see.ReplaceWith((see.Attribute("cref")?.Value.Split('(')[0].Split('.', ':').Last()) ?? see.Attribute("name")?.Value ?? see.Attribute("langword")?.Value ?? "");
-            var text = Regex.Replace(summary.Value, @"\s+", " ").Trim().Replace("*/", "* /");
+            var text = Regex.Replace(summary.Value, @"\s+", " ", RegexOptions.None, TimeSpan.FromSeconds(1)).Trim().Replace("*/", "* /");
             return text.Length == 0 ? "" : "/** " + text + " */\n";
         }
         catch (System.Xml.XmlException) { return ""; }

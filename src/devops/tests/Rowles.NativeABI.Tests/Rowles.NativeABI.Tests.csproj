@@ -10,6 +10,11 @@
     <NoWarn>$(NoWarn);CS0649</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="coverlet.MTP" />
+    <PackageReference Include="Microsoft.Testing.Extensions.GitHubActionsReport" />
+    <PackageReference Include="Microsoft.Testing.Extensions.CrashDump" />
+    <PackageReference Include="Microsoft.Testing.Extensions.HangDump" />
+    <Compile Include="../Rowles.LeanCorpus.Tests.Shared/Fixtures/RepositoryTemporaryStorage.cs" Link="Infrastructure/RepositoryTemporaryStorage.cs" />
     <PackageReference Include="xunit.v3.mtp-v2" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
     <Compile Include="../../../native/Rowles.NativeABI/Attributes/*.cs;../../../native/Rowles.NativeABI/Runtime/*.cs" />

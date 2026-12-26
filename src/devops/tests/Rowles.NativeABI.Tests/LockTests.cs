@@ -1,6 +1,7 @@
 ﻿using Rowles.NativeABI.Tool;
 using Rowles.NativeABI.Tool.Review;
 using System.Reflection;
+using Rowles.LeanCorpus.Tests.Shared.Fixtures;
 
 namespace Rowles.NativeABI.Tests;
 
@@ -89,19 +90,15 @@ public sealed partial class GeneratorTests
     {
         string updated = Api.Replace("Plants, Meat", "Plants, Fish, Meat");
         var candidate = Generate(updated, Original.Value.Lock);
-        var directory = Directory.CreateTempSubdirectory();
-        try
-        {
-            string path = Path.Combine(directory.FullName, "native-abi.lock");
-            LockFile.Accept(path, "", Original.Value.Lock);
-            Assert.Throws<InvalidDataException>(() => LockFile.Accept(path, "", Generate(updated).Lock));
-            LockFile.Accept(path, Original.Value.Lock, candidate.Lock);
-            var result = Generate(updated, File.ReadAllText(path));
-            var conversion = Load(result).GetType("Rowles.NativeABI.Runtime.NativeEnums")!.GetMethod("From_test_diet")!;
-            Assert.Equal("Both", conversion.Invoke(null, [2])!.ToString());
-            Assert.Equal(candidate.Lock, result.Lock);
-        }
-        finally { directory.Delete(true); }
+        using var directory = RepositoryTemporaryStorage.CreateDirectory("tests", "native-abi-");
+        string path = Path.Combine(directory.Path, "native-abi.lock");
+        LockFile.Accept(path, "", Original.Value.Lock);
+        Assert.Throws<InvalidDataException>(() => LockFile.Accept(path, "", Generate(updated).Lock));
+        LockFile.Accept(path, Original.Value.Lock, candidate.Lock);
+        var result = Generate(updated, File.ReadAllText(path));
+        var conversion = Load(result).GetType("Rowles.NativeABI.Runtime.NativeEnums")!.GetMethod("From_test_diet")!;
+        Assert.Equal("Both", conversion.Invoke(null, [2])!.ToString());
+        Assert.Equal(candidate.Lock, result.Lock);
     }
 
     [Fact]
