@@ -52,7 +52,7 @@ public sealed class MappedTermDictionaryTests(TestDirectoryFixture fixture) : IC
         string[] bare = [.. terms.Select(static term => term.Term["body\0".Length..])];
         string[] Bare(IEnumerable<(string Term, long Offset)> found) => [.. found.Select(static term => term.Term["body\0".Length..]).Order(StringComparer.Ordinal)];
         Assert.Equal(bare.Where(static term => term.StartsWith("t12", StringComparison.Ordinal)), Bare(dictionary.GetTermsWithPrefix("body\0t12")));
-        Assert.Equal(bare.Where(static term => Regex.IsMatch(term, "^t.*9.$")), Bare(dictionary.GetTermsMatching("body\0", "t*9?")));
+        Assert.Equal(bare.Where(static term => Regex.IsMatch(term, "^t.*9.$", RegexOptions.None, TimeSpan.FromSeconds(10))), Bare(dictionary.GetTermsMatching("body\0", "t*9?")));
         Assert.Equal(bare.Where(static term => term.Contains("77", StringComparison.Ordinal)), Bare(dictionary.GetTermsContaining("body\0", "77")));
         Assert.Contains("t12", dictionary.GetFuzzyMatches("body\0", "t1x", 1).Select(static term => term.Term["body\0".Length..]));
     }
