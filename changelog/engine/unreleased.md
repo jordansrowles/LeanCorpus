@@ -108,3 +108,7 @@
 - `Suggest` with a context query no longer ranks every document that the context finds. ([68b55188f](https://github.com/jordansrowles/LeanCorpus/commit/68b55188f))
 - Spelling and next-word suggestions are faster. Building a `SpellIndex` takes about a quarter of the time. ([32c8bd918](https://github.com/jordansrowles/LeanCorpus/commit/32c8bd918))
 - Commits and released snapshots read each kept commit once when they remove old deletion files. Before, they read all of them once per segment. ([40f6c4bcd](https://github.com/jordansrowles/LeanCorpus/commit/40f6c4bcd))
+- A flush writes one column at a time, so an index with many fields needs far less memory while it flushes. ([c1f8ca154](https://github.com/jordansrowles/LeanCorpus/commit/c1f8ca154))
+- `SegmentInfo.TotalBytes` and `CodecBytes` count the data files only, and give the same size after a flush and after a merge. Before, a flush also counted an earlier version of the metadata file. ([c1f8ca154](https://github.com/jordansrowles/LeanCorpus/commit/c1f8ca154))
+- `MergeThrottleSegments` and `MaxPendingMergeBytes` wait for as long as the merge takes. Before, writing went on after two minutes. ([c1f8ca154](https://github.com/jordansrowles/LeanCorpus/commit/c1f8ca154))
+- Threads that dispose a searcher at the same time always release its files. Before, the files could stay until the directory was closed. ([c1f8ca154](https://github.com/jordansrowles/LeanCorpus/commit/c1f8ca154))
