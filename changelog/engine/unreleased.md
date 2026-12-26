@@ -145,3 +145,4 @@
 - A geographic centre at a pole no longer fails because of rounding. ([9bd2ef9aa](https://github.com/jordansrowles/LeanCorpus/commit/9bd2ef9aa))
 - `Commit`, `PrepareCommit`, `ForceMerge` and `Compact` wait only for documents that were added before the call. If other threads added documents faster than segments were written, they could wait without end. ([57ba6d67d](https://github.com/jordansrowles/LeanCorpus/commit/57ba6d67d))
 - A searcher closes after a phrase search met damaged positions. It waited without end, because the search did not let go of the words it had opened. ([902a27ed2](https://github.com/jordansrowles/LeanCorpus/commit/902a27ed26ba491e515c79f014481e34bfe3b3db))
+- `SearchAnalytics.GetRecentEvents` returns the latest events, as documented. When more were waiting than asked for, it returned the oldest. ([d14fc7107](https://github.com/jordansrowles/LeanCorpus/commit/d14fc71074ec9bef509b3a9054dea721cfff5362))
