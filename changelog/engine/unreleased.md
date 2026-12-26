@@ -58,3 +58,7 @@
 - `RrfQuery.Combine` refuses a constant of zero or less, works with very large ones, and marks its result as partial when one of its lists is. ([e563b8c91](https://github.com/jordansrowles/LeanCorpus/commit/e563b8c91))
 - `MultiReader` ranks the child queries of `RrfQuery` over all its indexes. Before, ranks started again in each index. ([e563b8c91](https://github.com/jordansrowles/LeanCorpus/commit/e563b8c91))
 - `MoreLikeThisQuery` in a `MultiReader` uses the terms of the source document in every index and leaves out only that document. ([e563b8c91](https://github.com/jordansrowles/LeanCorpus/commit/e563b8c91))
+- Cosine similarity counts small parts of long vectors next to a large one, and the vector graph finds very small similarities. Before, a search could choose the wrong document. ([f7ce604e4](https://github.com/jordansrowles/LeanCorpus/commit/f7ce604e4))
+- An index merges after `NormaliseVectors` was changed. Before, every merge of its vector fields failed. ([f7ce604e4](https://github.com/jordansrowles/LeanCorpus/commit/f7ce604e4))
+- Int8 vector files from older versions are refused when their scale cannot give usable values. ([f7ce604e4](https://github.com/jordansrowles/LeanCorpus/commit/f7ce604e4))
+- A filter in a vector search takes much less memory. Before, it kept and sorted a score for every matching document. ([f7ce604e4](https://github.com/jordansrowles/LeanCorpus/commit/f7ce604e4))

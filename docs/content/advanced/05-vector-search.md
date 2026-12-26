@@ -44,8 +44,9 @@ running the query.
 
 All vectors in one field must have the same dimension. Vectors are normalised
 at index time by default, so scores use cosine similarity over the stored
-Float32 values. Set `NormaliseVectors` consistently with the embeddings and
-query vectors used by the application.
+Float32 values. Query vectors can have any length. If `NormaliseVectors` changes
+between writers, scores stay the same and segments still merge. The merged field
+then holds normalised and original vectors side by side.
 
 An existing `.hnsw` v1 graph does not change Float32 query routing: the stored
 Float32 values are scanned exactly and the graph is reported as ignored.
