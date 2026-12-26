@@ -51,11 +51,18 @@ public static class BinaryContract
         if (expected.Count == 0) throw new InvalidDataException("No exports in contract.");
         var declarations = header.Split('\n').Where(line => line.Contains("_API int32_t ", StringComparison.Ordinal))
             .Select(line => line[(line.IndexOf(' ') + 1)..].TrimEnd('\r', ';')).ToHashSet(StringComparer.Ordinal);
-        var actual = symbols.Where(name => name is not ("DotNetRuntimeDebugHeader" or "DotNetRuntimeContractDescriptor")).ToHashSet(StringComparer.Ordinal);
+        var actual = symbols.Where(name => !FromDotNet(name)).ToHashSet(StringComparer.Ordinal);
         return expected.Keys.Except(actual).Select(name => "Missing symbol " + name)
             .Concat(actual.Except(expected.Keys).Select(name => "Unexpected symbol " + name))
             .Concat(expected.Values.Except(declarations).Select(name => "Missing declaration " + name))
             .Concat(declarations.Except(expected.Values).Select(name => "Unexpected declaration " + name))
             .Order(StringComparer.Ordinal).ToArray();
     }
+
+    /// <summary>
+    /// Whether .NET itself exports the symbol. On Windows, a library that uses compression also exports the
+    /// functions of the Brotli library that .NET links into it.
+    /// </summary>
+    private static bool FromDotNet(string name) => name is "DotNetRuntimeDebugHeader" or "DotNetRuntimeContractDescriptor"
+        || name.StartsWith("Brotli", StringComparison.Ordinal) || name.StartsWith("_kBrotli", StringComparison.Ordinal);
 }

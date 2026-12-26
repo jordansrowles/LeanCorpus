@@ -19,3 +19,4 @@
 ## Fixed
 
 - Release async-only resources, roll back failed result conversions and reject incomplete struct fields and unsupported explicit selections. Init-only properties expose getters only. ([4e18bb619](https://github.com/jordansrowles/LeanCorpus/commit/4e18bb619))
+- `verify` accepts the Brotli functions that .NET exports from Windows libraries that use compression.

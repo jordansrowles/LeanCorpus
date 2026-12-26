@@ -125,9 +125,11 @@ internal sealed class NativeBuild
         string client = Path.GetFileNameWithoutExtension(source) + (cpp ? "-cpp" : "-c");
         if (OperatingSystem.IsWindows())
         {
+            // Both languages can compile at the same time, so each has its own object file.
+            string compiled = client + ".obj";
             client += ".exe";
             await Run(directory, "cl", "/nologo", "/W4", "/WX", "/I.", cpp ? "/std:c++17" : "/std:c11",
-                (cpp ? "/Tp" : "/Tc") + source, Path.ChangeExtension(library, ".lib"), "/Fe:" + client);
+                (cpp ? "/Tp" : "/Tc") + source, Path.ChangeExtension(library, ".lib"), "/Fo" + compiled, "/Fe:" + client);
         }
         else
         {
