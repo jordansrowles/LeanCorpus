@@ -28,6 +28,7 @@
 - In query text, a boost outside brackets multiplies the one inside: `(york^2)^3` has a boost of 6. Before, the outer one replaced it. ([71ad55261](https://github.com/jordansrowles/LeanCorpus/commit/71ad55261))
 - A `SpanOrQuery` over words adds up the scores of the words that a document has. Before, only the first listed word that matched counted, so the order of the words changed the ranking. ([7224b7473](https://github.com/jordansrowles/LeanCorpus/commit/7224b7473))
 - With `SearchOptions`, `MoreLikeThisQuery`, `RrfQuery` and `BlockJoinQuery` stop at the time limit or cancellation and mark their results as partial. Before, they ran to the end. ([7224b7473](https://github.com/jordansrowles/LeanCorpus/commit/7224b7473))
+- `SearcherManager` keeps what is loaded of unchanged segments when it refreshes, also when documents were deleted from them, and lists the index folder once instead of once for each segment. With 400,000 documents in about 50 segments, the first search after a refresh takes 7 ms instead of 58 ms. ([c650969cb](https://github.com/jordansrowles/LeanCorpus/commit/c650969cb))
 
 ### Fixed
 
