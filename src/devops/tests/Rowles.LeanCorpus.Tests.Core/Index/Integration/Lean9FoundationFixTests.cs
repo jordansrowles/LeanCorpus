@@ -434,6 +434,7 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
     public void PhysicalFlushConcurrency_DoesNotExceedConfiguredLimit(int limit)
     {
         using var exceeded = new ManualResetEventSlim();
+        using var reached = new ManualResetEventSlim();
         int active = 0;
         int observedMaximum = 0;
         using var writer = new IndexWriter(new MMapDirectory(SubDir($"flush_limit_{limit}")), new IndexWriterConfig
@@ -448,10 +449,13 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
             {
                 int current = Interlocked.Increment(ref active);
                 UpdateMaximum(ref observedMaximum, current);
+                if (current == limit)
+                    reached.Set();
                 if (current > limit)
                     exceeded.Set();
 
-                // Long enough for another flush to join, if anything lets it.
+                // Until as many run as may, then long enough for another one to join, if anything lets it.
+                reached.Wait(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
                 exceeded.Wait(TimeSpan.FromMilliseconds(50), TestContext.Current.CancellationToken);
             },
             PhysicalFlushCompleted = () => Interlocked.Decrement(ref active)
