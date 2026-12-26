@@ -58,6 +58,8 @@ The Community Server and Studio packages remain unreleased. The Orchard search p
 - Drain Server search leases, commit snapshots and executing commit timers before physical close, reject queued work after shutdown begins, and fail durability waiters when their coordinator closes. ([0b84efc64](https://github.com/jordansrowles/LeanCorpus/commit/0b84efc646cdd86380915765f11c7511c19e6437))
 - Use one bulk `AddDocuments` call for verified append-only writes to non-empty Server Core indexes, avoiding per-document segment creation. ([f03538876](https://github.com/jordansrowles/LeanCorpus/commit/f035388760fa914e334139962cc288debbf72f76))
 - Batch Server Core replacements by applying ID deletions once before ordered additions, and preserve pinned snapshots with deletion-generation statistics sidecars. ([f03538876](https://github.com/jordansrowles/LeanCorpus/commit/f035388760fa914e334139962cc288debbf72f76))
+- A vector with an item that is not a number, or text with half of a surrogate pair, refuses only its own document. Before, the whole batch failed. ([42873055e](https://github.com/jordansrowles/LeanCorpus/commit/42873055e81fcfd39c19a522c869152f589984e9))
+- A `searchAfter` value of the wrong JSON type is refused as `invalid_search_after`. Before, the search failed with an internal error. ([42873055e](https://github.com/jordansrowles/LeanCorpus/commit/42873055e81fcfd39c19a522c869152f589984e9))
 
 ## Security
 
