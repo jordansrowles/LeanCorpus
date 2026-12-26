@@ -329,6 +329,7 @@ public sealed class TermVectorHighlighterTests
         // No adjacent "engine" term → "search" should be dropped.
         Assert.DoesNotContain("<b>", result);
         Assert.Equal("the search was slow", result);
+        Assert.Equal("the search...", _highlighter.GetBestFragment("the search was slow", fq, termVectors, 10));
     }
 
     [Fact]
