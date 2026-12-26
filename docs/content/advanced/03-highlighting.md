@@ -48,6 +48,8 @@ var hl = new TermVectorHighlighter(preTag: "<b>", postTag: "</b>");
 string snippet = hl.GetBestFragment(storedBody, query, termVectors, maxSnippetLength: 200);
 ```
 
+A document can have several values of one field, and their term vectors are stored together. Highlight one value at a time: the highlighter finds the words that belong to the text you pass.
+
 Enable term vectors on the writer, and offsets on the field:
 
 ```csharp

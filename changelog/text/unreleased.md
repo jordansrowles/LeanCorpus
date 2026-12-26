@@ -10,3 +10,6 @@
 
 - Fixed very long words stopping the process with a stack overflow in `PorterStemmerFilter`, `LightEnglishStemmer`, `KStemmer` and `KStemLexicon`. ([cf66c224b](https://github.com/jordansrowles/LeanCorpus/commit/cf66c224b))
 - Fixed `PathTreeTokeniser` failing on a path with more than 64 parts. ([cf66c224b](https://github.com/jordansrowles/LeanCorpus/commit/cf66c224b))
+- `KStemmer` gives the same stems in an analyser as on its own. Before, an index kept words such as `children`, `feet` and `organization` as they were. Index fields that use it again to find their stems. ([48f3b06bf](https://github.com/jordansrowles/LeanCorpus/commit/48f3b06bf))
+- Offsets point to whole characters when a character filter replaces an emoji or another character of two halves, and replaced text always has a place in the source. ([48f3b06bf](https://github.com/jordansrowles/LeanCorpus/commit/48f3b06bf))
+- `HyphenatedWordsFilter` keeps the number of positions that a token covers. ([48f3b06bf](https://github.com/jordansrowles/LeanCorpus/commit/48f3b06bf))
