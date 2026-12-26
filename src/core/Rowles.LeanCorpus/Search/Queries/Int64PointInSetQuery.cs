@@ -38,7 +38,7 @@ public sealed class Int64PointInSetQuery : Query
     public override bool Equals(object? obj) =>
         obj is Int64PointInSetQuery other &&
         string.Equals(Field, other.Field, StringComparison.Ordinal) &&
-        Boost.Equals(other.Boost) &&
+        Boost == other.Boost && // NOSONAR: S1244, equal queries have exactly equal boosts.
         _points.AsSpan().SequenceEqual(other._points);
 
     /// <inheritdoc/>

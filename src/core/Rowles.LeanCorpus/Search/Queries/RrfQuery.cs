@@ -116,7 +116,7 @@ public sealed class RrfQuery : Query
     /// <inheritdoc/>
     public override bool Equals(object? obj) =>
         obj is RrfQuery other &&
-        K == other.K && WindowSize == other.WindowSize && Boost.Equals(other.Boost) &&
+        K == other.K && WindowSize == other.WindowSize && Boost == other.Boost && // NOSONAR: S1244, equal queries have exactly equal boosts.
         _queries.Count == other._queries.Count &&
         _queries.SequenceEqual(other._queries);
 

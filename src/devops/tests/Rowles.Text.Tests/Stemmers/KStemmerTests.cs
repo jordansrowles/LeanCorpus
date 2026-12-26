@@ -1,4 +1,5 @@
 using Rowles.LeanCorpus.Analysis.Stemmers;
+using Rowles.LeanCorpus.Tests.Shared.Infrastructure;
 
 namespace Rowles.Text.Tests;
 [Category(TestCategory.Unit)]
@@ -38,6 +39,38 @@ public sealed class KStemmerTests
     [InlineData("pies", "pie")]
     public void Stem_IrregularForms_ReturnsException(string input, string expected)
         => Assert.Equal(expected, _stemmer.Stem(input));
+
+    [Fact(DisplayName = "KStemmer: An analyser gives the same stems as the stemmer")]
+    public void Analyser_GivesTheStemsOfTheStemmer()
+    {
+        string[] endings =
+        [
+            "", "s", "es", "ies", "ed", "ing", "ization", "isation", "ation", "ations", "ness", "nesses", "fulness", "ment", "ity", "ities",
+            "izer", "ize", "ised", "able", "ible", "ship", "hood", "ward", "fully", "ily", "er", "ors", "ism", "ist", "al", "ic", "en", "n", "h", "o",
+        ];
+        string[] roots =
+        [
+            "cat", "church", "cit", "danc", "generaliz", "happ", "national", "organ", "quick", "smil", "tomato", "wolf", "leeds", "corpus",
+            "children", "women", "men", "feet", "teeth", "geese", "mice", "went", "gone", "saw", "known", "led", "taught",
+        ];
+        var lexicon = KStemLexicon.From(["cat", "church", "city", "dance", "generalize", "happy", "national", "organ", "organize", "quick", "smile", "tomato", "wolf", "child", "foot"]);
+        var stemmer = new KStemmer(lexicon);
+        var analyser = Rowles.LeanCorpus.Analysis.Analysers.StemmerAnalyser.KStem(lexicon);
+        int changed = 0;
+        foreach (string word in roots.SelectMany(root => endings.Select(ending => root + ending)))
+        {
+            string expected = stemmer.Stem(word);
+            var sink = new MaterialisingTokenSink();
+            analyser.Analyse(word, sink);
+            Assert.Equal(expected, Assert.Single(sink.Tokens).Text);
+            Span<char> output = new char[word.Length + 4];
+            Assert.Equal(expected, output[..stemmer.StemPreLowered(word, output)].ToString());
+            changed += expected == word ? 0 : 1;
+        }
+
+        Assert.True(changed > 100, $"{changed} words changed.");
+        Assert.Equal(-1, stemmer.StemPreLowered("cats", new char[3]));
+    }
 
     [Theory(DisplayName = "KStemmer: Plural Forms Return Base Form")]
     [InlineData("cats", "cat")]

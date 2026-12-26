@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Rowles.LeanCorpus.Analysis;
+using Rowles.LeanCorpus.Analysis.Analysers;
 using Rowles.LeanCorpus.Codecs.TermVectors;
 using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Document.Fields;
@@ -67,6 +68,59 @@ public sealed class HighlightReferenceTests(TestDirectoryFixture fixture) : ICla
             }
         }
         Assert.True(marked > 500, $"Only {marked} words were marked.");
+    }
+
+    [Theory(DisplayName = "Highlight: Words of another value of the field are not marked")]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(3, true)]
+    [InlineData(4, true)]
+    public void SeveralValues_AreMarkedOneByOne(int seed, bool stemmed)
+    {
+        var random = new Random(seed); // NOSONAR: S2245, repeatable test data.
+        string[] towns = ["leeds", "york", "towns", "walking", "hills", "bath", "rivers", "ely"];
+        string[] stems = stemmed ? ["leed", "york", "town", "walk", "hill", "bath", "river", "eli"] : towns;
+        IAnalyser analyser = stemmed ? StemmerAnalyser.Porter() : new StandardAnalyser();
+        string[][] documents = [.. Enumerable.Range(0, 40).Select(_ => Enumerable.Range(0, random.Next(1, 6)).Select(_ => new string(' ', Math.Max(0, random.Next(-4, 7)))
+            + string.Join(' ', Enumerable.Range(0, random.Next(1, 7)).Select(_ => towns[random.Next(towns.Length)]))).ToArray())];
+        string path = Path.Combine(fixture.Path, $"values-{seed}");
+        Directory.CreateDirectory(path);
+        using var directory = new MMapDirectory(path);
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { StoreTermVectors = true, DefaultAnalyser = analyser }))
+        {
+            foreach (string[] values in documents)
+            {
+                var document = new LeanDocument();
+                foreach (string value in values)
+                    document.Add(new TextField("text", value, true, 1f, indexOptions: FieldIndexOptions.DocsAndFreqsAndPositionsAndOffsets));
+                writer.AddDocument(document);
+            }
+            writer.Commit();
+        }
+
+        using var searcher = new IndexSearcher(directory);
+        var reader = Assert.Single(searcher.GetSegmentReaders());
+        IHighlighter[] highlighters = [new TermVectorHighlighter("[", "]"), new PostingsHighlighter("[", "]")];
+        int marked = 0;
+        for (int document = 0; document < documents.Length; document++)
+        {
+            List<TermVectorEntry> vectors = reader.GetTermVectors(document)!["text"];
+            foreach (string value in documents[document])
+            {
+                foreach (int town in Enumerable.Range(0, towns.Length))
+                {
+                    string expected = value.Replace(towns[town], $"[{towns[town]}]", StringComparison.Ordinal);
+                    foreach (var highlighter in highlighters)
+                    {
+                        string found = highlighter.GetBestFragment(value, new TermQuery("text", stems[town]), vectors);
+                        Assert.True(expected == found, $"'{expected}' was marked as '{found}'. The values are '{string.Join("', '", documents[document])}'.");
+                    }
+
+                    marked += expected == value ? 0 : 1;
+                }
+            }
+        }
+        Assert.True(marked > 200, $"Only {marked} were marked.");
     }
 
     [Fact(DisplayName = "Highlight: Every query the plain highlighter understands is marked with term vectors")]

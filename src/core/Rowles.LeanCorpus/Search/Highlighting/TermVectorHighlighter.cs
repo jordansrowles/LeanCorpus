@@ -63,7 +63,10 @@ public sealed class TermVectorHighlighter : IHighlighter
             return Truncate(text, maxSnippetLength);
 
         // Collect matches from term vectors, leaving out phrase terms that are not part of their phrase.
-        var matches = CollectMatches(text, termVectors, allTerms, fieldQuery, out bool hasOffsets);
+        (int First, int Last)? value = TermVectorValues.Find(text, termVectors);
+        if (value is null)
+            return Fallback(text, allTerms, maxSnippetLength);
+        var matches = CollectMatches(text, termVectors, allTerms, fieldQuery, value.Value, out bool hasOffsets);
         if (!hasOffsets)
             return Fallback(text, allTerms, maxSnippetLength);
 
@@ -101,6 +104,7 @@ public sealed class TermVectorHighlighter : IHighlighter
         IReadOnlyList<TermVectorEntry> termVectors,
         HashSet<string> allTerms,
         FieldQuery fieldQuery,
+        (int First, int Last) value,
         out bool hasOffsets)
     {
         var matches = new List<Match>();
@@ -133,6 +137,8 @@ public sealed class TermVectorHighlighter : IHighlighter
                 int charStart = entry.StartOffsets[p];
                 int charEnd = entry.EndOffsets[p];
                 if (charStart < 0 || charEnd <= charStart || charEnd > text.Length)
+                    continue;
+                if (entry.Positions[p] < value.First || entry.Positions[p] > value.Last)
                     continue;
 
                 if (!everywhere && !allowed!.Contains(entry.Positions[p]))

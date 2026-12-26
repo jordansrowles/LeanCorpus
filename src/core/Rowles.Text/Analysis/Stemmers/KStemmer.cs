@@ -262,6 +262,9 @@ public sealed class KStemmer : IShareableSpanStemmer
         _derivationalBySuffix = BuildRuleLookup(DerivationalRules);
     }
 
+    private static readonly System.Buffers.SearchValues<char> s_lastLetters = System.Buffers.SearchValues.Create(
+        [.. InflectionalRules.Concat(DerivationalRules).Select(static rule => rule.Suffix[^1]).Distinct()]);
+
     /// <summary>Builds a lookup dictionary keyed by the last 2 characters of each rule's suffix.</summary>
     private static FrozenDictionary<string, MorphRule[]> BuildRuleLookup(MorphRule[] rules)
     {
@@ -287,6 +290,8 @@ public sealed class KStemmer : IShareableSpanStemmer
     /// <inheritdoc/>
     public int Stem(ReadOnlySpan<char> word, Span<char> output)
     {
+        if (output.Length < word.Length)
+            return -1;
         if (word.Length <= 2)
         {
             word.CopyTo(output);
@@ -307,50 +312,24 @@ public sealed class KStemmer : IShareableSpanStemmer
     /// </summary>
     public int StemPreLowered(ReadOnlySpan<char> word, Span<char> output)
     {
+        if (output.Length < word.Length)
+            return -1;
         if (word.Length <= 2)
         {
             word.CopyTo(output);
             return word.Length;
         }
 
-        // Pre-filter: all stemming suffixes end in one of these characters.
-        // Words whose last character isn't in this set can't possibly be stemmed
-        // and don't need the output buffer populated (caller uses len==text.Length to
-        // forward the original span, skipping the buffer read).
-        char last = word[word.Length - 1];
-        bool mayStem = last is 's' or 'd' or 'g' or 'r' or 'y' or 't' or 'l' or 'e' or 'c' or 'm' or 'p';
-
-        if (!mayStem)
-            return word.Length;
-
-        // Fast path: if the word is in the lexicon it won't be stemmed.
-        // (ProtectedWords like "corpus" are covered by SpanConditions on the rules —
-        // e.g. the "s" rule excludes endings of "us"/"ss"/"is".)
-        if (_lexicon.ContainsPreLowered(word))
-            return word.Length;
-
-        // Exception words also bypass the full stemming pipeline.
-        var exLookup = Exceptions.GetAlternateLookup<ReadOnlySpan<char>>();
-        if (exLookup.TryGetValue(word, out var replacement))
-        {
-            if (output.Length < replacement.Length) return -1;
-            replacement.AsSpan().CopyTo(output);
-            return replacement.Length;
-        }
-
-        // Non-dictionary word: copy into output buffer and run the stemming rules.
-        // StemPreLowered already checked exceptions and lexicon; skip those checks here.
         word.CopyTo(output);
-        return ApplyRulesCore(output, word.Length);
+        return StemCore(output, word.Length);
     }
 
-    /// <summary>Core stemming logic operating on the already-lowered word in <paramref name="output"/>.
-    /// Called from <c>Stem(ReadOnlySpan{char}, Span{char})</c> which hasn't pre-checked exceptions or the lexicon.</summary>
+    /// <summary>Stems the lowered word at the start of <paramref name="output"/> in place.</summary>
     private int StemCore(Span<char> output, int len)
     {
         var lowered = output[..len];
 
-        // Check exceptions.
+        // Irregular words come first: many end in a letter that no rule knows, and some have a stem of the same length.
         var exLookup = Exceptions.GetAlternateLookup<ReadOnlySpan<char>>();
         if (exLookup.TryGetValue(lowered, out var replacement))
         {
@@ -359,7 +338,11 @@ public sealed class KStemmer : IShareableSpanStemmer
             return replacement.Length;
         }
 
-        // Check lexicon (ProtectedWords handled by rule SpanConditions).
+        // No rule can change a word with another last letter, so it needs no look in the lexicon.
+        if (!s_lastLetters.Contains(lowered[^1]))
+            return len;
+
+        // A word of the lexicon is its own stem. Words such as "corpus" are left alone by the conditions of the rules.
         if (_lexicon.ContainsPreLowered(lowered))
             return len;
 

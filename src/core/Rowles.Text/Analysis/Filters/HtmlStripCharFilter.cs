@@ -11,7 +11,7 @@ public sealed class HtmlStripCharFilter : ICharFilter
         if (input.IndexOfAny('<', '&') < 0)
             return new CharFilterResult(input.ToString());
 
-        var output = new CharFilterResultBuilder(input.Length);
+        var output = new CharFilterResultBuilder(input);
         int position = 0;
         while (position < input.Length)
         {

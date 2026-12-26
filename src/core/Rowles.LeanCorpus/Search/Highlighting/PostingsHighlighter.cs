@@ -40,6 +40,8 @@ public sealed class PostingsHighlighter : IHighlighter
 
         // Collect all matching (startOffset, endOffset) pairs from term vectors.
         var matchingOffsets = new List<(int Start, int End)>();
+        if (TermVectorValues.Find(text, termVectors) is not var (first, last))
+            return Truncate(text, maxSnippetLength);
         foreach (var entry in termVectors)
         {
             if (!queryTerms.Contains(entry.Term)) continue;
@@ -48,6 +50,8 @@ public sealed class PostingsHighlighter : IHighlighter
 
             for (int p = 0; p < entry.StartOffsets.Length; p++)
             {
+                if (entry.Positions?.Length == entry.StartOffsets.Length && (entry.Positions[p] < first || entry.Positions[p] > last))
+                    continue;
                 int start = entry.StartOffsets[p];
                 int end = entry.EndOffsets[p];
                 if (start >= 0 && end > start && end <= text.Length)

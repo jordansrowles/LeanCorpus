@@ -127,7 +127,7 @@ public sealed class QueryRewriteIdentityTests(TestDirectoryFixture fixture) : IC
             boosted.Boost = Boost;
             var first = Assert.Single(searcher.Search(plain, 1).ScoreDocs);
             float score = searcher.Search(boosted, 1).ScoreDocs[0].Score;
-            Assert.True(score.Equals(first.Score * Boost), $"{plain.GetType().Name}: {first.Score:R} became {score:R}");
+            Assert.True(score.Equals(first.Score * Boost), $"{plain.GetType().Name}: {first.Score:R} became {score:R}"); // NOSONAR: S1244, the scores must be exactly equal.
             Assert.Equal(score, searcher.Search(new BooleanQuery.Builder().Add(boosted, Occur.Must).Build(), 1).ScoreDocs[0].Score);
         }
     }

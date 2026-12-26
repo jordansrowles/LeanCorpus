@@ -67,7 +67,7 @@ public sealed class ShapePrecisionTests(TestDirectoryFixture fixture) : IClassFi
             // One column moves back by the smallest step there is.
             int column = random.Next(1, across.Length - 1);
             float stepBack = MathF.BitDecrement(across[column]);
-            var gap = new XYGeometryCollection(tiles.Select(IXYGeometry (tile) => tile.MaxX.Equals(across[column]) ? new XYRectangle(tile.MinX, tile.MinY, stepBack, tile.MaxY) : tile));
+            var gap = new XYGeometryCollection(tiles.Select(IXYGeometry (tile) => tile.MaxX.Equals(across[column]) ? new XYRectangle(tile.MinX, tile.MinY, stepBack, tile.MaxY) : tile)); // NOSONAR: S1244, the edge is this very number.
             foreach (IXYGeometry part in new IXYGeometry[] { whole, line })
             {
                 Assert.False(Matches(part, SpatialRelation.Within, gap), name);
