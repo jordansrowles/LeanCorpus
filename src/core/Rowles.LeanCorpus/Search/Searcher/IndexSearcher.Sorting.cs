@@ -271,18 +271,11 @@ public sealed partial class IndexSearcher
         if (budget.Checkpoint(SearchExecutionCheckpoint.BeforePrecompute))
             return strategy.ToTopDocs().AsPartial();
 
-        // These query families coordinate results across segments themselves. Preserve
-        // their existing execution until their coordinators can consume bounded field
-        // sort strategies without first materialising their full candidate set.
+        // These query families coordinate results across segments themselves, and pass each match on as they find it.
         if (query is MoreLikeThisQuery or RrfQuery or BlockJoinQuery)
         {
             var stop = new SearchStop(budget.Options, budget.Stopwatch, budget.DeadlineTicks);
-            TopDocs coordinated = SearchCore(query, _totalDocCount, stop: stop);
-            foreach (ScoreDoc candidate in coordinated.ScoreDocs)
-                strategy.Collect(candidate.DocId, candidate.Score);
-            if (strategy is FieldSortCollectorStrategy fieldStrategy)
-                fieldStrategy.AddUncollectedHitCount(coordinated.TotalHits - coordinated.ScoreDocs.Length);
-
+            TopDocs coordinated = SearchCore(query, 1, new StrategySideCollector(strategy), stop);
             TopDocs coordinatedResult = strategy.ToTopDocs();
             return coordinated.IsPartial || budget.IsStopped ? coordinatedResult.AsPartial() : coordinatedResult;
         }
@@ -335,6 +328,11 @@ public sealed partial class IndexSearcher
 
         TopDocs result = strategy.ToTopDocs();
         return partial || budget.IsStopped ? result.AsPartial() : result;
+    }
+
+    private sealed class StrategySideCollector(ITopNCollectorStrategy strategy) : ISideCollector
+    {
+        public void Collect(int globalDocId, float score, SegmentReader reader, int localDocId) => strategy.Collect(globalDocId, score);
     }
 
     private bool TrySearchBestFirstSpatial(
@@ -519,6 +517,9 @@ public sealed partial class IndexSearcher
                 return selector == SortValueSelector.Max ? values[^1] : values[0];
             if (reader.TryGetNumericValue(fieldName, localDocId, out double value))
                 return value;
+            // A field of whole numbers has its values in another column.
+            if (FindInt64Column(reader, localDocId, fieldName, selector) is { } whole)
+                return whole;
         }
         var stored = GetStoredFields(globalId, new HashSet<string> { fieldName });
         if (stored.TryGetValue(fieldName, out var sv) && sv.Count > 0
@@ -582,14 +583,7 @@ public sealed partial class IndexSearcher
         int readerOrdinal = FindReaderOrdinal(globalId);
         if (readerOrdinal >= 0)
         {
-            var reader = _readers[readerOrdinal];
-            int localDocId = globalId - _docBases[readerOrdinal];
-            if (reader.TryGetSingleSortedInt64Value(fieldName, localDocId, out long single, out bool multiValued))
-                return single;
-            if (multiValued && reader.TryGetSortedInt64DocValues(fieldName, localDocId, out var values)
-                && values.Count > 0)
-                return selector == SortValueSelector.Max ? values[^1] : values[0];
-            if (reader.TryGetInt64Value(fieldName, localDocId, out long value))
+            if (FindInt64Column(_readers[readerOrdinal], globalId - _docBases[readerOrdinal], fieldName, selector) is { } value)
                 return value;
         }
         var stored = GetStoredFields(globalId, new HashSet<string> { fieldName });
@@ -597,6 +591,16 @@ public sealed partial class IndexSearcher
             && long.TryParse(sv[0], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var parsed))
             return parsed;
         return null;
+    }
+
+    private static long? FindInt64Column(SegmentReader reader, int localDocId, string fieldName, SortValueSelector selector)
+    {
+        if (reader.TryGetSingleSortedInt64Value(fieldName, localDocId, out long single, out bool multiValued))
+            return single;
+        if (multiValued && reader.TryGetSortedInt64DocValues(fieldName, localDocId, out var values)
+            && values.Count > 0)
+            return selector == SortValueSelector.Max ? values[^1] : values[0];
+        return reader.TryGetInt64Value(fieldName, localDocId, out long value) ? value : null;
     }
 
     private string ResolveString(int globalId, string fieldName)
@@ -1303,12 +1307,6 @@ public sealed partial class IndexSearcher
             var candidate = new ScoreDoc(docId, score);
             FillSortValues(_searcher, candidate, _sorts, _candidateValues);
             AddCandidate(candidate, _candidateValues);
-        }
-
-        internal void AddUncollectedHitCount(int count)
-        {
-            if (count > 0)
-                _totalHits += count;
         }
 
         public ITopNCollectorStrategy CreateWorker()
