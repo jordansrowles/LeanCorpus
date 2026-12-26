@@ -61,7 +61,7 @@ public sealed partial class IndexSearcher
 
         int[] expectedPositions = query.Positions.ToArray();
         int docBase = reader.DocBase;
-        float baseScore = query.Boost != 1.0f ? query.Boost : 1.0f;
+        float baseScore = query.Boost != 1.0f ? query.Boost : 1.0f; // NOSONAR: S1244, exactly 1 means no boost.
         reader.TryGetFieldBoosts(query.Field, out var fieldBoosts);
 
         foreach (int docId in candidateDocs!)
@@ -100,7 +100,7 @@ public sealed partial class IndexSearcher
             int docBase = reader.DocBase;
             int expectedDelta = query.Positions[1] - query.Positions[0];
             int slop = query.Slop;
-            float score = query.Boost != 1.0f ? query.Boost : 1.0f;
+            float score = query.Boost != 1.0f ? query.Boost : 1.0f; // NOSONAR: S1244, exactly 1 means no boost.
             reader.TryGetFieldBoosts(query.Field, out var fieldBoosts);
             bool hasDeletions = reader.HasDeletions;
 

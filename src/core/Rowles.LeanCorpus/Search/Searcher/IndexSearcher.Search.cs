@@ -468,7 +468,7 @@ public sealed partial class IndexSearcher
                 : ExecuteBlockJoinQuery((BlockJoinQuery)query, topN, stop: stop, expansionLimitsValidated: true);
         }
 
-        var globalDFs = PrecomputeWithResourceChecks(query, options, sw, deadlineTicks);
+        var globalDFs = PrecomputeWithResourceChecks(query, options, sw, deadlineTicks); // NOSONAR: S8949, the checks before each step read the token in the options.
         if (globalDFs is null) return TopDocs.Empty.AsPartial();
         var collector = new TopNCollector(topN);
         foreach (var reader in _readers)
@@ -516,7 +516,7 @@ public sealed partial class IndexSearcher
             ? (long)(options.Timeout.Value.TotalSeconds * System.Diagnostics.Stopwatch.Frequency)
             : null;
 
-        var globalDFs = PrecomputeWithResourceChecks(query, options, sw, deadlineTicks);
+        var globalDFs = PrecomputeWithResourceChecks(query, options, sw, deadlineTicks); // NOSONAR: S8949, the checks before each step read the token in the options.
         if (globalDFs is null) yield break;
         long emittedBytes = 0;
 

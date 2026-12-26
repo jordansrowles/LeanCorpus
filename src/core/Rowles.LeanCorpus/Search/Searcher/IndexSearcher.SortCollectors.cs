@@ -221,7 +221,7 @@ public sealed partial class IndexSearcher
         public void Collect(int docId, float score)
         {
             _totalHits++;
-            if (score < _after.Score || (score == _after.Score && docId > _after.DocId))
+            if (score < _after.Score || (score == _after.Score && docId > _after.DocId)) // NOSONAR: S1244, the cursor holds a score exactly as it was returned.
                 _collector.Collect(docId, score);
         }
 

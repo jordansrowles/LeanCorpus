@@ -299,7 +299,7 @@ internal sealed partial class DocumentsWriterPerThread
 
     private void TrackFieldBoost(string fieldName, int docId, float boost)
     {
-        if (boost == 1.0f)
+        if (boost == 1.0f) // NOSONAR: S1244, exactly 1 means no boost.
             return;
 
         if (!FieldBoosts.TryGetValue(fieldName, out var fieldMap))

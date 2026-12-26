@@ -148,13 +148,13 @@ internal sealed partial class HnswGraph
 
                     float distance = QueryDistance(query, preparedQuery, neighbour);
                     if (distance < bestDist
-                        || (distance == bestDist && distance < currentDist && neighbour < best))
+                        || (distance == bestDist && distance < currentDist && neighbour < best)) // NOSONAR: S1244, exact ties are broken by node, which keeps the order total.
                     {
                         best = neighbour;
                         bestDist = distance;
                     }
 
-                    if (distance == currentDist
+                    if (distance == currentDist // NOSONAR: S1244, exact ties are broken by node, which keeps the order total.
                         && visited.Count < maximumPlateauNodes
                         && visited.Add(neighbour))
                     {
@@ -280,7 +280,7 @@ internal sealed partial class HnswGraph
                         strictlyInsideSearchWindow = hasCurrentWorst
                             && CompareCandidates(d, neighbour, currentWorst.Distance, worstDocId) < 0;
                         onSearchBoundary = hasCurrentWorst
-                            && d == currentWorst.Distance && !strictlyInsideSearchWindow;
+                            && d == currentWorst.Distance && !strictlyInsideSearchWindow; // NOSONAR: S1244, an exact tie with the last kept result is what is asked.
                     }
                 }
                 else
@@ -294,7 +294,7 @@ internal sealed partial class HnswGraph
                     {
                         bool hasCurrentWorst = scratch.Results.TryPeek(out _, out float currentWorst);
                         strictlyInsideSearchWindow = hasCurrentWorst && d < currentWorst;
-                        onSearchBoundary = hasCurrentWorst && d == currentWorst;
+                        onSearchBoundary = hasCurrentWorst && d == currentWorst; // NOSONAR: S1244, an exact tie with the last kept result is what is asked.
                     }
                 }
                 bool exploreBoundaryTie = onSearchBoundary && boundaryTiesQueued < boundaryTieBudget;

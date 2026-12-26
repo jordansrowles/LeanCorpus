@@ -227,7 +227,7 @@ internal static partial class SpatialGeometryRelations
         double latitudeRadians = latitude * degreesToRadians;
         double centreLatitudeRadians = circle.Latitude * degreesToRadians;
         double denominator = Math.Cos(latitudeRadians) * Math.Cos(centreLatitudeRadians);
-        if (Math.Abs(latitude) == 90 || Math.Abs(circle.Latitude) == 90)
+        if (Math.Abs(latitude) == 90 || Math.Abs(circle.Latitude) == 90) // NOSONAR: S1244, only the poles themselves are special.
         {
             if (GeoEncodingUtils.HaversineDistance(circle.Latitude, circle.Longitude, latitude, circle.Longitude)
                 <= circle.RadiusMetres)
@@ -273,9 +273,9 @@ internal static partial class SpatialGeometryRelations
             if (latitude < low || latitude > high)
                 continue;
 
-            if (a.Y == b.Y)
+            if (a.Y == b.Y) // NOSONAR: S1244, an edge is horizontal only when both ends are exactly level.
             {
-                if (latitude == a.Y)
+                if (latitude == a.Y) // NOSONAR: S1244, an edge is horizontal only when both ends are exactly level.
                 {
                     minimumX = Math.Min(minimumX, Math.Min(a.X, b.X));
                     maximumX = Math.Max(maximumX, Math.Max(a.X, b.X));
