@@ -33,16 +33,19 @@ public sealed class ReleaseBenchmarkPlanTests
     [InlineData("9.9.9")]
     [InlineData("4.1.0,9.9.9")]
     [InlineData(",")]
+    [InlineData("")]
+    [InlineData(" ")]
+    [InlineData(" , ")]
     public void Unknown_or_empty_selection_is_rejected(string selection)
         => Assert.Throws<ArgumentException>(() => ReleaseBenchmarkPlan.Create(Matrix, selection));
 
     [Fact]
     public void Drift_reports_only_movement_beyond_the_threshold_largest_first()
     {
-        var first = new Dictionary<string, double> { ["steady"] = 100, ["slower"] = 100, ["faster"] = 100, ["only-first"] = 100 };
-        var last = new Dictionary<string, double> { ["steady"] = 104, ["slower"] = 110, ["faster"] = 80 };
+        var first = new Dictionary<string, double> { ["steady"] = 100, ["slower"] = 100, ["faster"] = 100, ["just-over"] = 100, ["only-first"] = 100 };
+        var last = new Dictionary<string, double> { ["steady"] = 104, ["slower"] = 110, ["faster"] = 80, ["just-over"] = 94 };
 
-        Assert.Equal(["faster", "slower"], ReleaseBenchmarkPlan.FindDrift(first, last).Select(static drift => drift.Measurement));
+        Assert.Equal(["faster", "slower", "just-over"], ReleaseBenchmarkPlan.FindDrift(first, last).Select(static drift => drift.Measurement));
     }
 
     [Theory]

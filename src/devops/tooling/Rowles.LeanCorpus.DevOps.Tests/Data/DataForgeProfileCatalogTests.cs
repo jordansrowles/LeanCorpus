@@ -34,6 +34,17 @@ public sealed class DataForgeProfileCatalogTests
 
         Assert.Empty(result.Profiles);
         Assert.Contains("duplicate profile ID", result.Failure, StringComparison.Ordinal);
+        foreach (string item in new[]
+        {
+            """{"profileVersion":1}""", """{"profileId":"x"}""", """{"profileId":7,"profileVersion":1}""", """{"profileId":"x","profileVersion":0}""",
+            """{"profileId":"x","profileVersion":1.5}""", """{"profileId":" ","profileVersion":1}""", "\"x\"", "null"
+        })
+        {
+            File.WriteAllText(Path.Combine(directory.Path, "process.stdout.log"), $$"""[{"profileId":"leancorpus-search","profileVersion":1},{{item}}]""");
+            result = DataForgeQualificationEvidence.ReadProfileCatalog(directory.Path);
+            Assert.Empty(result.Profiles);
+            Assert.NotNull(result.Failure);
+        }
     }
 
     private sealed class TemporaryDirectory : IDisposable

@@ -13,7 +13,7 @@ public sealed class BenchmarkComparisonAssessorTests
     private const string ProofDigest = "d3d0bfead0e32241fcb0c7d0e954f64c72d7a1e0f08e2b18b46b9a983ef88c14";
 
     [Fact]
-    public void MatchedSyntheticPairQualifiesOnlyWithCompleteParityAndPreflightEvidence()
+    public void MatchedSyntheticPairWithCompleteEvidenceQualifies()
     {
         var result = Assess(CreateEvidence());
 

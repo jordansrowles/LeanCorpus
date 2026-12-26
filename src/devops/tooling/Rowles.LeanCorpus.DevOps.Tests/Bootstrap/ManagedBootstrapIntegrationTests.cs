@@ -252,7 +252,9 @@ public sealed class ManagedBootstrapIntegrationTests : IClassFixture<ManagedBoot
             var run = await _fixture.RunScriptAsync(checkout, ["bootstrap"]);
 
             AssertProcessFailed(run);
-            AssertProcessCombinedOutputContains(run, "devops", StringComparison.OrdinalIgnoreCase);
+            // The staged host was built and tried; only its promotion failed.
+            AssertProcessCombinedOutputContains(run, "Staged managed host --version probe", StringComparison.Ordinal);
+            Assert.False(File.Exists(checkout.ExecutablePath));
             Assert.True(Directory.Exists(checkout.ExecutablePath));
             Assert.Equal("previous manifest sentinel", await File.ReadAllTextAsync(checkout.ManifestPath, TestContext.Current.CancellationToken));
         }

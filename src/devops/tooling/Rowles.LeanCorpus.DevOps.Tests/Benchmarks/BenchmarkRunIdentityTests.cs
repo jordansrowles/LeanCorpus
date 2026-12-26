@@ -58,11 +58,14 @@ public sealed class BenchmarkRunIdentityTests
         Assert.Contains("HistoricalResultSchema", result.ReasonCodes);
     }
 
-    [Fact]
-    public void RejectsAugust2026EvenWhenReportUsesTheCurrentSchema()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(15)]
+    [InlineData(31)]
+    public void RejectsAugust2026EvenWhenReportUsesTheCurrentSchema(int day)
     {
         var result = BenchmarkRunIdentityValidator.Assess(CreateIdentity(
-            coreReports: [CreateReport(generatedAtUtc: new DateTimeOffset(2026, 8, 31, 23, 59, 0, TimeSpan.Zero))]));
+            coreReports: [CreateReport(generatedAtUtc: new DateTimeOffset(2026, 8, day, 23, 59, 0, TimeSpan.Zero))]));
 
         Assert.Contains("HistoricalAugust2026Result", result.ReasonCodes);
         Assert.Equal("Rejected", result.IdentityStatus);

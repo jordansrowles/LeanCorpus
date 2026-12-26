@@ -52,6 +52,11 @@ public sealed class ArtifactRunStoreTests
         Assert.Equal(finished.Artifacts, read.Artifacts);
         Assert.Equal("Unqualified", read.Inputs["qualificationState"]);
         Assert.Equal(new string('a', 64), read.Inputs["hostFingerprintSha256"]);
+        Assert.True(read.SourceDirty);
+        Assert.Equal("build", read.Command);
+        Assert.Equal("Release", read.Inputs["configuration"]);
+        Assert.Equal(started.StartedUtc, read.StartedUtc);
+        Assert.Equal(finished.CompletedUtc, read.CompletedUtc);
     }
 
     [Fact]
@@ -86,6 +91,8 @@ public sealed class ArtifactRunStoreTests
         var store = new ArtifactRunStore(paths);
 
         var recovered = await store.ReadAsync(runId, TestContext.Current.CancellationToken);
+        Assert.Contains("\"state\": \"interrupted\"", await File.ReadAllTextAsync(Path.Combine(runDirectory, "run.json"),
+            TestContext.Current.CancellationToken), StringComparison.Ordinal);
         var persisted = await store.ReadAsync(runId, TestContext.Current.CancellationToken);
 
         Assert.NotNull(recovered);
@@ -95,6 +102,7 @@ public sealed class ArtifactRunStoreTests
         Assert.NotNull(persisted);
         Assert.Equal(RunState.Interrupted, persisted.State);
         Assert.Equal(recovered.RunId, persisted.RunId);
+        Assert.Equal(recovered.CompletedUtc, persisted.CompletedUtc);
     }
 
     [Fact]

@@ -109,6 +109,8 @@ public sealed class TestExecutorTests
         Assert.Empty(processRunner.TestInvocations);
         Assert.DoesNotContain(processRunner.Requests,
             request => request.Arguments.Contains("-getProperty:TargetPath", StringComparer.Ordinal));
+        Assert.All(processRunner.Requests, static request => Assert.DoesNotContain(request.Arguments,
+            static argument => argument is "restore" or "build" or "msbuild" or "test" or "publish"));
         Assert.Equal(RunState.Failed, result.Manifest!.State);
     }
 
@@ -142,8 +144,18 @@ public sealed class TestExecutorTests
         Assert.Equal(TestExecutionOutcome.Incomplete, completedEvent.Outcome);
     }
 
-    [Fact]
-    public async Task RejectsOverridesOfDevOpsOwnedEnvironmentBeforeCreatingRun()
+    [Theory]
+    [InlineData("LEANCORPUS_TELEMETRY")]
+    [InlineData("LEANCORPUS_RUN_ID")]
+    [InlineData("LEANCORPUS_RUN_KIND")]
+    [InlineData("LEANCORPUS_ARTIFACT_DIR")]
+    [InlineData("LEANCORPUS_TARGET")]
+    [InlineData("LEANCORPUS_SUITE")]
+    [InlineData("LEANCORPUS_ITERATION")]
+    [InlineData("LEANCORPUS_CI")]
+    [InlineData("LEANCORPUS_DIAGNOSTICS")]
+    [InlineData("leancorpus_run_id")]
+    public async Task RejectsOverridesOfDevOpsOwnedEnvironmentBeforeCreatingRun(string name)
     {
         using var checkout = TemporaryCheckout.Create();
         var target = checkout.CreateTarget("core");
@@ -160,7 +172,7 @@ public sealed class TestExecutorTests
                 ArtifactsEnabled = true,
                 EnvironmentOverrides = new Dictionary<string, string?>(StringComparer.Ordinal)
                 {
-                    ["LEANCORPUS_RUN_ID"] = "caller-value"
+                    [name] = "caller-value"
                 }
             }
         };

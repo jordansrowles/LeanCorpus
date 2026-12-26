@@ -16,7 +16,7 @@ public sealed class GutenbergDownloadServiceTests
         using var client = new HttpClient(new StubHttpMessageHandler(request =>
         {
             requestedUris.Add(request.RequestUri!.AbsoluteUri);
-            return request.RequestUri.AbsolutePath.EndsWith("/9-0.txt", StringComparison.Ordinal)
+            return request.RequestUri.AbsolutePath.StartsWith("/files/", StringComparison.Ordinal)
                 ? new HttpResponseMessage(HttpStatusCode.NotFound)
                 : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("hamlet fixture", Encoding.UTF8) };
         }));
@@ -30,9 +30,10 @@ public sealed class GutenbergDownloadServiceTests
         }, TestContext.Current.CancellationToken);
 
         Assert.Equal(OutcomeKind.Success, result.CommandResult.Outcome);
-        Assert.Equal(2, requestedUris.Count);
+        Assert.Equal(3, requestedUris.Count);
         Assert.EndsWith("/files/9/9-0.txt", requestedUris[0], StringComparison.Ordinal);
         Assert.EndsWith("/files/9/9.txt", requestedUris[1], StringComparison.Ordinal);
+        Assert.EndsWith("/cache/epub/9/pg9.txt", requestedUris[2], StringComparison.Ordinal);
         Assert.Equal("hamlet fixture", await File.ReadAllTextAsync(Path.Combine(directory.Path, "books", "9.txt"), TestContext.Current.CancellationToken));
         Assert.True(File.Exists(result.ManifestPath));
         Assert.False(File.Exists(Path.Combine(directory.Path, "books", "9.txt.partial")));
@@ -82,8 +83,11 @@ public sealed class GutenbergDownloadServiceTests
         Assert.Equal(new[] { 3, 5 }, result);
     }
 
-    [Fact]
-    public async Task RejectsInvalidBookCountBeforeCreatingOutput()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(int.MinValue)]
+    public async Task RejectsInvalidBookCountBeforeCreatingOutput(int bookCount)
     {
         using var directory = new TemporaryDirectory();
         using var client = new HttpClient(new StubHttpMessageHandler(_ => throw new InvalidOperationException("No request was expected.")));
@@ -92,7 +96,7 @@ public sealed class GutenbergDownloadServiceTests
         var result = await service.DownloadAsync(new GutenbergDownloadRequest
         {
             RepositoryRoot = directory.Path,
-            BookCount = 0,
+            BookCount = bookCount,
             OutputDirectory = "books"
         }, TestContext.Current.CancellationToken);
 

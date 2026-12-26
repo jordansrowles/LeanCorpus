@@ -18,8 +18,17 @@ public sealed class DotNetProjectInspectorTests
         {
             var sdk = await new DotNetSdkResolver(processRunner).ResolveAsync(checkout, runDirectory, TestContext.Current.CancellationToken);
             Assert.Equal(OutcomeKind.Success, sdk.Outcome);
-            Assert.NotNull(sdk.SelectedVersion);
+            using (var cli = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("dotnet", "--version") // NOSONAR: S4036, the SDK under test is the one on the path.
+            {
+                WorkingDirectory = checkout.RepositoryRoot, RedirectStandardOutput = true
+            })!)
+            {
+                string selected = (await cli.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken)).Trim();
+                await cli.WaitForExitAsync(TestContext.Current.CancellationToken);
+                Assert.Equal(selected, sdk.SelectedVersion);
+            }
             Assert.NotNull(sdk.SdkDirectory);
+            Assert.Equal(sdk.SelectedVersion, Path.GetFileName(Path.TrimEndingDirectorySeparator(sdk.SdkDirectory)));
             Assert.True(File.Exists(Path.Combine(sdk.SdkDirectory, "MSBuild.dll")));
 
             var inspector = new DotNetProjectInspector(processRunner);

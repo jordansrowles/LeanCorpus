@@ -12,14 +12,15 @@ public sealed class WorkflowRunnerTests
         var targets = new[]
         {
             Target("prepare", [], executed),
-            Target("compile", ["prepare"], executed),
+            Target("restore", [], executed),
+            Target("compile", ["prepare", "restore"], executed),
             Target("unrelated", [], executed)
         };
 
         var result = await new WorkflowRunner().RunAsync(targets, ["compile"], cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(OutcomeKind.Success, result.Outcome);
-        Assert.Equal(["prepare", "compile"], executed);
+        Assert.Equal(["prepare", "restore", "compile"], executed);
         Assert.DoesNotContain("unrelated", executed);
         Assert.Contains(result.Events, item => item.Target == "prepare" && item.State == WorkflowTargetState.Succeeded);
     }

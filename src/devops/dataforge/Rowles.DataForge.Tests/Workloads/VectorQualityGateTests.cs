@@ -4,15 +4,21 @@ namespace Rowles.DataForge.Tests.Workloads;
 
 public sealed class VectorQualityGateTests
 {
-    [Fact]
-    public void HeldOutGate_RequiresExactlyFourQueries()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    [InlineData(5)]
+    [InlineData(8)]
+    public void HeldOutGate_RequiresExactlyFourQueries(int count)
     {
-        VectorQueryQualityResult[] results = Enumerable.Range(0, 3)
+        VectorQueryQualityResult[] results = Enumerable.Range(0, count)
             .Select(static index => CreateQueryResult(index, 1, 10, 100))
             .ToArray();
 
         Assert.Throws<InvalidOperationException>(() =>
             BenchmarkVectorQuality.RequireHeldOutGroup(results, "held-out test"));
+        // Four of the same results are enough.
+        BenchmarkVectorQuality.RequireHeldOutGroup(Enumerable.Range(0, 4).Select(static index => CreateQueryResult(index, 1, 10, 100)).ToArray(), "held-out test");
     }
 
     [Fact]

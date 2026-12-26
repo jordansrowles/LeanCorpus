@@ -45,6 +45,9 @@ public sealed class MtpTestArgumentBuilderTests
         AssertContainsPair(arguments, "--coverlet-file-prefix", "core-net10.0");
         AssertContainsPair(arguments, "--hangdump-timeout", "100s");
         AssertContainsPair(arguments, "--crashdump-type", "Mini");
+        Assert.Contains("--diagnostic", arguments);
+        AssertContainsPair(arguments, "--diagnostic-file-prefix", "mtp-");
+        AssertContainsPair(arguments, "--diagnostic-verbosity", "Information");
         AssertContainsPair(arguments, "--diagnostic-output-directory", Path.Combine(directory.Path, "attempt", "diagnostics"));
         Assert.Equal(["--custom", "value"], arguments.TakeLast(2));
     }
@@ -86,7 +89,7 @@ public sealed class MtpTestArgumentBuilderTests
     }
 
     [Fact]
-    public void ScopesLegacyArtifactAndTelemetryVariablesToTheChildProcess()
+    public void BuildsTheArtifactAndTelemetryVariablesOfTheChildProcess()
     {
         var options = new TestRunnerOptions(RepositoryTemporaryStorage.GetAreaRoot("devops-tests")) { ArtifactsEnabled = true, Ci = true, Flaky = true };
         var target = new TestTarget("core/net10.0", "Core", "core", "Mtp", "src/core.csproj", "net10.0", "Release",

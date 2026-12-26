@@ -25,6 +25,8 @@ public sealed class ConsumerScenarioCatalogTests
             static scenario => Assert.Equal(["LeanCorpus", scenario.PackageId], scenario.PackageIds));
         Assert.Contains(scenarios, static scenario => scenario.Kind == "server-local-launcher" && scenario.Sdk == "Microsoft.NET.Sdk");
         Assert.Contains(scenarios, static scenario => scenario.Kind == "orchard" && scenario.ExternalReferences.Contains("OrchardCore.Application.Cms.Targets"));
+        Assert.Equal(policy.Packages.SelectMany(static package => new[] { package.PackageId + " net10.0", package.PackageId + " net11.0" }).Order(StringComparer.Ordinal),
+            scenarios.Select(static scenario => scenario.PackageId + " " + scenario.Framework).Order(StringComparer.Ordinal));
     }
 
     [Fact]
@@ -54,6 +56,10 @@ public sealed class ConsumerScenarioCatalogTests
         var scenarios = ConsumerScenarioCatalog.Create(policy with { Packages = rebaselined }, "compression", repositoryRoot);
 
         Assert.All(scenarios, scenario => Assert.Equal(policy.CompressionContract.IncompatibleCoreVersion, scenario.IncompatibleCoreVersion));
+        var other = policy with { CompressionContract = policy.CompressionContract with { IncompatibleCoreVersion = "3.0.7" } };
+        var changed = ConsumerScenarioCatalog.Create(other, "compression", repositoryRoot);
+        Assert.NotEmpty(changed);
+        Assert.All(changed, static scenario => Assert.Equal("3.0.7", scenario.IncompatibleCoreVersion));
     }
 
     [Fact]

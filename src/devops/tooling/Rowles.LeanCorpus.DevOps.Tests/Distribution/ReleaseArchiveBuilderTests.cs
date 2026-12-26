@@ -84,6 +84,19 @@ public sealed class ReleaseArchiveBuilderTests
             Assert.False(manifest.RootElement.GetProperty("selfContained").GetBoolean());
             Assert.Equal("be3f71c5-3183-49a8-a736-b0800e96c4c9", manifest.RootElement.GetProperty("publishRunId").GetString());
 
+            // The archive's own list has the hash of every other file in it.
+            using (var reader = new StreamReader(await archive.GetEntry("SHA256SUMS")!.OpenAsync(cancellationToken)))
+            {
+                var listed = (await reader.ReadToEndAsync(cancellationToken)).Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                    .Select(static line => line.TrimEnd('\r').Split("  ", 2)).ToDictionary(static parts => parts[1], static parts => parts[0], StringComparer.Ordinal);
+                Assert.Equal(names.Where(static name => name != "SHA256SUMS").Order(StringComparer.Ordinal), listed.Keys.Order(StringComparer.Ordinal));
+                foreach (var (name, hash) in listed)
+                {
+                    await using var content = await archive.GetEntry(name)!.OpenAsync(cancellationToken);
+                    Assert.Equal(hash, Convert.ToHexStringLower(await SHA256.HashDataAsync(content, cancellationToken)));
+                }
+            }
+
             await using var archiveStream = File.OpenRead(result.ArchivePath);
             var archiveHash = Convert.ToHexString(await SHA256.HashDataAsync(archiveStream, cancellationToken)).ToLowerInvariant();
             Assert.Contains(archiveHash, await File.ReadAllTextAsync(result.ChecksumPath, cancellationToken), StringComparison.Ordinal);

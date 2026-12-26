@@ -10,10 +10,17 @@ public sealed class SnowballWorkspaceTests
     public void RuntimeChange_ChangesEveryCodeHash_AndNeedsADecision()
     {
         var copy = CopyWorkspace();
+        var before = copy.Plan(AnalysisVersionRequests.None).Versions.Languages.Where(static language => language.CodeSha256 is not null).ToArray();
+        Assert.True(before.Length >= 9, $"Only {before.Length} languages.");
         File.AppendAllText(Path.Combine(copy.SnowballSourceRoot, "SnowballRuntime.cs"), "// edited\n");
 
         var exception = Assert.Throws<InvalidOperationException>(() => copy.Plan(AnalysisVersionRequests.None));
         Assert.Contains("changed without a Snowball version change", exception.Message, StringComparison.Ordinal);
+        var decided = copy.Plan(AnalysisVersionRequests.None with
+        {
+            Equivalent = before.ToDictionary(static language => language.Code, static _ => "a comment only", StringComparer.Ordinal)
+        }).Versions.Languages.ToDictionary(static language => language.Code, StringComparer.Ordinal);
+        Assert.All(before, language => Assert.NotEqual(language.CodeSha256, decided[language.Code].CodeSha256));
     }
 
     [Fact]

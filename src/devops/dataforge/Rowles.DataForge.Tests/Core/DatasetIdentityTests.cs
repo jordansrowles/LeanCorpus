@@ -93,6 +93,10 @@ public sealed class DatasetIdentityTests
         Assert.Equal("imported-data", importedIdentity.DatasetId);
         Assert.Equal(7, importedIdentity.DatasetVersion);
         Assert.Equal(dependencies, importedIdentity.Dependencies);
+        // A copy: a change of the manifest's own list does not reach the identities.
+        dependencies[0] = new DataForgeDependencyVersion("Bogus", "36.0.0");
+        Assert.Equal("35.6.5", Assert.Single(generatedIdentity.Dependencies).Version);
+        Assert.Equal("35.6.5", Assert.Single(importedIdentity.Dependencies).Version);
     }
 
     [Fact]

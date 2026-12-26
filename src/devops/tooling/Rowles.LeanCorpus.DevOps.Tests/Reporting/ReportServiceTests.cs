@@ -306,7 +306,7 @@ public sealed class ReportServiceTests
     }
 
     [Fact]
-    public async Task CodeReportUsesTheSelectedSdkToEvaluateProjectReferencesAndPackages()
+    public async Task CodeReportEvaluatesProjectReferencesAndPackages()
     {
         using var repository = await TemporaryGitRepository.CreateAsync();
         await repository.WriteAsync("global.json", "{\"sdk\":{\"version\":\"11.0.100-preview.7.26381.103\",\"rollForward\":\"latestPatch\",\"allowPrerelease\":true}}\n");

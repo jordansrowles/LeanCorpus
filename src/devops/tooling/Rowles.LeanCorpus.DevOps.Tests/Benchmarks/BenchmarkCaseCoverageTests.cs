@@ -489,12 +489,14 @@ public sealed class BenchmarkCaseCoverageTests
                 // The persistence profile that compares what each engine does when nothing is set names it on purpose.
                 if (line.TrimStart().StartsWith("\"FSDirectory.Open\" =>", StringComparison.Ordinal))
                     continue;
-                foreach (var type in UnequalLuceneDirectoryTypes)
-                {
-                    if (System.Text.RegularExpressions.Regex.IsMatch(line, $@"\b{type}\b",
-                            System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)))
-                        offenders.Add($"{Path.GetRelativePath(benchmarkRoot, file)}:{index + 1}: {line.Trim()}");
-                }
+                // Whatever a fixture opens has to be a memory-mapped directory, also a type that the list does not name.
+                bool unequal = System.Text.RegularExpressions.Regex.Matches(line, @"\bnew\s+([\w.]*Directory)\s*\(",
+                        System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1))
+                    .Any(static opened => !opened.Groups[1].Value.EndsWith("MMapDirectory", StringComparison.Ordinal));
+                unequal |= UnequalLuceneDirectoryTypes.Any(type => System.Text.RegularExpressions.Regex.IsMatch(line, $@"\b{type}\b",
+                    System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)));
+                if (unequal)
+                    offenders.Add($"{Path.GetRelativePath(benchmarkRoot, file)}:{index + 1}: {line.Trim()}");
             }
         }
 

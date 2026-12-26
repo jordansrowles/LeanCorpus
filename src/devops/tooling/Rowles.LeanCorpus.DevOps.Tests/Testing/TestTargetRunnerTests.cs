@@ -15,11 +15,14 @@ public sealed class TestTargetRunnerTests
             .RunAsync(context, TestContext.Current.CancellationToken));
     }
 
-    [Fact]
-    public async Task MtpAdapterAddsOnlyPerTestConsoleSkipReasonsMissingFromTrx()
+    [Theory]
+    [InlineData("NotRunnable", 5, 0)]
+    [InlineData("NotExecuted", 0, 5)]
+    [InlineData("Skipped", 0, 0)]
+    public async Task MtpAdapterAddsOnlyPerTestConsoleSkipReasonsMissingFromTrx(string outcome, int notRunnable, int notExecuted)
     {
         using var directory = new TemporaryDirectory();
-        var trx = """
+        var trx = $"""
             <TestRun>
               <TestDefinitions>
                 <UnitTest id="explicit"><TestMethod className="Example.Tests" name="ExplicitCase" /></UnitTest>
@@ -29,15 +32,15 @@ public sealed class TestTargetRunnerTests
                 <UnitTest id="incomplete-duplicate"><TestMethod className="Example.Tests" name="IncompleteDuplicateCase" /></UnitTest>
               </TestDefinitions>
               <Results>
-                <UnitTestResult testId="explicit" testName="Example.Tests.ExplicitCase" outcome="NotRunnable" />
-                <UnitTestResult testId="unknown" testName="Example.Tests.UnknownCase" outcome="NotRunnable" />
-                <UnitTestResult testId="trx" testName="Example.Tests.TrxReasonCase" outcome="NotRunnable">
+                <UnitTestResult testId="explicit" testName="Example.Tests.ExplicitCase" outcome="{outcome}" />
+                <UnitTestResult testId="unknown" testName="Example.Tests.UnknownCase" outcome="{outcome}" />
+                <UnitTestResult testId="trx" testName="Example.Tests.TrxReasonCase" outcome="{outcome}">
                   <Output><StdOut>Reason from TRX</StdOut></Output>
                 </UnitTestResult>
-                <UnitTestResult testId="ambiguous" testName="Example.Tests.AmbiguousCase" outcome="NotRunnable" />
-                <UnitTestResult testId="incomplete-duplicate" testName="Example.Tests.IncompleteDuplicateCase" outcome="NotRunnable" />
+                <UnitTestResult testId="ambiguous" testName="Example.Tests.AmbiguousCase" outcome="{outcome}" />
+                <UnitTestResult testId="incomplete-duplicate" testName="Example.Tests.IncompleteDuplicateCase" outcome="{outcome}" />
               </Results>
-              <ResultSummary outcome="Completed"><Counters total="5" executed="0" passed="0" failed="0" error="0" timeout="0" notRunnable="5" notExecuted="0" /></ResultSummary>
+              <ResultSummary outcome="Completed"><Counters total="5" executed="0" passed="0" failed="0" error="0" timeout="0" notRunnable="{notRunnable}" notExecuted="{notExecuted}" /></ResultSummary>
             </TestRun>
             """;
         const string standardOutput = """
@@ -67,6 +70,8 @@ public sealed class TestTargetRunnerTests
         Assert.Equal("Reason from TRX", result.Results.Tests[2].SkipReason);
         Assert.Null(result.Results.Tests[3].SkipReason);
         Assert.Null(result.Results.Tests[4].SkipReason);
+        Assert.Equal(context.RunId.ToString("D"), runner.Environment!["LEANCORPUS_RUN_ID"]);
+        Assert.Equal("core/net10.0", runner.Environment["LEANCORPUS_TARGET"]);
     }
 
     [Fact]
@@ -132,8 +137,12 @@ public sealed class TestTargetRunnerTests
 
     private sealed class WritingMtpProcessRunner(string trx, string standardOutput) : IProcessRunner
     {
+        /// <summary>The variables of the last child.</summary>
+        public IReadOnlyDictionary<string, string?>? Environment { get; private set; }
+
         public async Task<ProcessResult> RunAsync(ProcessRequest request, CancellationToken cancellationToken = default)
         {
+            Environment = request.EnvironmentVariables;
             Directory.CreateDirectory(Path.GetDirectoryName(request.StandardOutputLogPath)!);
             await File.WriteAllTextAsync(request.StandardOutputLogPath, standardOutput, cancellationToken);
             await File.WriteAllTextAsync(request.StandardErrorLogPath, string.Empty, cancellationToken);

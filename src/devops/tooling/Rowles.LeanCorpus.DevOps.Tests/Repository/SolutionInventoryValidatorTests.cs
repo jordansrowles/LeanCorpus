@@ -52,6 +52,12 @@ public sealed class SolutionInventoryValidatorTests
         Assert.Equal(0, result.TrackedProjectCount);
         Assert.Equal(0, result.MasterProjectCount);
         Assert.Empty(result.Diagnostics);
+        // Nor does the master solution miss or gain a project by listing it.
+        checkout.WriteMaster("devops/tests/fixtures/historical/versions/3.1.1/Generator.csproj");
+        var listed = await new SolutionInventoryValidator().ValidateAsync(checkout.Identity,
+            ["src/devops/tests/fixtures/historical/versions/3.1.1/Generator.csproj"], TestContext.Current.CancellationToken);
+        Assert.True(listed.IsValid, string.Join(Environment.NewLine, listed.Diagnostics));
+        Assert.Equal(0, listed.TrackedProjectCount);
     }
 
     [Fact]
@@ -142,13 +148,15 @@ public sealed class SolutionInventoryValidatorTests
         using var checkout = TemporaryCheckout.Create();
         checkout.WriteMaster();
         Directory.CreateDirectory(Path.Combine(checkout.Root, "src", "solutions"));
-        await File.WriteAllTextAsync(Path.Combine(checkout.Root, "src", "solutions", "broken.slnf"), "{\"solution\":\"bad\"}",
-            TestContext.Current.CancellationToken);
+        foreach (string text in new[] { "{\"solution\":\"bad\"}", "{\"solution\":", "" })
+        {
+            await File.WriteAllTextAsync(Path.Combine(checkout.Root, "src", "solutions", "broken.slnf"), text, TestContext.Current.CancellationToken);
 
-        var result = await new SolutionInventoryValidator().ValidateAsync(checkout.Identity, [], TestContext.Current.CancellationToken);
+            var result = await new SolutionInventoryValidator().ValidateAsync(checkout.Identity, [], TestContext.Current.CancellationToken);
 
-        Assert.False(result.IsValid);
-        Assert.Contains(result.Diagnostics, message => message.Contains("broken.slnf", StringComparison.Ordinal));
+            Assert.False(result.IsValid, text);
+            Assert.Contains(result.Diagnostics, message => message.Contains("broken.slnf", StringComparison.Ordinal));
+        }
     }
 
     private sealed class TemporaryCheckout : IDisposable

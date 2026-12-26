@@ -25,7 +25,7 @@ public sealed class DocumentationSectionCatalogWriterTests
 
         var toc = File.ReadAllText(Path.Combine(searching, "toc.yml"));
         Assert.Contains("href: index.md", toc, StringComparison.Ordinal);
-        Assert.True(toc.IndexOf("Query types", StringComparison.Ordinal) < toc.IndexOf("The query parser", StringComparison.Ordinal));
+        Assert.InRange(toc.IndexOf("Query types", StringComparison.Ordinal), 0, toc.IndexOf("The query parser", StringComparison.Ordinal));
         Assert.Contains("href: 'examples/index.md'", toc, StringComparison.Ordinal);
         Assert.Contains("href: 'examples/01-phrases.md'", toc, StringComparison.Ordinal);
         Assert.Equal("custom ADR catalogue\n", File.ReadAllText(Path.Combine(adrs, "toc.yml")));

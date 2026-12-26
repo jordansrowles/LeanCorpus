@@ -29,9 +29,13 @@ public sealed class PackageManifestReaderTests
         File.WriteAllBytes(packagePath, bytes);
         WriteManifest(directory.Path, "LeanCorpus.4.0.0.nupkg", Convert.ToHexStringLower(SHA256.HashData(bytes)));
 
+        // A package that the manifest does not name.
+        File.WriteAllBytes(Path.Combine(directory.Path, "Rowles.Text.2.1.0.nupkg"), bytes);
+
         var index = PackageManifestReader.Read(directory.Path);
 
         Assert.Equal("abc123", index.SourceCommit);
+        Assert.Equal("LeanCorpus", Assert.Single(index.Packages).Key);
         Assert.Equal("4.0.0", index.Packages["LeanCorpus"].Version);
         Assert.Equal(packagePath, index.Packages["LeanCorpus"].Path);
     }

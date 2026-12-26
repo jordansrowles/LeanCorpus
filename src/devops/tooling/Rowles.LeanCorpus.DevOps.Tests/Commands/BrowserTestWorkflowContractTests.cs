@@ -149,6 +149,11 @@ public sealed class BrowserTestWorkflowContractTests
         var target = Assert.Single(targets, static item => item.Suite == "server-orchard-functional");
         Assert.True(target.RequiresBrowser);
         Assert.Contains("server-orchard-functional:Functional", affected.Targets, StringComparer.OrdinalIgnoreCase);
+        var jobs = CiPlanner.Create(configuration,
+            ["src/server/devops/Rowles.LeanCorpus.OrchardCore.Search.FunctionalTests/SearchLifecycleBrowserTests.cs"], "pr")["jobs"]!
+            .AsArray().Select(static job => job!.GetValue<string>()).ToArray();
+        Assert.Contains("orchard-browser-linux", jobs);
+        Assert.Contains("orchard-browser-windows", jobs);
     }
 
     [Fact]
@@ -212,6 +217,7 @@ public sealed class BrowserTestWorkflowContractTests
         Assert.Contains("git config --system --add safe.directory", engineBrowser, StringComparison.Ordinal);
         foreach (string suiteKey in configuration.TestSuites.Where(static pair => pair.Value.RequiresBrowser).Select(static pair => pair.Key))
         {
+            Assert.False(configuration.TestSuites[suiteKey].IncludeInAll, $"'{suiteKey}' would also run in the general jobs.");
             Assert.True(assignments.TryGetValue(suiteKey, out string[]? jobNames),
                 $"Browser-required suite '{suiteKey}' has no explicit CI job assignment.");
             foreach (string jobName in jobNames!)
