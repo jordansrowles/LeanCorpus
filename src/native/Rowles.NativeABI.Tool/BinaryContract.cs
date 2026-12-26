@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics;
+using Rowles.NativeABI.Contracts;
 
 namespace Rowles.NativeABI.Tool;
 
@@ -42,6 +43,8 @@ public static class BinaryContract
 
     public static string[] Compare(IEnumerable<string> symbols, string header, string contract)
     {
+        if (contract.StartsWith(Manifest.Marker, StringComparison.Ordinal))
+            contract = string.Concat(Manifest.Parse(contract).Entries.Values.Select(e => e.Legacy));
         var expected = contract.Split('\n').Select(line => line.Split('\t'))
             .Where(row => row.Length == 3 && row[2].StartsWith("int32_t ", StringComparison.Ordinal))
             .ToDictionary(row => row[0], row => row[2].Split(" | ")[0], StringComparer.Ordinal);

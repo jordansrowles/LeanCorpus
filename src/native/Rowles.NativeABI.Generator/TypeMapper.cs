@@ -21,6 +21,8 @@ internal sealed class TypeMapper
     /// <summary>Every type that something disposable derives from or implements.</summary>
     public HashSet<ITypeSymbol> DisposableBases = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
     public readonly string Prefix;
+    public readonly HashSet<string> Dependencies = new HashSet<string>(StringComparer.Ordinal);
+    public readonly Dictionary<string, string> PinnedEnums = new Dictionary<string, string>(StringComparer.Ordinal);
     public readonly SortedSet<string> UsedHandles = new SortedSet<string>(StringComparer.Ordinal);
 
     public TypeMapper(string prefix, Dictionary<ITypeSymbol, string> handles, Dictionary<ITypeSymbol, (string, bool)> structs)
@@ -73,6 +75,7 @@ internal sealed class TypeMapper
             if (!TryPlain(e.EnumUnderlyingType, out _, out cs)) return false;
             c = EnumName(e);
             UsedEnums[c] = e;
+            Dependencies.Add(c);
             return true;
         }
         return false;
@@ -81,6 +84,7 @@ internal sealed class TypeMapper
     public string EnumName(INamedTypeSymbol e)
     {
         // The support code's own enums are Native* in C#; C does not need the word.
+        if (PinnedEnums.TryGetValue(e.GetDocumentationCommentId(), out var pinned)) return pinned;
         var plain = Plain(e, Strip);
         var name = Prefix + Snake(e.ContainingNamespace.ToDisplayString() == "Rowles.NativeABI.Runtime" && plain.StartsWith("Native", StringComparison.Ordinal) ? plain.Substring(6) : plain);
         return UsedEnums.TryGetValue(name, out var other) && !SymbolEqualityComparer.Default.Equals(other, e) ? Prefix + Snake(e.ContainingNamespace.Name + "_" + plain) : name;
@@ -117,12 +121,17 @@ internal sealed class TypeMapper
         return t.TypeKind == TypeKind.Enum ? "global::Rowles.NativeABI.Runtime.NativeEnums.To_" + EnumName((INamedTypeSymbol)t) + "(" + expression + ")" : expression;
     }
 
+    private void UseHandle(string name)
+    {
+        UsedHandles.Add(name);
+        Dependencies.Add(name);
+    }
+
     private bool TryHandle(ITypeSymbol t, out string c)
     {
-        c = null;
-        if (t.SpecialType == SpecialType.System_Object) { c = Prefix + "object"; UsedHandles.Add(c); return true; }
-        if (!_handles.TryGetValue(t.WithNullableAnnotation(NullableAnnotation.None), out c)) return false;
-        UsedHandles.Add(c);
+        if (t.SpecialType == SpecialType.System_Object) c = Prefix + "object";
+        else if (!_handles.TryGetValue(t.WithNullableAnnotation(NullableAnnotation.None), out c)) return false;
+        UseHandle(c);
         return true;
     }
 
@@ -163,6 +172,7 @@ internal sealed class TypeMapper
         m = null;
         if (p.RefKind == RefKind.In && _structs.TryGetValue(p.Type, out var st))
         {
+            Dependencies.Add(st.Name);
             var n0 = Identifier(p.Name);
             m = new Marshalled { Argument = "v_" + n0 };
             m.Parameters.Add(new NativeParameter { CType = "const " + st.Name + "*", CsType = Cs(p.Type) + "*", Name = n0 });
@@ -259,6 +269,7 @@ internal sealed class TypeMapper
         var display = t.ToDisplayString();
         if (display == "System.Guid")
         {
+            Dependencies.Add(Prefix + "guid");
             m.Parameters.Add(new NativeParameter { CType = "const " + Prefix + "guid*", CsType = "global::Rowles.NativeABI.Runtime.NativeGuid*", Name = name });
             m.Argument = "global::Rowles.NativeABI.Runtime.NativeGuid.Read(" + name + ")";
             return null;
@@ -273,7 +284,7 @@ internal sealed class TypeMapper
         {
             m.Parameters.Add(new NativeParameter { CType = Prefix + "cancel*", CsType = "nint", Name = name });
             m.Argument = "global::Rowles.NativeABI.Runtime.NativeMarshal.Token(" + name + ")";
-            UsedHandles.Add(Prefix + "cancel");
+            UseHandle(Prefix + "cancel");
             return null;
         }
         if (t is INamedTypeSymbol nt && nt.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T)
@@ -293,10 +304,10 @@ internal sealed class TypeMapper
         if (!_handles.ContainsKey(t) && TryElement(t, out var element, out var shape))
         {
             string elementCs, elementC, helper;
-            if (_structs.TryGetValue(element, out var es)) { if (es.Sized) return "array of a sized struct, which could never grow"; elementC = es.Name; elementCs = Cs(element); helper = "Values"; }
+            if (_structs.TryGetValue(element, out var es)) { if (es.Sized) return "array of a sized struct, which could never grow"; Dependencies.Add(es.Name); elementC = es.Name; elementCs = Cs(element); helper = "Values"; }
             else if (element.TypeKind == TypeKind.Enum && TryPlain(element, out elementC, out elementCs)) helper = "Enums";
             else if (TryPlain(element, out elementC, out elementCs) && element.SpecialType != SpecialType.System_Boolean && element.SpecialType != SpecialType.System_Char) { elementCs = Cs(element); helper = "Values"; }
-            else if (element.SpecialType == SpecialType.System_String) { elementC = Prefix + "str"; elementCs = "global::Rowles.NativeABI.Runtime.NativeString"; helper = "Strings"; }
+            else if (element.SpecialType == SpecialType.System_String) { elementC = Prefix + "str"; Dependencies.Add(elementC); elementCs = "global::Rowles.NativeABI.Runtime.NativeString"; helper = "Strings"; }
             else if (TryHandle(element, out elementC)) { elementC += "* const"; elementCs = "nint"; helper = "Handles"; }
             else return "collection of " + element.ToDisplayString();
             bool writable = shape == "span";
@@ -348,6 +359,7 @@ internal sealed class TypeMapper
     {
         void Out(string cType, string csType, string n, string store)
         {
+            if (cType == Prefix + "buffer") Dependencies.Add(cType);
             made.Parameters.Add(new NativeParameter { CType = cType + "*", CsType = csType + "*", Name = n });
             made.Check += "if (" + n + " == null) throw new global::System.ArgumentNullException(\"" + n + "\"); ";
             var staged = "staged_" + n;
@@ -362,6 +374,7 @@ internal sealed class TypeMapper
         if (TryPlain(t, out var c, out var cs)) { Out(c, cs, name, FromManaged(t, value)); return null; }
         if (_structs.TryGetValue(t, out var st))
         {
+            Dependencies.Add(st.Name);
             if (!st.Sized) { Out(st.Name, Cs(t), name, value); return null; }
             made.Parameters.Add(new NativeParameter { CType = st.Name + "*", CsType = Cs(t) + "*", Name = name });
             made.Check += "global::Rowles.NativeABI.Runtime.NativeMarshal.CheckSized(" + name + ", \"" + name + "\"" + Boundaries(t) + "); ";
@@ -375,6 +388,7 @@ internal sealed class TypeMapper
         }
         if (t.ToDisplayString() == "System.Guid")
         {
+            Dependencies.Add(Prefix + "guid");
             Out(Prefix + "guid", "global::Rowles.NativeABI.Runtime.NativeGuid", name, "global::Rowles.NativeABI.Runtime.NativeGuid.From(" + value + ")");
             return null;
         }
@@ -403,7 +417,8 @@ internal sealed class TypeMapper
             else if (element.TypeKind == TypeKind.Enum || element.SpecialType == SpecialType.System_IntPtr || !(TryPlain(element, out _, out _) || element.SpecialType == SpecialType.System_String || TryHandle(element, out _)))
                 return "collection of " + element.ToDisplayString();
             if (TryPlain(element, out var itemType, out _)) made.Elements.Add(name + " list of " + itemType);
-            Out(Prefix + "list*", "nint", name, "global::Rowles.NativeABI.Runtime.NativeHandles.AddList(" + value + ")"); UsedHandles.Add(Prefix + "list");
+            Out(Prefix + "list*", "nint", name, "global::Rowles.NativeABI.Runtime.NativeHandles.AddList(" + value + ")");
+            UseHandle(Prefix + "list");
             return null;
         }
         if (TryHandle(t, out c))

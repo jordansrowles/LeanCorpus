@@ -9,7 +9,10 @@ namespace Rowles.NativeABI.Runtime;
 internal static class NativeCommon
 {
     [NativeExport("~abi_version")]
-    public static (int Major, int Minor, int Patch) Version() => (0, 1, 0);
+    public static (int Major, int Minor, int Patch) Version() => NativeHooks.AbiVersion;
+
+    public static string ContractHash() => NativeHooks.ContractHash;
+    public static string LibraryVersion() => NativeHooks.LibraryVersion;
 
     /// <summary>Gets the number of handles that have not been freed. Use it in tests to find leaks.</summary>
     [NativeExport("~live_handles")]

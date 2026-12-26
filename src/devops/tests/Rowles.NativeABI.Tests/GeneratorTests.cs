@@ -23,13 +23,13 @@ public sealed partial class GeneratorTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true, nullableContextOptions: NullableContextOptions.Enable));
     }
 
-    private static GeneratorDriver Driver(string? baseline = null) => CSharpGeneratorDriver.Create(
+    private static GeneratorDriver Driver(string? baseline = null, bool frozen = false) => CSharpGeneratorDriver.Create(
         [new NativeABIGenerator().AsSourceGenerator()], additionalTexts: baseline is null ? [] : [new Baseline(baseline)],
-        driverOptions: new GeneratorDriverOptions(IncrementalGeneratorOutputKind.None, true));
+        optionsProvider: frozen ? new FrozenOptions() : null, driverOptions: new GeneratorDriverOptions(IncrementalGeneratorOutputKind.None, true));
 
-    private static GeneratedLibrary Generate(string source, string? baseline = null, string? expected = null)
+    private static GeneratedLibrary Generate(string source, string? baseline = null, string? expected = null, bool frozen = false)
     {
-        var driver = Driver(baseline).RunGeneratorsAndUpdateCompilation(Compile(source), out var compilation, out var diagnostics);
+        var driver = Driver(baseline, frozen).RunGeneratorsAndUpdateCompilation(Compile(source), out var compilation, out var diagnostics);
         var errors = diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error || d.Id == "CS8785").ToArray();
         if (expected == null)
         {

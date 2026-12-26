@@ -6,6 +6,7 @@ using Rowles.LeanCorpus.Search.Parsing;
 namespace Rowles.NativeABI.Tests;
 
 /// <summary>Generates a C API for all of LeanCorpus and uses the engine through it.</summary>
+[Collection("Native publishing")]
 public sealed class LeanCorpusEngineTests
 {
     [Fact(Explicit = true)]

@@ -8,8 +8,8 @@ namespace Rowles.NativeABI.Runtime;
 [NativeStruct("~str")]
 [SuppressMessage("Security", "S6640:Unsafe code blocks should not be used",
     Justification = "C callers fill this struct, so it must hold a pointer. NativeMarshal checks it before reading.")]
-internal unsafe struct NativeString
+internal unsafe struct NativeString(byte* data, nuint length)
 {
-    public byte* Data;
-    public nuint Len;
+    public byte* Data = data;
+    public nuint Len = length;
 }

@@ -33,6 +33,7 @@ internal static class ExportWriter
     internal static string Build(TypeMapper mapper, IMethodSymbol method, INamedTypeSymbol self, string symbol, string identity, string call, bool owns, string origin, List<Export> exports, ISymbol documented = null, ITypeSymbol returns = null)
     {
         if (!TypeMapper.Valid(symbol)) return "invalid C symbol";
+        mapper.Dependencies.Clear();
         var native = new List<NativeParameter>();
         var before = new StringBuilder();
         if (self != null)
@@ -118,7 +119,8 @@ internal static class ExportWriter
             + first + (r.Check.Length > 0 ? "        " + r.Check + "\n" : "") + before + work + "    }\n";
         var signature = "int32_t " + symbol + "(" + string.Concat(native.Select(n => (n.CType.Contains("$") ? n.CType.Replace("$", n.Name) : n.CType + " " + n.Name) + ", ")) + mapper.Prefix + "error** error)";
         exports.Add(new Export { Symbol = symbol, Identity = identity, CSignature = signature + (detail.Length == 0 ? "" : " | " + detail),
-            CsCode = cs, Origin = origin, Header = HeaderWriter.Summary(documented ?? method)
+            Target = ManifestBuilder.Target(method), Kind = origin == "written" ? ManifestBuilder.Kind(method) : "projection",
+            Dependencies = mapper.Dependencies.ToArray(), CsCode = cs, Origin = origin, Header = HeaderWriter.Summary(documented ?? method)
             + (detail.Length == 0 ? "" : "/* " + detail.Replace("*/", "* /") + " */\n") + (mapper.Prefix + "api ").ToUpperInvariant() + signature + ";\n" });
         return null;
     }

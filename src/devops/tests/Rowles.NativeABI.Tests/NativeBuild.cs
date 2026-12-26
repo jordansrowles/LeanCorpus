@@ -63,7 +63,7 @@ internal sealed class NativeBuild
     /// <returns>The path of the native library. Its header is beside it, named after the assembly.</returns>
     public async Task<string> Publish(string project, string assembly, string name)
     {
-        string library = await PublishUnchecked(project, assembly, name, "-p:NativeABIRequireLock=true");
+        string library = await PublishLibrary(project, assembly, name, []);
         string directory = Path.GetDirectoryName(library)!;
         string managed = Managed(project, assembly);
         await Tool("verify", managed, library, Path.Combine(directory, assembly + ".h"), Path.Combine(Root, project, "native-abi.lock"), "--json");
@@ -78,11 +78,11 @@ internal sealed class NativeBuild
         return library;
     }
 
-    /// <summary>Publishes a project whose C API may differ from its lock, and writes the header.</summary>
+    /// <summary>Publishes the committed lock or a frozen selection of operations.</summary>
     /// <returns>The path of the native library.</returns>
-    public async Task<string> PublishUnchecked(string project, string assembly, string name, params string[] options)
+    public async Task<string> PublishLibrary(string project, string assembly, string name, string[] selection)
     {
-        // The tests run at the same time and share one package.
+        // Both fixtures use the same package.
         Task<string> pack;
         lock (s_packing)
             pack = s_pack ??= Run(Root, "dotnet", ["pack", "src/native/Rowles.NativeABI", .. Settings, "-o", Path.Combine(Root, "artifacts/native")]);
@@ -91,13 +91,30 @@ internal sealed class NativeBuild
         string directory = Path.Combine(Output, name);
         string fallback = Environment.GetEnvironmentVariable("NUGET_PACKAGES")
             ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".nuget", "packages");
-        await Run(Root, "dotnet", ["publish", source, .. Settings, "-f", _framework, "-r", _rid,
+        string[] settings = [source, .. Settings, "-f", _framework, "-r", _rid,
             "-p:UseNativePackage=true", "-p:IlcSingleThreaded=true",
             "-p:RestorePackagesPath=" + _packages, "-p:RestoreFallbackFolders=" + fallback,
-            "-p:RestoreConfigFile=" + Path.Combine(Root, "src/native/Rowles.LeanCorpus.Native/NuGet.local.config"), .. options, "-o", directory]);
+            "-p:RestoreConfigFile=" + Path.Combine(Root, "src/native/Rowles.LeanCorpus.Native/NuGet.local.config")];
+        string? contract = null;
+        string[] options = ["-p:NativeABIRequireLock=true"];
+        if (selection.Length > 0)
+        {
+            await Run(Root, "dotnet", ["build", .. settings]);
+            contract = Path.Combine(Output, name + ".lock");
+            await Tool(["select", Managed(project, assembly), contract, "0.2.0", .. selection]);
+            options = ["-p:NativeABIMode=Frozen", "-p:NativeABIContractPath=" + contract, "-p:NativeABIExpectedVersion=0.2.0"];
+        }
+        await Run(Root, "dotnet", ["publish", .. settings, .. options, "-o", directory]);
         string extension = OperatingSystem.IsWindows() ? ".dll" : OperatingSystem.IsMacOS() ? ".dylib" : ".so";
         await Tool("header", Managed(project, assembly), Path.Combine(directory, assembly + ".h"));
-        return Directory.GetFiles(directory, "*" + assembly + extension).Single();
+        string binary = Directory.GetFiles(directory, "*" + assembly + extension).Single();
+        if (contract != null)
+        {
+            var header = Path.Combine(directory, assembly + ".h");
+            await Tool("report", Managed(project, assembly), "--json");
+            await Tool("verify", Managed(project, assembly), binary, header, contract, "--json");
+        }
+        return binary;
     }
 
     /// <summary>Compiles a client beside the library, with warnings as errors.</summary>
@@ -126,6 +143,6 @@ internal sealed class NativeBuild
     private string Managed(string project, string assembly) => Path.Combine(Root, "artifacts/bin", Path.GetFileName(project),
         $"{_configuration.ToLowerInvariant()}_{_framework}_{_rid}", assembly + ".dll");
 
-    private Task<string> Tool(params string[] arguments) => Run(Root, "dotnet",
+    public Task<string> Tool(params string[] arguments) => Run(Root, "dotnet",
         [Path.Combine(_packages, "rowles.nativeabi", "0.1.0", "tools", _framework, "Rowles.NativeABI.Tool.dll"), .. arguments]);
 }

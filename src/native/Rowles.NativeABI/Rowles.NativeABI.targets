@@ -1,17 +1,28 @@
 <Project>
   <PropertyGroup>
+    <NativeABIContractPath Condition="'$(NativeABIContractPath)' == ''">native-abi.lock</NativeABIContractPath>
+    <NativeABIMode Condition="'$(NativeABIMode)' == ''">Discovery</NativeABIMode>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
     <CompilerVisibleProperty Include="NativeABIRequireLock" />
+    <CompilerVisibleProperty Include="NativeABIMode" />
+    <CompilerVisibleProperty Include="NativeABIExpectedVersion" />
+    <CompilerVisibleProperty Include="NativeABIExpectedHash" />
+    <CompilerVisibleProperty Include="Version" />
+    <CompilerVisibleProperty Include="NativeABIExpectedLibraryVersion" />
+    <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="NativeABIContract" />
     <Compile Include="$(MSBuildThisFileDirectory)Runtime/*.cs" LinkBase="NativeABI" />
-    <AdditionalFiles Include="native-abi.lock" Condition="Exists('native-abi.lock')" />
+    <AdditionalFiles Include="$(NativeABIContractPath)" NativeABIContract="true" Condition="Exists('$(NativeABIContractPath)')" />
     <LinkerArg Include="-Wl,-z,nodelete" Condition="$(RuntimeIdentifier.StartsWith('linux'))" />
   </ItemGroup>
+  <Target Name="NativeABIValidateSelection" BeforeTargets="CoreCompile" Condition="'$(NativeABIMode)' == 'Frozen'">
+    <Error Condition="!Exists('$(NativeABIContractPath)')" Text="Frozen mode needs the selected NativeABIContractPath." />
+  </Target>
   <Target Name="NativeABIValidateLock" BeforeTargets="CoreCompile" Condition="'$(NativeABIRequireLock)' == 'true'">
-    <Error Condition="!Exists('native-abi.lock')" Text="A committed native-abi.lock is required." />
-    <Exec Command="git ls-files --error-unmatch -- native-abi.lock" />
-    <Exec Command="git diff --quiet HEAD -- native-abi.lock" />
+    <Error Condition="!Exists('$(NativeABIContractPath)')" Text="A committed native-abi.lock is required." />
+    <Exec Command="git ls-files --error-unmatch -- &quot;$(NativeABIContractPath)&quot;" />
+    <Exec Command="git diff --quiet HEAD -- &quot;$(NativeABIContractPath)&quot;" />
   </Target>
   <!-- .NET leaves the import library, which C and C++ clients link against, in the build folder. -->
   <Target Name="NativeABIPublishImportLibrary" AfterTargets="Publish" Condition="$(RuntimeIdentifier.StartsWith('win'))">

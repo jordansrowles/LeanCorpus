@@ -1,8 +1,10 @@
 ﻿using System.Diagnostics;
+using System.Text.Json;
 
 namespace Rowles.NativeABI.Tests;
 
 /// <summary>Builds the example whose library has the attributes in its own source, and uses its C program.</summary>
+[Collection("Native publishing")]
 public sealed class LineIndexExampleTests
 {
     [Fact(Explicit = true)]
@@ -39,7 +41,10 @@ public sealed class LineIndexExampleTests
     {
         const string example = "src/examples/Rowles.NativeABI.Example.LineIndex";
         var build = new NativeBuild();
-        string first = await build.PublishUnchecked(example, "lines", "First");
+        string[] operations = ["lines_file_open", "lines_file_get_line", "lines_file_find", "lines_file_summarise"];
+        string first = await build.PublishLibrary(example, "lines", "First", operations);
+        string header = Path.Combine(Path.GetDirectoryName(first)!, "lines.h");
+        Assert.DoesNotContain("lines_file_get_ending", await File.ReadAllTextAsync(header, TestContext.Current.CancellationToken));
         string program = await build.Compile(first, Path.Combine(build.Root, example, "lines.c"), cpp: false);
 
         // The next version is a copy of the example whose summary has one more field.
@@ -55,9 +60,18 @@ public sealed class LineIndexExampleTests
         string code = await File.ReadAllTextAsync(summary, TestContext.Current.CancellationToken);
         Assert.Contains(last, code, StringComparison.Ordinal);
         await File.WriteAllTextAsync(summary, code.Replace(last, last + " public long EmptyLines;", StringComparison.Ordinal), TestContext.Current.CancellationToken);
-        string second = await build.PublishUnchecked(next, "lines", "Next");
+        string second = await build.PublishLibrary(next, "lines", "Next", operations);
         string directory = Path.GetDirectoryName(second)!;
         Assert.Contains("int64_t empty_lines;", await File.ReadAllTextAsync(Path.Combine(directory, "lines.h"), TestContext.Current.CancellationToken), StringComparison.Ordinal);
+
+        string comparison = await build.Tool("diff", Path.Combine(build.Output, "First.lock"), Path.Combine(build.Output, "Next.lock"), "--json");
+        using var result = JsonDocument.Parse(comparison);
+        var change = Assert.Single(result.RootElement.GetProperty("changes").EnumerateArray());
+        Assert.Equal("layout-review", change.GetProperty("Category").GetString());
+        string contract = await build.Compile(second, Path.Combine(build.Root, "src/devops/tests/Rowles.NativeABI.Tests/contract.c"), cpp: false);
+        string metadata = await build.Run(directory, contract);
+        Assert.StartsWith("0.2.0 " + result.RootElement.GetProperty("NativeHash").GetString() + " ", metadata);
+        Assert.False(string.IsNullOrWhiteSpace(metadata.Split(' ').Last()));
 
         string moved = Path.Combine(directory, Path.GetFileName(program));
         File.Copy(program, moved);

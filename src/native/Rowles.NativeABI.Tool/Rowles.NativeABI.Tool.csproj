@@ -4,4 +4,7 @@
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Rowles.NativeABI.Generator/Contracts/*.cs" LinkBase="Contracts" />
+  </ItemGroup>
 </Project>

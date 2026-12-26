@@ -4,6 +4,9 @@ Rowles.NativeABI turns selected public .NET methods into a C API for a Native AO
 shared library. The package targets .NET 10 and 11. Its ABI is at 0.x. The tested
 host is Linux x64.
 
+See the [NativeABI changelog](../changelog/native/unreleased.md) for package changes
+and the [DevOps changelog](../changelog/devops/unreleased.md) for native qualification.
+
 ## Select the API
 
 Reference the package privately from a class library with `PublishAot` enabled and
@@ -88,6 +91,52 @@ disposal until its last active call ends.
 Keep the library loaded. Prefer starting a fresh process to reusing a runtime after
 fork. The Linux PID check can only catch a fork after the first call.
 
+## Freeze a selection
+
+Discovery is the default. It continues to read three-column locks. To freeze
+the Park example, build in discovery mode with the current lock in place.
+Select from that managed assembly so existing names and enum values carry over.
+
+```sh
+dotnet "$tool" select "$dll" candidate.lock 0.1.0 park_feed_duration
+dotnet publish -c Release -r linux-x64 -p:NativeABIMode=Frozen \
+  -p:NativeABIContractPath=candidate.lock -p:NativeABIExpectedVersion=0.1.0
+```
+
+The tool creates a new file. Give it exact operation names, a quoted prefix
+such as `'park_feed_*'`, or `--all` for an exploratory build. Selection expands
+once and includes core runtime operations, required types and release functions.
+List and cancellation helpers follow their respective handles.
+Only the resolved entries go into the manifest. Check the candidate, including
+the targets and lifetime rules, and qualify the published library. Use the
+managed DLL from that publish to generate and verify its header.
+
+Keep one reviewed manifest as `native-abi.lock` and set `NativeABIMode` to
+`Frozen` in the wrapper project. A different path is optional. A frozen build
+requires exact agreement even without Git. Add `NativeABIRequireLock=true` to
+check the selected file against HEAD in CI. Release configuration can pin
+`NativeABIExpectedHash`, `NativeABIExpectedVersion` and
+`NativeABIExpectedLibraryVersion` to the native hash, ABI version and wrapper
+MSBuild `Version` respectively.
+
+For a later change, build with `-p:NativeABIMode=Discovery` and select the
+complete intended surface into a fresh file. Compare the two manifests.
+
+```sh
+dotnet "$tool" diff native-abi.lock candidate.lock --json
+dotnet "$tool" diff native-abi.lock candidate.lock --strict
+```
+
+A removal or incompatible signature fails comparison. Strict comparison also
+fails on changed bindings, enum additions and sized struct extensions pending
+review. Additions appear in the report. Compare behaviour separately with
+`review` and retain a reviewed baseline outside the current run.
+
+Frozen libraries expose `park_abi_version`, `park_abi_contract_hash` and
+`park_library_version`. The last two return UTF-8 buffers. Release each with
+`park_buffer_free`. The native hash covers declarations and dependencies.
+An adapter rebinding can change the binding hash without changing the native hash.
+
 ## Release checks
 
 Commit the wrapper's lock and build with `-p:NativeABIRequireLock=true` in a Git
@@ -118,8 +167,8 @@ review is advisory. Keep the same compiler and dependency set for comparisons.
 
 ## Values and ownership
 
-- `park_abi_version` writes major, minor and patch numbers. The current support
-  contract is 0.1.0. Keep each wrapper's lock under version control.
+- `park_abi_version` writes major, minor and patch numbers. Discovery reports
+  0.1.0. Frozen builds report the selected ABI version. Keep each wrapper's lock under version control.
 - `nuint` uses `size_t`. GUIDs use 16 octets in network order. Durations use signed
   64-bit microseconds. Excess ticks truncate towards zero. Input overflow returns
   the invalid argument status.
@@ -184,7 +233,7 @@ runs with a newer version of the library, whose struct has another field, withou
 The test run stores the headers, binaries, review files and qualification log
 alongside the test results. CI runs it on Linux x64, Linux ARM64 and Windows x64
 with both frameworks. macOS is untested, so run it on `osx-arm64` before claiming
-support. See [ADR070](../articles/ADRs/ADR070-native-abi.md).
+support. See [ADR070](../articles/ADRs/ADR070-native-abi.md) and [ADR071](../articles/ADRs/ADR071-frozen-native-abi.md).
 
 ### Measure native calls
 
