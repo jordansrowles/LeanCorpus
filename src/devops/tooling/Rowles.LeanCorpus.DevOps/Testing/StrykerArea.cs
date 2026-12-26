@@ -62,7 +62,7 @@ internal sealed record StrykerArea(string Name, string TestProject, string Proje
         "NumericAggregatorPostHocTests.InterleavedHits_MatchStreamingCollector",
         "PerfSmokeTests.TermQuery_PerfSmoke_MeasuresLatencyAndAllocations",
         "PhraseQueryScaleTest.BackpressureFlush_DoesNotDeadlock",
-        "PhraseQueryScaleTest.PhraseQuery_ThreeWords_LargeCorpus_ReturnsResults",
+        "PhraseQueryScaleTest.PhraseQuery_TwoAndThreeWords_LargeCorpus_ReturnsTheExactDocuments",
         "ReaderCacheAccountingTests.ReaderCache_ConcurrentLeases_LoseNoRefresh",
         "ReaderCacheAccountingTests.ReaderCache_MappedFilesOverByteLimit_AreNotEvicted",
         "SegmentMergerTests.Merge_StreamsHighDimensionFloat32VectorsWithinBoundedAllocation",

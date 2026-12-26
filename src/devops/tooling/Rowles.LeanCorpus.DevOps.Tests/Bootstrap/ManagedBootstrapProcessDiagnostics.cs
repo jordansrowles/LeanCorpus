@@ -11,7 +11,7 @@ internal static partial class ManagedBootstrapProcessDiagnostics
     [GeneratedRegex(@"(?im)^\s*authorization\s*:\s*.*$", RegexOptions.CultureInvariant, RegexMatchTimeoutPolicy.MatchTimeoutMilliseconds)]
     private static partial Regex AuthorizationHeader();
 
-    [GeneratedRegex(@"(?i)(?<name>\b(?:password|passwd|token|secret|api[_-]?key)\b\s*[:=]\s*)[^\s,;]+", RegexOptions.CultureInvariant, RegexMatchTimeoutPolicy.MatchTimeoutMilliseconds)]
+    [GeneratedRegex(@"(?i)(?<name>\b[\w-]*(?:password|passwd|token|secret|api[_-]?key)\b\s*[:=]\s*)[^\s,;]+", RegexOptions.CultureInvariant, RegexMatchTimeoutPolicy.MatchTimeoutMilliseconds)]
     private static partial Regex SensitiveAssignment();
 
     [GeneratedRegex(@"\b(?:gh[pousr]_[A-Za-z0-9_]{10,}|github_pat_[A-Za-z0-9_]{10,})\b", RegexOptions.CultureInvariant, RegexMatchTimeoutPolicy.MatchTimeoutMilliseconds)]

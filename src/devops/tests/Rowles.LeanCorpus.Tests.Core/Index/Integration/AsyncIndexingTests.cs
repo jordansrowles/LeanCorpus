@@ -49,7 +49,7 @@ public sealed class AsyncIndexingTests : IClassFixture<TestDirectoryFixture>
         await writer.CommitAsync(TestContext.Current.CancellationToken);
 
         using var searcher = new IndexSearcher(dir);
-        Assert.True(searcher.Search(new TermQuery("id", "1"), 10, TestContext.Current.CancellationToken).TotalHits > 0);
+        Assert.Equal((1, 1), (searcher.Stats.TotalDocCount, searcher.Search(new TermQuery("id", "1"), 10, TestContext.Current.CancellationToken).TotalHits));
     }
 
     [Fact(DisplayName = "Async Indexing: AddDocumentsAsync Indexes Batched Documents")]
@@ -83,7 +83,8 @@ public sealed class AsyncIndexingTests : IClassFixture<TestDirectoryFixture>
         await writer.CommitAsync(TestContext.Current.CancellationToken);
 
         using var searcher = new IndexSearcher(dir);
-        Assert.Equal(32, searcher.Search(new TermQuery("body", "concurrent"), 32, TestContext.Current.CancellationToken).TotalHits);
+        var results = searcher.Search(new TermQuery("body", "concurrent"), 100, TestContext.Current.CancellationToken);
+        Assert.Equal(Enumerable.Range(0, 32), results.ScoreDocs.Select(hit => int.Parse(searcher.GetStoredFields(hit.DocId)["id"][0], CultureInfo.InvariantCulture)).Order());
     }
 
     [Fact(DisplayName = "Async Indexing: Token Rejection Preserves Earlier Documents And Writer")]
@@ -177,6 +178,10 @@ public sealed class AsyncIndexingTests : IClassFixture<TestDirectoryFixture>
         using var searcher = new IndexSearcher(dir);
         Assert.Equal(1, searcher.Search(new TermQuery("id", "child"), 10, TestContext.Current.CancellationToken).TotalHits);
         Assert.Equal(1, searcher.Search(new TermQuery("id", "parent"), 10, TestContext.Current.CancellationToken).TotalHits);
+        var parents = Assert.Single(searcher.GetSegmentReaders()).GetParentBitSet();
+        Assert.NotNull(parents);
+        Assert.Equal((false, true), (parents.IsParent(0), parents.IsParent(1)));
+        Assert.Single(Directory.GetFiles(dir.DirectoryPath, "*.pbs"));
     }
 
     [Fact(DisplayName = "Async Indexing: CommitAsync Persists Buffered Documents")]

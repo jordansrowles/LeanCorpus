@@ -38,7 +38,7 @@ public sealed class BenchmarkRunIdentityTests
     [InlineData("0.16.0-preview.2+962da56e99ff7ab706c3c6f0aeb24e4af91a0d4f", true)]
     [InlineData("0.16.0-preview.1", false)]
     [InlineData("0.18.0", false)]
-    public void IdentityUsesTheSameBenchmarkDotNetVersionPolicy(string version, bool accepted)
+    public void IdentityAcceptsOnlyTheRequiredBenchmarkDotNetVersion(string version, bool accepted)
     {
         var result = BenchmarkRunIdentityValidator.Assess(CreateIdentity(
             coreReports: [CreateReport(benchmarkDotNetVersion: version)]));
@@ -81,14 +81,19 @@ public sealed class BenchmarkRunIdentityTests
         Assert.All([dirty, mismatched], result => Assert.False(result.Validated));
     }
 
-    [Fact]
-    public void RejectsMismatchedChildHostIdentity()
+    [Theory]
+    [InlineData("different-host", "Test OS", "linux-x64", "X64", "HostMachineMismatch")]
+    [InlineData("test-host", "Other OS", "linux-x64", "X64", "HostOsMismatch")]
+    [InlineData("test-host", "Test OS", "win-x64", "X64", "HostRuntimeIdentifierMismatch")]
+    [InlineData("test-host", "Test OS", "linux-x64", "Arm64", "HostArchitectureMismatch")]
+    [InlineData("test-host", "", "linux-x64", "X64", "ChildHostIdentityMissing")]
+    public void RejectsMismatchedChildHostIdentity(string machine, string system, string runtime, string architecture, string reason)
     {
         var result = BenchmarkRunIdentityValidator.Assess(CreateIdentity(
-            coreReports: [CreateReport(hostMachineName: "different-host")]));
+            coreReports: [CreateReport(hostMachineName: machine, osDescription: system, runtimeIdentifier: runtime, processArchitecture: architecture)]));
 
         Assert.Equal("Rejected", result.IdentityStatus);
-        Assert.Contains("HostMachineMismatch", result.ReasonCodes);
+        Assert.Equal([reason], result.ReasonCodes);
         Assert.False(result.Validated);
     }
 
@@ -138,6 +143,15 @@ public sealed class BenchmarkRunIdentityTests
         Assert.Contains("CoreReportIdentityMissing", result.ReasonCodes);
         Assert.Contains("DatasetIdentityMissing", result.ReasonCodes);
         Assert.False(result.Validated);
+        // One report is not enough where two were planned, and a report of another project does not count.
+        var one = BenchmarkRunIdentityValidator.Assess(CreateIdentity(
+            expectedCanonicalReportCounts: new Dictionary<string, int>(StringComparer.Ordinal) { ["core"] = 2 }));
+        Assert.Equal(["CoreReportIdentityMissing"], one.ReasonCodes);
+        var other = BenchmarkRunIdentityValidator.Assess(CreateIdentity(
+            expectedCanonicalReportCounts: new Dictionary<string, int>(StringComparer.Ordinal) { ["core"] = 1, ["text"] = 1 }));
+        Assert.Equal(["CanonicalReportIdentityMissing"], other.ReasonCodes);
+        Assert.True(BenchmarkRunIdentityValidator.Assess(CreateIdentity(coreReports: [CreateReport(), CreateReport()],
+            expectedCanonicalReportCounts: new Dictionary<string, int>(StringComparer.Ordinal) { ["core"] = 2 })).Validated);
     }
 
     [Fact]
@@ -207,7 +221,13 @@ public sealed class BenchmarkRunIdentityTests
         Assert.Equal(SourceCommit, result.SourceCommit);
         Assert.False(result.SourceDirty);
         Assert.True(result.HasDatasetIdentity);
-        Assert.Single(result.Datasets);
+        var dataset = Assert.Single(result.Datasets);
+        Assert.Equal(("Generated", "test-profile", 1, 10, Fingerprint), (dataset.GetProperty("sourceKind").GetString(), dataset.GetProperty("profileId").GetString(),
+            dataset.GetProperty("profileVersion").GetInt32(), dataset.GetProperty("recordCount").GetInt32(), dataset.GetProperty("contentSha256").GetString()));
+        Assert.Equal(Fingerprint, result.DatasetFingerprintSha256);
+        Assert.Equal(("test-host", "Test OS", "linux-x64", "X64"), (result.HostMachineName, result.OsDescription, result.RuntimeIdentifier, result.ProcessArchitecture));
+        Assert.Equal("0.16.0-preview.2", result.BenchmarkDotNetVersion);
+        Assert.Equal(new DateTimeOffset(2026, 8, 1, 0, 0, 0, TimeSpan.Zero), result.GeneratedAtUtc);
     }
 
     [Fact]
@@ -228,6 +248,12 @@ public sealed class BenchmarkRunIdentityTests
         Assert.Equal("Rejected", invalid.IdentityStatus);
         Assert.Contains("BenchmarkRowsInvalid", invalid.ReasonCodes);
         Assert.False(invalid.Validated);
+        // The reader itself finds the row without an identity.
+        File.WriteAllText(reportPath, ValidSchemaFiveReport().Replace("\"identityComplete\": true", "\"identityComplete\": false", StringComparison.Ordinal));
+        BenchmarkCoreReportIdentity incomplete = BenchmarkCoreReportIdentity.Read("core", reportPath);
+        Assert.Null(incomplete.ReadFailure);
+        Assert.False(incomplete.ResultRowsValid);
+        Assert.NotNull(incomplete.ResultRowsFailure);
     }
 
     [Theory]

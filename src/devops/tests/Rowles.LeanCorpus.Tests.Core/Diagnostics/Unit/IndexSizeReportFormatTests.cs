@@ -14,38 +14,19 @@ public sealed class IndexSizeReportFormatTests
 {
     // ── FormatBytes branches ──────────────────────────────────────────────────
 
-    /// <summary>Verifies TotalSizeFormatted returns bytes label for sub-1024 size.</summary>
-    [Fact(DisplayName = "FormatBytes: Sub 1024 Returns Bytes Label")]
-    public void FormatBytes_Sub1024_ReturnsBytesLabel()
-    {
-        var report = new IndexSizeReport { DirectoryPath = "test", TotalSizeBytes = 500 };
-        Assert.EndsWith(" B", report.TotalSizeFormatted);
-        Assert.StartsWith("500", report.TotalSizeFormatted);
-    }
-
-    /// <summary>Verifies TotalSizeFormatted returns KB label for sub-1MB size.</summary>
-    [Fact(DisplayName = "FormatBytes: Sub 1MB Returns KB Label")]
-    public void FormatBytes_Sub1Mb_ReturnsKbLabel()
-    {
-        var report = new IndexSizeReport { DirectoryPath = "test", TotalSizeBytes = 2048 };
-        Assert.EndsWith(" KB", report.TotalSizeFormatted);
-    }
-
-    /// <summary>Verifies TotalSizeFormatted returns MB label for sub-1GB size.</summary>
-    [Fact(DisplayName = "FormatBytes: Sub 1GB Returns MB Label")]
-    public void FormatBytes_Sub1Gb_ReturnsMbLabel()
-    {
-        var report = new IndexSizeReport { DirectoryPath = "test", TotalSizeBytes = 5L * 1024 * 1024 };
-        Assert.EndsWith(" MB", report.TotalSizeFormatted);
-    }
-
-    /// <summary>Verifies TotalSizeFormatted returns GB label for 1GB+ size.</summary>
-    [Fact(DisplayName = "FormatBytes: 1GB Or More Returns GB Label")]
-    public void FormatBytes_1GbOrMore_ReturnsGbLabel()
-    {
-        var report = new IndexSizeReport { DirectoryPath = "test", TotalSizeBytes = 2L * 1024 * 1024 * 1024 };
-        Assert.EndsWith(" GB", report.TotalSizeFormatted);
-    }
+    [Theory(DisplayName = "Total Size: Takes the largest unit that fits")]
+    [InlineData(0L, "0 B")]
+    [InlineData(1023L, "1023 B")]
+    [InlineData(1024L, "1.0 KB")]
+    [InlineData(1536L, "1.5 KB")]
+    [InlineData((1024L * 1024) - 1, "1024.0 KB")]
+    [InlineData(1024L * 1024, "1.0 MB")]
+    [InlineData((1024L * 1024 * 1024) - 1, "1024.0 MB")]
+    [InlineData(1024L * 1024 * 1024, "1.00 GB")]
+    [InlineData(1024L * 1024 * 1024 * 5 / 2, "2.50 GB")]
+    [InlineData(1024L * 1024 * 1024 * 1024 * 3, "3072.00 GB")]
+    public void TotalSize_TakesTheLargestUnitThatFits(long bytes, string expected)
+        => Assert.Equal(expected, new IndexSizeReport { DirectoryPath = "test", TotalSizeBytes = bytes }.TotalSizeFormatted);
 
     // ── Computed properties ───────────────────────────────────────────────────
 

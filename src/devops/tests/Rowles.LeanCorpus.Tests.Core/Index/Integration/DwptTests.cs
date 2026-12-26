@@ -85,6 +85,7 @@ public sealed class DwptTests
             var results = searcher.Search(new TermQuery("body", "document"), topN: 200, cancellationToken: TestContext.Current.CancellationToken);
 
             Assert.Equal(100, results.TotalHits);
+            AssertEachDocumentOnce(searcher, results, 100);
         }
         finally
         {
@@ -117,6 +118,7 @@ public sealed class DwptTests
             var results = searcher.Search(new TermQuery("body", "document"), topN: 1500, cancellationToken: TestContext.Current.CancellationToken);
 
             Assert.Equal(1000, results.TotalHits);
+            AssertEachDocumentOnce(searcher, results, 1000);
         }
         finally
         {
@@ -155,6 +157,7 @@ public sealed class DwptTests
             var results = searcher.Search(new TermQuery("body", "document"), topN: 600, cancellationToken: TestContext.Current.CancellationToken);
 
             Assert.Equal(500, results.TotalHits);
+            AssertEachDocumentOnce(searcher, results, 500);
         }
         finally
         {
@@ -228,6 +231,13 @@ public sealed class DwptTests
             writer.AddDocumentsConcurrent(docs);
 
             Assert.NotEmpty(Directory.GetFiles(dir, "*.seg"));
+
+            // The same documents stay in memory when there is room for them.
+            string roomy = Path.Combine(dir, "roomy");
+            Directory.CreateDirectory(roomy);
+            using var other = new IndexWriter(new MMapDirectory(roomy), new IndexWriterConfig { MaxBufferedDocs = 10_000, RamBufferSizeMB = 64 });
+            other.AddDocumentsConcurrent(docs);
+            Assert.Empty(Directory.GetFiles(roomy, "*.seg"));
         }
         finally
         {
@@ -347,13 +357,30 @@ public sealed class DwptTests
         {
             var mmap = new MMapDirectory(dir);
             var config = new IndexWriterConfig { IndexingConcurrency = 2, MaxBufferedDocs = 5000 };
-            using var writer = new IndexWriter(mmap, config);
 
-            // Act — ordinary documents use the configured pool.
-            for (int i = 0; i < 200; i++)
+            // While one thread is in the middle of a document, the other thread uses the other buffer.
+            using var inDocument = new ManualResetEventSlim();
+            using var release = new ManualResetEventSlim();
+            config.DefaultAnalyser = new WaitingAnalyser(inDocument, release);
+            using var writer = new IndexWriter(mmap, config);
+            var waiting = Task.Run(() =>
             {
-                writer.AddDocument(CreateDocument(i));
+                var document = CreateDocument(0);
+                document.Add(new TextField("note", "wait"));
+                writer.AddDocument(document);
+            });
+            try
+            {
+                Assert.True(inDocument.Wait(TimeSpan.FromSeconds(30)));
+                for (int i = 1; i < 200; i++)
+                    writer.AddDocument(CreateDocument(i));
             }
+            finally
+            {
+                release.Set();
+            }
+
+            Assert.True(waiting.Wait(TimeSpan.FromSeconds(30)));
 
             // Commit should flush all DWPT buffers to disk
             writer.Commit();
@@ -363,10 +390,10 @@ public sealed class DwptTests
             var results = searcher.Search(new TermQuery("body", "document"), topN: 300, cancellationToken: TestContext.Current.CancellationToken);
 
             Assert.Equal(200, results.TotalHits);
+            AssertEachDocumentOnce(searcher, results, 200);
 
-            // Verify segment files were written
-            var segFiles = Directory.GetFiles(dir, "*.seg");
-            Assert.NotEmpty(segFiles);
+            // One segment from each buffer.
+            Assert.Equal([1, 199], searcher.GetSegmentReaders().Select(static reader => reader.MaxDoc).Order());
         }
         finally
         {
@@ -400,6 +427,29 @@ public sealed class DwptTests
         finally
         {
             Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    private static void AssertEachDocumentOnce(IndexSearcher searcher, TopDocs results, int count)
+        => Assert.Equal(Enumerable.Range(0, count), results.ScoreDocs
+            .Select(hit => int.Parse(searcher.GetStoredFields(hit.DocId)["id"][0], System.Globalization.CultureInfo.InvariantCulture)).Order());
+
+    /// <summary>Stops in the middle of the text "wait" until it may go on.</summary>
+    private sealed class WaitingAnalyser(ManualResetEventSlim inDocument, ManualResetEventSlim release) : IThreadLocalAnalyser
+    {
+        private readonly StandardAnalyser _inner = new();
+
+        public IAnalyser CreateThreadLocalAnalyser() => new WaitingAnalyser(inDocument, release);
+
+        public void Analyse(ReadOnlySpan<char> input, ISpanTokenSink sink)
+        {
+            if (input is "wait")
+            {
+                inDocument.Set();
+                release.Wait(TimeSpan.FromSeconds(30));
+            }
+
+            _inner.Analyse(input, sink);
         }
     }
 }

@@ -33,10 +33,8 @@ public class CharFilterTests : IDisposable
     public void HtmlStripCharFilter_RemovesTags()
     {
         var filter = new HtmlStripCharFilter();
-        var result = filter.Filter("<p>Hello <b>world</b></p>".AsSpan()).Text;
-        Assert.DoesNotContain("<", result);
-        Assert.Contains("Hello", result);
-        Assert.Contains("world", result);
+        // Each tag leaves a space, so that words around it stay apart.
+        Assert.Equal(" Hello  world  ", filter.Filter("<p>Hello <b>world</b></p>").Text);
     }
 
     /// <summary>
@@ -46,8 +44,8 @@ public class CharFilterTests : IDisposable
     public void HtmlStripCharFilter_RemovesEntities()
     {
         var filter = new HtmlStripCharFilter();
-        var result = filter.Filter("rock &amp; roll".AsSpan()).Text;
-        Assert.DoesNotContain("&amp;", result);
+        Assert.Equal("rock & roll", filter.Filter("rock &amp; roll").Text);
+        Assert.Equal("caf\u00E9", filter.Filter("caf&eacute;").Text);
     }
 
     /// <summary>
@@ -96,27 +94,9 @@ public class CharFilterTests : IDisposable
     [Fact(DisplayName = "HTML Strip Char Filter: Integrated With Index Writer")]
     public void HtmlStripCharFilter_IntegratedWithIndexWriter()
     {
-        var config = new IndexWriterConfig
-        {
-            CharFilters = [new HtmlStripCharFilter()]
-        };
+        string[] terms = IndexedTerms("<p title=\"hidden\">searchable <b>content</b> here</p>", new HtmlStripCharFilter());
 
-        using var writer = new IndexWriter(new MMapDirectory(_dir), config);
-        var doc = new LeanDocument();
-        doc.Add(new TextField("body", "<p>searchable <b>content</b> here</p>"));
-        writer.AddDocument(doc);
-        writer.Commit();
-        writer.Dispose();
-
-        using var searcher = new IndexSearcher(new MMapDirectory(_dir));
-
-        // Should find "content" (tags stripped before indexing)
-        var results = searcher.Search(new TermQuery("body", "content"), 10, TestContext.Current.CancellationToken);
-        Assert.True(results.TotalHits >= 1);
-
-        // Should NOT find literal HTML tags
-        var tagResults = searcher.Search(new TermQuery("body", "<p>"), 10, TestContext.Current.CancellationToken);
-        Assert.Equal(0, tagResults.TotalHits);
+        Assert.Equal(["searchable", "content", "here"], terms);
     }
 
     /// <summary>
@@ -142,7 +122,9 @@ public class CharFilterTests : IDisposable
 
         using var searcher = new IndexSearcher(new MMapDirectory(_dir));
         var reader = Assert.Single(searcher.GetSegmentReaders());
-        var target = Assert.Single(reader.GetTermVectors(0)!["body"], static entry => entry.Term == "target");
+        var vector = reader.GetTermVectors(0)!["body"];
+        Assert.Equal(["prefix", "target"], vector.Select(static entry => entry.Term));
+        var target = Assert.Single(vector, static entry => entry.Term == "target");
 
         Assert.Equal([10], target.StartOffsets!);
         Assert.Equal([16], target.EndOffsets!);
@@ -154,23 +136,7 @@ public class CharFilterTests : IDisposable
     [Fact(DisplayName = "Pattern Replace: Integrated With Index Writer")]
     public void PatternReplace_IntegratedWithIndexWriter()
     {
-        var config = new IndexWriterConfig
-        {
-            CharFilters = [new PatternReplaceCharFilter(@"[_\-]", " ")]
-        };
-
-        using var writer = new IndexWriter(new MMapDirectory(_dir), config);
-        var doc = new LeanDocument();
-        doc.Add(new TextField("body", "hello-world_test"));
-        writer.AddDocument(doc);
-        writer.Commit();
-        writer.Dispose();
-
-        using var searcher = new IndexSearcher(new MMapDirectory(_dir));
-
-        // Hyphens/underscores replaced with spaces → separate tokens
-        var results = searcher.Search(new TermQuery("body", "world"), 10, TestContext.Current.CancellationToken);
-        Assert.True(results.TotalHits >= 1);
+        Assert.Equal(["helloworldtest"], IndexedTerms("hello-world_test", new PatternReplaceCharFilter(@"[_\-]", "")));
     }
 
     /// <summary>
@@ -179,26 +145,32 @@ public class CharFilterTests : IDisposable
     [Fact(DisplayName = "Multiple Char Filters: Chained In Order")]
     public void MultipleCharFilters_ChainedInOrder()
     {
-        // First strip HTML, then replace digits
-        var config = new IndexWriterConfig
+        ICharFilter strip = new HtmlStripCharFilter();
+        ICharFilter bracket = new PatternReplaceCharFilter(@"\[(\w+)\]", "<$1>");
+        const string text = "<em>item</em> [label]word";
+
+        // The second filter writes a tag, which only a filter after it can remove.
+        Assert.Equal(["item", "label", "word"], IndexedTerms(text, strip, bracket));
+        Assert.Equal(["item", "word"], IndexedTerms(text, bracket, strip));
+    }
+
+    /// <summary>The words in the index of one document whose text goes through these filters.</summary>
+    private string[] IndexedTerms(string text, params ICharFilter[] filters)
+    {
+        string path = Path.Combine(_dir, Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(path);
+        using var directory = new MMapDirectory(path);
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { CharFilters = filters, StoreTermVectors = true }))
         {
-            CharFilters =
-            [
-                new HtmlStripCharFilter(),
-                new PatternReplaceCharFilter(@"\d+", "")
-            ]
-        };
+            var document = new LeanDocument();
+            document.Add(new TextField("body", text));
+            writer.AddDocument(document);
+            writer.Commit();
+        }
 
-        using var writer = new IndexWriter(new MMapDirectory(_dir), config);
-        var doc = new LeanDocument();
-        doc.Add(new TextField("body", "<span>item123 test456</span>"));
-        writer.AddDocument(doc);
-        writer.Commit();
-        writer.Dispose();
-
-        using var searcher = new IndexSearcher(new MMapDirectory(_dir));
-        // "item" should be found (digits stripped after HTML strip)
-        var results = searcher.Search(new TermQuery("body", "item"), 10, TestContext.Current.CancellationToken);
-        Assert.True(results.TotalHits >= 1);
+        using var searcher = new IndexSearcher(directory);
+        string[] terms = [.. Assert.Single(searcher.GetSegmentReaders()).GetTermVectors(0)!["body"].Select(static entry => entry.Term)];
+        Assert.All(terms, term => Assert.Equal(1, searcher.Count(new TermQuery("body", term))));
+        return terms;
     }
 }

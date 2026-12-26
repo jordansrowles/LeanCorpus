@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Tests.Core.Fixtures;
 namespace Rowles.LeanCorpus.Tests.Core.Index.Migration;
 
 /// <summary>
@@ -205,15 +206,22 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
         }
         AssertMigrationBlocksDefaultOpenButAllowsUnsafeInspection(path);
 
-        var recovered = IndexCodecMigrator.Migrate(
-            new MMapDirectory(path),
-            new IndexCodecMigrationOptions
-            {
-                DryRun = false,
-                ValidateBeforeMigration = false,
-                ValidateAfterMigration = false,
-            });
+        var recorder = new StagingAtSyncFileSystem(path, failed.StagingDirectory);
+        IndexCodecMigrationResult recovered;
+        using (PlatformFileSystem.OverrideForTesting(recorder))
+        {
+            recovered = IndexCodecMigrator.Migrate(
+                new MMapDirectory(path),
+                new IndexCodecMigrationOptions
+                {
+                    DryRun = false,
+                    ValidateBeforeMigration = false,
+                    ValidateAfterMigration = false,
+                });
+        }
 
+        // The folder is written to the disk before the copy goes away.
+        Assert.Contains(true, recorder.StagingAtSync);
         Assert.True(recovered.Succeeded);
         Assert.Equal(IndexMigrationState.Published, IndexMigrationRecovery.GetState(path).State);
         Assert.False(Directory.Exists(failed.StagingDirectory));
@@ -443,6 +451,7 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
     public void Migrate_ValidateBefore_LegacyEnvelopeTermDictionary()
     {
         var path = CreateIndexWithMultipleDocuments("resilience_val_legacy_dic");
+        string[] before = Describe(path);
         DowngradeVersionByte(path, "*.dic", 0);
 
         var result = IndexCodecMigrator.Migrate(
@@ -458,6 +467,7 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
             string.Join("; ", result.Issues.Select(issue => $"{issue.Code}: {issue.Message}")));
         Assert.Equal(CodecConstants.TermDictionaryVersion, ReadVersionByte(path, "*.dic"));
         AssertIndexReadable(path, "document");
+        Assert.Equal(before, Describe(path));
     }
 
     // ═══════════════════════════════════════════════════
@@ -485,11 +495,17 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
     public void Recovery_RollBack_NoneState_NoOp()
     {
         var path = Path.Combine(_fixture.Path, "recovery_rollback_none");
-        Directory.CreateDirectory(path);
+        Directory.CreateDirectory(Path.Combine(path, "folder"));
+        File.WriteAllText(Path.Combine(path, "segments_1"), "commit");
+        File.WriteAllText(Path.Combine(path, "folder", "notes.txt"), "notes");
 
         IndexMigrationRecovery.RollBack(path);
 
-        Assert.False(File.Exists(Path.Combine(path, IndexMigrationRecovery.MarkerFileName)));
+        Assert.Equal(
+            [Path.Combine(path, "folder"), Path.Combine(path, "folder", "notes.txt"), Path.Combine(path, "segments_1")],
+            Directory.GetFileSystemEntries(path, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal));
+        Assert.Equal("commit", File.ReadAllText(Path.Combine(path, "segments_1")));
+        Assert.Equal("notes", File.ReadAllText(Path.Combine(path, "folder", "notes.txt")));
     }
 
     [Fact(DisplayName = "Recovery: RollBack on a Published marker throws")]
@@ -566,6 +582,24 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
 
         writer.Commit();
         return path;
+    }
+
+    private sealed class StagingAtSyncFileSystem(string indexDirectory, string stagingDirectory) : IPlatformFileSystem
+    {
+        public List<bool> StagingAtSync { get; } = [];
+
+        public void SyncFile(string path)
+        {
+        }
+
+        public DirectorySyncResult SyncDirectory(string path)
+        {
+            if (Path.GetFullPath(path) == Path.GetFullPath(indexDirectory))
+                StagingAtSync.Add(Directory.Exists(stagingDirectory));
+            return DirectorySyncResult.Succeeded;
+        }
+
+        public bool IsTransient(Exception exception) => false;
     }
 
     private sealed class FailOnceAfterCommitRenameFileSystem(string indexDirectory, string commitFileName) : IPlatformFileSystem
@@ -738,6 +772,12 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
         stream.Write(body);
     }
 
+    private static string[] Describe(string indexPath)
+    {
+        using var directory = new MMapDirectory(indexPath);
+        return IndexDescription.OfOneSegment(directory);
+    }
+
     private static void AssertIndexReadable(string indexPath, string term = "hello")
     {
         using var directory = new MMapDirectory(indexPath);
@@ -887,15 +927,16 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
         };
     }
 
+    /// <summary>Every file with a hash of its content.</summary>
     private static string[] SnapshotSourceFiles(string path)
         => Directory.GetFiles(path)
             .OrderBy(static file => file, StringComparer.Ordinal)
+            .Select(static file => $"{file} {Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(file)))}")
             .ToArray();
 
     private static string[] SnapshotSourceFilesWithoutMarker(string path)
-        => Directory.GetFiles(path)
-            .Where(static file => Path.GetFileName(file) != IndexMigrationRecovery.MarkerFileName)
-            .OrderBy(static file => file, StringComparer.Ordinal)
+        => SnapshotSourceFiles(path)
+            .Where(static file => !file.Contains(Path.DirectorySeparatorChar + IndexMigrationRecovery.MarkerFileName + " ", StringComparison.Ordinal))
             .ToArray();
 
     private sealed class ThrowingMigrationHandler : ICodecFileMigrationHandler

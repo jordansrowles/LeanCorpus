@@ -114,6 +114,8 @@ public sealed class LatticeDictionaryTests
     [Theory]
     [InlineData(65536, 65536)]
     [InlineData(32768, 32768)]
+    [InlineData(65536, 16384)]
+    [InlineData(16384, 65536)]
     public void Compiler_RejectsMatrixDimensionsThatExceedTheCodecLimit(int forward, int backward)
     {
         string temporary = Path.Combine(RepositoryTemporaryStorage.GetAreaRoot("tests"), $"matrix_limit_{Guid.NewGuid():N}");
@@ -218,6 +220,10 @@ public sealed class LatticeDictionaryTests
         });
 
         Assert.NotEqual(plain, decomposed);
+        // The folder does not matter, but what is in the files does.
+        Assert.Equal(plain, CompileCopy(static _ => { }));
+        foreach (string file in new[] { "words.csv", "matrix.def", "char.def", "unk.def" })
+            Assert.NotEqual(plain, CompileCopy(folder => File.AppendAllText(Path.Combine(folder, file), "\n")));
     }
 
     [Fact]
@@ -305,6 +311,25 @@ public sealed class LatticeDictionaryTests
         BinaryPrimitives.WriteInt32LittleEndian(future.AsSpan(4), 3);
         var exception = Assert.Throws<InvalidDataException>(() => new JapaneseDictionary(new MemoryStream(future)));
         Assert.Contains("version 3", exception.Message, StringComparison.Ordinal);
+        // One wrong byte in any part is found.
+        int sections = BinaryPrimitives.ReadInt32LittleEndian(codec.AsSpan(8));
+        Assert.Equal(JapaneseLanguageCodec.RequiredSections(2).Length, sections);
+        for (int section = 0; section < sections; section++)
+        {
+            var entry = codec.AsSpan(JapaneseLanguageCodec.HeaderSize + (section * JapaneseLanguageCodec.EntrySize), JapaneseLanguageCodec.EntrySize);
+            int offset = (int)BinaryPrimitives.ReadInt64LittleEndian(entry[8..]);
+            if (BinaryPrimitives.ReadInt64LittleEndian(entry[16..]) == 0)
+            {
+                // Only the Korean dictionary has these.
+                Assert.Equal(JapaneseCodecSection.Decompositions, (JapaneseCodecSection)BinaryPrimitives.ReadInt32LittleEndian(entry));
+                continue;
+            }
+
+            corrupt = (byte[])codec.Clone();
+            corrupt[offset] ^= 0x01;
+            exception = Assert.Throws<InvalidDataException>(() => new JapaneseDictionary(new MemoryStream(corrupt)));
+            Assert.Contains($"section {(JapaneseCodecSection)BinaryPrimitives.ReadInt32LittleEndian(entry)} failed its checksum", exception.Message, StringComparison.Ordinal);
+        }
     }
 
     [Fact]
@@ -320,6 +345,12 @@ public sealed class LatticeDictionaryTests
             Path.Combine(LexiconFixtures.Root, "missing"), new MemoryStream(), LexiconFixtures.CompilerOptions("ja")));
         Assert.Throws<InvalidDataException>(() => MeCabDictionaryCompiler.Compile(
             LexiconFixtures.Root, new MemoryStream(), LexiconFixtures.CompilerOptions("ja")));
+        foreach (string file in new[] { "matrix.def", "char.def", "unk.def" })
+        {
+            var missing = Assert.Throws<InvalidDataException>(() => CompileCopy(folder => File.Delete(Path.Combine(folder, file))));
+            Assert.Contains(file, missing.Message, StringComparison.Ordinal);
+        }
+        Assert.Throws<InvalidDataException>(() => CompileCopy(static folder => File.Delete(Path.Combine(folder, "words.csv"))));
     }
 
     [Fact]
@@ -329,7 +360,25 @@ public sealed class LatticeDictionaryTests
 
         Assert.Equal(JapaneseLanguageCodec.Version1, dictionary.Lattice.Version);
         Assert.Null(dictionary.Identity);
-        Assert.Equal(4, Texts(new JapaneseTokeniser(dictionary), "私は学生です").Length);
+        Assert.Equal(["私", "は", "学生", "です"], Texts(new JapaneseTokeniser(dictionary), "私は学生です"));
+    }
+
+    /// <summary>Compiles a changed copy of the Japanese test dictionary and returns its identity.</summary>
+    private static string CompileCopy(Action<string> change)
+    {
+        string folder = Path.Combine(RepositoryTemporaryStorage.GetAreaRoot("tests"), $"lattice_copy_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(folder);
+        try
+        {
+            foreach (string file in Directory.GetFiles(Path.Combine(LexiconFixtures.Root, "ja-mecab")))
+                File.Copy(file, Path.Combine(folder, Path.GetFileName(file)));
+            change(folder);
+            return MeCabDictionaryCompiler.Compile(folder, new MemoryStream(), LexiconFixtures.CompilerOptions("ja"));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
     }
 
     private static int FindEntry(LatticeDictionary lattice, string surface)

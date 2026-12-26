@@ -64,6 +64,8 @@ public sealed class TwoCopyAcceptanceTests
             LocalIndexExecutor executor = new(new ServerCoreOptions { DataRoot = root, MaximumSearchResults = 100 });
             await WriteBatchAsync(executor, source, 0, 100);
 
+            string[] before = Contents(source);
+            Assert.Equal(100, before.Length);
             await using CommitSnapshotLease pinned = await source.AcquireCommitSnapshotAsync();
             foreach (int batch in Enumerable.Range(1, 5))
             {
@@ -84,6 +86,7 @@ public sealed class TwoCopyAcceptanceTests
             LocalIndexDescriptor targetDescriptor = sourceDescriptor with { Id = PhysicalIndexId.New() };
             await using LocalIndexHandle target = await store.CreateAsync(targetDescriptor, LocalIndexOpenMode.ReadOnly);
             Assert.True(await target.InstallCommitAsync(pinned) is CommitInstalled);
+            Assert.Equal(before, Contents(target));
             SearchResponse search = await SearchAsync(executor, target, new TermQueryDefinition("content", "searchable"));
             Assert.Equal(100, search.TotalHits);
         }
@@ -105,6 +108,8 @@ public sealed class TwoCopyAcceptanceTests
             LocalIndexExecutor executor = new(new ServerCoreOptions { DataRoot = root, MaximumSearchResults = 100 });
             await WriteBatchAsync(executor, source, 0, 100);
 
+            string[] before = Contents(source);
+            Assert.Equal(100, before.Length);
             await using CommitSnapshotLease pinned = await source.AcquireCommitSnapshotAsync();
             foreach (int batch in Enumerable.Range(1, 5))
             {
@@ -148,6 +153,7 @@ public sealed class TwoCopyAcceptanceTests
             LocalIndexDescriptor targetDescriptor = sourceDescriptor with { Id = PhysicalIndexId.New() };
             await using LocalIndexHandle target = await store.CreateAsync(targetDescriptor, LocalIndexOpenMode.ReadOnly);
             Assert.True(await target.InstallCommitAsync(pinned) is CommitInstalled);
+            Assert.Equal(before, Contents(target));
             Assert.Equal(100, (await SearchAsync(executor, target, new TermQueryDefinition("content", "searchable"))).TotalHits);
             Assert.Equal(0, (await SearchAsync(executor, target, new TermQueryDefinition("content", "replacement"))).TotalHits);
         }
@@ -175,6 +181,8 @@ public sealed class TwoCopyAcceptanceTests
             await using CommitSnapshotLease first = await source.AcquireCommitSnapshotAsync();
             Assert.True(await target.InstallCommitAsync(first) is CommitInstalled);
 
+            string[] before = Contents(target);
+            Assert.Equal(2, before.Length);
             await WriteBatchAsync(executor, source, 2, 2);
             await using CommitSnapshotLease second = await source.AcquireCommitSnapshotAsync();
             foreach (CorruptionKind corruption in new[] { CorruptionKind.MissingFile, CorruptionKind.WrongLength, CorruptionKind.WrongChecksum })
@@ -183,6 +191,7 @@ public sealed class TwoCopyAcceptanceTests
                 Assert.True(await target.InstallCommitAsync(second) is CommitRejected);
                 Assert.Equal(first.CommitGeneration, target.Health.VisibleGeneration);
                 Assert.Single((await SearchAsync(executor, target, new TermQueryDefinition("_id", "doc-0"))).Hits);
+                Assert.Equal(before, Contents(target));
                 AssertNoInstallArtifacts(root);
             }
         }
@@ -211,6 +220,7 @@ public sealed class TwoCopyAcceptanceTests
             await using CommitSnapshotLease first = await source.AcquireCommitSnapshotAsync();
             Assert.True(await target.InstallCommitAsync(first) is CommitInstalled);
 
+            string[] before = Contents(target);
             await WriteBatchAsync(executor, source, 2, 2);
             await using CommitSnapshotLease second = await source.AcquireCommitSnapshotAsync();
 
@@ -221,12 +231,16 @@ public sealed class TwoCopyAcceptanceTests
             AssertNoInstallArtifacts(root);
 
             operations.CancelBeforeMaterialisation = false;
-            operations.FailPublication = true;
-            Assert.True(await target.InstallCommitAsync(second) is CommitRejected);
-            Assert.Equal(first.CommitGeneration, target.Health.VisibleGeneration);
-            AssertNoInstallArtifacts(root);
+            // Moving the old copy away fails, or moving the new one into its place does.
+            foreach (int failing in new[] { 1, 2 })
+            {
+                operations.FailingMove = failing;
+                Assert.True(await target.InstallCommitAsync(second) is CommitRejected);
+                Assert.Equal(first.CommitGeneration, target.Health.VisibleGeneration);
+                Assert.Equal(before, Contents(target));
+                AssertNoInstallArtifacts(root);
+            }
 
-            operations.FailPublication = false;
             Assert.True(await target.InstallCommitAsync(second) is CommitInstalled);
             Assert.Equal(second.CommitGeneration, target.Health.VisibleGeneration);
             Assert.True(await target.InstallCommitAsync(first) is CommitRejected);
@@ -336,6 +350,16 @@ public sealed class TwoCopyAcceptanceTests
             handle,
             new SearchRequest(query, Size: 20, IncludeDocuments: false)).AsTask();
 
+    // Everything stored about every visible document, by its ID.
+    private static string[] Contents(LocalIndexHandle handle)
+    {
+        using SearcherLease lease = handle.Runtime.Searchers.AcquireLease();
+        return [.. lease.Searcher.Search(new Rowles.LeanCorpus.Search.Queries.MatchAllDocsQuery(), 1_000).ScoreDocs
+            .Select(hit => string.Join("|", lease.Searcher.GetStoredFields(hit.DocId).OrderBy(static field => field.Key, StringComparer.Ordinal)
+                .Select(static field => $"{field.Key}={string.Join(",", field.Value)}")))
+            .Order(StringComparer.Ordinal)];
+    }
+
     private static string NewRoot(string name) => Path.Combine(RepositoryTemporaryStorage.GetAreaRoot("server-tests"), $"lean-corpus-{name}-{Guid.NewGuid():N}");
 
     private static void DeleteRoot(string root)
@@ -347,7 +371,7 @@ public sealed class TwoCopyAcceptanceTests
     {
         Assert.DoesNotContain(
             Directory.EnumerateDirectories(root),
-            static path => Path.GetFileName(path).StartsWith(".install-", StringComparison.Ordinal));
+            static path => Path.GetFileName(path).StartsWith(".", StringComparison.Ordinal));
     }
 
     private enum CorruptionKind
@@ -403,7 +427,7 @@ public sealed class TwoCopyAcceptanceTests
     private sealed class FailingOperations : ICommitInstallOperations
     {
         internal bool CancelBeforeMaterialisation { get; set; }
-        internal bool FailPublication { get; set; }
+        internal int FailingMove { get; set; }
 
         public void Materialise(CommitSnapshotLease lease, string backupDirectoryPath, string materialisedDirectoryPath, CancellationToken cancellationToken)
         {
@@ -414,7 +438,7 @@ public sealed class TwoCopyAcceptanceTests
 
         public void MoveDirectory(string sourcePath, string destinationPath)
         {
-            if (FailPublication)
+            if (--FailingMove == 0)
                 throw new IOException("injected publication failure");
             Directory.Move(sourcePath, destinationPath);
         }

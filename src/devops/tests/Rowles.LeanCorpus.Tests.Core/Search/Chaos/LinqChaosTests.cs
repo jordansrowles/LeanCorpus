@@ -70,6 +70,13 @@ public sealed class LinqChaosTests
 
     private static int _indexCounter;
 
+    /// <summary>What <see cref="BuildIndex"/> put in the index, in order.</summary>
+    private readonly List<Widget> _widgets = [];
+
+    private static string[] InOrder(IEnumerable<Widget> widgets) => [.. widgets.Select(static w => $"{w.Name}/{w.Colour}/{w.Quantity}")];
+
+    private static string[] Sorted(IEnumerable<Widget> widgets) => [.. InOrder(widgets).Order(StringComparer.Ordinal)];
+
     private LeanQueryable<Widget> BuildIndex(string name, int docCount)
     {
         var path = CreatePath(name + "_" + Interlocked.Increment(ref _indexCounter));
@@ -83,10 +90,12 @@ public sealed class LinqChaosTests
 
         for (int i = 0; i < docCount; i++)
         {
+            var widget = new Widget { Name = names[rng.Next(names.Length)], Colour = colours[rng.Next(colours.Length)], Quantity = rng.Next(1, 100) };
+            _widgets.Add(widget);
             var doc = new LeanDocument();
-            doc.Add(new TextField("name", names[rng.Next(names.Length)], stored: true));
-            doc.Add(new StringField("colour", colours[rng.Next(colours.Length)], stored: true));
-            doc.Add(new NumericField("qty", rng.Next(1, 100), stored: true));
+            doc.Add(new TextField("name", widget.Name, stored: true));
+            doc.Add(new StringField("colour", widget.Colour, stored: true));
+            doc.Add(new NumericField("qty", widget.Quantity, stored: true));
             writer.AddDocument(doc);
         }
         writer.Commit();
@@ -110,9 +119,8 @@ public sealed class LinqChaosTests
             .Where(w => w.Colour == "red" && w.Quantity > 20)
             .ToList();
 
-        Assert.Equal(first.Count, second.Count);
-        for (int i = 0; i < first.Count; i++)
-            Assert.Equal(first[i].Name, second[i].Name);
+        Assert.Equal(InOrder(first), InOrder(second));
+        Assert.Equal(Sorted(_widgets.Where(w => w.Colour == "red" && w.Quantity > 20)), Sorted(first));
     }
 
     [Fact(DisplayName = "LINQ Chaos: compound OR returns union")]
@@ -125,7 +133,9 @@ public sealed class LinqChaosTests
             .ToList();
 
         Assert.NotEmpty(results);
-        Assert.All(results, w => Assert.True(w.Colour is "red" or "blue"));
+        Assert.Contains(results, static w => w.Colour == "red");
+        Assert.Contains(results, static w => w.Colour == "blue");
+        Assert.Equal(Sorted(_widgets.Where(static w => w.Colour is "red" or "blue")), Sorted(results));
     }
 
     [Fact(DisplayName = "LINQ Chaos: NOT excludes matching documents")]
@@ -136,8 +146,9 @@ public sealed class LinqChaosTests
         var all = queryable.ToList();
         var excluded = queryable.Where(w => w.Colour != "red").ToList();
 
-        Assert.True(excluded.Count < all.Count);
-        Assert.All(excluded, w => Assert.NotEqual("red", w.Colour));
+        Assert.Equal(Sorted(_widgets), Sorted(all));
+        Assert.InRange(excluded.Count, 1, all.Count - 1);
+        Assert.Equal(Sorted(_widgets.Where(static w => w.Colour != "red")), Sorted(excluded));
     }
 
     [Fact(DisplayName = "LINQ Chaos: Take and Skip are deterministic")]
@@ -148,9 +159,11 @@ public sealed class LinqChaosTests
         var first = queryable.Where(w => w.Quantity > 10).Take(3).ToList();
         var second = queryable.Where(w => w.Quantity > 10).Take(3).ToList();
 
-        Assert.Equal(first.Count, second.Count);
-        for (int i = 0; i < first.Count; i++)
-            Assert.Equal(first[i].Name, second[i].Name);
+        string[] matching = InOrder(_widgets.Where(static w => w.Quantity > 10));
+        Assert.Equal(matching[..3], InOrder(first));
+        Assert.Equal(matching[..3], InOrder(second));
+        Assert.Equal(matching[2..6], InOrder(queryable.Where(w => w.Quantity > 10).Skip(2).Take(4).ToList()));
+        Assert.Equal(matching[^2..], InOrder(queryable.Where(w => w.Quantity > 10).Skip(matching.Length - 2).Take(4).ToList()));
     }
 
     [Fact(DisplayName = "LINQ Chaos: chained Where returns the intersection")]
@@ -237,8 +250,17 @@ public sealed class LinqChaosTests
         var resolver = Resolver;
         var visitor = new LeanExpressionVisitor(resolver);
 
-        Assert.Throws<NotSupportedException>(() =>
-            visitor.Translate((System.Linq.Expressions.Expression<Func<Widget, bool>>)(w => w.Name == null!)));
+        System.Linq.Expressions.Expression<Func<Widget, bool>>[] expressions =
+        [
+            w => w.Name == null!,
+            w => w.Quantity % 2 == 0,
+            w => w.Quantity + 1 > 5,
+            w => w.Name!.Length > 3,
+            w => w.Name!.ToUpperInvariant() == "ALPHA",
+            w => w.Name!.Trim().Contains("al"),
+            w => w.Name == w.Colour,
+        ];
+        Assert.All(expressions, expression => Assert.Throws<NotSupportedException>(() => visitor.Translate(expression)));
     }
 
     private sealed class SimpleDescriptor : IFieldDescriptor

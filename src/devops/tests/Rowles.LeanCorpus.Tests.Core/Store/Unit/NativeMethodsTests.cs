@@ -74,6 +74,10 @@ public sealed class NativeMethodsTests : IDisposable
         };
         Assert.Equal(unchecked((nint)0xDEAD_BEEF_DEAD_BEEF), entry.VirtualAddress);
         Assert.Equal((nuint)4096, entry.NumberOfBytes);
+        // Windows reads the address and then the length, each as wide as a pointer.
+        Assert.Equal(2 * nint.Size, sizeof(NativeMethods.WIN32_MEMORY_RANGE_ENTRY));
+        Assert.Equal(entry.VirtualAddress, ((nint*)&entry)[0]);
+        Assert.Equal(4096, ((nint*)&entry)[1]);
     }
 
     // ── P/Invoke signatures ──
@@ -226,6 +230,7 @@ public sealed class NativeMethodsTests : IDisposable
         var attr = method.GetCustomAttribute<LibraryImportAttribute>();
         Assert.NotNull(attr);
         Assert.Equal(libraryName, attr.LibraryName);
+        Assert.Null(attr.EntryPoint);
         if (setLastError.HasValue)
             Assert.Equal(setLastError.Value, attr.SetLastError);
     }

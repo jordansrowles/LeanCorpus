@@ -257,7 +257,13 @@ public sealed class BlockMaxWandScorerTests
             var results = wand.Score(topN: 5);
 
             // Doc 139 has a very high score because term A has freq 50 there.
-            Assert.Contains(results.ScoreDocs, sd => sd.DocId == 139);
+            // The others all score the same, and the first of them take the places left.
+            Assert.Equal([139, 0, 1, 2, 3], results.ScoreDocs.Select(static hit => hit.DocId));
+            float high = Score(50, 1.5f) + Score(1, 1f), low = Score(1, 1.5f) + Score(1, 1f);
+            Assert.All(results.ScoreDocs, hit => Assert.Equal(hit.DocId == 139 ? high : low, hit.Score, 4));
+
+            // Without lengths every document counts as long as the average.
+            static float Score(int frequency, float idf) => idf * frequency * 2.2f / (frequency + 1.2f);
         }
         finally { Directory.Delete(dir, true); }
     }
@@ -281,7 +287,8 @@ public sealed class BlockMaxWandScorerTests
             for (int i = 0; i < 300; i++)
             {
                 var doc = new LeanDocument();
-                int repeats = (i % 10) + 1;
+                // The shortest document of each block has 6, 3 and 1 words.
+                int repeats = (i < 128 ? 6 : i < 256 ? 3 : 1) + (i % 10);
                 doc.Add(new TextField("body", string.Join(" ", Enumerable.Repeat("term", repeats))));
                 writer.AddDocument(doc);
             }
@@ -304,8 +311,9 @@ public sealed class BlockMaxWandScorerTests
             input.ReadBoolean(); // hasPayloads
             var postings = BlockPostingsEnum.Create(input, docStart, skipOffset, docFreq);
             Assert.True(postings.SkipEntries.Length > 0, "Expected at least one skip entry for 300 docs.");
-            foreach (var skip in postings.SkipEntries)
-                Assert.True(skip.MaxNormInBlock > 0, "MaxNormInBlock should carry the real quantised norm after flush.");
+            Assert.Equal(
+                new[] { 6, 3, 1 }.Take(postings.SkipEntries.Length).Select(static length => Rowles.LeanCorpus.Codecs.DocValues.NormsWriter.QuantiseNorm(1f / (1 + length))),
+                postings.SkipEntries.ToArray().Select(static skip => skip.MaxNormInBlock));
         }
         finally { Directory.Delete(dir, true); }
     }
@@ -326,7 +334,7 @@ public sealed class BlockMaxWandScorerTests
                 using var writer = new BlockPostingsWriter(docOut);
                 writer.StartTerm();
                 for (int i = 0; i < 300; i++)
-                    writer.AddPosting(i, (i % 5) + 1, norm: (byte)((i % 10) + 1));
+                    writer.AddPosting(i, (i % 5) + 1, norm: (byte)((i < 128 ? 20 : 60) + (i % 10)));
                 metaWithNorms = writer.FinishTerm();
             }
             using (var docOut = new IndexOutput(docPathWithout))
@@ -352,6 +360,10 @@ public sealed class BlockMaxWandScorerTests
                 Assert.True(scorerWith.BlockMaxScores[i] < scorerWithout.BlockMaxScores[i],
                     $"Block {i}: real norms should yield a tighter bound than the zero-norm fallback.");
             }
+            // The highest norms are 29 and 69, which are at least 7 and 2 words long, and the highest frequency is 5.
+            Assert.Equal([Bound(7), Bound(2)], scorerWith.BlockMaxScores.Take(2).Select(static bound => MathF.Round(bound, 4)));
+
+            static float Bound(int length) => MathF.Round(2.5f * 5 * 2.2f / (5 + 1.2f * (0.25f + 0.75f * length / 100f)), 4);
         }
         finally { Directory.Delete(dir, true); }
     }

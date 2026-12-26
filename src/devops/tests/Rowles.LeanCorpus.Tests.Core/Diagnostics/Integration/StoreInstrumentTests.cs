@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using Rowles.LeanCorpus.Diagnostics;
 using Rowles.LeanCorpus.Store;
@@ -51,15 +52,16 @@ public sealed class StoreInstrumentTests : IDisposable
         slice.Dispose();
         input.Dispose();
 
-        var observed = _measurements.ToArray();
-        Assert.Contains(observed, static m => m.Is("leancorpus.store.inputs.opened", "kind", "mapped"));
-        Assert.Contains(observed, static m => m.Is("leancorpus.store.inputs.opened", "kind", "shared_slice"));
-        Assert.Contains(observed, static m => m.Is("leancorpus.store.inputs.active", "kind", "shared_slice") && m.HasValue(-1));
-        Assert.Contains(observed, static m => m.Instrument == "leancorpus.store.mapped_bytes.active" && m.HasValue(length));
-        Assert.Contains(observed, static m => m.Instrument == "leancorpus.store.mapped_bytes.active" && m.HasValue(-length));
-        Assert.Contains(observed, static m => m.Instrument == "leancorpus.store.mappings.created");
-        Assert.Contains(observed, static m => m.Instrument == "leancorpus.store.mapping.duration");
-        Assert.Contains(observed, static m => m.Instrument == "leancorpus.store.file_leases.acquired");
+        // The other tests run on other threads.
+        Assert.Equal([1], Values("leancorpus.store.inputs.opened", "mapped"));
+        Assert.Equal([1], Values("leancorpus.store.inputs.opened", "shared_slice"));
+        Assert.Equal([-1, 1], Values("leancorpus.store.inputs.active", "mapped"));
+        Assert.Equal([-1, 1], Values("leancorpus.store.inputs.active", "shared_slice"));
+        Assert.Equal([1], Values("leancorpus.store.mappings.created"));
+        Assert.Equal([-1, 1], Values("leancorpus.store.mappings.active"));
+        Assert.Equal([-length, length], Values("leancorpus.store.mapped_bytes.active"));
+        Assert.Single(Values("leancorpus.store.mapping.duration"));
+        Assert.Equal([1], Values("leancorpus.store.file_leases.acquired"));
     }
 
     [Fact(DisplayName = "Store Instruments: Outputs Report Bytes, Buffer Flushes And Preallocation")]
@@ -70,12 +72,12 @@ public sealed class StoreInstrumentTests : IDisposable
         using (var output = new IndexOutput(Path.Combine(_dir, "output.bin"), preallocationSize: preallocation))
             output.WriteBytes(new byte[written]);
 
-        var observed = _measurements.ToArray();
-        Assert.Contains(observed, static m => m.Instrument == "leancorpus.store.outputs.opened");
-        Assert.Contains(observed, static m => m.Instrument == "leancorpus.store.output.bytes" && m.HasValue(written));
-        Assert.Contains(observed, static m => m.Instrument == "leancorpus.store.output.preallocated_bytes" && m.HasValue(preallocation));
-        Assert.Contains(observed, static m => m.Instrument == "leancorpus.store.output.preallocated_written_bytes" && m.HasValue(written));
-        Assert.Contains(observed, static m => m.Instrument == "leancorpus.store.output.buffer_flushes" && m.Value >= 3);
+        Assert.Equal([1], Values("leancorpus.store.outputs.opened"));
+        Assert.Equal([written], Values("leancorpus.store.output.bytes"));
+        Assert.Equal([preallocation], Values("leancorpus.store.output.preallocated_bytes"));
+        Assert.Equal([written], Values("leancorpus.store.output.preallocated_written_bytes"));
+        // Three full buffers of 65,536 bytes and the rest.
+        Assert.Equal([4], Values("leancorpus.store.output.buffer_flushes"));
     }
 
     [Fact(DisplayName = "Store Instruments: A Leased Delete Is Deferred, Pending, Then Deleted")]
@@ -108,15 +110,21 @@ public sealed class StoreInstrumentTests : IDisposable
         var drain = new OperationDrain();
         var scope = drain.Enter(new object());
         var disposer = new Thread(drain.BeginDisposeAndWait) { IsBackground = true, Name = "store-instrument-drain" };
+        var whole = Stopwatch.StartNew();
         disposer.Start();
+        double seen;
         try
         {
             var deadline = DateTime.UtcNow.AddSeconds(10);
-            while ((disposer.ThreadState & ThreadState.WaitSleepJoin) == 0)
+            while ((disposer.ThreadState & System.Threading.ThreadState.WaitSleepJoin) == 0)
             {
                 Assert.True(DateTime.UtcNow < deadline, "The disposing thread never waited.");
                 Thread.Sleep(1);
             }
+
+            var waited = Stopwatch.StartNew();
+            Thread.Sleep(50);
+            seen = waited.Elapsed.TotalMilliseconds;
         }
         finally
         {
@@ -124,17 +132,39 @@ public sealed class StoreInstrumentTests : IDisposable
         }
 
         Assert.True(disposer.Join(TimeSpan.FromSeconds(10)));
-        Assert.Contains(_measurements, static m => m.Instrument == "leancorpus.store.drain.waits");
-        Assert.Contains(_measurements, static m => m.Instrument == "leancorpus.store.drain.wait.duration");
+        Assert.Equal([1], Values("leancorpus.store.drain.waits", thread: disposer.ManagedThreadId));
+        Assert.InRange(Assert.Single(Values("leancorpus.store.drain.wait.duration", thread: disposer.ManagedThreadId)), seen, whole.Elapsed.TotalMilliseconds);
     }
 
     [Fact(DisplayName = "Store Instruments: Retries Are Tagged With Their Operation")]
     public void Retries_AreTaggedWithTheirOperation()
     {
-        FileSystemDiagnostics.RecordRetry("move_directory", 7);
+        string missing = Path.Combine(_dir, "missing");
+        string target = Path.Combine(_dir, "target");
+        (string Operation, Action Run)[] calls =
+        [
+            ("open", () => FileOpenRetry.OpenRead(missing).Dispose()),
+            ("open", () => FileOpenRetry.OpenReadDelete(missing).Dispose()),
+            ("delete", () => FileOpenRetry.Delete(_dir)),
+            ("move", () => FileOpenRetry.Move(missing, target)),
+            ("move_directory", () => FileOpenRetry.MoveDirectory(missing, target)),
+            ("copy", () => FileOpenRetry.Copy(missing, target)),
+            ("delete_directory", () => FileOpenRetry.DeleteDirectory(missing, recursive: true)),
+        ];
 
-        Assert.Contains(_measurements, static m => m.Is("leancorpus.store.retries", "operation", "move_directory"));
-        Assert.Contains(_measurements, static m => m.Is("leancorpus.store.retry.delay", "operation", "move_directory") && m.HasValue(7));
+        // All of these fail every time, and each is tried again five times, 200 milliseconds apart.
+        using var system = PlatformFileSystem.OverrideForTesting(new TransientFailures());
+        var threads = calls.Select(call => new Thread(() => Record.Exception(call.Run)) { IsBackground = true }).ToArray();
+        foreach (var thread in threads)
+            thread.Start();
+        foreach (var thread in threads)
+            Assert.True(thread.Join(TimeSpan.FromSeconds(30)));
+
+        for (int i = 0; i < calls.Length; i++)
+        {
+            Assert.Equal([1, 1, 1, 1, 1], Values("leancorpus.store.retries", calls[i].Operation, threads[i].ManagedThreadId));
+            Assert.Equal([200, 200, 200, 200, 200], Values("leancorpus.store.retry.delay", calls[i].Operation, threads[i].ManagedThreadId));
+        }
     }
 
     [Fact(DisplayName = "Store Instruments: Detailed Measurement Times Registry Lock Holds And Counts Read Sessions")]
@@ -144,6 +174,7 @@ public sealed class StoreInstrumentTests : IDisposable
         File.WriteAllBytes(Path.Combine(_dir, "detailed.bin"), new byte[256]);
         var before = FileSystemDiagnostics.GetSnapshot();
 
+        var elapsed = Stopwatch.StartNew();
         using (FileSystemDiagnostics.BeginDetailedMeasurement())
         using (var input = directory.OpenInput("detailed.bin"))
         {
@@ -153,9 +184,28 @@ public sealed class StoreInstrumentTests : IDisposable
             session.Dispose();
         }
 
+        elapsed.Stop();
         var after = FileSystemDiagnostics.GetSnapshot();
         Assert.True(after.ReadSessionCount > before.ReadSessionCount);
-        Assert.Contains(_measurements, static m => m.Instrument == "leancorpus.store.lifetime_registry.lock.hold.duration");
+        // The holds on this thread follow each other, so together they are no longer than the whole.
+        double[] holds = Values("leancorpus.store.lifetime_registry.lock.hold.duration");
+        Assert.NotEmpty(holds);
+        Assert.All(holds, static hold => Assert.True(hold > 0));
+        Assert.InRange(holds.Sum(), 0, elapsed.Elapsed.TotalMilliseconds);
+    }
+
+    /// <summary>What one thread, by default this one, measured with an instrument, in order of size.</summary>
+    private double[] Values(string instrument, string? tag = null, int? thread = null)
+        => [.. _measurements
+            .Where(measurement => measurement.Instrument == instrument && measurement.Thread == (thread ?? Environment.CurrentManagedThreadId)
+                && (tag is null || measurement.Tags.Any(pair => Equals(pair.Value, tag))))
+            .Select(static measurement => measurement.Value).Order()];
+
+    private sealed class TransientFailures : IPlatformFileSystem
+    {
+        public void SyncFile(string path) { }
+        public DirectorySyncResult SyncDirectory(string path) => DirectorySyncResult.Succeeded;
+        public bool IsTransient(Exception exception) => true;
     }
 
     private void Add<T>(Instrument instrument, T value, ReadOnlySpan<KeyValuePair<string, object?>> tags)

@@ -50,6 +50,10 @@ public sealed class StoreSnapshotTests : IDisposable
         Assert.Equal(snapshot.Files.Sum(static file => file.MappedBytes), snapshot.MappedBytes);
         Assert.Null(snapshot.DirectoryPath);
         Assert.Equal(nameof(MMapDirectory), snapshot.DirectoryImplementation);
+        // One physical file, however many members are read from it.
+        Assert.True(compound.SharedSlices > 1, $"Expected several member slices over the container, saw {compound.SharedSlices}.");
+        Assert.Equal(snapshot.Files.Sum(static file => file.SharedSlices), snapshot.SharedSlices);
+        Assert.Equal(new FileInfo(Directory.GetFiles(_dir, "*.cfs").Single()).Length, compound.MappedBytes);
     }
 
     [Fact(DisplayName = "Store Snapshot: A Leased Delete Shows As Pending On Its File")]
@@ -102,6 +106,7 @@ public sealed class StoreSnapshotTests : IDisposable
         Assert.Contains("Last commit:", text, StringComparison.Ordinal);
         Assert.Contains("DataFilePersistence", text, StringComparison.Ordinal);
         Assert.DoesNotContain(_dir, text, StringComparison.Ordinal);
+        Assert.All(Directory.GetFiles(_dir), path => Assert.DoesNotContain(Path.GetFileName(path), text, StringComparison.Ordinal));
     }
 
     [Fact(DisplayName = "Store Snapshot: Checkpoint Trace Records Flush, Pack And Commit Boundaries In Order")]
@@ -159,6 +164,12 @@ public sealed class StoreSnapshotTests : IDisposable
             entry.FileName!.StartsWith("seg_", StringComparison.Ordinal) || entry.FileName.StartsWith("stats_", StringComparison.Ordinal),
             entry.FileName));
         Assert.All(files, static entry => Assert.True(entry.Bytes > 0));
+        // Every file of the commit but the commit file itself, each once and with its own size.
+        Assert.Equal(
+            Directory.GetFiles(_dir).Select(static path => (Name: Path.GetFileName(path), new FileInfo(path).Length))
+                .Where(static file => file.Name.StartsWith("seg_", StringComparison.Ordinal) || file.Name.StartsWith("stats_", StringComparison.Ordinal))
+                .OrderBy(static file => file.Name, StringComparer.Ordinal),
+            files.Select(static entry => (Name: entry.FileName!, Length: entry.Bytes)).OrderBy(static file => file.Name, StringComparer.Ordinal));
     }
 
     [Fact(DisplayName = "Store Snapshot: Trace Is Bounded And Counts What It Drops")]
@@ -209,6 +220,17 @@ public sealed class StoreSnapshotTests : IDisposable
         _ = directory.CaptureDiagnostics(new StoreSnapshotOptions { IncludeFiles = true, IncludePaths = true });
 
         Assert.Empty(observed);
+        // The open file is described from memory: it is still there when the folder is not.
+        string moved = _dir + "-moved";
+        Directory.Move(_dir, moved);
+        try
+        {
+            Assert.Equal(128, Assert.Single(directory.CaptureDiagnostics(new StoreSnapshotOptions { IncludeFiles = true }).Files).MappedBytes);
+        }
+        finally
+        {
+            Directory.Move(moved, _dir);
+        }
     }
 
     [Fact(DisplayName = "Store Snapshot: Capture Tolerates Concurrent Open And Close")]

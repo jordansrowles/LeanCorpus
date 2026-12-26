@@ -33,7 +33,7 @@ public sealed class CommandContractTests
         int exitCode = DataForgeCommandLine.Run(["reference", "verify", "--help"], output, error, missingRepository);
 
         Assert.Equal(0, exitCode);
-        Assert.Contains("-ReferencePath", output.ToString(), StringComparison.Ordinal);
+        Assert.Contains("reference verify [-Tier <20k|500k>] [-ReferencePath <path>]", output.ToString(), StringComparison.Ordinal);
         Assert.Empty(error.ToString());
         Assert.False(Directory.Exists(missingRepository));
     }
@@ -70,6 +70,10 @@ public sealed class CommandContractTests
         Assert.Contains("rowles-text-multilingual | 1 | Generated | 42 | 256", text, StringComparison.Ordinal);
         Assert.Contains("leancorpus-e2e | 1 | Generated | 42 | 256", text, StringComparison.Ordinal);
         Assert.Empty(error.ToString());
+        string[][] rows = [.. text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Skip(1).Select(static line => line.Split(" | "))];
+        Assert.All(rows, static row => Assert.True(row.Length == 6 && row[5].Length > 10));
+        Assert.Equal(rows.Length, rows.Select(static row => row[5]).Distinct().Count());
+        Assert.Equal(rows.Select(static row => row[0]).Order(StringComparer.Ordinal), rows.Select(static row => row[0]));
     }
 
     [Fact]
@@ -88,6 +92,12 @@ public sealed class CommandContractTests
             profile.GetProperty("defaultCount").GetInt32() == 20000 &&
             profile.GetProperty("description").GetString() is not null);
         Assert.Empty(error.ToString());
+        // The same profiles as in the table, with the same values.
+        var table = Run(RepositoryTemporaryStorage.GetAreaRoot("dataforge"), "profiles");
+        Assert.Equal(
+            table.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Skip(1).Select(static line => line.Split(" | ")).Select(static row => (row[0], row[1], row[3], row[4], row[5])),
+            profiles.Select(static profile => (profile.GetProperty("profileId").GetString()!, profile.GetProperty("profileVersion").GetRawText(),
+                profile.GetProperty("defaultSeed").GetRawText(), profile.GetProperty("defaultCount").GetRawText(), profile.GetProperty("description").GetString()!)));
     }
 
     [Fact]
@@ -188,6 +198,13 @@ public sealed class CommandContractTests
         Assert.Contains("leancorpus-stress/v1 seed=42 count=1000001 parameters=[categoryCardinality=1024,mode=search]",
             blocked.Error, StringComparison.Ordinal);
         Assert.Contains("-AllowLarge", blocked.Error, StringComparison.Ordinal);
+
+        // With the flag the next check has its turn, and that one stops this command.
+        var allowed = Run(RepositoryTemporaryStorage.GetAreaRoot("dataforge"), "generate", "-Profile", "leancorpus-stress",
+            "-Mode", "search", "-Count", "1000001", "-CategoryCardinality", "100001", "-AllowLarge");
+        Assert.NotEqual(0, allowed.ExitCode);
+        Assert.DoesNotContain("requires -AllowLarge", allowed.Error, StringComparison.Ordinal);
+        Assert.Contains("categoryCardinality must be between 1 and 100000", allowed.Error, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -199,6 +216,12 @@ public sealed class CommandContractTests
         Assert.Contains("leancorpus-stress/v1 seed=42 count=12 parameters=[mode=hybrid,regionCardinality=256]",
             invalid.Error, StringComparison.Ordinal);
         Assert.Contains("Unknown hybrid stress parameter", invalid.Error, StringComparison.Ordinal);
+
+        var outside = Run(RepositoryTemporaryStorage.GetAreaRoot("dataforge"), "generate", "-Profile", "leancorpus-stress",
+            "-Mode", "hybrid", "-Count", "12", "-CategoryCardinality", "100001");
+        Assert.NotEqual(0, outside.ExitCode);
+        Assert.Contains("leancorpus-stress/v1 seed=42 count=12 parameters=[categoryCardinality=100001,mode=hybrid]", outside.Error, StringComparison.Ordinal);
+        Assert.Contains("categoryCardinality must be between 1 and 100000", outside.Error, StringComparison.Ordinal);
     }
 
     [Fact]

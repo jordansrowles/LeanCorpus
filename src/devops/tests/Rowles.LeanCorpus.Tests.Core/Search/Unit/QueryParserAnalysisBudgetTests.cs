@@ -61,6 +61,7 @@ public sealed class QueryParserAnalysisBudgetTests
             () => ParseWithComplexity(parser, "expanded"));
 
         Assert.Equal(tokenLimit + 1, analyser.EmittedTokenCount);
+        Assert.Equal(tokenLimit, analyser.BufferedTokenCount);
         Assert.Equal(0, exception.Offset);
     }
 
@@ -82,6 +83,7 @@ public sealed class QueryParserAnalysisBudgetTests
             () => ParseWithComplexity(parser, "linear"));
 
         Assert.Equal(tokenLimit + 1, analyser.EmittedTokenCount);
+        Assert.Equal(tokenLimit, analyser.BufferedTokenCount);
         Assert.Contains("analysed token count", exception.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(0, exception.Offset);
     }
@@ -104,6 +106,7 @@ public sealed class QueryParserAnalysisBudgetTests
             () => ParseWithComplexity(parser, new string('x', 200)));
 
         Assert.Equal(5, analyser.EmittedTokenCount);
+        Assert.Equal(4, analyser.BufferedTokenCount);
         Assert.Contains("analysed token text character count", exception.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(0, exception.Offset);
     }
@@ -169,12 +172,12 @@ public sealed class QueryParserAnalysisBudgetTests
     }
 
     [Fact(DisplayName = "Query analysis: unquoted graph edges retain their complete phrase paths")]
-    public void Parse_UnquotedGraphWithinClauseBudget_PreservesCompletePaths()
+    public void Parse_UnquotedGraph_PreservesCompletePathsWithinTheirLimit()
     {
         var parser = new QueryParser(
             "body",
             new BranchingAnalyser(),
-            QueryParserOptions.Default with { MaxQueryClauses = 4 });
+            QueryParserOptions.Default);
 
         var query = Assert.IsType<BooleanQuery>(parser.Parse("graph"));
 
@@ -182,6 +185,11 @@ public sealed class QueryParserAnalysisBudgetTests
             query.Clauses,
             clause => Assert.Equal(["new"], Assert.IsType<PhraseQuery>(clause.Query).Terms),
             clause => Assert.Equal(["nyc", "york"], Assert.IsType<PhraseQuery>(clause.Query).Terms));
+        // The number of paths has its own limit.
+        Assert.Equal(query, new QueryParser("body", new BranchingAnalyser(), QueryParserOptions.Default with { MaxGraphPaths = 2 }).Parse("graph"));
+        var error = Assert.ThrowsAny<QueryParseException>(() =>
+            new QueryParser("body", new BranchingAnalyser(), QueryParserOptions.Default with { MaxGraphPaths = 1 }).Parse("graph"));
+        Assert.Contains("path", error.Message, StringComparison.Ordinal);
     }
 
     [Fact(DisplayName = "Query analysis: a single-path unquoted graph consumes one query clause")]
@@ -196,6 +204,7 @@ public sealed class QueryParserAnalysisBudgetTests
 
         Assert.Equal(["first", "second", "third"], phrase.Terms);
         Assert.Equal([0, 1, 2], phrase.Positions);
+        Assert.Contains("query-clause limit of 1", Assert.Throws<QueryParseException>(() => parser.Parse("graph graph")).Message, StringComparison.Ordinal);
     }
 
     private static void ParseWithComplexity(QueryParser parser, string query)
@@ -208,7 +217,22 @@ public sealed class QueryParserAnalysisBudgetTests
     {
         public int EmittedTokenCount { get; private set; }
 
+        /// <summary>How many tokens the parser had kept when an input ended or was refused.</summary>
+        public int BufferedTokenCount { get; private set; }
+
         public void Analyse(ReadOnlySpan<char> input, ISpanTokenSink sink)
+        {
+            try
+            {
+                Emit(input, sink);
+            }
+            finally
+            {
+                BufferedTokenCount = Assert.IsType<QueryAnalysisTokenBuffer>(sink).Count;
+            }
+        }
+
+        private void Emit(ReadOnlySpan<char> input, ISpanTokenSink sink)
         {
             int emissionCount = seedEmitsOneToken && input.SequenceEqual("seed")
                 ? 1
@@ -232,7 +256,22 @@ public sealed class QueryParserAnalysisBudgetTests
     {
         public int EmittedTokenCount { get; private set; }
 
+        /// <summary>How many tokens the parser had kept when an input ended or was refused.</summary>
+        public int BufferedTokenCount { get; private set; }
+
         public void Analyse(ReadOnlySpan<char> input, ISpanTokenSink sink)
+        {
+            try
+            {
+                Emit(input, sink);
+            }
+            finally
+            {
+                BufferedTokenCount = Assert.IsType<QueryAnalysisTokenBuffer>(sink).Count;
+            }
+        }
+
+        private void Emit(ReadOnlySpan<char> input, ISpanTokenSink sink)
         {
             for (int index = 0; index < emissionsPerInput; index++)
             {
@@ -255,7 +294,22 @@ public sealed class QueryParserAnalysisBudgetTests
 
         public int EmittedTokenCount { get; private set; }
 
-        public void Analyse(ReadOnlySpan<char> input, ISpanTokenSink sink) =>
+        /// <summary>How many tokens the parser had kept when an input ended or was refused.</summary>
+        public int BufferedTokenCount { get; private set; }
+
+        public void Analyse(ReadOnlySpan<char> input, ISpanTokenSink sink)
+        {
+            try
+            {
+                Emit(input, sink);
+            }
+            finally
+            {
+                BufferedTokenCount = Assert.IsType<QueryAnalysisTokenBuffer>(sink).Count;
+            }
+        }
+
+        private void Emit(ReadOnlySpan<char> input, ISpanTokenSink sink) =>
             _tokeniser.Tokenise(input, new CountingTokenSink(this, sink));
 
         private sealed class CountingTokenSink(CountingEdgeNGramAnalyser owner, ISpanTokenSink inner) : ISpanTokenSink

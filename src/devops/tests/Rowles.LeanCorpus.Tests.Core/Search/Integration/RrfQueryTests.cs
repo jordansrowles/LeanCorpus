@@ -27,15 +27,18 @@ public sealed class RrfQueryTests : IClassFixture<TestDirectoryFixture>
     public void Combine_FusesRankedLists()
     {
         // Arrange — two result sets with overlapping docs
-        var set1 = new TopDocs(3, [new ScoreDoc(1, 10f), new ScoreDoc(2, 8f), new ScoreDoc(3, 5f)]);
+        var set1 = new TopDocs(3, [new ScoreDoc(1, 1000f), new ScoreDoc(2, 8f), new ScoreDoc(3, 5f)]);
         var set2 = new TopDocs(3, [new ScoreDoc(2, 9f), new ScoreDoc(3, 7f), new ScoreDoc(4, 3f)]);
 
         // Act
         var fused = RrfQuery.Combine([set1, set2], topN: 10, k: 60);
 
         // Assert — doc 2 appears in both lists so should have highest RRF score
-        Assert.True(fused.ScoreDocs.Length > 0);
-        Assert.Equal(2, fused.ScoreDocs[0].DocId);
+        // Only the places count: the high score of document 1 does not help it.
+        Assert.Equal([2, 3, 1, 4], fused.ScoreDocs.Select(static hit => hit.DocId));
+        float[] expected = [1f / 62 + 1f / 61, 1f / 63 + 1f / 62, 1f / 61, 1f / 63];
+        Assert.All(fused.ScoreDocs.Zip(expected), static pair => Assert.Equal(pair.Second, pair.First.Score, 6));
+        Assert.Equal(4, fused.TotalHits);
     }
 
     /// <summary>
@@ -46,6 +49,9 @@ public sealed class RrfQueryTests : IClassFixture<TestDirectoryFixture>
     {
         var result = RrfQuery.Combine([], topN: 10);
         Assert.Equal(0, result.TotalHits);
+        Assert.Empty(result.ScoreDocs);
+        Assert.Empty(RrfQuery.Combine([TopDocs.Empty, TopDocs.Empty], topN: 10).ScoreDocs);
+        Assert.Empty(RrfQuery.Combine([new TopDocs(1, [new ScoreDoc(1, 1f)])], topN: 0).ScoreDocs);
     }
 
     /// <summary>
@@ -61,7 +67,8 @@ public sealed class RrfQueryTests : IClassFixture<TestDirectoryFixture>
         ]);
 
         var fused = RrfQuery.Combine([set1], topN: 3, k: 60);
-        Assert.True(fused.ScoreDocs.Length <= 3);
+        Assert.Equal([1, 2, 3], fused.ScoreDocs.Select(static hit => hit.DocId));
+        Assert.Equal(5, fused.TotalHits);
     }
 
     /// <summary>
@@ -126,5 +133,8 @@ public sealed class RrfQueryTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(q1, q2);
         Assert.NotEqual(q1, q3);
         Assert.Equal(q1.GetHashCode(), q2.GetHashCode());
+        Assert.NotEqual(q1, new RrfQuery(30).Add(new TermQuery("f", "a")).Add(new TermQuery("f", "b")));
+        Assert.NotEqual(q1, new RrfQuery(60).Add(new TermQuery("f", "a")));
+        Assert.NotEqual(q1, new RrfQuery(60).Add(new TermQuery("f", "a")).Add(new TermQuery("f", "c")));
     }
 }

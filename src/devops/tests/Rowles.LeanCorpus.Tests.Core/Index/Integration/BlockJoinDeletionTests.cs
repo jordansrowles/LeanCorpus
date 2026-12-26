@@ -27,6 +27,8 @@ public sealed class BlockJoinDeletionTests : IClassFixture<TestDirectoryFixture>
         {
             writer.AddDocumentBlock([Child("dead-child", "needle"), Parent("parent-one")]);
             writer.Commit();
+            using (var before = new IndexSearcher(new MMapDirectory(path)))
+                Assert.Equal("parent-one", ParentId(before, Assert.Single(Search(before, new TermQuery("body", "needle")).ScoreDocs).DocId));
             writer.DeleteDocuments(new TermQuery("id", "dead-child"));
             writer.Commit();
         }
@@ -43,6 +45,8 @@ public sealed class BlockJoinDeletionTests : IClassFixture<TestDirectoryFixture>
         {
             writer.AddDocumentBlock([Child("live-child", "needle"), Parent("dead-parent")]);
             writer.Commit();
+            using (var before = new IndexSearcher(new MMapDirectory(path)))
+                Assert.Equal("dead-parent", ParentId(before, Assert.Single(Search(before, new TermQuery("body", "needle")).ScoreDocs).DocId));
             writer.DeleteDocuments(new TermQuery("id", "dead-parent"));
             writer.Commit();
         }
@@ -73,19 +77,21 @@ public sealed class BlockJoinDeletionTests : IClassFixture<TestDirectoryFixture>
     [Fact(DisplayName = "Block Join: Boolean Child Query Ignores Deleted Children")]
     public void BooleanChildQuery_IgnoresDeletedChildren()
     {
+        var childQuery = new BooleanQuery.Builder()
+            .Add(new TermQuery("body", "needle"), Occur.Must)
+            .Add(new TermQuery("body", "marker"), Occur.Must)
+            .Build();
         string path = CreateIndexPath();
         using (var writer = CreateWriter(path))
         {
             writer.AddDocumentBlock([Child("dead-child", "needle marker"), Parent("parent-one")]);
             writer.Commit();
+            using (var before = new IndexSearcher(new MMapDirectory(path)))
+                Assert.Equal("parent-one", ParentId(before, Assert.Single(Search(before, childQuery).ScoreDocs).DocId));
             writer.DeleteDocuments(new TermQuery("id", "dead-child"));
             writer.Commit();
         }
 
-        var childQuery = new BooleanQuery.Builder()
-            .Add(new TermQuery("body", "needle"), Occur.Must)
-            .Add(new TermQuery("body", "marker"), Occur.Must)
-            .Build();
         using var searcher = new IndexSearcher(new MMapDirectory(path));
         Assert.Equal(0, Search(searcher, childQuery).TotalHits);
     }
@@ -113,6 +119,9 @@ public sealed class BlockJoinDeletionTests : IClassFixture<TestDirectoryFixture>
         var retained = Search(searcher, new TermQuery("body", "liveterm"));
         Assert.Equal(1, retained.TotalHits);
         Assert.Equal("live-parent", ParentId(searcher, retained.ScoreDocs[0].DocId));
+        // The files hold the other block and nothing else.
+        var reader = Assert.Single(searcher.GetSegmentReaders());
+        Assert.Equal(["live-child", "live-parent"], Enumerable.Range(0, reader.MaxDoc).Select(document => searcher.GetStoredFields(document)["id"][0]));
     }
 
     [Fact(DisplayName = "Block Join: Retained Soft Deleted Parent Preserves Its Boundary")]
@@ -184,6 +193,9 @@ public sealed class BlockJoinDeletionTests : IClassFixture<TestDirectoryFixture>
         var retained = Search(searcher, new TermQuery("body", "liveterm"));
         Assert.Equal(1, retained.TotalHits);
         Assert.Equal("live-parent", ParentId(searcher, retained.ScoreDocs[0].DocId));
+        // The files hold the other block and nothing else.
+        var reader = Assert.Single(searcher.GetSegmentReaders());
+        Assert.Equal(["live-child", "live-parent"], Enumerable.Range(0, reader.MaxDoc).Select(document => searcher.GetStoredFields(document)["id"][0]));
     }
 
     [Fact(DisplayName = "Block Join: Hard Deleted Parent Cannot Reparent Children In Later Merges")]
