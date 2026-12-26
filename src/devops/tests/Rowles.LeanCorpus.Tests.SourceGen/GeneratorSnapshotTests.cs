@@ -1,3 +1,6 @@
+using Rowles.LeanCorpus.Index.Indexer;
+using Rowles.LeanCorpus.Document.Fields;
+using Rowles.LeanCorpus.Document;
 using System.Linq;
 using Xunit;
 
@@ -46,12 +49,19 @@ public sealed class GeneratorSnapshotTests
                 [LeanString("id", Required = true)] public required string Id { get; init; }
                 [LeanText("body")] public string? Body { get; init; }
             }
+            public static class Try
+            {
+                public static global::Rowles.LeanCorpus.Document.LeanDocument WithBody() => ArticleIndex.ToDocument(new Article { Id = "a", Body = "moors" });
+                public static global::Rowles.LeanCorpus.Document.LeanDocument WithoutBody() => ArticleIndex.ToDocument(new Article { Id = "a" });
+            }
             """;
         var result = GeneratorTestHarness.Run(source);
         Assert.Empty(result.GeneratorDiagnostics);
         var src = result.CombinedSource;
         Assert.Contains("if (value.Body is not null)", src);
         Assert.Contains("new TextField(Fields.Body.Name, value.Body, true)", src);
+        Assert.Equal(["id=a", "body=moors"], Values(result.Try<LeanDocument>("WithBody")));
+        Assert.Equal(["id=a"], Values(result.Try<LeanDocument>("WithoutBody")));
     }
 
     [Fact]
@@ -67,12 +77,19 @@ public sealed class GeneratorSnapshotTests
                 [LeanString("id", Required = true)] public required string Id { get; init; }
                 [LeanText("tag")] public IReadOnlyList<string>? Tags { get; init; }
             }
+            public static class Try
+            {
+                public static global::Rowles.LeanCorpus.Document.LeanDocument Two() => BagIndex.ToDocument(new Bag { Id = "a", Tags = ["red", "blue"] });
+                public static global::Rowles.LeanCorpus.Document.LeanDocument None() => BagIndex.ToDocument(new Bag { Id = "a" });
+            }
             """;
         var result = GeneratorTestHarness.Run(source);
         Assert.Empty(result.GeneratorDiagnostics);
         var src = result.CombinedSource;
         Assert.Contains("foreach (var s in value.Tags)", src);
         Assert.Contains("new TextField(Fields.Tags.Name, s, true)", src);
+        Assert.Equal(["id=a", "tag=red", "tag=blue"], Values(result.Try<LeanDocument>("Two")));
+        Assert.Equal(["id=a"], Values(result.Try<LeanDocument>("None")));
     }
 
     [Fact]
@@ -89,10 +106,15 @@ public sealed class GeneratorSnapshotTests
                 [LeanString("id", Required = true)] public required string Id { get; init; }
                 [LeanNumeric("at", Encoding = LeanNumericEncoding.UnixMilliseconds)] public DateTimeOffset At { get; init; }
             }
+            public static class Try
+            {
+                public static global::Rowles.LeanCorpus.Document.LeanDocument Map() => EventIndex.ToDocument(new Event { Id = "a", At = new DateTimeOffset(2026, 12, 26, 1, 0, 0, TimeSpan.FromHours(1)) });
+            }
             """;
         var result = GeneratorTestHarness.Run(source);
         Assert.Empty(result.GeneratorDiagnostics);
         Assert.Contains("LeanNumericEncoders.ToUnixMilliseconds(value.At)", result.CombinedSource);
+        Assert.Equal(["id=a", "at=1798243200000"], Values(result.Try<LeanDocument>("Map")));
     }
 
     [Fact]
@@ -107,12 +129,20 @@ public sealed class GeneratorSnapshotTests
                 [LeanString("id", Required = true)] public required string Id { get; init; }
                 [LeanText("title")] public string? Title { get; init; }
             }
+            public static class Try
+            {
+                public static global::Rowles.LeanCorpus.Index.Indexer.IndexSchema Schema() => ProductIndex.CreateSchema();
+            }
             """;
         var result = GeneratorTestHarness.Run(source);
         var src = result.CombinedSource;
         Assert.Contains("schema.Add(new FieldMapping(\"id\", FieldType.String)", src);
         Assert.Contains("schema.Add(new FieldMapping(\"title\", FieldType.Text)", src);
         Assert.Contains("IsRequired = true", src);
+        var schema = result.Try<IndexSchema>("Schema");
+        Assert.Equal(
+            [("id", FieldType.String, true), ("title", FieldType.Text, false)],
+            schema.Mappings.Values.Select(static field => (field.Name, field.FieldType, field.IsRequired)).Order());
     }
 
     [Fact]
@@ -126,11 +156,18 @@ public sealed class GeneratorSnapshotTests
             {
                 [LeanString("id", Required = true)] public required string Id { get; init; }
             }
+            public static class Try
+            {
+                public static global::Rowles.LeanCorpus.Index.Indexer.IndexSchema Schema() => ProductIndex.CreateSchema();
+                public static global::Rowles.LeanCorpus.Index.Indexer.IndexSchema Strict() => ProductIndex.CreateSchema(strict: true);
+            }
             """;
         var result = GeneratorTestHarness.Run(source);
         Assert.Empty(result.GeneratorDiagnostics);
         Assert.Empty(result.CompilationErrors);
         Assert.Contains("public static IndexSchema CreateSchema(bool strict = false)", result.CombinedSource);
+        Assert.False(result.Try<IndexSchema>("Schema").StrictMode);
+        Assert.True(result.Try<IndexSchema>("Strict").StrictMode);
     }
 
     [Fact]
@@ -207,11 +244,32 @@ public sealed class GeneratorSnapshotTests
                 [LeanString("id", Required = true)] public required string Id { get; init; }
                 [LeanVector("embedding", Dimension = 3)] public float[]? Embedding { get; init; }
             }
+            public static class Try
+            {
+                public static global::Rowles.LeanCorpus.Document.LeanDocument Fits() => VectorDocIndex.ToDocument(new VectorDoc { Id = "a", Embedding = new float[3] });
+                public static global::Rowles.LeanCorpus.Document.LeanDocument Short() => VectorDocIndex.ToDocument(new VectorDoc { Id = "a", Embedding = new float[2] });
+                public static object Read() => VectorDocIndex.FromStoredDocument(global::Rowles.LeanCorpus.Mapping.StoredDocument.Empty);
+            }
             """;
         var result = GeneratorTestHarness.Run(source);
         Assert.Contains(result.GeneratorDiagnostics, d => d.Id == "LCGEN004");
         Assert.Empty(result.CompilationErrors);
         Assert.Contains("value.Embedding.Length != 3", result.CombinedSource);
         Assert.Contains("throw new NotSupportedException", result.CombinedSource);
+        Assert.Equal(3, Assert.IsType<VectorField>(result.Try<LeanDocument>("Fits").GetField("embedding")).Value.Length);
+        Assert.Contains("expected dimension 3", Assert.Throws<InvalidOperationException>(() => result.Try<LeanDocument>("Short")).Message, StringComparison.Ordinal);
+        Assert.Throws<NotSupportedException>(() => result.Try<object>("Read"));
     }
+
+    /// <summary>The fields of a document in order, as name and value.</summary>
+    internal static string[] Values(LeanDocument document)
+        => [.. document.Fields.Select(static field => field.Name + "=" + field switch
+        {
+            StringField value => value.Value,
+            TextField value => value.Value,
+            NumericField value => value.Value.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+            Int64Field value => value.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            StoredField value => value.Value,
+            _ => field.GetType().Name,
+        })];
 }

@@ -44,25 +44,11 @@ public sealed class CommandLineContractTests
         var exitCode = root.Parse(["--help"]).Invoke(new InvocationConfiguration { Output = output, Error = error });
 
         Assert.Equal(0, exitCode);
-        Assert.Contains("build", output.ToString(), StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("clean", output.ToString(), StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("server", output.ToString(), StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("report", output.ToString(), StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("pack", output.ToString(), StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("distribute", output.ToString(), StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("data", output.ToString(), StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("dataforge", output.ToString(), StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("fixtures", output.ToString(), StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("corpus", output.ToString(), StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("benchmark", output.ToString(), StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("docs", output.ToString(), StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("ui", output.ToString(), StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("test", output.ToString(), StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("aot", output.ToString(), StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("stryker", output.ToString(), StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("lexicon", output.ToString(), StringComparison.OrdinalIgnoreCase);
-        var helpLines = output.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
-        Assert.Contains(helpLines, line => line.TrimStart().StartsWith("test ", StringComparison.OrdinalIgnoreCase));
+        string[] lines = output.ToString().Split(Environment.NewLine);
+        Assert.Equal(
+            ["build", "clean", "docs", "server", "report", "coverage", "pack", "distribute", "data", "fixtures", "corpus", "dataforge", "diagnostics",
+                "benchmark", "ui", "config", "test", "aot", "snowball", "ci", "stryker", "lexicon", "lab"],
+            lines.SkipWhile(static line => line != "Commands:").Skip(1).Where(static line => line.Length > 0).Select(static line => line.Trim().Split(' ')[0]));
         Assert.Empty(error.ToString());
         Assert.Empty(handler.Calls);
     }
@@ -84,7 +70,7 @@ public sealed class CommandLineContractTests
     }
 
     [Fact]
-    public void VersionDoesNotRequireRepositoryOrSdkDiscovery()
+    public void VersionPrintsTheToolVersionWithoutCallingACommand()
     {
         var output = new StringWriter();
         var error = new StringWriter();
@@ -93,7 +79,9 @@ public sealed class CommandLineContractTests
         var exitCode = CommandLineApplication.Run(["--version"], output, error, handler);
 
         Assert.Equal(0, exitCode);
-        Assert.False(string.IsNullOrWhiteSpace(output.ToString()));
+        Assert.Equal(
+            System.Reflection.CustomAttributeExtensions.GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(System.Reflection.Assembly.GetEntryAssembly()!)!.InformationalVersion,
+            output.ToString().Trim());
         Assert.Empty(error.ToString());
         Assert.Empty(handler.Calls);
     }
@@ -125,6 +113,10 @@ public sealed class CommandLineContractTests
         Assert.Equal(0, exitCode);
         Assert.Equal(new DocsCommandOptions("prepare", true, true),
             Assert.IsType<DocsCommandOptions>(Assert.Single(handler.Calls)));
+
+        handler.Calls.Clear();
+        Assert.Equal(0, Invoke(["docs"], handler));
+        Assert.Equal(new DocsCommandOptions("build", false, false), Assert.IsType<DocsCommandOptions>(Assert.Single(handler.Calls)));
     }
 
     [Fact]
@@ -208,6 +200,11 @@ public sealed class CommandLineContractTests
 
         Assert.Equal(0, exitCode);
         Assert.Equal(new ReportCommandOptions("all", 10, null, false, false), Assert.IsType<ReportCommandOptions>(Assert.Single(handler.Calls)));
+
+        // A path where there is nothing goes to the command as it is.
+        handler.Calls.Clear();
+        Assert.Equal(0, Invoke(["--repo", MissingCheckout, "report"], handler));
+        Assert.Equal(new ReportCommandOptions("all", 10, null, false, false, MissingCheckout), Assert.IsType<ReportCommandOptions>(Assert.Single(handler.Calls)));
     }
 
     [Fact]
@@ -326,6 +323,11 @@ public sealed class CommandLineContractTests
 
         Assert.Equal(new HistoricalFixturesCommandOptions("3.1.1", "sparse-hnsw", false,
             "/tmp/nuget-feed", outputDirectory, repository, LegacyRoute: true),
+            Assert.IsType<HistoricalFixturesCommandOptions>(Assert.Single(handler.Calls)));
+
+        handler.Calls.Clear();
+        Assert.Equal(0, Invoke(["data", "fixtures", "--list"], handler));
+        Assert.Equal(new HistoricalFixturesCommandOptions(null, null, true, "https://api.nuget.org/v3/index.json", null, LegacyRoute: true),
             Assert.IsType<HistoricalFixturesCommandOptions>(Assert.Single(handler.Calls)));
     }
 
@@ -471,7 +473,8 @@ public sealed class CommandLineContractTests
     [Theory]
     [InlineData(new[] { "dataforge", "qualify", "--help" }, "--reference-path")]
     [InlineData(new[] { "dataforge", "reference", "--help" }, "download")]
-    [InlineData(new[] { "dataforge", "reference", "verify", "--help" }, "-ReferencePath")]
+    [InlineData(new[] { "dataforge", "reference", "verify", "--help" }, "Usage: devops dataforge reference verify [-Tier <20k|500k>] [-ReferencePath <path>]")]
+    [InlineData(new[] { "dataforge", "reference", "download", "--help" }, "Usage: devops dataforge reference download [-Cache <path>] [-Force]")]
     [InlineData(new[] { "dataforge", "generate", "--help" }, "-Profile")]
     [InlineData(new[] { "dataforge", "generate", "--help" }, "Anisotropic")]
     [InlineData(new[] { "dataforge", "profiles", "--help" }, "-Json")]
@@ -561,7 +564,7 @@ public sealed class CommandLineContractTests
     }
 
     [Fact]
-    public void DataForgeUnsupportedHelpOptionsFailQuicklyWithGuidance()
+    public void DataForgeUnsupportedHelpOptionsFailWithGuidance()
     {
         var error = new StringWriter();
         var handler = new RecordingCommandHandler();
@@ -570,7 +573,7 @@ public sealed class CommandLineContractTests
             new StringWriter(), error, handler);
 
         Assert.Equal(2, exitCode);
-        Assert.Contains("help", error.ToString(), StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("Help options do not accept trailing arguments. Use 'devops dataforge --help' for usage.", error.ToString().Trim());
         Assert.Empty(handler.Calls);
     }
 
@@ -598,21 +601,23 @@ public sealed class CommandLineContractTests
         var handler = new RecordingCommandHandler();
 
         Assert.Equal(0, Invoke(["benchmark", "remote", "-Remote", "jordan@bench", "-RemotePath", "/srv/repo",
-            "-Branch", "main", "-SessionName", "nightly", "-BenchmarkArgs", "--suite query --filter '*Term Query*'"], handler));
+            "-Branch", "main", "-SessionName", "nightly", "-BenchmarkArgs", "--suite query --filter '*Term Query*' --job \"Short 'Run'\" a\\ b"], handler));
 
         var actual = Assert.IsType<BenchmarkRemoteCommandOptions>(Assert.Single(handler.Calls));
         Assert.Equal("start", actual.Action);
-        Assert.Equal(["--suite", "query", "--filter", "*Term Query*"], actual.BenchmarkArguments);
+        Assert.Equal(["--suite", "query", "--filter", "*Term Query*", "--job", "Short 'Run'", "a b"], actual.BenchmarkArguments);
         Assert.Equal("nightly", actual.SessionName);
     }
 
-    [Fact]
-    public void RemoteBenchmarkStatusRequiresAValidRunIdentityBeforeDispatch()
+    [Theory]
+    [InlineData("bad-id")]
+    [InlineData("00000000-0000-0000-0000-000000000000")]
+    public void RemoteBenchmarkStatusRequiresAValidRunIdentityBeforeDispatch(string runId)
     {
         var handler = new RecordingCommandHandler();
         var error = new StringWriter();
 
-        var exitCode = CommandLineApplication.Run(["benchmark", "remote", "status", "--run-id", "bad-id"], new StringWriter(), error, handler);
+        var exitCode = CommandLineApplication.Run(["benchmark", "remote", "status", "--run-id", runId], new StringWriter(), error, handler);
 
         Assert.Equal(2, exitCode);
         Assert.Contains("not a valid remote benchmark run id", error.ToString(), StringComparison.Ordinal);
@@ -1036,11 +1041,17 @@ public sealed class CommandLineContractTests
         var exitCode = CommandLineApplication.Run(["--repo", checkout.RepositoryRoot, "config"], output, error, handler);
 
         Assert.Equal(0, exitCode);
-        Assert.Contains(checkout.RepositoryRoot, output.ToString(), StringComparison.Ordinal);
-        Assert.Contains("Configuration: .config/devops", output.ToString(), StringComparison.Ordinal);
-        Assert.Contains("Test suites:", output.ToString(), StringComparison.Ordinal);
-        Assert.Contains("Benchmark strategies:", output.ToString(), StringComparison.Ordinal);
-        Assert.Contains("Frameworks:", output.ToString(), StringComparison.Ordinal);
+        string[] lines = output.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(
+            ["LeanCorpus DevOps configuration", "Checkout", "Configuration", "Files", "Test suites", "Benchmark suites", "Benchmark projects",
+                "Benchmark strategies", "Default dataset", "Frameworks"],
+            lines.Select(static line => line.Split(':')[0]));
+        Assert.Equal($"Checkout: {checkout.RepositoryRoot}", lines[1]);
+        Assert.Equal("Configuration: .config/devops", lines[2]);
+        // The names of the files, not what is in them.
+        Assert.Equal(
+            Directory.GetFiles(Path.Combine(checkout.RepositoryRoot, ".config", "devops"), "*.json").Select(static file => Path.GetFileName(file)).Order(StringComparer.Ordinal),
+            lines[3]["Files: ".Length..].Split(", ").Order(StringComparer.Ordinal));
         Assert.DoesNotContain("\u001b[", output.ToString(), StringComparison.Ordinal);
         Assert.Empty(error.ToString());
     }
@@ -1110,7 +1121,8 @@ public sealed class CommandLineContractTests
 
         Assert.Equal(0, exitCode);
         Assert.Contains("solution inventory is valid", output.ToString(), StringComparison.Ordinal);
-        Assert.Contains("11 filter(s)", output.ToString(), StringComparison.Ordinal);
+        int projects = System.Xml.Linq.XDocument.Load(Path.Combine(checkout.RepositoryRoot, "src", "Rowles.LeanCorpus.slnx")).Descendants("Project").Count();
+        Assert.Contains($"({projects} tracked project(s), {projects} master entries, 11 filter(s))", output.ToString(), StringComparison.Ordinal);
         Assert.Empty(error.ToString());
     }
 
@@ -1146,7 +1158,10 @@ public sealed class CommandLineContractTests
         var exitCode = handler.Diagnostics(new DiagnosticsCommandOptions(["ps"]));
 
         Assert.Equal(0, exitCode);
-        Assert.Contains(Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture), output.ToString(), StringComparison.Ordinal);
+        string[] lines = output.ToString().Split(Environment.NewLine);
+        using var current = System.Diagnostics.Process.GetCurrentProcess();
+        Assert.Equal("Id\tProcessName", lines[0]);
+        Assert.Contains(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{current.Id}\t{current.ProcessName}"), lines);
         Assert.Empty(error.ToString());
     }
 
@@ -1254,6 +1269,8 @@ public sealed class CommandLineContractTests
 
         Assert.Equal(new UiCommandOptions(repository), Assert.IsType<UiCommandOptions>(Assert.Single(handler.Calls)));
     }
+
+    private static readonly string MissingCheckout = Path.Combine(Path.GetTempPath(), "no LeanCorpus checkout here");
 
     private static int Invoke(string[] args, RecordingCommandHandler handler)
         => CommandLineApplication.Run(args, TextWriter.Null, TextWriter.Null, handler);

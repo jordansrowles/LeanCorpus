@@ -98,12 +98,14 @@ public sealed class ProviderIntegrationTests
     public async Task DisposingOneTenantReleasesItsWriterWhileAnotherTenantRemainsOpen()
     {
         await using var first = new ProviderFixture();
-        await using var second = new ProviderFixture();
+        await using var second = new ProviderFixture(beside: first);
         Assert.True(await first.Indexes.CreateAsync(first.Profile));
         Assert.True(await second.Indexes.CreateAsync(second.Profile));
         string firstPath = first.Paths.Resolve(first.Profile.IndexFullName).IndexDirectory;
 
+        Guid runtime = Assert.Single(second.Handles.GetDiagnostics().RuntimeIds);
         await first.Handles.DisposeAsync();
+        Assert.Equal(runtime, Assert.Single(second.Handles.GetDiagnostics().RuntimeIds));
 
         using (var directory = new MMapDirectory(firstPath))
         using (var reopened = new IndexWriter(directory, new IndexWriterConfig()))
@@ -262,6 +264,8 @@ public sealed class ProviderIntegrationTests
         Assert.True(await fixture.Documents.AddOrUpdateDocumentsAsync(fixture.Profile, [Article("first", "coastline")]));
         await fixture.Documents.SetLastTaskIdAsync(fixture.Profile, 1);
         await fixture.RestartAsync();
+        var before = SegmentFiles().ToDictionary(static file => file, File.ReadAllBytes);
+        Assert.NotEmpty(before);
         // Simulates a lost schema rename after the commit, which directory sync makes a power-loss case only.
         await File.WriteAllBytesAsync(paths.SchemaPath, initial, TestContext.Current.CancellationToken);
 
@@ -271,6 +275,12 @@ public sealed class ProviderIntegrationTests
         Assert.Equal(["first", "second"],
             (await fixture.Search.SearchAsync(fixture.Profile, "coastline", 0, 10)).ContentItemIds.Order(StringComparer.Ordinal));
         Assert.Equal(1, await fixture.Documents.GetLastTaskIdAsync(fixture.Profile));
+        // The first document is where it was: nothing removed it and wrote it again.
+        foreach (var (file, content) in before)
+            Assert.Equal(content, await File.ReadAllBytesAsync(file, TestContext.Current.CancellationToken));
+        Assert.Single(SegmentFiles().Except(before.Keys).Select(static file => Path.GetFileName(file).Split('.')[0]).Distinct());
+
+        string[] SegmentFiles() => Directory.GetFiles(paths.IndexDirectory, "seg_*");
     }
 
     [Fact]
@@ -369,8 +379,7 @@ public sealed class ProviderIntegrationTests
         await using var fixture = new ProviderFixture();
         await using var replacementHandles = new LeanCorpusIndexHandleCache(fixture.Paths, lifetime: null, manualRootLifetimeContext: fixture.RootHostContext);
         Assert.True(await fixture.Indexes.CreateAsync(fixture.Profile));
-
-        await fixture.Handles.DisposeAsync();
+        Guid runtime = Assert.Single(fixture.Handles.GetDiagnostics().RuntimeIds);
 
         var indexes = new LeanCorpusIndexManager(fixture.Paths, replacementHandles, fixture.Schemas, fixture.Failures,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<LeanCorpusIndexManager>.Instance);
@@ -379,8 +388,15 @@ public sealed class ProviderIntegrationTests
         var search = new LeanCorpusSearchService(fixture.Paths, replacementHandles, fixture.Schemas, new LeanCorpusSearchCompiler(),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<LeanCorpusSearchService>.Instance);
 
+        // Both shells use one open index, and it stays open when the old shell goes.
+        Assert.True(await documents.AddOrUpdateDocumentsAsync(fixture.Profile, [Article("both-shells", "written while both shells run")]));
+        Assert.Equal(runtime, Assert.Single(replacementHandles.GetDiagnostics().RuntimeIds));
+        Assert.Equal("both-shells", Assert.Single((await fixture.Search.SearchAsync(fixture.Profile, "both shells", 0, 10)).ContentItemIds));
+        await fixture.Handles.DisposeAsync();
+
         Assert.True(await indexes.ExistsAsync(fixture.Profile.IndexFullName));
         Assert.True(await documents.AddOrUpdateDocumentsAsync(fixture.Profile, [Article("shell-reload", "reloaded shell writer") ]));
+        Assert.Equal(runtime, Assert.Single(replacementHandles.GetDiagnostics().RuntimeIds));
         Assert.Equal("shell-reload", Assert.Single((await search.SearchAsync(fixture.Profile, "shell writer", 0, 10)).ContentItemIds));
     }
 
@@ -443,6 +459,7 @@ public sealed class ProviderIntegrationTests
             [Article("r2", "replay after uncommitted write")]));
         Assert.Equal(0, await fixture.Documents.GetLastTaskIdAsync(fixture.Profile));
         await fixture.RestartAsync();
+        Assert.Empty((await fixture.Search.SearchAsync(fixture.Profile, "uncommitted write", 0, 10)).ContentItemIds);
 
         Assert.True(await fixture.Documents.AddOrUpdateDocumentsAsync(fixture.Profile,
             [Article("r2", "replay after uncommitted write")]));
@@ -491,8 +508,24 @@ public sealed class ProviderIntegrationTests
         Assert.True(await fixture.Documents.AddOrUpdateDocumentsAsync(fixture.Profile,
             [Article("r6", "durable before cursor publication")]));
 
+        // At the moment the cursor is published, the files of the index already have the document.
+        var committed = new List<int>();
+        string index = fixture.Paths.Resolve(fixture.Profile.IndexFullName).IndexDirectory;
+        fixture.Failures.Reached = point =>
+        {
+            if (point != LeanCorpusFailurePoint.AfterCursorPublish)
+                return;
+            string copy = index + ".copy";
+            Directory.CreateDirectory(copy);
+            foreach (string file in Directory.GetFiles(index).Where(static file => !file.EndsWith(".lock", StringComparison.Ordinal)))
+                File.Copy(file, Path.Combine(copy, Path.GetFileName(file)));
+            using var directory = new MMapDirectory(copy);
+            using var searcher = new Rowles.LeanCorpus.Search.Searcher.IndexSearcher(directory);
+            committed.Add(searcher.Count(new Rowles.LeanCorpus.Search.Queries.MatchAllDocsQuery()));
+        };
         fixture.Failures.Point = LeanCorpusFailurePoint.AfterCursorPublish;
         await Assert.ThrowsAsync<IOException>(() => fixture.Documents.SetLastTaskIdAsync(fixture.Profile, 22));
+        Assert.Equal([1], committed);
         Assert.Equal(22, await fixture.Documents.GetLastTaskIdAsync(fixture.Profile));
         Assert.Equal("r6", Assert.Single((await fixture.Search.SearchAsync(fixture.Profile, "durable cursor", 0, 10)).ContentItemIds));
     }
@@ -511,6 +544,8 @@ public sealed class ProviderIntegrationTests
         Assert.False(await fixture.Documents.DeleteDocumentsAsync(fixture.Profile, ["safe"]));
         Assert.False(await fixture.Documents.DeleteAllDocumentsAsync(fixture.Profile));
         await Assert.ThrowsAsync<InvalidDataException>(() => fixture.Documents.GetLastTaskIdAsync(fixture.Profile));
+        await Assert.ThrowsAsync<InvalidDataException>(() => fixture.Documents.SetLastTaskIdAsync(fixture.Profile, 5));
+        Assert.Equal("{", await File.ReadAllTextAsync(fixture.Paths.Resolve(fixture.Profile.IndexFullName).StatePath, TestContext.Current.CancellationToken));
         Assert.Equal("safe", Assert.Single((await fixture.Search.SearchAsync(fixture.Profile, "preserve existing", 0, 10)).ContentItemIds));
 
         Assert.True(await fixture.Indexes.RebuildAsync(fixture.Profile));
@@ -533,6 +568,8 @@ public sealed class ProviderIntegrationTests
         Assert.True(await fixture.Documents.AddOrUpdateDocumentsAsync(fixture.Profile,
             [Article("missing-cursor", "replay from initial task") ]));
         Assert.Equal(1, (await fixture.Search.SearchAsync(fixture.Profile, "initial task", 0, 10)).TotalCount);
+        // One document in the index too, not two that the search shows as one.
+        Assert.Equal(["missing-cursor"], await fixture.SearchCompiledAsync(new Rowles.LeanCorpus.Search.Queries.MatchAllDocsQuery(), 10));
     }
 
     [Fact]
@@ -582,6 +619,7 @@ public sealed class ProviderIntegrationTests
     {
         await using var fixture = new ProviderFixture();
         Assert.True(await fixture.Indexes.CreateAsync(fixture.Profile));
+        Assert.True(await fixture.Documents.AddOrUpdateDocumentsAsync(fixture.Profile, [Article("kept", "not rebuilt")]));
         var distributedLock = new RefusingDistributedLock();
         var indexes = new LeanCorpusIndexManager(fixture.Paths, fixture.Handles, fixture.Schemas, fixture.Failures,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<LeanCorpusIndexManager>.Instance, distributedLock);
@@ -589,6 +627,7 @@ public sealed class ProviderIntegrationTests
         Assert.False(await indexes.RebuildAsync(fixture.Profile));
         Assert.Equal($"LeanCorpusRebuild-{fixture.Profile.Id}", distributedLock.LastKey);
         Assert.True(await fixture.Indexes.ExistsAsync(fixture.Profile.IndexFullName));
+        Assert.Equal("kept", Assert.Single((await fixture.Search.SearchAsync(fixture.Profile, "rebuilt", 0, 10)).ContentItemIds));
     }
 
     [Fact]

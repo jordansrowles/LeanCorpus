@@ -1,4 +1,5 @@
-﻿using System.Linq;
+﻿using Rowles.LeanCorpus.Linq;
+using System.Linq;
 using Xunit;
 using Rowles.LeanCorpus.Analysis;
 using Rowles.LeanCorpus.Analysis.Analysers;
@@ -563,6 +564,13 @@ public class AnalysisSmokeTests
         dd.Apply("\u0661\u0662\u0663".AsSpan(), 0, 3, Token.DefaultType, 1, null, sink);
         Assert.True(sink.Tokens.Count == 1 && sink.Tokens[0].Text == "123",
             $"DecimalDigitFilter expected '123', got '{(sink.Tokens.Count > 0 ? sink.Tokens[0].Text : "null")}'");
+        // Every decimal digit of every script.
+        char[] digits = [.. Enumerable.Range(0, 0x10000).Select(static value => (char)value)
+            .Where(static value => char.GetUnicodeCategory(value) == System.Globalization.UnicodeCategory.DecimalDigitNumber)];
+        Assert.True(digits.Length > 300);
+        sink.Tokens.Clear();
+        dd.Apply(digits, 0, digits.Length, Token.DefaultType, 1, null, sink);
+        Assert.Equal(string.Concat(digits.Select(static digit => (int)char.GetNumericValue(digit))), Assert.Single(sink.Tokens).Text);
     }
 
     [Fact]
@@ -667,6 +675,12 @@ public class AnalysisSmokeTests
         Assert.True(!lexicon.Contains("flying"), "KStemLexicon should not contain 'flying'");
         Assert.True(lexicon.ContainsPreLowered("run"), "KStemLexicon.ContainsPreLowered should find 'run'");
         Assert.True(lexicon.Contains("JUMP".AsSpan()), "KStemLexicon span lookup should find 'JUMP'");
+        foreach (string word in new[] { "run", "walk", "jump", "swim" })
+        {
+            Assert.True(lexicon.Contains(word), word);
+            Assert.True(lexicon.ContainsPreLowered(word), word);
+            Assert.True(lexicon.Contains(word.AsSpan()), word);
+        }
     }
 
     [Fact]
@@ -814,6 +828,7 @@ public class AnalysisSmokeTests
         Assert.True(doc.GetField("id") is not null, "JsonDocumentMapper: id field missing");
         Assert.True(doc.GetField("title") is not null, "JsonDocumentMapper: title field missing");
         Assert.True(doc.GetField("price") is not null, "JsonDocumentMapper: price field missing");
+        Assert.Equal(["id=abc", "title=Hello", "price=9.99"], Values(doc));
     }
 
     [Fact]
@@ -822,6 +837,7 @@ public class AnalysisSmokeTests
         var doc = JsonDocumentMapper.FromJsonString(
             """{"a":{"b":"nested"}}""");
         Assert.True(doc.GetField("a.b") is not null, "JsonDocumentMapper: nested a.b field missing");
+        Assert.Equal(["a.b=nested"], Values(doc));
     }
 
     [Fact]
@@ -837,6 +853,7 @@ public class AnalysisSmokeTests
     {
         var doc = JsonDocumentMapper.FromJsonString("{}");
         Assert.True(doc is not null, "JsonDocumentMapper: empty object produced null document");
+        Assert.Empty(doc!.Fields);
     }
 
     [Fact]
@@ -851,6 +868,8 @@ public class AnalysisSmokeTests
         var doc = JsonDocumentMapper.FromJson(jsonDoc.RootElement, options);
         Assert.True(doc.GetField("x_y") is not null,
             "JsonDocumentMapper: custom separator field 'x_y' missing");
+        Assert.Equal(["x_y=1"], Values(doc));
+        Assert.Throws<InvalidOperationException>(() => JsonDocumentMapper.FromJson(jsonDoc.RootElement, new JsonMappingOptions { MaxDepth = 1 }));
     }
 
     // =========================================================================
@@ -886,6 +905,14 @@ public class AnalysisSmokeTests
             $"DefaultMetricsCollector: CacheHits expected 2, got {snap.CacheHits}");
         Assert.True(snap.CacheMisses == 1,
             $"DefaultMetricsCollector: CacheMisses expected 1, got {snap.CacheMisses}");
+        m.RecordFlush(System.TimeSpan.FromMilliseconds(7));
+        m.RecordMerge(System.TimeSpan.FromMilliseconds(11), segmentsMerged: 3);
+        m.RecordMerge(System.TimeSpan.FromMilliseconds(13), segmentsMerged: 2);
+        m.RecordCommit(System.TimeSpan.FromMilliseconds(17));
+        snap = m.GetSnapshot();
+        Assert.Equal((1L, 7L), (snap.FlushCount, snap.FlushTotalMs));
+        Assert.Equal((2L, 5L, 24L), (snap.MergeCount, snap.MergeSegments, snap.MergeTotalMs));
+        Assert.Equal((1L, 17L), (snap.CommitCount, snap.CommitTotalMs));
     }
 
     [Fact]
@@ -993,5 +1020,19 @@ public class AnalysisSmokeTests
             "SourceGen: Fields.Title.Name mismatch");
         Assert.True(SmokeModelIndex.Fields.Count.Name == "count",
             "SourceGen: Fields.Count.Name mismatch");
+        Assert.Equal(
+            [("id", FieldType.String, true, true, true), ("title", FieldType.Text, true, true, false), ("count", FieldType.Int64, true, true, true)],
+            new IFieldDescriptor[] { SmokeModelIndex.Fields.Id, SmokeModelIndex.Fields.Title, SmokeModelIndex.Fields.Count }
+                .Select(static field => (field.Name, field.FieldType, field.IsStored, field.IsIndexed, field.IsRequired)));
     }
+
+    private static string[] Values(LeanDocument document)
+        => [.. document.Fields.Select(static field => field.Name + "=" + field switch
+        {
+            StringField value => value.Value,
+            TextField value => value.Value,
+            Rowles.LeanCorpus.Document.Fields.Int64Field value => value.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            NumericField value => value.Value.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+            _ => field.GetType().Name,
+        })];
 }

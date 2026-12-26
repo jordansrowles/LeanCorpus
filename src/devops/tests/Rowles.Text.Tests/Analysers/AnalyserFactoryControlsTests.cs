@@ -40,6 +40,8 @@ public sealed class AnalyserFactoryControlsTests
         // "und" is a German stop word, so "zwiebeln" carries its position gap.
         Assert.Equal([1, 2], tokens.Select(static token => token.PositionIncrement));
 
+        Assert.All(StopWords.German, static word => Assert.Empty(Analyse(AnalyserFactory.Create("de", null), word)));
+
         Assert.Equal(["tomat", "zwiebel"], Analyse(AnalyserFactory.Create("de"), "Tomaten und Zwiebeln").Select(static token => token.Text));
     }
 
@@ -72,15 +74,19 @@ public sealed class AnalyserFactoryControlsTests
         }
     }
 
-    [Fact]
-    public void CustomShareableStemmer_IsUsedForAnyLanguage()
+    [Theory]
+    [MemberData(nameof(Languages))]
+    public void CustomShareableStemmer_IsUsedForAnyLanguage(string language)
     {
-        var upper = new UpperCaseStemmer();
-        Assert.Equal(["TOMATEN"], Analyse(AnalyserFactory.Create("de", upper), "Tomaten").Select(static t => t.Text));
-        Assert.Equal(["CATS"], Analyse(AnalyserFactory.Create("en-GB", upper), "cats").Select(static t => t.Text));
+        string text = string.Join(' ', FingerprintCorpusLines().Where(row => row.Language == language).Select(static row => row.Line));
+        string[] expected = [.. Analyse(AnalyserFactory.Create(language, null), text).Select(static token => Reverse(token.Text))];
+        Assert.NotEmpty(expected);
 
-        var analyser = (IThreadLocalAnalyser)AnalyserFactory.Create("fr", upper);
-        Assert.Equal(["CHATS"], Analyse(analyser.CreateThreadLocalAnalyser(), "chats").Select(static t => t.Text));
+        var analyser = AnalyserFactory.Create(language, new ReversingStemmer());
+        Assert.Equal(expected, Analyse(analyser, text).Select(static token => token.Text));
+        Assert.Equal(expected, Analyse(((IThreadLocalAnalyser)analyser).CreateThreadLocalAnalyser(), text).Select(static token => token.Text));
+
+        static string Reverse(string word) => new([.. word.Reverse()]);
     }
 
     [Fact]
@@ -96,7 +102,10 @@ public sealed class AnalyserFactoryControlsTests
 
         // Every analysis runs on an owned copy, so the configured instance is never called.
         Assert.Equal(0, stemmer.Calls);
-        Assert.True(stemmer.Clones >= 2);
+        // One copy did the work of the first owner, another that of the second.
+        Assert.Equal([1, 2], AllCopies(stemmer).Select(static copy => copy.Calls).Where(static calls => calls > 0).Order());
+
+        static IEnumerable<CountingStemmer> AllCopies(CountingStemmer of) => of.Copies.SelectMany(static copy => AllCopies(copy).Prepend(copy));
     }
 
     [Fact]
@@ -155,7 +164,10 @@ public sealed class AnalyserFactoryControlsTests
         var languages = manifest.Where(static pair => pair.Value.Kind is null).ToDictionary(static pair => pair.Key, static pair => pair.Value);
         Assert.Equal(AnalyserFactory.SupportedLanguages.Order(StringComparer.Ordinal), languages.Keys.Order(StringComparer.Ordinal));
         foreach (var (code, entry) in languages)
+        {
             Assert.Equal($"rowles-analysis/{code}/{entry.Version}", AnalyserFactory.GetDefaultAnalysisId(code));
+            Assert.Equal($"rowles-analysis/{code}/{entry.Version}", AnalysisIdentity.Of(AnalyserFactory.Create(code)));
+        }
 
         // Built-in analysers outside the factory (ADR051) carry identities from the same manifest.
         Assert.Equal(BuiltInAnalysers.Keys.Order(StringComparer.Ordinal), manifest.Where(static pair => pair.Value.Kind == "analyser").Select(static pair => pair.Key).Order(StringComparer.Ordinal));
@@ -259,8 +271,10 @@ public sealed class AnalyserFactoryControlsTests
     {
         string[] added = ["ans", "aufs", "ins", "vom"];
         Assert.All(added, word => Assert.Contains(word, StopWords.German));
-        foreach (var code in AnalyserFactory.SupportedLanguages.Where(static code => code != "de"))
-            Assert.All(added.Where(static word => word != "ins"), word => Assert.DoesNotContain(word, StopWords.ForLanguage(code) ?? []));
+        Assert.All(added, static word => Assert.Equal(["de"], LanguagesWith(word)));
+
+        static IEnumerable<string> LanguagesWith(string word)
+            => AnalyserFactory.SupportedLanguages.Where(code => (StopWords.ForLanguage(code) ?? []).Contains(word)).Order(StringComparer.Ordinal);
     }
 
     /// <summary>The documented language table must name every language, its default stemmer and identity.</summary>
@@ -475,13 +489,14 @@ public sealed class AnalyserFactoryControlsTests
 
     private sealed record VersionEntry(string Version, string? Fingerprint, string? FingerprintVersion, string? Kind);
 
-    private sealed class UpperCaseStemmer : IShareableSpanStemmer
+    private sealed class ReversingStemmer : IShareableSpanStemmer
     {
         public int Stem(ReadOnlySpan<char> word, Span<char> output)
         {
             if (output.Length < word.Length)
                 return -1;
-            word.ToUpperInvariant(output);
+            word.CopyTo(output);
+            output[..word.Length].Reverse();
             return word.Length;
         }
     }
@@ -491,11 +506,14 @@ public sealed class AnalyserFactoryControlsTests
         public int Clones { get; private set; }
         public int Calls { get; private set; }
         public CountingStemmer? LastClone { get; private set; }
+        public List<CountingStemmer> Copies { get; } = [];
 
         public ISpanStemmer CreateThreadLocalStemmer()
         {
             Clones++;
-            return LastClone = new CountingStemmer();
+            LastClone = new CountingStemmer();
+            Copies.Add(LastClone);
+            return LastClone;
         }
 
         public int Stem(ReadOnlySpan<char> word, Span<char> output)
