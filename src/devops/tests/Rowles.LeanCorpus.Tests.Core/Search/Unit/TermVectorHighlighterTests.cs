@@ -13,42 +13,39 @@ public sealed class FieldQueryTests
     [Fact]
     public void Constructor_TermQuery_FlattensSingleTerm()
     {
-        var query = new TermQuery("title", "corpus");
-        var fq = new FieldQuery(query);
+        var fq = new FieldQuery(new TermQuery("title", "corpus"));
 
         Assert.True(fq.HasField("title"));
-        Assert.Contains("corpus", fq.GetTerms("title"));
+        Assert.Equal(["title"], fq.Fields);
+        Assert.Equal(["corpus"], fq.GetTerms("title"));
         Assert.Null(fq.GetPhrasePositions("title", "corpus"));
     }
 
     [Fact]
     public void GetPhrasePositions_ReturnsNullForNonPhraseTerm()
     {
-        var query = new TermQuery("body", "search");
-        var fq = new FieldQuery(query);
+        var fq = new FieldQuery(new TermQuery("body", "search"));
 
+        Assert.Equal(["search"], fq.GetTerms("body"));
         Assert.Null(fq.GetPhrasePositions("body", "search"));
     }
 
     [Fact]
     public void GetPhrasePositions_ReturnsPositionsForPhraseTerm()
     {
-        var query = new PhraseQuery("title", "hello", "world");
-        var fq = new FieldQuery(query);
+        var fq = new FieldQuery(new PhraseQuery("title", "hello", "world"));
 
-        Assert.True(fq.HasField("title"));
-        Assert.NotNull(fq.GetPhrasePositions("title", "hello"));
-        Assert.Contains(0, fq.GetPhrasePositions("title", "hello")!);
-        Assert.NotNull(fq.GetPhrasePositions("title", "world"));
-        Assert.Contains(1, fq.GetPhrasePositions("title", "world")!);
+        Assert.Equal(["title"], fq.Fields);
+        Assert.Equal([0], fq.GetPhrasePositions("title", "hello")!.ToArray());
+        Assert.Equal([1], fq.GetPhrasePositions("title", "world")!.ToArray());
     }
 
     [Fact]
     public void HasField_ReturnsFalseForUnknownField()
     {
-        var query = new TermQuery("title", "corpus");
-        var fq = new FieldQuery(query);
+        var fq = new FieldQuery(new TermQuery("title", "corpus"));
 
+        Assert.True(fq.HasField("title"));
         Assert.False(fq.HasField("body"));
     }
 
@@ -59,11 +56,8 @@ public sealed class FieldQueryTests
             .Add(new TermQuery("title", "corpus"), Occur.Must)
             .Add(new TermQuery("body", "search"), Occur.Should)
             .Build();
-        var fq = new FieldQuery(bq);
 
-        var fields = fq.Fields.ToList();
-        Assert.Contains("title", fields);
-        Assert.Contains("body", fields);
+        Assert.Equal(["body", "title"], new FieldQuery(bq).Fields.Order());
     }
 
     [Fact]
@@ -88,20 +82,17 @@ public sealed class FieldQueryTests
             .Freeze();
         var fq = new FieldQuery(dmq);
 
-        var terms = fq.GetTerms("title");
-        Assert.Contains("corpus", terms);
-        Assert.Contains("search", terms);
+        Assert.Equal(["title"], fq.Fields);
+        Assert.Equal(["corpus", "search"], fq.GetTerms("title").Order());
     }
 
     [Fact]
     public void Flatten_ConstantScore_DelegatesToInner()
     {
-        var inner = new TermQuery("title", "corpus");
-        var csq = new ConstantScoreQuery(inner);
-        var fq = new FieldQuery(csq);
+        var fq = new FieldQuery(new ConstantScoreQuery(new TermQuery("title", "corpus")));
 
-        Assert.True(fq.HasField("title"));
-        Assert.Contains("corpus", fq.GetTerms("title"));
+        Assert.Equal(["title"], fq.Fields);
+        Assert.Equal(["corpus"], fq.GetTerms("title"));
     }
 
     [Fact]
@@ -154,15 +145,12 @@ public sealed class FieldQueryTests
     public void Flatten_MultiPhrase_PositionsWithAlternates()
     {
         // Slot 0: "hello" or "hi", Slot 1: "world" or "there"
-        var mpq = new MultiPhraseQuery("title",
-            [["hello", "hi"], ["world", "there"]]);
-        var fq = new FieldQuery(mpq);
+        var fq = new FieldQuery(new MultiPhraseQuery("title", [["hello", "hi"], ["world", "there"]]));
 
-        Assert.NotNull(fq.GetPhrasePositions("title", "hello"));
-        Assert.Contains(0, fq.GetPhrasePositions("title", "hello")!);
-        Assert.Contains(0, fq.GetPhrasePositions("title", "hi")!);
-        Assert.Contains(1, fq.GetPhrasePositions("title", "world")!);
-        Assert.Contains(1, fq.GetPhrasePositions("title", "there")!);
+        Assert.Equal([0], fq.GetPhrasePositions("title", "hello")!.ToArray());
+        Assert.Equal([0], fq.GetPhrasePositions("title", "hi")!.ToArray());
+        Assert.Equal([1], fq.GetPhrasePositions("title", "world")!.ToArray());
+        Assert.Equal([1], fq.GetPhrasePositions("title", "there")!.ToArray());
     }
 
     [Fact]
@@ -299,19 +287,17 @@ public sealed class TermVectorHighlighterTests
     [Fact]
     public void GetBestFragment_PhraseTerms_FilteredByAdjacency()
     {
-        // "search engine" as a phrase. Term vectors have both terms at adjacent positions.
+        // The first "search" stands alone; the second is followed by "engine".
         var termVectors = new List<TermVectorEntry>
         {
-            new("search", 1, [3], StartOffsets: [14], EndOffsets: [20]),
-            new("engine", 1, [4], StartOffsets: [21], EndOffsets: [27])
+            new("search", 2, [0, 3], StartOffsets: [0, 15], EndOffsets: [6, 21]),
+            new("engine", 1, [4], StartOffsets: [22], EndOffsets: [28])
         };
         var fq = new FieldQuery(new PhraseQuery("body", "search", "engine"));
 
-        string result = _highlighter.GetBestFragment("this is about search engine technology", fq, termVectors);
-
-        // Both terms are adjacent in the term vector → both highlighted.
-        Assert.Contains("<b>search</b>", result);
-        Assert.Contains("<b>engine</b>", result);
+        Assert.Equal(
+            "search the web <b>search</b> <b>engine</b>",
+            _highlighter.GetBestFragment("search the web search engine", fq, termVectors));
     }
 
     [Fact]
@@ -335,15 +321,18 @@ public sealed class TermVectorHighlighterTests
     [Fact]
     public void GetBestFragment_MultipleMatchesAtIdenticalOffsets_Deduplicates()
     {
+        // Two words of the query were indexed for the same piece of text, as synonyms are.
         var termVectors = new List<TermVectorEntry>
         {
-            new("the", 2, [0, 2], StartOffsets: [0, 8], EndOffsets: [3, 11])
+            new("car", 1, [1], StartOffsets: [4], EndOffsets: [7]),
+            new("motor", 1, [1], StartOffsets: [4], EndOffsets: [7])
         };
-        var fq = new FieldQuery(new TermQuery("body", "the"));
+        var fq = new FieldQuery(new BooleanQuery.Builder()
+            .Add(new TermQuery("body", "car"), Occur.Should)
+            .Add(new TermQuery("body", "motor"), Occur.Should)
+            .Build());
 
-        string result = _highlighter.GetBestFragment("the cat the dog", fq, termVectors);
-
-        Assert.Equal("<b>the</b> cat <b>the</b> dog", result);
+        Assert.Equal("the <b>car</b> park", _highlighter.GetBestFragment("the car park", fq, termVectors));
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Tests.Core.Fixtures;
 using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Document.Fields;
 using Rowles.LeanCorpus.Index;
@@ -42,65 +43,24 @@ public sealed class BooleanQueryStreamingTests : IClassFixture<TestDirectoryFixt
         return builder.Build();
     }
 
-    /// <summary>
-    /// Verifies the Must: Single Clause Returns Matching Docs scenario.
-    /// </summary>
     [Fact(DisplayName = "Must: Single Clause Returns Matching Docs")]
     public void Must_SingleClause_ReturnsMatchingDocs()
     {
-        var dir = new MMapDirectory(SubDir("bool_stream_single_must"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var index = SearchIndex.OfTexts("alpha beta", "gamma delta", "alpha gamma");
 
-        var texts = new[] { "alpha beta", "gamma delta", "alpha gamma" };
-        foreach (var text in texts)
-        {
-            var doc = new LeanDocument();
-            doc.Add(new TextField("body", text));
-            writer.AddDocument(doc);
-        }
-        writer.Commit();
-
-        using var searcher = new IndexSearcher(dir);
-        var query = BuildBooleanQuery(
-            (new TermQuery("body", "alpha"), Occur.Must));
-        var results = searcher.Search(query, 10, TestContext.Current.CancellationToken);
-
-        Assert.Equal(2, results.TotalHits);
+        index.AssertFinds(BuildBooleanQuery(
+            (new TermQuery("body", "alpha"), Occur.Must)), 0, 2);
     }
 
-    /// <summary>
-    /// Verifies the Must: Three Terms Intersects All scenario.
-    /// </summary>
     [Fact(DisplayName = "Must: Three Terms Intersects All")]
     public void Must_ThreeTerms_IntersectsAll()
     {
-        var dir = new MMapDirectory(SubDir("bool_stream_three_must"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var index = SearchIndex.OfTexts("red green blue", "red green yellow", "red blue purple", "green blue orange", "red green blue bright");
 
-        var texts = new[]
-        {
-            "red green blue",
-            "red green yellow",
-            "red blue purple",
-            "green blue orange",
-            "red green blue bright"
-        };
-        foreach (var text in texts)
-        {
-            var doc = new LeanDocument();
-            doc.Add(new TextField("body", text));
-            writer.AddDocument(doc);
-        }
-        writer.Commit();
-
-        using var searcher = new IndexSearcher(dir);
-        var query = BuildBooleanQuery(
+        index.AssertFinds(BuildBooleanQuery(
             (new TermQuery("body", "red"), Occur.Must),
             (new TermQuery("body", "green"), Occur.Must),
-            (new TermQuery("body", "blue"), Occur.Must));
-        var results = searcher.Search(query, 10, TestContext.Current.CancellationToken);
-
-        Assert.Equal(2, results.TotalHits);
+            (new TermQuery("body", "blue"), Occur.Must)), 0, 4);
     }
 
     /// <summary>
@@ -142,6 +102,11 @@ public sealed class BooleanQueryStreamingTests : IClassFixture<TestDirectoryFixt
         Assert.Equal(serial.ScoreDocs.Select(static hit => hit.DocId), parallel.ScoreDocs.Select(static hit => hit.DocId));
         Assert.Equal(serial.ScoreDocs.Select(static hit => hit.Score), parallel.ScoreDocs.Select(static hit => hit.Score));
         Assert.Equal(Enumerable.Range(0, 10), serial.ScoreDocs.Select(static hit => hit.DocId));
+
+        // Asking for all of them brings those of the second segment too.
+        int[] all = [.. Enumerable.Range(0, 157)];
+        serialSearcher.AssertFinds(query, all);
+        parallelSearcher.AssertFinds(query, all);
     }
 
     /// <summary>
@@ -234,7 +199,10 @@ public sealed class BooleanQueryStreamingTests : IClassFixture<TestDirectoryFixt
         Assert.Equal(expected.TotalHits, actual.TotalHits);
         Assert.Equal(expected.ScoreDocs.Select(static hit => hit.DocId), actual.ScoreDocs.Select(static hit => hit.DocId));
         Assert.Equal(expected.ScoreDocs.Select(static hit => hit.Score), actual.ScoreDocs.Select(static hit => hit.Score));
-        Assert.All(actual.ScoreDocs, static hit => Assert.InRange(hit.DocId, 0, 156));
+        Assert.Equal(Enumerable.Range(0, 10), actual.ScoreDocs.Select(static hit => hit.DocId));
+
+        // Asking for all of them brings those of the second segment too.
+        wand.AssertFinds(query, [.. Enumerable.Range(0, 157)]);
     }
 
     private static void AddWandDocuments(IndexWriter writer, int count)
@@ -247,9 +215,6 @@ public sealed class BooleanQueryStreamingTests : IClassFixture<TestDirectoryFixt
         }
     }
 
-    /// <summary>
-    /// Verifies the Must: No Common Docs Returns Empty scenario.
-    /// </summary>
     [Fact(DisplayName = "Must: No Common Docs Returns Empty")]
     public void Must_NoCommonDocs_ReturnsEmpty()
     {
@@ -275,9 +240,6 @@ public sealed class BooleanQueryStreamingTests : IClassFixture<TestDirectoryFixt
         Assert.Equal(0, results.TotalHits);
     }
 
-    /// <summary>
-    /// Verifies the Must: Nonexistent Term Returns Empty scenario.
-    /// </summary>
     [Fact(DisplayName = "Must: Nonexistent Term Returns Empty")]
     public void Must_NonexistentTerm_ReturnsEmpty()
     {
@@ -298,127 +260,50 @@ public sealed class BooleanQueryStreamingTests : IClassFixture<TestDirectoryFixt
         Assert.Equal(0, results.TotalHits);
     }
 
-    /// <summary>
-    /// Verifies the Should: Single Clause Returns Matching Docs scenario.
-    /// </summary>
     [Fact(DisplayName = "Should: Single Clause Returns Matching Docs")]
     public void Should_SingleClause_ReturnsMatchingDocs()
     {
-        var dir = new MMapDirectory(SubDir("bool_stream_single_should"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var index = SearchIndex.OfTexts("alpha beta", "gamma delta", "alpha gamma");
 
-        var texts = new[] { "alpha beta", "gamma delta", "alpha gamma" };
-        foreach (var text in texts)
-        {
-            var doc = new LeanDocument();
-            doc.Add(new TextField("body", text));
-            writer.AddDocument(doc);
-        }
-        writer.Commit();
-
-        using var searcher = new IndexSearcher(dir);
-        var query = BuildBooleanQuery(
-            (new TermQuery("body", "alpha"), Occur.Should));
-        var results = searcher.Search(query, 10, TestContext.Current.CancellationToken);
-
-        Assert.Equal(2, results.TotalHits);
+        index.AssertFinds(BuildBooleanQuery(
+            (new TermQuery("body", "alpha"), Occur.Should)), 0, 2);
     }
 
-    /// <summary>
-    /// Verifies the Should: Multiple Terms Score Sums Correctly scenario.
-    /// </summary>
     [Fact(DisplayName = "Should: Multiple Terms Score Sums Correctly")]
     public void Should_MultipleTerms_ScoreSumsCorrectly()
     {
-        var dir = new MMapDirectory(SubDir("bool_stream_should_score"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var index = SearchIndex.OfTexts("alpha only", "beta only", "alpha beta");
+        var alpha = new TermQuery("body", "alpha");
+        var beta = new TermQuery("body", "beta");
+        var both = BuildBooleanQuery((alpha, Occur.Should), (beta, Occur.Should));
 
-        // Doc 0 matches both Should terms → higher score
-        var doc1 = new LeanDocument();
-        doc1.Add(new TextField("body", "alpha beta"));
-        writer.AddDocument(doc1);
-
-        // Doc 1 matches only one term
-        var doc2 = new LeanDocument();
-        doc2.Add(new TextField("body", "alpha only"));
-        writer.AddDocument(doc2);
-
-        // Doc 2 matches only the other term
-        var doc3 = new LeanDocument();
-        doc3.Add(new TextField("body", "beta only"));
-        writer.AddDocument(doc3);
-
-        writer.Commit();
-
-        using var searcher = new IndexSearcher(dir);
-        var query = BuildBooleanQuery(
-            (new TermQuery("body", "alpha"), Occur.Should),
-            (new TermQuery("body", "beta"), Occur.Should));
-        var results = searcher.Search(query, 10, TestContext.Current.CancellationToken);
-
-        Assert.Equal(3, results.TotalHits);
-        // Doc matching both terms should rank highest
-        Assert.Equal(0, results.ScoreDocs[0].DocId);
+        index.AssertFinds(both, 0, 1, 2);
+        Assert.Equal(2, index.Search(both).ScoreDocs[0].DocId);
+        Assert.Equal(index.Score(alpha, 2) + index.Score(beta, 2), index.Score(both, 2), 1e-5f);
+        Assert.Equal(index.Score(alpha, 0), index.Score(both, 0), 1e-5f);
     }
 
-    /// <summary>
-    /// Verifies the Must Not: Excludes From Must Results scenario.
-    /// </summary>
     [Fact(DisplayName = "Must Not: Excludes From Must Results")]
     public void MustNot_ExcludesFromMustResults()
     {
-        var dir = new MMapDirectory(SubDir("bool_stream_mustnot"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var index = SearchIndex.OfTexts("search engine", "search database", "search cache");
 
-        var texts = new[] { "search engine", "search database", "search cache" };
-        foreach (var text in texts)
-        {
-            var doc = new LeanDocument();
-            doc.Add(new TextField("body", text));
-            writer.AddDocument(doc);
-        }
-        writer.Commit();
-
-        using var searcher = new IndexSearcher(dir);
-        var query = BuildBooleanQuery(
+        index.AssertFinds(BuildBooleanQuery(
             (new TermQuery("body", "search"), Occur.Must),
-            (new TermQuery("body", "database"), Occur.MustNot));
-        var results = searcher.Search(query, 10, TestContext.Current.CancellationToken);
-
-        Assert.Equal(2, results.TotalHits);
+            (new TermQuery("body", "database"), Occur.MustNot)), 0, 2);
     }
 
-    /// <summary>
-    /// Verifies the Must Not: Multiple Clauses Excludes All scenario.
-    /// </summary>
     [Fact(DisplayName = "Must Not: Multiple Clauses Excludes All")]
     public void MustNot_MultipleClauses_ExcludesAll()
     {
-        var dir = new MMapDirectory(SubDir("bool_stream_multi_mustnot"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var index = SearchIndex.OfTexts("search engine", "search database", "search cache", "search proxy");
 
-        var texts = new[] { "search engine", "search database", "search cache", "search proxy" };
-        foreach (var text in texts)
-        {
-            var doc = new LeanDocument();
-            doc.Add(new TextField("body", text));
-            writer.AddDocument(doc);
-        }
-        writer.Commit();
-
-        using var searcher = new IndexSearcher(dir);
-        var query = BuildBooleanQuery(
+        index.AssertFinds(BuildBooleanQuery(
             (new TermQuery("body", "search"), Occur.Must),
             (new TermQuery("body", "database"), Occur.MustNot),
-            (new TermQuery("body", "cache"), Occur.MustNot));
-        var results = searcher.Search(query, 10, TestContext.Current.CancellationToken);
-
-        Assert.Equal(2, results.TotalHits);
+            (new TermQuery("body", "cache"), Occur.MustNot)), 0, 3);
     }
 
-    /// <summary>
-    /// Verifies the Must: With Should Should Boosts Score scenario.
-    /// </summary>
     [Fact(DisplayName = "Must: With Should Should Boosts Score")]
     public void Must_WithShould_ShouldBoostsScore()
     {
@@ -448,40 +333,18 @@ public sealed class BooleanQueryStreamingTests : IClassFixture<TestDirectoryFixt
         Assert.True(results.ScoreDocs[0].Score > results.ScoreDocs[1].Score);
     }
 
-    /// <summary>
-    /// Verifies the Must: Nested Should Group And Must Term Returns Matching Doc scenario.
-    /// </summary>
     [Fact(DisplayName = "Must: Nested Should Group And Must Term Returns Matching Doc")]
     public void Must_NestedShouldGroupAndMustTerm_ReturnsMatchingDoc()
     {
-        var dir = new MMapDirectory(SubDir("bool_stream_nested_should_must"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
-
-        var doc = new LeanDocument();
-        doc.Add(new TextField("title", "look after", stored: false));
-        doc.Add(new StoredField("id", "1"));
-        writer.AddDocument(doc);
-        writer.Commit();
-
-        using var searcher = new IndexSearcher(dir);
+        using var index = SearchIndex.OfTexts("look after", "seek after", "look before", "looked long after");
         var alternatives = BuildBooleanQuery(
-            (new TermQuery("title", "look"), Occur.Should),
-            (new TermQuery("title", "looks"), Occur.Should),
-            (new TermQuery("title", "looked"), Occur.Should));
-        var query = BuildBooleanQuery(
-            (alternatives, Occur.Must),
-            (new TermQuery("title", "after"), Occur.Must));
+            (new TermQuery("body", "look"), Occur.Should),
+            (new TermQuery("body", "looks"), Occur.Should),
+            (new TermQuery("body", "looked"), Occur.Should));
 
-        var results = searcher.Search(query, 10, TestContext.Current.CancellationToken);
-
-        Assert.Equal(1, results.TotalHits);
-        var stored = searcher.GetStoredFields(results.ScoreDocs[0].DocId);
-        Assert.Equal("1", stored["id"][0]);
+        index.AssertFinds(BuildBooleanQuery((alternatives, Occur.Must), (new TermQuery("body", "after"), Occur.Must)), 0, 3);
     }
 
-    /// <summary>
-    /// Verifies the Deleted Docs: Excluded From Streaming Results scenario.
-    /// </summary>
     [Fact(DisplayName = "Deleted Docs: Excluded From Streaming Results")]
     public void DeletedDocs_ExcludedFromStreamingResults()
     {
@@ -542,9 +405,6 @@ public sealed class BooleanQueryStreamingTests : IClassFixture<TestDirectoryFixt
         Assert.Equal([0, 2], results.ScoreDocs.Select(static hit => hit.DocId));
     }
 
-    /// <summary>
-    /// Verifies the Must Not: All Excluded Returns Empty scenario.
-    /// </summary>
     [Fact(DisplayName = "Must Not: All Excluded Returns Empty")]
     public void MustNot_AllExcluded_ReturnsEmpty()
     {
@@ -570,9 +430,6 @@ public sealed class BooleanQueryStreamingTests : IClassFixture<TestDirectoryFixt
         Assert.Equal(0, results.TotalHits);
     }
 
-    /// <summary>
-    /// Verifies the Empty Index: Returns Empty scenario.
-    /// </summary>
     [Fact(DisplayName = "Empty Index: Returns Empty")]
     public void EmptyIndex_ReturnsEmpty()
     {
@@ -588,41 +445,17 @@ public sealed class BooleanQueryStreamingTests : IClassFixture<TestDirectoryFixt
         Assert.Equal(0, results.TotalHits);
     }
 
-    /// <summary>
-    /// Verifies the Should With Must Not: Streaming Merge Excludes Correctly scenario.
-    /// </summary>
     [Fact(DisplayName = "Should With Must Not: Streaming Merge Excludes Correctly")]
     public void ShouldWithMustNot_StreamingMerge_ExcludesCorrectly()
     {
-        var dir = new MMapDirectory(SubDir("bool_stream_should_mustnot"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var index = SearchIndex.OfTexts("alpha beta", "gamma delta", "alpha gamma", "beta delta");
 
-        var texts = new[] { "alpha beta", "gamma delta", "alpha gamma", "beta delta" };
-        foreach (var text in texts)
-        {
-            var doc = new LeanDocument();
-            doc.Add(new TextField("body", text));
-            writer.AddDocument(doc);
-        }
-        writer.Commit();
-
-        using var searcher = new IndexSearcher(dir);
-        var query = BuildBooleanQuery(
+        index.AssertFinds(BuildBooleanQuery(
             (new TermQuery("body", "alpha"), Occur.Should),
             (new TermQuery("body", "beta"), Occur.Should),
-            (new TermQuery("body", "gamma"), Occur.MustNot));
-        var results = searcher.Search(query, 10, TestContext.Current.CancellationToken);
-
-        // Docs: 0 (alpha beta), 1 (gamma delta), 2 (alpha gamma), 3 (beta delta)
-        // Should matches: alpha→[0,2], beta→[0,3] → union [0,2,3]
-        // MustNot gamma→[1,2] → exclude doc 2
-        // Expected: docs 0 and 3
-        Assert.Equal(2, results.TotalHits);
+            (new TermQuery("body", "gamma"), Occur.MustNot)), 0, 3);
     }
 
-    /// <summary>
-    /// Verifies the Should: Three Terms Scores Multi Match Higher scenario.
-    /// </summary>
     [Fact(DisplayName = "Should: Three Terms Scores Multi Match Higher")]
     public void Should_ThreeTerms_ScoresMultiMatchHigher()
     {

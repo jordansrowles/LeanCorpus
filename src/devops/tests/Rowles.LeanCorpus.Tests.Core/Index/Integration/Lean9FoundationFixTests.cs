@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Tests.Core.Fixtures;
 using System.Buffers;
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
@@ -57,6 +58,8 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
 
         Task dispose = Task.Run(writer.Dispose, TestContext.Current.CancellationToken);
         Assert.True(SpinWait.SpinUntil(() => writer.IsClosing, TimeSpan.FromSeconds(10)));
+        Task pause = Task.Delay(100, TestContext.Current.CancellationToken);
+        Assert.Same(pause, await Task.WhenAny(dispose, pause));
         releaseFirstFlush.Set();
 
         await Task.WhenAll(first, second, dispose).WaitAsync(TestContext.Current.CancellationToken);
@@ -383,6 +386,16 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
         Assert.Equal(3, fieldAnalyser.OwnedInstances.Distinct(ReferenceEqualityComparer.Instance).Count());
         Assert.All(defaultAnalyser.OwnedInstances, owned => Assert.Equal("default-configuration", owned.Configuration));
         Assert.All(fieldAnalyser.OwnedInstances, owned => Assert.Equal("field-configuration", owned.Configuration));
+
+        // Only the writer's own analysers see the documents.
+        var document = Document("1", "ordinary");
+        document.Add(new TextField("special", "text"));
+        writer.AddDocument(document);
+        writer.AddDocumentsConcurrent([Document("2", "ordinary"), Document("3", "ordinary")]);
+        Assert.Equal(0, defaultAnalyser.Calls);
+        Assert.Equal(0, fieldAnalyser.Calls);
+        Assert.Equal(3, defaultAnalyser.OwnedInstances.Sum(static owned => owned.Calls));
+        Assert.Equal(1, fieldAnalyser.OwnedInstances.Sum(static owned => owned.Calls));
     }
 
     [Fact(Timeout = 30_000)]
@@ -420,7 +433,7 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
     [InlineData(2)]
     public void PhysicalFlushConcurrency_DoesNotExceedConfiguredLimit(int limit)
     {
-        using var release = new ManualResetEventSlim(limit == 1);
+        using var exceeded = new ManualResetEventSlim();
         int active = 0;
         int observedMaximum = 0;
         using var writer = new IndexWriter(new MMapDirectory(SubDir($"flush_limit_{limit}")), new IndexWriterConfig
@@ -435,9 +448,11 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
             {
                 int current = Interlocked.Increment(ref active);
                 UpdateMaximum(ref observedMaximum, current);
-                if (current == limit)
-                    release.Set();
-                release.Wait(TestContext.Current.CancellationToken);
+                if (current > limit)
+                    exceeded.Set();
+
+                // Long enough for another flush to join, if anything lets it.
+                exceeded.Wait(TimeSpan.FromMilliseconds(50), TestContext.Current.CancellationToken);
             },
             PhysicalFlushCompleted = () => Interlocked.Decrement(ref active)
         };
@@ -450,9 +465,7 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
         // all physical work and verifies the observed limit.
         writer.Commit();
 
-        Assert.InRange(observedMaximum, 1, limit);
-        if (limit > 1)
-            Assert.Equal(limit, observedMaximum);
+        Assert.Equal(limit, observedMaximum);
     }
 
     [Fact(Timeout = 30_000)]
@@ -621,12 +634,24 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
     {
         string path = SubDir(nameof(EmptyCommittedIndex_RestoresSequenceNumberZero));
         var config = new IndexWriterConfig { TrackSequenceNumbers = true };
+        long afterOne;
+        using (var writer = new IndexWriter(new MMapDirectory(SubDir("sequence-of-one")), config))
+        {
+            writer.AddDocument(Document("1", "one"));
+            writer.Commit();
+            afterOne = writer.NextSequenceNumber;
+        }
 
         using (var writer = new IndexWriter(new MMapDirectory(path), config))
             writer.Commit();
 
+        // It goes on as a new index does.
         using var reopened = new IndexWriter(new MMapDirectory(path), config);
         Assert.Equal(0, reopened.NextSequenceNumber);
+        reopened.AddDocument(Document("1", "one"));
+        reopened.Commit();
+        Assert.Equal(afterOne, reopened.NextSequenceNumber);
+        Assert.NotEqual(0, afterOne);
     }
 #pragma warning restore CS0618
 
@@ -684,6 +709,10 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
         accepted.Add(new NumericField("rank", 1));
         writer.AddDocument(accepted);
         writer.Commit();
+
+        using var searcher = new IndexSearcher(new MMapDirectory(SubDir(nameof(BlockIndexSortRejectionBeforeMutation_DoesNotPoisonWriter))));
+        searcher.AssertFinds(new MatchAllDocsQuery(), 0);
+        searcher.AssertFinds(new TermQuery("id", "after"), 0);
     }
 
     [Fact]
@@ -700,6 +729,10 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
 
         writer.AddDocument(Document("after", "ordinary"));
         writer.Commit();
+
+        using var searcher = new IndexSearcher(new MMapDirectory(SubDir(nameof(OversizedBlockRejectionBeforeMutation_DoesNotPoisonWriter))));
+        searcher.AssertFinds(new MatchAllDocsQuery(), 0);
+        searcher.AssertFinds(new TermQuery("id", "after"), 0);
     }
 
     [Fact(Timeout = 30_000)]
@@ -752,7 +785,7 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
     }
 
     [Fact(Timeout = 30_000)]
-    public void RetainedMemoryPressure_DoesNotWaitForAlreadyCompletedFlush()
+    public void RetainedMemoryPressure_KeepsEveryDocument()
     {
         var config = new IndexWriterConfig
         {
@@ -760,12 +793,16 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
             MaxConcurrentFlushes = 1,
             MaxQueuedBytes = 1
         };
-        using var writer = new IndexWriter(new MMapDirectory(SubDir(nameof(RetainedMemoryPressure_DoesNotWaitForAlreadyCompletedFlush))), config);
+        using var writer = new IndexWriter(new MMapDirectory(SubDir(nameof(RetainedMemoryPressure_KeepsEveryDocument))), config);
 
         for (int i = 0; i < 32; i++)
             writer.AddDocument(Document(i.ToString(System.Globalization.CultureInfo.InvariantCulture), "fast flush"));
 
         writer.Commit();
+
+        using var searcher = new IndexSearcher(new MMapDirectory(SubDir(nameof(RetainedMemoryPressure_KeepsEveryDocument))));
+        for (int i = 0; i < 32; i++)
+            Assert.Equal(1, searcher.Count(new TermQuery("id", i.ToString(System.Globalization.CultureInfo.InvariantCulture))));
     }
 
     [Fact(Timeout = 30_000)]
@@ -819,7 +856,13 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
         lock (writer.WriteLock)
             Assert.Throws<IOException>(writer.FlushCoordinator.DrainAndPublish);
 
-        Assert.Single(writer.CommittedSegments);
+        // Of the two documents, the one whose flush succeeded.
+        var published = Assert.Single(writer.CommittedSegments);
+        using var directory = new MMapDirectory(SubDir(nameof(PublishCompletedPrefix_RemovesSuccessfulStateBeforeLaterFailure)));
+        using var segment = new SegmentReader(directory, published);
+        Assert.Equal(1, segment.MaxDoc);
+        Assert.Equal(1, segment.GetDocFreq("id", "first"));
+        Assert.Equal(0, segment.GetDocFreq("id", "second"));
     }
 
     [Fact(Timeout = 30_000)]
@@ -877,7 +920,7 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
     }
 
     [Fact]
-    public void DetachedFlushBatch_ReturnsOwnedBuffersExactlyOnce()
+    public void DetachedFlushBatch_CleansUpOnce()
     {
         var analyser = new StandardAnalyser();
         var dwpt = new DocumentsWriterPerThread(analyser, new Dictionary<string, IAnalyser>(),
@@ -1058,6 +1101,11 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
 
         writer.AddDocument(Document("after", "usable"));
         writer.Commit();
+
+        using var searcher = new IndexSearcher(new MMapDirectory(SubDir(nameof(ConcurrentVectorDimensionRejection_RemainsRecoverable))));
+        Assert.Equal(2, searcher.Count(new MatchAllDocsQuery()));
+        Assert.Equal(1, searcher.Count(new TermQuery("id", "accepted")));
+        Assert.Equal(1, searcher.Count(new TermQuery("id", "after")));
     }
 
     private string SubDir(string name)
@@ -1318,7 +1366,13 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
 
         public IReadOnlyList<RecordingConfiguredAnalyser> OwnedInstances => _ownedInstances;
 
-        public void Analyse(ReadOnlySpan<char> input, ISpanTokenSink sink) => sink.Add(input, 0, input.Length);
+        internal int Calls;
+
+        public void Analyse(ReadOnlySpan<char> input, ISpanTokenSink sink)
+        {
+            Interlocked.Increment(ref Calls);
+            sink.Add(input, 0, input.Length);
+        }
 
         public IAnalyser CreateThreadLocalAnalyser()
         {
