@@ -2,6 +2,7 @@
 adr: ADR065
 title: "Every value of a repeated numeric field is a range point"
 date: 2026-12-22
+last-updated: 2026-12-26
 status: Accepted
 version-added: v4.3.0
 summary: "Earlier values of a repeated numeric field go into the existing point tree under a reserved field name, so range and set queries find them while older releases keep reading the last value only."
