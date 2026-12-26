@@ -1233,20 +1233,14 @@ public sealed partial class IndexSearcher
 
             foreach (string field in fields)
             {
-                bool hasSorted = false;
-                bool hasSortedSet = false;
-                bool hasSortedOnly = false;
-                bool hasSortedSetOnly = false;
+                bool hasColumn = false;
                 bool fieldPresent = false;
                 string? incompatibleSegment = null;
                 foreach (var reader in readers)
                 {
                     bool readerHasSorted = reader.GetSortedDocValueTermsView(field) is not null;
                     bool readerHasSortedSet = reader.GetSortedSetDocValueTermsView(field) is not null;
-                    hasSorted |= readerHasSorted;
-                    hasSortedSet |= readerHasSortedSet;
-                    hasSortedOnly |= readerHasSorted && !readerHasSortedSet;
-                    hasSortedSetOnly |= readerHasSortedSet && !readerHasSorted;
+                    hasColumn |= readerHasSorted || readerHasSortedSet;
                     bool readerHasBinary = reader.HasBinaryDocValues(field);
                     bool readerHasField = reader.Info.FieldNames.Contains(field, StringComparer.Ordinal);
                     fieldPresent |= readerHasField;
@@ -1256,24 +1250,36 @@ public sealed partial class IndexSearcher
                     }
                 }
 
-                if (hasSortedOnly && hasSortedSetOnly)
-                    throw new InvalidOperationException($"Facet field '{field}' has incompatible Sorted and SortedSet DocValues representations across segments.");
                 if (incompatibleSegment is not null)
                     throw new InvalidOperationException(
                         $"Facet field '{field}' requires Sorted or SortedSet DocValues; segment '{incompatibleSegment}' contains an incompatible representation.");
-                if (!hasSorted && !hasSortedSet && fieldPresent)
+                if (!hasColumn && fieldPresent)
                     throw new InvalidOperationException($"Facet field '{field}' requires Sorted or SortedSet DocValues.");
 
-                bool sortedSet = hasSortedSet && !hasSortedOnly;
-                var sourceTerms = new IReadOnlyList<string>[readers.Count];
+                // Which columns exist can differ between segments, and between the documents of a merged one. A document
+                // is read from the set when it has values there, and otherwise from the single-value column.
+                var sourceTerms = new List<IReadOnlyList<string>>(readers.Count);
+                var setSources = new int[readers.Count];
+                var singleSources = new int[readers.Count];
                 for (int i = 0; i < readers.Count; i++)
                 {
-                    sourceTerms[i] = (sortedSet
-                        ? readers[i].GetSortedSetDocValueTermsView(field)
-                        : readers[i].GetSortedDocValueTermsView(field)) ?? Array.Empty<string>();
+                    setSources[i] = singleSources[i] = -1;
+                    if (readers[i].GetSortedSetDocValueTermsView(field) is { } setTerms)
+                    {
+                        setSources[i] = sourceTerms.Count;
+                        sourceTerms.Add(setTerms);
+                        if (!readers[i].HasSingleValuesOutsideSet(field))
+                            continue;
+                    }
+
+                    if (readers[i].GetSortedDocValueTermsView(field) is { } singleTerms)
+                    {
+                        singleSources[i] = sourceTerms.Count;
+                        sourceTerms.Add(singleTerms);
+                    }
                 }
 
-                var plan = new FlatFacetOrdinalPlan(field, sortedSet, OrdinalMap.Build(sourceTerms), hasSorted || hasSortedSet);
+                var plan = new FlatFacetOrdinalPlan(OrdinalMap.Build(sourceTerms), setSources, singleSources);
                 _flatOrdinalPlans.Add(field, plan);
                 for (int i = 0; i < _facetRequests.Length; i++)
                 {
@@ -1600,8 +1606,10 @@ public sealed partial class IndexSearcher
         {
             var plan = _flatOrdinalPlans[facetField];
             int readerIndex = _readerIndexes[reader];
+            int setSource = plan.SetSources[readerIndex];
+            int singleSource = plan.SingleSources[readerIndex];
             bool hasValue = false;
-            if (plan.SortedSet)
+            if (setSource >= 0)
             {
                 // Under the segment query pin the ordinals are read in place; otherwise the
                 // copying facade read is used.
@@ -1610,7 +1618,7 @@ public sealed partial class IndexSearcher
                     int lastOrdinal = -1;
                     foreach (int localOrdinal in pinnedOrdinals)
                     {
-                        int globalOrdinal = plan.OrdinalMap.GetGlobalOrdinal(readerIndex, localOrdinal);
+                        int globalOrdinal = plan.OrdinalMap.GetGlobalOrdinal(setSource, localOrdinal);
                         if (globalOrdinal != lastOrdinal)
                         {
                             _facetsCollector.CollectFlatDocumentOrdinal(requestIndex, globalOrdinal);
@@ -1624,7 +1632,7 @@ public sealed partial class IndexSearcher
                     int lastOrdinal = -1;
                     foreach (int localOrdinal in setOrdinals)
                     {
-                        int globalOrdinal = plan.OrdinalMap.GetGlobalOrdinal(readerIndex, localOrdinal);
+                        int globalOrdinal = plan.OrdinalMap.GetGlobalOrdinal(setSource, localOrdinal);
                         if (globalOrdinal != lastOrdinal)
                         {
                             _facetsCollector.CollectFlatDocumentOrdinal(requestIndex, globalOrdinal);
@@ -1634,9 +1642,10 @@ public sealed partial class IndexSearcher
                     }
                 }
             }
-            else if (!plan.SortedSet && reader.TryGetSortedDocOrdinal(facetField, localDocId, out int localOrdinal))
+
+            if (!hasValue && singleSource >= 0 && reader.TryGetSortedDocOrdinal(facetField, localDocId, out int singleOrdinal))
             {
-                int globalOrdinal = plan.OrdinalMap.GetGlobalOrdinal(readerIndex, localOrdinal);
+                int globalOrdinal = plan.OrdinalMap.GetGlobalOrdinal(singleSource, singleOrdinal);
                 _facetsCollector.CollectFlatDocumentOrdinal(requestIndex, globalOrdinal);
                 hasValue = true;
             }
@@ -1688,16 +1697,7 @@ public sealed partial class IndexSearcher
         public IReadOnlyList<FacetResult> GetResults(CancellationToken cancellationToken)
             => _facetsCollector.GetResults(cancellationToken);
 
-        private sealed class FlatFacetOrdinalPlan(
-            string field,
-            bool sortedSet,
-            OrdinalMap ordinalMap,
-            bool hasDocValues)
-        {
-            public string Field { get; } = field;
-            public bool SortedSet { get; } = sortedSet;
-            public OrdinalMap OrdinalMap { get; } = ordinalMap;
-            public bool HasDocValues { get; } = hasDocValues;
-        }
+        /// <summary>Where each segment's columns are in the ordinal map, or -1 when a column is not read.</summary>
+        private sealed record FlatFacetOrdinalPlan(OrdinalMap OrdinalMap, int[] SetSources, int[] SingleSources);
     }
 }

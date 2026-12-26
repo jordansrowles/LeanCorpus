@@ -517,7 +517,7 @@ public sealed partial class IndexSearcher
         }
         var stored = GetStoredFields(globalId, new HashSet<string> { fieldName });
         if (stored.TryGetValue(fieldName, out var sv) && sv.Count > 0
-            && double.TryParse(sv[0], System.Globalization.CultureInfo.InvariantCulture, out var parsed))
+            && double.TryParse(sv[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var parsed))
             return parsed;
         return null;
     }
@@ -643,6 +643,10 @@ public sealed partial class IndexSearcher
             // Legacy segments may advertise DocId ordering, but that pre-flush key is not
             // persisted through physical reordering. It cannot safely justify early termination.
             if (readerSort.Type == SortFieldType.DocId || (!reader.Info.HasFormatVersions && !reader.IsOrderedAsSearched(readerSort)))
+                return false;
+
+            // Before 4.4, NaN among a document's numbers was not seen as the smallest when the segment was written.
+            if (readerSort.Type == SortFieldType.Numeric && reader.HasNaNAmongRepeatedNumbers(readerSort.FieldName))
                 return false;
 
             if (commonSort is not null && !MatchesSort(commonSort, readerSort))

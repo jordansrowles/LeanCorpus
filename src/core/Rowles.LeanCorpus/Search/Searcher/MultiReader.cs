@@ -94,13 +94,13 @@ public sealed class MultiReader : IDisposable
         if (sorts.Length == 0)
             sorts = [SortField.Score];
 
-        var candidates = CollectCandidates(query, topN, sorts, out int totalHits);
+        var candidates = CollectCandidates(query, topN, sorts, out int totalHits, out bool isPartial);
         candidates.Sort((left, right) => Compare(left, right, sorts));
         int count = Math.Min(topN, candidates.Count);
         var results = new ScoreDoc[count];
         for (int i = 0; i < count; i++)
             results[i] = candidates[i].Document;
-        return new TopDocs(totalHits, results);
+        return new TopDocs(totalHits, results, isPartial);
     }
 
     /// <summary>
@@ -117,14 +117,14 @@ public sealed class MultiReader : IDisposable
             sorts = [SortField.Score];
 
         var afterValues = CaptureAfterValues(after, sorts);
-        var candidates = CollectCandidates(query, _totalDocCount, sorts, out int totalHits);
+        var candidates = CollectCandidates(query, _totalDocCount, sorts, out int totalHits, out bool isPartial);
         candidates.RemoveAll(candidate => Compare(candidate, after, afterValues, sorts) <= 0);
         candidates.Sort((left, right) => Compare(left, right, sorts));
         int count = Math.Min(topN, candidates.Count);
         var results = new ScoreDoc[count];
         for (int i = 0; i < count; i++)
             results[i] = candidates[i].Document;
-        return new TopDocs(totalHits, results);
+        return new TopDocs(totalHits, results, isPartial);
     }
 
     /// <summary>Searches and merges facet counts from all component snapshots.</summary>
@@ -134,61 +134,28 @@ public sealed class MultiReader : IDisposable
         ArgumentNullException.ThrowIfNull(query);
         ArgumentNullException.ThrowIfNull(facetFields);
         var results = Search(query, topN);
-        var ordinalMaps = new Dictionary<string, OrdinalMap>(StringComparer.Ordinal);
-        var ordinalCounts = new Dictionary<string, Dictionary<int, int>>(StringComparer.Ordinal);
-        var fallbackCounts = new Dictionary<string, Dictionary<string, int>>(StringComparer.Ordinal);
+        var counts = new Dictionary<string, Dictionary<string, int>>(StringComparer.Ordinal);
         using var vectorSelections = SeedGlobalVectorSelections(query);
-        for (int i = 0; i < _searchers.Length; i++)
+        foreach (var searcher in _searchers)
         {
-            var component = _searchers[i].SearchWithFacets(query, _searchers[i].Stats.TotalDocCount, facetFields);
-            foreach (var facet in component.Facets)
+            foreach (var facet in searcher.SearchWithFacets(query, searcher.Stats.TotalDocCount, facetFields).Facets)
             {
-                if (!ordinalMaps.TryGetValue(facet.FieldName, out var ordinalMap))
-                {
-                    ordinalMap = GetOrdinalMap(facet.FieldName, sortedSet: true);
-                    ordinalMaps.Add(facet.FieldName, ordinalMap);
-                }
-
+                if (!counts.TryGetValue(facet.FieldName, out var fieldCounts))
+                    counts.Add(facet.FieldName, fieldCounts = new Dictionary<string, int>(StringComparer.Ordinal));
                 foreach (var bucket in facet.Buckets)
-                {
-                    if (ordinalMap.TryGetGlobalOrdinal(i, bucket.Value, out int globalOrdinal))
-                    {
-                        if (!ordinalCounts.TryGetValue(facet.FieldName, out var fieldCounts))
-                            ordinalCounts.Add(facet.FieldName, fieldCounts = new Dictionary<int, int>());
-                        fieldCounts[globalOrdinal] = fieldCounts.GetValueOrDefault(globalOrdinal) + bucket.Count;
-                    }
-                    else
-                    {
-                        if (!fallbackCounts.TryGetValue(facet.FieldName, out var fieldCounts))
-                            fallbackCounts.Add(facet.FieldName, fieldCounts = new Dictionary<string, int>(StringComparer.Ordinal));
-                        fieldCounts[bucket.Value] = fieldCounts.GetValueOrDefault(bucket.Value) + bucket.Count;
-                    }
-                }
+                    fieldCounts[bucket.Value] = fieldCounts.GetValueOrDefault(bucket.Value) + bucket.Count;
             }
         }
 
-        var fieldNames = new HashSet<string>(ordinalCounts.Keys, StringComparer.Ordinal);
-        fieldNames.UnionWith(fallbackCounts.Keys);
-        var facets = fieldNames.Select(fieldName =>
+        var facets = counts.Select(static field =>
         {
-            var buckets = new List<FacetBucket>();
-            if (ordinalCounts.TryGetValue(fieldName, out var byOrdinal)
-                && ordinalMaps.TryGetValue(fieldName, out var map))
-            {
-                foreach (var (ordinal, count) in byOrdinal)
-                    buckets.Add(new FacetBucket(map.GetTerm(ordinal), count));
-            }
-            if (fallbackCounts.TryGetValue(fieldName, out var byValue))
-            {
-                foreach (var (value, count) in byValue)
-                    buckets.Add(new FacetBucket(value, count));
-            }
+            var buckets = field.Value.Select(static pair => new FacetBucket(pair.Key, pair.Value)).ToList();
             buckets.Sort(static (left, right) =>
             {
                 int comparison = right.Count.CompareTo(left.Count);
                 return comparison != 0 ? comparison : string.CompareOrdinal(left.Value, right.Value);
             });
-            return new FacetResult(fieldName, buckets);
+            return new FacetResult(field.Key, buckets);
         }).ToArray();
         return (results, facets);
     }
@@ -202,16 +169,18 @@ public sealed class MultiReader : IDisposable
             searcher.Dispose();
     }
 
-    private List<CompositeHit> CollectCandidates(Query query, int topN, IReadOnlyList<SortField> sorts, out int totalHits)
+    private List<CompositeHit> CollectCandidates(Query query, int topN, IReadOnlyList<SortField> sorts, out int totalHits, out bool isPartial)
     {
         using var vectorSelections = SeedGlobalVectorSelections(query);
         var candidates = new List<CompositeHit>();
         totalHits = 0;
+        isPartial = false;
         for (int i = 0; i < _searchers.Length; i++)
         {
             int componentTopN = Math.Min(topN, _searchers[i].Stats.TotalDocCount);
             var local = _searchers[i].Search(query, componentTopN, sorts.ToArray());
             totalHits = checked(totalHits + local.TotalHits);
+            isPartial |= local.IsPartial;
             foreach (var document in local.ScoreDocs)
             {
                 var global = new ScoreDoc(document.DocId + _docBases[i], document.Score);

@@ -373,6 +373,16 @@ internal sealed partial class SegmentReaderState
         }
     }
 
+    /// <summary>Whether a document has NaN beside another number in a repeated field.</summary>
+    internal bool HasNaNAmongRepeatedNumbers(string field)
+        => EnsureSortedNumericDocValueColumns().TryGetValue(field, out var column) && column.HasNaNAmongRepeatedValues();
+
+    /// <summary>Whether the segment has both string columns, and a document with a value in the single-value one only.</summary>
+    internal bool HasSingleValuesOutsideSet(string field)
+        => EnsureSortedSetDocValueColumns().TryGetValue(field, out var set)
+            && EnsureSortedDocValueColumns().TryGetValue(field, out var single)
+            && set.LacksValuesOf(single);
+
     public bool TryGetSortedSetDocOrdinals(string field, int docId, out IReadOnlyList<int> ordinals)
     {
         if (!EnsureSortedSetDocValueColumns().TryGetValue(field, out var column)

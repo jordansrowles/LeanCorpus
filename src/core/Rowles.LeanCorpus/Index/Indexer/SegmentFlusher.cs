@@ -1052,7 +1052,9 @@ internal static class SegmentFlusher
         double selected = values[0];
         for (int i = 1; i < values.Count; i++)
         {
-            if (selector == SortValueSelector.Max ? values[i] > selected : values[i] < selected)
+            // CompareTo puts NaN before every number, as the sorted column and a search do.
+            int comparison = values[i].CompareTo(selected);
+            if (selector == SortValueSelector.Max ? comparison > 0 : comparison < 0)
                 selected = values[i];
         }
         return selected;

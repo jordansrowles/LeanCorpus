@@ -566,6 +566,23 @@ public sealed partial class SegmentReader : IDisposable
         using var lease = AcquireReadLease();
         return lease.State.IsOrderedAsSearched(sort);
     }
+
+    internal bool HasNaNAmongRepeatedNumbers(string field)
+    {
+        if (TryGetFastState(out var state))
+            return state.HasNaNAmongRepeatedNumbers(field);
+        using var lease = AcquireReadLease();
+        return lease.State.HasNaNAmongRepeatedNumbers(field);
+    }
+
+    internal bool HasSingleValuesOutsideSet(string field)
+    {
+        if (TryGetFastState(out var state))
+            return state.HasSingleValuesOutsideSet(field);
+        using var lease = AcquireReadLease();
+        return lease.State.HasSingleValuesOutsideSet(field);
+    }
+
     public bool TryGetSortedSetDocOrdinals(string field, int docId, out IReadOnlyList<int> ordinals)
     {
         using var lease = AcquireReadLease();

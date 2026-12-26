@@ -238,6 +238,24 @@ internal sealed class SortedSetDocValuesColumn
         return _ordinals.AsSpan(start, _documentStarts[documentId + 1] - start);
     }
 
+    /// <summary>Whether a document has a value in the single-value column and none here. Read once for each column.</summary>
+    internal bool LacksValuesOf(SortedDocValuesColumn single)
+    {
+        if (_lacksValuesOfSingle is { } known)
+            return known;
+
+        bool lacks = false;
+        if (DocumentStarts.CountNonEmpty(_documentStarts, ref _documentsWithValues) < DocumentCount)
+        {
+            for (int documentId = 0; documentId < DocumentCount && !lacks; documentId++)
+                lacks = !HasValues(documentId) && single.TryGetOrdinal(documentId, out _);
+        }
+
+        _lacksValuesOfSingle = lacks;
+        return lacks;
+    }
+    private bool? _lacksValuesOfSingle;
+
     /// <summary>Whether any document has more than one value.</summary>
     internal bool HasRepeatedValues => _ordinals.Length > DocumentStarts.CountNonEmpty(_documentStarts, ref _documentsWithValues);
     private int _documentsWithValues = -1;
@@ -359,6 +377,24 @@ internal sealed class SortedNumericDocValuesColumn
         ulong delta = _bitsPerValue == 0 ? 0 : _input.ReadPackedUnsigned(_packedDataOffset, valueIndex, _bitsPerValue);
         return BitConverter.Int64BitsToDouble(unchecked((long)((ulong)_minimumBits + delta)));
     }
+
+    /// <summary>Whether a document has NaN beside another value. Read once for each column.</summary>
+    internal bool HasNaNAmongRepeatedValues()
+    {
+        if (_hasNaNAmongRepeatedValues is { } known)
+            return known;
+
+        bool found = false;
+        if (_documentStarts[^1] > DocumentsWithValues)
+        {
+            for (int documentId = 0; documentId < DocumentCount && !found; documentId++)
+                found = GetValueRange(documentId, out int first) > 1 && double.IsNaN(GetFlatValue(first));
+        }
+
+        _hasNaNAmongRepeatedValues = found;
+        return found;
+    }
+    private bool? _hasNaNAmongRepeatedValues;
 
     internal double[][] Materialise()
     {
