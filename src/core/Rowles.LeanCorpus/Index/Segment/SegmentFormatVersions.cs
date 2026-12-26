@@ -43,9 +43,15 @@ internal static class SegmentFormatVersions
 
     /// <summary>Returns what is wrong with a file's version number, or null when it is as recorded or was not recorded.</summary>
     internal static string? FindMismatch(SegmentInfo segment, string fileName, IndexInput input)
+        => FindMismatch(segment.SegmentId, segment.FormatVersions, fileName, input);
+
+    /// <inheritdoc cref="FindMismatch(SegmentInfo, string, IndexInput)"/>
+    internal static string? FindMismatch(SegmentDescriptor segment, string fileName, IndexInput input)
+        => FindMismatch(segment.SegmentId, segment.FormatVersions, fileName, input);
+
+    private static string? FindMismatch(string segmentId, IReadOnlyDictionary<string, int>? versions, string fileName, IndexInput input)
     {
-        if (segment.FormatVersions is null
-            || !segment.FormatVersions.TryGetValue(fileName[segment.SegmentId.Length..], out int expected))
+        if (versions is null || !versions.TryGetValue(fileName[segmentId.Length..], out int expected))
             return null;
         if (!TryRead(input, out int actual))
             return "the file header is damaged";

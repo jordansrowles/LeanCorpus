@@ -160,6 +160,11 @@ public static class IndexRecovery
         }
 
         var commitFiles = FindCommitFiles(directoryPath);
+        // Without the write lock, a writer can replace the newest commit while the folder is listed. The list can then hold
+        // neither, and only an older commit that the writer keeps. A second list shows the new one.
+        if (!cleanupOrphans && commitFiles.Count > 0 && FindCommitFiles(directoryPath) is { Count: > 0 } relisted
+            && relisted[0].Generation > commitFiles[0].Generation)
+            commitFiles = relisted;
         List<CommitRejection>? rejections = null;
         // Try each commit from newest to oldest
         for (int commitIndex = 0; commitIndex < commitFiles.Count; commitIndex++)

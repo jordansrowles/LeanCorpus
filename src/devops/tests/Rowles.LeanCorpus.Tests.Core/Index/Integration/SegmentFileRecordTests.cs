@@ -40,6 +40,19 @@ public sealed class SegmentFileRecordTests(TestDirectoryFixture fixture) : IClas
         Assert.Equal(2, searcher.Stats.LiveDocCount);
     }
 
+    [Theory(DisplayName = "File records: A version number changed to another supported one stops a backup")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SupportedButWrongVersion_StopsABackup(bool compound)
+    {
+        string source = Build(compound);
+        ChangeStoredFieldsVersion(source, compound);
+
+        var error = Assert.Throws<InvalidDataException>(() => IndexBackup.Backup(source, source + "-backup", cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Contains("format version", error.Message, StringComparison.Ordinal);
+        Assert.False(File.Exists(Path.Combine(source + "-backup", IndexBackup.ManifestFileName)));
+    }
+
     [Fact(DisplayName = "File records: A recorded file that is missing is found, and stops a backup and a restore")]
     public void MissingRecordedFile_StopsBackupAndRestore()
     {

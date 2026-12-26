@@ -76,14 +76,19 @@ internal sealed class BKDReader : IDisposable
     }
 
     /// <summary>Visits every (docId, value) pair of the given field, NaN included, in ascending order (NaN first). Use this to copy points.</summary>
-    internal bool VisitAll(string field, Action<int, double> visitor)
+    /// <param name="field">The field to read.</param>
+    /// <param name="visitor">Receives each pair.</param>
+    /// <param name="splitVisitor">
+    /// Receives each value that divides the points, after the points below it and before the ones from it on. For checking the tree.
+    /// </param>
+    internal bool VisitAll(string field, Action<int, double> visitor, Action<double>? splitVisitor = null)
     {
         ArgumentNullException.ThrowIfNull(visitor);
 
         if (!_fieldOffsets.TryGetValue(field, out long position))
             return false;
 
-        VisitNode(_input, _bodyEnd, ref position, visitor);
+        VisitNode(_input, _bodyEnd, ref position, visitor, splitVisitor);
         return true;
     }
 
@@ -137,7 +142,7 @@ internal sealed class BKDReader : IDisposable
     }
 
     private static void VisitNode(
-        Store.IndexInput input, long bodyEnd, ref long position, Action<int, double> visitor, int depth = 0)
+        Store.IndexInput input, long bodyEnd, ref long position, Action<int, double> visitor, Action<double>? splitVisitor, int depth = 0)
     {
         if (IsLeaf(input, ref position, depth))
         {
@@ -145,9 +150,10 @@ internal sealed class BKDReader : IDisposable
             return;
         }
 
-        input.ReadInt64(ref position); // split value
-        VisitNode(input, bodyEnd, ref position, visitor, depth + 1);
-        VisitNode(input, bodyEnd, ref position, visitor, depth + 1);
+        double splitValue = BitConverter.Int64BitsToDouble(input.ReadInt64(ref position));
+        VisitNode(input, bodyEnd, ref position, visitor, splitVisitor, depth + 1);
+        splitVisitor?.Invoke(splitValue);
+        VisitNode(input, bodyEnd, ref position, visitor, splitVisitor, depth + 1);
     }
 
     private static void SkipNode(Store.IndexInput input, long bodyEnd, ref long position, int depth)

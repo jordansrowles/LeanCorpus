@@ -166,7 +166,7 @@ public sealed class SegmentInfo
     }
 
     /// <summary>Creates a deep mutable copy, including all nested segment metadata.</summary>
-    internal SegmentInfo DeepCopy() => new()
+    internal SegmentInfo DeepCopy(bool keepIndexSort = true) => new()
     {
         SegmentId = SegmentId,
         DocCount = DocCount,
@@ -180,7 +180,7 @@ public sealed class SegmentInfo
         IsCompoundFile = IsCompoundFile,
         PositionContract = PositionContract,
         FieldNames = [.. FieldNames],
-        IndexSortFields = IndexSortFields is null ? null : [.. IndexSortFields],
+        IndexSortFields = IndexSortFields is null || !keepIndexSort ? null : [.. IndexSortFields],
         VectorFields = VectorFields.Select(static field => new VectorFieldInfo
         {
             FieldName = field.FieldName,

@@ -58,6 +58,9 @@ public sealed class FstReader
         long rootAddress = FstBuilder.ReadVarInt(span, ref pos);
         long count = FstBuilder.ReadVarInt(span, ref pos);
 
+        if (count == 0 && rootAddress != NoAddress)
+            throw new InvalidDataException("The FST has keys, but its header counts none.");
+
         var nodes = new byte[blob.Length - pos];
         Buffer.BlockCopy(blob, pos, nodes, 0, nodes.Length);
         return new FstReader(nodes, rootAddress, count);

@@ -141,6 +141,15 @@ public sealed class SortedSearchReferenceTests : IClassFixture<TestDirectoryFixt
         OldIndexFormat.RemoveFileRecords(index.Path);
         using var old = new IndexSearcher(index.Directory);
         Assert.Equal(trustworthy, old.Search(query, 5, field).IsPartial);
+
+        // Migration records the versions, which must not make an order trusted that was not before.
+        foreach (string norms in Directory.GetFiles(index.Path, "*.nrm"))
+            OldIndexFormat.SetFormatVersion(norms, CodecConstants.NormsVersion - 1);
+        var migration = IndexCodecMigrator.Migrate(index.Directory, new IndexCodecMigrationOptions { DryRun = false });
+        Assert.True(migration.Succeeded, string.Join("; ", migration.Issues.Select(static issue => issue.Message)));
+        using var migrated = new IndexSearcher(index.Directory);
+        Assert.All(migrated.GetSegmentReaders(), static reader => Assert.True(reader.Info.HasFormatVersions));
+        Assert.Equal(trustworthy, migrated.Search(query, 5, field).IsPartial);
     }
 
     [Fact(DisplayName = "Sorting: Segments from before 4.3 in another order give the right answers")]
