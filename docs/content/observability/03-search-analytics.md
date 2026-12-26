@@ -17,7 +17,7 @@ foreach (var e in recent)
     Console.WriteLine($"{e.Timestamp:O} {e.QueryType} {e.ElapsedMs}ms hits={e.TotalHits} cache={e.CacheHit}");
 ```
 
-`GetRecentEvents` and `DrainEvents` consume entries; events read once are not returned again.
+`GetRecentEvents` returns the latest entries, oldest first, and `DrainEvents` returns everything in the buffer. Both consume what they return; events read once are not returned again.
 
 ## Export
 
