@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Document.Fields;
 using Rowles.LeanCorpus.Index.Indexer;
@@ -43,6 +44,8 @@ public sealed class SortedSearchReferenceTests : IClassFixture<TestDirectoryFixt
         .. Both(static down => Whole(SortField.SortedInt64("wholes", SortValueSelector.Max, down), static item => item.Wholes)),
         .. Both(static down => Whole(SortField.Int64("mixedWhole", down), static item => item.MixedWhole)),
         .. Both(static down => Whole(SortField.Int64("storedWhole", down), static item => item.StoredWhole)),
+        .. Both(static down => Number(SortField.Numeric("whole", down), static item => [.. item.Whole.Select(static value => (double)value)])),
+        .. Both(static down => Text(SortField.String("bytes", down), static item => item.Bytes)),
         .. Both(static down => Text(SortField.String("name", down), static item => item.Name)),
         .. Both(static down => Text(new SortField(SortFieldType.String, "names", down), static item => item.Names)),
         .. Both(static down => Text(new SortField(SortFieldType.String, "names", down, SortValueSelector.Max), static item => item.Names)),
@@ -288,7 +291,7 @@ public sealed class SortedSearchReferenceTests : IClassFixture<TestDirectoryFixt
     private sealed record Item(
         int Id, int Stones, double[] Number, double[] Numbers, double[] MixedNumber, double[] StoredNumber,
         long[] Whole, long[] Wholes, long[] MixedWhole, long[] StoredWhole,
-        string[] Name, string[] Names, string[] MixedName, string[] StoredName,
+        string[] Name, string[] Names, string[] MixedName, string[] StoredName, string[] Bytes,
         (float X, float Y)[] Places, (float X, float Y)[] Spots);
 
     #endregion
@@ -422,6 +425,7 @@ public sealed class SortedSearchReferenceTests : IClassFixture<TestDirectoryFixt
                 Add(Some(3, Text), static value => new StringField("names", value)),
                 mixedName,
                 Add(Some(1, Text), static value => new StoredField("storedName", value)),
+                Add(Some(1, Text), static value => new BinaryField("bytes", Encoding.UTF8.GetBytes(value))),
                 Add(Some(2, () => (random.Next(-360, 361) / 2f, random.Next(-90, 91) / 1.5f)), static value => new GeoPointField("place", value.Item2, value.Item1)),
                 Add(Some(2, () => (random.Next(-20, 20) / 4f, random.Next(-20, 20) / 4f)), static value => new XYPointField("spot", value.Item1, value.Item2)));
             _items.Add(id, item);
