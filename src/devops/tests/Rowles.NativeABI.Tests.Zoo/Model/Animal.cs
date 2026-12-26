@@ -1,4 +1,4 @@
-﻿namespace Rowles.NativeABI.Example.Zoo.Model;
+﻿namespace Rowles.NativeABI.Tests.Zoo.Model;
 
 /// <summary>An animal.</summary>
 public sealed class Animal(string name, Diet diet)

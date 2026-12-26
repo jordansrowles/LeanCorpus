@@ -54,6 +54,7 @@
 
 ## Changed
 
+- CI runs the native ABI job when LeanCorpus or Rowles.Text changes. The job builds a C API for the whole engine and tests the engine through it.
 - The macOS jobs in Build and Release qualification are off by default, because hosted macOS runners are often not allocated. Tick `macos` when dispatching, or set the repository variable `LEANCORPUS_MACOS_CI` to `true`.
 
 - The homepage groups build, NuGet, download, framework, AOT, documentation and changelog badges, with explicit Live, Main and vNext version badges.

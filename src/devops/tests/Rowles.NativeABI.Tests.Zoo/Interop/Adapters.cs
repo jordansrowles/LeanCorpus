@@ -1,7 +1,7 @@
 ﻿using Rowles.NativeABI.Attributes;
-using Rowles.NativeABI.Example.Zoo.Model;
+using Rowles.NativeABI.Tests.Zoo.Model;
 
-namespace Rowles.NativeABI.Example.Zoo.Interop;
+namespace Rowles.NativeABI.Tests.Zoo.Interop;
 
 internal static class Adapters
 {

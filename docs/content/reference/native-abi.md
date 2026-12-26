@@ -24,8 +24,14 @@ public static class Feeding
 
 Use a static method with `NativeExport` for an adapter. For example, a dictionary can
 have a handle with separate operations for insertion and lookup. Only use callbacks
-that run during the call. Zoo shows how to poll an asynchronous result and how to
-expose a closed generic type.
+that run during the call. The adapters in `src/native/Rowles.LeanCorpus.Native` show
+how to poll an asynchronous result, close a resource with a timeout and copy results
+into the caller's array.
+
+If you target several versions of .NET, do not project a member that takes one of .NET's
+own enums. A newer version can add a value, and then one lock cannot match every build.
+Export an adapter with an enum of your own. `RegexExports.cs` in
+`src/native/Rowles.LeanCorpus.Native` does this for `RegexOptions`.
 
 ## Build and review
 
@@ -136,9 +142,22 @@ review is advisory. Keep the same compiler and dependency set for comparisons.
   async-only resource waits for its disposal. Borrowed handles use the ordinary
   free function even when the owner needs a custom release.
 
-## Try Zoo
+## Choose where the attributes go
 
-Run the tests on the target host with the .NET SDK, Native AOT prerequisites,
+There are two ways to describe a library, and the repository has one of each:
+
+- **In the library itself.** `src/examples/Rowles.NativeABI.Example.LineIndex` finds any
+  line of a large text file. Its attributes are in the source files they describe. Use
+  this for a library that is yours and is meant to have a C API. Its README shows how to
+  build and run the C program that uses it.
+- **In a separate project.** `src/native/Rowles.LeanCorpus.Native` describes the
+  LeanCorpus engine, which has no attributes and does not know about the C API. Use this
+  for a library that you cannot or do not want to change.
+
+## Test with LeanCorpus
+
+`src/native/Rowles.LeanCorpus.Native` projects every public type of the engine. It is
+built and tested, but not published as a package. Run the tests on the target host with the .NET SDK, Native AOT prerequisites,
 C11 and C++17 compilers, Git and Python 3. Linux needs binutils. On Windows
 install Visual Studio with the C++ tools. The tests find them. On macOS use the command
 line developer tools.
@@ -149,8 +168,19 @@ line developer tools.
 ./devops test abi --all --framework net11.0 --configuration Release
 ```
 
-The native test packs a local package, publishes two revisions and executes C,
-C++ and Python clients. The original C executable runs against both revisions.
+The native tests pack a local package and publish the engine with it. They then:
+
+- call every exported function with null, stale and wrong handles. Each must return a
+  status with a message, store nothing and leak no handle.
+- index this documentation from Python and compare searches, sorting, facets,
+  aggregations, vectors, deletes, imports and backups with direct calculations.
+- free searchers while other threads use them, and close an index that is in use.
+- open the same index with the managed engine and compare its hits and scores.
+- compile the header and a client as C11 and as C++17 with warnings as errors.
+
+A second small library, `Rowles.NativeABI.Tests.Zoo`, has the shapes that the engine
+does not use. It is published in two revisions, and a client built for the first runs
+against both.
 The test run stores the headers, binaries, review files and qualification log
 alongside the test results. CI runs it on Linux x64, Linux ARM64 and Windows x64
 with both frameworks. macOS is untested, so run it on `osx-arm64` before claiming

@@ -1,5 +1,6 @@
 <Solution>
-  <Project Path="examples/Rowles.NativeABI.Example.Zoo/Rowles.NativeABI.Example.Zoo.csproj" />
+  <Project Path="devops/tests/Rowles.NativeABI.Tests.Zoo/Rowles.NativeABI.Tests.Zoo.csproj" />
+  <Project Path="native/Rowles.LeanCorpus.Native/Rowles.LeanCorpus.Native.csproj" />
   <Project Path="native/Rowles.NativeABI.Tool/Rowles.NativeABI.Tool.csproj" />
   <Project Path="native/Rowles.NativeABI.Generator/Rowles.NativeABI.Generator.csproj" />
   <Project Path="native/Rowles.NativeABI/Rowles.NativeABI.csproj" />
@@ -44,6 +45,7 @@
   <Project Path="devops/tooling/Rowles.LeanCorpus.DevOps/Rowles.LeanCorpus.DevOps.csproj" />
   <Project Path="devops/tooling/Rowles.LeanCorpus.LexiconTool/Rowles.LeanCorpus.LexiconTool.csproj" />
   <Project Path="examples/Rowles.LeanCorpus.Example.Orchard/Rowles.LeanCorpus.Example.Orchard.csproj" />
+  <Project Path="examples/Rowles.NativeABI.Example.LineIndex/Rowles.NativeABI.Example.LineIndex.csproj" />
   <Project Path="examples/e2e/Rowles.LeanCorpus.Example.BlazorWasm/Rowles.LeanCorpus.Example.BlazorWasm.csproj" />
   <Project Path="examples/e2e/Rowles.LeanCorpus.Example.LinuxKernelCodeSearch/Rowles.LeanCorpus.Example.LinuxKernelCodeSearch.csproj" />
   <Project Path="server/Rowles.LeanCorpus.OrchardCore.Search/Rowles.LeanCorpus.OrchardCore.Search.csproj" />

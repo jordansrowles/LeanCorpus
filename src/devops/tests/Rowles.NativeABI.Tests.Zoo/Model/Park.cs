@@ -1,4 +1,4 @@
-﻿namespace Rowles.NativeABI.Example.Zoo.Model;
+﻿namespace Rowles.NativeABI.Tests.Zoo.Model;
 
 public sealed class Park
 {

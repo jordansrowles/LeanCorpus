@@ -29,6 +29,8 @@
     <PackageReference Include="xunit.v3.mtp-v2" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
     <EmbeddedResource Include="../../../native/Rowles.NativeABI/Attributes/*.cs;../../../native/Rowles.NativeABI/Runtime/*.cs" />
+    <!-- Only the tests use the engine. The library does not know about it. -->
+    <ProjectReference Include="../../../core/Rowles.LeanCorpus/Rowles.LeanCorpus.csproj" />
     <ProjectReference Include="../../../native/Rowles.NativeABI.Generator/Rowles.NativeABI.Generator.csproj" />
     <ProjectReference Include="../../../native/Rowles.NativeABI.Tool/Rowles.NativeABI.Tool.csproj" />
     <Using Include="Xunit" />

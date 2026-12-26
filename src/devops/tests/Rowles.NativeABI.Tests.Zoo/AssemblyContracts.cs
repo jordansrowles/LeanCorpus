@@ -1,5 +1,5 @@
 ﻿using Rowles.NativeABI.Attributes;
-using Rowles.NativeABI.Example.Zoo.Model;
+using Rowles.NativeABI.Tests.Zoo.Model;
 
 [assembly: NativeLibrary("zoo")]
 [assembly: NativeContract("zoo_invalid_pair", Owns = true)]

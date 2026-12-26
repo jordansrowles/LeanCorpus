@@ -10,10 +10,10 @@
     <NoWarn>$(NoWarn);CS0649</NoWarn>
   </PropertyGroup>
   <ItemGroup Condition="'$(UseNativePackage)' != 'true'">
-    <Compile Include="../../native/Rowles.NativeABI/Attributes/*.cs" />
-    <ProjectReference Include="../../native/Rowles.NativeABI.Generator/Rowles.NativeABI.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <Compile Include="../../../native/Rowles.NativeABI/Attributes/*.cs" />
+    <ProjectReference Include="../../../native/Rowles.NativeABI.Generator/Rowles.NativeABI.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
-  <Import Project="../../native/Rowles.NativeABI/Rowles.NativeABI.targets" Condition="'$(UseNativePackage)' != 'true'" />
+  <Import Project="../../../native/Rowles.NativeABI/Rowles.NativeABI.targets" Condition="'$(UseNativePackage)' != 'true'" />
   <ItemGroup Condition="'$(UseNativePackage)' == 'true'">
     <PackageReference Include="Rowles.NativeABI" PrivateAssets="all" />
   </ItemGroup>

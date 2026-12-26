@@ -1,6 +1,6 @@
 ﻿using Rowles.NativeABI.Attributes;
 
-namespace Rowles.NativeABI.Example.Zoo.Interop;
+namespace Rowles.NativeABI.Tests.Zoo.Interop;
 
 [NativeStruct("zoo_point")]
 internal struct Point
