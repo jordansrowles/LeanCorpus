@@ -18,6 +18,8 @@ internal sealed class StoredFieldsReader : IDisposable
     private readonly int _docCount;
     private readonly int _formatVersion;
     private readonly string[] _fieldNames;
+    private HashSet<string>? _knownFieldNames;
+    private readonly ConcurrentDictionary<string, int[]> _absentDocuments = new(1, 3, StringComparer.Ordinal);
     private readonly long[] _blockOffsets;
     private readonly int[] _blockDocCounts;
     private readonly int[]? _blockDocStarts;
@@ -32,6 +34,7 @@ internal sealed class StoredFieldsReader : IDisposable
     internal const int MaxCachedBlockBytes = 2 * 1024 * 1024;
     internal const int MaxCachedBytes = 16 * 1024 * 1024;
     internal const int MaxCachedBlocks = 16;
+    internal const int MaxRememberedFields = 16;
     private const int MaxInitialFieldCapacity = 16;
     private const int MaxInitialValueCapacity = 8;
     // Hits read the cache's Blocks without locking. Insertion, FIFO eviction and accounting hold
@@ -80,10 +83,14 @@ internal sealed class StoredFieldsReader : IDisposable
     /// <summary>Number of documents indexed in this stored-fields file.</summary>
     internal int DocCount => _docCount;
 
-    /// <summary>Estimated bytes held in memory: block metadata and cached decompressed blocks.</summary>
+    /// <summary>Estimated bytes held in memory: block metadata, cached decompressed blocks and which documents lack a field.</summary>
     internal long HeldBytes => _blockOffsets.LongLength * sizeof(long)
+        + _absentDocuments.Sum(static known => known.Value.LongLength * sizeof(int))
         + (_blockDocCounts.LongLength + (_blockDocStarts?.LongLength ?? 0)) * sizeof(int)
         + (Volatile.Read(ref _blockCache) is { } cache ? Volatile.Read(ref cache.Bytes) : 0);
+
+    /// <summary>How many fields have their missing documents remembered.</summary>
+    internal int RememberedFields => _absentDocuments.Count;
 
     /// <summary>Compression policy used for the blocks in this file.</summary>
     internal FieldCompressionPolicy Compression => _compression;
@@ -373,14 +380,47 @@ internal sealed class StoredFieldsReader : IDisposable
         }
     }
 
+    /// <summary>Whether a document can have the field: false when this segment never stores a field of that name.</summary>
+    private bool CanHaveField(string field)
+    {
+        // Older formats write the name in each document.
+        if (_formatVersion < 5)
+            return true;
+        return (_knownFieldNames ??= new HashSet<string>(_fieldNames, StringComparer.Ordinal)).Contains(field);
+    }
+
+    /// <summary>
+    /// One bit for each document that is known not to have the field. A sort on a field that many documents lack asks
+    /// every time, and to find out, the document has to be decompressed. Null when enough fields are remembered already.
+    /// </summary>
+    private int[]? AbsentDocuments(string field)
+    {
+        if (_absentDocuments.TryGetValue(field, out var bits))
+            return bits;
+        // Threads that arrive together can pass the limit by a few fields.
+        return _absentDocuments.Count < MaxRememberedFields
+            ? _absentDocuments.GetOrAdd(field, static (_, words) => new int[words], (_docCount + 31) >> 5)
+            : null;
+    }
+
     internal bool HasField(int docId, string field)
     {
+        if (!CanHaveField(field))
+            return false;
+
+        int[]? absent = AbsentDocuments(field);
+        int bit = 1 << (docId & 31);
+        if (absent is not null && (uint)docId < (uint)_docCount && (Volatile.Read(ref absent[docId >> 5]) & bit) != 0)
+            return false;
+
         var block = GetBlockForDocument(docId, out int blockIndex, out int docInBlock);
         try
         {
             _ = ParseDocument(
                 GetDocumentSpan(block, docInBlock), fieldsToLoad: null, fieldToFind: field,
                 _formatVersion, _fieldNames, out bool hasField);
+            if (!hasField && absent is not null)
+                Interlocked.Or(ref absent[docId >> 5], bit);
             return hasField;
         }
         catch (InvalidDataException)

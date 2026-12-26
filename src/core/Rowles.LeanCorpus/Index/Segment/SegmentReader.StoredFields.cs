@@ -71,6 +71,16 @@ internal sealed partial class SegmentReaderState
     }
 
     /// <summary>
+    /// Returns the first stored string of a field, or null. Sorting asks this for every document without a value in the
+    /// column, so nothing is built for a document that does not have the field.
+    /// </summary>
+    internal string? GetFirstStoredString(int docId, string field)
+        => StoredReader is { } reader && reader.HasField(docId, field)
+            && GetStoredFields(docId, new HashSet<string>(StringComparer.Ordinal) { field }).TryGetValue(field, out var values)
+                ? values[0]
+                : null;
+
+    /// <summary>
     /// Returns all stored binary fields for the specified document as raw byte arrays.
     /// </summary>
     /// <param name="docId">The local (segment-relative) document ID.</param>

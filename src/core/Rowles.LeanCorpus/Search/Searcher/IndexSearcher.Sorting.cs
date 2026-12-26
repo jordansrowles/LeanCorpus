@@ -512,9 +512,8 @@ public sealed partial class IndexSearcher
             if (reader.TryGetNumericSortValue(fieldName, localDocId, selector, out double value))
                 return value;
         }
-        var stored = GetStoredFields(globalId, new HashSet<string> { fieldName });
-        if (stored.TryGetValue(fieldName, out var sv) && sv.Count > 0
-            && double.TryParse(sv[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var parsed))
+        if (FindStoredSortValue(readerOrdinal, globalId, fieldName) is { } stored
+            && double.TryParse(stored, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var parsed))
             return parsed;
         return null;
     }
@@ -577,9 +576,8 @@ public sealed partial class IndexSearcher
             if (_readers[readerOrdinal].TryGetInt64SortValue(fieldName, globalId - _docBases[readerOrdinal], selector, out long value))
                 return value;
         }
-        var stored = GetStoredFields(globalId, new HashSet<string> { fieldName });
-        if (stored.TryGetValue(fieldName, out var sv) && sv.Count > 0
-            && long.TryParse(sv[0], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var parsed))
+        if (FindStoredSortValue(readerOrdinal, globalId, fieldName) is { } stored
+            && long.TryParse(stored, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var parsed))
             return parsed;
         return null;
     }
@@ -609,11 +607,14 @@ public sealed partial class IndexSearcher
                 && binaryValues.Count > 0)
                 return System.Text.Encoding.UTF8.GetString(binaryValues[0]);
         }
-        var stored = GetStoredFields(globalId, new HashSet<string> { fieldName });
-        if (stored.TryGetValue(fieldName, out var sv) && sv.Count > 0)
-            return sv[0];
-        return null;
+        return FindStoredSortValue(readerOrdinal, globalId, fieldName);
     }
+
+    /// <summary>The value of a field that is stored but has no column, or null.</summary>
+    private string? FindStoredSortValue(int readerOrdinal, int globalId, string fieldName)
+        => readerOrdinal >= 0
+            ? _readers[readerOrdinal].GetFirstStoredString(globalId - _docBases[readerOrdinal], fieldName)
+            : null;
 
     private bool TryGetIndexSort(out SortField indexSortField)
     {
