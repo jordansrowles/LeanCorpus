@@ -23,7 +23,7 @@ public sealed class MergeDuringLoadTests(TestDirectoryFixture fixture) : IClassF
             for (int id = 0; id < 1_000; id++)
                 writer.AddDocument(Document(id));
             // 100 segments are written. Nothing refers to the merged ones, so their files do not wait for a commit.
-            Assert.True(SpinWait.SpinUntil(() => writer.FlushCoordinator.PendingCount == 0 && SegmentsOnDisk(directory).Count <= 25, TimeSpan.FromSeconds(30)),
+            Assert.True(SpinWait.SpinUntil(() => AllWritten(writer) && SegmentsOnDisk(directory).Count <= 25, TimeSpan.FromSeconds(30)),
                 $"{SegmentsOnDisk(directory).Count} segments are left.");
             Assert.Empty(Directory.GetFiles(directory.DirectoryPath, "segments_*"));
             writer.Commit();
@@ -100,7 +100,7 @@ public sealed class MergeDuringLoadTests(TestDirectoryFixture fixture) : IClassF
             while (Volatile.Read(ref merges) == 0 && next < 5_000)
             {
                 writer.AddDocument(Document(next++));
-                SpinWait.SpinUntil(() => writer.FlushCoordinator.PendingCount == 0, TimeSpan.FromSeconds(5));
+                SpinWait.SpinUntil(() => AllWritten(writer), TimeSpan.FromSeconds(5));
             }
 
             // The searcher opens the files itself, so the merge can end between the two calls.
@@ -213,8 +213,9 @@ public sealed class MergeDuringLoadTests(TestDirectoryFixture fixture) : IClassF
         }))
         {
             int next = 0;
-            while (Volatile.Read(ref merges) == 0 && next < 5_000)
+            while (next < 200)
                 writer.AddDocument(Document(next++));
+            Assert.True(SpinWait.SpinUntil(() => AllWritten(writer) && Volatile.Read(ref merges) > 0, TimeSpan.FromSeconds(30)));
             var call = OnOwnThread(() =>
             {
                 switch (operation)
@@ -231,7 +232,7 @@ public sealed class MergeDuringLoadTests(TestDirectoryFixture fixture) : IClassF
                 // Enough new segments for more merges, and there is room for three.
                 for (int i = 0; i < 300; i++)
                     writer.AddDocument(Document(next++));
-                Assert.True(SpinWait.SpinUntil(() => writer.FlushCoordinator.PendingCount == 0, TimeSpan.FromSeconds(30)));
+                Assert.True(SpinWait.SpinUntil(() => AllWritten(writer), TimeSpan.FromSeconds(30)));
                 Assert.Equal(started, Volatile.Read(ref merges));
             }
             finally
@@ -410,6 +411,16 @@ public sealed class MergeDuringLoadTests(TestDirectoryFixture fixture) : IClassF
         document.Add(new TextField("body", $"leeds york {number % 7}"));
         document.Add(new NumericField("price", number));
         return document;
+    }
+
+    /// <summary>
+    /// Whether every full segment is written and was offered for merging. A flush that ends while another thread has the
+    /// write lock leaves that to the next change, so without one the test has to do it.
+    /// </summary>
+    private static bool AllWritten(IndexWriter writer)
+    {
+        writer.FlushCoordinator.OfferForMerging();
+        return writer.FlushCoordinator.PendingCount == 0;
     }
 
     private static HashSet<string> SegmentsOnDisk(MMapDirectory directory)
