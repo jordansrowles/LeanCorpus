@@ -64,13 +64,20 @@ for handle in (eating, park, bear):
     assert lib.zoo_free(handle, None) == 0
 assert lib.zoo_live_handles(c.byref(count), None) == 0 and count.value == 0
 
-# A signal, timeout or exception in the child must fail the parent.
-child = os.fork()
-if child == 0:
-    signal.alarm(5)
-    result = lib.zoo_live_handles(c.byref(count), None)
-    os._exit(0 if result == 14 else 1)
-_, status = os.waitpid(child, 0)
-assert os.waitstatus_to_exitcode(status) == 0, status
-assert lib.zoo_live_handles(c.byref(count), None) == 0 and count.value == 0
-print("Zoo Python checks passed, including fork and full coordinate range")
+if sys.platform.startswith("linux"):
+    # A signal, timeout or exception in the child must fail the parent.
+    child = os.fork()
+    if child == 0:
+        signal.alarm(5)
+        result = lib.zoo_live_handles(c.byref(count), None)
+        os._exit(0 if result == 14 else 1)
+    _, status = os.waitpid(child, 0)
+    assert os.waitstatus_to_exitcode(status) == 0, status
+    assert lib.zoo_live_handles(c.byref(count), None) == 0 and count.value == 0
+
+other = c.CDLL(sys.argv[2])
+ticket = new("zoo_ticket_new")
+assert other.zoo_live_handles(c.byref(count), None) == 0 and count.value == 0
+assert lib.zoo_live_handles(c.byref(count), None) == 0 and count.value == 1
+assert lib.zoo_free(ticket, None) == 0
+print("Zoo Python checks passed")

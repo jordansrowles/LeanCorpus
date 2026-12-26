@@ -2,7 +2,12 @@
 
 public static class Feeding
 {
-    public static int Duration(int portions = 3) => checked(portions * 60);
+    public static int Duration(int portions = 3) =>
+#if ZOO_NEXT
+        checked((int)((long)portions * 60));
+#else
+        checked(portions * 60);
+#endif
 
     public static void Divide(ref int food, int animals, out int remainder)
     {

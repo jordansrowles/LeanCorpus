@@ -2,6 +2,7 @@
 using Rowles.NativeABI.Example.Zoo.Model;
 
 [assembly: NativeLibrary("zoo")]
+[assembly: NativeContract("zoo_invalid_pair", Owns = true)]
 [assembly: NativeStatusMap(typeof(CageLockedException), 100, "cage_locked")]
 [assembly: NativeProject(typeof(Animal), "zoo_animal")]
 [assembly: NativeProject(typeof(Park), "zoo_park")]

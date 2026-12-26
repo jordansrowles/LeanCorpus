@@ -1,4 +1,4 @@
-using System.Reflection;
+﻿using System.Reflection;
 
 namespace Rowles.NativeABI.Tests;
 
@@ -86,5 +86,38 @@ public sealed partial class GeneratorTests
         var method = Load(result).GetType("Rowles.NativeABI.Runtime.NativeEnums")!.GetMethod("To_test_diet")!;
         Assert.IsType<ArgumentOutOfRangeException>(Assert.Throws<TargetInvocationException>(
             () => method.Invoke(null, [(byte)99])).InnerException);
+    }
+
+    [Fact]
+    public void ReplacementPreservesOnlyTheDeclaredMethod()
+    {
+        const string api = """
+            [assembly: NativeProject(typeof(Api), "test_api")]
+            public static class Api { public static int Read(int n) => n; }
+            """;
+        const string adapter = """
+            public static class Adapter {
+                [NativeExport("test_api_read", Replaces = "Api.Read")]
+                public static int Read(int n) => n;
+            }
+            """;
+        var baseline = Generate(api).Lock;
+        Assert.Equal(baseline, Generate(api + adapter, baseline).Lock);
+        Generate(api + adapter.Replace("int Read", "long Read"), baseline, "NABI004");
+    }
+
+    [Fact]
+    public void ReleaseAndExceptionRulesAreContracts()
+    {
+        Generate(Api.Replace("TimeoutException", "FormatException"), Original.Value.Lock, "NABI004");
+        const string api = """
+            [assembly: NativeProject(typeof(Ticket), "test_ticket", ClosedBy = "test_close")]
+            public class Ticket {}
+            public static class Adapter {
+                [NativeExport("test_close")] public static void Close(Ticket ticket) {}
+                [NativeExport("test_other")] public static void Other(Ticket ticket) {}
+            }
+            """;
+        Generate(api.Replace("ClosedBy = \"test_close", "ClosedBy = \"test_other"), Generate(api).Lock, "NABI004");
     }
 }

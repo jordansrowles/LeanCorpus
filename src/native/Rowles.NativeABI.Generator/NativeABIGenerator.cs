@@ -21,11 +21,14 @@ public sealed class NativeABIGenerator : IIncrementalGenerator
     {
         var locked = context.AdditionalTextsProvider.Where(f => f.Path.EndsWith("native-abi.lock", StringComparison.Ordinal))
             .Select((f, ct) => f.GetText(ct)?.ToString() ?? "").Collect();
-        var outputs = context.CompilationProvider.Combine(locked).Select((pair, token) =>
+        var strict = context.AnalyzerConfigOptionsProvider.Select((options, _) =>
+            options.GlobalOptions.TryGetValue("build_property.NativeABIRequireLock", out var value) &&
+            string.Equals(value, "true", StringComparison.OrdinalIgnoreCase));
+        var outputs = context.CompilationProvider.Combine(locked).Combine(strict).Select((pair, token) =>
         {
             token.ThrowIfCancellationRequested();
             var result = new GeneratorOutput();
-            Run(result, pair.Left, pair.Right);
+            Run(result, pair.Left.Left, pair.Left.Right, pair.Right);
             return result;
         });
         foreach (var name in new[] { "NativeExports", "NativeEnums", "NativeHooks", "NativeABIText" })
@@ -43,7 +46,7 @@ public sealed class NativeABIGenerator : IIncrementalGenerator
         });
     }
 
-    private static void Run(GeneratorOutput context, Compilation compilation, ImmutableArray<string> lockTexts)
+    private static void Run(GeneratorOutput context, Compilation compilation, ImmutableArray<string> lockTexts, bool strict)
     {
         if (lockTexts.Length > 1)
         {
@@ -102,7 +105,7 @@ public sealed class NativeABIGenerator : IIncrementalGenerator
             }
         }
         var written = new List<(IMethodSymbol Method, string Symbol)>();
-        var replaced = new HashSet<string>(StringComparer.Ordinal);
+        var replacements = new Dictionary<string, string>(StringComparer.Ordinal);
         var structTypes = new List<(INamedTypeSymbol Type, string Name)>();
         foreach (var type in AllTypes(compilation.Assembly.GlobalNamespace, publicOnly: false))
         {
@@ -119,7 +122,7 @@ public sealed class NativeABIGenerator : IIncrementalGenerator
             {
                 var e = m.GetAttributes().FirstOrDefault(x => x.AttributeClass?.ToDisplayString() == "Rowles.NativeABI.Attributes.NativeExportAttribute");
                 if (e != null) written.Add((m, Named(e.ConstructorArguments[0].Value)));
-                if (e?.NamedArguments.FirstOrDefault(x => x.Key == "Replaces").Value.Value is string old) replaced.Add(old);
+                if (e?.NamedArguments.FirstOrDefault(x => x.Key == "Replaces").Value.Value is string old) replacements[Named(e.ConstructorArguments[0].Value)] = old;
             }
         }
 
@@ -162,7 +165,18 @@ public sealed class NativeABIGenerator : IIncrementalGenerator
                 continue;
             }
             var target = TypeMapper.Cs(method.ContainingType) + ".@" + method.Name;
-            var reason = ExportWriter.Build(mapper, method, null, symbol, "X:" + symbol, target + "({0})", owns: true, "written", exports);
+            var identity = "X:" + symbol;
+            if (replacements.TryGetValue(symbol, out var previous))
+            {
+                var pinned = lockByIdentity.FirstOrDefault(row => row.Value.Symbol == symbol);
+                if (pinned.Key != null && pinned.Key != identity)
+                {
+                    if (pinned.Key.Split('(')[0].EndsWith("|M:" + previous, StringComparison.Ordinal))
+                        identity = pinned.Key;
+                    else context.ReportDiagnostic(Diagnostic.Create(Unsupported, null, symbol, "replacement does not match locked method"));
+                }
+            }
+            var reason = ExportWriter.Build(mapper, method, null, symbol, identity, target + "({0})", owns: true, "written", exports);
             if (reason != null) context.ReportDiagnostic(Diagnostic.Create(Unsupported, method.Locations.FirstOrDefault(), symbol, reason));
         }
 
@@ -175,7 +189,7 @@ public sealed class NativeABIGenerator : IIncrementalGenerator
                 foreach (var missing in only.Except(available.Select(Selection)).OrderBy(v => v, StringComparer.Ordinal))
                     context.ReportDiagnostic(Diagnostic.Create(Unsupported, null, missing, "no public member selected"));
             var candidates = available.Where(m => only == null || only.Contains(Selection(m)))
-                .Where(m => !replaced.Contains(m.ContainingType.ToDisplayString() + "." + m.Name)).ToList();
+                .Where(m => !replacements.ContainsValue(m.ContainingType.ToDisplayString() + "." + m.Name) || lockByIdentity.TryGetValue(TypeMapper.Cs(type) + "|" + m.GetDocumentationCommentId(), out var existing) && !replacements.ContainsKey(existing.Symbol)).ToList();
             foreach (var group in candidates.GroupBy(m => BaseName(prefix, m)).OrderBy(g => g.Key, StringComparer.Ordinal))
             {
                 foreach (var member in group.OrderBy(m => (m as IMethodSymbol)?.Parameters.Length ?? 0).ThenBy(m => m.GetDocumentationCommentId(), StringComparer.Ordinal))
@@ -226,6 +240,15 @@ public sealed class NativeABIGenerator : IIncrementalGenerator
         var typeNames = new HashSet<string>(mapper.UsedHandles.Concat(mapper.UsedEnums.Keys).Concat(structTypes.Select(x => x.Name)), StringComparer.Ordinal);
         foreach (var e in exports.Where(e => typeNames.Contains(e.Symbol))) context.ReportDiagnostic(Diagnostic.Create(Duplicate, null, e.Symbol));
         foreach (var g in exports.GroupBy(e => e.Symbol).Where(g => g.Count() > 1)) context.ReportDiagnostic(Diagnostic.Create(Duplicate, null, g.Key));
+        foreach (var export in exports)
+        {
+            if (export.Symbol == library + "_free")
+                foreach (var rule in closedBy)
+                    export.CSignature += " | close " + TypeMapper.Cs(rule.Type) + "=" + rule.Function;
+            if (export.Symbol == library + "_error_status")
+                foreach (var rule in statuses)
+                    export.CSignature += " | catch " + TypeMapper.Cs(rule.Type) + "=" + rule.Status;
+        }
         var byIdentity = exports.GroupBy(e => e.Identity).ToDictionary(g => g.Key, g => g.First());
         foreach (var l in lockByIdentity.Where(x => !x.Key.StartsWith("T:", StringComparison.Ordinal) && !x.Key.StartsWith("S:", StringComparison.Ordinal)).OrderBy(l => l.Value.Symbol, StringComparer.Ordinal))
         {
@@ -262,6 +285,10 @@ public sealed class NativeABIGenerator : IIncrementalGenerator
         foreach (var status in statuses)
             if (status.Name == null ? status.Status < 1 || status.Status >= 100 : !TypeMapper.Valid(status.Name) || status.Status < 100)
                 context.ReportDiagnostic(Diagnostic.Create(Unsupported, null, status.Name, "use a general status or name a custom status starting at 100"));
+        var candidate = string.Concat(enums.Select(e => e.Name + "\t" + e.Identity + "\t" + e.Signature + "\n").Concat(layouts.Select(x => x.Name + "\t" + x.Identity + "\t" + x.Signature + "\n"))
+            .Concat(exports.OrderBy(e => e.Symbol, StringComparer.Ordinal).Select(e => e.Symbol + "\t" + e.Identity + "\t" + e.CSignature + "\n")));
+        if (strict && (lockTexts.FirstOrDefault() ?? "").Replace("\r\n", "\n") != candidate)
+            context.ReportDiagnostic(Diagnostic.Create(Unsupported, null, "native-abi.lock", "release requires the exact generated contract"));
         var header = HeaderWriter.Write(library, mapper, layouts, enums, exports);
         const string preamble = "// <auto-generated/>\n#nullable disable\n#pragma warning disable\nnamespace Rowles.NativeABI.Runtime;\n";
         var cs = new StringBuilder("internal static unsafe class NativeExports\n{\n");
@@ -273,8 +300,7 @@ public sealed class NativeABIGenerator : IIncrementalGenerator
         cs.Append("    public static partial string ClosedBy(object target) => target switch { " + string.Concat(closedBy.Select(x => TypeMapper.Cs(x.Type) + " => \"" + x.Function + "\", ")) + "_ => null };\n}\n\n");
         context.Files["NativeHooks"] = preamble + cs;
         cs.Clear().Append("internal static unsafe class NativeABIText\n{\n    /// <summary>Compares the layouts in the header with the ones .NET uses. Empty when they agree.</summary>\n    public static string VerifyLayouts()\n    {\n        var bad = \"\";\n" + string.Concat(layouts.Select(x => x.Verify())) + "        return bad;\n    }\n    public const string Header = ").Append(SymbolDisplay.FormatLiteral(header, true)).Append(";\n    public const string Baseline = ").Append(SymbolDisplay.FormatLiteral(lockTexts.FirstOrDefault() ?? "", true)).Append(";\n    public const string Lock = ")
-          .Append(SymbolDisplay.FormatLiteral(string.Concat(enums.Select(e => e.Name + "\t" + e.Identity + "\t" + e.Signature + "\n").Concat(layouts.Select(x => x.Name + "\t" + x.Identity + "\t" + x.Signature + "\n"))
-            .Concat(exports.OrderBy(e => e.Symbol, StringComparer.Ordinal).Select(e => e.Symbol + "\t" + e.Identity + "\t" + e.CSignature + "\n"))), true))
+          .Append(SymbolDisplay.FormatLiteral(candidate, true))
           .Append(";\n    public const string Skipped = ").Append(SymbolDisplay.FormatLiteral(skippedMembers.ToString(), true))
           .Append(";\n    public const string Report = ").Append(SymbolDisplay.FormatLiteral("written " + exports.Count(e => e.Origin == "written") + "\nprojected " + exports.Count(e => e.Origin == "projected") + " of " + considered + " members on " + projected.Count + " types\n"
             + string.Concat(skipped.OrderByDescending(s => s.Value).Select(s => "skipped " + s.Value + "\t" + s.Key + "\n")), true)).Append(";\n}\n");

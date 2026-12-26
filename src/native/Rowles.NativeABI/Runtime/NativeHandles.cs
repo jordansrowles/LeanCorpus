@@ -45,7 +45,7 @@ internal static class NativeHandles
     }
 
     public static nint AddList<T>(IEnumerable<T>? items) =>
-        items is null ? 0 : Add(new NativeList(items.Cast<object?>().ToArray()), true);
+        items is null ? 0 : Add(new NativeList(items.ToArray()), true);
 
     public static T Get<T>(nint handle, string name)
     {

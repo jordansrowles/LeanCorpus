@@ -2,6 +2,7 @@
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <AssemblyName>zoo</AssemblyName>
+    <DefineConstants Condition="'$(ZooRevision)' == 'Next'">$(DefineConstants);ZOO_NEXT</DefineConstants>
     <PublishAot>true</PublishAot>
     <NativeLib>Shared</NativeLib>
     <InvariantGlobalization>true</InvariantGlobalization>

@@ -64,6 +64,7 @@ internal sealed class TypeMapper
             case SpecialType.System_UInt64: c = "uint64_t"; cs = "ulong"; return true;
             case SpecialType.System_Single: c = "float"; cs = "float"; return true;
             case SpecialType.System_Double: c = "double"; cs = "double"; return true;
+            case SpecialType.System_UIntPtr: c = "size_t"; cs = "nuint"; return true;
             case SpecialType.System_IntPtr: c = "void*"; cs = "nint"; return true;
         }
         if (t.TypeKind == TypeKind.Enum)
@@ -174,11 +175,12 @@ internal sealed class TypeMapper
         var name = Snake(p.Name);
         if (IsKeyword(name)) name += "_";
         if ((p.RefKind == RefKind.Ref || p.RefKind == RefKind.Out) && TryPlain(p.Type, out var c, out var cs)
-            && p.Type.TypeKind != TypeKind.Enum && p.Type.SpecialType != SpecialType.System_IntPtr)
+            && p.Type.SpecialType != SpecialType.System_IntPtr)
         {
             bool input = p.RefKind == RefKind.Ref;
             if (p.GetAttributes().Any(a => a.AttributeClass?.Name == "NativeProgressAttribute"))
             {
+                if (p.Type.TypeKind == TypeKind.Enum) return "enum progress";
                 if (input) return "progress must be an out parameter";
                 m = new Marshalled
                 {
@@ -195,21 +197,39 @@ internal sealed class TypeMapper
                 Before = $"if ({name} == null) throw new global::System.ArgumentNullException(nameof({name})); "
                     + Cs(p.Type) + " " + local + (input ? " = " + ToManaged(p.Type, "(*" + name + ")") : "") + ";",
                 Argument = (input ? "ref " : "out ") + local,
-                After = "*" + name + " = " + FromManaged(p.Type, local) + "; "
+                Prepare = "var converted_" + name + " = " + FromManaged(p.Type, local) + "; ",
+                After = "*" + name + " = converted_" + name + "; "
             };
             m.Parameters.Add(new NativeParameter { CType = c + "*", CsType = cs + "*", Name = name });
             return null;
         }
-        if (p.RefKind == RefKind.None && p.Type.ToDisplayString() == "System.Func<int, int>"
+        if (p.RefKind == RefKind.None && p.Type is INamedTypeSymbol { DelegateInvokeMethod: { } invoke }
             && p.GetAttributes().Any(a => a.AttributeClass?.Name == "NativeSynchronousAttribute"))
         {
-            // Caller keeps both pointers live through the call. No exceptions may cross back from C.
+            var native = new List<string> { "nint" };
+            var cTypes = new List<string> { "void*" };
+            var arguments = new List<string>();
+            var values = new List<string> { name + "_context" };
+            foreach (var item in invoke.Parameters)
+            {
+                if (item.RefKind != RefKind.None || !TryPlain(item.Type, out c, out cs)) return "callback parameter";
+                native.Add(cs);
+                cTypes.Add(c);
+                var local = "callback_" + arguments.Count;
+                arguments.Add(local);
+                values.Add(FromManaged(item.Type, local));
+            }
+            c = cs = "void";
+            if (invoke.RefKind != RefKind.None || !invoke.ReturnsVoid && !TryPlain(invoke.ReturnType, out c, out cs))
+                return "callback result";
+            native.Add(cs);
+            var call = name + "(" + string.Join(", ", values) + ")";
             m = new Marshalled
             {
                 Before = $"if ({name} == null) throw new global::System.ArgumentNullException(nameof({name}));",
-                Argument = $"item_ => {name}({name}_context, item_)"
+                Argument = "(" + string.Join(", ", arguments) + ") => " + ToManaged(invoke.ReturnType, call)
             };
-            m.Parameters.Add(new NativeParameter { CType = "int32_t (*$)(void*, int32_t)", CsType = "delegate* unmanaged[Cdecl]<nint, int, int>", Name = name });
+            m.Parameters.Add(new NativeParameter { CType = c + " (*$)(" + string.Join(", ", cTypes) + ")", CsType = "delegate* unmanaged[Cdecl]<" + string.Join(", ", native) + ">", Name = name });
             m.Parameters.Add(new NativeParameter { CType = "void*", CsType = "nint", Name = name + "_context" });
             return null;
         }
@@ -237,10 +257,16 @@ internal sealed class TypeMapper
             return null;
         }
         var display = t.ToDisplayString();
+        if (display == "System.Guid")
+        {
+            m.Parameters.Add(new NativeParameter { CType = "const " + Prefix + "guid*", CsType = "global::Rowles.NativeABI.Runtime.NativeGuid*", Name = name });
+            m.Argument = "global::Rowles.NativeABI.Runtime.NativeGuid.Read(" + name + ")";
+            return null;
+        }
         if (display == "System.TimeSpan")
         {
             m.Parameters.Add(new NativeParameter { CType = "int64_t", CsType = "long", Name = name + "_us" });
-            m.Argument = "global::System.TimeSpan.FromMicroseconds((double)" + name + "_us)";
+            m.Argument = "global::System.TimeSpan.FromTicks(checked(" + name + "_us * 10L))";
             return null;
         }
         if (display == "System.Threading.CancellationToken")
@@ -256,7 +282,7 @@ internal sealed class TypeMapper
             if (inner.ToDisplayString() == "System.TimeSpan")
             {
                 m.Parameters.Add(new NativeParameter { CType = "const int64_t*", CsType = "long*", Name = name + "_us" });
-                m.Argument = "(" + name + "_us == null ? null : global::System.TimeSpan.FromMicroseconds((double)*" + name + "_us))";
+                m.Argument = "(" + name + "_us == null ? null : global::System.TimeSpan.FromTicks(checked(*" + name + "_us * 10L)))";
                 return null;
             }
             if (!TryPlain(inner, out c, out cs)) return "optional " + inner.ToDisplayString();
@@ -268,7 +294,7 @@ internal sealed class TypeMapper
         {
             string elementCs, elementC, helper;
             if (_structs.TryGetValue(element, out var es)) { if (es.Sized) return "array of a sized struct, which could never grow"; elementC = es.Name; elementCs = Cs(element); helper = "Values"; }
-            else if (element.TypeKind == TypeKind.Enum) return "collection of enum";
+            else if (element.TypeKind == TypeKind.Enum && TryPlain(element, out elementC, out elementCs)) helper = "Enums";
             else if (TryPlain(element, out elementC, out elementCs) && element.SpecialType != SpecialType.System_Boolean && element.SpecialType != SpecialType.System_Char) { elementCs = Cs(element); helper = "Values"; }
             else if (element.SpecialType == SpecialType.System_String) { elementC = Prefix + "str"; elementCs = "global::Rowles.NativeABI.Runtime.NativeString"; helper = "Strings"; }
             else if (TryHandle(element, out elementC)) { elementC += "* const"; elementCs = "nint"; helper = "Handles"; }
@@ -283,6 +309,8 @@ internal sealed class TypeMapper
             else
             {
                 var array = "global::Rowles.NativeABI.Runtime.NativeMarshal." + helper + (helper == "Strings" ? "" : "<" + Cs(element) + ">") + arguments;
+                if (helper == "Enums")
+                    array = "global::System.Array.ConvertAll(global::Rowles.NativeABI.Runtime.NativeMarshal.Values<" + elementCs + ">" + arguments + ", static item_ => " + ToManaged(element, "item_") + ")";
                 m.Argument = shape == "list" ? "new global::System.Collections.Generic.List<" + Cs(element) + ">(" + array + ")"
                     : shape == "set" ? "new global::System.Collections.Generic.HashSet<" + Cs(element) + ">(" + array + ")" : array;
                 if (nullable) m.Argument = "(" + name + " == null ? null : " + m.Argument + ")";
@@ -345,6 +373,11 @@ internal sealed class TypeMapper
             Out(Prefix + "buffer", "global::Rowles.NativeABI.Runtime.NativeBuffer", name, "global::Rowles.NativeABI.Runtime.NativeBuffer.From(" + value + ")");
             return null;
         }
+        if (t.ToDisplayString() == "System.Guid")
+        {
+            Out(Prefix + "guid", "global::Rowles.NativeABI.Runtime.NativeGuid", name, "global::Rowles.NativeABI.Runtime.NativeGuid.From(" + value + ")");
+            return null;
+        }
         if (t.ToDisplayString() == "System.TimeSpan") { Out("int64_t", "long", name + "_us", value + ".Ticks / 10"); return null; }
         if (t is INamedTypeSymbol nt && nt.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T)
         {
@@ -353,9 +386,20 @@ internal sealed class TypeMapper
             Out("bool", "byte", "has_" + name, "(byte)(" + value + ".HasValue ? 1 : 0)");
             return null;
         }
-        if (!_handles.ContainsKey(t) && TryElement(t, out var element, out var shape) && shape != "span" && shape != "rospan" && !(t is INamedTypeSymbol mem && mem.Name.EndsWith("Memory", StringComparison.Ordinal)))
+        if (!_handles.ContainsKey(t) && TryElement(t, out var element, out var shape))
         {
-            if (element.TypeKind == TypeKind.Enum || element.SpecialType == SpecialType.System_IntPtr || !(TryPlain(element, out _, out _) || element.SpecialType == SpecialType.System_String || TryHandle(element, out _)))
+            if (shape == "span" || shape == "rospan" || t is INamedTypeSymbol mem && mem.Name.EndsWith("Memory", StringComparison.Ordinal))
+            {
+                if (!TryPlain(element, out _, out _) || element.TypeKind == TypeKind.Enum || element.SpecialType == SpecialType.System_IntPtr)
+                    return "unsupported buffer element";
+                var span = value + (shape == "array" ? ".Span" : "");
+                Out(Prefix + "buffer", "global::Rowles.NativeABI.Runtime.NativeBuffer", name,
+                    "global::Rowles.NativeABI.Runtime.NativeBuffer.From(global::System.Runtime.InteropServices.MemoryMarshal.AsBytes(" + span + "))");
+                return null;
+            }
+            if (element.TypeKind == TypeKind.Enum && t is IArrayTypeSymbol && TryPlain(element, out _, out _))
+                value = "(" + value + " == null ? null : global::System.Array.ConvertAll(" + value + ", static item_ => " + FromManaged(element, "item_") + "))";
+            else if (element.TypeKind == TypeKind.Enum || element.SpecialType == SpecialType.System_IntPtr || !(TryPlain(element, out _, out _) || element.SpecialType == SpecialType.System_String || TryHandle(element, out _)))
                 return "collection of " + element.ToDisplayString();
             Out(Prefix + "list*", "nint", name, "global::Rowles.NativeABI.Runtime.NativeHandles.AddList(" + value + ")"); UsedHandles.Add(Prefix + "list");
             return null;

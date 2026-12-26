@@ -8,6 +8,9 @@ namespace Rowles.NativeABI.Runtime;
 /// <summary>The calls every library needs.</summary>
 internal static unsafe class NativeCommon
 {
+    [NativeExport("~abi_version")]
+    public static (int Major, int Minor, int Patch) Version() => (0, 1, 0);
+
     /// <summary>Gets the number of handles that have not been freed. Use it in tests to find leaks.</summary>
     [NativeExport("~live_handles")]
     public static int LiveHandles() => NativeHandles.Live;
@@ -43,31 +46,75 @@ internal static unsafe class NativeCommon
     [NativeExport("~list_count")]
     public static int ListCount(NativeList list) => list.Items.Length;
     [NativeExport("~list_get_object")]
-    public static object? ListGetObject(NativeList list, int index) => list.Items[index];
+    public static object? ListGetObject(NativeList list, int index) => list.Items.GetValue(index);
     [NativeExport("~list_get_string")]
-    public static string? ListGetString(NativeList list, int index) => (string?)list.Items[index];
+    public static string? ListGetString(NativeList list, int index) => (string?)list.Items.GetValue(index);
     [NativeExport("~list_get_int")]
-    public static int ListGetInt(NativeList list, int index) => (int)list.Items[index]!;
+    public static int ListGetInt(NativeList list, int index) => (int)list.Items.GetValue(index)!;
     [NativeExport("~list_get_float")]
-    public static float ListGetFloat(NativeList list, int index) => (float)list.Items[index]!;
+    public static float ListGetFloat(NativeList list, int index) => (float)list.Items.GetValue(index)!;
     [NativeExport("~list_get_double")]
-    public static double ListGetDouble(NativeList list, int index) => (double)list.Items[index]!;
+    public static double ListGetDouble(NativeList list, int index) => (double)list.Items.GetValue(index)!;
     [NativeExport("~list_get_long")]
-    public static long ListGetLong(NativeList list, int index) => (long)list.Items[index]!;
+    public static long ListGetLong(NativeList list, int index) => (long)list.Items.GetValue(index)!;
     [NativeExport("~list_get_uint")]
-    public static uint ListGetUint(NativeList list, int index) => (uint)list.Items[index]!;
+    public static uint ListGetUint(NativeList list, int index) => (uint)list.Items.GetValue(index)!;
     [NativeExport("~list_get_ulong")]
-    public static ulong ListGetUlong(NativeList list, int index) => (ulong)list.Items[index]!;
+    public static ulong ListGetUlong(NativeList list, int index) => (ulong)list.Items.GetValue(index)!;
     [NativeExport("~list_get_short")]
-    public static short ListGetShort(NativeList list, int index) => (short)list.Items[index]!;
+    public static short ListGetShort(NativeList list, int index) => (short)list.Items.GetValue(index)!;
     [NativeExport("~list_get_ushort")]
-    public static ushort ListGetUshort(NativeList list, int index) => (ushort)list.Items[index]!;
+    public static ushort ListGetUshort(NativeList list, int index) => (ushort)list.Items.GetValue(index)!;
     [NativeExport("~list_get_byte")]
-    public static byte ListGetByte(NativeList list, int index) => (byte)list.Items[index]!;
+    public static byte ListGetByte(NativeList list, int index) => (byte)list.Items.GetValue(index)!;
     [NativeExport("~list_get_sbyte")]
-    public static sbyte ListGetSbyte(NativeList list, int index) => (sbyte)list.Items[index]!;
+    public static sbyte ListGetSbyte(NativeList list, int index) => (sbyte)list.Items.GetValue(index)!;
     [NativeExport("~list_get_bool")]
-    public static bool ListGetBool(NativeList list, int index) => (bool)list.Items[index]!;
+    public static bool ListGetBool(NativeList list, int index) => (bool)list.Items.GetValue(index)!;
     [NativeExport("~list_get_char")]
-    public static char ListGetChar(NativeList list, int index) => (char)list.Items[index]!;
+    public static char ListGetChar(NativeList list, int index) => (char)list.Items.GetValue(index)!;
+
+    [NativeExport("~list_copy_int")]
+    public static void ListCopyInt(NativeList list, Span<int> destination, out nuint written) =>
+        written = list.Copy(destination);
+
+    [NativeExport("~list_copy_float")]
+    public static void ListCopyFloat(NativeList list, Span<float> destination, out nuint written) =>
+        written = list.Copy(destination);
+
+    [NativeExport("~list_copy_double")]
+    public static void ListCopyDouble(NativeList list, Span<double> destination, out nuint written) =>
+        written = list.Copy(destination);
+
+    [NativeExport("~list_copy_long")]
+    public static void ListCopyLong(NativeList list, Span<long> destination, out nuint written) =>
+        written = list.Copy(destination);
+
+    [NativeExport("~list_copy_uint")]
+    public static void ListCopyUint(NativeList list, Span<uint> destination, out nuint written) =>
+        written = list.Copy(destination);
+
+    [NativeExport("~list_copy_ulong")]
+    public static void ListCopyUlong(NativeList list, Span<ulong> destination, out nuint written) =>
+        written = list.Copy(destination);
+
+    [NativeExport("~list_copy_short")]
+    public static void ListCopyShort(NativeList list, Span<short> destination, out nuint written) =>
+        written = list.Copy(destination);
+
+    [NativeExport("~list_copy_ushort")]
+    public static void ListCopyUshort(NativeList list, Span<ushort> destination, out nuint written) =>
+        written = list.Copy(destination);
+
+    [NativeExport("~list_copy_byte")]
+    public static void ListCopyByte(NativeList list, Span<byte> destination, out nuint written) =>
+        written = list.Copy(destination);
+
+    [NativeExport("~list_copy_sbyte")]
+    public static void ListCopySbyte(NativeList list, Span<sbyte> destination, out nuint written) =>
+        written = list.Copy(destination);
+
+    [NativeExport("~list_copy_nuint")]
+    public static void ListCopyNuint(NativeList list, Span<nuint> destination, out nuint written) =>
+        written = list.Copy(destination);
 }

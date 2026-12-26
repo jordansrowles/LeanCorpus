@@ -1,7 +1,12 @@
 #define _POSIX_C_SOURCE 200809L
 #include "zoo.h"
 #include <assert.h>
+#include <string.h>
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <time.h>
+#endif
 #include <stdio.h>
 
 #define OK(call) assert((call) == ZOO_STATUS_OK)
@@ -21,7 +26,12 @@ static void count(int amount, int expected) {
     for (int i = 0; i < 5000; ++i) {
         status = zoo_count_poll(task, &ready, &value, NULL);
         if (ready || status) break;
-        nanosleep(&(struct timespec){0, 1000000}, NULL);
+#ifdef _WIN32
+        Sleep(1);
+#else
+        const struct timespec delay = {0, 1000000};
+        nanosleep(&delay, NULL);
+#endif
     }
     assert(status == expected);
     if (!status) assert(ready && value == amount);
@@ -40,7 +50,48 @@ static int32_t free_ticket(void *context, int32_t value) {
     return value;
 }
 
+static double scale(void *context, double weight, size_t count) {
+    assert(context == NULL);
+    return weight * count;
+}
+
 int main(void) {
+    int32_t major, minor, patch;
+    OK(zoo_abi_version(&major, &minor, &patch, NULL));
+    assert(major == 0 && minor == 1 && patch == 0);
+    double weight;
+    OK(zoo_adjust(scale, NULL, &weight, NULL));
+    assert(weight == 10);
+    int64_t interval;
+    OK(zoo_interval(INT64_C(9007199254740993), &interval, NULL));
+    assert(interval == INT64_C(9007199254740993));
+    assert(zoo_interval(INT64_MAX, &interval, NULL) == ZOO_STATUS_INVALID_ARGUMENT);
+    zoo_guid id, copy;
+    for (size_t i = 0; i < sizeof(id); i++) ((unsigned char *)&id)[i] = (unsigned char)i;
+    OK(zoo_identity(&id, &copy, NULL));
+    assert(sizeof(id) == 16 && !memcmp(&id, &copy, 16));
+    zoo_diet diets[] = {ZOO_DIET_BOTH, ZOO_DIET_MEAT};
+    zoo_diet first = ZOO_DIET_PLANTS, last;
+    zoo_list *menu;
+    OK(zoo_diets(diets, 2, &first, &last, &menu, NULL));
+    assert(first == diets[0] && last == diets[1]);
+    size_t written = 17;
+    int32_t items[2] = {-1, -1};
+    assert(zoo_list_copy_int(menu, items, 1, &written, NULL) == ZOO_STATUS_INVALID_ARGUMENT);
+    assert(written == 17 && items[0] == -1);
+    OK(zoo_list_copy_int(menu, items, 2, &written, NULL));
+    assert(written == 2 && !memcmp(items, diets, sizeof(items)));
+    OK(zoo_free(menu, NULL));
+    zoo_ticket *failed = NULL;
+    zoo_buffer buffer;
+    buffer.data = NULL;
+    assert(zoo_invalid_pair(&failed, &buffer, NULL) != 0 && failed == NULL && buffer.data == NULL);
+    OK(zoo_weights(&buffer, NULL));
+    assert(buffer.len == 8 && ((const int32_t *)buffer.data)[1] == 24);
+    OK(zoo_buffer_free(&buffer, NULL));
+    OK(zoo_bytes(&buffer, NULL));
+    assert(buffer.len == 4 && !memcmp(buffer.data, "bear", 4));
+    OK(zoo_buffer_free(&buffer, NULL));
     int32_t food = 17, remainder = 9;
     assert(zoo_feed_divide(&food, -3, &remainder, NULL) == ZOO_STATUS_INVALID_ARGUMENT);
     assert(food == 17 && remainder == 9);

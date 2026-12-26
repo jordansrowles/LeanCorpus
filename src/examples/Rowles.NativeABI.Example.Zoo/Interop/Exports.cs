@@ -17,4 +17,30 @@ internal static class Exports
     /// <summary>Gets the size of the park.</summary>
     [NativeExport("zoo_park_stats")]
     public static Stats ParkStats(Park park) => new() { Count = park.Summary().Count, Food = 7_000_000_000 };
+
+    [NativeExport("zoo_identity")]
+    public static Guid Identity(Guid id) => id;
+
+    [NativeExport("zoo_interval")]
+    public static TimeSpan Interval(TimeSpan elapsed) => elapsed;
+
+    [NativeExport("zoo_diets")]
+    public static Diet[] Diets(Diet[] items, ref Diet first, out Diet last)
+    {
+        first = items[0];
+        last = items[^1];
+        return items;
+    }
+
+    [NativeExport("zoo_weights")]
+    public static ReadOnlyMemory<int> Weights() => new int[] { 17, 24 };
+
+    [NativeExport("zoo_bytes")]
+    public static ReadOnlySpan<byte> Bytes() => "bear"u8;
+
+    [NativeExport("zoo_adjust")]
+    public static double Adjust([NativeSynchronous] Func<double, nuint, double> scale) => scale(2.5, 4);
+
+    [NativeExport("zoo_invalid_pair")]
+    public static (Ticket Ticket, string Name) InvalidPair() => (new Ticket(), "\ud800");
 }
