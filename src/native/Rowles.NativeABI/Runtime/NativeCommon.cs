@@ -16,9 +16,7 @@ internal static unsafe class NativeCommon
     [NativeExport("~free")]
     public static void Free(nint handle)
     {
-        if (handle != 0 && NativeHandles.Peek(handle) is { } target && NativeHooks.ClosedBy(target) is { } close)
-            throw new InvalidOperationException($"Release this handle with {close}, which can report a failure.");
-        NativeHandles.Release(handle, dispose: true);
+        NativeHandles.Release(handle, dispose: true, checkClose: true);
     }
 
     /// <summary>Frees memory returned in a buffer.</summary>

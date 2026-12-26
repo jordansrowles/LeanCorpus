@@ -22,22 +22,15 @@ internal static class ExportWriter
         {
             if (accessor.MethodKind == MethodKind.PropertyGet)
                 return Build(mapper, accessor, self, symbol, identity, target + ".@" + p.Name, owns: false, "projected", exports, member);
-            if (accessor.IsInitOnly)
-            {
-                // Init-only options are still only mutable before use; the C caller sets them on a fresh object.
-                var bridge = "init_" + symbol;
-                var extra = "    [global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Method, Name = \"set_" + p.Name + "\")]\n    private static extern void " + bridge + "(" + TypeMapper.Cs(p.ContainingType) + " target, " + p.Type.ToDisplayString(TypeMapper.Full) + " value);\n";
-                return Build(mapper, accessor, self, symbol, identity, bridge + "(self_, {0})", owns: true, "projected", exports, member, extra);
-            }
             return Build(mapper, accessor, self, symbol, identity, target + ".@" + p.Name + " = {0}", owns: true, "projected", exports, member);
         }
         if (accessor.MethodKind == MethodKind.Constructor && HasRequired(type) && !accessor.GetAttributes().Any(a => a.AttributeClass?.Name == "SetsRequiredMembersAttribute")) return "required members";
         if (accessor.MethodKind == MethodKind.Constructor)
-            return Build(mapper, accessor, null, symbol, identity, "new " + TypeMapper.Cs(type) + "({0})", owns: true, "projected", exports, member, "", type);
+            return Build(mapper, accessor, null, symbol, identity, "new " + TypeMapper.Cs(type) + "({0})", owns: true, "projected", exports, member, type);
         return Build(mapper, accessor, self, symbol, identity, target + ".@" + accessor.Name + "({0})", owns: true, "projected", exports, member);
     }
 
-    internal static string Build(TypeMapper mapper, IMethodSymbol method, INamedTypeSymbol self, string symbol, string identity, string call, bool owns, string origin, List<Export> exports, ISymbol documented = null, string extra = "", ITypeSymbol returns = null)
+    internal static string Build(TypeMapper mapper, IMethodSymbol method, INamedTypeSymbol self, string symbol, string identity, string call, bool owns, string origin, List<Export> exports, ISymbol documented = null, ITypeSymbol returns = null)
     {
         if (!TypeMapper.Valid(symbol)) return "invalid C symbol";
         var native = new List<NativeParameter>();
@@ -50,6 +43,7 @@ internal static class ExportWriter
             native.AddRange(s.Parameters);
             before.Append("        var self_ = global::Rowles.NativeABI.Runtime.NativeHandles.Get<" + TypeMapper.Cs(self) + ">(self, \"self\");\n");
         }
+        var prepare = new StringBuilder();
         var after = new StringBuilder();
         var first = "";
         var always = "";
@@ -60,6 +54,7 @@ internal static class ExportWriter
             if (reason != null) return reason;
             native.AddRange(m.Parameters);
             if (m.Before.Length > 0) before.Append("        " + m.Before + "\n");
+            prepare.Append(m.Prepare);
             after.Append(m.After);
             first += m.First.Length == 0 ? "" : "        " + m.First + "\n";
             always += m.Always;
@@ -98,12 +93,14 @@ internal static class ExportWriter
         var isVoid = r.Parameters.Count == 0;
         // Handles read by the body are held until it returns, so freeing one on another thread cannot dispose it mid-call.
         var holds = native.Any(n => n.CsType == "nint" || n.CsType == "nint*");
-        var work = "        " + (isVoid ? "" : "var returned_ = ") + expression + ";\n" + (isVoid ? "" : "        " + r.Store + "\n") + (after.Length == 0 ? "" : "        " + after + "\n");
+        var commit = r.Prepare + prepare + r.Store + after;
+        if (r.Cleanup.Length > 0)
+            commit = "try { " + commit + "} catch { " + r.Cleanup + "throw; }";
+        var work = "        " + (isVoid ? "" : "var returned_ = ") + expression + ";\n        " + r.Declare + commit + "\n";
         if (always.Length > 0) work = "        try\n        {\n" + work + "        }\n        finally { " + always + "}\n";
         // The export frame holds no buffers and never inlines the body: dotnet/runtime #136201 aborts the
         // process when the first call into the library lands in a frame with a stack cookie.
-        var cs = extra
-            + "    [global::System.Runtime.InteropServices.UnmanagedCallersOnly(EntryPoint = \"" + symbol + "\", CallConvs = [typeof(global::System.Runtime.CompilerServices.CallConvCdecl)])]\n"
+        var cs = "    [global::System.Runtime.InteropServices.UnmanagedCallersOnly(EntryPoint = \"" + symbol + "\", CallConvs = [typeof(global::System.Runtime.CompilerServices.CallConvCdecl)])]\n"
             + "    public static int " + symbol + "(" + csParameters + (native.Count > 0 ? ", " : "") + "nint* error)\n    {\n"
             + "        if (error != null) *error = 0;\n        try { if (global::Rowles.NativeABI.Runtime.NativeProcess.Forked) return 14; } catch (global::System.Exception) { return 99; }\n        " + (holds ? "int mark = global::Rowles.NativeABI.Runtime.NativeHandles.Mark();\n        " : "") + "try { body_" + symbol + "(" + forward + "); return 0; }\n"
             + "        catch (global::System.Exception exception) { return global::Rowles.NativeABI.Runtime.NativeErrors.Capture(exception, error); }\n" + (holds ? "        finally { global::Rowles.NativeABI.Runtime.NativeHandles.Unpin(mark); }\n" : "") + "    }\n"

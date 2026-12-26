@@ -1,0 +1,90 @@
+using System.Reflection;
+
+namespace Rowles.NativeABI.Tests;
+
+public sealed partial class GeneratorTests
+{
+    [Fact]
+    public void InitPropertiesAreReadOnly()
+    {
+        var result = Generate("""
+            [assembly: NativeProject(typeof(Options), "test_options")]
+            public class Options { public int Age { get; init; } }
+            """);
+        Assert.DoesNotContain("UnsafeAccessor", result.Source);
+        Assert.Contains("get_age", result.Header);
+    }
+
+    [Theory]
+    [InlineData("Missing")]
+    [InlineData("Read")]
+    public void ExplicitProjectionCannotDisappear(string name) =>
+        Generate($$"""
+            [assembly: NativeProject(typeof(Api), "test_api", Only = new[] { "{{name}}" })]
+            public static class Api { public static decimal Read() => 1; }
+            """, expected: "NABI001");
+
+    [Fact]
+    public void PartialFieldIsRejected()
+    {
+        var assembly = Load(Generate(Api + """
+            internal static unsafe class Probe {
+                [NativeExport("test_size")] internal static void Read(in Stats stats) {}
+                public static int Run() {
+                    Stats stats = new() { StructSize = 6 };
+                    delegate* unmanaged[Cdecl]<Stats*, nint*, int> call = &Rowles.NativeABI.Runtime.NativeExports.test_size;
+                    return call(&stats, null);
+                }
+            }
+            """));
+        Assert.Equal(1, assembly.GetType("Probe")!.GetMethod("Run")!.Invoke(null, null));
+    }
+
+    [Fact]
+    public void FailedTupleLeavesNoOutputsOrResources()
+    {
+        var assembly = Load(Generate("""
+            [assembly: NativeContract("test_pair", Owns = true)]
+            [NativeHandle("test_ticket")] internal class Ticket : IDisposable {
+                public static int Releases;
+                public void Dispose() => Releases++;
+            }
+            internal static unsafe class Probe {
+                [NativeExport("test_pair")] internal static (Ticket Ticket, string Good, string Bad) Make() => (new(), "hello", "\ud800");
+                public static bool Run() {
+                    nint ticket = 0;
+                    Rowles.NativeABI.Runtime.NativeBuffer good = default, bad = default;
+                    delegate* unmanaged[Cdecl]<nint*, Rowles.NativeABI.Runtime.NativeBuffer*, Rowles.NativeABI.Runtime.NativeBuffer*, nint*, int> call = &Rowles.NativeABI.Runtime.NativeExports.test_pair;
+                    return call(&ticket, &good, &bad, null) != 0 && ticket == 0 && good.Data == null &&
+                        Ticket.Releases == 1 && Rowles.NativeABI.Runtime.NativeHandles.Live == 0;
+                }
+            }
+            """));
+        Assert.True((bool)assembly.GetType("Probe")!.GetMethod("Run")!.Invoke(null, null)!);
+    }
+
+    [Fact]
+    public void BorrowedHandlesIgnoreCustomRelease()
+    {
+        var assembly = Load(Generate("""
+            [assembly: NativeProject(typeof(Ticket), "test_ticket", ClosedBy = "test_close")]
+            public class Ticket {}
+            internal static class Probe {
+                [NativeExport("test_close")] internal static void Close(Ticket ticket) {}
+                public static void Run() => Rowles.NativeABI.Runtime.NativeCommon.Free(
+                    Rowles.NativeABI.Runtime.NativeHandles.Add(new Ticket(), false));
+            }
+            """));
+        assembly.GetType("Probe")!.GetMethod("Run")!.Invoke(null, null);
+    }
+
+    [Fact]
+    public void EnumAllocationStaysInRangeAndRejectsUnknownResults()
+    {
+        var original = Api.Replace("Diet { Plants, Meat, Both", "Diet : byte { Plants, Meat, Both = 255");
+        var result = Generate(original.Replace("Both = 255", "Both = 3, Fish = 255"), Generate(original).Lock);
+        var method = Load(result).GetType("Rowles.NativeABI.Runtime.NativeEnums")!.GetMethod("To_test_diet")!;
+        Assert.IsType<ArgumentOutOfRangeException>(Assert.Throws<TargetInvocationException>(
+            () => method.Invoke(null, [(byte)99])).InnerException);
+    }
+}

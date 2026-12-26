@@ -169,7 +169,12 @@ public sealed class NativeABIGenerator : IIncrementalGenerator
         // Name every candidate first: locked names win, then the shortest overload takes the plain name.
         foreach (var (type, prefix, only) in projected)
         {
-            var candidates = Members(type, handles).Where(m => only == null || only.Contains(m is IMethodSymbol { MethodKind: MethodKind.Constructor } ? "new" : m.Name))
+            string Selection(ISymbol member) => member is IMethodSymbol { MethodKind: MethodKind.Constructor } ? "new" : member.Name;
+            var available = Members(type, handles).Where(m => Accessors(m).Any()).ToList();
+            if (only != null)
+                foreach (var missing in only.Except(available.Select(Selection)).OrderBy(v => v, StringComparer.Ordinal))
+                    context.ReportDiagnostic(Diagnostic.Create(Unsupported, null, missing, "no public member selected"));
+            var candidates = available.Where(m => only == null || only.Contains(Selection(m)))
                 .Where(m => !replaced.Contains(m.ContainingType.ToDisplayString() + "." + m.Name)).ToList();
             foreach (var group in candidates.GroupBy(m => BaseName(prefix, m)).OrderBy(g => g.Key, StringComparer.Ordinal))
             {
@@ -192,10 +197,15 @@ public sealed class NativeABIGenerator : IIncrementalGenerator
                                 symbol = plain + string.Concat(accessor.Parameters.Where((x, i) => twins.Any(o => !SymbolEqualityComparer.Default.Equals(o.Parameters[i].Type, x.Type))).Select(x => "_" + TypeName(x.Type)));
                             if (taken.Contains(symbol)) symbol = plain + (accessor.Parameters.Length == 0 ? "_default" : "_with_") + string.Join("_", accessor.Parameters.Select(p => TypeMapper.Snake(p.Name)));
                             if (taken.Contains(symbol)) symbol = plain + "_from_" + string.Join("_", accessor.Parameters.Select(p => TypeMapper.Snake(p.Type.Name.Length == 0 ? "array" : p.Type.Name)));
-                            if (taken.Contains(symbol)) { Count(skipped, "name clash"); continue; }
+                            if (taken.Contains(symbol))
+                            {
+                                if (only != null) context.ReportDiagnostic(Diagnostic.Create(Duplicate, null, symbol));
+                                Count(skipped, "name clash");
+                                continue;
+                            }
                         }
                         var reason = ExportWriter.Project(mapper, type, prefix, member, accessor, symbol, identity, exports);
-                        if (reason == "declare handle ownership" && mapper.RequireOwnership)
+                        if (reason != null && (only != null || reason == "declare handle ownership" && mapper.RequireOwnership))
                             context.ReportDiagnostic(Diagnostic.Create(Unsupported, null, symbol, reason));
                         if (reason != null) skippedMembers.Append(identity + "\t" + reason + "\n");
                         if (reason == null) taken.Add(symbol); else Count(skipped, reason.StartsWith("type outside", StringComparison.Ordinal) ? "type outside the ABI" : reason.StartsWith("collection of", StringComparison.Ordinal) ? "collection of unsupported type" : reason.StartsWith("optional", StringComparison.Ordinal) ? "optional of unsupported type" : reason.StartsWith("tuple with", StringComparison.Ordinal) ? "tuple with unsupported part" : reason);
@@ -317,7 +327,7 @@ public sealed class NativeABIGenerator : IIncrementalGenerator
         if (member is IMethodSymbol m) { yield return (m, m.GetDocumentationCommentId()); yield break; }
         var p = (IPropertySymbol)member;
         if (p.GetMethod?.DeclaredAccessibility == Accessibility.Public) yield return (p.GetMethod, p.GetMethod.GetDocumentationCommentId());
-        if (p.SetMethod?.DeclaredAccessibility == Accessibility.Public && !p.IsStatic && p.ContainingType.IsReferenceType) yield return (p.SetMethod, p.SetMethod.GetDocumentationCommentId());
+        if (p.SetMethod is { IsInitOnly: false } && p.SetMethod.DeclaredAccessibility == Accessibility.Public && !p.IsStatic && p.ContainingType.IsReferenceType) yield return (p.SetMethod, p.SetMethod.GetDocumentationCommentId());
     }
 
 }

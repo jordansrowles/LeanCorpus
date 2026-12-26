@@ -47,12 +47,12 @@ internal static unsafe class NativeMarshal
     public static CancellationToken Token(nint handle) => handle == 0 ? default : NativeHandles.Get<NativeCancel>(handle, "cancel").Source.Token;
 
     /// <summary>Reads as many bytes as the caller's struct has; fields it does not know about stay zero.</summary>
-    public static T ReadSized<T>(T* source) where T : unmanaged
+    public static T ReadSized<T>(T* source, params ReadOnlySpan<int> ends) where T : unmanaged
     {
         T value = default;
         if (source == null) return value;
         uint size = *(uint*)source;
-        if (size < sizeof(uint)) throw new ArgumentException("struct_size is not set.");
+        CheckSized(source, nameof(source), ends);
         // A newer caller may pass a larger struct, but only if every field this version cannot read is zero.
         for (uint i = (uint)sizeof(T); i < size; i++)
             if (((byte*)source)[i] != 0) throw new NotSupportedException("The caller set an option this version does not have.");
@@ -68,9 +68,11 @@ internal static unsafe class NativeMarshal
         Buffer.MemoryCopy(&value, destination, size, size);
     }
 
-    public static void CheckSized<T>(T* destination, string name) where T : unmanaged
+    public static void CheckSized<T>(T* destination, string name, params ReadOnlySpan<int> ends) where T : unmanaged
     {
         if (destination == null) throw new ArgumentNullException(name);
-        if (*(uint*)destination < sizeof(uint)) throw new ArgumentException("struct_size is not set.", name);
+        uint size = *(uint*)destination;
+        if (size < sizeof(T) && !ends.Contains((int)size))
+            throw new ArgumentException("struct_size must end at a field boundary.", name);
     }
 }

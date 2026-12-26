@@ -153,6 +153,10 @@ internal sealed class TypeMapper
         return false;
     }
 
+    private string Boundaries(ITypeSymbol type) => string.Concat(
+        StructContract.Create(_structs[type].Name, (INamedTypeSymbol)type, true, this, _ => { })
+            .Fields.Select(field => ", " + (field.Offset + field.Size)));
+
     public string TryParameter(IParameterSymbol p, out Marshalled m)
     {
         m = null;
@@ -163,7 +167,7 @@ internal sealed class TypeMapper
             m.Parameters.Add(new NativeParameter { CType = "const " + st.Name + "*", CsType = Cs(p.Type) + "*", Name = n0 });
             // Sized structs start with their own size, so old callers keep working when fields are appended.
             m.Before = st.Sized
-                ? "var v_" + n0 + " = global::Rowles.NativeABI.Runtime.NativeMarshal.ReadSized<" + Cs(p.Type) + ">(" + n0 + ");"
+                ? "var v_" + n0 + " = global::Rowles.NativeABI.Runtime.NativeMarshal.ReadSized<" + Cs(p.Type) + ">(" + n0 + Boundaries(p.Type) + ");"
                 : "if (" + n0 + " == null) throw new global::System.ArgumentNullException(\"" + n0 + "\"); var v_" + n0 + " = *" + n0 + ";";
             return null;
         }
@@ -318,14 +322,21 @@ internal sealed class TypeMapper
         {
             made.Parameters.Add(new NativeParameter { CType = cType + "*", CsType = csType + "*", Name = n });
             made.Check += "if (" + n + " == null) throw new global::System.ArgumentNullException(\"" + n + "\"); ";
-            made.Store += "*" + n + " = " + store + "; ";
+            var staged = "staged_" + n;
+            made.Declare += csType + " " + staged + " = default; ";
+            made.Prepare += staged + " = " + store + "; ";
+            made.Store += "*" + n + " = " + staged + "; ";
+            if (csType == "global::Rowles.NativeABI.Runtime.NativeBuffer")
+                made.Cleanup += "global::Rowles.NativeABI.Runtime.NativeCommon.FreeBuffer(" + staged + "); ";
+            else if (csType == "nint" && cType.EndsWith("*", StringComparison.Ordinal) && cType != "void*")
+                made.Cleanup += "global::Rowles.NativeABI.Runtime.NativeHandles.Rollback(" + staged + "); ";
         }
         if (TryPlain(t, out var c, out var cs)) { Out(c, cs, name, FromManaged(t, value)); return null; }
         if (_structs.TryGetValue(t, out var st))
         {
             if (!st.Sized) { Out(st.Name, Cs(t), name, value); return null; }
             made.Parameters.Add(new NativeParameter { CType = st.Name + "*", CsType = Cs(t) + "*", Name = name });
-            made.Check += "global::Rowles.NativeABI.Runtime.NativeMarshal.CheckSized(" + name + ", \"" + name + "\"); ";
+            made.Check += "global::Rowles.NativeABI.Runtime.NativeMarshal.CheckSized(" + name + ", \"" + name + "\"" + Boundaries(t) + "); ";
             made.Store += "global::Rowles.NativeABI.Runtime.NativeMarshal.WriteSized(" + name + ", " + value + "); ";
             return null;
         }
@@ -349,7 +360,18 @@ internal sealed class TypeMapper
             Out(Prefix + "list*", "nint", name, "global::Rowles.NativeABI.Runtime.NativeHandles.AddList(" + value + ")"); UsedHandles.Add(Prefix + "list");
             return null;
         }
-        if (TryHandle(t, out c)) { made.Handle = true; Out(c + "*", "nint", name, "global::Rowles.NativeABI.Runtime.NativeHandles.Add(" + value + ", " + (owns ? "true" : "false") + ")"); return null; }
+        if (TryHandle(t, out c))
+        {
+            made.Handle = true;
+            if (owns)
+            {
+                made.Declare += "bool attempted_" + name + " = false; ";
+                made.Prepare += "attempted_" + name + " = true; ";
+                made.Cleanup += "if (!attempted_" + name + ") global::Rowles.NativeABI.Runtime.NativeHandles.Discard(" + value + "); ";
+            }
+            Out(c + "*", "nint", name, "global::Rowles.NativeABI.Runtime.NativeHandles.Add(" + value + ", " + (owns ? "true" : "false") + ")");
+            return null;
+        }
         return Unsupported(t);
     }
 

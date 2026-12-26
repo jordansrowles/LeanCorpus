@@ -30,6 +30,13 @@ internal sealed class EnumContract
             .Concat(extra.Select(x => (Name: x.Item1.ToUpperInvariant(), Value: x.Item2))).ToList();
         if (managed.GroupBy(m => m.Name).Any(group => group.Count() > 1))
             broken("duplicate C enum member");
+        (decimal min, decimal max) = csType switch
+        {
+            "byte" => (0m, (decimal)byte.MaxValue), "sbyte" => (sbyte.MinValue, sbyte.MaxValue),
+            "ushort" => (0m, ushort.MaxValue), "short" => (short.MinValue, short.MaxValue),
+            "uint" => (0m, uint.MaxValue), "int" => (int.MinValue, int.MaxValue),
+            "ulong" => (0m, ulong.MaxValue), _ => (long.MinValue, long.MaxValue)
+        };
         var pinned = new Dictionary<string, decimal>(StringComparer.Ordinal);
         if (locked != null)
         {
@@ -41,7 +48,7 @@ internal sealed class EnumContract
             {
                 int at = part.LastIndexOf('=');
                 if (at < 1 || !decimal.TryParse(part.Substring(at + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out var number)
-                    || pinned.ContainsKey(part.Substring(0, at)))
+                    || number < min || number > max || pinned.ContainsKey(part.Substring(0, at)))
                 {
                     broken("invalid enum lock");
                     return contract;
@@ -61,7 +68,13 @@ internal sealed class EnumContract
                 else if (pinned.Values.Contains(c))
                 {
                     if (contract.Flags) broken(m.Name + " needs a bit that is already in use");
-                    else c = pinned.Values.Max() + 1;
+                    else
+                    {
+                        c = pinned.Values.Max() + 1;
+                        if (c > max) c = min;
+                        while (c <= max && pinned.Values.Contains(c)) c++;
+                        if (c > max) { broken("no free enum value"); return contract; }
+                    }
                 }
                 pinned[m.Name] = c;
                 if (locked != null) gained(m.Name + "=" + c.ToString(CultureInfo.InvariantCulture));
@@ -100,7 +113,7 @@ internal sealed class EnumContract
         else
             sb.Append("value switch { " + string.Concat(Members.GroupBy(m => m.C).Select(g => N(g.Key) + " => (" + T + ")(" + N(g.First().Managed) + "), ")) + "_ => " + error + " };\n");
         sb.Append("    public static " + CsType + " To_" + Name + "(" + T + " value) => ");
-        sb.Append(Translated && !Flags ? "(" + CsType + ")value switch { " + string.Concat(Members.GroupBy(m => m.Managed).Select(g => N(g.Key) + " => " + Cast(g.First().C) + ", ")) + "_ => (" + CsType + ")value };\n" : "(" + CsType + ")value;\n");
+        sb.Append(Translated && !Flags ? "(" + CsType + ")value switch { " + string.Concat(Members.GroupBy(m => m.Managed).Select(g => N(g.Key) + " => " + Cast(g.First().C) + ", ")) + "_ => " + error + " };\n" : "(" + CsType + ")value;\n");
         return sb.ToString();
     }
 }

@@ -8,6 +8,19 @@ namespace Rowles.NativeABI.Tests;
 public sealed class RuntimeTests
 {
     [Fact]
+    public void AsyncReleaseWaitsForLastCall()
+    {
+        var resource = new AsyncResource();
+        var handle = NativeHandles.Add(resource, true);
+        int mark = NativeHandles.Mark();
+        NativeHandles.Get<AsyncResource>(handle, "item");
+        NativeCommon.Free(handle);
+        Assert.Equal(0, resource.Releases);
+        NativeHandles.Unpin(mark);
+        Assert.Equal(1, resource.Releases);
+    }
+
+    [Fact]
     public void StaleAndWrongHandlesFail()
     {
         var handle = NativeHandles.Add("old", false);

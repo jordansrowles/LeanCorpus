@@ -39,7 +39,7 @@ internal static class NativeHandles
         }
         catch
         {
-            if (owns && target is IDisposable disposable) disposable.Dispose();
+            if (owns) HandleEntry.DisposeTarget(target);
             throw;
         }
     }
@@ -54,7 +54,7 @@ internal static class NativeHandles
         {
             if (!Entries.TryGetValue(handle, out var entry) || entry.Target is not T value)
                 throw new NativeHandleException($"'{name}' is not an open handle of the required type.");
-            if (entry.Owner != null)
+            if (entry.Owns)
             {
                 (t_held ??= new()).Push(entry);
                 Interlocked.Increment(ref entry.References);
@@ -70,14 +70,30 @@ internal static class NativeHandles
         lock (Gate) return Entries.GetValueOrDefault(handle)?.Target;
     }
 
-    public static void Release(nint handle, bool dispose)
+    public static void Discard(object? target)
+    {
+        if (target == null) return;
+        try { HandleEntry.DisposeTarget(target); }
+        catch (Exception) { } // Continue releasing the remaining results.
+    }
+
+    public static void Rollback(nint handle)
+    {
+        try { Release(handle, dispose: true); }
+        catch (Exception) { } // Preserve the marshalling failure.
+    }
+
+    public static void Release(nint handle, bool dispose, bool checkClose = false)
     {
         if (handle == 0) return;
         HandleEntry entry;
         lock (Gate)
         {
-            if (!Entries.Remove(handle, out entry!)) throw new NativeHandleException("The handle is not open.");
-            if (!dispose) entry.Owner = null;
+            if (!Entries.TryGetValue(handle, out entry!)) throw new NativeHandleException("The handle is not open.");
+            if (checkClose && entry.Owns && NativeHooks.ClosedBy(entry.Target) is { } close)
+                throw new InvalidOperationException($"Release this handle with {close}, which can report a failure.");
+            Entries.Remove(handle);
+            if (!dispose) entry.Owns = false;
         }
         entry.Drop();
     }
