@@ -230,7 +230,11 @@ internal static class PackedBkdBuilder
             }
 
             options.CancellationToken.ThrowIfCancellationRequested();
-            using var records = new PackedBkdSpillRecordStore(path, pointCount, source.Config, tracker);
+            // Half of what the tree itself leaves over; the rest is for counting documents.
+            long cacheBytes = Math.Max(0, options.MemoryBudgetBytes
+                - GetMinimumBudget(source.Config)
+                - GetMetadataBytes(leafCount, treeDepth, source.Config)) / 2;
+            using var records = new PackedBkdSpillRecordStore(path, pointCount, source.Config, tracker, cacheBytes);
             PackedBkdBuiltField? built = null;
             try
             {
@@ -762,13 +766,7 @@ internal static class PackedBkdBuilder
         try
         {
             long order = checked((long)GetArrayPoolCapacity(pointCount) * sizeof(int));
-            long metadata = checked(
-                2L * config.IndexedBytesLength
-                + Math.Max(0, leafCount - 1)
-                + (long)Math.Max(0, leafCount - 1) * config.BytesPerDimension
-                + 2L * config.IndexedBytesLength
-                + 2L * (treeDepth + 1) * config.IndexedBytesLength
-                + (long)(leafCount + 1) * sizeof(long));
+            long metadata = GetMetadataBytes(leafCount, treeDepth, config);
             long maximumHeader = checked(
                 sizeof(ushort) + sizeof(byte) + sizeof(byte) + sizeof(int)
                 + (long)config.IndexedBytesLength * 2
@@ -785,6 +783,15 @@ internal static class PackedBkdBuilder
             return false;
         }
     }
+
+    private static long GetMetadataBytes(int leafCount, int treeDepth, PackedBkdConfig config)
+        => checked(
+            2L * config.IndexedBytesLength
+            + Math.Max(0, leafCount - 1)
+            + (long)Math.Max(0, leafCount - 1) * config.BytesPerDimension
+            + 2L * config.IndexedBytesLength
+            + 2L * (treeDepth + 1) * config.IndexedBytesLength
+            + (long)(leafCount + 1) * sizeof(long));
 
     private static long GetMinimumBudget(PackedBkdConfig config)
     {

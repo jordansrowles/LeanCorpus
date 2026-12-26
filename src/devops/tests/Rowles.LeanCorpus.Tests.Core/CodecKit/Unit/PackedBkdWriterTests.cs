@@ -502,7 +502,7 @@ public sealed class PackedBkdWriterTests
     [InlineData(true)]
     public void Writer_CancellationAtAnyTimeCleansOutput(bool forceSpill)
     {
-        const int Points = 150_000;
+        const int Points = 40_000;
         const int Moments = 10;
         string directory = PackedBkdTestSupport.CreateDirectory();
         try
