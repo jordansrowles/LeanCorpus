@@ -3,6 +3,7 @@ using Rowles.LeanCorpus.Tests.Shared.Fixtures;
 using Rowles.LeanCorpus.Codecs.CodecKit;
 using Rowles.LeanCorpus.Codecs.CodecKit.Codecs;
 using Rowles.LeanCorpus.Codecs.CodecKit.Combinators;
+using Rowles.LeanCorpus.Codecs.CodecKit.Exceptions;
 using Rowles.LeanCorpus.Store;
 
 namespace Rowles.LeanCorpus.Tests.Core.Codecs.CodecKit.Combinators;
@@ -86,22 +87,6 @@ public sealed class IndexedCodecTests : IDisposable
         byte[] encoded = buffer.WrittenSpan.ToArray();
         Assert.True(encoded.Length is 1 or 2);
         Assert.Equal(300u, Codec.Decode(Codec.VarUInt32, encoded));
-    }
-
-    [Fact(DisplayName = "IndexedCodec: EncodeHeader pushes path segment with label")]
-    public void EncodeHeader_PushesPathSegment()
-    {
-        var codec = new IndexedCodec<int, string>(
-            Codec.Int32LE,
-            (header, _) => header.ToString(),
-            label: "MyHeader");
-
-        var buffer = new ArrayBufferWriter<byte>();
-        var ctx = new CodecContext(CodecOptions.Default, CodecRegistry.Default);
-        codec.EncodeHeader(1, buffer, ctx);
-
-        // Encode should succeed — path details may vary
-        Assert.True(buffer.WrittenSpan.Length > 0);
     }
 
     // ═══════════════════════════════════════════════════
@@ -244,55 +229,23 @@ public sealed class IndexedCodecTests : IDisposable
         Assert.Equal("float:3.14", cursor);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Custom label appears in context path
-    // ═══════════════════════════════════════════════════
-
-    [Fact(DisplayName = "IndexedCodec: Custom label appears in codec context path during encoding")]
-    public void CustomLabel_AppearsInPath_Encode()
+    [Theory(DisplayName = "IndexedCodec: An error in the header names the codec's label")]
+    [InlineData("MyIndex", "<MyIndex>")]
+    [InlineData(null, "<Indexed>")]
+    public void HeaderError_NamesTheLabel(string? label, string expected)
     {
-        var codec = new IndexedCodec<int, string>(
-            Codec.Int32LE,
-            (h, _) => h.ToString(),
-            "MyIndex");
+        var header = Codec.Int32LE.Validate(static value => value > 0, "positive");
+        Func<int, IndexInput, string> cursor = static (value, _) => value.ToString();
+        var codec = label is null ? new IndexedCodec<int, string>(header, cursor) : new IndexedCodec<int, string>(header, cursor, label);
+        var context = new CodecContext(CodecOptions.Default, CodecRegistry.Default);
 
-        var buffer = new ArrayBufferWriter<byte>();
-        var ctx = new CodecContext(CodecOptions.Default, CodecRegistry.Default);
-        codec.EncodeHeader(1, buffer, ctx);
+        var writing = Assert.Throws<CodecValidationException>(() => codec.EncodeHeader(-1, new ArrayBufferWriter<byte>(), context));
+        Assert.StartsWith(expected, writing.Path);
 
-        // Encode should succeed — path content details may vary by implementation
-        Assert.True(buffer.WrittenSpan.Length > 0);
-    }
-
-    [Fact(DisplayName = "IndexedCodec: Custom label 'CustomHeader' appears in path")]
-    public void CustomLabel_CustomHeader_AppearsInPath()
-    {
-        var codec = new IndexedCodec<int, string>(
-            Codec.Int32LE,
-            (h, _) => h.ToString(),
-            "CustomHeader");
-
-        var buffer = new ArrayBufferWriter<byte>();
-        var ctx = new CodecContext(CodecOptions.Default, CodecRegistry.Default);
-        codec.EncodeHeader(42, buffer, ctx);
-
-        // Encode should succeed — path content details may vary by implementation
-        Assert.True(buffer.WrittenSpan.Length == 4);
-    }
-
-    [Fact(DisplayName = "IndexedCodec: Default label is 'Indexed'")]
-    public void DefaultLabel_IsIndexed()
-    {
-        var codec = new IndexedCodec<int, string>(
-            Codec.Int32LE,
-            (h, _) => h.ToString());
-
-        var buffer = new ArrayBufferWriter<byte>();
-        var ctx = new CodecContext(CodecOptions.Default, CodecRegistry.Default);
-        codec.EncodeHeader(1, buffer, ctx);
-
-        // Encode should succeed — path content details may vary by implementation
-        Assert.True(buffer.WrittenSpan.Length > 0);
+        using var input = WriteAndOpen("negative.bin", [0xFF, 0xFF, 0xFF, 0xFF]);
+        var reading = Assert.Throws<CodecValidationException>(() => codec.Decode(input, context));
+        Assert.StartsWith(expected, reading.Path);
+        Assert.Equal(string.Empty, context.CurrentPath);
     }
 
     // ═══════════════════════════════════════════════════

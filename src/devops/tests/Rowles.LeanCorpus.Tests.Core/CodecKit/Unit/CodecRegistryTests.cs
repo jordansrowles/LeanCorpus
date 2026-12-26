@@ -14,7 +14,8 @@ public sealed class CodecRegistryTests
     {
         var registry = CodecRegistry.Empty;
 
-        Assert.Throws<CodecValidationException>(() => registry.GetChecksumProvider(ChecksumAlgorithms.Crc32));
+        foreach (var algorithm in new[] { ChecksumAlgorithms.Crc32, ChecksumAlgorithms.XxHash32, ChecksumAlgorithms.XxHash64 })
+            Assert.Throws<CodecValidationException>(() => registry.GetChecksumProvider(algorithm));
     }
 
     [Fact(DisplayName = "Default registry contains Crc32, XxHash32, XxHash64")]

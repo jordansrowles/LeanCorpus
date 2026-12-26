@@ -315,69 +315,19 @@ public sealed class CodecRecoveryTests
         Assert.Equal(8, results[2].Offset);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  ScanFrames with explicit CodecOptions
-    // ═══════════════════════════════════════════════════
-
-    [Fact(DisplayName = "CodecRecovery.ScanFrames: With explicit CodecOptions")]
-    public void ScanFrames_WithCodecOptions()
+    [Fact(DisplayName = "CodecRecovery.ScanFrames: The given options and registry decide which frames are valid")]
+    public void ScanFrames_UsesItsOptionsAndRegistry()
     {
-        var options = new CodecOptions { RejectNonCanonicalVarInts = true };
-        var source = new ReadOnlySequence<byte>([0x2A, 0x00, 0x00, 0x00]); // Int32LE = 42
-        IReadOnlyList<FrameScanResult<int>> results = CodecRecovery.ScanFrames(source, Codec.Int32LE, options);
+        var text = Codec.LengthPrefixed(Codec.VarUInt32, Codec.Utf8StringRemaining());
+        var invalid = new ReadOnlySequence<byte>([0x01, 0xFF]);
+        var replacing = new CodecOptions { Utf8Validation = Utf8ValidationMode.Replace };
+        Assert.False(CodecRecovery.ScanFrames(invalid, text)[0].Success);
+        Assert.Equal("\uFFFD", Assert.Single(CodecRecovery.ScanFrames(invalid, text, replacing)).Value);
 
-        Assert.Single(results);
-        Assert.True(results[0].Success);
-        Assert.Equal(42, results[0].Value);
-    }
-
-    [Fact(DisplayName = "CodecRecovery.ScanFrames: Custom CodecOptions with strict string validation")]
-    public void ScanFrames_WithCustomOptions()
-    {
-        var options = new CodecOptions { Utf8Validation = Utf8ValidationMode.Strict };
-        var source = new ReadOnlySequence<byte>(
-        [
-            0x03, 0x00, 0x00, 0x00, // length prefix for Utf8String(3)
-            0x41, 0x42, 0x43        // "ABC"
-        ]);
-        IReadOnlyList<FrameScanResult<string>> results = CodecRecovery.ScanFrames(
-            source,
-            Codec.LengthPrefixed(Codec.UInt32LE, Codec.Utf8StringRemaining(), TrailingDataPolicy.Allow),
-            options);
-
-        Assert.Single(results);
-        Assert.True(results[0].Success);
-        Assert.Equal("ABC", results[0].Value);
-    }
-
-    // ═══════════════════════════════════════════════════
-    //  ScanFrames with explicit CodecRegistry
-    // ═══════════════════════════════════════════════════
-
-    [Fact(DisplayName = "CodecRecovery.ScanFrames: With explicit CodecRegistry")]
-    public void ScanFrames_WithCodecRegistry()
-    {
-        var registry = CodecRegistry.Default;
-        var source = new ReadOnlySequence<byte>([0x2A, 0x00, 0x00, 0x00]); // Int32LE = 42
-        IReadOnlyList<FrameScanResult<int>> results = CodecRecovery.ScanFrames(source, Codec.Int32LE, null, registry);
-
-        Assert.Single(results);
-        Assert.True(results[0].Success);
-        Assert.Equal(42, results[0].Value);
-    }
-
-    [Fact(DisplayName = "CodecRecovery.ScanFrames: With both options and registry")]
-    public void ScanFrames_WithOptionsAndRegistry()
-    {
-        var options = new CodecOptions { MaxFrameBytes = 1024 };
-        var registry = CodecRegistry.Default;
-        var source = new ReadOnlySequence<byte>([0x2A, 0x00, 0x00, 0x00]);
-
-        IReadOnlyList<FrameScanResult<int>> results = CodecRecovery.ScanFrames(source, Codec.Int32LE, options, registry);
-
-        Assert.Single(results);
-        Assert.True(results[0].Success);
-        Assert.Equal(42, results[0].Value);
+        var summed = Codec.WithChecksum(Codec.Int32LE, ChecksumAlgorithms.Crc32, ChecksumPlacement.Trailer);
+        var frame = new ReadOnlySequence<byte>(Codec.EncodeToArray(summed, 42));
+        Assert.Equal(42, Assert.Single(CodecRecovery.ScanFrames(frame, summed)).Value);
+        Assert.All(CodecRecovery.ScanFrames(frame, summed, registry: CodecRegistry.Empty), static result => Assert.False(result.Success));
     }
 
     // ═══════════════════════════════════════════════════

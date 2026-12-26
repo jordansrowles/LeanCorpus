@@ -9,6 +9,44 @@ namespace Rowles.LeanCorpus.Tests.Core.Codecs.CodecKit;
 [Area(TestArea.CodecKit)]
 public sealed class PrimitiveCodecTests
 {
+    [Fact(DisplayName = "Primitive codecs write the bytes that their names promise")]
+    public void EveryNumberAndGuid_HasItsNamedBytes()
+    {
+        var guid = Guid.Parse("00112233-4455-6677-8899-aabbccddeeff");
+        AssertBytes("FF", Codec.UInt8, (byte)255);
+        AssertBytes("FF", Codec.Int8, (sbyte)-1);
+        AssertBytes("0201", Codec.UInt16LE, (ushort)0x0102);
+        AssertBytes("0102", Codec.UInt16BE, (ushort)0x0102);
+        AssertBytes("0201", Codec.Int16LE, (short)0x0102);
+        AssertBytes("0102", Codec.Int16BE, (short)0x0102);
+        AssertBytes("04030201", Codec.UInt32LE, 0x01020304u);
+        AssertBytes("01020304", Codec.UInt32BE, 0x01020304u);
+        AssertBytes("04030201", Codec.Int32LE, 0x01020304);
+        AssertBytes("01020304", Codec.Int32BE, 0x01020304);
+        AssertBytes("0807060504030201", Codec.UInt64LE, 0x0102030405060708UL);
+        AssertBytes("0102030405060708", Codec.UInt64BE, 0x0102030405060708UL);
+        AssertBytes("0807060504030201", Codec.Int64LE, 0x0102030405060708L);
+        AssertBytes("0102030405060708", Codec.Int64BE, 0x0102030405060708L);
+        AssertBytes("0000C03F", Codec.Float32LE, 1.5f);
+        AssertBytes("3FC00000", Codec.Float32BE, 1.5f);
+        AssertBytes("000000000000F83F", Codec.Float64LE, 1.5);
+        AssertBytes("3FF8000000000000", Codec.Float64BE, 1.5);
+        AssertBytes("AC02", Codec.VarUInt32, 300u);
+        AssertBytes("AC02", Codec.VarUInt64, 300UL);
+        AssertBytes("01", Codec.VarInt32, -1);
+        AssertBytes("8001", Codec.VarInt32, 64);
+        AssertBytes("FE01", Codec.VarInt64, 127L);
+        AssertBytes("FEFF01", Codec.VarInt64, 16383L);
+        AssertBytes("00112233445566778899AABBCCDDEEFF", Codec.GuidRfc4122, guid);
+        AssertBytes("33221100554477668899AABBCCDDEEFF", Codec.GuidDotNet, guid);
+
+        static void AssertBytes<T>(string expected, ICodec<T> codec, T value)
+        {
+            Assert.Equal(expected, Convert.ToHexString(Codec.EncodeToArray(codec, value)));
+            Assert.Equal(value, Codec.Decode(codec, Convert.FromHexString(expected)));
+        }
+    }
+
     // ═══════════════════════════════════════════════════
     //  UInt8
     // ═══════════════════════════════════════════════════

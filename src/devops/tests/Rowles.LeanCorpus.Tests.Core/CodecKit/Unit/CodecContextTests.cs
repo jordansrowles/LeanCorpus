@@ -29,33 +29,6 @@ public sealed class CodecContextTests
         Assert.Empty(context.CurrentPath);
     }
 
-    [Fact(DisplayName = "ByteOffset increments through sequential reads")]
-    public void ByteOffset_IncrementsThroughReads()
-    {
-        // Use Codec.Decode which creates a CodecContext internally
-        byte[] data = new byte[16];
-        Random.Shared.NextBytes(data);
-
-        // Decode a 16-byte owned bytes codec
-        var codec = Codec.BytesOwned(16);
-        byte[] result = Codec.Decode(codec, data);
-
-        Assert.Equal(data, result);
-    }
-
-    [Fact(DisplayName = "PushPath builds correct breadcrumb path in exception")]
-    public void PushPath_InExceptionMessage()
-    {
-        // Using MapCodec which pushes path segments
-        var inner = Codec.Bool;
-        // Decode invalid bool with a path
-        byte[] data = [0x02];
-
-        var ex = Assert.Throws<InvalidBooleanException>(() => Codec.Decode(inner, data));
-        // ByteOffset should be 0
-        Assert.Equal(0, ex.ByteOffset);
-    }
-
     [Fact(DisplayName = "Checkpoint and Rewind restore reader position")]
     public void Checkpoint_Rewind_RestoresPosition()
     {
