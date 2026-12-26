@@ -184,11 +184,9 @@ public sealed class AdditionalSimilarityTests
         float scoreLowK = simK03.Score(Tf, Dl, AvgDl, N, Df);
         float scoreHighK = simK08.Score(Tf, Dl, AvgDl, N, Df);
 
-        // Higher K makes tf_aug stay closer to K (less impact of actual tf)
-        // At tf=5: K=0.3 → tf_aug = 0.3+0.7*5/5.3 ≈ 0.960; K=0.8 → tf_aug = 0.8+0.2*5/5.8 ≈ 0.972
-        // Both are valid, just different
-        Assert.True(float.IsFinite(scoreLowK) && scoreLowK > 0f);
-        Assert.True(float.IsFinite(scoreHighK) && scoreHighK > 0f);
+        // (k + (1 - k) * 5 / (5 + k)) * (1 + ln(200 / 31)) / sqrt(100)
+        Assert.Equal(0.275084f, scoreLowK, 1e-5f);
+        Assert.Equal(0.278531f, scoreHighK, 1e-5f);
     }
 
     // ═══════════════════════════════════════════════════════════════════════
@@ -299,8 +297,8 @@ public sealed class AdditionalSimilarityTests
     public void TfIdfDoubleNorm_CustomKS_ChangesBothAxes()
     {
         var custom = new TfIdfDoubleNormSimilarity(k: 0.3f, s: 0.5f);
-        float score = custom.Score(Tf, Dl, AvgDl, N, Df);
-        Assert.True(float.IsFinite(score) && score > 0f);
+        // (0.3 + 0.7 * 5 / 5.3) * (1 + ln(200 / 31)) / (0.5 + 0.5 * 100 / 15)
+        Assert.Equal(0.717610f, custom.Score(Tf, Dl, AvgDl, N, Df), 1e-5f);
     }
 
     // ═══════════════════════════════════════════════════════════════════════

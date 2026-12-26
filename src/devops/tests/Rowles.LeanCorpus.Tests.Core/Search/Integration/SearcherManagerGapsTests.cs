@@ -52,6 +52,7 @@ public sealed class SearcherManagerGapsTests : IDisposable
         Assert.Throws<InvalidOperationException>(() =>
             mgr.UsingSearcher<int>(_ => throw new InvalidOperationException("test")));
 
+        Assert.Equal(0, mgr.GetDiagnostics().ActiveLeases);
         // Manager still usable after the exception.
         using var lease = mgr.AcquireLease();
         Assert.NotNull(lease.Searcher);
@@ -100,8 +101,15 @@ public sealed class SearcherManagerGapsTests : IDisposable
         using var dir = BuildIndex("doc");
         using var mgr = new SearcherManager(dir);
         var searcher = mgr.Acquire();
-        Assert.NotNull(searcher);
+        AddCommit(dir);
+        Assert.True(mgr.MaybeRefresh());
+
+        // The replaced searcher stays open until its last user is done.
+        Assert.Equal((1, 0L), (mgr.GetDiagnostics().ActiveLeases, mgr.GetDiagnostics().DisposedReaders));
+        Assert.Equal(1, searcher.Search(new TermQuery("body", "doc"), 10).TotalHits);
         mgr.Release(searcher);
+        Assert.Equal((0, 1L), (mgr.GetDiagnostics().ActiveLeases, mgr.GetDiagnostics().DisposedReaders));
+        Assert.Throws<ObjectDisposedException>(() => searcher.Search(new TermQuery("body", "doc"), 10));
     }
 
     [Fact(DisplayName = "SearcherManager: Release Unknown Searcher Is No-Op")]
@@ -110,9 +118,12 @@ public sealed class SearcherManagerGapsTests : IDisposable
         using var dir = BuildIndex("doc");
         using var mgr = new SearcherManager(dir);
 
-        // A searcher not managed by this manager must not throw.
-        var unknown = new IndexSearcher(dir);
+        // A searcher not managed by this manager must not throw, and nothing else is released in its place.
+        using var unknown = new IndexSearcher(dir);
         mgr.Release(unknown);
+        Assert.Equal((1, 0L), (mgr.GetDiagnostics().ActiveReaders, mgr.GetDiagnostics().DisposedReaders));
+        Assert.Equal(1, unknown.Search(new TermQuery("body", "doc"), 10).TotalHits);
+        Assert.Equal(1, mgr.UsingSearcher(static searcher => searcher.Search(new TermQuery("body", "doc"), 10).TotalHits));
     }
 
     // ── LastRefreshError / LastRefreshErrorAt / ConsecutiveRefreshFailures ────
@@ -201,13 +212,19 @@ public sealed class SearcherManagerGapsTests : IDisposable
     {
         using var dir = BuildIndex("smgr_sub_throw");
         using var mgr = new SearcherManager(dir);
-        mgr.RefreshFailed += (_, _) => throw new InvalidOperationException("subscriber boom");
+        int calls = 0;
+        mgr.RefreshFailed += (_, _) =>
+        {
+            calls++;
+            throw new InvalidOperationException("subscriber boom");
+        };
 
         CorruptAllCommitFiles(dir.DirectoryPath);
 
         // Must not throw even though subscriber throws.
         var ex = Record.Exception(() => mgr.MaybeRefresh());
         Assert.Null(ex);
+        Assert.Equal(1, calls);
     }
 
     // ── Recovery after corruption ─────────────────────────────────────────────
@@ -232,7 +249,7 @@ public sealed class SearcherManagerGapsTests : IDisposable
         File.WriteAllBytes(commitPath, original);
         AddCommit(dir);
 
-        mgr.MaybeRefresh(); // succeeds → counter resets to 0
+        Assert.True(mgr.MaybeRefresh()); // succeeds → counter resets to 0
         Assert.Equal(0, mgr.ConsecutiveRefreshFailures);
     }
     // ── Exception handling: transient caught, fatal propagated ─────────────────

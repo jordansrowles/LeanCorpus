@@ -236,6 +236,7 @@ public sealed class SearcherManagerTests : IDisposable
 
         bool refreshed = await mgr.MaybeRefreshAsync(TestContext.Current.CancellationToken);
         Assert.True(refreshed);
+        Assert.Equal(2, mgr.UsingSearcher(static searcher => searcher.Stats.TotalDocCount));
     }
 
     [Fact]
