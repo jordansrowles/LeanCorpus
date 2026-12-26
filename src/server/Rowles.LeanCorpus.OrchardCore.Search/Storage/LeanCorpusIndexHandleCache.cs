@@ -112,7 +112,7 @@ internal sealed class LeanCorpusIndexHandleCache : IDisposable, IAsyncDisposable
     public async Task<T> WithSearcherAsync<T>(
         LeanCorpusIndexPaths paths,
         Func<IndexSearcher, LeanCorpusSchemaManifest, T> operation,
-        Func<Entry, Task<LeanCorpusSchemaManifest>> manifestFactory)
+        Func<Task<LeanCorpusSchemaManifest>> readManifest)
     {
         var entry = await GetEntryAsync(paths).ConfigureAwait(false);
         await entry.Gate.WaitAsync(_stoppingRegistration.Token).ConfigureAwait(false);
@@ -122,7 +122,7 @@ internal sealed class LeanCorpusIndexHandleCache : IDisposable, IAsyncDisposable
         {
             ThrowIfUnavailable();
             entry.RecoverReplacement();
-            manifest = await manifestFactory(entry).ConfigureAwait(false);
+            manifest = await readManifest().ConfigureAwait(false);
             lease = entry.Open(createIfMissing: false, manifest).AcquireSearcher();
         }
         finally
@@ -138,7 +138,7 @@ internal sealed class LeanCorpusIndexHandleCache : IDisposable, IAsyncDisposable
     {
         while (true)
         {
-            Task? previousClose = null;
+            SharedState? closing = null;
             lock (SharedStateLock)
             {
                 ThrowIfUnavailable();
@@ -151,7 +151,7 @@ internal sealed class LeanCorpusIndexHandleCache : IDisposable, IAsyncDisposable
                         if (conflictingRoot.Key is not null)
                         {
                             if (conflictingRoot.Value.IsClosing)
-                                previousClose = conflictingRoot.Value.Closed.Task;
+                                closing = conflictingRoot.Value;
                             else
                                 throw new InvalidOperationException("The tenant index path is already owned by another Orchard root host in this process.");
                         }
@@ -161,9 +161,9 @@ internal sealed class LeanCorpusIndexHandleCache : IDisposable, IAsyncDisposable
                             SharedStates.Add(_stateKey, shared);
                         }
                     }
-                    if (previousClose is null && shared!.IsClosing)
-                        previousClose = shared.Closed.Task;
-                    else if (previousClose is null)
+                    if (closing is null && shared!.IsClosing)
+                        closing = shared;
+                    else if (closing is null)
                     {
                         _state = shared;
                         int previousOwners = shared.Owners.Count;
@@ -171,13 +171,28 @@ internal sealed class LeanCorpusIndexHandleCache : IDisposable, IAsyncDisposable
                         TraceOwnership("acquire", shared, previousOwners);
                     }
                 }
-                if (previousClose is null)
+                if (closing is null)
                     return _state!.Entries.GetOrAdd(paths.IndexDirectory, _ => new Entry(paths));
             }
             // Shell construction never synchronously waits for a previous owner.
-            await previousClose.ConfigureAwait(false);
+            try
+            {
+                await closing.Closed.Task.ConfigureAwait(false);
+            }
+            catch (Exception failure)
+            {
+                // A close can fail and still let go of its files. Then this shell can take over.
+                lock (SharedStateLock)
+                {
+                    if (SharedStates.ContainsValue(closing))
+                        throw new InvalidOperationException(
+                            $"The search indexes of tenant '{TenantName}' did not close and still hold their files. Restart the application to use them again.", failure);
+                }
+            }
         }
     }
+
+    private string? TenantName => Path.GetFileName(Path.GetDirectoryName(_tenantDirectory));
 
     private void ThrowIfUnavailable()
     {
@@ -257,27 +272,27 @@ internal sealed class LeanCorpusIndexHandleCache : IDisposable, IAsyncDisposable
         {
             Entry entry = pair.Value;
             await entry.Gate.WaitAsync().ConfigureAwait(false);
-            try
-            {
-                await entry.CloseAsync().ConfigureAwait(false);
-                state.Entries.TryRemove(pair.Key, out _);
-            }
+            try { await entry.CloseAsync().ConfigureAwait(false); }
             catch (Exception failure) { failures.Add(failure); }
-            finally { entry.Gate.Release(); }
+            finally
+            {
+                if (entry.Handle is null)
+                    state.Entries.TryRemove(pair.Key, out _);
+                entry.Gate.Release();
+            }
         }
         lock (SharedStateLock)
         {
+            // An owner that still holds files stays, so that a new shell sees the failure instead of opening beside it.
+            if (state.Entries.IsEmpty && SharedStates.TryGetValue(stateKey, out var current) && ReferenceEquals(current, state))
+                SharedStates.Remove(stateKey);
             if (failures.Count == 0)
             {
-                if (SharedStates.TryGetValue(stateKey, out var current) && ReferenceEquals(current, state))
-                    SharedStates.Remove(stateKey);
                 state.Closed.TrySetResult();
                 activity?.SetStatus(System.Diagnostics.ActivityStatusCode.Ok);
             }
             else
             {
-                // Keep the failed owner discoverable. A new shell must observe
-                // this failure instead of opening beside retained resources.
                 state.Closed.TrySetException(new AggregateException("Orchard physical index shutdown failed.", failures));
                 activity?.SetStatus(System.Diagnostics.ActivityStatusCode.Error, failures[0].Message);
             }
@@ -289,7 +304,7 @@ internal sealed class LeanCorpusIndexHandleCache : IDisposable, IAsyncDisposable
     internal OrchardIndexOwnershipDiagnostics GetDiagnostics()
     {
         lock (SharedStateLock)
-            return new(_rootHostIdentity.Id, Path.GetFileName(Path.GetDirectoryName(_tenantDirectory)), _cacheId, _shellId, _state?.Id, _state?.Owners.Count ?? 0,
+            return new(_rootHostIdentity.Id, TenantName, _cacheId, _shellId, _state?.Id, _state?.Owners.Count ?? 0,
                 _state?.Owners.ToArray() ?? [],
                 _hostStopping || Volatile.Read(ref _disposed) != 0 || _state?.IsClosing == true,
                 _state?.Closed.Task.IsCompletedSuccessfully ?? false,
@@ -304,7 +319,7 @@ internal sealed class LeanCorpusIndexHandleCache : IDisposable, IAsyncDisposable
         activity?.SetTag("ownership.reason", reason);
         activity?.SetTag("cache.id", _cacheId);
         activity?.SetTag("root_host.id", _rootHostIdentity.Id);
-        activity?.SetTag("tenant.id", Path.GetFileName(Path.GetDirectoryName(_tenantDirectory)));
+        activity?.SetTag("tenant.id", TenantName);
         activity?.SetTag("shell.id", _shellId);
         activity?.SetTag("shared_state.id", state.Id);
         activity?.SetTag("owners.before", previousOwners);
@@ -474,11 +489,17 @@ internal sealed class LeanCorpusIndexHandleCache : IDisposable, IAsyncDisposable
         internal void Close()
             => CloseAsync().AsTask().GetAwaiter().GetResult();
 
+        /// <summary>Closes the index. After a failure, a handle that still holds files stays, and one that does not is given up.</summary>
         internal async ValueTask CloseAsync()
         {
-            if (_handle is not null)
-                await _handle.DisposeAsync().ConfigureAwait(false);
-            _handle = null;
+            if (_handle is not { } handle)
+                return;
+            try { await handle.DisposeAsync().ConfigureAwait(false); }
+            finally
+            {
+                if (!handle.HoldsFiles)
+                    _handle = null;
+            }
         }
 
         // A temporary or prepared commit file that an interrupted write left behind is not an index.
@@ -493,6 +514,7 @@ internal sealed class LeanCorpusIndexHandle(PhysicalIndexRuntime runtime, string
     public IndexWriter Writer => runtime.Writer;
     public string DefaultAnalyserName { get; } = defaultAnalyserName;
     internal Guid RuntimeId => runtime.Id;
+    internal bool HoldsFiles => runtime.GetDiagnostics() is { DirectoryOwned: true } or { WriterOwned: true } or { WriterLockOwned: true };
     internal PhysicalIndexRuntime.OperationLease EnterOperation() => runtime.EnterOperation();
     public SearcherLease AcquireSearcher() => runtime.AcquireSearcher();
     public void CommitAndRefresh(PhysicalIndexRuntime.OperationLease operation, ILeanCorpusFailureInjector? failures = null)

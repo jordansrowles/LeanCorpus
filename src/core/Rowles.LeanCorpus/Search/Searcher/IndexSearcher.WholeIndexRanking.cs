@@ -77,12 +77,17 @@ public sealed partial class IndexSearcher
     /// <summary>Gets every document that a search for the query would find, in ascending order, by running it once.</summary>
     internal IEnumerable<int> SelectDocuments(Query query)
     {
-        ValidateQueryComposition(RewriteQuery(query));
-        if (_readers.Count == 0)
-            return [];
         var matched = new MatchedDocuments(_totalDocCount);
-        SearchCore(query, 1, matched);
+        CollectMatches(query, matched);
         return matched.Documents;
+    }
+
+    /// <summary>Gives every matching document with its score to a collector, in one pass.</summary>
+    internal void CollectMatches(Query query, ISideCollector collector)
+    {
+        ValidateQueryComposition(RewriteQuery(query));
+        if (_readers.Count > 0)
+            SearchCore(query, 1, collector);
     }
 
     /// <summary>

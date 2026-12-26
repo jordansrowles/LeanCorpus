@@ -28,7 +28,6 @@ public sealed partial class IndexWriter : IDisposable
 
     private readonly MMapDirectory _directory;
     private readonly IndexWriterConfig _config;
-    private readonly TimeSpan _disposeTimeout;
     private readonly IAnalyser _defaultAnalyser;
     private readonly int _resolvedIndexingConcurrency;
     private readonly Lock _vectorDimensionLock = new();
@@ -132,7 +131,7 @@ public sealed partial class IndexWriter : IDisposable
         _resolvedIndexingConcurrency = config.IndexingConcurrency == 0
             ? (OperatingSystem.IsBrowser() ? 1 : Math.Max(1, Environment.ProcessorCount))
             : config.IndexingConcurrency;
-        _disposeTimeout = disposeTimeout;
+        DisposeTimeout = disposeTimeout;
         _beforeAsyncConsumerExit = beforeAsyncConsumerExit;
         _shutdownToken = _shutdownCts.Token;
         _flushCoordinator = new FlushCoordinator(this);
@@ -637,7 +636,7 @@ public sealed partial class IndexWriter : IDisposable
 
             // A timed-out drain leaves every owned synchronisation primitive intact.
             // Live operations can therefore unwind safely after Dispose reports failure.
-            DrainIndexingOperations(_disposeTimeout);
+            DrainIndexingOperations(DisposeTimeout);
             // An idle consumer still owns the channel and its wake handle. A
             // failed join must leave Closing retryable and retain the write lock.
             Exception? failure = WaitForAsyncWriteConsumer();
@@ -735,7 +734,7 @@ public sealed partial class IndexWriter : IDisposable
         bool stopped;
         try
         {
-            stopped = consumer.Wait(_disposeTimeout, CancellationToken.None);
+            stopped = consumer.Wait(DisposeTimeout, CancellationToken.None);
         }
         catch (AggregateException ex) when (consumer.IsCompleted)
         {
@@ -746,7 +745,7 @@ public sealed partial class IndexWriter : IDisposable
         if (!stopped)
         {
             throw new TimeoutException(
-                $"IndexWriter.Dispose timed out after {_disposeTimeout.TotalSeconds:0.###} seconds " +
+                $"IndexWriter.Dispose timed out after {DisposeTimeout.TotalSeconds:0.###} seconds " +
                 "waiting for the asynchronous write consumer to stop; " +
                 $"state=Closing, activeOperations={_indexingOperations.ActiveCount}, " +
                 $"queuedCommands={GetQueuedAsyncWriteCount()}, consumer={GetAsyncConsumerState()}, " +
@@ -1378,6 +1377,9 @@ public sealed partial class IndexWriter : IDisposable
 
     internal bool WriteLockOwned => Volatile.Read(ref _writeLockReleased) == 0;
     internal int ActiveMergeCount { get { lock (_mergeLock) return _mergeTasks.Count(static task => !task.IsCompleted); } }
+    /// <summary>Gets or sets how long disposal waits for running operations before it fails. For tests.</summary>
+    internal TimeSpan DisposeTimeout { get; set; }
+
     internal bool DisposalCompleted => Volatile.Read(ref _disposed) != 0;
 
     internal bool IsFaulted => Volatile.Read(ref _indexingFailed) != 0;
