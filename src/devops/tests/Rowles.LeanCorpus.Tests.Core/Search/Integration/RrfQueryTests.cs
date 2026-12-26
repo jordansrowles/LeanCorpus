@@ -107,8 +107,10 @@ public sealed class RrfQueryTests : IClassFixture<TestDirectoryFixture>
         // Act
         var results = searcher.Search(rrf, 10, TestContext.Current.CancellationToken);
 
-        // Assert — doc 1 should rank highest (appears in both result lists)
-        Assert.True(results.TotalHits > 0);
+        // Doc 1 is in both lists, so it is first although it is second for "hello".
+        Assert.Equal(2, results.TotalHits);
+        Assert.Equal([1, 0], results.ScoreDocs.Select(static hit => hit.DocId));
+        Assert.Equal([1f / 61 + 1f / 62, 1f / 61], results.ScoreDocs.Select(static hit => hit.Score));
     }
 
     /// <summary>

@@ -1,0 +1,125 @@
+using System.Numerics;
+using Rowles.LeanCorpus.Index.Segment;
+using Rowles.LeanCorpus.Search.Queries;
+using Rowles.LeanCorpus.Search.Scoring;
+
+namespace Rowles.LeanCorpus.Search.Searcher;
+
+/// <summary>
+/// What a <see cref="MultiReader"/> worked out over all of its components for the queries that rank or select over a
+/// whole index, in the document IDs of one component. The queries are compared by value, as vector selections are.
+/// </summary>
+internal sealed class SharedRankings
+{
+    /// <summary>The extracted terms, and the source document or -1 when another component has it.</summary>
+    internal Dictionary<MoreLikeThisQuery, ((string Field, string Term, float Score)[] Terms, int Source)> Similar { get; } = [];
+
+    /// <summary>The documents of this component that have a score, best first.</summary>
+    internal Dictionary<RrfQuery, ScoreDoc[]> Fused { get; } = [];
+}
+
+/// <summary>Remembers which documents matched. Segments may be collected at the same time.</summary>
+internal sealed class MatchedDocuments(int documentCount) : ISideCollector
+{
+    private readonly long[] _words = new long[(documentCount + 63) / 64];
+
+    public void Collect(int globalDocId, float score, SegmentReader reader, int localDocId)
+        => Interlocked.Or(ref _words[globalDocId >> 6], 1L << (globalDocId & 63));
+
+    internal int Count
+    {
+        get
+        {
+            int count = 0;
+            foreach (long word in _words)
+                count += BitOperations.PopCount((ulong)word);
+            return count;
+        }
+    }
+
+    /// <summary>Gets the matched documents in ascending order.</summary>
+    internal IEnumerable<int> Documents
+    {
+        get
+        {
+            for (int i = 0; i < _words.Length; i++)
+            {
+                for (ulong word = (ulong)_words[i]; word != 0; word &= word - 1)
+                    yield return (i << 6) + BitOperations.TrailingZeroCount(word);
+            }
+        }
+    }
+}
+
+public sealed partial class IndexSearcher
+{
+    private readonly AsyncLocal<SharedRankings?> _sharedRankings = new();
+
+    /// <summary>Makes later searches in the current asynchronous flow use the supplied rankings, until disposal.</summary>
+    internal IDisposable UseSharedRankings(SharedRankings rankings)
+    {
+        var previous = _sharedRankings.Value;
+        _sharedRankings.Value = rankings;
+        return new SharedRankingScope(this, previous);
+    }
+
+    private sealed class SharedRankingScope(IndexSearcher searcher, SharedRankings? previous) : IDisposable
+    {
+        public void Dispose() => searcher._sharedRankings.Value = previous;
+    }
+
+    /// <summary>Gets this index's best documents for one part of a combined ranking.</summary>
+    internal TopDocs SearchFusionPart(Query part, int windowSize)
+        => _readers.Count == 0 ? TopDocs.Empty : SearchCore(part, NormaliseTopN(windowSize));
+
+    /// <summary>
+    /// Ranks every document that a part of the query matches. The rank in a part counts when it is within the window,
+    /// so the ranking does not depend on how much of it is asked for. Documents outside every window come last, with no score.
+    /// </summary>
+    private TopDocs ExecuteRrfQuery(RrfQuery rrf, int topN, ISideCollector? sideCollector = null,
+        Action? checkResources = null, bool expansionLimitsValidated = false)
+    {
+        if (rrf.Queries.Count == 0) return TopDocs.Empty;
+
+        // Reject an over-limit expansion in any child before the first child search runs.
+        if (!expansionLimitsValidated)
+            ValidateExpansionLimits(rrf, checkResources);
+
+        ScoreDoc[]? ranked = null;
+        bool isShared = _sharedRankings.Value?.Fused.TryGetValue(rrf, out ranked) == true;
+        var matched = new MatchedDocuments(_totalDocCount);
+        var parts = new TopDocs[rrf.Queries.Count];
+        bool isPartial = false;
+        for (int i = 0; i < parts.Length; i++)
+        {
+            checkResources?.Invoke();
+            parts[i] = SearchCore(rrf.Queries[i], isShared ? 1 : NormaliseTopN(rrf.WindowSize), matched);
+            isPartial |= parts[i].IsPartial;
+        }
+
+        ranked ??= rrf.Fuse(parts);
+        int total = matched.Count;
+        var page = new ScoreDoc[Math.Min(topN, total)];
+        int filled = Math.Min(page.Length, ranked.Length);
+        Array.Copy(ranked, page, filled);
+
+        if (filled < page.Length || sideCollector is not null)
+        {
+            var scores = new Dictionary<int, float>(ranked.Length);
+            foreach (var hit in ranked)
+                scores.Add(hit.DocId, hit.Score);
+            foreach (int docId in matched.Documents)
+            {
+                bool hasScore = scores.TryGetValue(docId, out float score);
+                if (!hasScore && filled < page.Length)
+                    page[filled++] = new ScoreDoc(docId, 0);
+                if (sideCollector is null)
+                    continue;
+                int readerIndex = ResolveReaderIndex(docId);
+                sideCollector.Collect(docId, score, _readers[readerIndex], docId - _docBases[readerIndex]);
+            }
+        }
+
+        return new TopDocs(total, page, isPartial);
+    }
+}

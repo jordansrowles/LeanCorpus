@@ -9,6 +9,7 @@ namespace Rowles.LeanCorpus.Search.Searcher;
 /// <remarks>
 /// A <see cref="VectorQuery"/> selects its <see cref="VectorQuery.TopK"/> candidates across every
 /// component, so the composition observes one global selection, as a single snapshot does (ADR049).
+/// <see cref="RrfQuery"/> and <see cref="MoreLikeThisQuery"/> are likewise worked out once over every component.
 /// </remarks>
 public sealed class MultiReader : IDisposable
 {
@@ -135,7 +136,7 @@ public sealed class MultiReader : IDisposable
         ArgumentNullException.ThrowIfNull(facetFields);
         var results = Search(query, topN);
         var counts = new Dictionary<string, Dictionary<string, int>>(StringComparer.Ordinal);
-        using var vectorSelections = SeedGlobalVectorSelections(query);
+        using var shared = ShareRankings(query);
         foreach (var searcher in _searchers)
         {
             foreach (var facet in searcher.SearchWithFacets(query, searcher.Stats.TotalDocCount, facetFields).Facets)
@@ -171,7 +172,7 @@ public sealed class MultiReader : IDisposable
 
     private List<CompositeHit> CollectCandidates(Query query, int topN, IReadOnlyList<SortField> sorts, out int totalHits, out bool isPartial)
     {
-        using var vectorSelections = SeedGlobalVectorSelections(query);
+        using var shared = ShareRankings(query);
         var candidates = new List<CompositeHit>();
         totalHits = 0;
         isPartial = false;
@@ -191,18 +192,90 @@ public sealed class MultiReader : IDisposable
     }
 
     /// <summary>
+    /// Works out, over all components, what the vector, similar document and combined ranking queries select, and
+    /// gives every component its share until disposal.
+    /// </summary>
+    private SeedScopes? ShareRankings(Query query)
+    {
+        // Reject unsupported or cyclic composition before walking the tree for such queries and
+        // before any component pays for a selection (ADR049).
+        _searchers[0].ValidateQueryComposition(query);
+        var scopes = SeedGlobalVectorSelections(query);
+        try
+        {
+            // Only the root and the parts of a root combined ranking may be queries of these kinds.
+            var root = IndexSearcher.RewriteQuery(query);
+            var fusion = root as RrfQuery;
+            MoreLikeThisQuery[] similar = [.. (fusion?.Queries ?? [root]).Select(IndexSearcher.RewriteQuery).OfType<MoreLikeThisQuery>()];
+            if (fusion is null && similar.Length == 0)
+                return scopes;
+
+            scopes ??= new SeedScopes();
+            var rankings = new SharedRankings[_searchers.Length];
+            for (int i = 0; i < rankings.Length; i++)
+            {
+                rankings[i] = new SharedRankings();
+                scopes.Add(_searchers[i].UseSharedRankings(rankings[i]));
+            }
+
+            foreach (var source in similar)
+                ShareSimilarTerms(source, rankings);
+            if (fusion is not null)
+                ShareFusion(fusion, rankings);
+            return scopes;
+        }
+        catch
+        {
+            scopes?.Dispose();
+            throw;
+        }
+    }
+
+    private void ShareSimilarTerms(MoreLikeThisQuery query, SharedRankings[] rankings)
+    {
+        int component = ResolveReader(query.DocId, out int localDocId);
+        var terms = _searchers[component].ExtractMoreLikeThisTerms(query, localDocId, _totalDocCount,
+            term => _searchers.Sum(searcher => searcher.GetMoreLikeThisDocFreq(term)));
+        for (int i = 0; i < rankings.Length; i++)
+            rankings[i].Similar[query] = (terms, i == component ? localDocId : -1);
+    }
+
+    private void ShareFusion(RrfQuery query, SharedRankings[] rankings)
+    {
+        var parts = new TopDocs[query.Queries.Count];
+        for (int part = 0; part < parts.Length; part++)
+        {
+            var merged = new List<ScoreDoc>();
+            for (int i = 0; i < _searchers.Length; i++)
+            {
+                foreach (var hit in _searchers[i].SearchFusionPart(query.Queries[part], query.WindowSize).ScoreDocs)
+                    merged.Add(new ScoreDoc(hit.DocId + _docBases[i], hit.Score));
+            }
+
+            merged.Sort(static (left, right) =>
+            {
+                int byScore = right.Score.CompareTo(left.Score);
+                return byScore != 0 ? byScore : left.DocId.CompareTo(right.DocId);
+            });
+            parts[part] = new TopDocs(merged.Count, [.. merged]);
+        }
+
+        var shares = new List<ScoreDoc>[_searchers.Length];
+        for (int i = 0; i < shares.Length; i++)
+            shares[i] = [];
+        foreach (var hit in query.Fuse(parts))
+            shares[ResolveReader(hit.DocId, out int localDocId)].Add(new ScoreDoc(localDocId, hit.Score));
+        for (int i = 0; i < rankings.Length; i++)
+            rankings[i].Fused[query] = [.. shares[i]];
+    }
+
+    /// <summary>
     /// Selects each vector query's top candidates across all components and seeds every component
     /// with its share, so component searches and their enclosing clauses see the global set.
     /// Nested vector queries (in another vector query's filter) are selected first.
     /// </summary>
     private SeedScopes? SeedGlobalVectorSelections(Query query)
     {
-        if (_searchers.Length == 0)
-            return null;
-
-        // Reject unsupported or cyclic composition before walking the tree for vector queries and
-        // before any component pays for a vector selection (ADR049).
-        _searchers[0].ValidateQueryComposition(query);
         var vectors = _searchers[0].CollectVectorQueries(query);
         if (vectors.Count == 0)
             return null;

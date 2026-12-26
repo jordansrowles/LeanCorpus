@@ -663,7 +663,8 @@ public sealed partial class IndexSearcher
 
     internal TopDocs ExecuteMoreLikeThis(MoreLikeThisQuery mlt, int topN, ISideCollector? sideCollector = null)
     {
-        var p = mlt.Parameters;
+        if (_sharedRankings.Value?.Similar.TryGetValue(mlt, out var shared) == true)
+            return shared.Terms.Length == 0 ? TopDocs.Empty : SearchSimilar(shared.Terms, shared.Source);
 
         // The cache holds term extraction only; the query is always built by one routine, so a
         // warm search runs exactly the query a cold search would.
@@ -676,9 +677,14 @@ public sealed partial class IndexSearcher
             StoreMoreLikeThisTerms(cacheKey, terms);
         }
 
-        var query = BuildMoreLikeThisQuery(terms, p.BoostByScore);
-        query.Boost = mlt.Boost;
-        return SearchMoreLikeThis(query, mlt.DocId, topN, sideCollector);
+        return SearchSimilar(terms, mlt.DocId);
+
+        TopDocs SearchSimilar((string Field, string Term, float Score)[] similar, int source)
+        {
+            var query = BuildMoreLikeThisQuery(similar, mlt.Parameters.BoostByScore);
+            query.Boost = mlt.Boost;
+            return SearchMoreLikeThis(query, source, topN, sideCollector);
+        }
     }
 
     /// <summary>Gets the cached term extraction for <paramref name="mlt"/>, if any. For tests.</summary>
@@ -692,11 +698,16 @@ public sealed partial class IndexSearcher
 
     /// <summary>Extracts candidates using exact global DF, in ascending score order.</summary>
     internal (string Field, string Term, float Score)[] ExtractMoreLikeThisTerms(MoreLikeThisQuery mlt)
+        => ExtractMoreLikeThisTerms(mlt, mlt.DocId, _totalDocCount, GetMoreLikeThisDocFreq);
+
+    /// <summary>Extracts candidates from one of this index's documents, with the counts of every index searched.</summary>
+    internal (string Field, string Term, float Score)[] ExtractMoreLikeThisTerms(
+        MoreLikeThisQuery mlt, int docId, int totalDocCount, Func<string, int> getDocFreq)
     {
         var p = mlt.Parameters;
-        int readerIdx = ResolveReaderIndex(mlt.DocId);
+        int readerIdx = ResolveReaderIndex(docId);
         var reader = _readers[readerIdx];
-        int localDocId = mlt.DocId - _docBases[readerIdx];
+        int localDocId = docId - _docBases[readerIdx];
 
         // Bounded min-heap (priority = score). We keep the smallest score at the
         // top so we can evict the weakest candidate when the heap exceeds MaxQueryTerms.
@@ -734,10 +745,10 @@ public sealed partial class IndexSearcher
                     buf[fieldLen] = '\0';
                     entry.Term.AsSpan().CopyTo(buf.AsSpan(fieldLen + 1));
                     string qtStr = new string(buf, 0, qtLen);
-                    int docFreq = GetMoreLikeThisDocFreq(qtStr);
+                    int docFreq = getDocFreq(qtStr);
                     if (docFreq < p.MinDocFreq || docFreq > p.MaxDocFreq) continue;
 
-                    float idf = MathF.Log((float)_totalDocCount / (docFreq + 1));
+                    float idf = MathF.Log((float)totalDocCount / (docFreq + 1));
                     float score = tf * idf;
                     EnqueueCandidate(heap, capacity, score, field, entry.Term);
                 }
@@ -764,7 +775,7 @@ public sealed partial class IndexSearcher
         return terms;
     }
 
-    private int GetMoreLikeThisDocFreq(string qualifiedTerm)
+    internal int GetMoreLikeThisDocFreq(string qualifiedTerm)
         => qualifiedTerm.Length > MltDocFreqCacheMaximumTermLength
             ? ComputeMoreLikeThisDocFreq(qualifiedTerm)
             : _mltDocFreqCache.GetOrAdd(qualifiedTerm, this, static (term, searcher) =>

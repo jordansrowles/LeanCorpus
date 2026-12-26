@@ -680,9 +680,11 @@ public sealed partial class IndexSearcher : IDisposable
         // Pattern-based queries (Prefix, Wildcard, Fuzzy) don't have static terms,
         // so PrecomputeGlobalDocFreqs produces an empty dictionary. Skip the tree walk.
         var globalDFs = PrecomputeGlobalDocFreqsForSearch(query);
-        var collector = new TopNCollector(topN, sideCollector);
+        // Only the side collector that remembers matches may be called from several segments at once.
+        bool isParallel = sideCollector is null or MatchedDocuments && CanSearchSegmentsInParallel();
+        var collector = new TopNCollector(topN, isParallel ? null : sideCollector);
 
-        if (sideCollector is not null || !CanSearchSegmentsInParallel())
+        if (!isParallel)
         {
             foreach (var reader in _readers)
                 ExecuteQuery(query, reader, globalDFs, ref collector);
@@ -693,7 +695,7 @@ public sealed partial class IndexSearcher : IDisposable
             var lockObj = new Lock();
             Parallel.ForEach(_readers, new ParallelOptions { MaxDegreeOfParallelism = maxDop }, reader =>
             {
-                var localCollector = new TopNCollector(topN);
+                var localCollector = new TopNCollector(topN, sideCollector);
                 ExecuteQuery(query, reader, globalDFs, ref localCollector);
                 var localDocs = localCollector.ToTopDocs();
                 lock (lockObj)
@@ -879,9 +881,8 @@ public sealed partial class IndexSearcher : IDisposable
         if (query is MoreLikeThisQuery mlt)
             return SearchCore(mlt, 1).TotalHits;
 
-        // RRF: a document counts when any child matches it, so every child result is needed.
         if (query is RrfQuery rrf)
-            return SearchCore(rrf, _totalDocCount).TotalHits;
+            return SearchCore(rrf, 1).TotalHits;
 
         // Block join: delegate to SearchCore.
         if (query is BlockJoinQuery bjq)
@@ -1116,7 +1117,7 @@ public sealed partial class IndexSearcher : IDisposable
             if (!TryValidateExpansionLimitsWithResourceChecks(query, options, sw, deadlineTicks))
                 return TopDocs.Empty.AsPartial();
             return query is RrfQuery budgetedRrf
-                ? ExecuteRrfQuery(budgetedRrf, topN, expansionLimitsValidated: true)
+                ? ExecuteRrfQuery(budgetedRrf, topN, checkResources: options.CancellationToken.ThrowIfCancellationRequested, expansionLimitsValidated: true)
                 : ExecuteBlockJoinQuery((BlockJoinQuery)query, topN, expansionLimitsValidated: true);
         }
 
@@ -1556,45 +1557,6 @@ public sealed partial class IndexSearcher : IDisposable
             throw new AggregateException("Index searcher cleanup failed.", failures);
     }
 
-    private TopDocs ExecuteRrfQuery(RrfQuery rrf, int topN, ISideCollector? sideCollector = null,
-        Action? checkResources = null, bool expansionLimitsValidated = false)
-    {
-        if (rrf.Queries.Count == 0) return TopDocs.Empty;
-
-        // Reject an over-limit expansion in any child before the first child search runs.
-        if (!expansionLimitsValidated)
-            ValidateExpansionLimits(rrf, checkResources);
-
-        // Execute each child query independently to get ranked result lists
-        var childResults = new TopDocs[rrf.Queries.Count];
-        int childTopN = sideCollector is null ? topN : _totalDocCount;
-        for (int i = 0; i < rrf.Queries.Count; i++)
-            childResults[i] = SearchCore(rrf.Queries[i], childTopN);
-
-        var combined = RrfQuery.Combine(childResults, childTopN, rrf.K);
-        for (int i = 0; i < combined.ScoreDocs.Length; i++)
-            combined.ScoreDocs[i] = combined.ScoreDocs[i] with { Score = combined.ScoreDocs[i].Score * rrf.Boost };
-
-        if (sideCollector is not null)
-        {
-            foreach (var scoreDoc in combined.ScoreDocs)
-            {
-                int readerIndex = ResolveReaderIndex(scoreDoc.DocId);
-                sideCollector.Collect(
-                    scoreDoc.DocId,
-                    scoreDoc.Score,
-                    _readers[readerIndex],
-                    scoreDoc.DocId - _docBases[readerIndex]);
-            }
-        }
-
-        if (combined.ScoreDocs.Length <= topN)
-            return combined;
-        var page = new ScoreDoc[topN];
-        Array.Copy(combined.ScoreDocs, page, topN);
-        return new TopDocs(combined.TotalHits, page, combined.IsPartial);
-    }
-
     private TopDocs ExecuteBlockJoinQuery(BlockJoinQuery bjq, int topN, ISideCollector? sideCollector = null,
         Action? checkResources = null, bool expansionLimitsValidated = false)
     {
@@ -1944,7 +1906,7 @@ public sealed partial class IndexSearcher : IDisposable
         public TopDocs ToTopDocs() => _collector.ToTopDocs();
     }
 
-    private static Query RewriteQuery(Query query)
+    internal static Query RewriteQuery(Query query)
     {
         const int maxRewriteRounds = 16;
         for (int i = 0; i < maxRewriteRounds; i++)
