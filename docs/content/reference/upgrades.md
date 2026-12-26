@@ -10,6 +10,32 @@ Read the release changelog before upgrading a deployed index.
 
 Use [CodecKit migrations](../contributors/codeckit/03-migrations.md) for binary-format work and [Changelog](../changelog/index.md) for release notes: [LeanCorpus 4.0.0](<../changelog/engine/4.0.0 - 2026-11-26.md>) and, for standalone analysis, [Rowles.Text 2.0.0](<../changelog/text/2.0.0 - 2026-11-26.md>).
 
+## Upgrading from 4.3 to 4.4
+
+LeanCorpus 4.4 reads and writes indexes from 4.0 to 4.3 without a migration.
+
+Some calls now fail where they gave a wrong answer or damaged an index before:
+
+- A LINQ query throws `NotSupportedException` for an operator that LeanCorpus
+  cannot answer exactly, and throws when it is cancelled or runs out of time. A
+  query without `Take` returns every match, not the first 10,000.
+- `AddIndexes` refuses an index whose text was analysed in another way than the
+  writer would. Reindex it, or use the same analysers.
+- `IndexBackup.Restore` refuses to replace an index that a writer has open.
+
+Some searches return different results or scores, because they were wrong before:
+
+- `SpanOrQuery` adds up the scores of the words that a document has.
+- In query text, `(york^2)^3` has a boost of 6.
+- Sorting by a number that is only stored as text no longer reads commas as
+  digits.
+
+A load with few commits takes somewhat longer, because segments are merged while
+documents are added. It leaves far fewer segments.
+
+Update `LeanCorpus.SourceGen` to 1.2.0 at the same time if you search dates with
+LINQ, and rebuild the generated maps.
+
 ## Upgrading from 4.2 to 4.3
 
 LeanCorpus 4.3 reads and writes indexes from 4.0 to 4.2 without a migration, and
