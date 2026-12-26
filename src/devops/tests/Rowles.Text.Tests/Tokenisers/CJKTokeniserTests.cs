@@ -578,13 +578,17 @@ public sealed class CJKTokeniserTests
         try
         {
             File.Copy(JapaneseTokeniser.DefaultDictionaryPath, path);
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
-            var header = new byte[12];
-            stream.ReadExactly(header);
-            int sections = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(8));
-            Assert.InRange(sections, 2, 32);
-            var table = new byte[sections * 32];
-            stream.ReadExactly(table);
+            int sections;
+            byte[] table;
+            using (var whole = File.OpenRead(path))
+            {
+                var header = new byte[12];
+                whole.ReadExactly(header);
+                sections = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(8));
+                Assert.InRange(sections, 2, 32);
+                table = new byte[sections * 32];
+                whole.ReadExactly(table);
+            }
 
             // One wrong byte in the middle of any section.
             for (int section = 0; section < sections; section++)
@@ -598,13 +602,14 @@ public sealed class CJKTokeniserTests
 
             new JapaneseDictionary(path).Dispose();
 
+            // Nothing else may have the file open: a dictionary that was refused has let go of it.
             void Flip(long offset)
             {
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
                 stream.Position = offset;
                 int value = stream.ReadByte();
                 stream.Position = offset;
                 stream.WriteByte((byte)(value ^ 0xFF));
-                stream.Flush();
             }
         }
         finally
