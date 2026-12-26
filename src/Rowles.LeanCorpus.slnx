@@ -1,5 +1,4 @@
 <Solution>
-  <Project Path="devops/tests/Rowles.NativeABI.Tests.Zoo/Rowles.NativeABI.Tests.Zoo.csproj" />
   <Project Path="native/Rowles.LeanCorpus.Native/Rowles.LeanCorpus.Native.csproj" />
   <Project Path="native/Rowles.NativeABI.Tool/Rowles.NativeABI.Tool.csproj" />
   <Project Path="native/Rowles.NativeABI.Generator/Rowles.NativeABI.Generator.csproj" />

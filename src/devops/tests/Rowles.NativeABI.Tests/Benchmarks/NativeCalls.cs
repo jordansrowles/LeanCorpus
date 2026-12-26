@@ -12,14 +12,15 @@ namespace Rowles.NativeABI.Tests.Benchmarks;
     Justification = "Measures calls through the exported C functions, which take pointers.")]
 public unsafe class NativeCalls
 {
-    private delegate* unmanaged[Cdecl]<int, int*, nint, int> _duration;
     private delegate* unmanaged[Cdecl]<nint, int*, nint, int> _count;
+    private delegate* unmanaged[Cdecl]<nint, int, NativeBuffer*, nint, int> _line;
     private delegate* unmanaged[Cdecl]<nint, int, int*, nint, int> _item;
     private delegate* unmanaged[Cdecl]<nint, int*, nuint, nuint*, nint, int> _copy;
-    private delegate* unmanaged[Cdecl]<NativeBuffer*, nint, int> _bytes;
     private delegate* unmanaged[Cdecl]<NativeBuffer*, nint, int> _release;
     private delegate* unmanaged[Cdecl]<nint, nint, int> _free;
+    private nint _file;
     private nint _list;
+    private string _path = "";
     private readonly int[] _values = new int[1024];
 
     public static void Main() => BenchmarkRunner.Run<NativeCalls>();
@@ -27,29 +28,35 @@ public unsafe class NativeCalls
     [GlobalSetup]
     public void Setup()
     {
-        var library = NativeLibrary.Load(Environment.GetEnvironmentVariable("ABI_ZOO_LIBRARY")
-            ?? throw new InvalidOperationException("Set ABI_ZOO_LIBRARY to the qualified library path."));
-        void* Symbol(string name) => (void*)NativeLibrary.GetExport(library, "zoo_" + name);
-        _duration = (delegate* unmanaged[Cdecl]<int, int*, nint, int>)Symbol("feed_duration");
-        _count = (delegate* unmanaged[Cdecl]<nint, int*, nint, int>)Symbol("list_count");
+        var library = NativeLibrary.Load(Environment.GetEnvironmentVariable("ABI_LINES_LIBRARY")
+            ?? throw new InvalidOperationException("Set ABI_LINES_LIBRARY to the path of the line index library."));
+        void* Symbol(string name) => (void*)NativeLibrary.GetExport(library, "lines_" + name);
+        _count = (delegate* unmanaged[Cdecl]<nint, int*, nint, int>)Symbol("file_get_count");
+        _line = (delegate* unmanaged[Cdecl]<nint, int, NativeBuffer*, nint, int>)Symbol("file_get_line");
         _item = (delegate* unmanaged[Cdecl]<nint, int, int*, nint, int>)Symbol("list_get_int");
         _copy = (delegate* unmanaged[Cdecl]<nint, int*, nuint, nuint*, nint, int>)Symbol("list_copy_int");
-        _bytes = (delegate* unmanaged[Cdecl]<NativeBuffer*, nint, int>)Symbol("bytes");
         _release = (delegate* unmanaged[Cdecl]<NativeBuffer*, nint, int>)Symbol("buffer_free");
         _free = (delegate* unmanaged[Cdecl]<nint, nint, int>)Symbol("free");
-        var diets = (delegate* unmanaged[Cdecl]<int*, nuint, int*, int*, nint*, nint, int>)Symbol("diets");
-        Array.Fill(_values, 1);
-        int first = 0, last;
-        nint list;
-        fixed (int* data = _values)
-            Check(diets(data, (nuint)_values.Length, &first, &last, &list, 0));
+        var open = (delegate* unmanaged[Cdecl]<byte*, nuint, nint, nint*, nint, int>)Symbol("file_open");
+        var find = (delegate* unmanaged[Cdecl]<nint, byte*, nuint, nint, nint*, nint, int>)Symbol("file_find");
+        _path = Path.GetTempFileName();
+        File.WriteAllLines(_path, Enumerable.Repeat("line", _values.Length));
+        nint file, list;
+        fixed (byte* path = System.Text.Encoding.UTF8.GetBytes(_path)) Check(open(path, (nuint)System.Text.Encoding.UTF8.GetByteCount(_path), 0, &file, 0));
+        fixed (byte* text = "line"u8) Check(find(file, text, 4, 0, &list, 0));
+        _file = file;
         _list = list;
-        if (Lookup() != _values.Length || Bulk() != Individual() || Call() != 180 || MarshalBytes() != 4)
-            throw new InvalidOperationException("Unexpected Zoo results.");
+        if (Call() != _values.Length || Bulk() != Individual() || Text() != 4)
+            throw new InvalidOperationException("Unexpected results.");
     }
 
     [GlobalCleanup]
-    public void Close() => Check(_free(_list, 0));
+    public void Close()
+    {
+        Check(_free(_list, 0));
+        Check(_free(_file, 0));
+        File.Delete(_path);
+    }
 
     private static void Check(int status)
     {
@@ -60,23 +67,15 @@ public unsafe class NativeCalls
     public int Call()
     {
         int result;
-        Check(_duration(3, &result, 0));
+        Check(_count(_file, &result, 0));
         return result;
     }
 
     [Benchmark, MethodImpl(MethodImplOptions.NoInlining)]
-    public int Lookup()
-    {
-        int result;
-        Check(_count(_list, &result, 0));
-        return result;
-    }
-
-    [Benchmark, MethodImpl(MethodImplOptions.NoInlining)]
-    public nuint MarshalBytes()
+    public nuint Text()
     {
         NativeBuffer result;
-        Check(_bytes(&result, 0));
+        Check(_line(_file, 1, &result, 0));
         Check(_release(&result, 0));
         return result.Len;
     }

@@ -82,7 +82,7 @@ public sealed class CiPlannerTests
     [Theory]
     [InlineData("src/devops/tests/Rowles.NativeABI.Tests/RuntimeTests.cs", true)]
     [InlineData("src/native/Rowles.NativeABI/Runtime/NativeBuffer.cs", true)]
-    [InlineData("src/devops/tests/Rowles.NativeABI.Tests.Zoo/contracts.c", true)]
+    [InlineData("src/devops/tests/Rowles.NativeABI.Tests/LineIndexExampleTests.cs", true)]
     [InlineData("src/native/Rowles.LeanCorpus.Native/tests/engine.py", true)]
     [InlineData("src/examples/Rowles.NativeABI.Example.LineIndex/lines.c", true)]
     [InlineData("src/core/Rowles.LeanCorpus/Search/Example.cs", true)]

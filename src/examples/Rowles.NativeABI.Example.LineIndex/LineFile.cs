@@ -75,18 +75,18 @@ public sealed class LineFile : IDisposable
         catch (DecoderFallbackException failure) { throw new InvalidTextException(line, failure); }
     }
 
-    /// <summary>Finds the first line, from a given one on, that contains the text. Returns 0 when there is none.</summary>
-    public int Find(int from, string text, CancellationToken cancel = default)
+    /// <summary>Finds the lines that contain the text.</summary>
+    public IReadOnlyList<int> Find(string text, CancellationToken cancel = default)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(from, 1);
         ArgumentException.ThrowIfNullOrEmpty(text);
         var wanted = Utf8.GetBytes(text);
-        for (int line = from; line <= Count; line++)
+        var found = new List<int>();
+        for (int line = 1; line <= Count; line++)
         {
             cancel.ThrowIfCancellationRequested();
-            if (Read(line).AsSpan().IndexOf(wanted) >= 0) return line;
+            if (Read(line).AsSpan().IndexOf(wanted) >= 0) found.Add(line);
         }
-        return 0;
+        return found;
     }
 
     /// <summary>Measures the file and its lines.</summary>

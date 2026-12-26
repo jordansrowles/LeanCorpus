@@ -25,11 +25,41 @@ public sealed class LineIndexExampleTests
             await Expect(program, folder, 0, "one", "mixed.txt", "1");
             await Expect(program, folder, 0, "café last", "mixed.txt", "4");
             await Expect(program, folder, 0, "2: two", "mixed.txt", "find", "tw");
+            await Expect(program, folder, 0, "4: café last", "mixed.txt", "find", "a");
             await Expect(program, folder, 1, "no match", "mixed.txt", "find", "three");
             await Expect(program, folder, 1, "must be less than or equal to", "mixed.txt", "5");
             await Expect(program, folder, 1, "Line 2 is not valid UTF-8. (status 100)", "invalid.txt", "2");
             await Expect(program, folder, 1, "(status 3)", "missing.txt");
         }
+    }
+
+    /// <summary>A program that was built for one version of a library runs with the next one, without a rebuild.</summary>
+    [Fact(Explicit = true)]
+    public async Task ProgramWorksWithNewerLibrary()
+    {
+        const string example = "src/examples/Rowles.NativeABI.Example.LineIndex";
+        var build = new NativeBuild();
+        string first = await build.PublishUnchecked(example, "lines", "First");
+        string program = await build.Compile(first, Path.Combine(build.Root, example, "lines.c"), cpp: false);
+
+        // The next version is a copy of the example whose summary has one more field.
+        string next = Directory.CreateDirectory(Path.Combine(build.Output, "Rowles.NativeABI.Example.LineIndexNext")).FullName;
+        foreach (string file in Directory.GetFiles(Path.Combine(build.Root, example)))
+            File.Copy(file, Path.Combine(next, Path.GetFileName(file).Replace("LineIndex.csproj", "LineIndexNext.csproj", StringComparison.Ordinal)));
+        string summary = Path.Combine(next, "LineSummary.cs");
+        const string last = "public int LongestLineBytes;";
+        string code = await File.ReadAllTextAsync(summary, TestContext.Current.CancellationToken);
+        Assert.Contains(last, code, StringComparison.Ordinal);
+        await File.WriteAllTextAsync(summary, code.Replace(last, last + " public long EmptyLines;", StringComparison.Ordinal), TestContext.Current.CancellationToken);
+        string second = await build.PublishUnchecked(next, "lines", "Next");
+        string directory = Path.GetDirectoryName(second)!;
+        Assert.Contains("int64_t empty_lines;", await File.ReadAllTextAsync(Path.Combine(directory, "lines.h"), TestContext.Current.CancellationToken), StringComparison.Ordinal);
+
+        string moved = Path.Combine(directory, Path.GetFileName(program));
+        File.Copy(program, moved);
+        await File.WriteAllTextAsync(Path.Combine(directory, "two.txt"), "one\nthree\n", TestContext.Current.CancellationToken);
+        await Expect(moved, directory, 0, "2 lines, 10 bytes, longest is line 2 with 5 bytes", "two.txt");
+        await Expect(moved, directory, 0, "2: three", "two.txt", "find", "ee");
     }
 
     private static async Task Expect(string program, string folder, int exitCode, string text, params string[] arguments)

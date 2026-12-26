@@ -59,9 +59,28 @@ internal sealed class NativeBuild
         return log;
     }
 
-    /// <summary>Publishes a project and checks the result against its header and lock.</summary>
+    /// <summary>Publishes a project and checks the result against its header and committed lock.</summary>
     /// <returns>The path of the native library. Its header is beside it, named after the assembly.</returns>
-    public async Task<string> Publish(string project, string assembly, string name, params string[] options)
+    public async Task<string> Publish(string project, string assembly, string name)
+    {
+        string library = await PublishUnchecked(project, assembly, name, "-p:NativeABIRequireLock=true");
+        string directory = Path.GetDirectoryName(library)!;
+        string managed = Managed(project, assembly);
+        await Tool("verify", managed, library, Path.Combine(directory, assembly + ".h"), Path.Combine(Root, project, "native-abi.lock"), "--json");
+        await Tool("report", managed, "--json");
+        string candidate = Path.Combine(directory, "review.tsv");
+        string baseline = Path.Combine(directory, "reviewed.tsv");
+        await Tool("review", managed, candidate, "-");
+        await Tool("accept-review", candidate, baseline);
+        await Tool("review", managed, candidate, baseline, "--strict", "--json");
+        if (OperatingSystem.IsLinux())
+            Assert.Contains("NODELETE", await Run(Root, "readelf", "-d", library));
+        return library;
+    }
+
+    /// <summary>Publishes a project whose C API may differ from its lock, and writes the header.</summary>
+    /// <returns>The path of the native library.</returns>
+    public async Task<string> PublishUnchecked(string project, string assembly, string name, params string[] options)
     {
         // The tests run at the same time and share one package.
         Task<string> pack;
@@ -73,25 +92,12 @@ internal sealed class NativeBuild
         string fallback = Environment.GetEnvironmentVariable("NUGET_PACKAGES")
             ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".nuget", "packages");
         await Run(Root, "dotnet", ["publish", source, .. Settings, "-f", _framework, "-r", _rid,
-            "-p:UseNativePackage=true", "-p:NativeABIRequireLock=true", "-p:IlcSingleThreaded=true",
+            "-p:UseNativePackage=true", "-p:IlcSingleThreaded=true",
             "-p:RestorePackagesPath=" + _packages, "-p:RestoreFallbackFolders=" + fallback,
-            "-p:RestoreConfigFile=" + Path.Combine(source, "NuGet.local.config"), .. options, "-o", directory]);
-        string managed = Path.Combine(Root, "artifacts/bin", Path.GetFileName(project),
-            $"{_configuration.ToLowerInvariant()}_{_framework}_{_rid}", assembly + ".dll");
+            "-p:RestoreConfigFile=" + Path.Combine(Root, "src/native/Rowles.LeanCorpus.Native/NuGet.local.config"), .. options, "-o", directory]);
         string extension = OperatingSystem.IsWindows() ? ".dll" : OperatingSystem.IsMacOS() ? ".dylib" : ".so";
-        string library = Directory.GetFiles(directory, "*" + assembly + extension).Single();
-        string header = Path.Combine(directory, assembly + ".h");
-        await Tool("header", managed, header);
-        await Tool("verify", managed, library, header, Path.Combine(source, "native-abi.lock"), "--json");
-        await Tool("report", managed, "--json");
-        string candidate = Path.Combine(directory, "review.tsv");
-        string baseline = Path.Combine(directory, "reviewed.tsv");
-        await Tool("review", managed, candidate, "-");
-        await Tool("accept-review", candidate, baseline);
-        await Tool("review", managed, candidate, baseline, "--strict", "--json");
-        if (OperatingSystem.IsLinux())
-            Assert.Contains("NODELETE", await Run(Root, "readelf", "-d", library));
-        return library;
+        await Tool("header", Managed(project, assembly), Path.Combine(directory, assembly + ".h"));
+        return Directory.GetFiles(directory, "*" + assembly + extension).Single();
     }
 
     /// <summary>Compiles a client beside the library, with warnings as errors.</summary>
@@ -116,6 +122,9 @@ internal sealed class NativeBuild
         }
         return Path.Combine(directory, client);
     }
+
+    private string Managed(string project, string assembly) => Path.Combine(Root, "artifacts/bin", Path.GetFileName(project),
+        $"{_configuration.ToLowerInvariant()}_{_framework}_{_rid}", assembly + ".dll");
 
     private Task<string> Tool(params string[] arguments) => Run(Root, "dotnet",
         [Path.Combine(_packages, "rowles.nativeabi", "0.1.0", "tools", _framework, "Rowles.NativeABI.Tool.dll"), .. arguments]);

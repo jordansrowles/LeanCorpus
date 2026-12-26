@@ -10,6 +10,7 @@ import json
 import math
 import os
 import re
+import signal
 import sys
 import threading
 
@@ -125,6 +126,46 @@ def test_queries(searcher, documents):
     callback = lc.functions["searcher_visit"][3].ctype(accept)
     assert lc.searcher_visit(searcher, both, 10, callback, None) == 5
     assert seen == search(searcher, both)[1][:5]
+
+
+def test_calling_rules(index):
+    """Results grow without breaking old callers, durations are exact, and a searcher outlives a call that frees it."""
+    searcher, everything = lc.index_acquire_searcher(index), lc.range_query_new("length", 0, 1e9, True, True)
+    hits = (Hit * 1)()
+    for size, kept in ((8, 0), (32, 16)):
+        result = (c.c_uint32 * 8)(size, *[0xEEEEEEEE] * 7)
+        assert lc.native.lc_searcher_search(searcher, everything, None, hits, 1, None, result, None) == 0
+        assert result[0] == min(size, 16) and result[1] > 0 and all(value == 0xEEEEEEEE for value in result[min(size, 16) // 4:])
+
+    options = lc.searcher_manager_config_new()
+    lc.searcher_manager_config_set_refresh_interval(options, 1_500_001)
+    assert lc.searcher_manager_config_get_refresh_interval(options) == 1_500_001
+    lc.fails("INVALID_ARGUMENT", "searcher_manager_config_set_refresh_interval", options, 2**63 - 1)
+
+    statuses = []
+
+    def free_searcher(context, document, score):
+        statuses.append(lc.native.lc_free(searcher, None))
+        return len(statuses) < 3
+
+    callback = lc.functions["searcher_visit"][3].ctype(free_searcher)
+    assert lc.searcher_visit(searcher, everything, 10, callback, None) == 3
+    assert statuses == [0, lc.STATUS_INVALID_HANDLE, lc.STATUS_INVALID_HANDLE]
+    lc.fails("INVALID_HANDLE", "searcher_count", searcher, everything)
+    lc.opened.remove(searcher)
+
+
+def test_fork():
+    """.NET does not survive a fork, so the child is refused instead of hanging. The parent carries on."""
+    if not sys.platform.startswith("linux"):
+        return
+    count = c.c_int32()
+    child = os.fork()
+    if child == 0:
+        signal.alarm(5)
+        os._exit(0 if lc.native.lc_live_handles(c.byref(count), None) == lc.STATUS_FORKED else 1)
+    assert os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]) == 0
+    assert lc.live_handles() >= 0
 
 
 def test_order(searcher, documents):
@@ -315,6 +356,8 @@ test_order(searcher, documents)
 test_facets_and_aggregations(searcher, documents)
 test_vectors(searcher, documents)
 lc.free(searcher)
+test_calling_rules(index)
+test_fork()
 test_changes(index, documents)
 test_close(index)
 index = lc.index_open(path, lc.INDEX_CREATION_OPEN_EXISTING, READ_ONLY, None)

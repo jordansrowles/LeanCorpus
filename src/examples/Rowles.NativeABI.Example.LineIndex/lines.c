@@ -1,8 +1,8 @@
-/* Prints a line of a text file, or finds the first line that contains some text.
+/* Prints a line of a text file, or the lines that contain some text.
  *
  *   lines <file>                 the number of lines, the size and the longest line
  *   lines <file> <number>        that line
- *   lines <file> find <text>     the number and text of the first match
+ *   lines <file> find <text>     the number and text of each match
  */
 #include "lines.h"
 #include <stdio.h>
@@ -41,16 +41,31 @@ static int print_summary(lines_file *file) {
     return 0;
 }
 
-static int find(lines_file *file, const char *text) {
+static int print_matches(lines_file *file, const char *text) {
     lines_error *error = NULL;
-    int32_t number;
-    if (failed(lines_file_find(file, 1, text, LINES_NTS, NULL, &number, &error), &error)) return 1;
-    if (number == 0) {
+    lines_list *list;
+    int32_t *numbers = NULL;
+    int32_t count = 0;
+    size_t written = 0;
+    int result;
+    if (failed(lines_file_find(file, text, LINES_NTS, NULL, &list, &error), &error)) return 1;
+    result = failed(lines_list_count(list, &count, &error), &error);
+    if (!result && count == 0) {
         fprintf(stderr, "lines: no match\n");
-        return 1;
+        result = 1;
     }
-    printf("%d: ", number);
-    return print_line(file, number);
+    if (!result && !(numbers = (int32_t *)malloc((size_t)count * sizeof *numbers))) {
+        fprintf(stderr, "lines: out of memory\n");
+        result = 1;
+    }
+    /* One call copies the whole list, which is much faster than a call for each number. */
+    if (!result) result = failed(lines_list_copy_int(list, numbers, (size_t)count, &written, &error), &error);
+    for (size_t i = 0; !result && i < written; i++) {
+        printf("%d: ", numbers[i]);
+        result = print_line(file, numbers[i]);
+    }
+    free(numbers);
+    return failed(lines_free(list, &error), &error) || result;
 }
 
 int main(int argc, char **argv) {
@@ -62,7 +77,7 @@ int main(int argc, char **argv) {
         return 2;
     }
     if (failed(lines_file_open(argv[1], LINES_NTS, NULL, &file, &error), &error)) return 1;
-    result = argc == 2 ? print_summary(file) : argc == 3 ? print_line(file, (int32_t)strtol(argv[2], NULL, 10)) : find(file, argv[3]);
+    result = argc == 2 ? print_summary(file) : argc == 3 ? print_line(file, (int32_t)strtol(argv[2], NULL, 10)) : print_matches(file, argv[3]);
     /* Freeing the handle closes the file. */
     return failed(lines_free(file, &error), &error) || result;
 }

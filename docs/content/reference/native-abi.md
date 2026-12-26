@@ -178,9 +178,9 @@ The native tests pack a local package and publish the engine with it. They then:
 - open the same index with the managed engine and compare its hits and scores.
 - compile the header and a client as C11 and as C++17 with warnings as errors.
 
-A second small library, `Rowles.NativeABI.Tests.Zoo`, has the shapes that the engine
-does not use. It is published in two revisions, and a client built for the first runs
-against both.
+They also build the line index example and run its C program. A copy of the program then
+runs with a newer version of the library, whose struct has another field, without a rebuild.
+
 The test run stores the headers, binaries, review files and qualification log
 alongside the test results. CI runs it on Linux x64, Linux ARM64 and Windows x64
 with both frameworks. macOS is untested, so run it on `osx-arm64` before claiming
@@ -189,9 +189,9 @@ support. See [ADR070](../articles/ADRs/ADR070-native-abi.md).
 ### Measure native calls
 
 The optional BenchmarkDotNet build uses the test project without its test runner.
-Set `ABI_ZOO_LIBRARY` to the absolute path of a qualified Zoo library. The suite
+Set `ABI_LINES_LIBRARY` to the absolute path of the published line index library. The suite
 compares 1,024 individual integer reads with a single copy into the same buffer.
-It also measures a scalar call, handle lookup and buffer marshalling. Build the
+It also measures a call that returns a number and one that returns text. Build the
 normal tests again before using CI mode.
 
 ```sh
