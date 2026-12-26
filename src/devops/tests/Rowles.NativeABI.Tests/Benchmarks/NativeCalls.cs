@@ -1,4 +1,5 @@
-﻿using System.Runtime.CompilerServices;
+﻿using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Running;
@@ -7,6 +8,8 @@ using Rowles.NativeABI.Runtime;
 namespace Rowles.NativeABI.Tests.Benchmarks;
 
 [InProcess]
+[SuppressMessage("Security", "S6640:Unsafe code blocks should not be used",
+    Justification = "Measures calls through the exported C functions, which take pointers.")]
 public unsafe class NativeCalls
 {
     private delegate* unmanaged[Cdecl]<int, int*, nint, int> _duration;

@@ -54,12 +54,14 @@ public sealed partial class GeneratorTests
             }
             """);
         using var directory = RepositoryTemporaryStorage.CreateDirectory("tests", "native-header-");
+        WindowsCompiler.Prepare();
         foreach (var (compiler, language, standard) in new[] { ("cc", "c", "c11"), ("c++", "c++", "c++17") })
         {
             string file = Path.Combine(directory.Path, language == "c" ? "check.c" : "check.cpp");
             File.WriteAllText(file, output.Header);
             var start = OperatingSystem.IsWindows()
-                ? new ProcessStartInfo("cl", $"/nologo /std:{standard} /WX /Zs")
+                ? new ProcessStartInfo("cl", // NOSONAR: S4036, the developer environment decides which compiler this is.
+                    $"/nologo /std:{standard} /WX /Zs")
                 : new ProcessStartInfo(compiler, $"-x {language} -std={standard} -pedantic-errors -Werror -fsyntax-only");
             start.Arguments += $" \"{file}\"";
             start.RedirectStandardError = true;

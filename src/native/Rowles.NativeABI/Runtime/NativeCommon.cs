@@ -6,7 +6,7 @@ using Rowles.NativeABI.Attributes;
 namespace Rowles.NativeABI.Runtime;
 
 /// <summary>The calls every library needs.</summary>
-internal static unsafe class NativeCommon
+internal static class NativeCommon
 {
     [NativeExport("~abi_version")]
     public static (int Major, int Minor, int Patch) Version() => (0, 1, 0);
@@ -24,7 +24,7 @@ internal static unsafe class NativeCommon
 
     /// <summary>Frees memory returned in a buffer.</summary>
     [NativeExport("~buffer_free")]
-    public static void FreeBuffer(in NativeBuffer buffer) => NativeMemory.Free(buffer.Data);
+    public static void FreeBuffer(in NativeBuffer buffer) => buffer.Free();
 
     /// <summary>Gets the status an error was reported with.</summary>
     [NativeExport("~error_status")]

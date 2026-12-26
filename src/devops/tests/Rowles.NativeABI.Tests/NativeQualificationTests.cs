@@ -11,6 +11,7 @@ public sealed class NativeQualificationTests
     [Fact(Explicit = true)]
     public async Task PublishedLibrariesServeCompiledClients()
     {
+        WindowsCompiler.Prepare();
         string root = Setting("ABI_ROOT");
         string framework = Setting("ABI_FRAMEWORK");
         string configuration = Setting("ABI_CONFIGURATION");

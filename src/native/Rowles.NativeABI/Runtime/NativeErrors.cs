@@ -1,12 +1,15 @@
 ﻿#nullable enable
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 
 namespace Rowles.NativeABI.Runtime;
 
-internal static unsafe class NativeErrors
+internal static class NativeErrors
 {
-    public static int Capture(Exception exception, nint* error)
+    [SuppressMessage("Security", "S6640:Unsafe code blocks should not be used",
+        Justification = "The C caller passes the address for its error handle. It is written only when it is not null.")]
+    public static unsafe int Capture(Exception exception, nint* error)
     {
         try
         {

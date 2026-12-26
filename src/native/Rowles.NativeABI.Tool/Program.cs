@@ -6,7 +6,7 @@ using Rowles.NativeABI.Tool.Review;
 bool json = args.Contains("--json");
 bool strict = args.Contains("--strict");
 args = args.Where(arg => arg is not ("--json" or "--strict")).ToArray();
-void Print(object value, string message) => Console.WriteLine(json ? JsonSerializer.Serialize(value) : message);
+Task Print(object value, string message) => Console.Out.WriteLineAsync(json ? JsonSerializer.Serialize(value) : message);
 
 try
 {
@@ -14,7 +14,7 @@ try
     {
         SemanticLock.Read(candidate);
         File.Copy(candidate, baseline, overwrite: true);
-        Print(new { baseline }, "Accepted " + baseline);
+        await Print(new { baseline }, "Accepted " + baseline);
         return 0;
     }
     if (args is not (["header" or "accept", _, _] or ["report", _] or ["verify", _, _, _, _] or ["review", _, _, _, ..]))
@@ -34,37 +34,37 @@ try
             if (strict && args[3] == "-") throw new ArgumentException("Strict review requires a baseline.");
             var previous = args[3] == "-" ? null : SemanticLock.Read(args[3]);
             var rows = SemanticLock.Capture(library, args.Skip(4).Select(path => Assembly.LoadFrom(Path.GetFullPath(path))).ToArray());
-            File.WriteAllLines(output, rows.Select(pair => pair.Key + "\t" + pair.Value));
+            await File.WriteAllLinesAsync(output, rows.Select(pair => pair.Key + "\t" + pair.Value));
             var changes = previous == null ? [] : SemanticLock.Changes(previous, rows).ToArray();
             var limits = rows.Keys.Where(k => k.StartsWith("outside ") || k.StartsWith("unresolved ")).ToArray();
-            Print(new { output, changes, limits }, string.Join("\n", limits.Concat(changes.Select(c => c.ToString()))) + $"\nReview changes {changes.Length}");
+            await Print(new { output, changes, limits }, string.Join("\n", limits.Concat(changes.Select(c => c.ToString()))) + $"\nReview changes {changes.Length}");
             return strict && changes.Length != 0 ? 1 : 0;
         case "report":
             var report = Read("Report");
             var skipped = Read("Skipped");
             var exports = Read("Lock").Split('\n').Where(row => row.Contains("\tint32_t ")).ToArray();
-            Print(new { report, skipped, exports }, report + skipped + string.Join("\n", exports));
+            await Print(new { report, skipped, exports }, report + skipped + string.Join("\n", exports));
             return 0;
         case "verify":
-            var contract = File.ReadAllText(args[4]).ReplaceLineEndings("\n");
+            var contract = (await File.ReadAllTextAsync(args[4])).ReplaceLineEndings("\n");
             if (contract != Read("Lock")) throw new InvalidDataException("Lock differs from generated contract.");
-            var header = File.ReadAllText(args[3]).ReplaceLineEndings("\n");
+            var header = (await File.ReadAllTextAsync(args[3])).ReplaceLineEndings("\n");
             if (header != Read("Header")) throw new InvalidDataException("Header differs from generated declarations.");
             var errors = BinaryContract.Verify(args[2], header, contract);
-            Print(new { errors }, errors.Length == 0 ? "Native exports match." : string.Join("\n", errors));
+            await Print(new { errors }, errors.Length == 0 ? "Native exports match." : string.Join("\n", errors));
             return errors.Length == 0 ? 0 : 1;
         case "accept":
             LockFile.Accept(args[2], Read("Baseline"), Read("Lock"));
             break;
         default:
-            File.WriteAllText(args[2], Read("Header"));
+            await File.WriteAllTextAsync(args[2], Read("Header"));
             break;
     }
-    Print(new { path = args[2] }, args[2]);
+    await Print(new { path = args[2] }, args[2]);
     return 0;
 }
 catch (Exception error)
 {
-    Print(new { error = error.Message }, error.Message);
+    await Print(new { error = error.Message }, error.Message);
     return 1;
 }

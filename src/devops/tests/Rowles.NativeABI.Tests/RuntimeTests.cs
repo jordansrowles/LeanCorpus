@@ -1,4 +1,5 @@
-﻿using System.Reflection;
+﻿using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
 using System.Text;
 
 using Rowles.NativeABI.Runtime;
@@ -68,6 +69,8 @@ public sealed class RuntimeTests
     }
 
     [Fact]
+    [SuppressMessage("Security", "S6640:Unsafe code blocks should not be used",
+        Justification = "The test passes pointers as a C caller does. They point at locals that outlive each call.")]
     public unsafe void TextAndErrorsRoundTrip()
     {
         Assert.Throws<EncoderFallbackException>(() => NativeBuffer.From("\ud800"));

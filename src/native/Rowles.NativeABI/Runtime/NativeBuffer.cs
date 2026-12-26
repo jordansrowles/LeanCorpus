@@ -1,5 +1,6 @@
 ﻿#nullable enable
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using Rowles.NativeABI.Attributes;
 
@@ -7,6 +8,8 @@ namespace Rowles.NativeABI.Runtime;
 
 /// <summary>Bytes owned by the library. Release with the buffer_free function.</summary>
 [NativeStruct("~buffer")]
+[SuppressMessage("Security", "S6640:Unsafe code blocks should not be used",
+    Justification = "C callers read this struct, so it must hold a pointer. Every write stays inside the memory allocated here.")]
 internal unsafe struct NativeBuffer
 {
     public byte* Data;
@@ -29,6 +32,9 @@ internal unsafe struct NativeBuffer
         bytes.CopyTo(new Span<byte>(buffer.Data, bytes.Length));
         return buffer;
     }
+
+    /// <summary>Frees the bytes. An empty buffer is ignored.</summary>
+    public void Free() => NativeMemory.Free(Data);
 
     // One extra zero byte lets C print text directly. The length never includes it.
     private static NativeBuffer Allocate(int length)

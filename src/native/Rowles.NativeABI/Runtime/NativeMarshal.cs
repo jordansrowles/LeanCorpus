@@ -1,11 +1,14 @@
 ﻿#nullable enable
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 
 namespace Rowles.NativeABI.Runtime;
 
+[SuppressMessage("Security", "S6640:Unsafe code blocks should not be used",
+    Justification = "C callers pass pointers. Each is checked for null and its length is range checked before it is read or written.")]
 internal static unsafe class NativeMarshal
 {
     internal static readonly UTF8Encoding Utf8 = new(false, throwOnInvalidBytes: true);
