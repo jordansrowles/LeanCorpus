@@ -150,7 +150,7 @@ public sealed class GeneratorSnapshotTests
         Assert.Empty(result.CompilationErrors);
         Assert.Contains("Fields.@class.Name", result.CombinedSource);
         Assert.Contains("value.@class", result.CombinedSource);
-        Assert.Contains("@class = __class!", result.CombinedSource);
+        Assert.Contains("@class = value0!", result.CombinedSource);
     }
 
     [Fact]

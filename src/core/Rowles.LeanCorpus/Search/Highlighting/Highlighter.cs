@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using Rowles.LeanCorpus.Codecs.TermVectors;
 using Rowles.LeanCorpus.Analysis.Analysers;
 using Rowles.LeanCorpus.Analysis.Filters;
@@ -9,14 +8,14 @@ namespace Rowles.LeanCorpus.Search.Highlighting;
 /// Extracts text snippets from stored fields with matching terms highlighted.
 /// Query term occurrences are located directly in the text via case-insensitive
 /// substring search with word-boundary validation, avoiding the cost of full
-/// re-analysis through the standard analyser pipeline.
+/// re-analysis through the standard analyser pipeline. One instance can be used by several threads.
 /// </summary>
+/// <remarks><inheritdoc cref="IHighlighter" path="/remarks"/></remarks>
 public sealed class Highlighter : IHighlighter
 {
     private readonly string _preTag;
     private readonly string _postTag;
     private readonly StopWordFilter _stopWordFilter;
-    private readonly System.Text.StringBuilder _stringBuilder = new();
 
     /// <summary>Initialises a new <see cref="Highlighter"/> with the given tags.</summary>
     /// <param name="preTag">Opening highlight tag, e.g. "&lt;b&gt;" or "&lt;em&gt;".</param>
@@ -39,96 +38,34 @@ public sealed class Highlighter : IHighlighter
     /// </summary>
     /// <param name="text">The stored field text to highlight.</param>
     /// <param name="queryTerms">Terms to highlight. Stop words are ignored.</param>
-    /// <param name="maxSnippetLength">Maximum character length of the returned snippet.</param>
+    /// <param name="maxSnippetLength">Maximum number of characters taken from the text. Tags and ellipses are added to them.</param>
     /// <returns>A snippet of <paramref name="text"/> with matching terms wrapped in highlight tags, with ellipsis when truncated.</returns>
     public string GetBestFragment(string text, IReadOnlySet<string> queryTerms, int maxSnippetLength = 200)
+        => GetBestFragment(text, queryTerms, [], maxSnippetLength);
+
+    /// <summary>Highlights the given terms, and every word that one of the patterns stands for.</summary>
+    internal string GetBestFragment(string text, IReadOnlySet<string> queryTerms, IReadOnlyList<TermPattern> patterns, int maxSnippetLength)
     {
-        if (string.IsNullOrEmpty(text) || queryTerms.Count == 0)
-            return Truncate(text, maxSnippetLength);
+        ArgumentOutOfRangeException.ThrowIfNegative(maxSnippetLength);
+        if (string.IsNullOrEmpty(text))
+            return string.Empty;
 
         // Scan for each query term directly in the text at word boundaries.
         var matches = new List<(int Start, int End)>();
         foreach (var term in queryTerms)
         {
-            if (string.IsNullOrEmpty(term))
-                continue;
-            if (_stopWordFilter.IsStopWord(term.AsSpan()))
-                continue;
-
-            FindTermOccurrences(text, term, matches);
+            if (!string.IsNullOrEmpty(term) && !_stopWordFilter.IsStopWord(term.AsSpan()))
+                FindTermOccurrences(text, term, matches);
         }
 
+        if (patterns.Count > 0)
+            FindPatternOccurrences(text, patterns, matches);
         if (matches.Count == 0)
-            return Truncate(text, maxSnippetLength);
+            return Snippet.Truncate(text, maxSnippetLength);
 
-        // Sort by start offset for window scoring.
-        matches.Sort(static (a, b) => a.Start.CompareTo(b.Start));
-
-        int bestStart = 0;
-        int bestEnd = Math.Min(text.Length, maxSnippetLength);
-        int bestScore = 0;
-
-        int right = 0;
-        for (int left = 0; left < matches.Count; left++)
-        {
-            var m = matches[left];
-            int windowStart = Math.Max(0, m.Start - maxSnippetLength / 4);
-            int windowEnd = Math.Min(text.Length, windowStart + maxSnippetLength);
-
-            if (right < left)
-                right = left;
-            while (right < matches.Count &&
-                   matches[right].Start >= windowStart &&
-                   matches[right].End <= windowEnd)
-            {
-                right++;
-            }
-
-            int score = right - left;
-            if (score > bestScore)
-            {
-                bestScore = score;
-                bestStart = windowStart;
-                bestEnd = windowEnd;
-            }
-
-            // Short-circuit: remaining matches can't exceed the current best.
-            if (matches.Count - left <= bestScore)
-                break;
-        }
-
-        // Build snippet.
-        var sb = _stringBuilder;
-        sb.Clear();
-        sb.EnsureCapacity(bestEnd - bestStart + matches.Count * (_preTag.Length + _postTag.Length) + 6);
-        if (bestStart > 0)
-            sb.Append("...");
-
-        int lastEnd = bestStart;
-        for (int i = 0; i < matches.Count; i++)
-        {
-            var m = matches[i];
-            if (m.End <= bestStart)
-                continue;
-            if (m.Start >= bestEnd)
-                break;
-            if (m.Start < bestStart || m.End > bestEnd || m.Start < lastEnd)
-                continue;
-
-            sb.Append(text, lastEnd, m.Start - lastEnd);
-            sb.Append(_preTag);
-            sb.Append(text, m.Start, m.End - m.Start);
-            sb.Append(_postTag);
-            lastEnd = m.End;
-
-            if (m.End >= bestEnd)
-                break;
-        }
-        sb.Append(text, lastEnd, bestEnd - lastEnd);
-        if (bestEnd < text.Length)
-            sb.Append("...");
-
-        return sb.ToString();
+        // Of two matches at the same place, the longest is marked.
+        matches.Sort(static (a, b) => a.Start != b.Start ? a.Start.CompareTo(b.Start) : b.End.CompareTo(a.End));
+        return Snippet.Build(text, matches, Snippet.FindWindow(text, matches, maxSnippetLength), _preTag, _postTag);
     }
 
     /// <inheritdoc />
@@ -136,31 +73,47 @@ public sealed class Highlighter : IHighlighter
         IReadOnlyList<TermVectorEntry>? termVectors = null,
         int maxSnippetLength = 200)
     {
-        var terms = ExtractTerms(query);
-        return GetBestFragment(text, terms, maxSnippetLength);
+        var (terms, patterns) = ExtractTermsAndPatterns(query);
+        return GetBestFragment(text, terms, patterns, maxSnippetLength);
     }
 
     /// <summary>Extracts query terms from a query for use with GetBestFragment.</summary>
     /// <param name="query">The query from which to collect searchable terms.</param>
     /// <returns>A case-insensitive set of term strings suitable for use with one of the GetBestFragment overloads.</returns>
+    /// <remarks>
+    /// A prefix, wildcard or fuzzy query gives its own text and not the terms it finds. Pass the query itself to
+    /// GetBestFragment to have those highlighted.
+    /// </remarks>
     public static HashSet<string> ExtractTerms(Query query)
     {
         var terms = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        CollectTerms(query, terms);
+        CollectTerms(query, terms, patterns: null);
         return terms;
     }
 
-    private static void CollectTerms(Query query, HashSet<string> terms)
+    /// <summary>Extracts the terms of a query, and apart from them the queries that stand for several terms.</summary>
+    internal static (HashSet<string> Terms, List<TermPattern> Patterns) ExtractTermsAndPatterns(Query query)
+    {
+        var terms = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var patterns = new List<TermPattern>();
+        CollectTerms(query, terms, patterns);
+        return (terms, patterns);
+    }
+
+    private static void CollectTerms(Query query, HashSet<string> terms, List<TermPattern>? patterns)
     {
         switch (query)
         {
+            case PrefixQuery or WildcardQuery or FuzzyQuery when patterns is not null:
+                patterns.Add(new TermPattern(query));
+                break;
             case TermQuery tq:
                 terms.Add(tq.Term);
                 break;
             case BooleanQuery bq:
                 foreach (var clause in bq.Clauses)
                     if (clause.Occur != Occur.MustNot)
-                        CollectTerms(clause.Query, terms);
+                        CollectTerms(clause.Query, terms, patterns);
                 break;
             case PhraseQuery pq:
                 foreach (var t in pq.Terms)
@@ -193,14 +146,14 @@ public sealed class Highlighter : IHighlighter
                     terms.Add(t);
                 break;
             case ConstantScoreQuery csq:
-                CollectTerms(csq.Inner, terms);
+                CollectTerms(csq.Inner, terms, patterns);
                 break;
             case DisjunctionMaxQuery dmq:
                 foreach (var disjunct in dmq.Disjuncts)
-                    CollectTerms(disjunct, terms);
+                    CollectTerms(disjunct, terms, patterns);
                 break;
             case FunctionScoreQuery fsq:
-                CollectTerms(fsq.Inner, terms);
+                CollectTerms(fsq.Inner, terms, patterns);
                 break;
             // Range, vector, regex, span, interval, point-set, match-all/none, and
             // field-exists queries have no directly extractable text terms — skip silently.
@@ -232,9 +185,21 @@ public sealed class Highlighter : IHighlighter
         }
     }
 
-    private static string Truncate(string text, int maxLength)
+    /// <summary>Finds the words that a pattern stands for. Terms are usually in lower case, so words are tried that way too.</summary>
+    private void FindPatternOccurrences(string text, IReadOnlyList<TermPattern> patterns, List<(int Start, int End)> results)
     {
-        if (string.IsNullOrEmpty(text)) return string.Empty;
-        return text.Length <= maxLength ? text : text[..maxLength] + "...";
+        for (int start = 0, end; start < text.Length; start = end + 1)
+        {
+            end = start;
+            while (end < text.Length && (char.IsLetterOrDigit(text[end]) || char.IsSurrogate(text[end])))
+                end++;
+            if (end == start)
+                continue;
+
+            var word = text.AsSpan(start, end - start);
+            if (!_stopWordFilter.IsStopWord(word)
+                && (TermPattern.AnyMatches(patterns, word) || TermPattern.AnyMatches(patterns, word.ToString().ToLowerInvariant())))
+                results.Add((start, end));
+        }
     }
 }

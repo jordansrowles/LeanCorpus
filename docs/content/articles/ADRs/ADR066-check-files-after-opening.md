@@ -5,7 +5,7 @@ date: 2026-12-23
 status: Accepted
 version-added: v4.3.0
 summary: "Opening an index to search checks the structure of its files at once and their contents in the background, while opening a writer still checks everything first."
-last-updated: 2026-12-23
+last-updated: 2026-12-25
 areas: [index, recovery, search, store]
 relates-to: [ADR026, ADR036, ADR053, ADR054]
 ---
@@ -30,13 +30,13 @@ Backup has the opposite problem. It works out a checksum of the file it copies, 
 ### Opening
 
 - Opening a **writer** keeps the full check. A writer deletes files that the selected commit does not reference, so it must not select a commit on less evidence.
-- Opening a **searcher** checks the commit, the segment metadata, the required files, and each file's header, footer and lengths. Files of up to 64 KB are read in full. Missing, empty and cut-off files still fail at once, with the fallback and the rejection reasons of ADR054.
+- Opening a **searcher** checks the commit, the segment metadata, the required files, every file that the segment metadata records, and each file's header, footer and lengths. Files of up to 64 KB are read in full. Missing, empty and cut-off files still fail at once, with the fallback and the rejection reasons of ADR054.
 - Files without a canonical frame have no checksum. They are validated at opening, as now.
 - The contents of the remaining files are checked in the background.
 
 ### The background check
 
-- A directory remembers which files have been checked. An entry holds the name, length and last write time, so a replaced file is checked again. A writer records the files of a segment it produced when it first commits them, because their checksums were worked out from the bytes as they were written. A full check by a writer records every file it read.
+- A directory remembers which files have been checked. An entry holds the name, length and last write time, so a replaced file is checked again. A writer records the files of a segment it produced when it first commits them, because their checksums were worked out from the bytes as they were written. It records the length and time the file had when it was closed, so one that changed before the commit is checked. A full check by a writer records every file it read.
 - Each searcher has one thread that goes through its files that are not yet recorded, with the term dictionaries first. Only one of them reads a directory at a time. The thread runs at below normal priority, reads in 64 KB steps, pauses to stay under a speed limit, and ends when the list is empty.
 - The searcher's snapshot lease keeps the files on disk. Closing the searcher stops the thread at its next step, before the lease ends.
 - A new commit adds only its new files.
@@ -51,7 +51,7 @@ Backup has the opposite problem. It works out a checksum of the file it copies, 
 
 ### Merges and backups
 
-- A merge reads only files that its writer checked when it opened, or wrote itself, so it needs no further check.
+- A merge checks its source files before it reads them, unless the directory has recorded them as checked and they have not changed since. A damaged one stops the merge, because its output would get a new checksum that hides the damage.
 - A backup checks every file before it copies anything, and refuses a damaged one. It reads each file for its own checksum anyway, so it does not rely on an earlier check.
 
 ### Settings
@@ -97,3 +97,4 @@ One 8-core Linux server, 500,000 Wikipedia articles, 2.2 GB in 50 segments, 23 D
 | 2026-12-23 | Proposed | Original proposal recorded. | 4.3.0 |
 | 2026-12-23 | Accepted | Accepted as proposed. Searches continue by default when damage is found, and a structural check is enough for a searcher after a crash. | 4.3.0 |
 | 2026-12-23 | Clarified | Damage is reported through a callback, each searcher owns its check, written files are recorded at commit, and backups check every file. | 4.3.0 |
+| 2026-12-25 | Amended | Merges check source files that changed, written files are recorded as they were when closed, and a missing file that the segment metadata records rejects the commit, except point trees that can be rebuilt. | 4.4.0 |

@@ -193,6 +193,10 @@ internal sealed class QuantisedVectorReader : IDisposable
                 case VectorQuantisation.Int8:
                     min = reader.ReadSingle(ref offset);
                     alpha = reader.ReadSingle(ref offset);
+                    // The largest value may round to just above the largest float.
+                    if (!float.IsFinite(min) || !float.IsFinite(alpha) || alpha < 0f
+                        || Math.Abs(min + (double)alpha * byte.MaxValue) > float.MaxValue * 1.001)
+                        throw new InvalidDataException("Int8 vector scale is outside its supported range.");
                     break;
 
                 case VectorQuantisation.BBQ:

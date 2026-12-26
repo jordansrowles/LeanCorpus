@@ -1193,14 +1193,17 @@ public static class IndexBackup
     {
         string parent = Path.GetDirectoryName(targetDirectory) ?? string.Empty;
         string? retired = null;
+        using var writeLock = new RestoreTargetLock();
         if (FileOpenRetry.DirectoryExists(targetDirectory))
         {
             if (FileOpenRetry.EnumerateFileSystemEntries(targetDirectory).Any())
             {
                 if (!overwrite)
                     throw new InvalidOperationException($"Restore target directory '{targetDirectory}' is not empty.");
+                writeLock.Acquire(targetDirectory);
                 retired = string.Concat(targetDirectory, ".retired.", Guid.NewGuid().ToString("N"), ".tmp");
                 FileOpenRetry.MoveDirectory(targetDirectory, retired);
+                writeLock.Moved = true;
             }
             else
             {
@@ -1222,7 +1225,10 @@ public static class IndexBackup
                 if (published)
                     FileOpenRetry.MoveDirectory(targetDirectory, stagingDirectory);
                 if (retired is not null)
+                {
                     FileOpenRetry.MoveDirectory(retired, targetDirectory);
+                    writeLock.Moved = false;
+                }
                 if (published || retired is not null)
                     DirectoryFsync.Sync(parent, strict: true);
             }
@@ -1236,6 +1242,51 @@ public static class IndexBackup
         }
 
         DeleteLeftoverDirectory(retired, "retired restore target cleanup");
+    }
+
+    /// <summary>
+    /// Holds the writer's lock of the index that a restore replaces, so the index is not moved away from under an open
+    /// writer and no writer opens it in the meantime.
+    /// </summary>
+    private sealed class RestoreTargetLock : IDisposable
+    {
+        private Stream? _lock;
+        private string _path = string.Empty;
+
+        /// <summary>Whether the locked index was moved away, and its lock file with it.</summary>
+        internal bool Moved { get; set; }
+
+        internal void Acquire(string targetDirectory)
+        {
+            _path = Path.Combine(targetDirectory, "write.lock");
+            try
+            {
+                _lock = FileOpenRetry.OpenWriteLock(_path);
+            }
+            catch (IOException exception)
+            {
+                throw new IOException($"Restore target directory '{targetDirectory}' is open for writing. Close its writer first.", exception);
+            }
+
+            // Windows does not move a directory while a file in it is open. There, a writer's own open lock also stops
+            // the move, so knowing that no writer had it is enough.
+            if (OperatingSystem.IsWindows())
+            {
+                FileOpenRetry.ReleaseWriteLock(_lock, _path);
+                _lock = null;
+            }
+        }
+
+        public void Dispose()
+        {
+            if (_lock is null)
+                return;
+            // A moved lock file is deleted with the old index. The one at its path now would be another writer's.
+            if (Moved)
+                _lock.Dispose();
+            else
+                FileOpenRetry.ReleaseWriteLock(_lock, _path);
+        }
     }
 
     private static void DeleteLeftoverDirectory(string? directory, string purpose)

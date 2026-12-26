@@ -98,6 +98,54 @@ public sealed class ReaderManagerAndMultiReaderTests : IDisposable
         Assert.Equal(2, manager.GetDiagnostics().Refreshes);
     }
 
+    [Fact(DisplayName = "Reader manager: Several failures of one closing reader are reported and do not stop refreshes")]
+    public void ReaderThatFailsToCloseInSeveralWays_IsReported()
+    {
+        var failure = new AggregateException(new IOException("cannot close"), new UnauthorizedAccessException("cannot delete"));
+        using var manager = new ReaderManager<FailingReader>(
+            () => new FailingReader(failure), _ => new FailingReader(null), TimeSpan.FromHours(1));
+
+        Assert.True(manager.MaybeRefresh());
+        Assert.Same(failure, manager.LastRefreshError);
+        Assert.True(manager.MaybeRefresh());
+        Assert.Equal(2, manager.GetDiagnostics().Refreshes);
+    }
+
+    [Fact(DisplayName = "Reader manager: The background loop reports any failure and goes on")]
+    public void BackgroundLoop_AfterAnyFailure_GoesOn()
+    {
+        int attempts = 0;
+        using var refreshed = new ManualResetEventSlim();
+        using var manager = new ReaderManager<TestReader>(
+            () => new TestReader(0),
+            _ => Interlocked.Increment(ref attempts) switch
+            {
+                1 => throw new AggregateException(new IOException("cannot open")),
+                2 => throw new NotSupportedException("not a kind of failure the manager knows"),
+                _ => new TestReader(1)
+            },
+            TimeSpan.FromMilliseconds(5));
+
+        Assert.True(SpinWait.SpinUntil(() => manager.GetDiagnostics().Refreshes > 0, TimeSpan.FromSeconds(20)));
+        Assert.True(manager.IsRefreshing);
+        Assert.Equal(2, manager.GetDiagnostics().RefreshFailures);
+        Assert.IsType<NotSupportedException>(manager.LastRefreshError);
+    }
+
+    [Theory(DisplayName = "Reader manager: A very long refresh interval keeps the background loop")]
+    [InlineData(1)]
+    [InlineData(50)]
+    [InlineData(10_000_000)]
+    public void LongRefreshInterval_KeepsTheBackgroundLoop(int days)
+    {
+        // The loop runs on this thread up to its first wait, so a refused wait has ended it already.
+        var manager = new ReaderManager<TestReader>(
+            () => new TestReader(0), _ => null, TimeSpan.FromDays(days), new InlineTaskScheduler());
+        Assert.True(manager.IsRefreshing);
+        manager.Dispose();
+        Assert.True(SpinWait.SpinUntil(() => !manager.IsRefreshing, TimeSpan.FromSeconds(20)));
+    }
+
     [Fact(DisplayName = "Reader manager: A matching reader is found while refreshes replace it")]
     public void TryAcquire_FindsAReaderDuringRefreshes()
     {
@@ -123,6 +171,13 @@ public sealed class ReaderManagerAndMultiReaderTests : IDisposable
 
         refreshes.Join();
         Assert.Equal(0, missed);
+    }
+
+    private sealed class InlineTaskScheduler : TaskScheduler
+    {
+        protected override IEnumerable<Task>? GetScheduledTasks() => null;
+        protected override void QueueTask(Task task) => TryExecuteTask(task);
+        protected override bool TryExecuteTaskInline(Task task, bool taskWasPreviouslyQueued) => TryExecuteTask(task);
     }
 
     private sealed class FailingReader(Exception? failure) : IDisposable

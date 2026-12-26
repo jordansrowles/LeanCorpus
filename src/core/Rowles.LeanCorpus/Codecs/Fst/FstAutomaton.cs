@@ -99,9 +99,34 @@ public sealed class WildcardAutomaton : IAutomaton
     /// The wildcard pattern. <c>*</c> matches any sequence of characters, <c>?</c> matches exactly one
     /// Unicode scalar value (one to four UTF-8 bytes), and a backslash makes the next character literal.
     /// </param>
+    /// <exception cref="ArgumentException">
+    /// The pattern needs more than 65,536 states. A <c>*</c> followed by text and many <c>?</c> doubles them with every
+    /// <c>?</c>. Searches match such a pattern term by term instead.
+    /// </exception>
     public WildcardAutomaton(string pattern)
+        : this(pattern, MaxStates, out bool complete)
+    {
+        if (!complete)
+            throw new ArgumentException($"The wildcard pattern needs more than {MaxStates} states.", nameof(pattern));
+    }
+
+    /// <summary>The most states, each of 1 KB, that the public constructor builds.</summary>
+    private const int MaxStates = 65_536;
+
+    /// <summary>Builds the automaton, or returns null when it needs more than <paramref name="maxStates"/> states.</summary>
+    internal static WildcardAutomaton? TryCreate(string pattern, int maxStates)
+    {
+        var automaton = new WildcardAutomaton(pattern, maxStates, out bool complete);
+        return complete ? automaton : null;
+    }
+
+    private WildcardAutomaton(string pattern, int maxStates, out bool complete)
     {
         ArgumentNullException.ThrowIfNull(pattern);
+        complete = false;
+        _transitions = [];
+        _accept = [];
+        _canMatch = [];
         var nfa = BuildNfa(pattern, out int acceptState);
 
         var dfaTransitions = new List<int[]>();
@@ -141,6 +166,8 @@ public sealed class WildcardAutomaton : IAutomaton
                 if (!setToId.TryGetValue(nextKey, out int nextDfa))
                 {
                     nextDfa = dfaTransitions.Count;
+                    if (nextDfa == maxStates)
+                        return;
                     setToId[nextKey] = nextDfa;
                     dfaTransitions.Add(NewTransitionRow());
                     dfaAccept.Add(Array.IndexOf(nextSet, acceptState) >= 0);
@@ -163,6 +190,7 @@ public sealed class WildcardAutomaton : IAutomaton
 
         // Compute canMatch via backward reachability from accept states
         ComputeCanMatch();
+        complete = true;
     }
 
     private sealed class NfaState

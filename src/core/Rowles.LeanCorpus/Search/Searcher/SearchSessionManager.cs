@@ -14,6 +14,8 @@ public sealed class SearchSessionManager : IDisposable
     private readonly SearchCursorCodec _codec;
     private readonly string _indexIdentity;
     private readonly Dictionary<string, SessionState> _sessions = new(StringComparer.Ordinal);
+    // Closed sessions with a search still running. They hold their searcher until it ends, so they count as retained.
+    private readonly HashSet<SessionState> _draining = [];
     private readonly Dictionary<string, SearchSessionFailureReason> _tombstones = new(StringComparer.Ordinal);
     private readonly Queue<string> _tombstoneOrder = new();
     private readonly Lock _lock = new();
@@ -44,20 +46,31 @@ public sealed class SearchSessionManager : IDisposable
         }
         else lease = _searchers.AcquireLease();
 
-        string id = CreateId();
-        var now = _options.TimeProvider.GetUtcNow();
-        var state = new SessionState(id, lease, now, now + _options.MaximumLifetime);
-        lock (_lock)
+        bool opened = false;
+        try
         {
-            ThrowIfDisposed(); ExpireSessionsLocked(now);
-            if (!MakeRoomLocked(state))
+            string id = CreateId();
+            var now = _options.TimeProvider.GetUtcNow();
+            // A lifetime past the last date there is never ends.
+            var expiresAt = _options.MaximumLifetime < DateTimeOffset.MaxValue - now ? now + _options.MaximumLifetime : DateTimeOffset.MaxValue;
+            var state = new SessionState(id, lease, now, expiresAt);
+            lock (_lock)
             {
-                lease.Dispose(); Interlocked.Increment(ref _rejected);
-                throw new SearchSessionException(SearchSessionFailureReason.ResourceLimit, "Opening the search session would exceed the configured session retention limits.");
+                ThrowIfDisposed(); ExpireSessionsLocked(now);
+                if (!MakeRoomLocked(state))
+                {
+                    Interlocked.Increment(ref _rejected);
+                    throw new SearchSessionException(SearchSessionFailureReason.ResourceLimit, "Opening the search session would exceed the configured session retention limits.");
+                }
+                _sessions.Add(id, state); Interlocked.Increment(ref _opened);
+                opened = true;
             }
-            _sessions.Add(id, state); Interlocked.Increment(ref _opened);
+            return new SearchSession(this, id);
         }
-        return new SearchSession(this, id);
+        finally
+        {
+            if (!opened) lease.Dispose();
+        }
     }
 
     internal SearchSessionPage Search(string id, RankingSearchRequest request, string? cursor, IReadOnlyList<SortField>? sorts)
@@ -123,7 +136,7 @@ public sealed class SearchSessionManager : IDisposable
         lock (_lock)
         {
             var now = _options.TimeProvider.GetUtcNow(); ExpireSessionsLocked(now);
-            var generations = _sessions.Values.GroupBy(static state => state.Searcher)
+            var generations = _sessions.Values.Concat(_draining).GroupBy(static state => state.Searcher)
                 .Select(group => new RetainedSearchGeneration(group.First().Generation, group.Count(),
                     group.Key.SnapshotRetainedBytes, group.Key.SnapshotRetainedFiles, group.Key.SnapshotPendingDeletionFiles))
                 .OrderBy(static generation => generation.CommitGeneration).ToArray();
@@ -170,11 +183,13 @@ public sealed class SearchSessionManager : IDisposable
 
     private void ReleaseOperation(SessionState state)
     {
-        lock (_lock) { state.ActiveOperations--; if (state.Retired && state.ActiveOperations == 0) state.Lease.Dispose(); }
+        lock (_lock) { state.ActiveOperations--; if (state.Retired && state.ActiveOperations == 0) { _draining.Remove(state); state.Lease.Dispose(); } }
     }
 
     private bool MakeRoomLocked(SessionState candidate)
     {
+        // Closing a session with a search running frees nothing yet. If those alone leave no room, close none.
+        if (ExceedsRetentionLocked(candidate, _sessions.Values.Where(static state => state.ActiveOperations > 0))) return false;
         while (ExceedsLimitsLocked(candidate))
         {
             if (_options.LimitPolicy == SearchSessionLimitPolicy.RejectNew || _sessions.Count == 0) return false;
@@ -186,8 +201,12 @@ public sealed class SearchSessionManager : IDisposable
 
     private bool ExceedsLimitsLocked(SessionState candidate)
     {
-        if (_sessions.Count + 1 > _options.MaximumConcurrentSessions) return true;
-        var unique = _sessions.Values.Select(static s => s.Searcher).Distinct().ToList();
+        return _sessions.Count + 1 > _options.MaximumConcurrentSessions || ExceedsRetentionLocked(candidate, _sessions.Values);
+    }
+
+    private bool ExceedsRetentionLocked(SessionState candidate, IEnumerable<SessionState> open)
+    {
+        var unique = open.Concat(_draining).Select(static s => s.Searcher).Distinct().ToList();
         if (!unique.Contains(candidate.Searcher)) unique.Add(candidate.Searcher);
         return unique.Count > _options.MaximumRetainedGenerations || unique.Sum(static s => s.SnapshotRetainedBytes) > _options.MaximumRetainedBytes;
     }
@@ -200,7 +219,7 @@ public sealed class SearchSessionManager : IDisposable
     }
     private void RetireLocked(SessionState state, SearchSessionFailureReason reason)
     {
-        state.Retired = true; AddTombstoneLocked(state.Id, reason); if (state.ActiveOperations == 0) state.Lease.Dispose();
+        state.Retired = true; AddTombstoneLocked(state.Id, reason); if (state.ActiveOperations == 0) state.Lease.Dispose(); else _draining.Add(state);
     }
     private void AddTombstoneLocked(string id, SearchSessionFailureReason reason)
     {

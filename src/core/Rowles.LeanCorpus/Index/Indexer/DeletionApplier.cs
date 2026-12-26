@@ -70,7 +70,8 @@ internal static class DeletionApplier
             var liveDocs = DeletionStateValidator.RequireValid(basePath, seg)
                 ?? new LiveDocs(seg.DocCount);
 
-            bool changed = false;
+            int liveBefore = liveDocs.LiveCount;
+            var changes = new Changes();
             TermDictionaryReader? dicReader = null;
             IndexInput? posInput = null;
             try
@@ -89,7 +90,7 @@ internal static class DeletionApplier
                     if (dicReader is not null)
                     {
                         ApplyTermDeletes(dicReader, posInput!, liveDocs, pendingDeletes, filter,
-                            soft, softDeleteTimestamp, ref changed);
+                            soft, softDeleteTimestamp, changes);
                     }
 
                     if (segmentMatches is not null)
@@ -100,7 +101,7 @@ internal static class DeletionApplier
                                 && filter.Admits(match.Sequence)
                                 && filter.Applies(match.Sequence, match.DocId))
                             {
-                                MarkDeleted(liveDocs, match.DocId, soft, softDeleteTimestamp, ref changed);
+                                MarkDeleted(liveDocs, match.DocId, soft, softDeleteTimestamp, changes);
                             }
                         }
                     }
@@ -112,16 +113,31 @@ internal static class DeletionApplier
                 dicReader?.Dispose();
             }
 
-            if (changed)
+            if (changes.Any)
             {
                 changedSegments++;
+                var statistics = ReadStatistics(dirPath, seg, liveBefore)?.WithoutDocuments(segmentReader, changes.NoLongerLive)
+                    ?? SegmentStats.FromSegmentReader(segmentReader, liveDocs.IsLive);
                 WriteNextGeneration(basePath, seg, liveDocs, commitGeneration);
-                UpdateSegmentStatistics(basePath, seg, segmentReader, liveDocs);
+                statistics.WriteTo(SegmentStats.GetStatsPath(dirPath, seg.SegmentId, seg.DelGeneration));
             }
         }
 
         stopwatch.Stop();
         metrics.RecordDeleteApplication(stopwatch.Elapsed, pendingDeletes.Count + queryDeletes.Count, changedSegments);
+    }
+
+    /// <summary>
+    /// Deletes the documents of a new segment whose analysis failed. <paramref name="inversePerm"/> maps their buffer
+    /// document IDs to those of the segment when an index sort moved them.
+    /// </summary>
+    internal static void DeleteFailedDocuments(
+        string basePath, SegmentInfo segment, List<int> failedDocs, int[]? inversePerm, int commitGeneration)
+    {
+        var liveDocs = new LiveDocs(segment.DocCount);
+        foreach (int docId in failedDocs)
+            liveDocs.Delete(inversePerm is null ? docId : inversePerm[docId]);
+        WriteNextGeneration(basePath, segment, liveDocs, commitGeneration);
     }
 
     /// <summary>
@@ -237,7 +253,7 @@ internal static class DeletionApplier
     private static void ApplyTermDeletes(
         TermDictionaryReader dicReader, IndexInput posInput, LiveDocs liveDocs,
         List<DeleteTerm> deleteTerms, SegmentDeleteFilters.Filter filter,
-        bool softDelete, long softDeleteTimestamp, ref bool changed)
+        bool softDelete, long softDeleteTimestamp, Changes changes)
     {
         foreach (var dt in deleteTerms)
         {
@@ -254,7 +270,7 @@ internal static class DeletionApplier
             {
                 int docId = pe.DocId;
                 if (filter.Applies(sequence, docId))
-                    MarkDeleted(liveDocs, docId, softDelete, softDeleteTimestamp, ref changed);
+                    MarkDeleted(liveDocs, docId, softDelete, softDeleteTimestamp, changes);
             }
         }
     }
@@ -279,66 +295,55 @@ internal static class DeletionApplier
         {
             CodecCatalog = codecCatalog,
             CompatibilityMode = compatibilityMode,
+            // Every query goes through every segment, so a smaller cache would open each of them again for each query.
+            MaxCachedSegmentReaders = segments.Count,
         });
         var readers = searcher.GetSegmentReaders();
         foreach (var qd in queryDeletes)
         {
-            int count = searcher.Count(qd.Query);
-            if (count == 0)
-                continue;
-
-            foreach (var hit in searcher.Search(qd.Query, count).ScoreDocs)
+            int segmentIndex = 0;
+            foreach (int docId in searcher.SelectDocuments(qd.Query))
             {
-                int segmentIndex = FindSegment(readers, hit.DocId);
+                while (segmentIndex + 1 < readers.Count && readers[segmentIndex + 1].DocBase <= docId)
+                    segmentIndex++;
                 matches ??= [];
                 if (!matches.TryGetValue(segmentIndex, out var list))
                     matches[segmentIndex] = list = [];
-                list.Add(new QueryMatch(hit.DocId - readers[segmentIndex].DocBase, qd.Sequence, qd.IsSoftDelete));
+                list.Add(new QueryMatch(docId - readers[segmentIndex].DocBase, qd.Sequence, qd.IsSoftDelete));
             }
         }
         return matches;
     }
 
-    private static int FindSegment(IReadOnlyList<SegmentReader> readers, int globalDocId)
+    private static void MarkDeleted(LiveDocs liveDocs, int docId, bool softDelete, long softDeleteTimestamp, Changes changes)
     {
-        int low = 0, high = readers.Count - 1;
-        while (low < high)
-        {
-            int mid = (low + high + 1) >>> 1;
-            if (readers[mid].DocBase <= globalDocId)
-                low = mid;
-            else
-                high = mid - 1;
-        }
-        return low;
-    }
-
-    private static void MarkDeleted(LiveDocs liveDocs, int docId, bool softDelete, long softDeleteTimestamp, ref bool changed)
-    {
+        bool live = liveDocs.IsLive(docId);
+        // A hard delete also promotes a soft-deleted document, so retention cannot keep it.
+        if (!live && (softDelete || !liveDocs.IsSoftDeleted(docId)))
+            return;
         if (softDelete)
-        {
-            if (!liveDocs.IsLive(docId))
-                return;
             liveDocs.SoftDelete(docId, softDeleteTimestamp);
-        }
         else
-        {
-            // A hard delete also promotes a soft-deleted document, so retention cannot keep it.
-            if (!liveDocs.IsLive(docId) && !liveDocs.IsSoftDeleted(docId))
-                return;
             liveDocs.Delete(docId);
-        }
-        changed = true;
+        changes.Any = true;
+        if (live)
+            changes.NoLongerLive.Add(docId);
     }
 
-    private static void UpdateSegmentStatistics(
-        string basePath,
-        SegmentInfo segment,
-        SegmentReader reader,
-        LiveDocs liveDocs)
+    /// <summary>What applying deletes changed in one segment.</summary>
+    private sealed class Changes
     {
-        var statsPath = SegmentStats.GetStatsPath(
-            Path.GetDirectoryName(basePath)!, segment.SegmentId, segment.DelGeneration);
-        SegmentStats.FromSegmentReader(reader, liveDocs.IsLive).WriteTo(statsPath);
+        internal bool Any { get; set; }
+
+        /// <summary>Gets the documents that were live before, each once.</summary>
+        internal List<int> NoLongerLive { get; } = [];
+    }
+
+    /// <summary>Reads a segment's statistics, unless they are missing or describe other deletions.</summary>
+    private static SegmentStats? ReadStatistics(string directoryPath, SegmentInfo segment, int liveDocCount)
+    {
+        var statistics = SegmentStats.TryLoadFrom(
+            SegmentStats.GetStatsPathForRead(directoryPath, segment.SegmentId, segment.DelGeneration));
+        return statistics?.TotalDocCount == segment.DocCount && statistics.LiveDocCount == liveDocCount ? statistics : null;
     }
 }

@@ -44,7 +44,9 @@ ICodec<string> name = Codec.LengthPrefixed(
     Codec.VarInt32, Codec.Utf8StringRemaining(), TrailingDataPolicy.Allow);
 ```
 
-`TrailingDataPolicy.Reject`, the default, rejects unread bytes inside the frame and any bytes after it, so it suits only a frame that ends the input. Use `Allow` for a length-prefixed value inside a record, a list or anything else that is followed by more data.
+`TrailingDataPolicy.Reject`, the default, rejects unread bytes inside the frame, and any bytes after a frame that should end the input. Inside a record, a list or another combinator, only the last frame has to end the input. Use `Allow` to skip bytes that the inner codec leaves in the frame, or when your own `ICodec<T>` reads more after the frame: the frame cannot know that.
+
+The limits in `CodecOptions` hold for writing as they do for reading. A frame, string or list that the same options would refuse to read throws `LimitExceededException` before it is written.
 
 ## Building a record codec
 

@@ -5,15 +5,15 @@
 `LeanCorpus.SourceGen` generates typed, reflection-free document maps, schemas and materialisers at build time.
 
 > [!NOTE]
-> `LeanCorpus.SourceGen` 1.1.0 works with `LeanCorpus` 4.0.0. Its version is independent of Core.
+> `LeanCorpus.SourceGen` 1.2.0 works with `LeanCorpus` 4.0.0 and later. Searching dates with LINQ needs 4.4.0. Its version is independent of Core.
 
 ## Generate your first document map
 
 Install the core package and generator:
 
 ```bash
-dotnet add package LeanCorpus --version 4.0.0
-dotnet add package LeanCorpus.SourceGen --version 1.1.0
+dotnet add package LeanCorpus --version 4.4.0
+dotnet add package LeanCorpus.SourceGen --version 1.2.0
 ```
 
 Define a partial model:
@@ -46,7 +46,7 @@ Build the project. The generator emits `ProductIndex` with:
 | `Map` | Exposes the generated `LeanDocumentMap<Product>` |
 
 > [!IMPORTANT]
-> Mapped models must be non-nested, non-generic partial classes or structs. Mapped properties need accessible instance getters and assignable setters or init accessors.
+> Mapped models must be partial classes or structs that are not nested, generic or file-local. Mapped properties need accessible instance getters and assignable setters or init accessors.
 
 ## Index with the generated map
 

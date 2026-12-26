@@ -529,4 +529,46 @@ public sealed class BlockPostingsEnumTests : IDisposable
             postings.NextDoc();
         });
     }
+
+    /// <summary>
+    /// Readers reserve memory for as many documents as the term dictionary declares, so a small file must not be able
+    /// to declare more than it holds.
+    /// </summary>
+    [Theory(DisplayName = "Create: A declared document count that the postings do not hold is refused")]
+    [InlineData(300, 299)]
+    [InlineData(300, 301)]
+    [InlineData(300, 383)]
+    [InlineData(300, 2_000_000_000)]
+    [InlineData(5, 127)]
+    [InlineData(5, 4)]
+    public void Create_WrongDocumentCount_IsRefused(int written, int declared)
+    {
+        var (docPath, meta) = WritePostings([.. Enumerable.Range(0, written)], [.. Enumerable.Repeat(1, written)]);
+        using var input = new IndexInput(docPath);
+
+        Assert.Throws<InvalidDataException>(() =>
+        {
+            using var postings = BlockPostingsEnum.Create(input, meta.DocStartOffset, meta.SkipOffset, declared);
+            while (postings.NextDoc() != BlockPostingsEnum.NoMoreDocs)
+            {
+            }
+        });
+    }
+
+    [Fact(DisplayName = "Create: More skip entries than the file has room for are refused")]
+    public void Create_SkipEntriesPastTheEnd_AreRefused()
+    {
+        const int Blocks = 10_000_000;
+        var (docPath, meta) = WritePostings([1], [1]);
+        using (var file = new FileStream(docPath, FileMode.Open, FileAccess.ReadWrite))
+        {
+            file.Position = meta.SkipOffset;
+            file.Write(BitConverter.GetBytes(Blocks));
+        }
+
+        using var input = new IndexInput(docPath);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.Throws<InvalidDataException>(() => BlockPostingsEnum.Create(input, meta.DocStartOffset, meta.SkipOffset, Blocks * PackedIntCodec.BlockSize));
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 1 << 20);
+    }
 }

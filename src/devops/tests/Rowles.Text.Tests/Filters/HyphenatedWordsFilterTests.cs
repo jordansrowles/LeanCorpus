@@ -30,6 +30,23 @@ public class HyphenatedWordsFilterTests
         Assert.Equal(16, tokens[0].EndOffset);
     }
 
+    [Theory(DisplayName = "HyphenatedWordsFilter: tokens keep the number of positions they cover")]
+    [InlineData(3, 1, 1)]
+    [InlineData(1, 3, 2)]
+    [InlineData(2, 2, 5)]
+    public void Tokens_KeepTheirPositionLength(int first, int second, int third)
+    {
+        ISpanTokenFilter filter = new HyphenatedWordsFilter();
+        var sink = new MaterialisingTokenSink();
+        filter.Apply("nyc", 0, 3, "term", 1, first, null, sink);
+        filter.Apply("west", 4, 8, "term", 1, second, null, sink);
+        filter.Apply("end", 9, 12, "term", 0, third, null, sink);
+        filter.Finish(sink);
+
+        Assert.Equal(["nyc", "west-end"], sink.Tokens.Select(static token => token.Text));
+        Assert.Equal([first, Math.Max(second, third)], sink.Tokens.Select(static token => token.PositionLength));
+    }
+
     [Fact(DisplayName = "HyphenatedWordsFilter: tokens at different positions are not joined")]
     public void TokensAtDifferentPositionsNotJoined()
     {

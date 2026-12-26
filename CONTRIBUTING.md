@@ -135,7 +135,8 @@ Update the current release entry in the stream that owns the change:
 | --- | --- |
 | `Rowles.LeanCorpus` and the `LeanCorpus.Compression.*` packages | `changelog/engine/unreleased.md` |
 | `Rowles.Text` (standalone analysis package) | `changelog/text/unreleased.md` |
-| Community Server, Orchard Search and Studio packages | `changelog/server/` |
+| `LeanCorpus.OrchardCore.Search` | `changelog/orchard/unreleased.md` |
+| Community Server and Studio packages | `changelog/server/unreleased.md` |
 | Managed DevOps tooling | `changelog/devops/unreleased.md` |
 
 If a stream has no `unreleased.md` after a release, create it from that stream's `_template.md`.

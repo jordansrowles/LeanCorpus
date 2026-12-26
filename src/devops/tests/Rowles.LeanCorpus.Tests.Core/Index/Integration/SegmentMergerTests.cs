@@ -302,50 +302,6 @@ public sealed class SegmentMergerTests : IClassFixture<TestDirectoryFixture>
             .OrderBy(static file => file, StringComparer.Ordinal));
     }
 
-    [Fact]
-    public void Merge_RejectsMixedVectorNormalisationBeforeWritingDestinationFiles()
-    {
-        string normalisedSource = CreateVectorSourceIndex("merge_mixed_normalisation_true", 3, normalised: true,
-            VectorQuantisation.None, hnswSeed: 311);
-        string unnormalisedSource = CreateVectorSourceIndex("merge_mixed_normalisation_false", 3, normalised: false,
-            VectorQuantisation.None, hnswSeed: 312);
-        string targetPath = SubDir(nameof(Merge_RejectsMixedVectorNormalisationBeforeWritingDestinationFiles));
-        using var targetDirectory = new MMapDirectory(targetPath);
-
-        using (var writer = new IndexWriter(targetDirectory, new IndexWriterConfig
-        {
-            MergePolicy = NoMergePolicy.Instance,
-            MergeThreshold = 100,
-        }))
-        {
-            using (var sourceDirectory = new MMapDirectory(normalisedSource))
-                writer.AddIndexes(sourceDirectory);
-            using (var sourceDirectory = new MMapDirectory(unnormalisedSource))
-                writer.AddIndexes(sourceDirectory);
-            writer.Commit();
-        }
-
-        List<SegmentInfo> segments = Directory.GetFiles(targetPath, "seg_*.seg")
-            .Select(SegmentInfo.ReadFrom)
-            .OrderBy(static segment => SegmentOrdinal(segment.SegmentId))
-            .ToList();
-        Assert.Equal(2, segments.Count);
-        string[] filesBeforeMerge = Directory.GetFiles(targetPath)
-            .Select(static path => Path.GetFileName(path)!)
-            .OrderBy(static file => file, StringComparer.Ordinal)
-            .ToArray();
-
-        int nextOrdinal = segments.Max(static segment => SegmentOrdinal(segment.SegmentId)) + 1;
-        var merger = new SegmentMerger(targetDirectory, mergeThreshold: 100, softDeleteRetentionSeconds: 0);
-        InvalidDataException exception = Assert.Throws<InvalidDataException>(
-            () => merger.MergeAll(segments, ref nextOrdinal));
-
-        Assert.True(exception.Message.Contains("embedding", StringComparison.OrdinalIgnoreCase));
-        Assert.Equal(filesBeforeMerge, Directory.GetFiles(targetPath)
-            .Select(static path => Path.GetFileName(path)!)
-            .OrderBy(static file => file, StringComparer.Ordinal));
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -531,6 +487,7 @@ public sealed class SegmentMergerTests : IClassFixture<TestDirectoryFixture>
             writer.Commit();
         }
 
+        Foundation.OldIndexFormat.RemoveFileRecords(dir);
         SegmentInfo docValuesSegment = Directory.GetFiles(dir, "seg_*.seg")
             .Select(SegmentInfo.ReadFrom)
             .Single(segment => File.Exists(Path.Combine(dir, segment.SegmentId + ".dvn")));

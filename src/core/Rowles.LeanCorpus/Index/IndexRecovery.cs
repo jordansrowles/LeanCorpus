@@ -160,6 +160,11 @@ public static class IndexRecovery
         }
 
         var commitFiles = FindCommitFiles(directoryPath);
+        // Without the write lock, a writer can replace the newest commit while the folder is listed. The list can then hold
+        // neither, and only an older commit that the writer keeps. A second list shows the new one.
+        if (!cleanupOrphans && commitFiles.Count > 0 && FindCommitFiles(directoryPath) is { Count: > 0 } relisted
+            && relisted[0].Generation > commitFiles[0].Generation)
+            commitFiles = relisted;
         List<CommitRejection>? rejections = null;
         // Try each commit from newest to oldest
         for (int commitIndex = 0; commitIndex < commitFiles.Count; commitIndex++)
@@ -335,6 +340,8 @@ public static class IndexRecovery
                 return Reject(out rejection, generation, RecoveryRejectionReason.InvalidData, commitFileName,
                     $"commit records generation {commitData.Generation}");
 
+            using var directory = new MMapDirectory(directoryPath);
+            var listing = new Segment.DirectoryListing(directory);
             var validSegments = new List<string>(commitData.Segments.Count);
             var resolvedSegments = new List<Segment.SegmentInfo>(commitData.Segments.Count);
             for (int i = 0; i < commitData.Segments.Count; i++)
@@ -347,7 +354,7 @@ public static class IndexRecovery
                         $"segment metadata names '{segmentInfo.SegmentId}'");
                 commitData.GetSegmentState(i)?.ApplyTo(segmentInfo);
 
-                var segmentRejection = ValidateSegment(directoryPath, segmentInfo, catalog, structureOnly);
+                var segmentRejection = ValidateSegment(directory, listing, segmentInfo, catalog, structureOnly);
                 if (segmentRejection is { } failed)
                     return Reject(out rejection, generation, failed.Reason, failed.FileName, failed.Detail, failed.Exception);
                 validSegments.Add(segId);
@@ -384,7 +391,8 @@ public static class IndexRecovery
     }
 
     private static SegmentRejection? ValidateSegment(
-        string directoryPath,
+        MMapDirectory directory,
+        Segment.DirectoryListing listing,
         Segment.SegmentInfo segInfo,
         CodecCatalog catalog,
         bool structureOnly)
@@ -393,6 +401,7 @@ public static class IndexRecovery
         try
         {
             string segId = segInfo.SegmentId;
+            string directoryPath = directory.DirectoryPath;
             var basePath = Path.Combine(directoryPath, segId);
 
             var deletions = Segment.DeletionStateValidator.Validate(basePath, segInfo);
@@ -401,12 +410,19 @@ public static class IndexRecovery
                     deletions.Exception is { } unread ? Classify(unread) : RecoveryRejectionReason.InvalidData,
                     currentFile, "deletion state is invalid", deletions.Exception);
 
-            using var directory = new MMapDirectory(directoryPath);
             using Segment.ISegmentFileSource source = segInfo.IsCompoundFile
-                ? new Segment.CompoundSegmentFileSource(directory, segId)
-                : new Segment.LooseSegmentFileSource(directory, segId);
+                ? new Segment.CompoundSegmentFileSource(directory, segId, listing)
+                : new Segment.LooseSegmentFileSource(directory, segId, listing);
             Segment.SegmentStructureValidator.ValidateRequiredFiles(
                 new Segment.SegmentDescriptor(segInfo), source);
+
+            // Without this, a lost doc values file only shows as wrong results.
+            foreach (string suffix in Segment.SegmentFormatVersions.FindMissing(segInfo, source.EnumerateFiles().ToHashSet(StringComparer.Ordinal)))
+            {
+                string missing = segId + suffix;
+                if (!catalog.TryMatchFile(missing, out var lost) || lost is null || !IsRecoverableQueryAccelerator(lost))
+                    return new SegmentRejection(RecoveryRejectionReason.MissingFile, missing, "the segment was written with this file", null);
+            }
 
             string? container = segInfo.IsCompoundFile ? segId + ".cfs" : null;
             var containerStamp = container is null ? default : FileStamp.Of(Path.Combine(directoryPath, container));
@@ -700,6 +716,7 @@ public static class IndexRecovery
                 .DeleteAllOwnedFiles(directory, "orphan cleanup");
         }
 
+        List<CommitData> commits = ReadRetainedCommits(directoryPath, includePrepared: true);
         var segmentInfosById = activeSegments.ToDictionary(static segment => segment.SegmentId, StringComparer.Ordinal);
         foreach (string segmentId in retainedSegmentIds)
         {
@@ -721,7 +738,7 @@ public static class IndexRecovery
             }
 
             var protectedGenerations = new HashSet<int?> { segmentInfo.DelGeneration };
-            protectedGenerations.UnionWith(GetRetainedDeletionGenerations(directoryPath, segmentInfo));
+            protectedGenerations.UnionWith(GetRetainedDeletionGenerations(commits, segmentInfo));
             SegmentFileSet.FromFileNames(segmentId, fileNames, catalog)
                 .PruneDeletionFiles(directory, protectedGenerations, "obsolete deletion generation cleanup");
         }
@@ -730,7 +747,16 @@ public static class IndexRecovery
     internal static HashSet<string> GetRetainedSegmentIds(string directoryPath)
     {
         var segmentIds = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var (generation, commitPath) in FindCommitFiles(directoryPath))
+        foreach (CommitData commit in ReadRetainedCommits(directoryPath, includePrepared: false))
+            segmentIds.UnionWith(commit.Segments);
+        return segmentIds;
+    }
+
+    /// <summary>Reads every commit in the directory that recovery could select.</summary>
+    internal static List<CommitData> ReadRetainedCommits(string directoryPath, bool includePrepared)
+    {
+        var commits = new List<CommitData>();
+        foreach (var (generation, commitPath) in FindCommitFiles(directoryPath, includePrepared))
         {
             try
             {
@@ -741,7 +767,7 @@ public static class IndexRecovery
                 if (commitData is null || commitData.Generation != generation)
                     continue;
                 commitData.Validate();
-                segmentIds.UnionWith(commitData.Segments);
+                commits.Add(commitData);
             }
             catch (Exception ex) when (ex is InvalidDataException or JsonException)
             {
@@ -749,26 +775,19 @@ public static class IndexRecovery
             }
         }
 
-        return segmentIds;
+        return commits;
     }
 
+    /// <summary>Returns the deletion generations of a segment that the given commits need a file for.</summary>
     internal static HashSet<int?> GetRetainedDeletionGenerations(
-        string directoryPath,
+        List<CommitData> commits,
         Segment.SegmentInfo segmentInfo)
     {
         var generations = new HashSet<int?>();
-        foreach (var (generation, commitPath) in FindCommitFiles(directoryPath, includePrepared: true))
+        foreach (CommitData commitData in commits)
         {
             try
             {
-                string? json = CommitFileFormat.TryReadJson(commitPath);
-                if (json is null)
-                    continue;
-                var commitData = JsonSerializer.Deserialize(json, LeanCorpusJsonContext.Default.CommitData);
-                if (commitData is null || commitData.Generation != generation)
-                    continue;
-                commitData.Validate();
-
                 for (int i = 0; i < commitData.Segments.Count; i++)
                 {
                     if (!string.Equals(commitData.Segments[i], segmentInfo.SegmentId, StringComparison.Ordinal))
@@ -782,7 +801,7 @@ public static class IndexRecovery
                         generations.Add(resolved.DelGeneration);
                 }
             }
-            catch (Exception ex) when (ex is InvalidDataException or JsonException)
+            catch (InvalidDataException)
             {
                 // A malformed historical commit cannot be selected by recovery.
             }

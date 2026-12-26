@@ -27,6 +27,7 @@ internal sealed class FixedFrameCodec<T> : ICodec<T>
     public T Decode(ref SequenceReader<byte> reader, CodecContext context)
     {
         var checkpoint = context.Checkpoint(ref reader);
+        bool endsInput = !context.IsFollowedByMore;
 
         try
         {
@@ -40,7 +41,7 @@ internal sealed class FixedFrameCodec<T> : ICodec<T>
             var frameSequence = reader.Sequence.Slice(reader.Position, _size);
             var frameReader = new SequenceReader<byte>(frameSequence);
 
-            using var scope = context.EnterScope(_size);
+            using var body = context.EnterBody(_size);
             using var depthGuard = context.PushDepth();
             T value = _innerCodec.Decode(ref frameReader, context);
 
@@ -91,8 +92,8 @@ internal sealed class FixedFrameCodec<T> : ICodec<T>
             // Advance outer reader past the entire frame
             reader.Advance(_size);
 
-            // Enforce trailing data policy beyond the fixed frame
-            if (_trailingDataPolicy == TrailingDataPolicy.Reject && reader.Remaining > 0)
+            // Enforce trailing data policy beyond the fixed frame, unless an enclosing codec reads on from here
+            if (endsInput && _trailingDataPolicy == TrailingDataPolicy.Reject && reader.Remaining > 0)
             {
                 throw new TrailingDataException(
                     context.GetByteOffset(ref reader),

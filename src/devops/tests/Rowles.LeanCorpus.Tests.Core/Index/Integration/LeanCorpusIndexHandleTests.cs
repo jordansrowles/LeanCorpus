@@ -119,6 +119,49 @@ public sealed class LeanCorpusIndexHandleTests
         }
     }
 
+    [Theory(DisplayName = "Index Handle: Closing waits for a searcher taken after closing began, whichever is released first")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CloseWaitsForASearcherTakenWhileClosing(bool operationFirst)
+    {
+        string path = NewPath();
+        LeanCorpusIndexHandle index = Open(path, LeanCorpusIndexCreation.CreateNew);
+        try
+        {
+            LeanCorpusIndexOperation operation = index.EnterOperation();
+            await operation.Writer.AddDocumentAsync(Document("kept"), Ct);
+            operation.Commit(refresh: true);
+            Task closing = index.CloseAsync(Ct).AsTask();
+
+            // The first searcher takes the count to zero again before the second is taken.
+            operation.AcquireSearcher().Dispose();
+            SearcherLease lease = operation.AcquireSearcher();
+            if (operationFirst)
+                operation.Dispose();
+            else
+                lease.Dispose();
+            Assert.False(await Finishes(closing));
+
+            if (operationFirst)
+            {
+                Assert.Equal(1, lease.Searcher.Search(new TermQuery("body", "kept"), 10, Ct).TotalHits);
+                lease.Dispose();
+            }
+            else
+            {
+                operation.Dispose();
+            }
+            await closing;
+            Assert.Equal(LeanCorpusIndexState.Closed, index.GetDiagnostics().State);
+            Assert.Throws<ObjectDisposedException>(() => operation.AcquireSearcher());
+        }
+        finally
+        {
+            await index.DisposeAsync();
+            Directory.Delete(path, recursive: true);
+        }
+    }
+
     [Fact]
     public async Task ReadOnlyHandlesSearchWithoutAWriter()
     {

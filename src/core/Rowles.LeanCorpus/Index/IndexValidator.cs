@@ -266,9 +266,8 @@ public static class IndexValidator
                 ? new CompoundSegmentFileSource(directory, info.SegmentId)
                 : new LooseSegmentFileSource(directory, info.SegmentId);
             var fileNames = files.EnumerateFiles().ToHashSet(StringComparer.Ordinal);
-            // The checks that follow report the files that every segment has. A newer deletion file can have replaced the recorded one.
-            foreach (string suffix in info.FormatVersions.Keys.Where(suffix => !fileNames.Contains(info.SegmentId + suffix)
-                && !RequiredExtensions.Contains(suffix) && !suffix.EndsWith(".del", StringComparison.Ordinal)))
+            // The checks that follow report the files that every segment has.
+            foreach (string suffix in SegmentFormatVersions.FindMissing(info, fileNames).Where(suffix => !RequiredExtensions.Contains(suffix)))
             {
                 result.AddIssue(IndexCheckSeverity.Error, IndexCheckIssueCodes.RequiredFileMissing,
                     $"Segment '{info.SegmentId}' is missing file '{info.SegmentId + suffix}', which it was written with.",

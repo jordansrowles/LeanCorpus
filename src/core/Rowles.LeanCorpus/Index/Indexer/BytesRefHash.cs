@@ -241,10 +241,14 @@ internal sealed class BytesRefHash
         Interlocked.Increment(ref _allocationVersion);
     }
 
+    /// <summary>Doubles the capacity, up to the largest array there can be.</summary>
+    internal static int GrownCapacity(int capacity, int required)
+        => Math.Max(required, (int)Math.Min(capacity * 2L, Array.MaxLength));
+
     private void EnsurePoolCapacity(int required)
     {
         if (required <= _poolCapacity) return;
-        int newCapacity = Math.Max(_poolCapacity * 2, required);
+        int newCapacity = GrownCapacity(_poolCapacity, required);
         var newPool = _bytePool.Rent(newCapacity);
         if (_poolUsed > 0)
             Array.Copy(_pool, newPool, _poolUsed);

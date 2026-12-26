@@ -3,6 +3,7 @@ using OrchardCore.Indexing.Models;
 using Rowles.LeanCorpus.OrchardCore.Search.Indexing;
 using Rowles.LeanCorpus.OrchardCore.Search.Search;
 using Rowles.LeanCorpus.OrchardCore.Search.Storage;
+using Rowles.LeanCorpus.Search.Scoring;
 
 namespace Rowles.LeanCorpus.OrchardCore.Search.Tests;
 
@@ -58,13 +59,15 @@ internal sealed class ProviderFixture : IAsyncDisposable
             NullLogger<LeanCorpusSearchService>.Instance);
     }
 
-    public async Task<string[]> SearchCompiledAsync(Rowles.LeanCorpus.Search.Query query, int topN)
+    public async Task<string[]> SearchCompiledAsync(Rowles.LeanCorpus.Search.Query query, int topN, bool byDocumentId = false)
     {
         LeanCorpusIndexPaths paths = Paths.Resolve(Profile.IndexFullName);
         LeanCorpusSchemaManifest schema = await Schemas.ReadAsync(paths.SchemaPath);
         return await _handles.WithSearcherAsync(paths, searcher =>
         {
-            var hits = searcher.Search(query, topN);
+            var hits = byDocumentId
+                ? searcher.Search(query, topN, SortField.Score, SortField.String(LeanCorpusDocumentMapper.DocumentIdField))
+                : searcher.Search(query, topN);
             return hits.ScoreDocs.Select(hit =>
             {
                 var stored = searcher.GetStoredFields(hit.DocId);
@@ -80,8 +83,12 @@ internal sealed class SwitchableFailureInjector : ILeanCorpusFailureInjector
 {
     public LeanCorpusFailurePoint? Point { get; set; }
 
+    /// <summary>Gets or sets an action run at every point, before any failure.</summary>
+    public Action<LeanCorpusFailurePoint>? Reached { get; set; }
+
     public void Check(LeanCorpusFailurePoint point)
     {
+        Reached?.Invoke(point);
         if (Point == point)
         {
             Point = null;

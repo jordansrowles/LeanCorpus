@@ -39,6 +39,9 @@ internal sealed class DwptFlushSnapshot : IDisposable
     internal required PostingsStore Postings { get; init; }
     internal List<(int First, int Parent)>? Blocks { get; init; }
 
+    /// <summary>Documents that failed part-way, by pre-sort local document ID. They are written as deleted.</summary>
+    internal List<int>? FailedDocs { get; init; }
+
     /// <summary>Admission number of each document, by pre-sort local document ID.</summary>
     internal required List<long> DocSequences { get; init; }
     internal bool PendingBytesAccounted { get; set; }
@@ -83,6 +86,7 @@ internal sealed class DwptFlushSnapshot : IDisposable
             BinaryDocValues = dwpt.BinaryDocValues,
             Postings = dwpt.Postings,
             Blocks = dwpt.Blocks,
+            FailedDocs = dwpt.FailedDocs,
             DocSequences = dwpt.DocSequences,
         };
 

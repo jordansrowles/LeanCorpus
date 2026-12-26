@@ -13,15 +13,21 @@ public sealed class VectorField : IField
     {
         if (value.Length == 0)
             throw new ArgumentException("Vector fields must contain at least one dimension.", nameof(value));
-        foreach (float component in value.Span)
-        {
-            if (!float.IsFinite(component))
-                throw new ArgumentException("Vector fields must contain only finite values.", nameof(value));
-        }
+        EnsureFinite(value.Span);
 
         Name = FieldNameValidator.Validate(name, nameof(name));
         Value = value;
         Boost = FieldBoostValidator.Validate(boost, nameof(boost));
+    }
+
+    /// <summary>The caller keeps the storage and may change it, so the writer checks it again when it takes a copy.</summary>
+    internal static void EnsureFinite(ReadOnlySpan<float> value)
+    {
+        foreach (float component in value)
+        {
+            if (!float.IsFinite(component))
+                throw new ArgumentException("Vector fields must contain only finite values.", nameof(value));
+        }
     }
 
     /// <inheritdoc/>

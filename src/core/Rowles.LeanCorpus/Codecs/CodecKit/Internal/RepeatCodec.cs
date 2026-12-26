@@ -26,31 +26,17 @@ internal sealed class RepeatCodec<T> : ICodec<IReadOnlyList<T>>
         var checkpoint = context.Checkpoint(ref reader);
         try
         {
-            if (_count > context.Options.MaxSequenceElements)
-                throw new LimitExceededException(
-                    CodecErrorCode.SequenceTooLarge,
-                    context.GetByteOffset(ref reader),
-                    context.CurrentPath,
-                    "SequenceElements", _count, context.Options.MaxSequenceElements);
+            ThrowIfTooMany(_count, context.GetByteOffset(ref reader), context);
 
-            var items = ArrayPool<T>.Shared.Rent(_count);
-            var count = 0;
-            try
+            using var depthGuard = context.PushDepth();
+            var items = new T[_count];
+            for (int i = 0; i < items.Length; i++)
             {
-                using var depthGuard = context.PushDepth();
-                for (int i = 0; i < _count; i++)
-                {
-                    using var pathGuard = context.PushPath($"[{i}]");
-                    items[i] = _elementCodec.Decode(ref reader, context);
-                }
-                count = _count;
-                return new PooledArray<T>(items, count);
+                using var pathGuard = context.PushPath($"[{i}]");
+                items[i] = DecodeElement(_elementCodec, ref reader, context, isLast: i == items.Length - 1);
             }
-            catch
-            {
-                ArrayPool<T>.Shared.Return(items, clearArray: true);
-                throw;
-            }
+
+            return items;
         }
         catch
         {
@@ -65,12 +51,29 @@ internal sealed class RepeatCodec<T> : ICodec<IReadOnlyList<T>>
         if (value.Count != _count)
             throw new CodecValidationException(0, context.CurrentPath,
                 $"Expected {_count} elements but got {value.Count}");
+        ThrowIfTooMany(_count, 0, context);
 
         for (int i = 0; i < value.Count; i++)
         {
             using var depthGuard = context.PushDepth();
             _elementCodec.Encode(value[i], writer, context);
         }
+    }
+
+    internal static T DecodeElement(ICodec<T> codec, ref SequenceReader<byte> reader, CodecContext context, bool isLast)
+    {
+        if (isLast)
+            return codec.Decode(ref reader, context);
+        using (context.FollowedByMore())
+            return codec.Decode(ref reader, context);
+    }
+
+    internal static void ThrowIfTooMany(long count, long offset, CodecContext context)
+    {
+        if (count > context.Options.MaxSequenceElements)
+            throw new LimitExceededException(
+                CodecErrorCode.SequenceTooLarge, offset, context.CurrentPath,
+                "SequenceElements", count, context.Options.MaxSequenceElements);
     }
 }
 
@@ -93,7 +96,9 @@ internal sealed class RepeatPrefixedCodec<T> : ICodec<IReadOnlyList<T>>
         var checkpoint = context.Checkpoint(ref reader);
         try
         {
-            long count = _countCodec.Decode(ref reader, context);
+            long count;
+            using (context.FollowedByMore())
+                count = _countCodec.Decode(ref reader, context);
 
             if (count < 0)
                 throw new CodecValidationException(
@@ -102,29 +107,16 @@ internal sealed class RepeatPrefixedCodec<T> : ICodec<IReadOnlyList<T>>
                     context.CurrentPath,
                     $"Negative element count: {count}");
 
-            if (count > context.Options.MaxSequenceElements)
-                throw new LimitExceededException(
-                    CodecErrorCode.SequenceTooLarge,
-                    context.GetByteOffset(ref reader),
-                    context.CurrentPath,
-                    "SequenceElements", count, context.Options.MaxSequenceElements);
+            RepeatCodec<T>.ThrowIfTooMany(count, context.GetByteOffset(ref reader), context);
 
-            int n = (int)count;
-            var items = ArrayPool<T>.Shared.Rent(n);
-            try
+            var items = new T[(int)count];
+            for (int i = 0; i < items.Length; i++)
             {
-                for (int i = 0; i < n; i++)
-                {
-                    using var depthGuard = context.PushDepth();
-                    items[i] = _elementCodec.Decode(ref reader, context);
-                }
-                return new PooledArray<T>(items, n);
+                using var depthGuard = context.PushDepth();
+                items[i] = RepeatCodec<T>.DecodeElement(_elementCodec, ref reader, context, isLast: i == items.Length - 1);
             }
-            catch
-            {
-                ArrayPool<T>.Shared.Return(items, clearArray: true);
-                throw;
-            }
+
+            return items;
         }
         catch
         {
@@ -137,6 +129,7 @@ internal sealed class RepeatPrefixedCodec<T> : ICodec<IReadOnlyList<T>>
     {
         if (value == null) throw new ArgumentNullException(nameof(value));
 
+        RepeatCodec<T>.ThrowIfTooMany(value.Count, 0, context);
         _countCodec.Encode(value.Count, writer, context);
 
         for (int i = 0; i < value.Count; i++)

@@ -98,7 +98,7 @@ public sealed class DocValuesCanonicalFrameTests : IDisposable
                     path,
                     new Dictionary<string, double[]> { ["price"] = [1.5, 0, 3.25] },
                     3,
-                    new Dictionary<string, IReadOnlySet<int>> { ["price"] = new HashSet<int> { 0, 2 } });
+                    new Dictionary<string, IReadOnlyCollection<int>> { ["price"] = new HashSet<int> { 0, 2 } });
                 break;
             case DocValuesKind.Sorted:
                 SortedDocValuesWriter.Write(
@@ -138,7 +138,7 @@ public sealed class DocValuesCanonicalFrameTests : IDisposable
                     path,
                     new Dictionary<string, long[]> { ["count"] = [10, 0, 30] },
                     3,
-                    new Dictionary<string, IReadOnlySet<int>> { ["count"] = new HashSet<int> { 0, 2 } });
+                    new Dictionary<string, IReadOnlyCollection<int>> { ["count"] = new HashSet<int> { 0, 2 } });
                 break;
             case DocValuesKind.Int64SortedNumeric:
                 Int64SortedNumericDocValuesWriter.Write(

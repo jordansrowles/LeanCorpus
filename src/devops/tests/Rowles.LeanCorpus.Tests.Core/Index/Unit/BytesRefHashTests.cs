@@ -80,5 +80,13 @@ public sealed class BytesRefHashTests
         Assert.Throws<ObjectDisposedException>(() => table.Add(Bytes("1")));
     }
 
+    [Theory(DisplayName = "BytesRefHash: The buffer doubles until it is as large as an array can be")]
+    [InlineData(1_024, 1_025, 2_048)]
+    [InlineData(1_024, 5_000, 5_000)]
+    [InlineData(1 << 30, (1 << 30) + 8, 0x7FFFFFC7)]
+    [InlineData(0x7FFFFFC7, 0x7FFFFFC7, 0x7FFFFFC7)]
+    public void GrownCapacity_Doubles(int capacity, int required, int expected)
+        => Assert.Equal(expected, BytesRefHash.GrownCapacity(capacity, required));
+
     private static byte[] Bytes(string term) => Encoding.UTF8.GetBytes(term);
 }

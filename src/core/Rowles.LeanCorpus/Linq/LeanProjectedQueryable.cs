@@ -12,10 +12,10 @@ namespace Rowles.LeanCorpus.Linq;
 /// <typeparam name="TElement">The projected element type.</typeparam>
 internal sealed class LeanProjectedQueryable<TElement> : IOrderedQueryable<TElement>
 {
-    private readonly IQueryProvider _provider;
+    private readonly ILinqListProvider _provider;
     private readonly Expression _expression;
 
-    internal LeanProjectedQueryable(IQueryProvider provider, Expression expression)
+    internal LeanProjectedQueryable(ILinqListProvider provider, Expression expression)
     {
         _provider = provider;
         _expression = expression;
@@ -28,11 +28,11 @@ internal sealed class LeanProjectedQueryable<TElement> : IOrderedQueryable<TElem
     public Expression Expression => _expression;
 
     /// <inheritdoc/>
-    public IQueryProvider Provider => _provider;
+    public IQueryProvider Provider => (IQueryProvider)_provider;
 
     /// <inheritdoc/>
     public IEnumerator<TElement> GetEnumerator()
-        => _provider.Execute<IEnumerable<TElement>>(_expression).GetEnumerator();
+        => _provider.ExecuteList<TElement>(_expression).GetEnumerator();
 
     /// <inheritdoc/>
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();

@@ -65,7 +65,7 @@ public sealed class CombinedFieldsQuery : Query
             .ToArray();
 
         _fieldWeightDict = weights.ToDictionary(
-            static pair => pair.Key, static pair => pair.Value, StringComparer.Ordinal);
+            static pair => pair.Key, static pair => pair.Value, StringComparer.Ordinal).AsReadOnly();
     }
 
     private static string[] NormaliseNonEmptyValues(IEnumerable<string> values, string parameterName, string label)

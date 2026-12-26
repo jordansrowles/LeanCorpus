@@ -11,6 +11,7 @@ namespace Rowles.LeanCorpus.Codecs.Postings;
 internal sealed class BlockPostingsWriter : IDisposable
 {
     private const int BlockSize = PackedIntCodec.BlockSize; // 128
+    private const int MaxVarIntBytes = 5;
 
     private readonly ISequentialIndexOutput _docOut;
     private readonly ISequentialIndexOutput? _posOut;
@@ -178,20 +179,35 @@ internal sealed class BlockPostingsWriter : IDisposable
 
     private void WriteTail()
     {
-        // Write tail count
-        _docOut.WriteVarInt(_bufferCount);
+        // The count, then a delta and a frequency for each document. Gathering them first is much faster than a call for
+        // each byte, and most terms are in few documents.
+        Span<byte> tail = stackalloc byte[MaxVarIntBytes * (1 + (2 * _bufferCount))];
+        int length = AppendVarInt(tail, 0, _bufferCount);
 
-        // Delta-encode and VarInt-encode remaining doc IDs
         int prev = _lastDocId;
         for (int i = 0; i < _bufferCount; i++)
         {
-            _docOut.WriteVarInt(_docBuffer[i] - prev);
+            length = AppendVarInt(tail, length, _docBuffer[i] - prev);
             prev = _docBuffer[i];
         }
 
-        // VarInt-encode remaining frequencies (minus-one)
+        // Frequencies are stored minus one.
         for (int i = 0; i < _bufferCount; i++)
-            _docOut.WriteVarInt(_freqBuffer[i] - 1);
+            length = AppendVarInt(tail, length, _freqBuffer[i] - 1);
+        _docOut.WriteBytes(tail[..length]);
+    }
+
+    private static int AppendVarInt(Span<byte> target, int offset, int value)
+    {
+        uint remaining = unchecked((uint)value);
+        while (remaining >= 0x80)
+        {
+            target[offset++] = (byte)(remaining | 0x80);
+            remaining >>= 7;
+        }
+
+        target[offset++] = (byte)remaining;
+        return offset;
     }
 
     private void FlushPosBlock()

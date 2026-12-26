@@ -45,13 +45,16 @@ Use the multi-valued DocValues field type when one document belongs to several c
 
 Facet counts cover the complete matching set, not just the returned top-N page. The searcher exposes every live match to the facet collector during the same query traversal; it does not replay a query merely to populate facet buckets.
 
-Flat facets require sorted or sorted-set DocValues. Stored fields and binary DocValues are not faceting fallbacks. Exact faceting has a searcher-level `MaxExactFacetBuckets` guard (100,000 by default): a request exceeding it fails rather than returning a truncated or approximate result. Paging retains only the requested count-ordered candidates unless the caller explicitly requests every bucket.
+Flat facets require sorted or sorted-set DocValues. Segments and documents may differ in which of the two they have: a document is counted from its sorted-set values, or from its single sorted value when it has none. Stored fields and binary DocValues are not faceting fallbacks. Exact faceting has a searcher-level `MaxExactFacetBuckets` guard (100,000 by default): a request exceeding it fails rather than returning a truncated or approximate result. The ranges of a range facet count towards it too. Paging retains only the requested count-ordered candidates unless the caller explicitly requests every bucket.
 
 ## Federated facets and global ordinals
 
 When searching several directories, `MultiReader.SearchWithFacets()` merges
-sorted and sorted-set DocValues through one immutable `OrdinalMap`. The map gives
-equal terms the same global ordinal even when their local segment ordinals differ:
+the counts of equal values into one bucket. The directories may hold the field in
+different kinds of DocValues.
+
+`MultiReader.GetOrdinalMap()` gives equal terms the same global ordinal even when
+their local ordinals differ:
 
 ```csharp
 using var reader = new MultiReader([firstDirectory, secondDirectory]);

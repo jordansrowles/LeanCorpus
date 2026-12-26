@@ -568,10 +568,10 @@ public sealed class LinqEndToEndTests : IClassFixture<TestDirectoryFixture>, IDi
         Assert.NotEmpty(results);
     }
 
-    [Fact(DisplayName = "SearchOptions: cancelled token returns empty or partial")]
-    public void SearchOptions_CancelledToken_ReturnsEmpty()
+    [Fact(DisplayName = "SearchOptions: cancelled token throws")]
+    public void SearchOptions_CancelledToken_Throws()
     {
-        var dir = new MMapDirectory(SubDir(nameof(SearchOptions_CancelledToken_ReturnsEmpty)));
+        var dir = new MMapDirectory(SubDir(nameof(SearchOptions_CancelledToken_Throws)));
         using (var writer = new IndexWriter(dir, new IndexWriterConfig()))
         {
             IndexArticles(writer);
@@ -586,16 +586,13 @@ public sealed class LinqEndToEndTests : IClassFixture<TestDirectoryFixture>, IDi
         var queryable = map.AsQueryable(searcher, Resolver,
             new SearchOptions { CancellationToken = cts.Token });
 
-        // With a pre-cancelled token, the search should return empty or partial.
-        // IndexSearcher checks the token between segments; with one segment it
-        // may still return results, but should not throw.
-        var results = queryable.Where(a => a.Status == "active").ToList();
-        Assert.NotNull(results);
+        // A list with some of the matches would look like the whole answer.
+        Assert.Throws<OperationCanceledException>(() => queryable.Where(a => a.Status == "active").ToList());
     }
 
     // === Contains with StringComparison (#13) ===
 
-    [Fact(DisplayName = "Contains: with StringComparison ignores second argument")]
+    [Fact(DisplayName = "Contains: with StringComparison.Ordinal")]
     public void Contains_WithStringComparison_Works()
     {
         var results = BuildQueryable(nameof(Contains_WithStringComparison_Works))

@@ -1,8 +1,14 @@
 # Community Server 1.0.0-preview.1: unreleased
 
+### Works with
+
+- **LeanCorpus Engine Support:** 5.0, in development
+- **Client Support:** packages and Studio of the same version
+- **.NET Support:** .NET 10 and .NET 11
+
 ### Package versions
 
-The Community Server and Studio packages remain unreleased. See the [Orchard provider release notes](<1.0.0-preview.1 - 2026-12-18.md>) for the separately published search provider.
+The Community Server and Studio packages remain unreleased. The Orchard search provider is published separately and has its own [release notes](<../orchard/1.0.0-preview.2 - 2026-12-20.md>).
 
 - `Rowles.LeanCorpus.Server.Abstractions`: `1.0.0-preview.1`
 - `Rowles.LeanCorpus.Server.Core`: `1.0.0-preview.1`

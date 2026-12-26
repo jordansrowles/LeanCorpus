@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Buffers;
 using Rowles.LeanCorpus.Analysis;
 using Rowles.LeanCorpus.Analysis.Analysers;
@@ -41,6 +42,10 @@ internal sealed class DocumentsWriterPerThread : IDisposable
     internal List<int> StoredFieldIds = [];
     internal List<StoredFieldValue> StoredValues = [];
     internal List<string> StoredFieldIdToName = [];
+
+    /// <summary>The numbers that the writer's segments share, or null when this buffer is used on its own.</summary>
+    internal StoredFieldNumbering? StoredFieldNumbering { get; set; }
+
     private Dictionary<string, int> _storedFieldNameToId = new(StringComparer.Ordinal);
 
     internal Dictionary<string, Dictionary<int, double>> NumericIndex = new();
@@ -71,6 +76,21 @@ internal sealed class DocumentsWriterPerThread : IDisposable
     /// </summary>
     internal List<long> DocSequences = [];
 
+    /// <summary>
+    /// Buffered documents whose analysis failed part-way, in document order. Part of each is in the postings, where it
+    /// cannot be removed, so the flush writes them as deleted.
+    /// </summary>
+    internal List<int>? FailedDocs;
+
+    /// <summary>
+    /// Whether the last document or block failed in a way that lost nothing else: it was marked in
+    /// <see cref="FailedDocs"/> and the buffer can take more documents.
+    /// </summary>
+    internal bool LastFailureContained { get; private set; }
+
+    // Set when analysis failed and the buffer itself is intact.
+    private bool _analysisFailed;
+
     /// <summary>The writer's admission counter; <see langword="null"/> for a standalone buffer.</summary>
     internal AdmissionSequence? SequenceSource { get; set; }
 
@@ -78,6 +98,7 @@ internal sealed class DocumentsWriterPerThread : IDisposable
     private long _nextBlockSequence;
     private readonly SpanPostingTokenSink _spanPostingSink;
     private readonly CountingTokenSink _countingTokenSink = new();
+    private readonly Dictionary<string, int> _budgetTokenCounts = new(StringComparer.Ordinal);
 
     // The last position of each text field, and the document it belongs to. Another value of the field in the same
     // document continues from there.
@@ -175,6 +196,7 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         DocTokenCounts = new(StringComparer.Ordinal);
         FieldBoosts = new(StringComparer.Ordinal);
         Blocks = null;
+        FailedDocs = null;
         DocCount = 0;
         DocSequences = [];
         _estimatedRamBytes = 0;
@@ -435,18 +457,64 @@ internal sealed class DocumentsWriterPerThread : IDisposable
     internal void AddPrevalidatedDocument(LeanDocument doc)
         => AddPrevalidatedDocument(doc, PrepareSpatialShapes(doc));
 
+    /// <summary>
+    /// Adds a document after every check. <paramref name="beforeAdmission"/> runs once the whole document is in the
+    /// buffer, just before it is counted, so it does not run for a document whose analysis fails.
+    /// </summary>
     internal void AddPrevalidatedDocument(
         LeanDocument doc,
-        PreparedSpatialDocument? preparedSpatialShapes)
+        PreparedSpatialDocument? preparedSpatialShapes,
+        Action? beforeAdmission = null)
     {
+        int first = DocCount;
+        BeginAddition();
         try
         {
-            AddDocumentCore(doc, preparedSpatialShapes);
+            try
+            {
+                AddDocumentCore(doc, preparedSpatialShapes, beforeAdmission);
+            }
+            finally
+            {
+                preparedSpatialShapes?.Dispose();
+            }
         }
-        finally
+        catch when (_analysisFailed)
         {
-            preparedSpatialShapes?.Dispose();
+            ContainFailure(first);
+            throw;
         }
+    }
+
+    private void BeginAddition()
+    {
+        _analysisFailed = false;
+        LastFailureContained = false;
+    }
+
+    /// <summary>
+    /// Marks the documents from <paramref name="first"/> to the one being added as failed. They keep their document IDs,
+    /// because their postings are already written.
+    /// </summary>
+    private void ContainFailure(int first)
+    {
+        // The document being added is not counted yet.
+        CountDocument(sequence: 0);
+        FailedDocs ??= [];
+        for (int docId = first; docId < DocCount; docId++)
+            FailedDocs.Add(docId);
+
+        // A buffer without a single good document is emptied, so no segment consists of failures.
+        if (FailedDocs.Count == DocCount)
+            ClearAll();
+        LastFailureContained = true;
+    }
+
+    private void CountDocument(long sequence)
+    {
+        DocCount++;
+        DocSequences.Add(sequence);
+        _estimatedRamBytes += 32; // per-doc overhead
     }
 
     /// <summary>Prepares every shape value before document buffers are mutated.</summary>
@@ -509,7 +577,8 @@ internal sealed class DocumentsWriterPerThread : IDisposable
 
     private void AddDocumentCore(
         LeanDocument doc,
-        PreparedSpatialDocument? preparedSpatialShapes)
+        PreparedSpatialDocument? preparedSpatialShapes,
+        Action? beforeAdmission = null)
     {
         int localDocId = DocCount;
         Span<byte> packedGeoPoint = stackalloc byte[2 * PackedBkdConfig.FixedBytesPerDimension];
@@ -649,9 +718,8 @@ internal sealed class DocumentsWriterPerThread : IDisposable
             }
         }
 
-        DocCount++;
-        DocSequences.Add(_nextBlockSequence > 0 ? _nextBlockSequence++ : SequenceSource?.Next() ?? 0);
-        _estimatedRamBytes += 32; // per-doc overhead
+        beforeAdmission?.Invoke();
+        CountDocument(_nextBlockSequence > 0 ? _nextBlockSequence++ : SequenceSource?.Next() ?? 0);
     }
 
     public void AddDocumentBlock(IReadOnlyList<LeanDocument> block)
@@ -687,22 +755,34 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         IReadOnlyList<LeanDocument> block,
         IReadOnlyList<PreparedSpatialDocument?> preparedSpatialShapes)
     {
+        int first = DocCount;
+        BeginAddition();
         try
         {
-            if (preparedSpatialShapes.Count != block.Count)
-                throw new ArgumentException("Prepared spatial document count does not match the document block.", nameof(preparedSpatialShapes));
-            // A block takes contiguous numbers, so a delete precedes or follows all of it.
-            _nextBlockSequence = SequenceSource?.Reserve(block.Count) ?? 0;
-            int first = DocCount;
-            for (int i = 0; i < block.Count; i++)
-                AddDocumentCore(block[i], preparedSpatialShapes[i]);
-            (Blocks ??= []).Add((first, DocCount - 1));
+            try
+            {
+                if (preparedSpatialShapes.Count != block.Count)
+                    throw new ArgumentException("Prepared spatial document count does not match the document block.", nameof(preparedSpatialShapes));
+                // A block takes contiguous numbers, so a delete precedes or follows all of it.
+                _nextBlockSequence = SequenceSource?.Reserve(block.Count) ?? 0;
+                for (int i = 0; i < block.Count; i++)
+                    AddDocumentCore(block[i], preparedSpatialShapes[i]);
+                (Blocks ??= []).Add((first, DocCount - 1));
+            }
+            finally
+            {
+                _nextBlockSequence = 0;
+                foreach (PreparedSpatialDocument? prepared in preparedSpatialShapes)
+                    prepared?.Dispose();
+            }
         }
-        finally
+        catch when (_analysisFailed)
         {
-            _nextBlockSequence = 0;
-            foreach (PreparedSpatialDocument? prepared in preparedSpatialShapes)
-                prepared?.Dispose();
+            ContainFailure(first);
+            // What was added stays one block, so its children cannot join the block after it.
+            if (DocCount > first)
+                (Blocks ??= []).Add((first, DocCount - 1));
+            throw;
         }
     }
 
@@ -729,6 +809,8 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         if (budget <= 0 || _config.TokenBudgetPolicy != TokenBudgetPolicy.Reject)
             return;
 
+        // The limit is for a field of the document, whether its words come in one value or in many.
+        _budgetTokenCounts.Clear();
         foreach (var field in doc.Fields)
         {
             if (field is not TextField textField)
@@ -743,21 +825,40 @@ internal sealed class DocumentsWriterPerThread : IDisposable
             }
 
             var analyser = _fieldAnalysers.GetValueOrDefault(textField.Name, _analyser);
-            _countingTokenSink.Reset(budget);
+            _countingTokenSink.Reset(_budgetTokenCounts.GetValueOrDefault(textField.Name));
             analyser.Analyse(input, _countingTokenSink);
-            if (_countingTokenSink.Exceeded)
+            if (_countingTokenSink.Count > budget)
                 throw new TokenBudgetExceededException(_countingTokenSink.Count, budget);
+            _budgetTokenCounts[textField.Name] = _countingTokenSink.Count;
         }
+    }
+
+    private int NumberStoredField(string name)
+    {
+        StoredFieldNumbering?.Add(name);
+        if (StoredFieldIdToName.Count == 0 && StoredFieldNumbering is { } shared)
+        {
+            foreach (string known in shared.Names)
+            {
+                _storedFieldNameToId.Add(known, StoredFieldIdToName.Count);
+                StoredFieldIdToName.Add(known);
+            }
+        }
+
+        if (!_storedFieldNameToId.TryGetValue(name, out int id))
+        {
+            id = StoredFieldIdToName.Count;
+            _storedFieldNameToId.Add(name, id);
+            StoredFieldIdToName.Add(name);
+        }
+
+        return id;
     }
 
     private void AppendStored(string name, StoredFieldValue value, bool mirrorStringToBinaryDocValues = true, bool storeDocValues = true)
     {
         if (!_storedFieldNameToId.TryGetValue(name, out int id))
-        {
-            id = StoredFieldIdToName.Count;
-            _storedFieldNameToId[name] = id;
-            StoredFieldIdToName.Add(name);
-        }
+            id = NumberStoredField(name);
         StoredFieldIds.Add(id);
         StoredValues.Add(value);
         if (storeDocValues)
@@ -775,23 +876,36 @@ internal sealed class DocumentsWriterPerThread : IDisposable
 
     private void IndexTextField(string fieldName, string value, int docId, FieldIndexOptions indexOptions)
     {
-        ReadOnlySpan<char> input = value.AsSpan();
-        CharFilterResult? filtered = null;
-        if (_config.CharFilters.Count > 0)
-        {
-            filtered = ApplyCharFilters(value);
-            input = filtered.Text.AsSpan();
-        }
         var analyser = _fieldAnalysers.GetValueOrDefault(fieldName, _analyser);
         int budget = _config.MaxTokensPerDocument;
+        // Earlier values of the field have used part of the limit.
+        if (budget > 0 && DocTokenCounts.TryGetValue(fieldName, out var counts) && docId < counts.Length)
+        {
+            budget -= counts[docId];
+            if (budget <= 0 && _config.TokenBudgetPolicy == TokenBudgetPolicy.Truncate)
+                return;
+        }
+
         int previousPosition = _lastTextPositions.TryGetValue(fieldName, out var last) && last.DocId == docId
             ? AddPositionGap(last.Position)
             : -1;
         _spanPostingSink.Reset(fieldName, docId, previousPosition, indexOptions, budget, _config.TokenBudgetPolicy);
-        if (filtered is null)
-            analyser.Analyse(input, _spanPostingSink);
-        else
-            filtered.Analyse(analyser, _spanPostingSink);
+        try
+        {
+            if (_config.CharFilters.Count > 0)
+                ApplyCharFilters(value).Analyse(analyser, _spanPostingSink);
+            else
+                analyser.Analyse(value.AsSpan(), _spanPostingSink);
+        }
+        catch when (!_spanPostingSink.PostingsFailed)
+        {
+            _analysisFailed = true;
+            throw;
+        }
+
+        // An analyser that hides the failure cannot make the postings whole again.
+        if (_spanPostingSink.PostingsFailed)
+            throw new InvalidOperationException($"The postings of field '{fieldName}' could not be written.");
         // A value without tokens leaves the position of the value before it.
         if (_spanPostingSink.AcceptedCount > 0)
             _lastTextPositions[fieldName] = (docId, _spanPostingSink.LastPosition);
@@ -799,9 +913,8 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         FieldNames.Add(fieldName);
     }
 
-    // Past a billion positions the gap is left out, so that it can never be what makes a position overflow.
     private int AddPositionGap(int position)
-        => position > 1_000_000_000 ? position : position + _config.RepeatedValuePositionGap;
+        => (int)Math.Min((long)position + _config.RepeatedValuePositionGap, SpanPostingTokenSink.MaxPosition);
 
     private CharFilterResult ApplyCharFilters(string source)
     {
@@ -843,12 +956,28 @@ internal sealed class DocumentsWriterPerThread : IDisposable
                 dvList = new List<string?>();
                 SortedDocValues[fieldName] = dvList;
             }
-            while (dvList.Count <= docId) dvList.Add(null);
-            dvList[docId] = value;
+            SetPadded(dvList, docId, value, IntPtr.Size);
         }
         if ((docValues & StringDocValues.SortedSet) != 0)
             AddSortedSetDocValue(fieldName, docId, value);
         _estimatedRamBytes += value.Length * 2 + 16;
+    }
+
+    /// <summary>
+    /// Sets the value of a document in a column that has a place for every document. The places are counted
+    /// too: with many fields that few documents have, they take far more memory than the values.
+    /// </summary>
+    private void SetPadded<T>(List<T> column, int docId, T value, int placeBytes)
+    {
+        int before = column.Capacity;
+        int count = column.Count;
+        if (count <= docId)
+        {
+            CollectionsMarshal.SetCount(column, docId + 1);
+            CollectionsMarshal.AsSpan(column)[count..].Clear();
+        }
+        column[docId] = value;
+        _estimatedRamBytes += (long)(column.Capacity - before) * placeBytes;
     }
 
     private void IndexNumericField(string fieldName, double value, int docId, bool storeDocValues = true, bool keepEarlierValues = true)
@@ -870,8 +999,7 @@ internal sealed class DocumentsWriterPerThread : IDisposable
                 dvList = new List<double>();
                 NumericDocValues[fieldName] = dvList;
             }
-            while (dvList.Count <= docId) dvList.Add(0);
-            dvList[docId] = value;
+            SetPadded(dvList, docId, value, sizeof(double));
             AddSortedNumericDocValue(fieldName, docId, value);
         }
         _estimatedRamBytes += 24;
@@ -938,8 +1066,7 @@ internal sealed class DocumentsWriterPerThread : IDisposable
                 dvList = new List<long>();
                 Int64DocValues[fieldName] = dvList;
             }
-            while (dvList.Count <= docId) dvList.Add(0);
-            dvList[docId] = value;
+            SetPadded(dvList, docId, value, sizeof(long));
             AddSortedInt64DocValue(fieldName, docId, value);
         }
         _estimatedRamBytes += 24;
@@ -1021,7 +1148,7 @@ internal sealed class DocumentsWriterPerThread : IDisposable
     private sealed class SpanPostingTokenSink : ISpanTokenSink
     {
         // The end of a word is one past its position.
-        private const int MaxPosition = int.MaxValue - 1;
+        internal const int MaxPosition = int.MaxValue - 1;
 
         private readonly DocumentsWriterPerThread _owner;
         private string _fieldName = string.Empty;
@@ -1039,6 +1166,9 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         public int AcceptedCount { get; private set; }
         public int LastPosition => _position;
 
+        /// <summary>Whether writing a posting was started and not finished, which leaves the buffer damaged.</summary>
+        public bool PostingsFailed { get; private set; }
+
         public void Reset(string fieldName, int docId, int previousPosition, FieldIndexOptions indexOptions, int budget,
             TokenBudgetPolicy budgetPolicy)
         {
@@ -1049,6 +1179,7 @@ internal sealed class DocumentsWriterPerThread : IDisposable
             _budget = budget;
             _budgetPolicy = budgetPolicy;
             AcceptedCount = 0;
+            PostingsFailed = false;
         }
 
         public void Add(
@@ -1071,6 +1202,9 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         {
             if (positionLength != 1)
                 throw new InvalidOperationException("Index-time token graphs require FlattenGraphFilter before indexing.");
+            // Checked here because a refusal by the postings comes after they have changed.
+            if (_fieldIndexOptions >= FieldIndexOptions.DocsAndFreqsAndPositions && (startOffset < 0 || endOffset < startOffset))
+                throw new InvalidOperationException($"The analyser of field '{_fieldName}' returned a token from {startOffset} to {endOffset}.");
             if (_budget > 0 && _budgetPolicy == TokenBudgetPolicy.Truncate && AcceptedCount >= _budget)
                 return;
 
@@ -1081,32 +1215,23 @@ internal sealed class DocumentsWriterPerThread : IDisposable
             // failing after part of the document was added, which would cost every uncommitted document.
             _position = (int)Math.Min((long)_position + increment, MaxPosition);
 
+            PostingsFailed = true;
             _owner.Postings.Add(_fieldName, text, _docId, _position, _fieldIndexOptions,
                 payload, startOffset, endOffset);
+            PostingsFailed = false;
             AcceptedCount++;
         }
     }
 
     private sealed class CountingTokenSink : ISpanTokenSink
     {
-        private int _limit;
         public int Count { get; private set; }
-        public bool Exceeded { get; private set; }
 
-        public void Reset(int limit)
-        {
-            _limit = limit;
-            Count = 0;
-            Exceeded = false;
-        }
+        public void Reset(int count) => Count = count;
 
         public void Add(ReadOnlySpan<char> text, int startOffset, int endOffset,
             string type = Token.DefaultType, int positionIncrement = 1, byte[]? payload = null)
-        {
-            Count++;
-            if (Count > _limit)
-                Exceeded = true;
-        }
+            => Count++;
 
         public void Add(ReadOnlySpan<char> text, int startOffset, int endOffset, string type,
             int positionIncrement, int positionLength, byte[]? payload) => Add(text, startOffset, endOffset, type, positionIncrement, payload);

@@ -66,7 +66,9 @@ public sealed class TDigest
             {
                 if (i == 0) return centroid.Mean;
                 double previous = _centroids[i - 1].Mean;
-                return previous + (target - previousCentre) / (centre - previousCentre) * (centroid.Mean - previous);
+                double part = (target - previousCentre) / (centre - previousCentre);
+                double distance = centroid.Mean - previous;
+                return double.IsFinite(distance) ? previous + part * distance : previous * (1 - part) + centroid.Mean * part;
             }
             cumulative += centroid.Weight;
             previousCentre = centre;
@@ -84,7 +86,12 @@ public sealed class TDigest
 
     private readonly record struct Centroid(double Mean, double Weight)
     {
-        public Centroid Merge(Centroid other) => new((Mean * Weight + other.Mean * other.Weight) / (Weight + other.Weight), Weight + other.Weight);
+        public Centroid Merge(Centroid other)
+        {
+            double weight = Weight + other.Weight;
+            double sum = Mean * Weight + other.Mean * other.Weight;
+            return new(double.IsFinite(sum) ? sum / weight : Mean * (Weight / weight) + other.Mean * (other.Weight / weight), weight);
+        }
     }
 
     // This is the cluster-size form of the arcsine t-digest scale: it allows

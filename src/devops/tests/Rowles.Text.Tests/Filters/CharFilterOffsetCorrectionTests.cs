@@ -34,14 +34,14 @@ public sealed class CharFilterOffsetCorrectionTests
         AssertTargetOffsets(result, source, 3, 9);
     }
 
-    [Fact(DisplayName = "Char filter offsets: HTML entity collapse maps token to original source")]
-    public void HtmlEntityCollapseMapsTokenToOriginalSource()
+    [Fact(DisplayName = "Char filter offsets: HTML entity maps token to original source")]
+    public void HtmlEntityMapsTokenToOriginalSource()
     {
-        const string source = "&amp;target";
+        const string source = "&nbsp;target";
         CharFilterResult result = Apply(source, new HtmlStripCharFilter());
 
-        Assert.Equal(" target", result.Text);
-        AssertTargetOffsets(result, source, 5, 11);
+        Assert.Equal("\u00a0target", result.Text);
+        AssertTargetOffsets(result, source, 6, 12);
     }
 
     [Fact(DisplayName = "Char filter offsets: shorter regex replacement maps following token")]

@@ -226,6 +226,36 @@ public sealed class BackgroundFileCheckTests(BackgroundFileCheckTests.IndexFixtu
         Assert.All(written, name => Assert.True(IsRecorded(directory, name), name));
     }
 
+    [Theory(DisplayName = "File check: A file changed between being written and being committed is read")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FilesChangedBeforeTheCommit_AreRead(bool compound)
+    {
+        string path = indices.NewPath();
+        Directory.CreateDirectory(path);
+        using var directory = new MMapDirectory(path);
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { UseCompoundFile = compound });
+        for (int i = 0; i < 4_000; i++)
+        {
+            var document = new LeanDocument();
+            document.Add(new TextField("body", $"common word{i} other{i % 700}"));
+            writer.AddDocument(document);
+        }
+
+        Assert.NotEmpty(writer.GetNrtSegments());
+        string file = LargeFile(path, compound ? ".cfs" : ".pos");
+        if (compound)
+            FlipByte(file, new FileInfo(file).Length / 2);
+        else
+            FlipBodyByte(file, 0.5);
+        File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(1));
+        writer.Commit();
+
+        var damaged = new ConcurrentQueue<DamagedFile>();
+        OpenAndWait(directory, new IndexSearcherConfig { FileDamaged = damaged.Enqueue });
+        Assert.Equal(Path.GetFileName(file), Assert.Single(damaged).FileName);
+    }
+
     [Fact(DisplayName = "File check: Opening a writer still refuses a damaged file")]
     public void Writer_ChecksEverythingFirst()
     {

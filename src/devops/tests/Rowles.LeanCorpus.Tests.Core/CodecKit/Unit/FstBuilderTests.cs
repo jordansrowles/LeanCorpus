@@ -642,4 +642,12 @@ public sealed class FstBuilderTests
 
         public int Compare(byte[]? x, byte[]? y) => x.AsSpan().SequenceCompareTo(y.AsSpan());
     }
+
+    [Fact(DisplayName = "Dictionary: Growing stops at the longest array instead of overflowing")]
+    public void LargerLength_StopsAtTheLongestArray()
+    {
+        Assert.Equal(8, FstBuilder.LargerLength(4, 5));
+        Assert.Equal(Array.MaxLength, FstBuilder.LargerLength(1 << 30, (1L << 30) + 1));
+        Assert.Throws<NotSupportedException>(() => FstBuilder.LargerLength(1 << 30, (long)Array.MaxLength + 1));
+    }
 }

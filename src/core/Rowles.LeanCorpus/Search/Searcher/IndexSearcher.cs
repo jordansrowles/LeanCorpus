@@ -30,9 +30,6 @@ public sealed partial class IndexSearcher : IDisposable
     private readonly IndexSearcherConfig _config;
     private readonly bool _useLmScoring;
     private readonly bool _useBm25Scoring;
-    [ThreadStatic] private static PostingsEnum[]? t_postingsBuffer;
-    [ThreadStatic] private static ScoreDoc[]? t_collectorHeapCache;
-    [ThreadStatic] private static HashSet<(string Field, string Term)>? t_docFreqTermsBuf;
     [ThreadStatic] private static IndexSearcher? t_similaritySearcher;
     [ThreadStatic] private static string? t_similarityField;
     [ThreadStatic] private static ISimilarity? t_fieldSimilarity;
@@ -151,11 +148,12 @@ public sealed partial class IndexSearcher : IDisposable
         {
             SegmentReaderCacheResourceMetrics metrics = _segmentReaderCache.Metrics;
             SegmentReaderCacheResourceUsage resources = metrics.Resources;
+            long liveDocsBytes = _readers.Sum(static reader => reader.LoadedLiveDocsBytes);
             return new Diagnostics.SegmentReaderCacheMetricsSnapshot
             {
                 EntryCount = metrics.EntryCount,
                 EvictionCount = metrics.EvictionCount,
-                RetainedBytes = metrics.RetainedBytes,
+                RetainedBytes = metrics.RetainedBytes + liveDocsBytes,
                 MaximumRetainedBytes = metrics.MaximumRetainedBytes,
                 PostingsAndTermsBytes = resources.PostingsAndTermsBytes,
                 NormsAndLengthsBytes = resources.NormsAndLengthsBytes,
@@ -165,7 +163,7 @@ public sealed partial class IndexSearcher : IDisposable
                 NumericIndexesBytes = resources.NumericIndexesBytes,
                 SpatialIndexesBytes = resources.SpatialIndexesBytes,
                 VectorsBytes = resources.VectorsBytes,
-                LiveDocsAndParentsBytes = resources.LiveDocsAndParentsBytes,
+                LiveDocsAndParentsBytes = resources.LiveDocsAndParentsBytes + liveDocsBytes,
                 OtherBytes = resources.OtherBytes,
                 MappedVectorBytes = resources.MappedVectorBytes,
                 MappedFileBytes = resources.MappedFileBytes,
@@ -338,12 +336,17 @@ public sealed partial class IndexSearcher : IDisposable
     /// The result cache to use when caching is enabled, so that its counters outlive this searcher. When null, the
     /// searcher creates its own.
     /// </param>
+    /// <param name="previous">
+    /// The searcher that this one replaces, with the same directory and configuration. Segments that did not change keep
+    /// what it has loaded, also when documents were deleted from them.
+    /// </param>
     internal IndexSearcher(
         MMapDirectory directory,
         IndexSearcherConfig config,
         ISimilarity? writerSimilarity,
         IndexRecovery.RecoveryResult? validatedCommit,
-        QueryCache? queryCache = null)
+        QueryCache? queryCache = null,
+        IndexSearcher? previous = null)
     {
         ArgumentNullException.ThrowIfNull(directory);
         ArgumentNullException.ThrowIfNull(config);
@@ -374,6 +377,7 @@ public sealed partial class IndexSearcher : IDisposable
         // the old segments. Re-reading the commit picks up the merged generation.
         const int maxAttempts = 3;
         int attempt = 1;
+        var previousReaders = previous?._readers.ToDictionary(static reader => reader.Info.SegmentId, StringComparer.Ordinal);
         while (true)
         {
             FileSnapshotLease? attemptSnapshot = null;
@@ -385,8 +389,8 @@ public sealed partial class IndexSearcher : IDisposable
                 attemptSnapshot = directory.AcquireSnapshot(
                     name => SegmentFileSet.IsSnapshotFile(name, selectedGenerations, config.CodecCatalog), out _);
                 foreach (var info in segmentInfos)
-                    _readers.Add(new SegmentReader(
-                        directory, info, _segmentReaderCache, config.CodecCatalog));
+                    _readers.Add(SegmentReader.Open(
+                        directory, info, _segmentReaderCache, config.CodecCatalog, previousReaders?.GetValueOrDefault(info.SegmentId)));
                 _snapshotLease = attemptSnapshot;
                 attemptSnapshot = null;
                 break;
@@ -414,6 +418,8 @@ public sealed partial class IndexSearcher : IDisposable
         OpenedCommit = recovery;
         try
         {
+            if (previous is not null)
+                KeepLoadedSegments(previous);
             _docBases = AssignDocBases();
             _totalDocCount = _docBases.Length > 0
                 ? _docBases[^1] + _readers[^1].MaxDoc
@@ -538,6 +544,34 @@ public sealed partial class IndexSearcher : IDisposable
         }
     }
 
+    /// <summary>
+    /// Takes over what another searcher has loaded of the segments that both have. Each state closes its files when the
+    /// last searcher lets go of it, and every searcher keeps its own lease on the files until then.
+    /// </summary>
+    private void KeepLoadedSegments(IndexSearcher previous)
+    {
+        var unchanged = _readers.Where(static reader => reader.SharesFilesWithPrevious)
+            .Select(static reader => reader.Info.SegmentId).ToHashSet(StringComparer.Ordinal);
+        if (unchanged.Count == 0)
+            return;
+        var shared = previous._segmentReaderCache.ShareLoaded(
+            (segmentId, state) => unchanged.Contains(segmentId) && state.HasNoFailures && state.TryAddHolder());
+        int added = 0;
+        try
+        {
+            while (added < shared.Count)
+            {
+                var (segmentId, state) = shared[added++];
+                _segmentReaderCache.Add(segmentId, state);
+            }
+        }
+        finally
+        {
+            for (; added < shared.Count; added++)
+                shared[added].Value.Dispose();
+        }
+    }
+
     private static SegmentDescriptor[] CaptureDescriptors(IReadOnlyList<SegmentInfo> segments)
     {
         ArgumentNullException.ThrowIfNull(segments);
@@ -635,7 +669,7 @@ public sealed partial class IndexSearcher : IDisposable
     private int NormaliseTopN(int topN)
         => Math.Min(topN, Math.Max(_totalDocCount, 1));
 
-    private TopDocs SearchCore(Query query, int topN, ISideCollector? sideCollector = null)
+    private TopDocs SearchCore(Query query, int topN, ISideCollector? sideCollector = null, SearchStop? stop = null)
     {
         query = RewriteQuery(query);
         // Public entry points validate composition once (ADR049); SearchCore is also reached for
@@ -646,54 +680,62 @@ public sealed partial class IndexSearcher : IDisposable
         using var fuzzyExecutionScope = PushFuzzyQueryExecutionContext();
 
         if (query.CreateWeight(this) is { } weight)
-            return ExecuteWeight(query, weight, topN, sideCollector);
+            return ExecuteWeight(query, weight, topN, sideCollector, stop);
 
         // MoreLikeThis is a cross-segment query: extract terms, build BooleanQuery, delegate
         if (query is MoreLikeThisQuery mlt)
-            return ExecuteMoreLikeThis(mlt, topN, sideCollector);
+            return ExecuteMoreLikeThis(mlt, topN, sideCollector, stop);
 
         // RRF: execute each child query independently, then fuse by rank
         if (query is RrfQuery rrf)
-            return ExecuteRrfQuery(rrf, topN, sideCollector);
+            return ExecuteRrfQuery(rrf, topN, sideCollector, stop);
 
         // Block join: execute child query, map results to parent docs
         if (query is BlockJoinQuery bjq)
-            return ExecuteBlockJoinQuery(bjq, topN, sideCollector);
+            return ExecuteBlockJoinQuery(bjq, topN, sideCollector, stop);
 
         // Fast path for the most common query type — avoids
         // PrecomputeGlobalDocFreqs allocation and does only 1 dictionary
         // lookup per segment instead of 2.
         if (query is TermQuery tq)
-            return SearchTermQuery(tq, topN, sideCollector);
+            return SearchTermQuery(tq, topN, sideCollector, stop);
 
         // Fast path for FunctionScoreQuery wrapping a TermQuery: inline scoring,
         // reuse ThreadStatic postings buffer, skip PrecomputeGlobalDocFreqs.
         if (query is FunctionScoreQuery { IsSimpleNumericField: true } fsq
             && fsq.Inner is TermQuery fsqTq)
-            return SearchFunctionScoreTermQuery(fsqTq, fsq, topN, sideCollector);
+            return SearchFunctionScoreTermQuery(fsqTq, fsq, topN, sideCollector, stop);
 
         // Fast path for BooleanQuery with all-TermQuery clauses — compute
         // global DFs inline without the generic PrecomputeGlobalDocFreqs tree walk
         if (query is BooleanQuery bq && IsAllTermQueryBoolean(bq))
-            return SearchBooleanTermQueryFast(bq, topN, sideCollector);
+            return SearchBooleanTermQueryFast(bq, topN, sideCollector, stop);
 
         // Pattern-based queries (Prefix, Wildcard, Fuzzy) don't have static terms,
         // so PrecomputeGlobalDocFreqs produces an empty dictionary. Skip the tree walk.
         var globalDFs = PrecomputeGlobalDocFreqsForSearch(query);
-        var collector = new TopNCollector(topN, sideCollector);
+        // Only the side collector that remembers matches may be called from several segments at once.
+        bool isParallel = sideCollector is null or MatchedDocuments && CanSearchSegmentsInParallel();
+        var collector = new TopNCollector(topN, isParallel ? null : sideCollector);
 
-        if (sideCollector is not null || !CanSearchSegmentsInParallel())
+        if (!isParallel)
         {
             foreach (var reader in _readers)
+            {
+                if (stop?.Check() == true)
+                    break;
                 ExecuteQuery(query, reader, globalDFs, ref collector);
+            }
         }
         else
         {
             int maxDop = ResolvedSearchConcurrency;
             var lockObj = new Lock();
-            Parallel.ForEach(_readers, new ParallelOptions { MaxDegreeOfParallelism = maxDop }, reader =>
+            Parallel.ForEach(_readers, ParallelSegments(maxDop, stop), reader =>
             {
-                var localCollector = new TopNCollector(topN);
+                if (stop?.Check() == true)
+                    return;
+                var localCollector = new TopNCollector(topN, sideCollector);
                 ExecuteQuery(query, reader, globalDFs, ref localCollector);
                 var localDocs = localCollector.ToTopDocs();
                 lock (lockObj)
@@ -703,8 +745,12 @@ public sealed partial class IndexSearcher : IDisposable
             });
         }
 
-        return collector.ToTopDocs();
+        var results = collector.ToTopDocs();
+        return stop is null ? results : stop.Mark(results);
     }
+
+    private static ParallelOptions ParallelSegments(int maximum, SearchStop? stop)
+        => new() { MaxDegreeOfParallelism = maximum, CancellationToken = stop?.Cancellation ?? CancellationToken.None };
 
     private bool HasCachedFuzzyNoMatches(FuzzyQuery query)
     {
@@ -879,9 +925,8 @@ public sealed partial class IndexSearcher : IDisposable
         if (query is MoreLikeThisQuery mlt)
             return SearchCore(mlt, 1).TotalHits;
 
-        // RRF: a document counts when any child matches it, so every child result is needed.
         if (query is RrfQuery rrf)
-            return SearchCore(rrf, _totalDocCount).TotalHits;
+            return SearchCore(rrf, 1).TotalHits;
 
         // Block join: delegate to SearchCore.
         if (query is BlockJoinQuery bjq)
@@ -1013,22 +1058,23 @@ public sealed partial class IndexSearcher : IDisposable
     private TopDocs SearchCancellableCore(Query query, int topN, CancellationToken cancellationToken)
     {
         using var fuzzyExecutionScope = PushFuzzyQueryExecutionContext();
+        SearchStop? stop = cancellationToken.CanBeCanceled ? new SearchStop(cancellationToken) : null;
 
         // Cross-segment / composite queries: dispatch before the generic ExecuteQuery path
         if (query is MoreLikeThisQuery mlt)
-            return ExecuteMoreLikeThis(mlt, topN);
+            return ExecuteMoreLikeThis(mlt, topN, stop: stop);
         if (query is RrfQuery rrf)
-            return ExecuteRrfQuery(rrf, topN, checkResources: cancellationToken.ThrowIfCancellationRequested);
+            return ExecuteRrfQuery(rrf, topN, stop: stop);
         if (query is BlockJoinQuery bjq)
-            return ExecuteBlockJoinQuery(bjq, topN, checkResources: cancellationToken.ThrowIfCancellationRequested);
+            return ExecuteBlockJoinQuery(bjq, topN, stop: stop);
         if (query is TermQuery tq)
-            return SearchTermQuery(tq, topN);
+            return SearchTermQuery(tq, topN, stop: stop);
         if (query is FunctionScoreQuery { IsSimpleNumericField: true } fsqCt
             && fsqCt.Inner is TermQuery fsqCtTq)
-            return SearchFunctionScoreTermQuery(fsqCtTq, fsqCt, topN);
+            return SearchFunctionScoreTermQuery(fsqCtTq, fsqCt, topN, stop: stop);
         // Fast path for BooleanQuery with all-TermQuery clauses
         if (query is BooleanQuery bq && IsAllTermQueryBoolean(bq))
-            return SearchBooleanTermQueryFast(bq, topN);
+            return SearchBooleanTermQueryFast(bq, topN, stop: stop);
 
         var globalDFs = PrecomputeGlobalDocFreqsForSearch(query, cancellationToken.ThrowIfCancellationRequested);
         var collector = new TopNCollector(topN);
@@ -1071,6 +1117,7 @@ public sealed partial class IndexSearcher : IDisposable
     {
         ArgumentNullException.ThrowIfNull(query);
         ArgumentNullException.ThrowIfNull(options);
+        query = RewriteQuery(query);
         ValidateQueryComposition(query);
         if (topN < 0 || _readers.Count == 0)
             return TopDocs.Empty;
@@ -1108,41 +1155,36 @@ public sealed partial class IndexSearcher : IDisposable
         using var fuzzyExecutionScope = PushFuzzyQueryExecutionContext();
 
         // Cross-segment / composite queries: dispatch before the generic ExecuteQuery path
+        var stop = new SearchStop(options, sw, deadlineTicks);
         if (query is MoreLikeThisQuery mlt)
-            return ExecuteMoreLikeThis(mlt, topN);
+            return ExecuteMoreLikeThis(mlt, topN, stop: stop);
         if (query is RrfQuery or BlockJoinQuery)
         {
             // Coordinators run whole child searches, so admit every bounded expansion first.
             if (!TryValidateExpansionLimitsWithResourceChecks(query, options, sw, deadlineTicks))
                 return TopDocs.Empty.AsPartial();
             return query is RrfQuery budgetedRrf
-                ? ExecuteRrfQuery(budgetedRrf, topN, expansionLimitsValidated: true)
-                : ExecuteBlockJoinQuery((BlockJoinQuery)query, topN, expansionLimitsValidated: true);
+                ? ExecuteRrfQuery(budgetedRrf, topN, stop: stop, expansionLimitsValidated: true)
+                : ExecuteBlockJoinQuery((BlockJoinQuery)query, topN, stop: stop, expansionLimitsValidated: true);
         }
 
         var globalDFs = PrecomputeWithResourceChecks(query, options, sw, deadlineTicks);
         if (globalDFs is null) return TopDocs.Empty.AsPartial();
         var collector = new TopNCollector(topN);
-        bool partial = false;
-        long topNBytes = (long)topN * Scoring.ScoreDoc.EstimatedBytes;
-
         foreach (var reader in _readers)
         {
-            if (options.CancellationToken.IsCancellationRequested)
-            {
-                partial = true;
+            if (stop.Check())
                 break;
-            }
-            if (deadlineTicks.HasValue && sw.ElapsedTicks > deadlineTicks.Value)
-            {
-                partial = true;
-                break;
-            }
             ExecuteQuery(query, reader, globalDFs, ref collector);
         }
 
         var docs = collector.ToTopDocs();
-        return partial ? docs.AsPartial() : docs;
+        if (stop.IsStopped)
+            return docs.AsPartial();
+        // Block-max scoring skips documents that cannot reach the first results, so it cannot count them.
+        return query is BooleanQuery boolean && IsAllTermQueryBoolean(boolean) && UsesBlockMaxWand(boolean)
+            ? new TopDocs(CountCore(boolean), docs.ScoreDocs)
+            : docs;
     }
 
     /// <summary>
@@ -1207,6 +1249,7 @@ public sealed partial class IndexSearcher : IDisposable
     {
         ArgumentNullException.ThrowIfNull(query);
         ArgumentNullException.ThrowIfNull(options);
+        query = RewriteQuery(query);
         ValidateQueryComposition(query);
 
         if (_readers.Count == 0)
@@ -1309,9 +1352,19 @@ public sealed partial class IndexSearcher : IDisposable
 
         var segmentStats = new List<SegmentStats>(_readers.Count);
         foreach (var reader in _readers)
-            segmentStats.Add(SegmentStats.FromSegmentReader(reader));
+            segmentStats.Add(ReadSegmentStats(reader) ?? SegmentStats.FromSegmentReader(reader));
 
         return IndexStats.FromSegmentStats(segmentStats);
+    }
+
+    /// <summary>Reads the statistics stored with a segment, unless they describe other deletions than the reader has.</summary>
+    private SegmentStats? ReadSegmentStats(SegmentReader reader)
+    {
+        var stats = SegmentStats.TryLoadFrom(SegmentStats.GetStatsPathForRead(
+            _directory.DirectoryPath, reader.Info.SegmentId, reader.Info.DelGeneration));
+        return stats is not null && stats.TotalDocCount == reader.MaxDoc && stats.LiveDocCount == reader.Info.LiveDocCount
+            ? stats
+            : null;
     }
 
     private static bool ShouldSkipGlobalDocFreqs(Query query) =>
@@ -1556,58 +1609,24 @@ public sealed partial class IndexSearcher : IDisposable
             throw new AggregateException("Index searcher cleanup failed.", failures);
     }
 
-    private TopDocs ExecuteRrfQuery(RrfQuery rrf, int topN, ISideCollector? sideCollector = null,
-        Action? checkResources = null, bool expansionLimitsValidated = false)
-    {
-        if (rrf.Queries.Count == 0) return TopDocs.Empty;
-
-        // Reject an over-limit expansion in any child before the first child search runs.
-        if (!expansionLimitsValidated)
-            ValidateExpansionLimits(rrf, checkResources);
-
-        // Execute each child query independently to get ranked result lists
-        var childResults = new TopDocs[rrf.Queries.Count];
-        int childTopN = sideCollector is null ? topN : _totalDocCount;
-        for (int i = 0; i < rrf.Queries.Count; i++)
-            childResults[i] = SearchCore(rrf.Queries[i], childTopN);
-
-        var combined = RrfQuery.Combine(childResults, childTopN, rrf.K);
-        for (int i = 0; i < combined.ScoreDocs.Length; i++)
-            combined.ScoreDocs[i] = combined.ScoreDocs[i] with { Score = combined.ScoreDocs[i].Score * rrf.Boost };
-
-        if (sideCollector is not null)
-        {
-            foreach (var scoreDoc in combined.ScoreDocs)
-            {
-                int readerIndex = ResolveReaderIndex(scoreDoc.DocId);
-                sideCollector.Collect(
-                    scoreDoc.DocId,
-                    scoreDoc.Score,
-                    _readers[readerIndex],
-                    scoreDoc.DocId - _docBases[readerIndex]);
-            }
-        }
-
-        if (combined.ScoreDocs.Length <= topN)
-            return combined;
-        var page = new ScoreDoc[topN];
-        Array.Copy(combined.ScoreDocs, page, topN);
-        return new TopDocs(combined.TotalHits, page, combined.IsPartial);
-    }
-
     private TopDocs ExecuteBlockJoinQuery(BlockJoinQuery bjq, int topN, ISideCollector? sideCollector = null,
-        Action? checkResources = null, bool expansionLimitsValidated = false)
+        SearchStop? stop = null, bool expansionLimitsValidated = false)
     {
         // Child matching below bypasses the generic precompute path, so admit bounded prefix,
         // wildcard and regexp children here, before any child postings are visited.
         if (!expansionLimitsValidated)
-            ValidateExpansionLimits(bjq, checkResources);
+            ValidateExpansionLimits(bjq, stop is null ? null : stop.Cancellation.ThrowIfCancellationRequested);
 
         var collector = new TopNCollector(topN, sideCollector);
         foreach (var reader in _readers)
+        {
+            if (stop?.Check() == true)
+                break;
             ExecuteBlockJoinOnSegment(bjq, reader, ref collector);
+        }
 
-        return collector.ToTopDocs();
+        var results = collector.ToTopDocs();
+        return stop is null ? results : stop.Mark(results);
     }
 
     /// <summary>
@@ -1809,21 +1828,33 @@ public sealed partial class IndexSearcher : IDisposable
     // Reusable buffer for PrecomputeGlobalDocFreqs to avoid per-call HashSet allocation
     private Dictionary<(string Field, string Term), int> PrecomputeGlobalDocFreqs(Query query)
     {
-        var buf = t_docFreqTermsBuf ??= new HashSet<(string, string)>();
+        // Collecting the terms can call a caller's query, which may search. The set is out of reach meanwhile.
+        var scratch = Scratch;
+        var buf = scratch.DocFreqTerms ?? [];
+        scratch.DocFreqTerms = null;
         buf.Clear();
         CollectTerms(query, buf);
 
-        var result = new Dictionary<(string Field, string Term), int>(buf.Count);
-        foreach (var (field, term) in buf)
+        var terms = buf.ToArray();
+        scratch.DocFreqTerms = buf;
+        var totals = CountDocuments(Array.ConvertAll(terms, static term => string.Concat(term.Field, "\x00", term.Term)));
+        var result = new Dictionary<(string Field, string Term), int>(terms.Length);
+        for (int i = 0; i < terms.Length; i++)
+            result[terms[i]] = totals[i];
+        return result;
+    }
+
+    /// <summary>Counts the documents that contain each term. Every segment is opened once for all of them.</summary>
+    private int[] CountDocuments(string[] qualifiedTerms)
+    {
+        int[] totals = new int[qualifiedTerms.Length];
+        if (qualifiedTerms.Length > 0)
         {
-            var qt = string.Concat(field, "\x00", term);
-            int total = 0;
             foreach (var reader in _readers)
-                total += reader.GetDocFreqByQualified(qt);
-            result[(field, term)] = total;
+                reader.AddDocFreqs(qualifiedTerms, totals);
         }
 
-        return result;
+        return totals;
     }
 
     private Dictionary<(string Field, string Term), int> PrecomputeCombinedFieldUnionDocFreqs(CombinedFieldsQuery query)
@@ -1904,7 +1935,7 @@ public sealed partial class IndexSearcher : IDisposable
         }
     }
 
-    private TopDocs ExecuteWeight(Query owner, Weight weight, int topN, ISideCollector? sideCollector = null)
+    private TopDocs ExecuteWeight(Query owner, Weight weight, int topN, ISideCollector? sideCollector = null, SearchStop? stop = null)
     {
         if (ReferenceEquals(weight.Approximation, owner))
             throw new InvalidOperationException(
@@ -1916,8 +1947,9 @@ public sealed partial class IndexSearcher : IDisposable
         // collector. This avoids materialising one ScoreDoc for every candidate
         // when a custom weight is used with exact facets or aggregations.
         var collector = new WeightedCandidateCollector(scorer, topN, sideCollector);
-        SearchCore(weight.Approximation, 0, collector);
-        return collector.ToTopDocs();
+        SearchCore(weight.Approximation, 0, collector, stop);
+        var results = collector.ToTopDocs();
+        return stop is null ? results : stop.Mark(results);
     }
 
     /// <summary>Scores approximation matches while preserving exhaustive side collection.</summary>
@@ -1936,7 +1968,7 @@ public sealed partial class IndexSearcher : IDisposable
 
         public void Collect(int globalDocId, float score, SegmentReader reader, int localDocId)
         {
-            float weightedScore = _scorer.Score(globalDocId, score);
+            float weightedScore = ScoreWithOwnScratch(_scorer, globalDocId, score);
             _sideCollector?.Collect(globalDocId, weightedScore, reader, localDocId);
             _collector.Collect(globalDocId, weightedScore);
         }
@@ -1944,7 +1976,7 @@ public sealed partial class IndexSearcher : IDisposable
         public TopDocs ToTopDocs() => _collector.ToTopDocs();
     }
 
-    private static Query RewriteQuery(Query query)
+    internal static Query RewriteQuery(Query query)
     {
         const int maxRewriteRounds = 16;
         for (int i = 0; i < maxRewriteRounds; i++)
@@ -1960,46 +1992,42 @@ public sealed partial class IndexSearcher : IDisposable
             $"Query rewrite did not stabilise after {maxRewriteRounds} rounds.");
     }
 
-    private TopDocs SearchTermQuery(TermQuery query, int topN, ISideCollector? sideCollector = null)
+    private TopDocs SearchTermQuery(TermQuery query, int topN, ISideCollector? sideCollector = null, SearchStop? stop = null)
     {
         var qt = query.CachedQualifiedTerm ??= string.Concat(query.Field, "\x00", query.Term);
         int readerCount = _readers.Count;
 
-        // Reuse a pre-allocated array to avoid per-query allocation
-        if (t_postingsBuffer is null || t_postingsBuffer.Length < readerCount)
-            t_postingsBuffer = new PostingsEnum[readerCount];
-        var postingsArr = t_postingsBuffer;
-        int globalDF = 0;
-        for (int i = 0; i < readerCount; i++)
-        {
-            postingsArr[i] = _readers[i].GetPostingsEnum(qt);
-            globalDF += postingsArr[i].DocFreq;
-        }
-        long globalCollectionFreq = RequiresCollectionStatistics(query.Field)
-            ? GetGlobalCollectionFreq(qt)
-            : 0;
-
-        if (globalDF == 0)
-        {
-            for (int i = 0; i < readerCount; i++)
-                postingsArr[i].Dispose();
-            return TopDocs.Empty;
-        }
-
-        // Phase 2: score using already-decoded postings
-        float avgDocLength = Stats.GetAvgFieldLength(query.Field);
-        var (f1, f2, f3) = ComputeTermFactors(globalDF, avgDocLength, globalCollectionFreq, query.Field);
-        float boost = query.Boost;
-
-        // Reuse the backing ScoreDoc[] across queries to avoid per-query allocation
-        if (t_collectorHeapCache is null || t_collectorHeapCache.Length < topN)
-            t_collectorHeapCache = new ScoreDoc[topN];
-        var collector = new TopNCollector(t_collectorHeapCache, topN);
-
+        // One set of postings per segment, disposed below whichever step fails.
+        var postingsArr = EnsureScratch(ref Scratch.Postings, readerCount);
         try
         {
+            int globalDF = 0;
             for (int i = 0; i < readerCount; i++)
             {
+                if (stop?.Check() == true)
+                    return TopDocs.Empty.AsPartial();
+                postingsArr[i] = _readers[i].GetPostingsEnum(qt);
+                globalDF += postingsArr[i].DocFreq;
+            }
+            long globalCollectionFreq = RequiresCollectionStatistics(query.Field)
+                ? GetGlobalCollectionFreq(qt)
+                : 0;
+
+            if (globalDF == 0)
+                return TopDocs.Empty;
+
+            // Phase 2: score using already-decoded postings
+            float avgDocLength = Stats.GetAvgFieldLength(query.Field);
+            var (f1, f2, f3) = ComputeTermFactors(globalDF, avgDocLength, globalCollectionFreq, query.Field);
+            float boost = query.Boost;
+
+            // Reuse the backing ScoreDoc[] across queries to avoid per-query allocation
+            var collector = new TopNCollector(EnsureScratch(ref Scratch.CollectorHeap, topN), topN);
+
+            for (int i = 0; i < readerCount; i++)
+            {
+                if (stop?.Check() == true)
+                    break;
                 ref var postings = ref postingsArr[i];
                 if (postings.IsExhausted) continue;
 
@@ -2023,14 +2051,17 @@ public sealed partial class IndexSearcher : IDisposable
                     sideCollector?.Collect(docBase + docId, score, reader, docId);
                 }
             }
+
+            var results = collector.ToTopDocs();
+            return stop is null ? results : stop.Mark(results);
         }
         finally
         {
             for (int i = 0; i < readerCount; i++)
                 postingsArr[i].Dispose();
+            // A finished cursor would keep its index files reachable until the next search on this thread.
+            Array.Clear(postingsArr, 0, readerCount);
         }
-
-        return collector.ToTopDocs();
     }
 
     /// <summary>Fast path for FunctionScoreQuery wrapping a TermQuery.
@@ -2039,46 +2070,43 @@ public sealed partial class IndexSearcher : IDisposable
     /// before the top-N collector. Skipping the generic SearchCore dispatch
     /// avoids PrecomputeGlobalDocFreqs, per-segment ExecuteQuery, and
     /// Parallel.ForEach delegate allocations.</summary>
-    private TopDocs SearchFunctionScoreTermQuery(TermQuery tq, FunctionScoreQuery fsq, int topN, ISideCollector? sideCollector = null)
+    private TopDocs SearchFunctionScoreTermQuery(TermQuery tq, FunctionScoreQuery fsq, int topN, ISideCollector? sideCollector = null,
+        SearchStop? stop = null)
     {
-        // Open postings for the inner term across all segments.
         var qt = tq.CachedQualifiedTerm ??= string.Concat(tq.Field, "\x00", tq.Term);
         int readerCount = _readers.Count;
 
-        if (t_postingsBuffer is null || t_postingsBuffer.Length < readerCount)
-            t_postingsBuffer = new PostingsEnum[readerCount];
-        var postingsArr = t_postingsBuffer;
-        int globalDF = 0;
-        for (int i = 0; i < readerCount; i++)
-        {
-            postingsArr[i] = _readers[i].GetPostingsEnum(qt);
-            globalDF += postingsArr[i].DocFreq;
-        }
-        long globalCollectionFreq = RequiresCollectionStatistics(tq.Field)
-            ? GetGlobalCollectionFreq(qt)
-            : 0;
-
-        if (globalDF == 0)
-        {
-            for (int i = 0; i < readerCount; i++)
-                postingsArr[i].Dispose();
-            return TopDocs.Empty;
-        }
-
-        // Compute BM25 factors once from the global doc frequency.
-        float avgDocLength = Stats.GetAvgFieldLength(tq.Field);
-        var (f1, f2, f3) = ComputeTermFactors(globalDF, avgDocLength, globalCollectionFreq, tq.Field);
-        float boost = tq.Boost;
-
-        // Reuse the ThreadStatic collector heap.
-        if (t_collectorHeapCache is null || t_collectorHeapCache.Length < topN)
-            t_collectorHeapCache = new ScoreDoc[topN];
-        var collector = new TopNCollector(t_collectorHeapCache, topN, sideCollector);
-
+        // One set of postings per segment, disposed below whichever step fails.
+        var postingsArr = EnsureScratch(ref Scratch.Postings, readerCount);
         try
         {
+            int globalDF = 0;
             for (int i = 0; i < readerCount; i++)
             {
+                if (stop?.Check() == true)
+                    return TopDocs.Empty.AsPartial();
+                postingsArr[i] = _readers[i].GetPostingsEnum(qt);
+                globalDF += postingsArr[i].DocFreq;
+            }
+            long globalCollectionFreq = RequiresCollectionStatistics(tq.Field)
+                ? GetGlobalCollectionFreq(qt)
+                : 0;
+
+            if (globalDF == 0)
+                return TopDocs.Empty;
+
+            // Compute BM25 factors once from the global doc frequency.
+            float avgDocLength = Stats.GetAvgFieldLength(tq.Field);
+            var (f1, f2, f3) = ComputeTermFactors(globalDF, avgDocLength, globalCollectionFreq, tq.Field);
+            float boost = tq.Boost;
+
+            // Reuse the ThreadStatic collector heap.
+            var collector = new TopNCollector(EnsureScratch(ref Scratch.CollectorHeap, topN), topN, sideCollector);
+
+            for (int i = 0; i < readerCount; i++)
+            {
+                if (stop?.Check() == true)
+                    break;
                 ref var postings = ref postingsArr[i];
                 if (postings.IsExhausted) continue;
 
@@ -2119,13 +2147,16 @@ public sealed partial class IndexSearcher : IDisposable
                     collector.Collect(docBase + docId, score * fsq.Boost);
                 }
             }
+
+            var results = collector.ToTopDocs();
+            return stop is null ? results : stop.Mark(results);
         }
         finally
         {
             for (int i = 0; i < readerCount; i++)
                 postingsArr[i].Dispose();
+            // A finished cursor would keep its index files reachable until the next search on this thread.
+            Array.Clear(postingsArr, 0, readerCount);
         }
-
-        return collector.ToTopDocs();
     }
 }

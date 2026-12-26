@@ -199,6 +199,22 @@ public sealed class TwoPhaseCommitTests : IClassFixture<TestDirectoryFixture>
         AssertHits(path, kept: 1, staged: 1);
     }
 
+    [Fact(DisplayName = "Two-phase: Preparing puts the statistics of the prepared commit on disk")]
+    public void Prepare_PersistsItsOwnStatistics()
+    {
+        var path = SubDir("twophase_stats");
+        using var writer = new IndexWriter(new MMapDirectory(path), new IndexWriterConfig { DurableCommits = true });
+        for (int generation = 1; generation <= 3; generation++)
+        {
+            writer.AddDocument(CreateDoc("body", "kept"));
+            writer.PrepareCommit();
+            string stats = Path.GetFileName(IndexStats.GetStatsPath(path, generation));
+            Assert.True(File.Exists(Path.Combine(path, stats)));
+            Assert.Empty(DirtyFileTracker.Snapshot(path, name => name == stats));
+            writer.Commit();
+        }
+    }
+
     /// <summary>
     /// Everything that follows publication (removing old commits and deletion files, merging, removing merged
     /// segments, honouring snapshots) must be the same whether or not the commit was prepared first.

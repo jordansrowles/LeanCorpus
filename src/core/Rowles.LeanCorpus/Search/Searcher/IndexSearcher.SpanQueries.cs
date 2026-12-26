@@ -20,8 +20,8 @@ public sealed partial class IndexSearcher
         if (spans.Count == 0)
             return;
 
-        var seen = EnsureScratch(ref t_patternSeen, reader.MaxDoc);
-        var docIds = EnsureScratch(ref t_patternDocIds, reader.MaxDoc);
+        var seen = EnsureScratch(ref Scratch.PatternSeen, reader.MaxDoc);
+        var docIds = EnsureScratch(ref Scratch.PatternDocIds, reader.MaxDoc);
         int docCount = 0;
         int docBase = reader.DocBase;
         try
@@ -199,7 +199,7 @@ public sealed partial class IndexSearcher
                         score += ScoreTerm(
                             f1, f2, f3, clauseTfs[i], docLength, query.Field);
                     }
-                    if (Math.Abs(boost - 1.0f) > 1e-6f) score *= boost;
+                    score *= boost;
                     collector.Collect(docBase + docId, ApplyFieldBoost(fieldBoosts, docId, score));
                 }
             }
@@ -222,54 +222,39 @@ public sealed partial class IndexSearcher
                 return false;
         }
 
-        var seen = EnsureScratch(ref t_patternSeen, reader.MaxDoc);
-        var docIds = EnsureScratch(ref t_patternDocIds, reader.MaxDoc);
+        var scores = EnsureScratch(ref Scratch.PatternScores, reader.MaxDoc);
+        var seen = EnsureScratch(ref Scratch.PatternSeen, reader.MaxDoc);
+        var docIds = EnsureScratch(ref Scratch.PatternDocIds, reader.MaxDoc);
         int docCount = 0;
-        int docBase = reader.DocBase;
         reader.TryGetFieldBoosts(query.Field, out var fieldBoosts);
-        bool hasDeletions = reader.HasDeletions;
         float avgDocLength = Stats.GetAvgFieldLength(query.Field);
         var fieldLengths = reader.GetFieldLengthsForQuery(query.Field);
-        float boost = query.Boost;
 
         try
         {
+            // Every word that a document has adds to its score, as in a near query, so their order does not matter.
             foreach (var clause in query.Clauses)
             {
                 var termQuery = (SpanTermQuery)clause;
                 var qualifiedTerm = termQuery.CachedQualifiedTerm ??= string.Concat(termQuery.Field, "\x00", termQuery.Term);
                 using var postings = reader.GetPostingsEnum(qualifiedTerm);
+                if (postings.IsExhausted)
+                    continue;
                 int docFreq = globalDFs.GetValueOrDefault((termQuery.Field, termQuery.Term), postings.DocFreq);
                 long collectionFreq = RequiresCollectionStatistics(query.Field)
                     ? GetGlobalCollectionFreq(qualifiedTerm)
                     : 0;
                 var (f1, f2, f3) = ComputeTermFactors(docFreq, avgDocLength, collectionFreq, query.Field);
-
-                while (postings.MoveNextUnchecked(out int docId, out int frequency))
-                {
-                    if ((hasDeletions && !reader.IsLive(docId)) || seen[docId])
-                        continue;
-
-                    seen[docId] = true;
-                    docIds[docCount++] = docId;
-                    int docLength = fieldLengths is not null && (uint)docId < (uint)fieldLengths.Value.Length
-                        ? fieldLengths.Value.Span[docId] : 1;
-                    float score = ScoreTerm(
-                        f1, f2, f3, frequency, docLength, query.Field);
-                    if (Math.Abs(boost - 1.0f) > 1e-6f) score *= boost;
-                    collector.Collect(docBase + docId, ApplyFieldBoost(fieldBoosts, docId, score));
-                }
+                AccumulatePostingsScores(reader, postings, f1, f2, f3, query.Field,
+                    fieldLengths, fieldBoosts, query.Boost, scores, seen, docIds, ref docCount);
             }
 
+            CollectAccumulatedScores(scores, docIds, docCount, reader.DocBase, ref collector);
             return true;
         }
         finally
         {
-            for (int i = 0; i < docCount; i++)
-            {
-                seen[docIds[i]] = false;
-                docIds[i] = 0;
-            }
+            ClearAccumulatedScores(scores, seen, docIds, docCount);
         }
     }
 

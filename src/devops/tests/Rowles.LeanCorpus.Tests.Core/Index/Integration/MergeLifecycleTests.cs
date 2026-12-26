@@ -104,9 +104,116 @@ public sealed class MergeLifecycleTests : IClassFixture<TestDirectoryFixture>
 
         writer.MergeCts.Cancel();
 
-        Assert.ThrowsAny<OperationCanceledException>(() => writer.ForceMerge(1));
+        Assert.Throws<ObjectDisposedException>(() => writer.ForceMerge(1));
         AssertPhysicalSegmentsMatchLatestCommit(path);
         Assert.Equal(Expected(2 * BatchSize), Ids(path));
+    }
+
+    [Theory(DisplayName = "Merge Lifecycle: Closing Stops A Merge That The Caller Is Waiting For")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Dispose_StopsForegroundMergeAndImport(bool import)
+    {
+        string path = SubDir($"foreground-dispose-{import}");
+        string source = SubDir($"foreground-dispose-source-{import}");
+        using var sourceDirectory = new MMapDirectory(source);
+        using (var sourceWriter = new IndexWriter(sourceDirectory, Config(NoMergePolicy.Instance)))
+            Seed(sourceWriter, batches: 1);
+        using var directory = new MMapDirectory(path);
+        var writer = new IndexWriter(directory, Config(NoMergePolicy.Instance));
+        using var blocked = new ManualResetEventSlim();
+        Seed(writer, batches: 2);
+        // Stand-in for a long merge: only closing the writer ends it early.
+        using var hooks = new WriterTestHooks(writer);
+        hooks.MergeCheckpoint = _ =>
+        {
+            if (blocked.IsSet)
+                return;
+            blocked.Set();
+            writer.MergeCts.Token.WaitHandle.WaitOne(TimeSpan.FromSeconds(6));
+        };
+
+        var merging = Task.Run(() =>
+        {
+            if (import)
+                writer.AddIndexes(sourceDirectory);
+            else
+                writer.ForceMerge(1);
+        }, TestContext.Current.CancellationToken);
+        Assert.True(blocked.Wait(TimeSpan.FromSeconds(10)));
+        var stopwatch = Stopwatch.StartNew();
+        writer.Dispose();
+        stopwatch.Stop();
+
+        Assert.True(stopwatch.Elapsed < DisposeBudget, $"Dispose took {stopwatch.Elapsed.TotalMilliseconds:F0} ms.");
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => merging);
+        AssertPhysicalSegmentsMatchLatestCommit(path);
+        Assert.Equal(Expected(2 * BatchSize), Ids(path));
+    }
+
+    [Theory(DisplayName = "Merge Lifecycle: Metrics That Throw Do Not Lose A Finished Merge")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void MetricsThatThrow_DoNotLoseTheMerge(bool cancelled)
+    {
+        string path = SubDir($"metrics-throw-{cancelled}");
+        var config = Config(new TieredMergePolicy(2));
+        config.Metrics = new ThrowingMergeMetrics(cancelled ? new OperationCanceledException("metrics") : new InvalidOperationException("metrics"));
+        using (var directory = new MMapDirectory(path))
+        using (var writer = new IndexWriter(directory, config))
+        {
+            Seed(writer, batches: 2);
+            writer.WaitForMerges(TestContext.Current.CancellationToken);
+            Assert.Single(writer.CommittedSegments);
+            writer.AddDocument(Doc(2 * BatchSize));
+            writer.Commit();
+            writer.ForceMerge(1);
+        }
+
+        AssertPhysicalSegmentsMatchLatestCommit(path);
+        Assert.Equal(Expected(2 * BatchSize + 1), Ids(path));
+    }
+
+    [Fact(DisplayName = "Merge Lifecycle: Long Passes Over Columns, Files And Vectors Can Be Cancelled")]
+    public void LongPasses_CheckForCancellation()
+    {
+        string path = SubDir("long-passes");
+        using var directory = new MMapDirectory(path);
+        using var writer = new IndexWriter(directory, Config(NoMergePolicy.Instance));
+        const int documents = 1_500;
+        for (int i = 0; i < 2 * documents; i++)
+        {
+            var document = Doc(i);
+            document.Add(new NumericField("price", i));
+            document.Add(new StringField("kind", $"kind{i % 5}", stored: false, boost: 1f, StringDocValues.Sorted));
+            document.Add(new VectorField("vector", new ReadOnlyMemory<float>([1f, i, 2f])));
+            writer.AddDocument(document);
+            if ((i + 1) % documents == 0)
+                writer.Commit();
+        }
+
+        var reached = new Dictionary<string, int>(StringComparer.Ordinal);
+        using var hooks = new WriterTestHooks(writer);
+        hooks.MergeCheckpoint = stage => reached[stage] = reached.GetValueOrDefault(stage) + 1;
+        writer.ForceMerge(1);
+
+        // Two sources with three kinds of payload each, then one check for each 1,024 of 3,000 documents.
+        Assert.True(reached["stored"] >= 1 + 6 + 2, $"stored: {reached["stored"]}");
+        int columnFiles = Directory.GetFiles(path, $"{writer.CommittedSegments.Single().SegmentId}.dv*").Length;
+        Assert.True(columnFiles >= 3, $"{columnFiles} column files");
+        Assert.True(reached["doc-values"] >= 1 + 3 + columnFiles, $"doc-values: {reached["doc-values"]}");
+        Assert.True(reached["vectors"] >= 1 + 2, $"vectors: {reached["vectors"]}");
+    }
+
+    private sealed class ThrowingMergeMetrics(Exception failure) : IMetricsCollector
+    {
+        public void RecordSearchLatency(TimeSpan elapsed) { }
+        public void RecordCacheHit() { }
+        public void RecordCacheMiss() { }
+        public void RecordFlush(TimeSpan elapsed) { }
+        public void RecordCommit(TimeSpan elapsed) { }
+        public void RecordMerge(TimeSpan elapsed, int segmentsMerged) => throw failure;
+        public MetricsSnapshot GetSnapshot() => NullMetricsCollector.Instance.GetSnapshot();
     }
 
     [Fact(DisplayName = "Merge Lifecycle: WaitForMerges Returns Once Running Merges Finish")]

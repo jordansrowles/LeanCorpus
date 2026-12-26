@@ -20,12 +20,19 @@ internal static class PhoneticEncoding
         }
 
         var source = scratch[..compactLength];
+        bool startsWithWh = false;
         if (source.Length >= 2 && source[0] is 'K' or 'G' or 'P' && source[1] == 'N')
             source = source[1..];
         else if (source.Length >= 2 && source[0] == 'A' && source[1] == 'E')
             source = source[1..];
         else if (source.Length >= 2 && source[0] == 'W' && source[1] == 'R')
             source = source[1..];
+        else if (source.Length >= 2 && source[0] == 'W' && source[1] == 'H')
+        {
+            source = source[1..];
+            source[0] = 'W';
+            startsWithWh = true;
+        }
         else if (source.Length > 0 && source[0] == 'X')
             source[0] = 'S';
 
@@ -54,7 +61,8 @@ internal static class PhoneticEncoding
                 case 'C':
                     if (next == 'H')
                     {
-                        builder.Append('X');
+                        // As in "school" and "church".
+                        builder.Append(previous == 'S' ? 'K' : 'X');
                         i++;
                     }
                     else if (next == 'I' && next2 == 'A')
@@ -64,8 +72,9 @@ internal static class PhoneticEncoding
                     }
                     else if (next is 'I' or 'E' or 'Y')
                     {
-                        builder.Append('S');
-                        i++;
+                        // Silent in "science".
+                        if (previous != 'S')
+                            builder.Append('S');
                     }
                     else
                     {
@@ -76,7 +85,7 @@ internal static class PhoneticEncoding
                     if (next == 'G' && next2 is 'E' or 'I' or 'Y')
                     {
                         builder.Append('J');
-                        i += 2;
+                        i++;
                     }
                     else
                     {
@@ -94,10 +103,9 @@ internal static class PhoneticEncoding
                 case 'G':
                     if (next == 'H')
                     {
-                        if (i + 2 < source.Length && !"AEIOU".Contains(next2))
-                        {
+                        // Sounded in "ghost", silent in "night" and "high".
+                        if ("AEIOU".Contains(next2))
                             builder.Append('K');
-                        }
                         i++;
                     }
                     else if (next == 'N')
@@ -108,7 +116,6 @@ internal static class PhoneticEncoding
                     else if (next is 'E' or 'I' or 'Y')
                     {
                         builder.Append('J');
-                        i++;
                     }
                     else
                     {
@@ -172,7 +179,7 @@ internal static class PhoneticEncoding
                     break;
                 case 'W':
                 case 'Y':
-                    if ("AEIOU".Contains(next))
+                    if ("AEIOU".Contains(next) || (i == 0 && startsWithWh))
                         builder.Append(c);
                     break;
                 case 'X':

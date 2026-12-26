@@ -6,7 +6,7 @@
 
 **Branches**
 
-![Live](https://img.shields.io/badge/Live-4.3.0-512BD4) ![Main](https://img.shields.io/badge/Main-4.3.0-512BD4) ![vNext](https://img.shields.io/badge/vNext-5.0.0-512BD4)
+![Live](https://img.shields.io/badge/Live-4.4.0-512BD4) ![Main](https://img.shields.io/badge/Main-4.4.0-512BD4) ![vNext](https://img.shields.io/badge/vNext-5.0.0-512BD4)
 
 LeanCorpus is an embeddable, segment-centric full-text search engine for modern .NET. It provides indexing, search, vector retrieval, typed mapping, optional compression and observability without requiring a separate search service.
 

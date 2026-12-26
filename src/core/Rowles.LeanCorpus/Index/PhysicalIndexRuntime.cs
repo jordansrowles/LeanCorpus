@@ -96,9 +96,10 @@ internal sealed class PhysicalIndexRuntime : IDisposable, IAsyncDisposable, ILif
 
     internal PhysicalSearcherLease AcquireSearcherUnderOperation(OperationLease operation)
     {
-        ValidateOperation(operation);
         lock (_gate)
         {
+            // An operation leaves under this lock, so one that is still held here keeps the runtime open.
+            ValidateOperation(operation);
             if (_state is not (PhysicalIndexRuntimeState.Open or PhysicalIndexRuntimeState.Quiescing))
                 throw new ObjectDisposedException(nameof(PhysicalIndexRuntime));
             var lease = _searchers.AcquireLease();
@@ -186,8 +187,7 @@ internal sealed class PhysicalIndexRuntime : IDisposable, IAsyncDisposable, ILif
             {
                 _state = PhysicalIndexRuntimeState.Quiescing;
                 _closeStarted = DateTimeOffset.UtcNow;
-                if (_activeOperations == 0) _operationsDrained.TrySetResult();
-                if (_activeSearcherLeases == 0) _searchersDrained.TrySetResult();
+                SignalDrained();
                 startClose = true;
             }
         }
@@ -218,9 +218,21 @@ internal sealed class PhysicalIndexRuntime : IDisposable, IAsyncDisposable, ILif
         lock (_gate)
         {
             _activeOperations--;
-            if (_activeOperations == 0 && _state != PhysicalIndexRuntimeState.Open)
-                _operationsDrained.TrySetResult();
+            SignalDrained();
         }
+    }
+
+    /// <summary>
+    /// Lets a close go on once nothing is held. Call under the lock. An admitted operation can still take searchers, so
+    /// no searchers being held means nothing until the last operation has ended.
+    /// </summary>
+    private void SignalDrained()
+    {
+        if (_state == PhysicalIndexRuntimeState.Open || _activeOperations != 0)
+            return;
+        _operationsDrained.TrySetResult();
+        if (_activeSearcherLeases == 0)
+            _searchersDrained.TrySetResult();
     }
 
     private void ValidateOperation(OperationLease operation)
@@ -242,8 +254,7 @@ internal sealed class PhysicalIndexRuntime : IDisposable, IAsyncDisposable, ILif
             lock (_gate)
             {
                 _activeSearcherLeases--;
-                if (_activeSearcherLeases == 0 && _state != PhysicalIndexRuntimeState.Open)
-                    _searchersDrained.TrySetResult();
+                SignalDrained();
             }
         }
     }

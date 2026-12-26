@@ -43,6 +43,20 @@ public sealed class RankingProfilesAndRulesTests : IDisposable
         Assert.Equal(2, result.TopDocs.TotalHits);
     }
 
+    [Theory]
+    [InlineData(int.MaxValue, "high", "low", "medium")]
+    [InlineData(4, "high", "low", "medium")]
+    [InlineData(3, "high", "low", "medium")]
+    [InlineData(2, "high", "medium", "low")]
+    [InlineData(1, "medium", "high", "low")]
+    public void Pins_PastTheEndMoveUpWithoutTakingRoom(int position, params string[] expected)
+    {
+        using var searcher = CreateSearcher();
+        var rule = new QueryRule("curated", 10, new QueryRuleMatch("quick"), [new PinQueryRuleAction(new Dictionary<int, int> { [2] = position })]);
+        var result = searcher.Search(new RankingSearchRequest(new TermQuery("body", "quick"), int.MaxValue, new RankingProfile("web", "1"), new QueryRuleSet([rule]), new RankingRequestContext("quick")));
+        Assert.Equal(expected, Ids(searcher, result));
+    }
+
     [Fact]
     public void Pipeline_AppliesNumericFunctionWithinCandidateBudget()
     {

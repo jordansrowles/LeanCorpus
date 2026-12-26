@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Document.Fields;
 using Rowles.LeanCorpus.Index.Indexer;
@@ -43,6 +44,11 @@ public sealed class SortedSearchReferenceTests : IClassFixture<TestDirectoryFixt
         .. Both(static down => Whole(SortField.SortedInt64("wholes", SortValueSelector.Max, down), static item => item.Wholes)),
         .. Both(static down => Whole(SortField.Int64("mixedWhole", down), static item => item.MixedWhole)),
         .. Both(static down => Whole(SortField.Int64("storedWhole", down), static item => item.StoredWhole)),
+        .. Both(static down => Number(SortField.Numeric("whole", down), static item => [.. item.Whole.Select(static value => (double)value)])),
+        .. Both(static down => Number(SortField.Numeric("mixedWhole", down), static item => [.. item.MixedWhole.Select(static value => (double)value)])),
+        .. Both(static down => Number(SortField.SortedNumeric("wholes", SortValueSelector.Min, down), static item => [.. item.Wholes.Select(static value => (double)value)])),
+        .. Both(static down => Number(SortField.SortedNumeric("wholes", SortValueSelector.Max, down), static item => [.. item.Wholes.Select(static value => (double)value)])),
+        .. Both(static down => Text(SortField.String("bytes", down), static item => item.Bytes)),
         .. Both(static down => Text(SortField.String("name", down), static item => item.Name)),
         .. Both(static down => Text(new SortField(SortFieldType.String, "names", down), static item => item.Names)),
         .. Both(static down => Text(new SortField(SortFieldType.String, "names", down, SortValueSelector.Max), static item => item.Names)),
@@ -141,6 +147,32 @@ public sealed class SortedSearchReferenceTests : IClassFixture<TestDirectoryFixt
         OldIndexFormat.RemoveFileRecords(index.Path);
         using var old = new IndexSearcher(index.Directory);
         Assert.Equal(trustworthy, old.Search(query, 5, field).IsPartial);
+
+        // Migration records the versions, which must not make an order trusted that was not before.
+        foreach (string norms in Directory.GetFiles(index.Path, "*.nrm"))
+            OldIndexFormat.SetFormatVersion(norms, CodecConstants.NormsVersion - 1);
+        var migration = IndexCodecMigrator.Migrate(index.Directory, new IndexCodecMigrationOptions { DryRun = false });
+        Assert.True(migration.Succeeded, string.Join("; ", migration.Issues.Select(static issue => issue.Message)));
+        using var migrated = new IndexSearcher(index.Directory);
+        Assert.All(migrated.GetSegmentReaders(), static reader => Assert.True(reader.Info.HasFormatVersions));
+        Assert.Equal(trustworthy, migrated.Search(query, 5, field).IsPartial);
+    }
+
+    [Fact(DisplayName = "Sorting: Segments from before 4.4 that ignored whole numbers give the right answers")]
+    public void SegmentsFromBefore44ThatIgnoredWholeNumbers_GiveTheRightAnswers()
+    {
+        // Earlier versions kept such documents as they came, and still called that the order of the numbers.
+        using var index = new SortedIndex(_fixture, segments: 3, new IndexSort(SortField.Numeric("absent")));
+        OldIndexFormat.RemoveMetadataChecksums(index.Path);
+        foreach (string file in Directory.GetFiles(index.Path, "*.seg"))
+        {
+            string segment = File.ReadAllText(file);
+            string changed = segment.Replace("Numeric:absent:False", "Numeric:mixedWhole:False", StringComparison.Ordinal);
+            Assert.NotEqual(segment, changed);
+            File.WriteAllText(file, changed);
+        }
+
+        index.CheckOrders([[SingleOrders.Single(static order => order.Field is { FieldName: "mixedWhole", Type: SortFieldType.Numeric, Descending: false })]]);
     }
 
     [Fact(DisplayName = "Sorting: Segments from before 4.3 in another order give the right answers")]
@@ -279,7 +311,7 @@ public sealed class SortedSearchReferenceTests : IClassFixture<TestDirectoryFixt
     private sealed record Item(
         int Id, int Stones, double[] Number, double[] Numbers, double[] MixedNumber, double[] StoredNumber,
         long[] Whole, long[] Wholes, long[] MixedWhole, long[] StoredWhole,
-        string[] Name, string[] Names, string[] MixedName, string[] StoredName,
+        string[] Name, string[] Names, string[] MixedName, string[] StoredName, string[] Bytes,
         (float X, float Y)[] Places, (float X, float Y)[] Spots);
 
     #endregion
@@ -413,6 +445,7 @@ public sealed class SortedSearchReferenceTests : IClassFixture<TestDirectoryFixt
                 Add(Some(3, Text), static value => new StringField("names", value)),
                 mixedName,
                 Add(Some(1, Text), static value => new StoredField("storedName", value)),
+                Add(Some(1, Text), static value => new BinaryField("bytes", Encoding.UTF8.GetBytes(value))),
                 Add(Some(2, () => (random.Next(-360, 361) / 2f, random.Next(-90, 91) / 1.5f)), static value => new GeoPointField("place", value.Item2, value.Item1)),
                 Add(Some(2, () => (random.Next(-20, 20) / 4f, random.Next(-20, 20) / 4f)), static value => new XYPointField("spot", value.Item1, value.Item2)));
             _items.Add(id, item);

@@ -82,7 +82,7 @@ public sealed class CharFilterResult
         if (matchIndex < 0)
             return new CharFilterResult(input);
 
-        var builder = new CharFilterResultBuilder(input.Length);
+        var builder = new CharFilterResultBuilder(input);
         int sourceOffset = 0;
         while (matchIndex >= 0)
         {

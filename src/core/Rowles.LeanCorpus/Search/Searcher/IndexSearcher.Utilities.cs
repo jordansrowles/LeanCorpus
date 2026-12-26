@@ -319,176 +319,6 @@ public sealed partial class IndexSearcher
         return strategy;
     }
 
-    /// <summary>
-    /// Returns the top-N terms with the given prefix for auto-complete / suggest,
-    /// ranked by global document frequency descending.
-    /// </summary>
-    /// <param name="prefix">Term prefix to complete (e.g. "hel" → "hello", "help").</param>
-    /// <param name="field">Field to scan.</param>
-    /// <param name="topN">Maximum number of suggestions to return.</param>
-    public IReadOnlyList<(string Term, int DocFreq)> Suggest(string prefix, string field, int topN)
-        => SuggestCore(prefix, field, topN, allowedDocIds: null);
-
-    /// <summary>
-    /// Analyses the input and returns prefix completions, optionally restricted to
-    /// documents matching a context query.
-    /// </summary>
-    public IReadOnlyList<(string Term, int DocFreq)> Suggest(
-        string input,
-        string field,
-        int topN,
-        IAnalyser analyser,
-        Query? contextFilter = null)
-    {
-        ArgumentNullException.ThrowIfNull(analyser);
-        var tokens = AnalyseSuggestionInput(input, analyser);
-        if (tokens.Count == 0)
-            return [];
-
-        HashSet<int>? allowedDocIds = null;
-        if (contextFilter is not null)
-        {
-            var contextResults = Search(contextFilter, int.MaxValue);
-            allowedDocIds = new HashSet<int>(contextResults.ScoreDocs.Length);
-            foreach (var scoreDoc in contextResults.ScoreDocs)
-                allowedDocIds.Add(scoreDoc.DocId);
-            if (allowedDocIds.Count == 0)
-                return [];
-        }
-
-        return SuggestCore(tokens[^1], field, topN, allowedDocIds);
-    }
-
-    /// <summary>Returns phrase-context completions for analysed free text.</summary>
-    public IReadOnlyList<(string Term, int DocFreq)> SuggestNext(
-        string input,
-        string field,
-        int topN,
-        IAnalyser analyser)
-    {
-        ArgumentNullException.ThrowIfNull(analyser);
-        if (topN <= 0)
-            return [];
-
-        var tokens = AnalyseSuggestionInput(input, analyser);
-        if (tokens.Count == 0)
-            return [];
-
-        bool startsNewTerm = input.Length > 0 && char.IsWhiteSpace(input[^1]);
-        string prefix = startsNewTerm ? string.Empty : tokens[^1];
-        int contextCount = startsNewTerm ? tokens.Count : tokens.Count - 1;
-        var candidates = SuggestCore(prefix, field, (int)Math.Clamp(topN * 8L, 64, int.MaxValue), allowedDocIds: null);
-        if (contextCount == 0)
-        {
-            if (candidates.Count <= topN)
-                return candidates;
-            var prefixResults = new (string Term, int DocFreq)[topN];
-            for (int i = 0; i < topN; i++)
-                prefixResults[i] = candidates[i];
-            return prefixResults;
-        }
-
-        var ranked = new List<(string Term, int DocFreq)>(candidates.Count);
-        var phraseTerms = new string[contextCount + 1];
-        for (int i = 0; i < contextCount; i++)
-            phraseTerms[i] = tokens[i];
-
-        foreach (var candidate in candidates)
-        {
-            phraseTerms[^1] = candidate.Term;
-            int phraseHits = Count(new PhraseQuery(field, phraseTerms.ToArray()));
-            if (phraseHits > 0)
-                ranked.Add((candidate.Term, phraseHits));
-        }
-
-        ranked.Sort(static (left, right) =>
-        {
-            int frequency = right.DocFreq.CompareTo(left.DocFreq);
-            return frequency != 0
-                ? frequency
-                : string.CompareOrdinal(left.Term, right.Term);
-        });
-        if (ranked.Count > topN)
-            ranked.RemoveRange(topN, ranked.Count - topN);
-        return ranked;
-    }
-
-    private IReadOnlyList<(string Term, int DocFreq)> SuggestCore(
-        string prefix,
-        string field,
-        int topN,
-        HashSet<int>? allowedDocIds)
-    {
-        if (topN <= 0 || _readers.Count == 0)
-            return [];
-
-        var qualifiedPrefix = $"{field}\x00{prefix}";
-        // Accumulate (term → total docFreq) across all segments
-        var termFreqs = new Dictionary<string, int>(StringComparer.Ordinal);
-
-        foreach (var reader in _readers)
-        {
-            var matchingTerms = reader.GetTermsWithPrefix(qualifiedPrefix);
-            foreach (var (qualifiedTerm, _) in matchingTerms)
-            {
-                using var postings = reader.GetPostingsEnum(qualifiedTerm);
-                if (postings.IsExhausted) continue;
-                var bare = qualifiedTerm.AsSpan(field.Length + 1).ToString();
-                int frequency = postings.DocFreq;
-                if (allowedDocIds is not null || reader.HasDeletions)
-                {
-                    frequency = 0;
-                    while (postings.MoveNextUnchecked(out int docId, out _))
-                    {
-                        if (reader.IsLive(docId)
-                            && (allowedDocIds is null || allowedDocIds.Contains(reader.DocBase + docId)))
-                        {
-                            frequency++;
-                        }
-                    }
-                    if (frequency == 0)
-                        continue;
-                }
-                termFreqs.TryGetValue(bare, out int existing);
-                termFreqs[bare] = existing + frequency;
-            }
-        }
-
-        if (termFreqs.Count == 0) return [];
-
-        // Manual sort + range avoids LINQ OrderByDescending().Take() allocation
-        var result = new List<(string, int)>(termFreqs.Count);
-        foreach (var kv in termFreqs)
-            result.Add((kv.Key, kv.Value));
-        result.Sort(static (a, b) =>
-        {
-            int frequency = b.Item2.CompareTo(a.Item2);
-            return frequency != 0 ? frequency : string.CompareOrdinal(a.Item1, b.Item1);
-        });
-        if (result.Count > topN)
-            result.RemoveRange(topN, result.Count - topN);
-        return result;
-    }
-
-    private static List<string> AnalyseSuggestionInput(string input, IAnalyser analyser)
-    {
-        var tokens = new List<string>();
-        analyser.Analyse(input.AsSpan(), new SuggestionTokenSink(tokens));
-        return tokens;
-    }
-
-    private sealed class SuggestionTokenSink(List<string> tokens) : ISpanTokenSink
-    {
-        public void Add(
-            ReadOnlySpan<char> text,
-            int startOffset,
-            int endOffset,
-            string type = Token.DefaultType,
-            int positionIncrement = 1,
-            byte[]? payload = null)
-            => tokens.Add(text.ToString());
-    }
-
     /// <summary>Executes a query and returns both top-N results and facet counts for the specified fields.</summary>
     public (TopDocs Results, IReadOnlyList<FacetResult> Facets) SearchWithFacets(
         Query query, int topN, params string[] facetFields)
@@ -661,9 +491,10 @@ public sealed partial class IndexSearcher
         return Search(new MoreLikeThisQuery(docId, fields, parameters), topN);
     }
 
-    internal TopDocs ExecuteMoreLikeThis(MoreLikeThisQuery mlt, int topN, ISideCollector? sideCollector = null)
+    internal TopDocs ExecuteMoreLikeThis(MoreLikeThisQuery mlt, int topN, ISideCollector? sideCollector = null, SearchStop? stop = null)
     {
-        var p = mlt.Parameters;
+        if (_sharedRankings.Value?.Similar.TryGetValue(mlt, out var shared) == true)
+            return shared.Terms.Length == 0 ? TopDocs.Empty : SearchSimilar(shared.Terms, shared.Source);
 
         // The cache holds term extraction only; the query is always built by one routine, so a
         // warm search runs exactly the query a cold search would.
@@ -676,9 +507,14 @@ public sealed partial class IndexSearcher
             StoreMoreLikeThisTerms(cacheKey, terms);
         }
 
-        var query = BuildMoreLikeThisQuery(terms, p.BoostByScore);
-        query.Boost = mlt.Boost;
-        return SearchMoreLikeThis(query, mlt.DocId, topN, sideCollector);
+        return SearchSimilar(terms, mlt.DocId);
+
+        TopDocs SearchSimilar((string Field, string Term, float Score)[] similar, int source)
+        {
+            var query = BuildMoreLikeThisQuery(similar, mlt.Parameters.BoostByScore);
+            query.Boost = mlt.Boost;
+            return SearchMoreLikeThis(query, source, topN, sideCollector, stop);
+        }
     }
 
     /// <summary>Gets the cached term extraction for <paramref name="mlt"/>, if any. For tests.</summary>
@@ -692,11 +528,16 @@ public sealed partial class IndexSearcher
 
     /// <summary>Extracts candidates using exact global DF, in ascending score order.</summary>
     internal (string Field, string Term, float Score)[] ExtractMoreLikeThisTerms(MoreLikeThisQuery mlt)
+        => ExtractMoreLikeThisTerms(mlt, mlt.DocId, _totalDocCount, GetMoreLikeThisDocFreq);
+
+    /// <summary>Extracts candidates from one of this index's documents, with the counts of every index searched.</summary>
+    internal (string Field, string Term, float Score)[] ExtractMoreLikeThisTerms(
+        MoreLikeThisQuery mlt, int docId, int totalDocCount, Func<string, int> getDocFreq)
     {
         var p = mlt.Parameters;
-        int readerIdx = ResolveReaderIndex(mlt.DocId);
+        int readerIdx = ResolveReaderIndex(docId);
         var reader = _readers[readerIdx];
-        int localDocId = mlt.DocId - _docBases[readerIdx];
+        int localDocId = docId - _docBases[readerIdx];
 
         // Bounded min-heap (priority = score). We keep the smallest score at the
         // top so we can evict the weakest candidate when the heap exceeds MaxQueryTerms.
@@ -734,10 +575,10 @@ public sealed partial class IndexSearcher
                     buf[fieldLen] = '\0';
                     entry.Term.AsSpan().CopyTo(buf.AsSpan(fieldLen + 1));
                     string qtStr = new string(buf, 0, qtLen);
-                    int docFreq = GetMoreLikeThisDocFreq(qtStr);
+                    int docFreq = getDocFreq(qtStr);
                     if (docFreq < p.MinDocFreq || docFreq > p.MaxDocFreq) continue;
 
-                    float idf = MathF.Log((float)_totalDocCount / (docFreq + 1));
+                    float idf = MathF.Log((float)totalDocCount / (docFreq + 1));
                     float score = tf * idf;
                     EnqueueCandidate(heap, capacity, score, field, entry.Term);
                 }
@@ -764,7 +605,7 @@ public sealed partial class IndexSearcher
         return terms;
     }
 
-    private int GetMoreLikeThisDocFreq(string qualifiedTerm)
+    internal int GetMoreLikeThisDocFreq(string qualifiedTerm)
         => qualifiedTerm.Length > MltDocFreqCacheMaximumTermLength
             ? ComputeMoreLikeThisDocFreq(qualifiedTerm)
             : _mltDocFreqCache.GetOrAdd(qualifiedTerm, this, static (term, searcher) =>
@@ -820,13 +661,13 @@ public sealed partial class IndexSearcher
     }
 
     /// <summary>Runs the MoreLikeThis query and removes the source document from the results.</summary>
-    private TopDocs SearchMoreLikeThis(BooleanQuery query, int sourceDocId, int topN, ISideCollector? sideCollector)
+    private TopDocs SearchMoreLikeThis(BooleanQuery query, int sourceDocId, int topN, ISideCollector? sideCollector, SearchStop? stop)
     {
         // Count the source match independently of the competitive heap. The exhaustive side
         // collector also prevents WAND from skipping matches needed for an exact TotalHits.
         var excluding = new ExcludingSideCollector(sideCollector, sourceDocId);
         int candidates = topN < _totalDocCount ? topN + 1 : topN;
-        var results = SearchCore(query, candidates, excluding);
+        var results = SearchCore(query, candidates, excluding, stop);
 
         // Exclude the source document from results.
         var scoreDocs = results.ScoreDocs;
@@ -1233,20 +1074,14 @@ public sealed partial class IndexSearcher
 
             foreach (string field in fields)
             {
-                bool hasSorted = false;
-                bool hasSortedSet = false;
-                bool hasSortedOnly = false;
-                bool hasSortedSetOnly = false;
+                bool hasColumn = false;
                 bool fieldPresent = false;
                 string? incompatibleSegment = null;
                 foreach (var reader in readers)
                 {
                     bool readerHasSorted = reader.GetSortedDocValueTermsView(field) is not null;
                     bool readerHasSortedSet = reader.GetSortedSetDocValueTermsView(field) is not null;
-                    hasSorted |= readerHasSorted;
-                    hasSortedSet |= readerHasSortedSet;
-                    hasSortedOnly |= readerHasSorted && !readerHasSortedSet;
-                    hasSortedSetOnly |= readerHasSortedSet && !readerHasSorted;
+                    hasColumn |= readerHasSorted || readerHasSortedSet;
                     bool readerHasBinary = reader.HasBinaryDocValues(field);
                     bool readerHasField = reader.Info.FieldNames.Contains(field, StringComparer.Ordinal);
                     fieldPresent |= readerHasField;
@@ -1256,24 +1091,36 @@ public sealed partial class IndexSearcher
                     }
                 }
 
-                if (hasSortedOnly && hasSortedSetOnly)
-                    throw new InvalidOperationException($"Facet field '{field}' has incompatible Sorted and SortedSet DocValues representations across segments.");
                 if (incompatibleSegment is not null)
                     throw new InvalidOperationException(
                         $"Facet field '{field}' requires Sorted or SortedSet DocValues; segment '{incompatibleSegment}' contains an incompatible representation.");
-                if (!hasSorted && !hasSortedSet && fieldPresent)
+                if (!hasColumn && fieldPresent)
                     throw new InvalidOperationException($"Facet field '{field}' requires Sorted or SortedSet DocValues.");
 
-                bool sortedSet = hasSortedSet && !hasSortedOnly;
-                var sourceTerms = new IReadOnlyList<string>[readers.Count];
+                // Which columns exist can differ between segments, and between the documents of a merged one. A document
+                // is read from the set when it has values there, and otherwise from the single-value column.
+                var sourceTerms = new List<IReadOnlyList<string>>(readers.Count);
+                var setSources = new int[readers.Count];
+                var singleSources = new int[readers.Count];
                 for (int i = 0; i < readers.Count; i++)
                 {
-                    sourceTerms[i] = (sortedSet
-                        ? readers[i].GetSortedSetDocValueTermsView(field)
-                        : readers[i].GetSortedDocValueTermsView(field)) ?? Array.Empty<string>();
+                    setSources[i] = singleSources[i] = -1;
+                    if (readers[i].GetSortedSetDocValueTermsView(field) is { } setTerms)
+                    {
+                        setSources[i] = sourceTerms.Count;
+                        sourceTerms.Add(setTerms);
+                        if (!readers[i].HasSingleValuesOutsideSet(field))
+                            continue;
+                    }
+
+                    if (readers[i].GetSortedDocValueTermsView(field) is { } singleTerms)
+                    {
+                        singleSources[i] = sourceTerms.Count;
+                        sourceTerms.Add(singleTerms);
+                    }
                 }
 
-                var plan = new FlatFacetOrdinalPlan(field, sortedSet, OrdinalMap.Build(sourceTerms), hasSorted || hasSortedSet);
+                var plan = new FlatFacetOrdinalPlan(OrdinalMap.Build(sourceTerms), setSources, singleSources);
                 _flatOrdinalPlans.Add(field, plan);
                 for (int i = 0; i < _facetRequests.Length; i++)
                 {
@@ -1600,8 +1447,10 @@ public sealed partial class IndexSearcher
         {
             var plan = _flatOrdinalPlans[facetField];
             int readerIndex = _readerIndexes[reader];
+            int setSource = plan.SetSources[readerIndex];
+            int singleSource = plan.SingleSources[readerIndex];
             bool hasValue = false;
-            if (plan.SortedSet)
+            if (setSource >= 0)
             {
                 // Under the segment query pin the ordinals are read in place; otherwise the
                 // copying facade read is used.
@@ -1610,7 +1459,7 @@ public sealed partial class IndexSearcher
                     int lastOrdinal = -1;
                     foreach (int localOrdinal in pinnedOrdinals)
                     {
-                        int globalOrdinal = plan.OrdinalMap.GetGlobalOrdinal(readerIndex, localOrdinal);
+                        int globalOrdinal = plan.OrdinalMap.GetGlobalOrdinal(setSource, localOrdinal);
                         if (globalOrdinal != lastOrdinal)
                         {
                             _facetsCollector.CollectFlatDocumentOrdinal(requestIndex, globalOrdinal);
@@ -1624,7 +1473,7 @@ public sealed partial class IndexSearcher
                     int lastOrdinal = -1;
                     foreach (int localOrdinal in setOrdinals)
                     {
-                        int globalOrdinal = plan.OrdinalMap.GetGlobalOrdinal(readerIndex, localOrdinal);
+                        int globalOrdinal = plan.OrdinalMap.GetGlobalOrdinal(setSource, localOrdinal);
                         if (globalOrdinal != lastOrdinal)
                         {
                             _facetsCollector.CollectFlatDocumentOrdinal(requestIndex, globalOrdinal);
@@ -1634,9 +1483,10 @@ public sealed partial class IndexSearcher
                     }
                 }
             }
-            else if (!plan.SortedSet && reader.TryGetSortedDocOrdinal(facetField, localDocId, out int localOrdinal))
+
+            if (!hasValue && singleSource >= 0 && reader.TryGetSortedDocOrdinal(facetField, localDocId, out int singleOrdinal))
             {
-                int globalOrdinal = plan.OrdinalMap.GetGlobalOrdinal(readerIndex, localOrdinal);
+                int globalOrdinal = plan.OrdinalMap.GetGlobalOrdinal(singleSource, singleOrdinal);
                 _facetsCollector.CollectFlatDocumentOrdinal(requestIndex, globalOrdinal);
                 hasValue = true;
             }
@@ -1688,16 +1538,7 @@ public sealed partial class IndexSearcher
         public IReadOnlyList<FacetResult> GetResults(CancellationToken cancellationToken)
             => _facetsCollector.GetResults(cancellationToken);
 
-        private sealed class FlatFacetOrdinalPlan(
-            string field,
-            bool sortedSet,
-            OrdinalMap ordinalMap,
-            bool hasDocValues)
-        {
-            public string Field { get; } = field;
-            public bool SortedSet { get; } = sortedSet;
-            public OrdinalMap OrdinalMap { get; } = ordinalMap;
-            public bool HasDocValues { get; } = hasDocValues;
-        }
+        /// <summary>Where each segment's columns are in the ordinal map, or -1 when a column is not read.</summary>
+        private sealed record FlatFacetOrdinalPlan(OrdinalMap OrdinalMap, int[] SetSources, int[] SingleSources);
     }
 }
