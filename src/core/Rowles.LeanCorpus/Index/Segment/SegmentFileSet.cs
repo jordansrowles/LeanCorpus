@@ -140,9 +140,13 @@ internal sealed class SegmentFileSet
 
     /// <summary>Returns whether a physical name falls on a segment sidecar boundary.</summary>
     internal static bool IsOwnedFileName(string segmentId, string fileName)
-        => fileName.StartsWith(segmentId + ".", StringComparison.Ordinal)
-            || fileName.StartsWith(segmentId + "_v_", StringComparison.Ordinal)
-            || fileName.StartsWith(segmentId + "_gen_", StringComparison.Ordinal);
+    {
+        // Runs for every file and segment, so it builds no strings.
+        if (!fileName.StartsWith(segmentId, StringComparison.Ordinal))
+            return false;
+        ReadOnlySpan<char> rest = fileName.AsSpan(segmentId.Length);
+        return rest.StartsWith('.') || rest.StartsWith("_v_") || rest.StartsWith("_gen_");
+    }
 
     internal static bool IsOwnedByAnySegment(string fileName, IReadOnlySet<string> segmentIds)
     {
