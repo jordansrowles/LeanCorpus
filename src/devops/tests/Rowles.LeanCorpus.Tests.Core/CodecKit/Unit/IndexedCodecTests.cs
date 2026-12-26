@@ -35,22 +35,21 @@ public sealed class IndexedCodecTests : IDisposable
     //  Constructor
     // ═══════════════════════════════════════════════════
 
-    [Fact(DisplayName = "IndexedCodec: Constructor sets fields correctly (testable via EncodeHeader/Decode)")]
+    [Fact(DisplayName = "IndexedCodec: Uses the header codec and the cursor factory that it is given")]
     public void Constructor_SetsFields()
     {
         var codec = new IndexedCodec<int, string>(
             Codec.Int32LE,
-            (header, input) => $"header={header},len={input.Length}");
-
-        // EncodeHeader should write the header — this indirectly proves
-        // the header codec was stored.
-        var buffer = new ArrayBufferWriter<byte>();
+            (header, input) => $"header={header},next={input.ReadByte()}");
         var ctx = new CodecContext(CodecOptions.Default, CodecRegistry.Default);
+        var buffer = new ArrayBufferWriter<byte>();
         codec.EncodeHeader(42, buffer, ctx);
+        Assert.Equal([42, 0, 0, 0], buffer.WrittenSpan.ToArray());
 
-        byte[] headerBytes = buffer.WrittenSpan.ToArray();
-        Assert.Equal(4, headerBytes.Length);
-        Assert.Equal(42, BitConverter.ToInt32(headerBytes));
+        string path = Path.Combine(_dir, "fields.bin");
+        File.WriteAllBytes(path, [.. buffer.WrittenSpan, 7]);
+        using var input = new IndexInput(path);
+        Assert.Equal((42, "header=42,next=7"), codec.Decode(input, ctx));
     }
 
     // ═══════════════════════════════════════════════════
@@ -85,7 +84,7 @@ public sealed class IndexedCodecTests : IDisposable
 
         // VarUInt32 encoding of 300 is 2 bytes: 0xAC 0x02
         byte[] encoded = buffer.WrittenSpan.ToArray();
-        Assert.True(encoded.Length is 1 or 2);
+        Assert.Equal([0xAC, 0x02], encoded);
         Assert.Equal(300u, Codec.Decode(Codec.VarUInt32, encoded));
     }
 

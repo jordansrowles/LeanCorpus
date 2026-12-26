@@ -23,9 +23,9 @@ public sealed class CodecRegistryTests
     {
         var registry = CodecRegistry.Default;
 
-        Assert.NotNull(registry.GetChecksumProvider(ChecksumAlgorithms.Crc32));
-        Assert.NotNull(registry.GetChecksumProvider(ChecksumAlgorithms.XxHash32));
-        Assert.NotNull(registry.GetChecksumProvider(ChecksumAlgorithms.XxHash64));
+        Assert.IsType<Crc32Provider>(registry.GetChecksumProvider(ChecksumAlgorithms.Crc32));
+        Assert.IsType<XxHash32Provider>(registry.GetChecksumProvider(ChecksumAlgorithms.XxHash32));
+        Assert.IsType<XxHash64Provider>(registry.GetChecksumProvider(ChecksumAlgorithms.XxHash64));
     }
 
     [Fact(DisplayName = "Default is always the same instance")]

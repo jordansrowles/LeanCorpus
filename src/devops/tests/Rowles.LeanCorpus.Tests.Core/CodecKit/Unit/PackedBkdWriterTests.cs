@@ -496,4 +496,58 @@ public sealed class PackedBkdWriterTests
             _scope.Dispose();
         }
     }
+
+    [Theory(DisplayName = "Packed BKD cancellation at any time leaves either nothing or the whole file")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Writer_CancellationAtAnyTimeCleansOutput(bool forceSpill)
+    {
+        const int Points = 150_000;
+        const int Moments = 10;
+        string directory = PackedBkdTestSupport.CreateDirectory();
+        try
+        {
+            string path = Path.Combine(directory, "cancelled.pbkd");
+            using var buffer = CreateLargeBuffer(Points);
+            var watch = Stopwatch.StartNew();
+            Write(CancellationToken.None);
+            TimeSpan whole = watch.Elapsed;
+            byte[] expected = File.ReadAllBytes(path);
+            File.Delete(path);
+
+            for (int moment = 0; moment < Moments; moment++)
+            {
+                using var cancellation = new CancellationTokenSource();
+                if (moment == 0)
+                    cancellation.Cancel();
+                else
+                    cancellation.CancelAfter(whole * moment / Moments);
+
+                Exception? error = Record.Exception(() => Write(cancellation.Token));
+                if (error is null)
+                {
+                    Assert.NotEqual(0, moment);
+                    Assert.Equal([path], Directory.EnumerateFileSystemEntries(directory));
+                    Assert.Equal(expected, File.ReadAllBytes(path));
+                    File.Delete(path);
+                }
+                else
+                {
+                    Assert.IsAssignableFrom<OperationCanceledException>(error);
+                    Assert.Empty(Directory.EnumerateFileSystemEntries(directory));
+                }
+
+                Assert.Equal(Points, buffer.Count);
+            }
+
+            void Write(CancellationToken cancellationToken) => PackedBkdWriter.Write(
+                path,
+                new Dictionary<string, PackedBkdFieldBuffer> { ["location"] = buffer },
+                new PackedBkdBuildOptions(MemoryBudgetBytes: 64L * 1024 * 1024, SpillDirectory: directory, ForceSpill: forceSpill, CancellationToken: cancellationToken));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
 }

@@ -16,19 +16,11 @@ public sealed class SparseVectorPresenceTests : IDisposable
     [Theory]
     [InlineData(VectorQuantisation.None, false)]
     [InlineData(VectorQuantisation.None, true)]
-    [InlineData(VectorQuantisation.BBQ, false)]
-    [InlineData(VectorQuantisation.BBQ, true)]
     public void SearchAndMergeExcludePadding(VectorQuantisation quantisation, bool hnsw)
     {
         using var directory = new MMapDirectory(_path);
         int dimension = VectorDimension(quantisation);
         var config = Config(quantisation);
-        if (quantisation == VectorQuantisation.BBQ)
-        {
-            Assert.Throws<ArgumentException>(() => new IndexWriter(directory, config));
-            Assert.Empty(Directory.EnumerateFiles(_path));
-            return;
-        }
         using (var writer = new IndexWriter(directory, config))
         {
             AddSparseDocuments(writer, dimension);
@@ -159,6 +151,7 @@ public sealed class SparseVectorPresenceTests : IDisposable
 
     [Theory]
     [InlineData(VectorQuantisation.None)]
+    [InlineData(VectorQuantisation.Int8)]
     public void LegacyWithoutGraphIsNonExecutableAndUnchanged(VectorQuantisation quantisation)
     {
         using var directory = new MMapDirectory(_path);
@@ -466,5 +459,16 @@ public sealed class SparseVectorPresenceTests : IDisposable
         using var frame = CodecFileReader.OpenSupported(input, descriptor);
         if (expectedVersion is int version) Assert.Equal(version, frame.FormatVersion);
         return frame.ReadBody();
+    }
+
+    [Theory]
+    [InlineData(VectorQuantisation.Int8)]
+    [InlineData(VectorQuantisation.BBQ)]
+    public void WriterRefusesRetiredQuantisation(VectorQuantisation quantisation)
+    {
+        using var directory = new MMapDirectory(_path);
+
+        Assert.Throws<ArgumentException>(() => new IndexWriter(directory, Config(quantisation)));
+        Assert.Empty(Directory.EnumerateFiles(_path));
     }
 }

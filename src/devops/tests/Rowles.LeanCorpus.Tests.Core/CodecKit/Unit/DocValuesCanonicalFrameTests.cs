@@ -173,13 +173,15 @@ public sealed class DocValuesCanonicalFrameTests : IDisposable
                 break;
             }
             case DocValuesKind.SortedSet:
-                Assert.Equal(["alpha", "bravo"], SortedSetDocValuesReader.Read(path)["tags"][0]);
+                Assert.Equal([["alpha", "bravo"], [], ["alpha"]], SortedSetDocValuesReader.Read(path)["tags"]);
                 break;
             case DocValuesKind.SortedNumeric:
-                Assert.Equal([1, 2], SortedNumericDocValuesReader.Read(path)["scores"][0]);
+                Assert.Equal([[1, 2], [], [3]], SortedNumericDocValuesReader.Read(path)["scores"]);
                 break;
             case DocValuesKind.Binary:
-                Assert.Equal("third", Encoding.UTF8.GetString(BinaryDocValuesReader.Read(path)["payload"][2][0]));
+                Assert.Equal(
+                    ["first", "", "third"],
+                    BinaryDocValuesReader.Read(path)["payload"].Select(static values => string.Join("|", values.Select(Encoding.UTF8.GetString))));
                 break;
             case DocValuesKind.Int64:
             {
@@ -189,7 +191,7 @@ public sealed class DocValuesCanonicalFrameTests : IDisposable
                 break;
             }
             case DocValuesKind.Int64SortedNumeric:
-                Assert.Equal([1, 2], Int64SortedNumericDocValuesReader.Read(path)["counts"][0]);
+                Assert.Equal([[1, 2], [], [3]], Int64SortedNumericDocValuesReader.Read(path)["counts"]);
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(kind));

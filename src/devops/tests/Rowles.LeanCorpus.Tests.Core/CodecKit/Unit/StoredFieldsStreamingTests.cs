@@ -557,6 +557,14 @@ public sealed class StoredFieldsStreamingTests : IClassFixture<TestDirectoryFixt
 
         var ex = Assert.Throws<InvalidDataException>(() => StoredFieldsReader.Open(path + ".fdt", path + ".fdx"));
         Assert.Contains("format version", ex.Message, StringComparison.OrdinalIgnoreCase);
+
+        // The same for a file with today's frame.
+        StoredFieldsWriter.Write(path + ".fdt", path + ".fdx", [new Dictionary<string, List<string>> { ["id"] = ["1"] }]);
+        byte[] data = File.ReadAllBytes(path + ".fdt");
+        BitConverter.TryWriteBytes(data.AsSpan(6), CodecConstants.StoredFieldsVersion + 1);
+        File.WriteAllBytes(path + ".fdt", data);
+        Assert.Equal(CodecFileErrorCode.UnsupportedFormatVersion,
+            Assert.Throws<CodecFileException>(() => StoredFieldsReader.Open(path + ".fdt", path + ".fdx")).ErrorCode);
     }
 
     [Fact(DisplayName = "Stored Fields: reader rejects decompression bomb with oversized rawLength")]

@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Tests.Shared.Chaos.Replay;
 using System.Buffers;
 using Rowles.LeanCorpus.Codecs.CodecKit;
 using Rowles.LeanCorpus.Codecs.CodecKit.Codecs;
@@ -92,35 +93,22 @@ public sealed class RemainingBytesCodecTests
         Assert.Empty(result);
     }
 
-    [Fact(DisplayName = "RemainingBytesCodec: Decode consumes all remaining bytes (reader.Remaining is 0 after)")]
-    public void Decode_ConsumesAllBytes()
+    [Theory(DisplayName = "RemainingBytesCodec: Decode consumes all remaining bytes, in any number of segments")]
+    [InlineData(0)]
+    [InlineData(2)]
+    public void Decode_ConsumesAllBytes(int alreadyRead)
     {
-        byte[] data = [0xAA, 0xBB, 0xCC, 0xDD];
-        var seq = new ReadOnlySequence<byte>(data);
-        var reader = new SequenceReader<byte>(seq);
+        byte[] data = [0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF];
         var ctx = new CodecContext(CodecOptions.Default, CodecRegistry.Default);
+        int[][] ends = [[], [1], [2], [3], [5], [1, 2, 3, 4, 5], [2, 4]];
+        foreach (int[] segmentEnds in ends)
+        {
+            var reader = new SequenceReader<byte>(ChaosReplayEnvelope.Split(data, segmentEnds));
+            reader.Advance(alreadyRead);
 
-        byte[] result = RemainingBytesCodec.Instance.Decode(ref reader, ctx);
-        Assert.Equal(data, result);
-        Assert.Equal(0, reader.Remaining);
-    }
-
-    [Fact(DisplayName = "RemainingBytesCodec: Decode from partial sequence consumes only remaining")]
-    public void Decode_FromPartialSequence()
-    {
-        // Create a sequence where only part of the data is remaining
-        byte[] data = [0x01, 0x02, 0x03, 0x04, 0x05, 0x06];
-        var seq = new ReadOnlySequence<byte>(data);
-        var reader = new SequenceReader<byte>(seq);
-        var ctx = new CodecContext(CodecOptions.Default, CodecRegistry.Default);
-
-        // Advance past the first 2 bytes
-        reader.Advance(2);
-        Assert.Equal(4, reader.Remaining);
-
-        byte[] result = RemainingBytesCodec.Instance.Decode(ref reader, ctx);
-        Assert.Equal(new byte[] { 0x03, 0x04, 0x05, 0x06 }, result);
-        Assert.Equal(0, reader.Remaining);
+            Assert.Equal(data[alreadyRead..], RemainingBytesCodec.Instance.Decode(ref reader, ctx));
+            Assert.Equal(0, reader.Remaining);
+        }
     }
 
     // ═══════════════════════════════════════════════════

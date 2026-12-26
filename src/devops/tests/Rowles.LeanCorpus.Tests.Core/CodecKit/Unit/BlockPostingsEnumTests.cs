@@ -571,4 +571,29 @@ public sealed class BlockPostingsEnumTests : IDisposable
         Assert.Throws<InvalidDataException>(() => BlockPostingsEnum.Create(input, meta.DocStartOffset, meta.SkipOffset, Blocks * PackedIntCodec.BlockSize));
         Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 1 << 20);
     }
+
+    [Fact(DisplayName = "Advance: Goes Straight To The Block, Without Reading Those Before It")]
+    public void Advance_DoesNotReadTheBlocksBefore()
+    {
+        const int Blocks = 10;
+        int[] docIds = [.. Enumerable.Range(0, Blocks * 128).Select(static i => i * 3)];
+        var (docPath, meta) = WritePostings(docIds, [.. Enumerable.Repeat(1, docIds.Length)]);
+        long second, last;
+        using (var input = new IndexInput(docPath))
+        {
+            var skips = BlockPostingsEnum.Create(input, meta.DocStartOffset, meta.SkipOffset, meta.DocFreq).SkipEntries;
+            second = meta.DocStartOffset + skips[1].DocByteOffset;
+            last = meta.DocStartOffset + skips[^1].DocByteOffset;
+        }
+
+        byte[] bytes = File.ReadAllBytes(docPath);
+        bytes.AsSpan((int)second, (int)(last - second)).Fill(0xFF);
+        File.WriteAllBytes(docPath, bytes);
+
+        using var damaged = new IndexInput(docPath);
+        var postings = BlockPostingsEnum.Create(damaged, meta.DocStartOffset, meta.SkipOffset, meta.DocFreq);
+        int target = docIds[^5];
+        Assert.Equal(target, postings.Advance(target));
+        Assert.Equal(docIds[^4], postings.NextDoc());
+    }
 }

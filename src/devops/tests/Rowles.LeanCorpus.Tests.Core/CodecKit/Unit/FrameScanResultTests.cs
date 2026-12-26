@@ -99,32 +99,14 @@ public sealed class FrameScanResultTests
     [Fact(DisplayName = "FrameScanResult: Mixed valid/invalid data has mixed success/failure")]
     public void MixedData_MixedResults()
     {
-        byte[] data = new byte[11];
-        BitConverter.TryWriteBytes(data.AsSpan(0, 4), 100);
-        data[4] = 0xFF;
-        BitConverter.TryWriteBytes(data.AsSpan(5, 4), 200);
-        data[9] = 0xFE;
-        data[10] = 0xFD;
+        // Two values, and then three bytes that are too few for a third one.
+        byte[] data = [100, 0, 0, 0, 0xFF, 200, 0, 0, 0, 0xFE, 0xFD];
 
-        var source = new ReadOnlySequence<byte>(data);
-        IReadOnlyList<FrameScanResult<int>> results = CodecRecovery.ScanFrames(source, Codec.Int32LE);
+        IReadOnlyList<FrameScanResult<int>> results = CodecRecovery.ScanFrames(new ReadOnlySequence<byte>(data), Codec.Int32LE);
 
-        // Verify at least 2 results exist with mixed success/failure
-        Assert.True(results.Count >= 2);
-
-        // First frame at offset 0 should be success (valid Int32LE = 100)
-        Assert.True(results[0].Success);
-        Assert.Equal(0, results[0].Offset);
-        Assert.Equal(100, results[0].Value);
-
-        // Offsets must be strictly increasing
-        for (int i = 1; i < results.Count; i++)
-            Assert.True(results[i].Offset > results[i - 1].Offset,
-                $"Expected offset[{i}] > offset[{i - 1}], got {results[i].Offset} <= {results[i - 1].Offset}");
-
-        // Some results should succeed, some should fail
-        Assert.Contains(results, r => r.Success);
-        Assert.Contains(results, r => !r.Success);
+        Assert.Equal([(0L, true), (4L, true), (8L, false), (9L, false), (10L, false)], results.Select(static result => (result.Offset, result.Success)));
+        Assert.Equal([100, 0xC8FF], results.Take(2).Select(static result => result.Value));
+        Assert.All(results.Skip(2), static result => Assert.Equal(CodecErrorCode.Truncated, result.Failure!.Code));
     }
 
     [Fact(DisplayName = "FrameScanResult: Empty source returns empty results")]
