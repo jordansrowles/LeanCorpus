@@ -146,6 +146,8 @@ public sealed class KStemmerTests
     {
         var lexicon = KStemLexicon.FromFile(ResolveLexiconPath("kstem-dict.txt"));
         Assert.True(lexicon.Contains("abandon"));
+        Assert.True(lexicon.Contains(File.ReadLines(ResolveLexiconPath("kstem-dict.txt")).Last(static line => line.Trim().Length > 0).Trim()));
+        Assert.False(lexicon.Contains("abandonedly"));
     }
 
     [Fact(DisplayName = "KStemmer: FromFile Lexicon Works End-to-End")]
@@ -155,6 +157,9 @@ public sealed class KStemmerTests
         var stemmer = new KStemmer(lexicon);
         Assert.Equal("tie", stemmer.Stem("tying"));
         Assert.Equal("news", stemmer.Stem("news"));
+        // Only the word list says that these end in a word.
+        Assert.Equal("walk", stemmer.Stem("walked"));
+        Assert.Equal("walked", new KStemmer(KStemLexicon.From(["other"])).Stem("walked"));
     }
 
     private static string ResolveLexiconPath(string fileName)

@@ -113,6 +113,6 @@ public sealed class AnalyserPipelineTests
         ISpanTokeniser tokeniser = new Tokeniser();
         var sink = new MaterialisingTokenSink();
         tokeniser.Tokenise("one two three".AsSpan(), sink);
-        Assert.Equal(3, sink.Tokens.Count);
+        Assert.Equal(["one", "two", "three"], sink.Tokens.Select(static token => token.Text));
     }
 }

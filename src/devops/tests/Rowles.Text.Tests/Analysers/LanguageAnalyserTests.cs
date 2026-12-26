@@ -164,12 +164,18 @@ public sealed class LanguageAnalyserTests
     [Fact(DisplayName = "Stop Words: For Language Returns Correct Lists")]
     public void StopWords_ForLanguage_ReturnsCorrectLists()
     {
-        Assert.NotNull(StopWords.ForLanguage("en"));
-        Assert.NotNull(StopWords.ForLanguage("fr"));
-        Assert.NotNull(StopWords.ForLanguage("de"));
-        Assert.NotNull(StopWords.ForLanguage("ru"));
-        Assert.NotNull(StopWords.ForLanguage("zh"));
-        Assert.NotNull(StopWords.ForLanguage("sk"));
+        Assert.Contains("the", StopWords.ForLanguage("en")!);
+        Assert.DoesNotContain("und", StopWords.ForLanguage("en")!);
+        Assert.Contains("les", StopWords.ForLanguage("fr")!);
+        Assert.DoesNotContain("the", StopWords.ForLanguage("fr")!);
+        Assert.Contains("und", StopWords.ForLanguage("de")!);
+        Assert.DoesNotContain("les", StopWords.ForLanguage("de")!);
+        Assert.Contains("и", StopWords.ForLanguage("ru")!);
+        Assert.DoesNotContain("the", StopWords.ForLanguage("ru")!);
+        Assert.Contains("的", StopWords.ForLanguage("zh")!);
+        Assert.DoesNotContain("the", StopWords.ForLanguage("zh")!);
+        Assert.Contains("ktorý", StopWords.ForLanguage("sk")!);
+        Assert.DoesNotContain("the", StopWords.ForLanguage("sk")!);
         Assert.Null(StopWords.ForLanguage("xx"));
     }
 

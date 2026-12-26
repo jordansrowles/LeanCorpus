@@ -19,7 +19,17 @@ public sealed class AdvancedTokeniserTests
         Assert.False(obsolete!.IsError);
         Assert.Contains("UrlEmailTokeniser", obsolete.Message, StringComparison.Ordinal);
         Assert.Contains("does not implement UAX #29", obsolete.Message, StringComparison.Ordinal);
-        Assert.NotNull(legacyType.Assembly.GetType("Rowles.LeanCorpus.Analysis.Tokenisers.UrlEmailTokeniser"));
+
+        const string Text = "write to jo@example.com or see https://example.com/a";
+        var expected = new MaterialisingTokenSink();
+        new UrlEmailTokeniser().Tokenise(Text, expected);
+        var actual = new MaterialisingTokenSink();
+#pragma warning disable CS0618
+        new Uax29UrlEmailTokeniser().Tokenise(Text, actual);
+#pragma warning restore CS0618
+        Assert.Contains(expected.Tokens, static token => token.Type == UrlEmailTokeniser.EmailType);
+        Assert.Equal(expected.Tokens.Select(static token => (token.Text, token.Type, token.StartOffset, token.EndOffset)),
+            actual.Tokens.Select(static token => (token.Text, token.Type, token.StartOffset, token.EndOffset)));
     }
 
     [Fact(DisplayName = "ICU Tokeniser: Unicode Terms Preserve Offsets")]
@@ -220,7 +230,7 @@ public sealed class AdvancedTokeniserTests
         tokeniser.Tokenise("กขคง", matSink);
         var tokens = matSink.Tokens;
 
-        Assert.NotEmpty(tokens);
+        Assert.Equal(["ก", "ข", "ค", "ง"], tokens.Select(static token => token.Text));
         Assert.All(tokens, static token => Assert.Equal(ThaiTokeniser.ThaiType, token.Type));
     }
 

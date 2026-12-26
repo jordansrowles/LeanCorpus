@@ -101,7 +101,10 @@ public sealed class LightEnglishStemmerTests
 
     [Fact(DisplayName = "LightEnglish: Mixed Case Normalises To Lower")]
     public void Stem_MixedCase_NormalisesToLower()
-        => Assert.Equal("cat", _stemmer.Stem("CATS"));
+    {
+        Assert.Equal("cat", _stemmer.Stem("CATS"));
+        Assert.Equal("cat", _stemmer.Stem("CaTs"));
+    }
 
     [Fact(DisplayName = "LightEnglish: Words Ending With 'ss' Not Stripped")]
     public void Stem_SsEnding_NotStripped()

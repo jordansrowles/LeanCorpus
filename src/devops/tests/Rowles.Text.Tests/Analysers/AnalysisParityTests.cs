@@ -141,7 +141,7 @@ public class AnalysisParityTests
     [Fact(DisplayName = "Length Filter: Removes Tokens Outside Inclusive Range")]
     public void LengthFilter_RemovesTokensOutsideInclusiveRange()
     {
-        var tokens = new List<Token> { new("a", 0, 1), new("abc", 2, 5), new("abcdef", 6, 12) };
+        var tokens = new List<Token> { new("a", 0, 1), new("ab", 2, 4), new("abc", 5, 8), new("abcd", 9, 13), new("abcde", 14, 19) };
         var filter = new LengthFilter(2, 4);
 
         var matSink = new MaterialisingTokenSink();
@@ -149,8 +149,7 @@ public class AnalysisParityTests
         tokens.Clear();
         tokens.AddRange(matSink.Tokens);
 
-        Assert.Single(tokens);
-        Assert.Equal("abc", tokens[0].Text);
+        Assert.Equal(["ab", "abc", "abcd"], tokens.Select(static token => token.Text));
     }
 
     /// <summary>
@@ -198,14 +197,15 @@ public class AnalysisParityTests
     /// Verifies the Unique Token Filter: Deduplicates At Same Position scenario.
     /// </summary>
     [Fact(DisplayName = "Unique Token Filter: Deduplicates At Same Position")]
-    public void UniqueTokenFilter_RemovesGlobalDuplicates()
+    public void UniqueTokenFilter_RemovesDuplicatesOfOnePosition()
     {
-        // Same position: "a", "b", "a" → only first "a" and "b" pass through.
+        // Same position: "a", "b", "a" → only first "a" and "b" pass through. The "a" of the next position stays.
         var tokens = new List<Token>
         {
             new("a", 0, 1, positionIncrement: 1),
             new("b", 2, 3, positionIncrement: 0),
             new("a", 4, 5, positionIncrement: 0),
+            new("a", 6, 7, positionIncrement: 1),
         };
         var filter = new UniqueTokenFilter();
 
@@ -215,7 +215,7 @@ public class AnalysisParityTests
         tokens.Clear();
         tokens.AddRange(matSink.Tokens);
 
-        Assert.Equal(["a", "b"], tokens.Select(t => t.Text));
+        Assert.Equal([("a", 0), ("b", 2), ("a", 6)], tokens.Select(t => (t.Text, t.StartOffset)));
     }
 
     /// <summary>
@@ -290,15 +290,14 @@ public class AnalysisParityTests
     public void ReverseStringFilter_HandlesLongTokenViaArrayPool()
     {
         // 200 chars — exceeds the 128-char stackalloc threshold.
-        string longText = new('a', 200);
+        string longText = string.Concat(Enumerable.Range(0, 200).Select(static i => (char)('a' + i % 26)));
         var filter = new ReverseStringFilter();
         var matSink = new MaterialisingTokenSink();
         filter.Apply(longText.AsSpan(), 0, 200, "word", 1, null, matSink);
         var tokens = matSink.Tokens.ToList();
 
         Assert.Single(tokens);
-        Assert.Equal(200, tokens[0].Text.Length);
-        Assert.Equal(new string('a', 200), tokens[0].Text); // reversed palindrome is identical
+        Assert.Equal(string.Concat(longText.Reverse()), tokens[0].Text);
     }
 
     /// <summary>

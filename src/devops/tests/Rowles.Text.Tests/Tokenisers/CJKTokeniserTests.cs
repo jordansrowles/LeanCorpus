@@ -59,6 +59,10 @@ public sealed class CJKTokeniserTests
         Assert.Equal(2, sink.Tokens.Count);
         Assert.Equal("\u98DF", sink.Tokens[0].Text);  // 食 (single CJK unigram)
         Assert.Equal("\u3079\u308B", sink.Tokens[1].Text); // べる (kana word)
+
+        sink.Tokens.Clear();
+        tokeniser.Tokenise("日本語べる", sink);
+        Assert.Equal(["日本", "本語", "べる"], sink.Tokens.Select(static token => token.Text));
     }
 
     [Fact(DisplayName = "CJKBigramTokeniser: CJK compatibility ideographs bigrammed")]
@@ -66,9 +70,8 @@ public sealed class CJKTokeniserTests
     {
         var tokeniser = new CJKBigramTokeniser();
         var sink = new MaterialisingTokenSink();
-        tokeniser.Tokenise("\uFA0E\uFA0F", sink); // U+FA0E, U+FA0F
-        Assert.Single(sink.Tokens);
-        Assert.Equal("\uFA0E\uFA0F", sink.Tokens[0].Text);
+        tokeniser.Tokenise("\uFA0E\uFA0F\uFA11", sink);
+        Assert.Equal(["\uFA0E\uFA0F", "\uFA0F\uFA11"], sink.Tokens.Select(static token => token.Text));
     }
 
     [Fact(DisplayName = "CJKBigramTokeniser: Extension B surrogate pairs not dropped")]
@@ -378,10 +381,8 @@ public sealed class CJKTokeniserTests
             stemmer: null);
         var sink = new MaterialisingTokenSink();
         analyser.Analyse("\u6211\u7684\u732B", sink); // 我的猫
-        // 的 is a stop word: should be filtered by StopWordFilter.
-        // With stop words active, the stop word character is removed.
-        Assert.True(sink.Tokens.Count <= 3, $"Expected at most 3 tokens (3 raw minus stop words), got {sink.Tokens.Count}");
-        Assert.DoesNotContain(sink.Tokens, t => t.Text == "\u7684"); // 的 should not appear
+        // Both 我 and 的 are stop words.
+        Assert.Equal("\u732B", Assert.Single(sink.Tokens).Text);
     }
     #endregion
 

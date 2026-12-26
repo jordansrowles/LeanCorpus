@@ -64,17 +64,6 @@ public class AccentFoldingFilterTests
     /// <summary>
     /// Tests that passing an empty token list does not cause any errors or modifications.
     /// </summary>
-    [Fact(DisplayName = "Apply: Empty token list causes no error and stays empty")]
-    public void Apply_EmptyList_NoError()
-    {
-        var tokens = new List<Token>();
-        var matSink = new MaterialisingTokenSink();
-        foreach (var t in tokens) _filter.Apply(t.Text.AsSpan(), t.StartOffset, t.EndOffset, t.Type, t.PositionIncrement, t.Payload, matSink);
-        tokens.Clear();
-        tokens.AddRange(matSink.Tokens);
-        Assert.Empty(tokens);
-    }
-
     /// <summary>
     /// Verifies the static <see cref="AccentFoldingFilter.Fold"/> method
     /// correctly transforms various diacritic‑heavy strings into their plain ASCII forms.

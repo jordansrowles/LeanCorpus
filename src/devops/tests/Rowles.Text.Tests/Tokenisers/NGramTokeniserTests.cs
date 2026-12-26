@@ -32,13 +32,7 @@ public sealed class NGramTokeniserTests
     {
         var tok = new NGramTokeniser(2, 3);
         var tokens = Collect(tok, "abcd");
-        // Expected: ab, abc, bc, bcd, cd
-        var texts = tokens.Select(t => t.Text).ToList();
-        Assert.Contains("ab", texts);
-        Assert.Contains("abc", texts);
-        Assert.Contains("bc", texts);
-        Assert.Contains("bcd", texts);
-        Assert.Contains("cd", texts);
+        Assert.Equal(["ab", "abc", "bc", "bcd", "cd"], tokens.Select(t => t.Text));
     }
 
     /// <summary>
@@ -116,9 +110,7 @@ public sealed class NGramTokeniserTests
         var texts = tokens.Select(t => t.Text).ToList();
 
         // grams that span the space must not appear
-        Assert.DoesNotContain("o w", texts);
-        Assert.DoesNotContain("lo ", texts);
-        Assert.DoesNotContain(" wo", texts);
+        Assert.Equal(["he", "hel", "el", "ell", "ll", "llo", "lo", "wo", "wor", "or", "orl", "rl", "rld", "ld"], texts);
     }
 
     /// <summary>
@@ -188,8 +180,7 @@ public sealed class NGramTokeniserTests
         // "a" is shorter than minGram=3; "abcd" should produce grams
         var tokens = Collect(tok, "a abcd");
         var texts = tokens.Select(t => t.Text).ToList();
-        Assert.DoesNotContain("a", texts);
-        Assert.Contains("abc", texts);
+        Assert.Equal(["abc", "abcd", "bcd"], texts);
     }
 
     private static List<Token> Collect(NGramTokeniser tok, string input)

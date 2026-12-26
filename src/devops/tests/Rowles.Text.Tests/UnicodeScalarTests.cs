@@ -141,6 +141,13 @@ public sealed class UnicodeScalarTests
         new TruncateTokenFilter(1).Apply(digit.Text, digit.StartOffset, digit.EndOffset,
             digit.Type, digit.PositionIncrement, digit.Payload, sink);
         Assert.Equal(("3", 0, 2), Projection(Assert.Single(sink.Tokens)));
+
+        // Two digits become one: the range still covers both of them.
+        var both = Assert.Single(Apply(new DecimalDigitFilter(), Digit + Digit, 0, 4));
+        sink.Tokens.Clear();
+        new TruncateTokenFilter(1).Apply(both.Text, both.StartOffset, both.EndOffset, both.Type, both.PositionIncrement, both.Payload, sink);
+        Assert.Equal("33", both.Text);
+        Assert.Equal(("3", 0, 4), Projection(Assert.Single(sink.Tokens)));
     }
 
     [Theory]

@@ -69,13 +69,15 @@ public sealed class AnalysisTests
     public void StopWordFilter_RemovesCommonWords()
     {
         // "to", "be", "or", "not" are all stop words; only "live" survives.
-        var analyser = new StandardAnalyser();
-        var matSink = new MaterialisingTokenSink();
-        analyser.Analyse("to be or not to live".AsSpan(), matSink);
-        var tokens = matSink.Tokens;
+        var alone = new MaterialisingTokenSink();
+        var filter = new StopWordFilter(StopWords.English);
+        foreach (string word in "to be or not to live".Split(' '))
+            filter.Apply(word, 0, word.Length, Token.DefaultType, 1, null, alone);
+        Assert.Equal("live", Assert.Single(alone.Tokens).Text);
 
-        Assert.Single(tokens);
-        Assert.Equal("live", tokens[0].Text.ToString());
+        var matSink = new MaterialisingTokenSink();
+        new StandardAnalyser().Analyse("to be or not to live".AsSpan(), matSink);
+        Assert.Equal("live", Assert.Single(matSink.Tokens).Text);
     }
 
     /// <summary>

@@ -116,7 +116,18 @@ public sealed class AdvancedFilterTests
 
         Assert.True(tokens.Count >= 2);
         Assert.Equal("schwarz", tokens[0].Text);
-        Assert.All(tokens.Skip(1), static token => Assert.Equal(0, token.PositionIncrement));
+        Assert.All(tokens.Skip(1), static token => Assert.Equal((0, 0, 7), (token.PositionIncrement, token.StartOffset, token.EndOffset)));
+        Assert.Equal(tokens.Count, tokens.Select(static token => token.Text).Distinct().Count());
+        // Another spelling of the name has a sound in common with it, and another name has none.
+        Assert.NotEmpty(Sounds("schulz").Intersect(Sounds("shulz")));
+        Assert.Empty(Sounds("schulz").Intersect(Sounds("miller")));
+
+        static IEnumerable<string> Sounds(string name)
+        {
+            var sink = new MaterialisingTokenSink();
+            new PhoneticAlternatesFilter(inject: false).Apply(name, 0, name.Length, Token.DefaultType, 1, null, sink);
+            return sink.Tokens.Select(static token => token.Text);
+        }
     }
 
     [Theory(DisplayName = "Phonetic Alternates Filter: Names Get The Codes Of Their Other Spellings")]
