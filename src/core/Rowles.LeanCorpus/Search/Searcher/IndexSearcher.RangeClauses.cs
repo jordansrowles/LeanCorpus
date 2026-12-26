@@ -154,7 +154,7 @@ public sealed partial class IndexSearcher
         }
 
         // A boost would apply to the terms' scores and not to the ranges'.
-        if (terms is null || !terms.Boost.Equals(1f) || requiredRanges + prohibitedRanges == 0)
+        if (terms is null || !terms.Boost.Equals(1f) || requiredRanges + prohibitedRanges == 0) // NOSONAR: S1244, any boost but the default counts.
             return false;
 
         int must = 0, should = 0, mustNot = 0;

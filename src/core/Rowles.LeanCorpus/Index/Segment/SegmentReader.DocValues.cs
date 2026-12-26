@@ -714,7 +714,7 @@ internal sealed partial class SegmentReaderState
         // Before companion points, a repeated field kept its last value as the point even when only an earlier one had
         // doc values.
         bool same = true;
-        bkd.VisitAll(field, (docId, value) => same &= column.TryGetValue(docId, out var stored) && stored.Equals(value));
+        bkd.VisitAll(field, (docId, value) => same &= column.TryGetValue(docId, out var stored) && stored.Equals(value)); // NOSONAR: S1244, the same number was stored twice.
         return same;
     }
 
