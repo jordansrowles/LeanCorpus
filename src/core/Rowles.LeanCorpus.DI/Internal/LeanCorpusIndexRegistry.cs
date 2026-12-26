@@ -27,17 +27,17 @@ internal sealed class LeanCorpusIndexRegistry : ILeanCorpusIndexProvider, ILeanC
         ArgumentNullException.ThrowIfNull(name);
         if (!_registered.TryGetValue(name, out LeanCorpusIndexDefinition? definition))
             throw new KeyNotFoundException($"No LeanCorpus index named '{name}' is registered.");
-        return OpenCoreAsync(definition, definition.CanonicalPath, cancellationToken);
+        return OpenCoreAsync(definition, LeanCorpusIndexPaths.ResolveLinks(definition.CanonicalPath), cancellationToken);
     }
 
     public ValueTask<LeanCorpusIndexReference> OpenAsync(LeanCorpusIndexDefinition definition, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(definition);
         definition.Validate();
-        string path = definition.CanonicalPath;
+        string path = LeanCorpusIndexPaths.ResolveLinks(definition.CanonicalPath);
         foreach (LeanCorpusIndexDefinition registered in _registered.Values)
         {
-            if (LeanCorpusIndexPaths.Comparer.Equals(registered.CanonicalPath, path) && !string.Equals(registered.Name, definition.Name, StringComparison.Ordinal))
+            if (LeanCorpusIndexPaths.Comparer.Equals(LeanCorpusIndexPaths.ResolveLinks(registered.CanonicalPath), path) && !string.Equals(registered.Name, definition.Name, StringComparison.Ordinal))
                 throw new InvalidOperationException($"The directory '{path}' belongs to the registered LeanCorpus index '{registered.Name}'.");
         }
 
@@ -47,10 +47,11 @@ internal sealed class LeanCorpusIndexRegistry : ILeanCorpusIndexProvider, ILeanC
     public async ValueTask CloseAsync(string path, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        string directory = LeanCorpusIndexPaths.ResolveLinks(LeanCorpusIndexPaths.Canonicalise(path));
         Task closing;
         lock (_gate)
         {
-            if (!_entries.TryGetValue(LeanCorpusIndexPaths.Canonicalise(path), out Entry? entry))
+            if (!_entries.TryGetValue(directory, out Entry? entry))
                 return;
             closing = BeginClose(entry);
         }
@@ -64,7 +65,9 @@ internal sealed class LeanCorpusIndexRegistry : ILeanCorpusIndexProvider, ILeanC
         {
             if (_disposal is null)
             {
-                Task[] closing = [.. _entries.Values.Select(BeginClose)];
+                // An entry can leave the list as soon as its close begins.
+                Entry[] open = [.. _entries.Values];
+                Task[] closing = [.. open.Select(BeginClose)];
                 _disposal = AwaitAllAsync(closing);
             }
 
@@ -118,27 +121,49 @@ internal sealed class LeanCorpusIndexRegistry : ILeanCorpusIndexProvider, ILeanC
     {
         try
         {
-            LeanCorpusIndexHandle handle = LeanCorpusIndexHandle.Open(entry.Path, entry.Definition.CreateOpenOptions());
-            return new LeanCorpusIndexReference(entry.Definition.Name, handle);
+            LeanCorpusIndexHandle handle = LeanCorpusIndexHandle.Open(entry.Definition.CanonicalPath, entry.Definition.CreateOpenOptions());
+            var reference = new LeanCorpusIndexReference(entry.Definition.Name, handle);
+            lock (_gate)
+            {
+                // Whoever waited for this open gets an index that already refuses new work.
+                entry.Reference = reference;
+                if (entry.Closing is not null)
+                    BeginHandleClose(reference);
+            }
+
+            return reference;
         }
         catch
         {
             // A failed open leaves nothing behind, so the next open tries again.
             lock (_gate)
             {
-                if (_entries.TryGetValue(entry.Path, out Entry? current) && ReferenceEquals(current, entry) && entry.Closing is null)
-                    _entries.Remove(entry.Path);
+                if (_entries.TryGetValue(entry.Key, out Entry? current) && ReferenceEquals(current, entry) && entry.Closing is null)
+                    _entries.Remove(entry.Key);
             }
 
             throw;
         }
     }
 
+    /// <summary>
+    /// Begins to close an index, which refuses new work from here on. One that is still opening does so when it has
+    /// opened. Call under the lock.
+    /// </summary>
     private Task BeginClose(Entry entry)
     {
-        entry.Closing ??= Task.Run(() => CloseEntryAsync(entry), CancellationToken.None);
+        if (entry.Closing is null)
+        {
+            if (entry.Reference is { } reference)
+                BeginHandleClose(reference);
+            entry.Closing = Task.Run(() => CloseEntryAsync(entry), CancellationToken.None);
+        }
+
         return entry.Closing;
     }
+
+    /// <summary>Makes an index refuse new work. A failure of the close is reported by <see cref="CloseEntryAsync"/>, which waits for it.</summary>
+    private static void BeginHandleClose(LeanCorpusIndexReference reference) => _ = reference.Handle.CloseAsync(CancellationToken.None).AsTask();
 
     private async Task CloseEntryAsync(Entry entry)
     {
@@ -161,8 +186,8 @@ internal sealed class LeanCorpusIndexRegistry : ILeanCorpusIndexProvider, ILeanC
         {
             lock (_gate)
             {
-                if (_entries.TryGetValue(entry.Path, out Entry? current) && ReferenceEquals(current, entry))
-                    _entries.Remove(entry.Path);
+                if (_entries.TryGetValue(entry.Key, out Entry? current) && ReferenceEquals(current, entry))
+                    _entries.Remove(entry.Key);
             }
         }
     }
@@ -196,13 +221,17 @@ internal sealed class LeanCorpusIndexRegistry : ILeanCorpusIndexProvider, ILeanC
             throw new AggregateException("Closing LeanCorpus indexes failed.", failures);
     }
 
-    private sealed class Entry(LeanCorpusIndexDefinition definition, string path)
+    private sealed class Entry(LeanCorpusIndexDefinition definition, string key)
     {
         public LeanCorpusIndexDefinition Definition { get; } = definition;
 
-        public string Path { get; } = path;
+        /// <summary>Gets the directory with its symbolic links followed.</summary>
+        public string Key { get; } = key;
 
         public Task<LeanCorpusIndexReference>? Opening { get; set; }
+
+        /// <summary>Gets or sets the index once it has opened.</summary>
+        public LeanCorpusIndexReference? Reference { get; set; }
 
         public Task? Closing { get; set; }
     }
