@@ -117,7 +117,7 @@ public sealed class FieldQuery
 
     private void CollectPhrase(PhraseQuery query)
     {
-        _phrases.Add(new Phrase([.. query.TermSpan.ToArray().Select(static term => new[] { term })], query.PositionSpan.ToArray(), query.Slop));
+        _phrases.Add(new Phrase([.. query.TermSpan.ToArray().Select(static term => new[] { term })], query.PositionSpan.ToArray(), query.Slop, InOrder: false));
         for (int i = 0; i < query.TermSpan.Length; i++)
             AddTerm(query.Field, query.TermSpan[i], new HashSet<int> { query.PositionSpan[i] });
     }
@@ -126,7 +126,7 @@ public sealed class FieldQuery
     {
         var positions = query.Positions;
         var groups = query.TermGroups;
-        _phrases.Add(new Phrase([.. groups.Select(static group => group.ToArray())], [.. positions], query.Slop));
+        _phrases.Add(new Phrase([.. groups.Select(static group => group.ToArray())], [.. positions], query.Slop, InOrder: true));
         for (int i = 0; i < groups.Count; i++)
         {
             int pos = positions[i];
@@ -162,7 +162,8 @@ public sealed class FieldQuery
     }
 
     /// <summary>One phrase: the terms allowed at each place, where the places are, and how far they may drift apart.</summary>
-    internal sealed record Phrase(string[][] Terms, int[] Positions, int Slop);
+    /// <summary>The words of a phrase by place. <c>InOrder</c> is for a <see cref="MultiPhraseQuery"/>, whose words never match in reverse.</summary>
+    internal sealed record Phrase(string[][] Terms, int[] Positions, int Slop, bool InOrder);
 }
 
 /// <summary>Singleton empty <see cref="IReadOnlySet{T}"/> for zero-allocation returns.</summary>

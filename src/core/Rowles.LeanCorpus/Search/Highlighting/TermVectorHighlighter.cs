@@ -178,11 +178,18 @@ public sealed class TermVectorHighlighter : IHighlighter
                         words.Add(new PhraseWord((long)position - phrase.Positions[place], place, position, entry.Term));
                 }
             }
+            if (phrase.InOrder)
+            {
+                foreach (var word in FindWordsInOrder(phrase, words))
+                    found[word.Term].Add(word.Position);
+                continue;
+            }
+
             words.Sort(static (a, b) => a.Start.CompareTo(b.Start));
-            // Only a loose phrase that repeats a term could count one word of the text for two places.
+            // Only a loose phrase could count one position of the text for two places: with the same term, or with two
+            // terms that stand there together.
             bool mayShareWords = phrase.Slop > 0
-                && phrase.Terms.Sum(static terms => terms.Length)
-                    > phrase.Terms.SelectMany(static terms => terms).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+                && words.GroupBy(static word => word.Position).Any(static at => at.Select(static word => word.Place).Distinct().Skip(1).Any());
 
             int first = 0;
             while (first < words.Count)
@@ -209,10 +216,61 @@ public sealed class TermVectorHighlighter : IHighlighter
         return found;
     }
 
+    /// <summary>
+    /// The words that are part of a <see cref="MultiPhraseQuery"/> match, by the rule of the search: no word stands before
+    /// the one of the place before it, and the distances between them differ from the phrase by no more than the slop.
+    /// </summary>
+    private static IEnumerable<PhraseWord> FindWordsInOrder(FieldQuery.Phrase phrase, List<PhraseWord> words)
+    {
+        int places = phrase.Terms.Length;
+        var byPlace = new List<PhraseWord>[places];
+        for (int place = 0; place < places; place++)
+            byPlace[place] = [.. words.Where(word => word.Place == place).OrderBy(static word => word.Position)];
+
+        // The smallest difference from the phrase with which the places before, or after, each word can be filled.
+        var before = Array.ConvertAll(byPlace, static at => new long[at.Count]);
+        var after = Array.ConvertAll(byPlace, static at => new long[at.Count]);
+        for (int place = 1; place < places; place++)
+            Extend(place - 1, place, before, forward: true);
+        for (int place = places - 2; place >= 0; place--)
+            Extend(place + 1, place, after, forward: false);
+
+        for (int place = 0; place < places; place++)
+        {
+            for (int i = 0; i < byPlace[place].Count; i++)
+            {
+                if (before[place][i] + after[place][i] <= phrase.Slop)
+                    yield return byPlace[place][i];
+            }
+        }
+
+        void Extend(int from, int to, long[][] totals, bool forward)
+        {
+            long expected = Math.Abs((long)phrase.Positions[to] - phrase.Positions[from]);
+            int first = 0;
+            for (int i = 0; i < byPlace[to].Count; i++)
+            {
+                // A word further off than the slop allows cannot be part of the same match.
+                long position = byPlace[to][i].Position;
+                long lowest = forward ? position - expected - phrase.Slop : Math.Max(position, position + expected - phrase.Slop);
+                long highest = forward ? Math.Min(position, position - expected + phrase.Slop) : position + expected + phrase.Slop;
+                while (first < byPlace[from].Count && byPlace[from][first].Position < lowest)
+                    first++;
+                long best = Unreachable;
+                for (int j = first; j < byPlace[from].Count && byPlace[from][j].Position <= highest; j++)
+                {
+                    long distance = Math.Abs(position - byPlace[from][j].Position);
+                    best = Math.Min(best, totals[from][j] + Math.Abs(distance - expected));
+                }
+                totals[to][i] = best;
+            }
+        }
+    }
+
     /// <summary>Whether every place of a phrase can have its own word when one word is given its place.</summary>
     private static bool CanFillEveryPlace(List<PhraseWord> window, PhraseWord given, int places)
     {
-        var placeOf = new Dictionary<(int Position, string Term), int> { [(given.Position, given.Term)] = given.Place };
+        var placeOf = new Dictionary<int, int> { [given.Position] = given.Place };
         for (int place = 0; place < places; place++)
         {
             if (place != given.Place && !TryFill(place, []))
@@ -221,11 +279,11 @@ public sealed class TermVectorHighlighter : IHighlighter
         return true;
 
         // Takes a free word, or one whose own place can be given another word instead.
-        bool TryFill(int place, HashSet<(int Position, string Term)> tried)
+        bool TryFill(int place, HashSet<int> tried)
         {
             foreach (var word in window)
             {
-                var key = (word.Position, word.Term);
+                int key = word.Position;
                 if (word.Place != place || !tried.Add(key))
                     continue;
                 if (!placeOf.TryGetValue(key, out int taken) || (taken != given.Place && TryFill(taken, tried)))
@@ -329,5 +387,8 @@ public sealed class TermVectorHighlighter : IHighlighter
     // -- helpers --
 
     /// <summary>A word that can stand at one place of a phrase, and where that puts the start of the phrase.</summary>
+    // More than any slop, and small enough to add up.
+    private const long Unreachable = 1L << 40;
+
     private readonly record struct PhraseWord(long Start, int Place, int Position, string Term);
 }

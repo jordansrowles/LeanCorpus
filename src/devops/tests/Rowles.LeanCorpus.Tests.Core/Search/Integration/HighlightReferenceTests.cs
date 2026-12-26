@@ -70,6 +70,73 @@ public sealed class HighlightReferenceTests(TestDirectoryFixture fixture) : ICla
         Assert.True(marked > 500, $"Only {marked} words were marked.");
     }
 
+    [Theory(DisplayName = "Highlight: The words of a phrase with choices are marked where the search finds them")]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    public void PhraseWithChoices_MarksTheMatchingWords(int seed)
+    {
+        var random = new Random(seed); // NOSONAR: S2245, repeatable test data.
+        string[][] texts = [.. Enumerable.Range(0, 40).Select(_ => Words(random, random.Next(1, 9)))];
+        using MMapDirectory directory = Index(texts);
+        using var searcher = new IndexSearcher(directory);
+        var reader = Assert.Single(searcher.GetSegmentReaders());
+        var highlighter = new TermVectorHighlighter("[", "]");
+        int marked = 0;
+        for (int round = 0; round < 120; round++)
+        {
+            string[][] groups = [.. Enumerable.Range(0, random.Next(2, 5)).Select(_ => Words(random, random.Next(1, 3)).Distinct().ToArray())];
+            var places = new int[groups.Length];
+            for (int i = 1; i < places.Length; i++)
+                places[i] = places[i - 1] + (random.Next(4) == 0 ? 2 : 1);
+            int slop = Math.Max(0, random.Next(-2, 4));
+            var query = new MultiPhraseQuery("text", groups, places, slop);
+            HashSet<int> found = [.. searcher.Search(query, 100, TestContext.Current.CancellationToken).ScoreDocs.Select(static hit => hit.DocId)];
+            for (int document = 0; document < texts.Length; document++)
+            {
+                string[] words = texts[document];
+                var expected = new SortedSet<int>();
+                AddChoices([], 0);
+                string expectedText = string.Join(' ', words.Select((word, i) => expected.Contains(i) ? $"[{word}]" : word));
+                string where = $"\"{string.Join(' ', groups.Select(static group => string.Join('/', group)))}\"~{slop} at {string.Join(',', places)}: ";
+                Assert.Equal(where + expectedText, where + highlighter.GetBestFragment(string.Join(' ', words), query, reader.GetTermVectors(document)!["text"]));
+                Assert.True((expected.Count > 0) == found.Contains(document), $"{where}{expectedText} is{(found.Contains(document) ? "" : " not")} found.");
+                marked += expected.Count;
+
+                // Every choice of a word for each place, in order, with the distances that differ least from the phrase.
+                void AddChoices(int[] chosen, int moved)
+                {
+                    if (moved > slop)
+                        return;
+                    if (chosen.Length == groups.Length)
+                    {
+                        expected.UnionWith(chosen);
+                        return;
+                    }
+                    int place = chosen.Length;
+                    for (int i = place == 0 ? 0 : chosen[^1]; i < words.Length; i++)
+                    {
+                        if (groups[place].Contains(words[i]))
+                            AddChoices([.. chosen, i], place == 0 ? 0 : moved + Math.Abs(i - chosen[^1] - (places[place] - places[place - 1])));
+                    }
+                }
+            }
+        }
+        Assert.True(marked > 500, $"Only {marked} words were marked.");
+    }
+
+    [Fact(DisplayName = "Highlight: Two terms at one position are not two words of a phrase")]
+    public void TermsAtOnePosition_AreOneWord()
+    {
+        // An analyser that adds a synonym puts both terms in the same place, where the search counts one word.
+        List<TermVectorEntry> together = [new("apple", 1, [0], null, [0], [5]), new("fruit", 1, [0], null, [0], [5])];
+        List<TermVectorEntry> apart = [new("apple", 1, [0], null, [0], [5]), new("fruit", 1, [1], null, [6], [11])];
+        var highlighter = new TermVectorHighlighter("[", "]");
+        var phrase = new PhraseQuery("text", 2, "apple", "fruit");
+        Assert.Equal("apple fruit", highlighter.GetBestFragment("apple fruit", phrase, together));
+        Assert.Equal("[apple] [fruit]", highlighter.GetBestFragment("apple fruit", phrase, apart));
+    }
+
     [Theory(DisplayName = "Highlight: Words of another value of the field are not marked")]
     [InlineData(1, false)]
     [InlineData(2, false)]
