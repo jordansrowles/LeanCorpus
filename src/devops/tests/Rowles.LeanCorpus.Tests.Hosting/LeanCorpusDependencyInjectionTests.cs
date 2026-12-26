@@ -284,7 +284,8 @@ public sealed class LeanCorpusDependencyInjectionTests : IDisposable
             return;
         }
 
-        using var command = System.Diagnostics.Process.Start("cmd.exe", ["/d", "/c", "mklink", "/J", PathOf(link), PathOf(target)]);
+        string shell = Path.Combine(Environment.SystemDirectory, "cmd.exe");
+        using var command = System.Diagnostics.Process.Start(shell, ["/d", "/c", "mklink", "/J", PathOf(link), PathOf(target)]);
         command.WaitForExit();
         Assert.Equal(0, command.ExitCode);
     }
