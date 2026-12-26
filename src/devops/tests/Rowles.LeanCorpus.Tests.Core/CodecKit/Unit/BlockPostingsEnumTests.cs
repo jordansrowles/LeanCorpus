@@ -596,4 +596,45 @@ public sealed class BlockPostingsEnumTests : IDisposable
         Assert.Equal(target, postings.Advance(target));
         Assert.Equal(docIds[^4], postings.NextDoc());
     }
+
+    [Theory(DisplayName = "Create: Passes Over The Offsets Of Positions")]
+    [InlineData(300)]
+    [InlineData(5000)]
+    public void Create_WithPositionOffsets_ReadsTheSamePostings(int count)
+    {
+        int[] docIds = [.. Enumerable.Range(0, count).Select(static i => i * 3)];
+        var (docPath, meta) = WritePostings(docIds, [.. docIds.Select(static id => id % 7 + 1)]);
+
+        // Each entry has a document, an offset, the offset in another file, the highest frequency and the norm.
+        byte[] bytes = File.ReadAllBytes(docPath);
+        int entries = (int)meta.SkipOffset + sizeof(int);
+        using (var output = File.Create(docPath + "2"))
+        {
+            output.Write(bytes, 0, entries);
+            for (int i = 0; i < count / 128; i++)
+            {
+                output.Write(bytes, entries + i * 15, 12);
+                output.Write(BitConverter.GetBytes(long.MaxValue - i));
+                output.Write(bytes, entries + i * 15 + 12, 3);
+            }
+        }
+
+        Assert.Equal(Read(docPath, false), Read(docPath + "2", true));
+
+        (int, int)[] Read(string path, bool hasPositions)
+        {
+            using var input = new IndexInput(path);
+            using var postings = BlockPostingsEnum.Create(input, meta.DocStartOffset, meta.SkipOffset, meta.DocFreq, hasPositions);
+            var read = new List<(int, int)>();
+            while (postings.NextDoc() != BlockPostingsEnum.NoMoreDocs)
+                read.Add((postings.DocId, postings.Freq));
+            Assert.Equal(count, read.Count);
+            foreach (var entry in postings.SkipEntries)
+                Assert.InRange(entry.MaxFreqInBlock, 1, 7);
+
+            using var skipping = BlockPostingsEnum.Create(input, meta.DocStartOffset, meta.SkipOffset, meta.DocFreq, hasPositions);
+            Assert.Equal(docIds[^1], skipping.Advance(docIds[^1] - 1));
+            return [.. read];
+        }
+    }
 }

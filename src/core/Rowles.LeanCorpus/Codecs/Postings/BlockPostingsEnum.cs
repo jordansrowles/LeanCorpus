@@ -63,8 +63,13 @@ public struct BlockPostingsEnum : IDisposable
     /// Creates a BlockPostingsEnum positioned before the first document.
     /// Call <see cref="NextDoc"/> to advance to the first document.
     /// </summary>
+    /// <param name="docInput">The file with the postings.</param>
+    /// <param name="docStartOffset">Where the first block starts.</param>
+    /// <param name="skipOffset">Where the number of skip entries is, which come after it.</param>
+    /// <param name="docFreq">How many documents the list has.</param>
+    /// <param name="hasPositions">Whether each skip entry also has an offset in a file of positions, which is passed over. No index is written that way.</param>
     public static BlockPostingsEnum Create(IndexInput docInput, long docStartOffset,
-        long skipOffset, int docFreq)
+        long skipOffset, int docFreq, bool hasPositions = false)
     {
         // Use a local cursor so we do not mutate the shared docInput._position.
         long cursor = skipOffset;
@@ -76,15 +81,19 @@ public struct BlockPostingsEnum : IDisposable
         if (skipCount != Math.Max(docFreq, 0) / BlockSize)
             throw new InvalidDataException("Postings data is corrupt: skip count does not match the document frequency.");
         // Callers reserve memory for every document next, so the entries must be there.
-        if (skipCount > (docInput.Length - cursor) / 15)
+        if (skipCount > (docInput.Length - cursor) / (hasPositions ? 23 : 15))
             throw new InvalidDataException("Postings data is corrupt: the skip entries do not fit in the file.");
         var skipEntries = ArrayPool<SkipEntry>.Shared.Rent(Math.Max(skipCount, 1));
         for (int i = 0; i < skipCount; i++)
         {
+            int lastDocId = reader.ReadInt32(ref cursor);
+            long docByteOffset = reader.ReadInt64(ref cursor);
+            if (hasPositions)
+                cursor += sizeof(long);
             skipEntries[i] = new SkipEntry
             {
-                LastDocId = reader.ReadInt32(ref cursor),
-                DocByteOffset = reader.ReadInt64(ref cursor),
+                LastDocId = lastDocId,
+                DocByteOffset = docByteOffset,
                 MaxFreqInBlock = (ushort)(reader.ReadByte(ref cursor) | (reader.ReadByte(ref cursor) << 8)),
                 MaxNormInBlock = reader.ReadByte(ref cursor)
             };

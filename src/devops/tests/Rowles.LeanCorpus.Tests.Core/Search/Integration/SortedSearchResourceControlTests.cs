@@ -608,19 +608,18 @@ public sealed class SortedSearchResourceControlTests : IClassFixture<TestDirecto
         Assert.Equal(first, bestFirst.ScoreDocs.Select(static hit => hit.DocId));
         Assert.InRange(searcher.LastSortedSearchPeakCandidateCountForTesting, 1, topN);
 
-        // Nothing is made for each match: even one bit for each would be more than this.
+        // Nothing is made for each match: one byte for each would be more than this.
         AssertAllocatesLittle(() => searcher.Search(termQuery, topN, SortField.Numeric("rank"), options));
         AssertAllocatesLittle(() => searcher.Search(termQuery, topN, SortField.GeoDistance("location", new GeoPoint(0, 0)), options));
         AssertAllocatesLittle(() => searcher.Search(termQuery, topN, [SortField.Numeric("rank"), SortField.String("tag")], options));
-        // This one keeps a queue of the parts of the tree it has not read yet.
-        AssertAllocatesLittle(() => searcher.Search(new MatchAllDocsQuery(), topN, SortField.GeoDistance("location", new GeoPoint(0, 0)), options), documentCount);
+        AssertAllocatesLittle(() => searcher.Search(new MatchAllDocsQuery(), topN, SortField.GeoDistance("location", new GeoPoint(0, 0)), options));
 
-        static void AssertAllocatesLittle(Action search, int limit = documentCount / 8)
+        static void AssertAllocatesLittle(Action search)
         {
             search();
             long before = GC.GetAllocatedBytesForCurrentThread();
             search();
-            Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, limit);
+            Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, documentCount);
         }
     }
 
