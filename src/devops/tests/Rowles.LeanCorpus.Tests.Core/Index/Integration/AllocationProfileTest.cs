@@ -71,6 +71,9 @@ public class AllocationProfileTest : IDisposable
 
         _output.WriteLine($"TermQuery: {perQuery} B/query, total {totalAlloc / 1024.0:F1} KB for {iterations} queries");
         Assert.True(perQuery < 5120, $"TermQuery allocates {perQuery} B/query (expected < 5120)");
+        // The searches that were measured found something.
+        Assert.Equal(3334, _searcher.Count(new TermQuery("body", "search")));
+        Assert.Equal(25, _searcher.Search(new TermQuery("body", "search"), 25, TestContext.Current.CancellationToken).ScoreDocs.Length);
     }
 
     /// <summary>
@@ -104,6 +107,9 @@ public class AllocationProfileTest : IDisposable
 
         _output.WriteLine($"BooleanQuery: {perQuery} B/query, total {totalAlloc / 1024.0:F1} KB for {iterations} queries");
         Assert.True(perQuery < 20480, $"BooleanQuery allocates {perQuery} B/query (expected < 20480)");
+        // The searches that were measured found something.
+        Assert.Equal(3334, _searcher.Count(warmBq));
+        Assert.Equal(25, _searcher.Search(warmBq, 25, TestContext.Current.CancellationToken).ScoreDocs.Length);
     }
 
     /// <summary>
@@ -126,6 +132,9 @@ public class AllocationProfileTest : IDisposable
 
         _output.WriteLine($"PhraseQuery: {perQuery} B/query, total {totalAlloc / 1024.0:F1} KB for {iterations} queries");
         Assert.True(perQuery < 20480, $"PhraseQuery allocates {perQuery} B/query (expected < 20480)");
+        // The searches that were measured found something.
+        Assert.Equal(10000, _searcher.Count(new PhraseQuery("body", "dotnet", "segment")));
+        Assert.Equal(25, _searcher.Search(new PhraseQuery("body", "dotnet", "segment"), 25, TestContext.Current.CancellationToken).ScoreDocs.Length);
     }
 
     /// <summary>
@@ -148,6 +157,9 @@ public class AllocationProfileTest : IDisposable
 
         _output.WriteLine($"WildcardQuery: {perQuery} B/query, total {totalAlloc / 1024.0:F1} KB for {iterations} queries");
         Assert.True(perQuery < 102400, $"WildcardQuery allocates {perQuery} B/query (expected < 100KB)");
+        // The searches that were measured found something.
+        Assert.Equal(3334, _searcher.Count(new WildcardQuery("body", "search*")));
+        Assert.Equal(25, _searcher.Search(new WildcardQuery("body", "search*"), 25, TestContext.Current.CancellationToken).ScoreDocs.Length);
     }
 
     /// <summary>
@@ -170,6 +182,9 @@ public class AllocationProfileTest : IDisposable
 
         _output.WriteLine($"FuzzyQuery: {perQuery} B/query, total {totalAlloc / 1024.0:F1} KB for {iterations} queries");
         Assert.True(perQuery < 102400, $"FuzzyQuery allocates {perQuery} B/query (expected < 100KB)");
+        // The searches that were measured found something.
+        Assert.Equal(3334, _searcher.Count(new FuzzyQuery("body", "serch")));
+        Assert.Equal(25, _searcher.Search(new FuzzyQuery("body", "serch"), 25, TestContext.Current.CancellationToken).ScoreDocs.Length);
     }
 
     /// <summary>
@@ -201,6 +216,8 @@ public class AllocationProfileTest : IDisposable
             double mb = totalAlloc / 1024.0 / 1024.0;
 
             _output.WriteLine($"Indexing 10K: {mb:F1} MB total allocation");
+            using var searcher = new IndexSearcher(testDir);
+            Assert.Equal(10_000, searcher.Count(new TermQuery("body", "benchmark")));
             Assert.True(mb < 50, $"Indexing 10K docs allocates {mb:F1} MB (expected < 50 MB)");
         }
         finally
