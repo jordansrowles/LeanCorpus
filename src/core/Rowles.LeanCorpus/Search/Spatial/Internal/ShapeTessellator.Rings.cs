@@ -287,7 +287,7 @@ internal static partial class ShapeTessellator
     {
         int best = 0;
         for (int i = 1; i < ring.Count; i++)
-            if (ring[i].X > ring[best].X || (ring[i].X == ring[best].X && ring[i].Y < ring[best].Y))
+            if (ring[i].X > ring[best].X || (ring[i].X == ring[best].X && ring[i].Y < ring[best].Y)) // NOSONAR: S1244, exact ties are broken by the other coordinate.
                 best = i;
         return best;
     }

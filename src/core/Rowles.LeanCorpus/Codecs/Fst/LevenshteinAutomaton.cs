@@ -416,7 +416,7 @@ public sealed class LevenshteinAutomaton : IAutomaton
         }
 
         _ = GetState(EpsilonClosure(1UL));
-        for (int currentDfa = 0; currentDfa < subsets.Count; currentDfa++)
+        for (int currentDfa = 0; currentDfa < subsets.Count; currentDfa++) // NOSONAR: S2583, GetState adds to the list as the loop runs.
         {
             ulong currentSubset = subsets[currentDfa];
             int defaultTarget = GetState(NfaStep(currentSubset, defaultByte));
@@ -443,7 +443,7 @@ public sealed class LevenshteinAutomaton : IAutomaton
         while (changed)
         {
             changed = false;
-            for (int state = 0; state < canMatch.Length; state++)
+            for (int state = 0; state < canMatch.Length; state++) // NOSONAR: S2583, the array has one entry for each state, and there is always one.
             {
                 if (canMatch[state])
                     continue;

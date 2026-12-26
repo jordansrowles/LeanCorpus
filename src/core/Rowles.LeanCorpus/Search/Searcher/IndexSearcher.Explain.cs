@@ -55,9 +55,9 @@ public sealed partial class IndexSearcher
             : 0;
         var (f1, f2, f3) = ComputeTermFactors(globalDF, avgDocLength, collectionFreq, query.Field);
         float score = ScoreTerm(f1, f2, f3, tf, docLength, query.Field);
-        if (query.Boost != 1.0f) score *= query.Boost;
+        if (query.Boost != 1.0f) score *= query.Boost; // NOSONAR: S1244, exactly 1 means no boost.
         float indexBoost = reader.GetFieldBoost(localDocId, query.Field);
-        if (indexBoost != 1.0f) score *= indexBoost;
+        if (indexBoost != 1.0f) score *= indexBoost; // NOSONAR: S1244, exactly 1 means no boost.
 
         return new Explanation
         {
@@ -137,7 +137,7 @@ public sealed partial class IndexSearcher
         float similarity = VectorQuery.CosineSimilarity(query.QueryVector, docVector);
         similarity = ApplyVectorQueryBoost(query, similarity);
         float indexBoost = reader.GetFieldBoost(localDocId, query.Field);
-        if (indexBoost != 1.0f)
+        if (indexBoost != 1.0f) // NOSONAR: S1244, exactly 1 means no boost.
             similarity *= indexBoost;
 
         VectorQuantisation quantisation = fieldInfo?.Quantisation ?? VectorQuantisation.None;
@@ -198,7 +198,7 @@ public sealed partial class IndexSearcher
                 Score = 0f,
                 Description = "An existing HNSW graph was ignored because graph search is retired; persisted vectors were scanned exactly."
             });
-        if (query.Boost != 1.0f)
+        if (query.Boost != 1.0f) // NOSONAR: S1244, exactly 1 means no boost.
             details.Add(new Explanation { Score = query.Boost, Description = $"queryBoost={query.Boost}" });
         details.Add(new Explanation { Score = indexBoost, Description = $"indexBoost={indexBoost}" });
 

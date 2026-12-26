@@ -96,7 +96,7 @@ public sealed partial class IndexSearcher
                     int docLength = fieldLengths is not null && (uint)docId < (uint)fieldLengths.Value.Length
                         ? fieldLengths.Value.Span[docId] : 1;
                     float score = ScoreTerm(f1, f2, f3, tf, docLength, query.Field);
-                    if (boost != 1.0f) score *= boost;
+                    if (boost != 1.0f) score *= boost; // NOSONAR: S1244, exactly 1 means no boost.
                     score = ApplyFieldBoost(fieldBoosts, docId, score);
                     collector.Collect(docBase + docId, score);
                     sideCollector?.Collect(docBase + docId, score, reader, docId);
@@ -179,7 +179,7 @@ public sealed partial class IndexSearcher
                     int docLength = fieldLengths is not null && (uint)docId < (uint)fieldLengths.Value.Length
                         ? fieldLengths.Value.Span[docId] : 1;
                     float score = ScoreTerm(f1, f2, f3, tf, docLength, tq.Field);
-                    if (boost != 1.0f) score *= boost;
+                    if (boost != 1.0f) score *= boost; // NOSONAR: S1244, exactly 1 means no boost.
                     score = ApplyFieldBoost(fieldBoosts, docId, score);
 
                     // Modify the field-boosted BM25 score with the numeric doc value.

@@ -7,7 +7,7 @@ using Rowles.LeanCorpus.Store;
 
 namespace Rowles.LeanCorpus.Codecs.Postings;
 
-public unsafe partial struct PostingsEnum
+public unsafe partial struct PostingsEnum // NOSONAR: S6640, reads postings in mapped memory in place, under a lease on the file.
 {
     /// <summary>The positions follow the skip entries of the document blocks.</summary>
     private static long FindPositions(IndexInput input, long skipOffset)

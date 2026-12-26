@@ -355,7 +355,7 @@ public sealed partial class IndexSearcher
 
                 // WAND path: check capability, then use block-max scoring.
                 bool useWand = _config.EnableBlockMaxWand
-                    && collector.ScoreMultiplier.Equals(1f)
+                    && collector.ScoreMultiplier.Equals(1f) // NOSONAR: S1244, exactly 1 means no boost.
                     && _config.PerFieldSimilarities is null
                     && mustNotCount == 0
                     && !ranges.Any

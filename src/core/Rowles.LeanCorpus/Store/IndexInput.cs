@@ -11,7 +11,7 @@ namespace Rowles.LeanCorpus.Store;
 /// Acquired pointer is held for the lifetime of the accessor to avoid
 /// repeated acquire/release overhead.
 /// </summary>
-public sealed unsafe partial class IndexInput : IDisposable
+public sealed unsafe partial class IndexInput : IDisposable // NOSONAR: S6640, reads mapped memory in place, without a copy.
 {
     /// <summary>Full path of the file backing this input. Internal for deferred-deletion tracking.</summary>
     internal string? FilePath => _filePath;

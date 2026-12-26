@@ -17,7 +17,7 @@ namespace Rowles.LeanCorpus.Codecs.Postings;
 /// copy past a block of 128 documents changes <see cref="DocId"/> and <see cref="Freq"/> of the
 /// original. Create a second cursor to read a list in two places.</para>
 /// </summary>
-public unsafe partial struct PostingsEnum : IDisposable
+public unsafe partial struct PostingsEnum : IDisposable // NOSONAR: S6640, reads postings in mapped memory in place, under a lease on the file.
 {
     private int[]? _docIds;
     private int[]? _freqs;

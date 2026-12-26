@@ -5,7 +5,7 @@ using System.Runtime.InteropServices;
 
 namespace Rowles.LeanCorpus.Store;
 
-public sealed unsafe partial class IndexInput
+public sealed unsafe partial class IndexInput // NOSONAR: S6640, reads mapped memory in place, without a copy.
 {
     /// <summary>Reads and returns the next byte, advancing the position by one.</summary>
     /// <returns>The next byte in the stream.</returns>

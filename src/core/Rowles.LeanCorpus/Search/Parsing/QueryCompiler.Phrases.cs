@@ -10,7 +10,7 @@ internal sealed partial class QueryCompiler
         var tokens = new QueryAnalysisTokenBuffer(this, sourceOffset);
         ResolveFieldContext(field).QueryAnalyser.Analyse(
             term, tokens);
-        if (tokens.Count != 1 || tokens[0].PositionLength != 1)
+        if (tokens.Count != 1 || tokens[0].PositionLength != 1) // NOSONAR: S2583, the analyser fills the buffer.
         {
             throw new QueryParseException(
                 "Each term in a complex phrase alternative must analyse to exactly one linear token.",
@@ -94,7 +94,7 @@ internal sealed partial class QueryCompiler
             }
         }, countTraversalSteps: true, sourceOffset);
 
-        if (pathCount == 0)
+        if (pathCount == 0) // NOSONAR: S2583, the callback above counts the paths.
             throw new QueryParseException("Analysed phrase token graph has no complete path.", sourceOffset);
 
         return new PhraseQuerySyntaxExpansion(null, graphPlan, pathCount, compiledTermCount);
