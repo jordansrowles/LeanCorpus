@@ -8,8 +8,10 @@ using Rowles.DataForge.Workloads;
 
 namespace Rowles.LeanCorpus.Benchmark.Workloads;
 
-internal sealed class WorkloadRunner(Func<WorkloadRequest, IWorkloadEngine>? engineFactory = null)
+internal sealed class WorkloadRunner(Func<WorkloadRequest, IWorkloadEngine>? engineFactory = null, TimeProvider? timeProvider = null)
 {
+    private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
+
     public async Task<WorkloadResult> RunAsync(WorkloadRequest request, string? checkpointPath = null, CancellationToken cancellationToken = default)
     {
         WorkloadProtocol.Validate(request);
@@ -38,6 +40,7 @@ internal sealed class WorkloadRunner(Func<WorkloadRequest, IWorkloadEngine>? eng
         var verifiedIds = Array.Empty<string>();
         var clock = new Stopwatch();
         long measureStarted = 0;
+        long? limitStarted = null;
         var gcBefore = new[] { GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2) };
         long allocationBefore = 0;
         var pauseBefore = GC.GetTotalPauseDuration();
@@ -57,7 +60,7 @@ internal sealed class WorkloadRunner(Func<WorkloadRequest, IWorkloadEngine>? eng
             ["tieredPgoEnvironment"] = Environment.GetEnvironmentVariable("DOTNET_TieredPGO") ?? "unset"
         };
         using var writes = new ReaderWriterLockSlim();
-        using var deadline = new CancellationTokenSource();
+        using var deadline = new CancellationTokenSource(Timeout.InfiniteTimeSpan, _time);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
         var token = linked.Token;
         IWorkloadEngine? engine = null;
@@ -85,7 +88,7 @@ internal sealed class WorkloadRunner(Func<WorkloadRequest, IWorkloadEngine>? eng
         void CheckBudget()
         {
             // The timer needs a free pool thread, which a busy machine may not have in time.
-            if (clock.ElapsedMilliseconds >= request.DurationMilliseconds)
+            if (limitStarted is { } started && _time.GetElapsedTime(started).TotalMilliseconds >= request.DurationMilliseconds)
                 deadline.Cancel();
             token.ThrowIfCancellationRequested();
             lock (process)
@@ -170,6 +173,7 @@ internal sealed class WorkloadRunner(Func<WorkloadRequest, IWorkloadEngine>? eng
             pauseBefore = GC.GetTotalPauseDuration();
             measureStarted = Stopwatch.GetTimestamp();
             clock.Start();
+            limitStarted = _time.GetTimestamp();
             deadline.CancelAfter(request.DurationMilliseconds);
             var queue = Channel.CreateBounded<(int Ordinal, WorkloadDocument Document)>(new BoundedChannelOptions(request.QueueCapacity)
             {

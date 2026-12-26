@@ -104,15 +104,16 @@ public sealed class SustainedWorkloadTests
     {
         var request = Request("lucenenet", "ingest-throughput") with
         {
-            Concurrency = 1, RefreshEveryDocuments = 1, DurationMilliseconds = 2000
+            Concurrency = 1, RefreshEveryDocuments = 1
         };
+        var time = new MovedClock();
         try
         {
             var result = await new WorkloadRunner(value => new EngineWrapper(new LuceneWorkloadEngine(value),
-                onAdd: static count => { if (count == 5) Thread.Sleep(2500); }))
+                onAdd: count => { if (count == 5) time.Move(TimeSpan.FromMilliseconds(request.DurationMilliseconds)); }), time)
                 .RunAsync(request, cancellationToken: TestContext.Current.CancellationToken);
             Assert.Equal("TimedOut", result.Outcome);
-            // The fifth document takes longer than the whole run may.
+            // The time allowed for the whole run passes while the fifth document is added.
             Assert.Equal(4, result.CommittedDocuments);
             Assert.Equal(Enumerable.Range(0, result.CommittedDocuments).Select(static i => $"search-{i:D8}"), result.CommittedLogicalIds.Order(StringComparer.Ordinal));
             Assert.True(result.CancelledOperations > 0);
@@ -189,6 +190,16 @@ public sealed class SustainedWorkloadTests
         QueueCapacity = 1, Concurrency = 4, RefreshEveryDocuments = 8,
         MemoryBudgetMiB = 4096, DurationMilliseconds = 30_000
     };
+
+    /// <summary>The system's clock, moved forward by the test.</summary>
+    private sealed class MovedClock : TimeProvider
+    {
+        private long _moved;
+
+        public void Move(TimeSpan time) => Interlocked.Add(ref _moved, (long)(time.TotalSeconds * TimestampFrequency));
+
+        public override long GetTimestamp() => base.GetTimestamp() + Interlocked.Read(ref _moved);
+    }
 
     private static void Remove(string path)
     {
