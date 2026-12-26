@@ -28,12 +28,11 @@ namespace Rowles.LeanCorpus.Tests.Core.Index.Migration;
 public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture>
 {
     private readonly TestDirectoryFixture _fixture;
+    private readonly Dictionary<string, string[]> _content = new(StringComparer.Ordinal);
 
     public IndexCodecMigratorTests(TestDirectoryFixture fixture) => _fixture = fixture;
 
-    // ═══════════════════════════════════════════════════
-    //  Helpers
-    // ═══════════════════════════════════════════════════
+    #region Helpers
 
     /// <summary>
     /// Creates a minimal index with a single document containing a text field and numeric field.
@@ -56,7 +55,7 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
         }
         writer.AddDocument(doc);
         writer.Commit();
-        return path;
+        return Remember(path);
     }
 
     /// <summary>
@@ -78,7 +77,7 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
         }
 
         writer.Commit();
-        return path;
+        return Remember(path);
     }
 
     private string CreateIndexWithMissingSortedValue(string name)
@@ -97,7 +96,7 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
         missing.Add(new TextField("body", "second migration document"));
         writer.AddDocument(missing);
         writer.Commit();
-        return path;
+        return Remember(path);
     }
 
     private static void WriteLegacyV2SortedDocValuesWithMissingValue(string path)
@@ -150,7 +149,7 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
             HistoricalInt8VectorFixtures.ReplaceFloat32SegmentsWithV3Tag1(path, "embedding");
         if (name.Contains("hnsw", StringComparison.OrdinalIgnoreCase))
             HistoricalHnswGraphFixtures.AttachToFloat32Index(path, seed: 739391L);
-        return path;
+        return Remember(path);
     }
 
     private string CreateTermVectorIndex(string name)
@@ -166,7 +165,7 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
             writer.AddDocument(doc);
         }
         writer.Commit();
-        return path;
+        return Remember(path);
     }
 
     /// <summary>
@@ -507,17 +506,28 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
     /// <summary>
     /// Verifies the index is queryable after migration.
     /// </summary>
-    private static void AssertIndexReadable(string indexPath, string term = "hello")
+    private void AssertIndexReadable(string indexPath, string term = "hello")
     {
         using var directory = new MMapDirectory(indexPath);
         var compatibility = IndexCompatibility.Check(directory);
         Assert.True(
             compatibility.CanRead && !compatibility.MustReject,
             $"Compatibility was {compatibility.Status}: {string.Join("; ", compatibility.Issues.Select(i => $"{i.Code}: {i.Message}"))}");
-        using var searcher = new IndexSearcher(directory);
-        var results = searcher.Search(new TermQuery("body", term), 10);
-        Assert.True(results.TotalHits > 0);
+        using (var searcher = new IndexSearcher(directory))
+            Assert.True(searcher.Search(new TermQuery("body", term), 10, TestContext.Current.CancellationToken).TotalHits > 0);
+        Assert.Equal(_content[indexPath], IndexDescription.OfOneSegment(directory));
     }
+
+    /// <summary>Keeps what the index returns, to compare it after the migration.</summary>
+    private string Remember(string path)
+    {
+        using var directory = new MMapDirectory(path);
+        _content[path] = IndexDescription.OfOneSegment(directory);
+        return path;
+    }
+
+    private static IEnumerable<(IndexCodecMigrationActionKind, string?, bool)> Summary(IEnumerable<IndexCodecMigrationAction> actions)
+        => actions.Select(static action => (action.Kind, action.FileName, action.CanExecute));
 
     private static string GetLatestSegmentFile(string indexPath, string pattern)
     {
@@ -544,9 +554,9 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
     private static bool FileExists(string indexPath, string pattern)
         => Directory.GetFiles(indexPath, pattern).Length > 0;
 
-    // ═══════════════════════════════════════════════════
-    //  Plan — edge cases
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Plan — edge cases
 
     [Fact(DisplayName = "Plan: Empty directory returns zero actions")]
     public void Plan_EmptyDirectory_ZeroActions()
@@ -596,7 +606,8 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
 
         var plan = IndexCodecMigrator.Plan(new MMapDirectory(path), options: null);
 
-        Assert.NotNull(plan);
+        Assert.NotEmpty(plan.Actions);
+        Assert.Equal(Summary(IndexCodecMigrator.Plan(new MMapDirectory(path), new IndexCodecMigrationOptions()).Actions), Summary(plan.Actions));
     }
 
     [Fact(DisplayName = "Plan: Inventory overload matches directory overload")]
@@ -608,12 +619,13 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
         var planFromDir = IndexCodecMigrator.Plan(new MMapDirectory(path));
         var planFromInventory = IndexCodecMigrator.Plan(planFromDir.Inventory);
 
-        Assert.Equal(planFromDir.Actions.Count, planFromInventory.Actions.Count);
+        Assert.NotEmpty(planFromDir.Actions);
+        Assert.Equal(Summary(planFromDir.Actions), Summary(planFromInventory.Actions));
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Dry-run and no-actions paths
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Dry-run and no-actions paths
 
     [Fact(DisplayName = "Migrate: Dry-run on empty index succeeds")]
     public void Migrate_DryRun_EmptyIndex_Succeeds()
@@ -636,6 +648,9 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
         var path = CreateCurrentVersionIndex("migrate_dry_downgraded");
         DowngradeVersionByte(path, "*.fln", 0);
 
+        var files = ReadAllFiles(path);
+        var plan = IndexCodecMigrator.Plan(new MMapDirectory(path));
+
         var result = IndexCodecMigrator.Migrate(
             new MMapDirectory(path),
             new IndexCodecMigrationOptions { DryRun = true });
@@ -643,12 +658,12 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
         Assert.True(result.Succeeded);
         Assert.True(result.DryRun);
         Assert.NotEmpty(result.ExecutedActions);
-        // Files should not have been modified.
-        Assert.Equal(CodecConstants.FieldLengthVersion, ReadVersionByte(path, "*.fln"));
+        Assert.Equal(Summary(plan.Actions), Summary(result.ExecutedActions));
+        Assert.Equal(files, ReadAllFiles(path));
     }
 
-    [Fact(DisplayName = "Migrate: Plan discovers files with no registered migration writer")]
-    public void Migrate_Plan_HasUnactionableFiles()
+    [Fact(DisplayName = "Plan: A file with a registered writer can be migrated")]
+    public void Plan_FileWithRegisteredWriter_CanBeMigrated()
     {
         var path = CreateCurrentVersionIndex("migrate_unactionable");
         DowngradeVersionByte(path, "*.fln", 0);
@@ -758,9 +773,9 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
             file => Assert.True(file.IsCurrent));
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Pre-migration validation blocking
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Pre-migration validation blocking
 
     [Fact(DisplayName = "Migrate: Validation-before passes and proceeds")]
     public void Migrate_ValidationBefore_PassesAndProceeds()
@@ -779,6 +794,7 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
 
         Assert.True(result.Succeeded);
         Assert.NotEmpty(result.ExecutedActions);
+        Assert.True(result.ValidationResult is null || result.ValidationResult.IsHealthy);
         AssertIndexReadable(path);
     }
 
@@ -827,9 +843,9 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
         Assert.NotEmpty(result.ExecutedActions);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Staging directory lifecycle
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Staging directory lifecycle
 
     [Fact(DisplayName = "Migrate: Default auto-generated staging directory")]
     public void Migrate_Staging_AutoGenerated()
@@ -848,6 +864,9 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
 
         Assert.True(result.Succeeded);
         Assert.NotEmpty(result.ExecutedActions);
+        Assert.NotNull(result.StagingDirectory);
+        Assert.NotEqual(Path.GetFullPath(path), Path.GetFullPath(result.StagingDirectory));
+        Assert.False(Directory.Exists(result.StagingDirectory));
         AssertIndexReadable(path);
     }
 
@@ -870,6 +889,8 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
 
         Assert.True(result.Succeeded);
         Assert.NotEmpty(result.ExecutedActions);
+        Assert.Equal(Path.GetFullPath(stagingPath), Path.GetFullPath(result.StagingDirectory!));
+        Assert.False(Directory.Exists(stagingPath));
         AssertIndexReadable(path);
     }
 
@@ -896,9 +917,9 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
         Assert.NotEmpty(result.Issues);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Per-format rewrite tests (using v1 formats)
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Per-format rewrite tests (using v1 formats)
 
     /// <summary>
     /// Runs a single-format rewrite test: downgrades the version byte of files
@@ -1065,7 +1086,7 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
         }
 
         writer.Commit();
-        return path;
+        return Remember(path);
     }
 
     /// <summary>Leaves only the body, as releases before the common frame wrote these files.</summary>
@@ -1216,28 +1237,21 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
             CodecConstants.Int64BKDVersion,
             includeInt64DocValues: true);
 
-    // ═══════════════════════════════════════════════════
-    //  Term dictionary and stored fields
-    // ═══════════════════════════════════════════════════
+    #endregion
 
-    [Fact(DisplayName = "Migrate: Term dictionary same version is no-op")]
-    public void Migrate_TermDictionary_SameVersion_NoOp()
+    #region Term dictionary and stored fields
+
+    [Fact(DisplayName = "Migrate: An index that is current is left alone")]
+    public void Migrate_CurrentIndex_ChangesNothing()
     {
-        var path = CreateCurrentVersionIndex("migrate_dic_same");
-        // Write version 0 then restore to current to trigger the no-op path.
-        DowngradeVersionByte(path, "*.dic", 0);
-        DowngradeVersionByte(path, "*.dic", CodecConstants.TermDictionaryVersion);
+        var path = CreateCurrentVersionIndex("migrate_current");
+        var files = ReadAllFiles(path);
 
-        var result = IndexCodecMigrator.Migrate(
-            new MMapDirectory(path),
-            new IndexCodecMigrationOptions
-            {
-                DryRun = false,
-                ValidateBeforeMigration = false,
-                ValidateAfterMigration = false,
-            });
+        var result = IndexCodecMigrator.Migrate(new MMapDirectory(path), new IndexCodecMigrationOptions { DryRun = false });
 
         Assert.True(result.Succeeded);
+        Assert.Empty(result.ExecutedActions);
+        Assert.Equal(files, ReadAllFiles(path));
         AssertIndexReadable(path);
     }
 
@@ -1470,6 +1484,8 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
 
         var delPath = Directory.GetFiles(path, "*.del").Single();
         File.WriteAllBytes(delPath, HistoricalCodecFixtures.LiveDocsHeaderlessV1);
+        bool[] live = LiveDocuments();
+        Assert.Contains(false, live);
 
         var plan = IndexCodecMigrator.Plan(new MMapDirectory(path));
         Assert.Contains(plan.Actions, action =>
@@ -1488,6 +1504,15 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
         using var input = new IndexInput(GetLatestSegmentFile(path, "*.del"));
         using var frame = CodecFileReader.Open(input, CodecCatalog.Default.GetFile("leancorpus.deletes.live-docs"));
         frame.ValidateChecksum();
+        Assert.Equal(live, LiveDocuments());
+
+        bool[] LiveDocuments()
+        {
+            using var directory = new MMapDirectory(path);
+            using var searcher = new IndexSearcher(directory);
+            var reader = Assert.Single(searcher.GetSegmentReaders());
+            return [.. Enumerable.Range(0, reader.MaxDoc).Select(reader.IsLive)];
+        }
     }
 
     [Theory(DisplayName = "Migrate: Rewrite stored fields preserves typed values and source compression policy")]
@@ -1512,6 +1537,7 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
         File.Delete(fdtPath);
         File.Delete(fdxPath);
         StoredFieldsWriter.Write(fdtPath, fdxPath, 1, _ => doc, compression: FieldCompressionPolicy.None);
+        Remember(path);
         if (sourceVersion == 1)
             DowngradeStoredFieldsToV1(path);
         else
@@ -1552,9 +1578,9 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
         AssertIndexReadable(path);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Postings rewrite
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Postings rewrite
 
     [Fact(DisplayName = "Migrate: Rewrite postings from old version")]
     public void Migrate_Rewrite_Postings()
@@ -1579,9 +1605,9 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
         AssertIndexReadable(path, "document");
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Post-migration validation and publish
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Post-migration validation and publish
 
     [Fact(DisplayName = "Migrate: Validation-after passes and publishes")]
     public void Migrate_ValidationAfter_PassesAndPublishes()
@@ -1624,9 +1650,9 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
         AssertIndexReadable(path);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Cleanup and error handling
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Cleanup and error handling
 
     [Fact(DisplayName = "Migrate: Staging directory cleaned up after successful publish")]
     public void Migrate_Staging_CleanedUpAfterPublish()
@@ -1644,6 +1670,9 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
             });
 
         Assert.True(result.Succeeded);
+        Assert.Empty(result.Issues);
+        Assert.False(Directory.Exists(result.StagingDirectory));
+        Assert.Empty(Directory.GetDirectories(path));
         AssertIndexReadable(path);
     }
 
@@ -1667,9 +1696,9 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
         AssertIndexReadable(path);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Atomic publish and crash safety
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Atomic publish and crash safety
 
     [Fact(DisplayName = "Migrate: New segment IDs are generated for rewritten segments")]
     public void Migrate_AtomicPublish_NewSegmentIdsGenerated()
@@ -1691,8 +1720,7 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
         var newCommit = IndexFileInspector.FindCommitFiles(path)[0];
         Assert.True(newCommit.Generation > originalCommit.Generation);
         Assert.Contains(newCommit.Generation.ToString(CultureInfo.InvariantCulture), newCommit.FilePath);
-        Assert.All(IndexRecovery.RecoverLatestCommit(path, cleanupOrphans: false)!.SegmentIds,
-            segmentId => Assert.Contains("_migrated_", segmentId, StringComparison.Ordinal));
+        Assert.Contains("_migrated_", Assert.Single(IndexRecovery.RecoverLatestCommit(path, cleanupOrphans: false)!.SegmentIds), StringComparison.Ordinal);
     }
 
     [Fact(DisplayName = "Migrate: Previous committed generation remains until retention removes it")]
@@ -1751,6 +1779,8 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
         Assert.NotNull(result.ValidationResult);
         Assert.DoesNotContain(result.ValidationResult.DetailedIssues,
             issue => issue.Severity == IndexCheckSeverity.Error);
+        Assert.Empty(IndexCodecMigrator.Plan(new MMapDirectory(path)).Actions);
+        AssertIndexReadable(path);
     }
 
     [Fact(DisplayName = "Migrate: Compound segment is repacked and remains compound")]
@@ -1801,6 +1831,7 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
                 ValidateBeforeMigration = false,
                 ValidateAfterMigration = true,
             });
+        AssertIndexReadable(path, "document");
         Assert.True(migration.Succeeded,
             $"Migration failed: {string.Join("; ", migration.Issues.Select(i => $"{i.Code}: {i.Message}"))}");
 
@@ -1817,6 +1848,9 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
             writer.Commit();
         }
 
+        using (var searcher = new IndexSearcher(new MMapDirectory(path)))
+            Assert.Equal([.. Enumerable.Range(0, 10).Select(static i => $"doc-{i}"), "doc-after-migration"], searcher.Stored(new MatchAllDocsQuery(), "id"));
+
         var plan = IndexCodecMigrator.Plan(new MMapDirectory(path));
         var activeFileNames = plan.Inventory.Segments
             .SelectMany(static segment => segment.Files)
@@ -1830,7 +1864,6 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
         var validation = IndexValidator.Check(new MMapDirectory(path), new IndexCheckOptions { Deep = true });
         Assert.True(validation.IsHealthy,
             string.Join("; ", validation.DetailedIssues.Select(i => $"{i.Code}: {i.Message}")));
-        AssertIndexReadable(path, "document");
     }
 
     [Fact(DisplayName = "Migrate: Failed migration leaves source commit generation unchanged")]
@@ -2001,6 +2034,10 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
         Assert.True(
             allocated < paddedBodyLength / 2,
             $"Migration allocated {allocated:N0} bytes for a {paddedBodyLength:N0}-byte body.");
+        var (body, _) = ReadCanonicalBody(GetLatestSegmentFile(path, "*.dvn"));
+        Assert.Equal(paddedBodyLength, body.Length);
+        Assert.Equal(originalBody, body[..originalBody.Length]);
+        Assert.Equal(-1, body.AsSpan(originalBody.Length).IndexOfAnyExcept((byte)0));
     }
 
     [Fact(DisplayName = "Migrate: OutOfMemoryException bubbles up uncaught")]
@@ -2122,4 +2159,6 @@ public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture
             }
         }
     }
+
+    #endregion
 }
