@@ -152,13 +152,13 @@ public sealed class HnswPersistenceTests : IClassFixture<TestDirectoryFixture>
         HnswWriter.Write(path, built, source.Dimension, normalised: false);
         using var loaded = HnswReader.Read(path, source);
 
-        var query = vectors[0];
         var options = new HnswTraversalOptions { Ef = 50, TopK = 10 };
-
-        var origResults = built.Search(query, options).Select(r => r.DocId).ToArray();
-        var loadedResults = loaded.Search(query, options).Select(r => r.DocId).ToArray();
-
-        Assert.Equal(origResults, loadedResults);
+        foreach (float[] query in vectors)
+        {
+            Assert.Equal(
+                built.Search(query, options).Select(static hit => (hit.DocId, hit.Score)),
+                loaded.Search(query, options).Select(static hit => (hit.DocId, hit.Score)));
+        }
     }
 
     [Fact(DisplayName = "Remap: Empty Top Levels Are Removed Before Rewrite")]
@@ -245,24 +245,19 @@ public sealed class HnswPersistenceTests : IClassFixture<TestDirectoryFixture>
         Assert.Contains("nodeCount", ex.Message);
     }
 
-    [Fact(DisplayName = "Malformed File: Negative levelCount throws")]
-    public void Read_ThrowsOnNegativeLevelCount()
+    [Theory(DisplayName = "Malformed File: A level count that does not fit the highest level throws")]
+    [InlineData(10, 0, -1)]
+    [InlineData(0, 0, -1)]
+    [InlineData(10, 2, 5)]
+    [InlineData(10, 2, 2)]
+    [InlineData(0, 2, 5)]
+    public void Read_ThrowsOnInvalidLevelCount(int nodeCount, int maxLevel, int levelCount)
     {
-        var path = Path.Combine(_fixture.Path, "malformed_neg_levelcount.hnsw");
-        WriteSyntheticHnswFile(path, nodeCount: 10, maxLevel: 0, levelCount: -1);
+        var path = Path.Combine(_fixture.Path, $"malformed_levelcount_{nodeCount}_{maxLevel}_{levelCount}.hnsw");
+        WriteSyntheticHnswFile(path, nodeCount, maxLevel, levelCount);
         var source = new TrivialVectorSource { Dimension = 16 };
         var ex = Assert.Throws<InvalidDataException>(() => HnswReader.Read(path, source));
-        Assert.Contains("levelCount", ex.Message);
-    }
-
-    [Fact(DisplayName = "Malformed File: levelCount exceeds maxLevel+1 throws")]
-    public void Read_ThrowsOnLevelCountExceedsMaxLevel()
-    {
-        var path = Path.Combine(_fixture.Path, "malformed_levelcount_gt_maxlevel.hnsw");
-        WriteSyntheticHnswFile(path, nodeCount: 10, maxLevel: 2, levelCount: 5);
-        var source = new TrivialVectorSource { Dimension = 16 };
-        var ex = Assert.Throws<InvalidDataException>(() => HnswReader.Read(path, source));
-        Assert.Contains("levelCount", ex.Message);
+        Assert.Contains($"levelCount {levelCount}", ex.Message, StringComparison.Ordinal);
     }
 
     [Fact(DisplayName = "Malformed File: Non-empty graph missing declared upper layers throws")]

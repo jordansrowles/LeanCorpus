@@ -107,18 +107,12 @@ public sealed class CodecContextTests
     [Fact(DisplayName = "Nested scopes: delimited decode within delimited decode")]
     public void NestedScopes_WorkCorrectly()
     {
-        // LengthPrefixed wrapping another LengthPrefixed
         var innerCodec = Codec.LengthPrefixed(Codec.VarUInt32, Codec.BytesOwnedRemaining(), TrailingDataPolicy.Allow);
         var outerCodec = Codec.LengthPrefixed(Codec.VarUInt32, innerCodec, TrailingDataPolicy.Allow);
 
-        byte[] payload = [0x01, 0x02]; // inner: 1 byte body, outer: 2 bytes inner
-        byte[] data = new byte[2 + payload.Length];
-        data[0] = (byte)payload.Length; // outer length
-        data[1] = payload[0];           // inner length
-        data[2] = payload[1];           // inner body
-
-        byte[] result = Codec.Decode(outerCodec, data);
-        Assert.Equal(new byte[] { payload[1] }, result);
+        Assert.Equal([7, 8], Codec.Decode(outerCodec, [3, 2, 7, 8]));
+        // The inner value claims more than the outer one holds, although the bytes are there.
+        Assert.ThrowsAny<CodecException>(() => Codec.Decode(outerCodec, [3, 4, 7, 8, 9, 10]));
     }
 
     [Fact(DisplayName = "MaxNestingDepth exceeded throws DepthExceeded")]
@@ -155,6 +149,11 @@ public sealed class CodecContextTests
 
         Assert.Equal(CodecErrorCode.TrailingData, ex.ErrorCode);
         Assert.Equal(1, ex.TrailingBytes);
+
+        // So does a body that holds more than its value.
+        var withinBody = Codec.LengthPrefixed(Codec.VarUInt32, Codec.UInt8, TrailingDataPolicy.Reject);
+        Assert.Equal(0xAA, Codec.Decode(withinBody, [0x01, 0xAA]));
+        Assert.Equal(1, Assert.Throws<TrailingDataException>(() => Codec.Decode(withinBody, [0x02, 0xAA, 0xBB])).TrailingBytes);
     }
 
     [Fact(DisplayName = "Trailing data with Ignore policy succeeds")]

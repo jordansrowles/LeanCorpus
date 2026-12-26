@@ -24,18 +24,12 @@ public sealed class CompressionFuzzTests : IClassFixture<ChaosDirectoryFixture>
         byte[] decompressed = Codec.Decode(codec, compressed);
 
         Assert.Equal(data, decompressed);
-    }
+        Assert.NotEqual(data, compressed);
 
-    [Fact(DisplayName = "Empty byte[] → compress → decompress → empty")]
-    public void EmptyArray_CompressDecompress_Empty()
-    {
-        var codec = Codec.WithCompression(
-            Codec.BytesOwned(0));
-
-        byte[] compressed = Codec.EncodeToArray(codec, Array.Empty<byte>());
-        byte[] decompressed = Codec.Decode(codec, compressed);
-
-        Assert.Empty(decompressed);
+        // Data that repeats takes less room.
+        byte[] repeated = [.. Enumerable.Repeat(data, 200).SelectMany(static part => part)];
+        if (repeated.Length > 0)
+            Assert.InRange(Codec.EncodeToArray(Codec.WithCompression(Codec.BytesOwned(repeated.Length)), repeated).Length, 1, data.Length + repeated.Length / 10 + 40);
     }
 
     [Theory(DisplayName = "Compression shrinks repetitive data and restores data it cannot shrink")]

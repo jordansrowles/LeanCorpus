@@ -244,10 +244,7 @@ public sealed class PackedBkdPropertyTests
                 new PackedBkdBuildOptions(1024, directory, ForceSpill: true));
             Assert.Equal(File.ReadAllBytes(memoryPath), File.ReadAllBytes(spillPath));
 
-            using var reader = PackedBkdReader.Open(spillPath);
-            var visitor = new ValueVisitor();
-            Assert.True(reader.Intersect("shape", ref visitor));
-            Assert.Equal(expected.Distinct().Order(), visitor.Values.Distinct().Order());
+            Assert.Equal(expected.Distinct().Order(), Codecs.PackedBkdTestSupport.ReadValues(spillPath, "shape").Distinct());
         }
         finally
         {
@@ -290,17 +287,5 @@ public sealed class PackedBkdPropertyTests
             if (IsInRange(packedValue, minimum, maximum))
                 Documents.Add(docId);
         }
-    }
-
-    /// <summary>Asks for every value.</summary>
-    private struct ValueVisitor() : IPackedBkdIntersectVisitor
-    {
-        internal List<(int DocId, string Packed)> Values { get; } = [];
-
-        public PackedBkdCellRelation Compare(ReadOnlySpan<byte> minimum, ReadOnlySpan<byte> maximum) => PackedBkdCellRelation.Crosses;
-
-        public void Visit(int docId) => Values.Add((docId, "no value"));
-
-        public void Visit(int docId, ReadOnlySpan<byte> packedValue) => Values.Add((docId, Convert.ToHexString(packedValue)));
     }
 }

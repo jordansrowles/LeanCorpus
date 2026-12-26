@@ -136,4 +136,32 @@ internal static class PackedBkdTestSupport
         public void Visit(int docId) => Documents.Add(docId);
         public void Visit(int docId, ReadOnlySpan<byte> packedValue) => Documents.Add(docId);
     }
+
+    /// <summary>The documents of a file with their values, as hexadecimal text, in order.</summary>
+    internal static (int Document, string Value)[] ReadValues(string path, string field = "location")
+    {
+        using var reader = PackedBkdReader.Open(path);
+        var visitor = new ValueVisitor();
+        Assert.True(reader.Intersect(field, ref visitor));
+        return [.. visitor.Values.Order()];
+    }
+
+    /// <summary>Asks for every value, and never takes a whole cell.</summary>
+    internal struct ValueVisitor() : IPackedBkdIntersectVisitor
+    {
+        internal List<(int Document, string Value)> Values { get; } = [];
+
+        public PackedBkdCellRelation Compare(ReadOnlySpan<byte> minimum, ReadOnlySpan<byte> maximum) => PackedBkdCellRelation.Crosses;
+        public void Visit(int docId) => Values.Add((docId, "no value"));
+        public void Visit(int docId, ReadOnlySpan<byte> packedValue) => Values.Add((docId, Convert.ToHexString(packedValue)));
+    }
+
+    /// <summary>A point as it is stored.</summary>
+    internal static string PointText(float x, float y)
+    {
+        byte[] packed = new byte[8];
+        XYEncodingUtils.Encode(x, packed.AsSpan(0, 4));
+        XYEncodingUtils.Encode(y, packed.AsSpan(4, 4));
+        return Convert.ToHexString(packed);
+    }
 }

@@ -17,41 +17,8 @@ public sealed class ChecksumIntegrationTests : IClassFixture<TestDirectoryFixtur
 
     private string TempFile(string name) => Path.Combine(_fixture.Path, name);
 
-    [Fact(DisplayName = "VersionEnvelope → WithChecksum(Header) → body: write→read integrity passes")]
-    public void VersionEnvelope_WithChecksumHeader_RoundTrip()
-    {
-        var path = TempFile("checksum_header.dat");
-        byte[] body = new byte[1024];
-        Random.Shared.NextBytes(body);
-
-        // Use the higher-level codec: VersionEnvelope wrapping WithChecksum(Header)
-        var inner = Codec.WithChecksum(Codec.BytesOwned(1024), ChecksumAlgorithms.Crc32, ChecksumPlacement.Header);
-        // Write body with checksum via Codec.EncodeToArray, then wrap in version envelope
-        byte[] checkedBody = Codec.EncodeToArray(inner, body);
-
-        // Write using IndexOutput header format
-        using (var output = new IndexOutput(path))
-        {
-            output.WriteByte(1); // version
-            output.WriteVarInt(checkedBody.Length);
-            output.WriteBytes(checkedBody);
-            output.Flush();
-        }
-
-        // Read back and verify
-        using var input = new IndexInput(path);
-        byte version = input.ReadByte();
-        int bodyLen = input.ReadVarInt();
-        Assert.Equal(1, version);
-        Assert.Equal(checkedBody.Length, bodyLen);
-
-        byte[] rawBody = new byte[bodyLen];
-        for (long i = 0; i < bodyLen; i++)
-            rawBody[i] = input.ReadByte();
-
-        byte[] decoded = Codec.Decode(inner, rawBody);
-        Assert.Equal(body, decoded);
-    }
+    [Fact(DisplayName = "VersionEnvelope → WithChecksum(Header): write→read integrity passes")]
+    public void VersionEnvelope_WithChecksumHeader_RoundTrip() => AssertEnvelope(ChecksumAlgorithms.Crc32, ChecksumPlacement.Header, 1024);
 
     [Fact(DisplayName = "Corrupt one byte in body → ChecksumMismatchException with Header placement")]
     public void CorruptBody_Header_ThrowsChecksumMismatch()
@@ -103,33 +70,7 @@ public sealed class ChecksumIntegrationTests : IClassFixture<TestDirectoryFixtur
     }
 
     [Fact(DisplayName = "VersionEnvelope → WithChecksum(Trailer): write→read integrity passes")]
-    public void VersionEnvelope_WithChecksumTrailer_RoundTrip()
-    {
-        var path = TempFile("checksum_trailer.dat");
-        byte[] body = new byte[512];
-        Random.Shared.NextBytes(body);
-
-        var inner = Codec.WithChecksum(Codec.BytesOwned(512), ChecksumAlgorithms.XxHash64, ChecksumPlacement.Trailer);
-        byte[] checkedBody = Codec.EncodeToArray(inner, body);
-
-        using (var output = new IndexOutput(path))
-        {
-            output.WriteByte(1);
-            output.WriteVarInt(checkedBody.Length);
-            output.WriteBytes(checkedBody);
-            output.Flush();
-        }
-
-        using var input = new IndexInput(path);
-        input.ReadByte();
-        int bodyLen = input.ReadVarInt();
-        byte[] rawBody = new byte[bodyLen];
-        for (long i = 0; i < bodyLen; i++)
-            rawBody[i] = input.ReadByte();
-
-        byte[] decoded = Codec.Decode(inner, rawBody);
-        Assert.Equal(body, decoded);
-    }
+    public void VersionEnvelope_WithChecksumTrailer_RoundTrip() => AssertEnvelope(ChecksumAlgorithms.XxHash64, ChecksumPlacement.Trailer, 512);
 
     [Theory(DisplayName = "Corrupt one byte in trailer body → ChecksumMismatchException")]
     [InlineData(0)]
@@ -163,5 +104,27 @@ public sealed class ChecksumIntegrationTests : IClassFixture<TestDirectoryFixtur
 
         var ex = Assert.Throws<ChecksumMismatchException>(() => Codec.Decode(inner, checkedBody));
         Assert.Equal("crc32", ex.AlgorithmId);
+    }
+
+    private void AssertEnvelope(ChecksumAlgorithmId algorithm, ChecksumPlacement placement, int length)
+    {
+        byte[] body = [.. Enumerable.Range(0, length).Select(static i => (byte)(i * 7))];
+        var inner = Codec.WithChecksum(Codec.BytesOwned(length), algorithm, placement);
+        var codec = Codec.VersionEnvelope<byte[], byte>(
+            Codec.UInt8,
+            Codec.VarInt64,
+            unknown: static (version, _) => throw new InvalidDataException($"Version {version} is unknown."),
+            Codec.VersionCase<byte[], byte[]>((byte)3, "checked", inner));
+        var path = TempFile($"checksum_{placement}.dat");
+        using (var output = new IndexOutput(path))
+            CodecFileHeader.Write(output, codec, body);
+
+        byte[] written = File.ReadAllBytes(path);
+        byte[] checkedBody = Codec.EncodeToArray(inner, body);
+        Assert.Equal([3, .. Codec.EncodeToArray(Codec.VarInt64, (long)checkedBody.Length), .. checkedBody], written);
+        Assert.Equal(body, Codec.Decode(codec, written));
+
+        written[^(length / 2)] ^= 1;
+        Assert.Throws<ChecksumMismatchException>(() => Codec.Decode(codec, written));
     }
 }

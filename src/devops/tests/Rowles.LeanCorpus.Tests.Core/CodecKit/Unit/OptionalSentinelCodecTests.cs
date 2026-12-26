@@ -12,9 +12,7 @@ public sealed class OptionalSentinelCodecTests
     private static readonly ICodec<string> StringInnerCodec =
         Codec.LengthPrefixed(Codec.VarInt32, Codec.Utf8StringRemaining(), TrailingDataPolicy.Allow);
 
-    // ═══════════════════════════════════════════════════
-    //  Constructor — null guards
-    // ═══════════════════════════════════════════════════
+    #region Constructor — null guards
 
     [Fact(DisplayName = "OptionalSentinelCodec: Constructor throws ArgumentNullException when innerCodec is null")]
     public void Constructor_NullInnerCodec_Throws()
@@ -61,9 +59,9 @@ public sealed class OptionalSentinelCodecTests
             $"Expected absentValue or presentValue in message, got: {ex.Message}");
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Round-trip: string-based T (reference type, works cleanly)
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Round-trip: string-based T (reference type, works cleanly)
 
     [Fact(DisplayName = "OptionalSentinelCodec: Round-trip encode null string returns null")]
     public void RoundTrip_NullString_ReturnsNull()
@@ -98,9 +96,9 @@ public sealed class OptionalSentinelCodecTests
         Assert.Equal("longer string here", Codec.Decode(codec, Codec.EncodeToArray(codec, "longer string here")));
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Sentinel value validation
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Sentinel value validation
 
     [Fact(DisplayName = "OptionalSentinelCodec: Decode with wrong sentinel value throws CodecValidationException")]
     public void Decode_WrongSentinel_Throws()
@@ -155,13 +153,15 @@ public sealed class OptionalSentinelCodecTests
     //  verify construction and sentinel equality
     // ═══════════════════════════════════════════════════
 
-    [Fact(DisplayName = "OptionalSentinelCodec: Byte sentinel with int inner - constructor stores sentinels")]
+    [Fact(DisplayName = "OptionalSentinelCodec: The first sentinel stands for no value, the second comes before a value")]
     public void ByteSentinel_IntInner_ConstructorStoresSentinels()
     {
-        // Construction does not throw
-        var codec = new OptionalSentinelCodec<int, byte>(
-            Codec.Int32LE, Codec.UInt8, (byte)0x00, (byte)0xFF);
-        Assert.NotNull(codec);
+        ICodec<string?> codec = new OptionalSentinelCodec<string, byte>(StringInnerCodec, Codec.UInt8, 0x33, 0x77);
+
+        Assert.Equal([0x33], Codec.EncodeToArray(codec, null));
+        Assert.Equal([0x77, .. Codec.EncodeToArray(StringInnerCodec, "tea")], Codec.EncodeToArray(codec, "tea"));
+        Assert.Null(Codec.Decode(codec, [0x33]));
+        Assert.Equal("tea", Codec.Decode(codec, Codec.EncodeToArray(codec, "tea")));
     }
 
     [Fact(DisplayName = "OptionalSentinelCodec: Byte sentinel equal absent/present throws")]
@@ -172,9 +172,9 @@ public sealed class OptionalSentinelCodecTests
                 Codec.Int32LE, Codec.UInt8, (byte)0xAA, (byte)0xAA));
     }
 
-    // ═══════════════════════════════════════════════════
-    //  String sentinel with string inner
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region String sentinel with string inner
 
     [Fact(DisplayName = "OptionalSentinelCodec: String sentinel with string inner - round-trip")]
     public void StringSentinel_StringInner_RoundTrip()
@@ -189,31 +189,37 @@ public sealed class OptionalSentinelCodecTests
         Assert.Equal("actual data", Codec.Decode(codec, encodedPresent));
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Via Codec.Optional factory method (T : class constraint)
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Via Codec.Optional factory method (T : class constraint)
 
     [Fact(DisplayName = "OptionalSentinelCodec: Via Codec.Optional factory with string and int sentinel")]
     public void CodecFactory_StringInt_RoundTrip()
     {
-        var codec = StringInnerCodec.Optional(Codec.Int32LE, 0, 1);
+        var codec = StringInnerCodec.Optional(Codec.Int32LE, 7, 9);
 
         byte[] encodedNull = Codec.EncodeToArray(codec, (string?)null);
+        Assert.Equal([7, 0, 0, 0], encodedNull);
         Assert.Null(Codec.Decode(codec, encodedNull));
 
         byte[] encodedValue = Codec.EncodeToArray(codec, "factory test");
+        Assert.Equal([9, 0, 0, 0, .. Codec.EncodeToArray(StringInnerCodec, "factory test")], encodedValue);
         Assert.Equal("factory test", Codec.Decode(codec, encodedValue));
     }
 
     [Fact(DisplayName = "OptionalSentinelCodec: Via Codec.Optional with byte sentinel and string inner")]
     public void CodecFactory_ByteSentinel()
     {
-        var codec = StringInnerCodec.Optional(Codec.UInt8, (byte)0x00, (byte)0xFF);
+        var codec = StringInnerCodec.Optional(Codec.UInt8, (byte)0x21, (byte)0x42);
 
         byte[] encodedNull = Codec.EncodeToArray(codec, (string?)null);
+        Assert.Equal([0x21], encodedNull);
         Assert.Null(Codec.Decode(codec, encodedNull));
 
         byte[] encodedValue = Codec.EncodeToArray(codec, "hello");
+        Assert.Equal([0x42, .. Codec.EncodeToArray(StringInnerCodec, "hello")], encodedValue);
         Assert.Equal("hello", Codec.Decode(codec, encodedValue));
     }
+
+    #endregion
 }

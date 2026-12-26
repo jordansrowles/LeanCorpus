@@ -72,11 +72,13 @@ public sealed class PackedBkdReaderTests
             string path = Path.Combine(directory, "seven.pbkd");
             using var buffer = new PackedBkdFieldBuffer(PackedBkdConfig.Shape7D4Indexed(maxPointsPerLeaf: 2));
             byte[] packed = new byte[28];
+            var expected = new List<(int, string)>();
             for (int docId = 0; docId < 3; docId++)
             {
                 for (int dimension = 0; dimension < 7; dimension++)
                     XYEncodingUtils.Encode(docId * 10 + dimension, packed.AsSpan(dimension * 4, 4));
                 buffer.Append(packed, docId);
+                expected.Add((docId, Convert.ToHexString(packed)));
             }
 
             PackedBkdWriter.Write(path, new Dictionary<string, PackedBkdFieldBuffer> { ["shape"] = buffer });
@@ -88,11 +90,7 @@ public sealed class PackedBkdReaderTests
             Assert.True(reader.Intersect("shape", ref visitor));
             Assert.Equal([0, 1, 2], visitor.Documents.Order());
 
-            var values = new ValueVisitor();
-            Assert.True(reader.Intersect("shape", ref values));
-            Assert.Equal(
-                Enumerable.Range(0, 3).Select(static doc => (doc, string.Join(' ', Enumerable.Range(doc * 10, 7)))),
-                values.Values.Order());
+            Assert.Equal(expected, PackedBkdTestSupport.ReadValues(path, "shape"));
         }
         finally
         {
@@ -499,22 +497,5 @@ public sealed class PackedBkdReaderTests
             buffer.Append(packed, document);
         }
         return buffer;
-    }
-
-    /// <summary>Asks for every value, and keeps the numbers that it was made of.</summary>
-    private struct ValueVisitor() : IPackedBkdIntersectVisitor
-    {
-        internal List<(int Document, string Value)> Values { get; } = [];
-
-        public PackedBkdCellRelation Compare(ReadOnlySpan<byte> minimum, ReadOnlySpan<byte> maximum) => PackedBkdCellRelation.Crosses;
-        public void Visit(int docId) => Values.Add((docId, "no value"));
-
-        public void Visit(int docId, ReadOnlySpan<byte> packedValue)
-        {
-            var numbers = new List<float>();
-            for (int offset = 0; offset < packedValue.Length; offset += 4)
-                numbers.Add(XYEncodingUtils.Decode(packedValue.Slice(offset, 4)));
-            Values.Add((docId, string.Join(' ', numbers)));
-        }
     }
 }
