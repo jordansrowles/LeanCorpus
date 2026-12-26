@@ -136,8 +136,8 @@ review is advisory. Keep the same compiler and dependency set for comparisons.
 ## Try Zoo
 
 Run the tests on the target host with the .NET SDK, Native AOT prerequisites,
-C11 and C++17 compilers, Git and Python 3. Linux needs binutils. On Windows use
-a Visual Studio developer shell with the C++ tools. On macOS use the command
+C11 and C++17 compilers, Git and Python 3. Linux needs binutils. On Windows
+install Visual Studio with the C++ tools. The tests find them. On macOS use the command
 line developer tools.
 
 ```sh
@@ -149,9 +149,9 @@ line developer tools.
 The native test packs a local package, publishes two revisions and executes C,
 C++ and Python clients. The original C executable runs against both revisions.
 The test run stores the headers, binaries, review files and qualification log
-alongside the test results. Linux x64 has been exercised on both frameworks.
-Run on matching hosts for `linux-arm64`, `win-x64` and `osx-arm64` before
-claiming support. See [ADR070](../articles/ADRs/ADR070-native-abi.md).
+alongside the test results. CI runs it on Linux x64, Linux ARM64 and Windows x64
+with both frameworks. macOS is untested, so run it on `osx-arm64` before claiming
+support. See [ADR070](../articles/ADRs/ADR070-native-abi.md).
 
 ### Measure native calls
 

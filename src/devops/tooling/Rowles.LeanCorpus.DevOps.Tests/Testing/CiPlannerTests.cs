@@ -79,6 +79,14 @@ public sealed class CiPlannerTests
         Assert.Equal("affected", plan["proposedSuite"]!.GetValue<string>());
     }
 
+    [Theory]
+    [InlineData("src/devops/tests/Rowles.NativeABI.Tests/RuntimeTests.cs", true)]
+    [InlineData("src/native/Rowles.NativeABI/Runtime/NativeBuffer.cs", true)]
+    [InlineData("src/examples/Rowles.NativeABI.Example.Zoo/contracts.c", true)]
+    [InlineData("src/core/Rowles.LeanCorpus/Search/Example.cs", false)]
+    public void NativeLibraryChangesRunItsPublishedClients(string path, bool expected) =>
+        Assert.Equal(expected, Items(Plan("pr", path), "jobs").Contains("native-abi"));
+
     [Fact]
     public void BrowserChangesRunOnDedicatedWorkers()
     {
