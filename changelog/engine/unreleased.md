@@ -24,6 +24,7 @@
 - The source generator reports a decimal with a date encoding (LCGEN014), a file-local type, and a number field that uses the `_lat` or `_lon` name of a geo point. ([e111229c3](https://github.com/jordansrowles/LeanCorpus/commit/e111229c3))
 - Ranges in a range facet count towards `MaxExactFacetBuckets`, as other buckets do. ([60774d84c](https://github.com/jordansrowles/LeanCorpus/commit/60774d84c))
 - Sorting by a number that is only stored as text no longer reads commas as digits: `1,5` counted as 15. An index sort already ignored such text, so the two could disagree. ([60774d84c](https://github.com/jordansrowles/LeanCorpus/commit/60774d84c))
+- `RrfQuery` has a `WindowSize`: how many of each child query's best documents count, 1,000 by default. ([e563b8c91](https://github.com/jordansrowles/LeanCorpus/commit/e563b8c91))
 
 ### Fixed
 
@@ -53,3 +54,7 @@
 - Sorting by an indexed sort finds the right first documents when a field with several numbers includes NaN. Existing segments are recognised, and need no rewrite. ([60774d84c](https://github.com/jordansrowles/LeanCorpus/commit/60774d84c))
 - The first estimate of a cardinality sketch could be zero at low precision. ([60774d84c](https://github.com/jordansrowles/LeanCorpus/commit/60774d84c))
 - `MultiReader` marks a hit count that was cut short as partial, and gives equal facet values one bucket. ([60774d84c](https://github.com/jordansrowles/LeanCorpus/commit/60774d84c))
+- `RrfQuery` gives the same order for every page size, and `TotalHits` counts every match. Before, only as many documents as were asked for counted in each child query. ([e563b8c91](https://github.com/jordansrowles/LeanCorpus/commit/e563b8c91))
+- `RrfQuery.Combine` refuses a constant of zero or less, works with very large ones, and marks its result as partial when one of its lists is. ([e563b8c91](https://github.com/jordansrowles/LeanCorpus/commit/e563b8c91))
+- `MultiReader` ranks the child queries of `RrfQuery` over all its indexes. Before, ranks started again in each index. ([e563b8c91](https://github.com/jordansrowles/LeanCorpus/commit/e563b8c91))
+- `MoreLikeThisQuery` in a `MultiReader` uses the terms of the source document in every index and leaves out only that document. ([e563b8c91](https://github.com/jordansrowles/LeanCorpus/commit/e563b8c91))
