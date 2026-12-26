@@ -53,6 +53,34 @@ public sealed class PositionQueryReferenceTests : IClassFixture<TestDirectoryFix
         index.RequireNothingWrong();
     }
 
+    [Fact(DisplayName = "Positions: A searcher closes after a phrase search met damaged positions")]
+    public async Task PhraseQuery_DamagedPositions_SearcherCloses()
+    {
+        string path = Path.Combine(_fixture.Path, $"damaged_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(path);
+        using var directory = new MMapDirectory(path);
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { UseCompoundFile = false }))
+        {
+            var document = new LeanDocument();
+            document.Add(new TextField("body", string.Concat(Enumerable.Repeat("ash oak ", 3_000))));
+            writer.AddDocument(document);
+            writer.Commit();
+        }
+
+        // Each word is two positions after the one before, so the last long run of twos belongs to "oak".
+        string file = Assert.Single(Directory.GetFiles(path, "*.pos"));
+        byte[] bytes = File.ReadAllBytes(file);
+        int run = bytes.AsSpan().LastIndexOf(Enumerable.Repeat((byte)2, 1_000).ToArray());
+        Assert.True(run > 0);
+
+        // Opening checks the file, so the damage has to come afterwards.
+        var searcher = new IndexSearcher(directory);
+        using (var handle = File.OpenHandle(file, FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
+            RandomAccess.Write(handle, new byte[] { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF }, run);
+        Assert.Throws<InvalidDataException>(() => searcher.Search(new PhraseQuery("body", "ash", "oak"), 10, CancellationToken.None));
+        await Task.Run(searcher.Dispose, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+    }
+
     [Theory(DisplayName = "Positions: A near query with alternatives needs little memory for a long document")]
     [InlineData(true)]
     [InlineData(false)]

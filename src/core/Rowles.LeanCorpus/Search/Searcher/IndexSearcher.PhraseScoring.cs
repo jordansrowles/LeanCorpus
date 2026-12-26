@@ -383,25 +383,41 @@ public sealed partial class IndexSearcher
         var qualifiedTerms = query.QualifiedTerms;
 
         // Open position-aware PostingsEnums for all terms
-        Span<PostingsEnum> postingsArr = new PostingsEnum[termCount];
+        var postingsArr = new PostingsEnum[termCount];
+        try
+        {
+            for (int i = 0; i < termCount; i++)
+            {
+                postingsArr[i] = reader.GetPostingsEnumWithPositions(qualifiedTerms[i]);
+                if (postingsArr[i].IsExhausted)
+                    return;
+            }
+
+            FindPhrases(query, reader, globalDFs, postingsArr, ref collector);
+        }
+        finally
+        {
+            foreach (ref var postings in postingsArr.AsSpan())
+                postings.Dispose();
+        }
+    }
+
+    private void FindPhrases(PhraseQuery query, SegmentReader reader, Dictionary<(string Field, string Term), int> globalDFs,
+        Span<PostingsEnum> postingsArr, ref TopNCollector collector)
+    {
+        int termCount = postingsArr.Length;
+        var qualifiedTerms = query.QualifiedTerms;
+
+        // The rarest term leads, and the next rarest rules out most of its documents.
+        Span<int> order = termCount <= 16 ? stackalloc int[termCount] : new int[termCount];
+        Span<int> docFreqs = termCount <= 16 ? stackalloc int[termCount] : new int[termCount];
         for (int i = 0; i < termCount; i++)
         {
-            postingsArr[i] = reader.GetPostingsEnumWithPositions(qualifiedTerms[i]);
-            if (postingsArr[i].IsExhausted)
-            {
-                for (int j = 0; j <= i; j++)
-                    postingsArr[j].Dispose();
-                return;
-            }
+            order[i] = i;
+            docFreqs[i] = postingsArr[i].DocFreq;
         }
-
-        // Find leader (rarest term) for efficient intersection
-        int leaderIdx = 0;
-        for (int i = 1; i < termCount; i++)
-        {
-            if (postingsArr[i].DocFreq < postingsArr[leaderIdx].DocFreq)
-                leaderIdx = i;
-        }
+        docFreqs.Sort(order);
+        ref PostingsEnum leader = ref postingsArr[order[0]];
         int docBase = reader.DocBase;
         float boost = query.Boost;
         int slop = query.Slop;
@@ -429,18 +445,21 @@ public sealed partial class IndexSearcher
         long[] offsetScratch = ArrayPool<long>.Shared.Rent(termCount);
         try
         {
-            // Streaming merge: iterate leader, advance followers
-            while (postingsArr[leaderIdx].MoveNextUnchecked(out int docId, out _))
+            // Only the positions of documents that have every term are read.
+            int next = 0;
+            while (leader.AdvanceUnchecked(next, out int docId, out _))
             {
+                next = docId + 1;
                 if (hasDeletions && !reader.IsLive(docId)) continue;
 
                 bool allMatch = true;
-                for (int i = 0; i < termCount; i++)
+                for (int i = 1; i < termCount; i++)
                 {
-                    if (i == leaderIdx) continue;
-                    if (!postingsArr[i].AdvanceUnchecked(docId, out int followerDocId, out _) ||
-                        followerDocId != docId)
+                    if (!postingsArr[order[i]].AdvanceUnchecked(docId, out int followerDocId, out _))
+                        return;
+                    if (followerDocId != docId)
                     {
+                        next = followerDocId;
                         allMatch = false;
                         break;
                     }
@@ -522,11 +541,8 @@ public sealed partial class IndexSearcher
                     score *= boost;
                     collector.Collect(docBase + docId, ApplyFieldBoost(fieldBoosts, docId, score));
                 }
-                // No fallback to stored fields — positions are required for phrase matching
+                // No fallback to stored fields: positions are required for phrase matching
             }
-
-            for (int i = 0; i < termCount; i++)
-                postingsArr[i].Dispose();
         }
         finally
         {
