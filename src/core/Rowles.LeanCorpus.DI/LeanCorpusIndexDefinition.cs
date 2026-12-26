@@ -11,6 +11,7 @@ public sealed class LeanCorpusIndexDefinition
 {
     private readonly List<Action<IndexWriterConfig>> _writer = [];
     private readonly List<Action<SearcherManagerConfig>> _searchers = [];
+    private Tuple<string, string>? _resolvedPath;
 
     /// <summary>Creates a definition for the index called <paramref name="name"/>.</summary>
     /// <param name="name">The local index name, unique within one provider.</param>
@@ -24,7 +25,10 @@ public sealed class LeanCorpusIndexDefinition
     /// <summary>Gets the local index name.</summary>
     public string Name { get; }
 
-    /// <summary>Gets or sets the index directory. Required.</summary>
+    /// <summary>
+    /// Gets or sets the index directory. Required. A relative path is relative to the current directory at the time the
+    /// definition is registered or first passed to a factory, and stays there when the current directory changes later.
+    /// </summary>
     public string? Path { get; set; }
 
     /// <summary>Gets or sets whether the index opens with a writer. The default is <see cref="LeanCorpusIndexOpenMode.ReadWrite"/>.</summary>
@@ -76,8 +80,17 @@ public sealed class LeanCorpusIndexDefinition
             throw new ArgumentException($"The LeanCorpus index '{Name}' is read-only and cannot be created.", nameof(Creation));
     }
 
-    /// <summary>Gets the canonical directory path used to detect two definitions for one directory.</summary>
-    internal string CanonicalPath => LeanCorpusIndexPaths.Canonicalise(Path!);
+    /// <summary>Gets the canonical directory path used to detect two definitions for one directory, fixed at its first use.</summary>
+    internal string CanonicalPath
+    {
+        get
+        {
+            string path = Path!;
+            if (_resolvedPath is not { } resolved || !string.Equals(resolved.Item1, path, StringComparison.Ordinal))
+                _resolvedPath = resolved = Tuple.Create(path, LeanCorpusIndexPaths.Canonicalise(path));
+            return resolved.Item2;
+        }
+    }
 
     /// <summary>Creates fresh open options; nothing created here is shared with another open.</summary>
     internal LeanCorpusIndexOpenOptions CreateOpenOptions()

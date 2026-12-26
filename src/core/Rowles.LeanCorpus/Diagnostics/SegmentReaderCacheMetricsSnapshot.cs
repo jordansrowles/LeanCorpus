@@ -15,7 +15,7 @@ public readonly record struct SegmentReaderCacheMetricsSnapshot
     /// <summary>Gets the configured retained-byte limit for this searcher.</summary>
     public long MaximumRetainedBytes { get; init; }
 
-    /// <summary>Gets estimated bytes retained by postings and term readers and offsets.</summary>
+    /// <summary>Gets estimated bytes retained by remembered term lookups. In a browser also those of postings and term dictionaries.</summary>
     public long PostingsAndTermsBytes { get; init; }
 
     /// <summary>Gets estimated bytes retained by norms and field lengths.</summary>
@@ -52,7 +52,7 @@ public readonly record struct SegmentReaderCacheMetricsSnapshot
     public long MappedVectorBytes { get; init; }
 
     /// <summary>
-    /// Gets the bytes of postings, stored fields, term vectors, DocValues, BKD and shape files read
+    /// Gets the bytes of term dictionaries, postings, stored fields, term vectors, DocValues, BKD and shape files read
     /// through mapped files. Like <see cref="MappedVectorBytes"/>, they are not counted in
     /// <see cref="RetainedBytes"/> or against <see cref="MaximumRetainedBytes"/>. Zero in a browser,
     /// where a mapping is held in memory and is counted in its component instead.

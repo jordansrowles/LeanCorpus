@@ -138,6 +138,127 @@ public sealed class IndexStatsPersistenceTests : IDisposable
         AssertSparseLiveStats(searcher.Stats);
     }
 
+    [Theory(DisplayName = "Statistics: Subtracting Deleted Documents Equals Counting The Rest")]
+    [InlineData(1, true)]
+    [InlineData(2, true)]
+    [InlineData(3, false)]
+    public void Statistics_AfterDeletes_EqualACountOfTheRest(int seed, bool exactLengths)
+    {
+        var random = new Random(seed); // NOSONAR: S2245, repeatable test data, not security.
+        using var dir = new MMapDirectory(_dir);
+        var config = new IndexWriterConfig
+        {
+            MaxBufferedDocs = 40,
+            MergePolicy = NoMergePolicy.Instance,
+            UseCompoundFile = false,
+            SoftDeletesEnabled = true,
+        };
+        int next = 0;
+        using (var writer = new IndexWriter(dir, config))
+        {
+            while (next < 200)
+                writer.AddDocument(Make(next++));
+            writer.Commit();
+        }
+        if (!exactLengths)
+        {
+            foreach (string lengths in Directory.GetFiles(_dir, "*.fln"))
+                File.Delete(lengths);
+            Foundation.OldIndexFormat.RemoveFileRecords(_dir);
+            foreach (string segment in Directory.GetFiles(_dir, "seg_*.stats.json"))
+                File.Delete(segment);
+        }
+
+        var checkedFiles = new HashSet<string>();
+        var softDeleted = new Queue<string>();
+        using (var writer = new IndexWriter(dir, config))
+        {
+            for (int round = 0; round < 12; round++)
+            {
+                // Without its own statistics, a changed segment still has those from before its deletes.
+                if (round % 4 == 3)
+                {
+                    foreach (string statistics in Directory.GetFiles(_dir, "seg_*_gen_*.stats.json"))
+                        File.Delete(statistics);
+                }
+                // Already deleted for searches, so this must not count twice.
+                if (softDeleted.Count > 2)
+                    writer.DeleteDocuments(new TermQuery("id", softDeleted.Dequeue()));
+
+                for (int i = 0; i < 6; i++)
+                {
+                    string id = random.Next(next).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    switch (random.Next(5))
+                    {
+                        case 0: writer.DeleteDocuments(new TermQuery("id", id)); break;
+                        case 1:
+                            writer.SoftDeleteDocuments(new TermQuery("id", id));
+                            softDeleted.Enqueue(id);
+                            break;
+                        case 2: writer.DeleteDocuments((Query)new RangeQuery("number", random.Next(200), random.Next(200))); break;
+                        case 3: writer.UpdateDocument("id", id, Make(int.Parse(id, System.Globalization.CultureInfo.InvariantCulture))); break;
+                        default: writer.AddDocument(Make(next++)); break;
+                    }
+                }
+                // Deletes are also applied for a searcher, before the commit that keeps them.
+                if (random.Next(2) == 0)
+                    writer.GetNrtSegments();
+                writer.Commit();
+
+                foreach (SegmentInfo segment in writer.GetNrtSegments())
+                {
+                    string path = SegmentStats.GetStatsPathForRead(_dir, segment.SegmentId, segment.DelGeneration);
+                    SegmentStats stored = Assert.IsType<SegmentStats>(SegmentStats.TryLoadFrom(path));
+                    using var reader = new SegmentReader(dir, segment);
+                    SegmentStats counted = SegmentStats.FromSegmentReader(reader);
+                    Assert.Equal((counted.TotalDocCount, counted.LiveDocCount), (stored.TotalDocCount, stored.LiveDocCount));
+                    Assert.Equal(counted.FieldDocCounts.OrderBy(static field => field.Key), stored.FieldDocCounts.OrderBy(static field => field.Key));
+                    Assert.Equal(counted.FieldLengthSums.OrderBy(static field => field.Key), stored.FieldLengthSums.OrderBy(static field => field.Key));
+                    if (segment.DelGeneration is not null)
+                        checkedFiles.Add(path);
+                }
+            }
+        }
+        Assert.True(checkedFiles.Count > 20, $"Only {checkedFiles.Count} changed segments were checked.");
+
+        LeanDocument Make(int id)
+        {
+            var document = CreateSparseDoc(
+                random.Next(4) == 0 ? null : string.Join(' ', Enumerable.Range(0, random.Next(12)).Select(static word => "word" + word)),
+                random.Next(3) == 0 ? "title" : null);
+            document.Add(new StringField("id", id.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            document.Add(new NumericField("number", random.Next(100) == 0 ? 1 : 1_000 + id));
+            if (random.Next(2) == 0)
+                document.Add(new StringField("tag", "tag" + (id % 5)));
+            return document;
+        }
+    }
+
+    [Fact(DisplayName = "Statistics: Deleting One Document Does Not Read Every ID")]
+    public void Statistics_DeletingOneDocument_DoesNotReadEveryId()
+    {
+        const int documents = 20_000;
+        using var dir = new MMapDirectory(_dir);
+        using var writer = new IndexWriter(dir, new IndexWriterConfig { MaxBufferedDocs = documents, MergePolicy = NoMergePolicy.Instance });
+        for (int i = 0; i < documents; i++)
+        {
+            var document = new LeanDocument();
+            document.Add(new StringField("id", $"document-{i}", stored: false));
+            writer.AddDocument(document);
+        }
+        writer.Commit();
+        writer.DeleteDocuments(new TermQuery("id", "document-1"));
+        writer.Commit();
+
+        writer.DeleteDocuments(new TermQuery("id", "document-2"));
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        writer.Commit();
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        // The IDs alone take more than 1 MB as strings.
+        Assert.InRange(allocated, 0, 700_000);
+    }
+
     /// <summary>
     /// Verifies a corrupt field-length frame fails structurally and a repaired frame can be read by the same reader.
     /// </summary>

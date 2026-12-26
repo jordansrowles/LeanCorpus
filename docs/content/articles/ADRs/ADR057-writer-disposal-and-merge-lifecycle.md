@@ -3,7 +3,7 @@ adr: ADR057
 title: "Maintenance merges publish before reclaiming, and disposal cancels merges and removes unpublished output"
 date: 2026-12-02
 status: Accepted
-last-updated: 2026-12-25
+last-updated: 2026-12-26
 version-added: v4.1.0
 summary: "ForceMerge and Compact publish a commit before any segment it replaces is deleted; merges check cancellation between and inside stages, so Dispose stops them promptly, deletes partial and unpublished merge output, and WaitForMerges is the public barrier for background merges."
 areas: [indexing, durability, merging]
@@ -51,15 +51,23 @@ Issue #139 and its follow-up #145 found four lifecycle faults in `IndexWriter`:
    a retained commit or held snapshot references them. A prepared commit still pending is rolled
    back first, as `Rollback()` would; reopen recovery discards any pending marker left by a crash. Flushed but uncommitted segments remain reopen
    recovery's responsibility, as before.
-5. **`IndexWriter.WaitForMerges(CancellationToken)`** blocks until no background merge is running,
+   A background merge does the same for its own sources as soon as its output is adopted, so a long load without
+   commits does not keep every segment it wrote. It leaves the segments that `GetNrtSegments` returned since the last
+   commit, because the caller opens those files later.
+5. **Merges start while documents are added.** The end of each flush publishes the finished segments to the writer and
+   asks the merge policy, and so does `GetNrtSegments`. A flush only tries to take the write lock, because a commit that holds the lock may be waiting for
+   that flush. In a browser, where a merge would run on the caller's thread, only commits schedule merges. No merge
+   starts while `PrepareCommit`, `ForceMerge` or `Compact` waits for the running ones to end, or a steady load could
+   keep them waiting.
+6. **`IndexWriter.WaitForMerges(CancellationToken)`** blocks until no background merge is running,
    including merges scheduled while it waits. Cancelling the wait does not cancel the merges.
    Merged output is still unpublished until the next commit, `ForceMerge` or `Compact`.
-6. **Maintenance reclaims every document it can.** `ForceMerge(1)` and `Compact` rewrite an index that is
+7. **Maintenance reclaims every document it can.** `ForceMerge(1)` and `Compact` rewrite an index that is
    already one segment when that drops at least one document. Any merge whose sources hold no live or
    retained document removes the sources without a replacement.
-7. **A merge that cannot write its output does not stop the writer.** An ordinary I/O error or denied
-   access costs only that merge: its partial output is deleted, the sources stay, and the next commit
-   schedules a merge again. A missing source file, damaged contents or any other error still stops the
+8. **A merge that cannot write its output does not stop the writer.** An ordinary I/O error or denied
+   access costs only that merge: its partial output is deleted, the sources stay, and the next flush or
+   commit schedules a merge again. A missing source file, damaged contents or any other error still stops the
    writer, because it means the index or the merge code is at fault. Metrics that throw after the
    output is written do not cost the merge.
 
@@ -90,3 +98,4 @@ for an unspecified time.
 | 2026-12-22 | Amended | Decision 4: with a prepared commit pending, `Dispose` rolls it back first, then removes unpublished merge output as usual. Reopen recovery discards a leftover pending marker instead of publishing it. | 4.2.2 |
 | 2026-12-22 | Amended | Reclaim deletes from a lone segment, drop segments with nothing left to keep, and keep the writer usable when a merge cannot write its output. | 4.3.0 |
 | 2026-12-25 | Amended | Disposal also stops maintenance merges and imports that a caller is waiting for, more steps check for it, and a throwing metric keeps the merge. | 4.4.0 |
+| 2026-12-26 | Amended | Merges start during a load, and delete sources that nothing refers to. Measured with 400,000 documents and one commit: 31 segments instead of 67 with one thread and 163 instead of 385 with four; the load took 18 to 20% longer. | 4.4.0 |

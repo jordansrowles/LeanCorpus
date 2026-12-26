@@ -230,6 +230,30 @@ public sealed class StoredFieldsAndTermVectorsCanonicalFrameTests : IClassFixtur
         Assert.Contains("Mismatched term vectors versions", error.Message, StringComparison.Ordinal);
     }
 
+    [Theory(DisplayName = "Term Vectors: A Document That Does Not End Where The Next One Starts Is Refused")]
+    [InlineData(-4)]
+    [InlineData(-1)]
+    [InlineData(1)]
+    public void TermVectors_DocumentPastItsOwnBytes_IsRefused(int shift)
+    {
+        string basePath = Path.Combine(_fixture.Path, Guid.NewGuid().ToString("N"));
+        TermVectorsWriter.Write(basePath + ".tvd", basePath + ".tvx",
+            [new() { ["title"] = [] }, new() { ["title"] = [] }, CreateTermVectorDocument(2)]);
+
+        // Move the start of the second document. The first one ends with a term count of four zero
+        // bytes, which read as a document without fields.
+        var (body, _) = ReadCanonicalBody(basePath + ".tvx", TermVectorsCodecFiles.Index);
+        var second = body.AsSpan(sizeof(int) + sizeof(long), sizeof(long));
+        BinaryPrimitives.WriteInt64LittleEndian(second, BinaryPrimitives.ReadInt64LittleEndian(second) + shift);
+        CodecFileWriter.WriteAtomically(
+            basePath + ".tvx", TermVectorsCodecFiles.Index.FormatId, CodecConstants.TermVectorsVersion,
+            durable: false, output => output.WriteBytes(body));
+
+        using var reader = TermVectorsReader.Open(basePath + ".tvd", basePath + ".tvx");
+        Assert.Throws<InvalidDataException>(() => reader.GetTermVector(0));
+        Assert.Equal(CreateTermVectorDocument(2).Count, reader.GetTermVector(2).Count);
+    }
+
     private static IReadOnlyDictionary<string, IReadOnlyList<StoredFieldValue>> CreateStoredDocument(int docId)
         => new Dictionary<string, IReadOnlyList<StoredFieldValue>>(StringComparer.Ordinal)
         {

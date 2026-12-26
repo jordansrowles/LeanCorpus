@@ -64,7 +64,7 @@ public sealed class LeanQueryable<TDocument> : IOrderedQueryable<TDocument>
     public IQueryProvider Provider => _provider;
 
     /// <inheritdoc/>
-    public IEnumerator<TDocument> GetEnumerator() => _provider.ExecuteEnumerable(Expression).GetEnumerator();
+    public IEnumerator<TDocument> GetEnumerator() => _provider.ExecuteList<TDocument>(Expression).GetEnumerator();
 
     /// <inheritdoc/>
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();

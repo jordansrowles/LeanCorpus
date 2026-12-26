@@ -51,7 +51,9 @@ internal sealed class IndexedCodec<THeader, TCursor>
         // Decode header from the captured bytes
         var sequence = new ReadOnlySequence<byte>(headerBytes.ToArray());
         var reader = new SequenceReader<byte>(sequence);
-        var header = _headerCodec.Decode(ref reader, context);
+        THeader header;
+        using (context.FollowedByMore())
+            header = _headerCodec.Decode(ref reader, context);
         long consumed = reader.Consumed;
 
         // Advance IndexInput to just past the header — body starts here

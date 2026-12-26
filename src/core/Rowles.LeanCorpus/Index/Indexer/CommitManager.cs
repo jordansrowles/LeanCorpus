@@ -602,8 +602,32 @@ internal static class CommitManager
             .DeleteAllOwnedFiles(directory, "segment file delete");
     }
 
+    /// <summary>
+    /// Deletes the deletion files that no commit and no held snapshot uses. The directory is listed once, and the kept
+    /// commits are read once, only when a segment has a file that could go.
+    /// </summary>
     internal static void PruneDeletionGenerations(IndexWriter writer)
     {
+        string directoryPath = writer.Directory.DirectoryPath;
+        CodecCatalog catalog = writer.Config.CodecCatalog;
+        var deletionFiles = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (string path in FileOpenRetry.EnumerateFiles(directoryPath))
+        {
+            string fileName = Path.GetFileName(path);
+            if (!SegmentFileSet.MayBeGenerationFile(fileName) || !SegmentFileSet.TryGetOwnerCandidate(fileName, out string? owner))
+                continue;
+            if (!deletionFiles.TryGetValue(owner, out var fileNames))
+                deletionFiles.Add(owner, fileNames = []);
+            fileNames.Add(fileName);
+        }
+
+        var candidates = writer.CommittedSegments.Where(segment =>
+            deletionFiles.TryGetValue(segment.SegmentId, out var fileNames)
+            && fileNames.Exists(fileName => SegmentFileSet.IsUnselectedGenerationFile(segment.SegmentId, fileName, segment.DelGeneration, catalog))).ToList();
+        if (candidates.Count == 0)
+            return;
+
+        List<CommitData> commits = IndexRecovery.ReadRetainedCommits(directoryPath, includePrepared: true);
         var snapshotsBySegment = new Dictionary<string, HashSet<int?>>(StringComparer.Ordinal);
         foreach (IndexSnapshot snapshot in writer.HeldSnapshots)
         {
@@ -618,18 +642,14 @@ internal static class CommitManager
             }
         }
 
-        foreach (SegmentInfo current in writer.CommittedSegments)
+        foreach (SegmentInfo current in candidates)
         {
             var protectedGenerations = new HashSet<int?> { current.DelGeneration };
             if (snapshotsBySegment.TryGetValue(current.SegmentId, out var snapshotGenerations))
                 protectedGenerations.UnionWith(snapshotGenerations);
-            protectedGenerations.UnionWith(IndexRecovery.GetRetainedDeletionGenerations(
-                writer.Directory.DirectoryPath, current));
+            protectedGenerations.UnionWith(IndexRecovery.GetRetainedDeletionGenerations(commits, current));
 
-            SegmentFileSet.Enumerate(
-                    writer.Directory.DirectoryPath,
-                    current.SegmentId,
-                    writer.Config.CodecCatalog)
+            SegmentFileSet.FromFileNames(current.SegmentId, deletionFiles[current.SegmentId], catalog)
                 .PruneDeletionFiles(
                     writer.Directory,
                     protectedGenerations,
@@ -1180,27 +1200,46 @@ internal static class CommitManager
         return (publishedSegments, recovery.ContentToken);
     }
 
-    /// <summary>Waits until no background merge is running, including merges cascaded while waiting.</summary>
+    /// <summary>Waits until no background merge is running. None starts while this waits.</summary>
     private static void WaitForBackgroundMerges(IndexWriter writer)
     {
-        while (true)
+        lock (writer.MergeLock)
+            writer.MergeWaiterCount++;
+        try
         {
-            Task[] running;
+            while (true)
+            {
+                Task[] running;
+                lock (writer.MergeLock)
+                    running = writer.MergeTasks.Where(static task => !task.IsCompleted).ToArray();
+                if (running.Length == 0)
+                    return;
+                Task.WhenAll(running).GetAwaiter().GetResult();
+            }
+        }
+        finally
+        {
             lock (writer.MergeLock)
-                running = writer.MergeTasks.Where(static task => !task.IsCompleted).ToArray();
-            if (running.Length == 0)
-                return;
-            Task.WhenAll(running).GetAwaiter().GetResult();
+                writer.MergeWaiterCount--;
         }
     }
 
-    private static void CleanupObsoleteMergeSegments(IndexWriter writer)
+    /// <summary>Deletes merged segments that nothing refers to.</summary>
+    /// <param name="writer">The writer, whose write lock the caller holds.</param>
+    /// <param name="duringLoad">
+    /// Whether this follows a merge and not a commit or rollback. A caller may then still be opening the segments that
+    /// <see cref="IndexWriter.GetNrtSegments"/> returned.
+    /// </param>
+    internal static void CleanupObsoleteMergeSegments(IndexWriter writer, bool duringLoad = false)
     {
+        if (!duringLoad)
+            writer.HandedOutSegments.Clear();
         if (writer.ObsoleteMergeSegments.Count == 0)
             return;
 
         var retainedSegments = IndexRecovery.GetRetainedSegmentIds(writer.Directory.DirectoryPath);
         var protectedSegments = SnapshotManager.GetSnapshotProtectedSegments(writer);
+        protectedSegments.UnionWith(writer.HandedOutSegments);
         var stillObsolete = new List<string>();
         foreach (string segmentId in writer.ObsoleteMergeSegments)
         {

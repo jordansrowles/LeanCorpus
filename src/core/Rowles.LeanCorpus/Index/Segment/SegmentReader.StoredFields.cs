@@ -22,6 +22,20 @@ internal sealed partial class SegmentReaderState
             StringComparer.Ordinal);
     }
 
+    /// <summary>Copies the stored fields of a document, and of those after it where that is quicker, into a merged segment.</summary>
+    /// <param name="writer">The merged segment's writer.</param>
+    /// <param name="docId">The first document to copy.</param>
+    /// <param name="available">How many documents, from this one on, follow each other in the merged segment as well.</param>
+    /// <returns>The number of documents copied.</returns>
+    internal int CopyStoredFields(StoredFieldsStreamWriter writer, int docId, int available)
+    {
+        if (StoredReader is { HasCurrentEncoding: true } source)
+            return writer.CopyDocuments(source, docId, available);
+
+        writer.AddDocument(GetStoredFieldValues(docId));
+        return 1;
+    }
+
     /// <summary>
     /// Returns all stored fields for the specified document as a read-only dictionary.
     /// </summary>

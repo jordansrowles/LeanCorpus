@@ -1,4 +1,5 @@
-﻿using System.Diagnostics.CodeAnalysis;
+﻿using System.Buffers.Binary;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.ExceptionServices;
 using System.IO.MemoryMappedFiles;
 using System.Runtime.CompilerServices;
@@ -23,7 +24,7 @@ public sealed unsafe class IndexInput : IDisposable
     private readonly FileLease? _fileLease;
     // Trace identity is a value; retaining it never retains the opening activity or reader.
     private readonly System.Diagnostics.ActivityContext _measurementContext;
-    private readonly MemoryMappedFile? _mmf;
+    private readonly SharedMemoryMappedFile? _mmf;
     private readonly MemoryMappedViewAccessor? _accessor;
     private readonly IndexInputLifetimeLease? _ownerLease;
     private readonly IndexInput? _sharedMappingOwner;
@@ -120,8 +121,8 @@ public sealed unsafe class IndexInput : IDisposable
         {
             if (MappingFaultForTesting.Value?.Invoke(filePath) is { } fault)
                 throw fault;
-            _mmf = MemoryMappedFile.CreateFromFile(fs, null, 0,
-                MemoryMappedFileAccess.Read, HandleInheritability.None, leaveOpen: false);
+            _mmf = new SharedMemoryMappedFile(MemoryMappedFile.CreateFromFile(fs, null, 0,
+                MemoryMappedFileAccess.Read, HandleInheritability.None, leaveOpen: false));
         }
         catch (IOException exception)
         {
@@ -129,21 +130,57 @@ public sealed unsafe class IndexInput : IDisposable
             throw new IndexInputMappingException(filePath, _length, exception);
         }
         Diagnostics.FileSystemDiagnostics.RecordMemoryMappedFileCreation();
-        const long allocationGranularity = 64 * 1024;
-        long viewOffset = offset - offset % allocationGranularity;
-        long pointerDelta = offset - viewOffset;
-        try
-        {
-            _accessor = _mmf.CreateViewAccessor(viewOffset, checked(pointerDelta + _length), MemoryMappedFileAccess.Read);
-        }
-        catch (IOException exception)
-        {
-            throw new IndexInputMappingException(filePath, _length, exception);
-        }
-        Diagnostics.FileSystemDiagnostics.RecordMemoryMappedViewCreation();
+        _accessor = CreateView(_mmf, filePath, offset, _length, out long pointerDelta);
         _mappedViewBytes = pointerDelta + _length;
         Diagnostics.StoreTelemetry.RecordMappingCreated(_mappedViewBytes, mappingStartedAt);
         _ptr = null;
+        _accessor.SafeMemoryMappedViewHandle.AcquirePointer(ref _ptr);
+        _ptr += _accessor.PointerOffset + pointerDelta;
+        Diagnostics.StoreTelemetry.RecordInputOpened(sharedSlice: false);
+    }
+
+    private static MemoryMappedViewAccessor CreateView(
+        SharedMemoryMappedFile file, string filePath, long offset, long length, out long pointerDelta)
+    {
+        const long allocationGranularity = 64 * 1024;
+        long viewOffset = offset - offset % allocationGranularity;
+        pointerDelta = offset - viewOffset;
+        try
+        {
+            var view = file.File.CreateViewAccessor(viewOffset, checked(pointerDelta + length), MemoryMappedFileAccess.Read);
+            Diagnostics.FileSystemDiagnostics.RecordMemoryMappedViewCreation();
+            return view;
+        }
+        catch (IOException exception)
+        {
+            throw new IndexInputMappingException(filePath, length, exception);
+        }
+    }
+
+    /// <summary>
+    /// Opens a range of a file that another input has open. The bytes are those of that same file, also when a new file
+    /// has taken its name since. Each input can be disposed on its own.
+    /// </summary>
+    private IndexInput(SharedMemoryMappedFile? file, string filePath, long offset, long length)
+    {
+        _filePath = filePath;
+        _fileOffset = offset;
+        _length = length;
+        _mappingIdentity = new object();
+        _measurementContext = Diagnostics.FileSystemMeasurement.CaptureContext();
+        Diagnostics.FileSystemDiagnostics.RecordIndexInputOpen();
+        if (length == 0)
+        {
+            Diagnostics.StoreTelemetry.RecordInputOpened(sharedSlice: false);
+            return;
+        }
+
+        long mappingStartedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+        _accessor = CreateView(file!, filePath, offset, length, out long pointerDelta);
+        file!.AddReference();
+        _mmf = file;
+        _mappedViewBytes = pointerDelta + length;
+        Diagnostics.StoreTelemetry.RecordMappingCreated(_mappedViewBytes, mappingStartedAt);
         _accessor.SafeMemoryMappedViewHandle.AcquirePointer(ref _ptr);
         _ptr += _accessor.PointerOffset + pointerDelta;
         Diagnostics.StoreTelemetry.RecordInputOpened(sharedSlice: false);
@@ -207,7 +244,8 @@ public sealed unsafe class IndexInput : IDisposable
 
         if (_sharedMappingOwner is not null)
             return OpenSharedSliceCore(offset, length);
-        return new IndexInput(_filePath!, checked(_fileOffset + offset), length);
+        long fileOffset = checked(_fileOffset + offset);
+        return _mmf is not null || length == 0 ? new IndexInput(_mmf, _filePath!, fileOffset, length) : new IndexInput(_filePath!, fileOffset, length);
     }
 
     /// <summary>
@@ -291,6 +329,15 @@ public sealed unsafe class IndexInput : IDisposable
     /// <summary>Reads one little-endian packed integer without changing the shared cursor.</summary>
     internal ulong ReadPackedUnsigned(long packedDataOffset, int valueIndex, int bitsPerValue)
     {
+        using var operation = EnterReadScope();
+        return ReadPackedUnsignedUnderLease(packedDataOffset, valueIndex, bitsPerValue);
+    }
+
+    /// <summary>
+    /// As <see cref="ReadPackedUnsigned"/>, for a caller that already owns a containing input, segment or query lease.
+    /// </summary>
+    internal ulong ReadPackedUnsignedUnderLease(long packedDataOffset, int valueIndex, int bitsPerValue)
+    {
         if (packedDataOffset < 0)
             throw new ArgumentOutOfRangeException(nameof(packedDataOffset));
         if (valueIndex < 0)
@@ -300,27 +347,27 @@ public sealed unsafe class IndexInput : IDisposable
         if (bitsPerValue == 0)
             return 0;
 
-        using var operation = EnterReadScope();
         long firstBit = checked((long)valueIndex * bitsPerValue);
         long byteOffset = checked(packedDataOffset + (firstBit >> 3));
         int bitOffset = (int)(firstBit & 7);
         int byteCount = (bitOffset + bitsPerValue + 7) >> 3;
         EnsureAvailable(byteOffset, byteCount);
 
-        ulong value = 0;
-        int collected = 0;
-        while (collected < bitsPerValue)
+        byte* start = _ptr + byteOffset;
+        if (_length - byteOffset >= sizeof(ulong))
         {
-            int take = Math.Min(bitsPerValue - collected, 8 - bitOffset);
-            ulong mask = (1UL << take) - 1;
-            ulong part = (ulong)(_ptr[byteOffset] >> bitOffset) & mask;
-            value |= part << collected;
-            collected += take;
-            byteOffset++;
-            bitOffset = 0;
+            ulong value = BinaryPrimitives.ReadUInt64LittleEndian(new ReadOnlySpan<byte>(start, sizeof(ulong))) >> bitOffset;
+            // A value of more than 56 bits can end in a ninth byte.
+            if (byteCount > sizeof(ulong))
+                value |= (ulong)start[sizeof(ulong)] << (64 - bitOffset);
+            return bitsPerValue == 64 ? value : value & ((1UL << bitsPerValue) - 1);
         }
 
-        return value;
+        // Too near the end of the file to read eight bytes.
+        ulong last = 0;
+        for (int i = 0; i < byteCount; i++)
+            last |= (ulong)start[i] << (i * 8);
+        return (last >> bitOffset) & ((1UL << bitsPerValue) - 1);
     }
 
     /// <summary>Copies bytes at an absolute input position into a caller-owned buffer without changing the shared cursor.</summary>

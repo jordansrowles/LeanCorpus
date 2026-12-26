@@ -19,12 +19,6 @@ namespace Rowles.LeanCorpus.Search.Searcher;
 /// </summary>
 public sealed partial class IndexSearcher
 {
-    [ThreadStatic] private static float[]? t_patternScores;
-    [ThreadStatic] private static bool[]? t_patternSeen;
-    [ThreadStatic] private static int[]? t_patternDocIds;
-    [ThreadStatic] private static int[]? t_patternCounts;
-    [ThreadStatic] private static float[]? t_patternScratchScores;
-    [ThreadStatic] private static int[]? t_patternScratchDocIds;
 
     private void ExecuteMatchAllDocsQuery(MatchAllDocsQuery query, SegmentReader reader, ref TopNCollector collector)
     {
@@ -57,8 +51,8 @@ public sealed partial class IndexSearcher
         if (query.Terms.Count == 0)
             return;
 
-        var seen = EnsureScratch(ref t_patternSeen, reader.MaxDoc);
-        var docIds = EnsureScratch(ref t_patternDocIds, reader.MaxDoc);
+        var seen = EnsureScratch(ref Scratch.PatternSeen, reader.MaxDoc);
+        var docIds = EnsureScratch(ref Scratch.PatternDocIds, reader.MaxDoc);
         reader.TryGetFieldBoosts(query.Field, out var fieldBoosts);
         int docCount = 0;
 
@@ -97,8 +91,8 @@ public sealed partial class IndexSearcher
 
     private void ExecuteTermsQuery(TermsQuery query, SegmentReader reader, ref TopNCollector collector)
     {
-        var seen = EnsureScratch(ref t_patternSeen, reader.MaxDoc);
-        var docIds = EnsureScratch(ref t_patternDocIds, reader.MaxDoc);
+        var seen = EnsureScratch(ref Scratch.PatternSeen, reader.MaxDoc);
+        var docIds = EnsureScratch(ref Scratch.PatternDocIds, reader.MaxDoc);
         reader.TryGetFieldBoosts(query.Field, out var fieldBoosts);
         int docCount = 0;
 
@@ -141,9 +135,9 @@ public sealed partial class IndexSearcher
         Dictionary<(string Field, string Term), int> globalDFs,
         ref TopNCollector collector)
     {
-        var frequencies = EnsureScratch(ref t_patternCounts, reader.MaxDoc);
-        var seen = EnsureScratch(ref t_patternSeen, reader.MaxDoc);
-        var docIds = EnsureScratch(ref t_patternDocIds, reader.MaxDoc);
+        var frequencies = EnsureScratch(ref Scratch.PatternCounts, reader.MaxDoc);
+        var seen = EnsureScratch(ref Scratch.PatternSeen, reader.MaxDoc);
+        var docIds = EnsureScratch(ref Scratch.PatternDocIds, reader.MaxDoc);
         int docCount = 0;
         int blendedDocFreq = 0;
         long collectionFreq = 0;
@@ -321,12 +315,12 @@ public sealed partial class IndexSearcher
         if (query.Fields.Count == 0 || query.Terms.Count == 0)
             return;
 
-        var totalScores = EnsureScratch(ref t_patternScores, reader.MaxDoc);
-        var seenDocs = EnsureScratch(ref t_patternSeen, reader.MaxDoc);
-        var matchedTermCounts = EnsureScratch(ref t_patternCounts, reader.MaxDoc);
-        var docIds = EnsureScratch(ref t_patternDocIds, reader.MaxDoc);
-        var termPseudoFrequencies = EnsureScratch(ref t_patternScratchScores, reader.MaxDoc);
-        var termDocIds = EnsureScratch(ref t_patternScratchDocIds, reader.MaxDoc);
+        var totalScores = EnsureScratch(ref Scratch.PatternScores, reader.MaxDoc);
+        var seenDocs = EnsureScratch(ref Scratch.PatternSeen, reader.MaxDoc);
+        var matchedTermCounts = EnsureScratch(ref Scratch.PatternCounts, reader.MaxDoc);
+        var docIds = EnsureScratch(ref Scratch.PatternDocIds, reader.MaxDoc);
+        var termPseudoFrequencies = EnsureScratch(ref Scratch.PatternScratchScores, reader.MaxDoc);
+        var termDocIds = EnsureScratch(ref Scratch.PatternScratchDocIds, reader.MaxDoc);
         int docCount = 0;
 
         try
@@ -459,12 +453,10 @@ public sealed partial class IndexSearcher
                 continue;
 
             var stored = reader.GetStoredFields(docId, fieldSet);
-            if (stored.TryGetValue(query.Field, out var values) && values.Count > 0 && double.TryParse(
-                values[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var val))
-            {
-                if (IsWithinRange(val, query.Min, query.Max, query.IncludeMin, query.IncludeMax))
-                    localCollector.Collect(docBase + docId, ApplyFieldBoost(fieldBoosts, docId, score));
-            }
+            if (stored.TryGetValue(query.Field, out var values) && values.Any(text => double.TryParse(
+                    text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var val)
+                && IsWithinRange(val, query.Min, query.Max, query.IncludeMin, query.IncludeMax)))
+                localCollector.Collect(docBase + docId, ApplyFieldBoost(fieldBoosts, docId, score));
         }
 
         collector = localCollector;
@@ -473,7 +465,7 @@ public sealed partial class IndexSearcher
     private void ExecuteInt64RangeQuery(Int64RangeQuery query, SegmentReader reader, ref TopNCollector collector)
     {
         int docBase = reader.DocBase;
-        float score = Math.Abs(query.Boost - 1.0f) > 1e-6f ? query.Boost : 1.0f;
+        float score = query.Boost;
         var localCollector = collector;
         HashSet<int>? collected = reader.HasInt64CompanionPoints(query.Field) ? [] : null;
         if (reader.VisitInt64Range(query.Field, query.Min, query.Max, (docId, value) =>
@@ -494,12 +486,10 @@ public sealed partial class IndexSearcher
                 continue;
 
             var stored = reader.GetStoredFields(docId, intFieldSet);
-            if (stored.TryGetValue(query.Field, out var values) && values.Count > 0 && long.TryParse(
-                values[0], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var val))
-            {
-                if (IsWithinRange(val, query.Min, query.Max, query.IncludeMin, query.IncludeMax))
-                    localCollector.Collect(docBase + docId, ApplyFieldBoost(reader, docId, query.Field, score));
-            }
+            if (stored.TryGetValue(query.Field, out var values) && values.Any(text => long.TryParse(
+                    text, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var val)
+                && IsWithinRange(val, query.Min, query.Max, query.IncludeMin, query.IncludeMax)))
+                localCollector.Collect(docBase + docId, ApplyFieldBoost(reader, docId, query.Field, score));
         }
 
         collector = localCollector;
@@ -526,9 +516,9 @@ public sealed partial class IndexSearcher
         int docBase = reader.DocBase;
         var fieldLengths = reader.GetFieldLengthsForQuery(query.Field);
         reader.TryGetFieldBoosts(query.Field, out var fieldBoosts);
-        var scores = EnsureScratch(ref t_patternScores, reader.MaxDoc);
-        var seen = EnsureScratch(ref t_patternSeen, reader.MaxDoc);
-        var docIds = EnsureScratch(ref t_patternDocIds, reader.MaxDoc);
+        var scores = EnsureScratch(ref Scratch.PatternScores, reader.MaxDoc);
+        var seen = EnsureScratch(ref Scratch.PatternSeen, reader.MaxDoc);
+        var docIds = EnsureScratch(ref Scratch.PatternDocIds, reader.MaxDoc);
         int docCount = 0;
 
         try
@@ -611,9 +601,9 @@ public sealed partial class IndexSearcher
         int docBase = reader.DocBase;
         var fieldLengths = reader.GetFieldLengthsForQuery(query.Field);
         reader.TryGetFieldBoosts(query.Field, out var fieldBoosts);
-        var scores = EnsureScratch(ref t_patternScores, reader.MaxDoc);
-        var seen = EnsureScratch(ref t_patternSeen, reader.MaxDoc);
-        var docIds = EnsureScratch(ref t_patternDocIds, reader.MaxDoc);
+        var scores = EnsureScratch(ref Scratch.PatternScores, reader.MaxDoc);
+        var seen = EnsureScratch(ref Scratch.PatternSeen, reader.MaxDoc);
+        var docIds = EnsureScratch(ref Scratch.PatternDocIds, reader.MaxDoc);
         int docCount = 0;
 
         try
@@ -841,9 +831,9 @@ public sealed partial class IndexSearcher
         int docBase = reader.DocBase;
         var fieldLengths = reader.GetFieldLengthsForQuery(query.Field);
         reader.TryGetFieldBoosts(query.Field, out var fieldBoosts);
-        var scores = EnsureScratch(ref t_patternScores, reader.MaxDoc);
-        var seen = EnsureScratch(ref t_patternSeen, reader.MaxDoc);
-        var docIds = EnsureScratch(ref t_patternDocIds, reader.MaxDoc);
+        var scores = EnsureScratch(ref Scratch.PatternScores, reader.MaxDoc);
+        var seen = EnsureScratch(ref Scratch.PatternSeen, reader.MaxDoc);
+        var docIds = EnsureScratch(ref Scratch.PatternDocIds, reader.MaxDoc);
         int docCount = 0;
 
         try
@@ -907,9 +897,9 @@ public sealed partial class IndexSearcher
         var fieldLengths = reader.GetFieldLengthsForQuery(query.Field);
         reader.TryGetFieldBoosts(query.Field, out var fieldBoosts);
         // Collect a document with several terms in the range once, with its scores summed (ADR048).
-        var scores = EnsureScratch(ref t_patternScores, reader.MaxDoc);
-        var seen = EnsureScratch(ref t_patternSeen, reader.MaxDoc);
-        var docIds = EnsureScratch(ref t_patternDocIds, reader.MaxDoc);
+        var scores = EnsureScratch(ref Scratch.PatternScores, reader.MaxDoc);
+        var seen = EnsureScratch(ref Scratch.PatternSeen, reader.MaxDoc);
+        var docIds = EnsureScratch(ref Scratch.PatternDocIds, reader.MaxDoc);
         int docCount = 0;
 
         try
@@ -996,9 +986,9 @@ public sealed partial class IndexSearcher
         reader.TryGetFieldBoosts(query.Field, out var fieldBoosts);
         // Accumulate per document, as the prefix route does (ADR048): a document matching several
         // terms is collected once with its scores summed, so TotalHits counts unique documents.
-        var scores = EnsureScratch(ref t_patternScores, reader.MaxDoc);
-        var seen = EnsureScratch(ref t_patternSeen, reader.MaxDoc);
-        var docIds = EnsureScratch(ref t_patternDocIds, reader.MaxDoc);
+        var scores = EnsureScratch(ref Scratch.PatternScores, reader.MaxDoc);
+        var seen = EnsureScratch(ref Scratch.PatternSeen, reader.MaxDoc);
+        var docIds = EnsureScratch(ref Scratch.PatternDocIds, reader.MaxDoc);
         int docCount = 0;
 
         try
@@ -1056,9 +1046,9 @@ public sealed partial class IndexSearcher
         int docBase = reader.DocBase;
         var fieldLengths = reader.GetFieldLengthsForQuery(query.Field);
         reader.TryGetFieldBoosts(query.Field, out var fieldBoosts);
-        var scores = EnsureScratch(ref t_patternScores, reader.MaxDoc);
-        var seen = EnsureScratch(ref t_patternSeen, reader.MaxDoc);
-        var docIds = EnsureScratch(ref t_patternDocIds, reader.MaxDoc);
+        var scores = EnsureScratch(ref Scratch.PatternScores, reader.MaxDoc);
+        var seen = EnsureScratch(ref Scratch.PatternSeen, reader.MaxDoc);
+        var docIds = EnsureScratch(ref Scratch.PatternDocIds, reader.MaxDoc);
         int docCount = 0;
 
         try
@@ -1145,10 +1135,10 @@ public sealed partial class IndexSearcher
                 return false;
         }
 
-        var maxScores = EnsureScratch(ref t_patternScores, reader.MaxDoc);
-        var otherScores = EnsureScratch(ref t_patternScratchScores, reader.MaxDoc);
-        var seen = EnsureScratch(ref t_patternSeen, reader.MaxDoc);
-        var docIds = EnsureScratch(ref t_patternDocIds, reader.MaxDoc);
+        var maxScores = EnsureScratch(ref Scratch.PatternScores, reader.MaxDoc);
+        var otherScores = EnsureScratch(ref Scratch.PatternScratchScores, reader.MaxDoc);
+        var seen = EnsureScratch(ref Scratch.PatternSeen, reader.MaxDoc);
+        var docIds = EnsureScratch(ref Scratch.PatternDocIds, reader.MaxDoc);
         int docCount = 0;
 
         try
@@ -1609,19 +1599,16 @@ public sealed partial class IndexSearcher
         SegmentReader reader,
         Dictionary<(string Field, string Term), int> globalDFs)
     {
-        int cap = Math.Max(reader.MaxDoc, 1);
-        var inner = new TopNCollector(cap);
-
-        // Execute the filter query. ExecuteQuery adds reader.DocBase to produce
-        // global doc IDs; subtract it back to recover segment-local IDs for the bitmap.
-        int docBase = reader.DocBase;
-        ExecuteQuery(filter, reader, globalDFs, ref inner);
-
+        // Only which documents match is needed, so no scores are kept.
         var bitmap = new Util.RoaringBitmap();
-        var topDocs = inner.ToTopDocs();
-        foreach (var sd in topDocs.ScoreDocs)
-            bitmap.Add(sd.DocId - docBase);
+        var collector = new TopNCollector(0, new BitmapSideCollector(bitmap));
+        ExecuteQuery(filter, reader, globalDFs, ref collector);
         return bitmap;
+    }
+
+    private sealed class BitmapSideCollector(Util.RoaringBitmap bitmap) : ISideCollector
+    {
+        public void Collect(int globalDocId, float score, SegmentReader reader, int localDocId) => bitmap.Add(localDocId);
     }
 
     private void ExecuteFunctionScoreQuery(FunctionScoreQuery query, SegmentReader reader,
@@ -1638,10 +1625,10 @@ public sealed partial class IndexSearcher
         ExecuteQuery(query.Inner, reader, globalDFs, ref innerCollector);
         var innerDocs = innerCollector.ToTopDocs();
 
-        int docBase = reader.DocBase;
+        var source = PrepareValuesSource(query.ValuesSource);
         foreach (var sd in innerDocs.ScoreDocs)
         {
-            if (query.ValuesSource.TryGetValue(this, sd.DocId, sd.Score, out double value))
+            if (source.TryGetValue(this, sd.DocId, sd.Score, out double value))
             {
                 float combined = FunctionScoreQuery.Combine(sd.Score, value, query.Mode);
                 collector.Collect(sd.DocId, combined * query.Boost);
@@ -1650,6 +1637,25 @@ public sealed partial class IndexSearcher
             {
                 collector.Collect(sd.DocId, sd.Score * query.Boost);
             }
+        }
+    }
+
+    // A source is prepared once for this searcher, not for every segment. What it depends on never changes here.
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<Scoring.DoubleValuesSource, Lazy<Scoring.DoubleValuesSource>> _preparedSources = [];
+
+    private Scoring.DoubleValuesSource PrepareValuesSource(Scoring.DoubleValuesSource source)
+    {
+        var prepared = _preparedSources.GetValue(source, original => new Lazy<Scoring.DoubleValuesSource>(() => original.Rewrite(this)
+            ?? throw new InvalidOperationException("DoubleValuesSource.Rewrite() returned null.")));
+        try
+        {
+            return prepared.Value;
+        }
+        catch
+        {
+            // The next search may try again.
+            _preparedSources.Remove(source);
+            throw;
         }
     }
 
@@ -1677,6 +1683,7 @@ public sealed partial class IndexSearcher
         NumericDocValuesColumn? numericValues = null;
         bool hasNumericDocValues = fsq.IsSimpleNumericField
             && reader.TryGetNumericDocValues(fsq.NumericField, out numericValues);
+        var source = fsq.IsSimpleNumericField ? null : PrepareValuesSource(fsq.ValuesSource);
 
         while (postings.MoveNextUnchecked(out int docId, out int tf))
         {
@@ -1700,7 +1707,7 @@ public sealed partial class IndexSearcher
                 score = FunctionScoreQuery.Combine(score, fieldValue, fsq.Mode);
             }
             else if (!fsq.IsSimpleNumericField
-                && fsq.ValuesSource.TryGetValue(
+                && source!.TryGetValue(
                     this,
                     docBase + docId,
                     score,
@@ -1757,55 +1764,33 @@ public sealed partial class IndexSearcher
 
         string latField = query.Field + "_lat";
         string lonField = query.Field + "_lon";
-        if (HasSingleValuedPackedGeoField(reader, query.Field)
-            && reader.HasNumericField(latField)
-            && reader.HasNumericField(lonField))
-        {
-            int fastDocBase = reader.DocBase;
-            float fastScore = query.Boost;
-            foreach (var (docId, latitude) in reader.GetNumericRange(
-                         latField, bounds.MinimumLatitude, bounds.MaximumLatitude))
-            {
-                if (!reader.IsLive(docId)
-                    || !reader.TryGetNumericValue(lonField, docId, out double longitude)
-                    || !bounds.ContainsLongitude(longitude)
-                    || GeoEncodingUtils.HaversineDistance(
-                        query.CentreLat, query.CentreLon, latitude, longitude) > query.RadiusMetres)
-                    continue;
-
-                collector.Collect(
-                    fastDocBase + docId,
-                    ApplyFieldBoost(reader, docId, query.Field, fastScore));
-            }
-
-            return;
-        }
-
         bool hasPackedField = SpatialPointFieldCompatibility.TryGetCompatiblePackedField(
-            reader, query.Field, SpatialFieldKind.GeoPoint, out _);
+            reader, query.Field, SpatialFieldKind.GeoPoint, out PackedBkdFieldMetadata metadata);
         var matched = new RoaringBitmap();
         var documentIds = new List<int>();
-
-        if (hasPackedField)
-            CollectPackedGeoBounds(reader, query.Field, bounds, matched, documentIds);
-
         bool hasLegacyGeoDocuments = resolution == SpatialPointFieldResolution.LegacyGeo
             || !hasPackedField
             || !reader.HasBinaryDocValuesForEveryDocument(GeoPointDocValues.GetFieldName(query.Field));
+
+        if (hasPackedField)
+        {
+            bool canRepeat = hasLegacyGeoDocuments || bounds.LongitudeRangeCount > 1 || metadata.PointCount != metadata.DocumentCount;
+            CollectPackedGeoBounds(reader, query.Field, bounds, canRepeat ? matched : null, documentIds);
+        }
+
         if (hasLegacyGeoDocuments)
             CollectLegacyGeoBounds(reader, query.Field, bounds, matched, documentIds, hasPackedField);
 
         int docBase = reader.DocBase;
         float score = query.Boost;
         string exactField = GeoPointDocValues.GetFieldName(query.Field);
-        bool singleValuedPackedField = hasPackedField
-            && reader.TryGetPackedBkdFieldMetadata(query.Field, out PackedBkdFieldMetadata metadata)
-            && metadata.PointCount == metadata.DocumentCount;
-        bool useNumericDocValues = singleValuedPackedField && !hasLegacyGeoDocuments;
         // This pin (nested under the caller's segment query lease when there is one) keeps the
-        // column and its mapped input valid for the loop.
+        // column and its mapped input valid for the loop. Another field can use the names of the
+        // coordinate fields, so the exact pair is used whenever there is one.
         using var columnPin = reader.AcquireQueryLease();
         reader.TryGetPinnedBinaryDocValuesColumn(exactField, out var exactColumn);
+        // The tree gives the documents by place. The points are stored by document, so read them in that order.
+        documentIds.Sort();
         foreach (int docId in documentIds)
         {
             if (!reader.IsLive(docId))
@@ -1818,14 +1803,6 @@ public sealed partial class IndexSearcher
             {
                 minimumDistance = GeoEncodingUtils.HaversineDistance(
                     query.CentreLat, query.CentreLon, legacyLatitude, legacyLongitude);
-            }
-            else if (resolution == SpatialPointFieldResolution.GeoPoint
-                && useNumericDocValues
-                && reader.TryGetNumericValue(latField, docId, out double numericLatitude)
-                && reader.TryGetNumericValue(lonField, docId, out double numericLongitude))
-            {
-                minimumDistance = GeoEncodingUtils.HaversineDistance(
-                    query.CentreLat, query.CentreLon, numericLatitude, numericLongitude);
             }
             else if (resolution == SpatialPointFieldResolution.GeoPoint
                 && exactColumn is not null
@@ -1972,17 +1949,11 @@ public sealed partial class IndexSearcher
         return rounded < value ? MathF.BitIncrement(rounded) : rounded;
     }
 
-    private static bool HasSingleValuedPackedGeoField(SegmentReader reader, string field)
-        => SpatialPointFieldCompatibility.TryGetCompatiblePackedField(
-                reader, field, SpatialFieldKind.GeoPoint, out PackedBkdFieldMetadata metadata)
-            && metadata.PointCount == metadata.DocumentCount
-            && reader.HasBinaryDocValuesForEveryDocument(GeoPointDocValues.GetFieldName(field));
-
     private static void CollectPackedGeoBounds(
         SegmentReader reader,
         string field,
         GeoQueryBounds bounds,
-        RoaringBitmap matched,
+        RoaringBitmap? matched,
         List<int> documentIds)
     {
         Span<byte> minimum = stackalloc byte[2 * PackedBkdConfig.FixedBytesPerDimension];

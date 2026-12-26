@@ -739,6 +739,16 @@ public class IndexSmokeTests : IClassFixture<IndexSmokeFixture>
             var inSet = queryable.Where(d => statuses.Contains(d.Status!)).ToList();
             Assert.True(inSet.Count == 4, $"TermInSet returned {inSet.Count}, expected 4.");
 
+            // Shapes whose code Native AOT has to find without a JIT.
+            Assert.Equal([2025, 2024], queryable.OrderByDescending(d => d.Year).Select(d => d.Year).Take(2).ToList());
+            var pairs = queryable.OrderBy(d => d.Year).Select(d => new { d.Title, Next = d.Year + 1 }).Skip(1).ToList();
+            Assert.Equal([2024, 2025, 2026], pairs.Select(pair => pair.Next));
+            var years = new HashSet<int> { 2021, 2025 };
+            Assert.Equal(2, queryable.Count(d => years.Contains(d.Year)));
+            Assert.Equal(3, queryable.Count(d => d.Status != "archived"));
+            Assert.Equal(2025, queryable.OrderBy(d => d.Year).Last().Year);
+            Assert.Equal(2023, queryable.OrderBy(d => d.Year).Select(d => d.Year).ElementAt(1));
+
             var projectedThenWhere = queryable
                 .Where(d => d.Title!.StartsWith("native"))
                 .Select(d => d.Title)

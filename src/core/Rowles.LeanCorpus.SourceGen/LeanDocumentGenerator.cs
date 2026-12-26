@@ -18,7 +18,7 @@ public sealed class LeanDocumentGenerator : IIncrementalGenerator
     /// <inheritdoc/>
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
-        var models = context.SyntaxProvider.ForAttributeWithMetadataName(
+        var results = context.SyntaxProvider.ForAttributeWithMetadataName(
             AttributeReader.LeanDocumentAttribute,
             predicate: static (node, _) => node is Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax,
             transform: static (ctx, ct) =>
@@ -26,16 +26,24 @@ public sealed class LeanDocumentGenerator : IIncrementalGenerator
                 if (ctx.TargetSymbol is not INamedTypeSymbol typeSymbol) return null;
                 var attr = ctx.Attributes.FirstOrDefault();
                 if (attr is null) return null;
-                return AttributeReader.Read(typeSymbol, attr, ct);
+                return AttributeReader.Read(typeSymbol, attr, ctx.SemanticModel.Compilation, ct);
             })
-            .Where(static m => m is not null)
-            .Select(static (m, _) => m!);
+            .Where(static result => result is not null)
+            .Select(static (result, _) => result!);
+
+        context.RegisterSourceOutput(results, static (spc, result) =>
+        {
+            foreach (var d in result.Diagnostics)
+                spc.ReportDiagnostic(d);
+        });
+
+        var models = results
+            .Select(static (result, _) => result.Model)
+            .Where(static model => model is not null)
+            .Select(static (model, _) => model!);
 
         context.RegisterSourceOutput(models, static (spc, doc) =>
         {
-            foreach (var d in doc.Diagnostics)
-                spc.ReportDiagnostic(d);
-
             if (doc.Fields.Count == 0) return;
 
             string source = DocumentMapEmitter.Emit(doc);

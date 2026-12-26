@@ -64,9 +64,12 @@ public sealed class VectorSearchReferenceTests : IDisposable
             var both = new BooleanQuery.Builder().Add(query, Occur.Must).Add(new ConstantScoreQuery(new TermQuery("share", "2"), 0f), Occur.Must).Build();
             Check(name + ", with a clause", [.. expected.Where(hit => hit.DocId % 2 == 0)], searcher.Search(both, count), count);
 
-            var other = searcher.Search(new TermQuery("share", "10"), count);
+            // Ranks tell apart scores that are too close for Check, so the vector ranking checked above is the one to fuse.
+            var ranked = searcher.Search(query, books.Length);
+            Check(name + ", all", expected, ranked, books.Length);
+            var other = searcher.Search(new TermQuery("share", "10"), books.Length);
             var fused = new RrfQuery(7).Add(query).Add(new TermQuery("share", "10"));
-            Check(name + ", fused", Fuse(7, [.. expected.Take(count)], other.ScoreDocs), searcher.Search(fused, count), count);
+            Check(name + ", fused", Fuse(7, ranked.ScoreDocs, other.ScoreDocs), searcher.Search(fused, count), count);
 
             if (expected.Length > 0)
             {

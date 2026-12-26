@@ -45,9 +45,9 @@ public sealed class StreamingPostingsMergerTests : IDisposable
         var outPos = Path.Combine(_dir, "merged.pos");
         var outDic = Path.Combine(_dir, "merged.dic");
 
-        var result = StreamingPostingsMerger.Merge([source], outPos, outDic);
+        StreamingPostingsMerger.Merge([source], outPos, outDic);
 
-        Assert.Equal(["body\0alpha", "body\0beta"], result.SortedTerms);
+        Assert.Equal(["body\0alpha", "body\0beta"], ReadTerms(outDic));
         Assert.Equal([10, 12], ReadDocIds(outDic, outPos, "body\0alpha"));
         Assert.Equal([11], ReadDocIds(outDic, outPos, "body\0beta"));
     }
@@ -92,9 +92,9 @@ public sealed class StreamingPostingsMergerTests : IDisposable
         var outPos = Path.Combine(_dir, "merged_two.pos");
         var outDic = Path.Combine(_dir, "merged_two.dic");
 
-        var result = StreamingPostingsMerger.Merge([source1, source2], outPos, outDic);
+        StreamingPostingsMerger.Merge([source1, source2], outPos, outDic);
 
-        Assert.Equal(["body\0alpha", "body\0beta", "body\0gamma"], result.SortedTerms);
+        Assert.Equal(["body\0alpha", "body\0beta", "body\0gamma"], ReadTerms(outDic));
         Assert.Equal([0, 2, 4], ReadDocIds(outDic, outPos, "body\0alpha"));
         Assert.Equal([5], ReadDocIds(outDic, outPos, "body\0beta"));
         Assert.Equal([3], ReadDocIds(outDic, outPos, "body\0gamma"));
@@ -114,9 +114,9 @@ public sealed class StreamingPostingsMergerTests : IDisposable
         var outPos = Path.Combine(_dir, "merged_drop.pos");
         var outDic = Path.Combine(_dir, "merged_drop.dic");
 
-        var result = StreamingPostingsMerger.Merge([source], outPos, outDic);
+        StreamingPostingsMerger.Merge([source], outPos, outDic);
 
-        Assert.Equal(["body\0kept"], result.SortedTerms);
+        Assert.Equal(["body\0kept"], ReadTerms(outDic));
         Assert.Equal([7], ReadDocIds(outDic, outPos, "body\0kept"));
         Assert.Empty(ReadDocIds(outDic, outPos, "body\0dropped"));
     }
@@ -194,9 +194,9 @@ public sealed class StreamingPostingsMergerTests : IDisposable
 
         var outPos = Path.Combine(_dir, "merged_norms.pos");
         var outDic = Path.Combine(_dir, "merged_norms.dic");
-        var result = StreamingPostingsMerger.Merge([source], outPos, outDic);
+        StreamingPostingsMerger.Merge([source], outPos, outDic);
 
-        Assert.Equal(["body\0term"], result.SortedTerms);
+        Assert.Equal(["body\0term"], ReadTerms(outDic));
 
         using var input = new IndexInput(outPos);
         _ = PostingsEnum.ValidateFileHeader(input);
@@ -214,6 +214,13 @@ public sealed class StreamingPostingsMergerTests : IDisposable
         Assert.Equal(1, enumv.SkipEntries.Length);
         Assert.Equal((byte)200, enumv.SkipEntries[0].MaxNormInBlock);
     }
+
+    private static string[] ReadTerms(string dicPath)
+    {
+        using var dic = TermDictionaryReader.Open(dicPath);
+        return [.. dic.EnumerateAllTerms().Select(static entry => entry.Term)];
+    }
+
     private static int[] ReadDocIds(string dicPath, string posPath, string term)
     {
         using var dic = TermDictionaryReader.Open(dicPath);

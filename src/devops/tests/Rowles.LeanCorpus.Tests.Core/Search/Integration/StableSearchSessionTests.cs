@@ -55,6 +55,70 @@ public sealed class StableSearchSessionTests : IDisposable
     }
 
     [Fact]
+    public void AnEndlessLifetimeOpensASessionThatDoesNotExpire()
+    {
+        using var directory = new MMapDirectory(_path);
+        using var searchers = new SearcherManager(directory);
+        using var sessions = new SearchSessionManager(searchers, new SearchSessionOptions { MaximumLifetime = TimeSpan.MaxValue });
+
+        using (var session = sessions.OpenSession())
+            Assert.Equal(12, session.Search(new TermQuery("body", "common"), 20).Results.TotalHits);
+        Assert.Equal(0, searchers.GetDiagnostics().ActiveLeases);
+    }
+
+    [Fact]
+    public void ASessionThatFailsToOpenGivesItsSearcherBack()
+    {
+        using var directory = new MMapDirectory(_path);
+        using var searchers = new SearcherManager(directory);
+        using var sessions = new SearchSessionManager(searchers, new SearchSessionOptions { TimeProvider = new BrokenClock() });
+
+        Assert.Throws<InvalidOperationException>(() => sessions.OpenSession());
+        Assert.Equal(0, searchers.GetDiagnostics().ActiveLeases);
+    }
+
+    [Theory]
+    [InlineData(SearchSessionLimitPolicy.RejectNew)]
+    [InlineData(SearchSessionLimitPolicy.EvictOldest)]
+    public void AClosedSessionCountsUntilItsSearchEnds(SearchSessionLimitPolicy policy)
+    {
+        using var directory = new MMapDirectory(_path);
+        using var searchers = new SearcherManager(directory);
+        using var sessions = new SearchSessionManager(searchers,
+            new SearchSessionOptions { MaximumRetainedGenerations = 1, LimitPolicy = policy });
+        using var first = sessions.OpenSession();
+        bool ran = false;
+
+        IndexSearcher searcher = searchers.UsingSearcher(static current => current);
+        searcher.SearchExecutionCheckpointForTesting = _ =>
+        {
+            searcher.SearchExecutionCheckpointForTesting = null;
+            ran = true;
+            first.Dispose();
+            using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+            {
+                Add(writer, 99);
+                writer.Commit();
+            }
+            Assert.True(searchers.MaybeRefresh());
+
+            Assert.Single(sessions.GetDiagnostics().RetainedGenerations);
+            AssertFailure(SearchSessionFailureReason.ResourceLimit, () => sessions.OpenSession());
+        };
+        first.Search(new TermQuery("body", "common"), 1, sorts: [SortField.Numeric("rank")]);
+
+        Assert.True(ran);
+        Assert.Empty(sessions.GetDiagnostics().RetainedGenerations);
+        using var second = sessions.OpenSession();
+        Assert.Equal(13, second.Search(new TermQuery("body", "common"), 20).Results.TotalHits);
+    }
+
+    private sealed class BrokenClock : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => throw new InvalidOperationException("The clock is broken.");
+    }
+
+    [Fact]
     public void MaximumCursorBytesRefusesLongerCursors()
     {
         using var directory = new MMapDirectory(_path);

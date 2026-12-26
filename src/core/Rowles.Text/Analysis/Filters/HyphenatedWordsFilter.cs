@@ -28,6 +28,7 @@ public sealed class HyphenatedWordsFilter : ISpanTokenFilter
     private int _endOffset;
     private string _type = Token.DefaultType;
     private int _positionIncrement;
+    private int _positionLength = 1;
     private byte[]? _payload;
     private bool _hasBuffered;
 
@@ -53,14 +54,29 @@ public sealed class HyphenatedWordsFilter : ISpanTokenFilter
         int positionIncrement,
         byte[]? payload,
         ISpanTokenSink sink)
+        => Apply(text, startOffset, endOffset, type, positionIncrement, 1, payload, sink);
+
+    /// <inheritdoc/>
+    public void Apply(
+        ReadOnlySpan<char> text,
+        int startOffset,
+        int endOffset,
+        string type,
+        int positionIncrement,
+        int positionLength,
+        byte[]? payload,
+        ISpanTokenSink sink)
     {
         ArgumentNullException.ThrowIfNull(sink);
+        Token.ValidatePositionLength(positionLength);
 
         if (_hasBuffered && positionIncrement == 0)
         {
             // Same position as the previous token — extend the buffer.
             AppendSeparatorAndText(text);
             _endOffset = endOffset;
+            // The joined token reaches as far as its longest part.
+            _positionLength = Math.Max(_positionLength, positionLength);
         }
         else
         {
@@ -73,6 +89,7 @@ public sealed class HyphenatedWordsFilter : ISpanTokenFilter
             _endOffset = endOffset;
             _type = type;
             _positionIncrement = positionIncrement;
+            _positionLength = positionLength;
             _payload = payload;
             _hasBuffered = true;
         }
@@ -131,7 +148,7 @@ public sealed class HyphenatedWordsFilter : ISpanTokenFilter
             return;
 
         ReadOnlySpan<char> joined = _buffer.AsSpan(0, _bufferLength);
-        sink.Add(joined, _startOffset, _endOffset, _type, _positionIncrement, _payload);
+        sink.Add(joined, _startOffset, _endOffset, _type, _positionIncrement, _positionLength, _payload);
 
         // Return the buffer and reset state.
         _bufferLength = 0;

@@ -160,7 +160,7 @@ writer.ForceMerge(maxSegments: 1);
 
 `ForceMerge` consolidates segments down to `maxSegments`. A single-segment merge eliminates all deleted documents and produces the smallest possible index. Merges are I/O-intensive, so call it during maintenance windows, not on every commit. `ForceMerge(1)` and `Compact()` also rewrite an index that is already one segment if that removes deleted documents. Before 4.3 they left it alone, so the space was never reclaimed. Soft-deleted documents are kept until their retention time ends, so they do not cause a rewrite. With a higher `maxSegments`, an index already within the limit is left as it is. Segments in which every document is deleted are removed by the next merge that includes them.
 
-If a background merge cannot write its output, for example because the disk is full, the merge is dropped and tried again after a later commit. The writer stays usable. A merge that finds a missing or damaged file still stops the writer.
+If a background merge cannot write its output, for example because the disk is full, the merge is dropped and tried again later. The writer stays usable. A merge that finds a missing or damaged file still stops the writer.
 
 Documents can be deleted while a background merge runs. The merge is kept and the deletes move to the merged segment, so those documents stay hidden and a later merge reclaims their space. Before 4.3, such a merge was thrown away and started again.
 
@@ -175,7 +175,11 @@ Documents can be deleted while a background merge runs. The merge is kept and th
 
 ## Background merges and disposal
 
-Background merges run after commits and continue on their own: when a merge's output is adopted, the merge policy is consulted again without waiting for another commit. Merged output is not durable until the next `Commit()`, `ForceMerge` or `Compact`.
+Background merges run while documents are added, after each segment is written, and after commits and `GetNrtSegments()`. They continue on their own: when a merge's output is adopted, the merge policy is consulted again. Merged output is not durable until the next `Commit()`, `ForceMerge` or `Compact`. In a browser, merges only run at a commit. Before 4.4 that was so everywhere, so a large load with one commit at the end kept every segment it had written.
+
+A merge deletes its sources at once if no commit and no held snapshot uses them. Otherwise they go after a later commit. Segments returned by `GetNrtSegments()` also keep their files until the next commit, so open a searcher on them before that, or hold a snapshot.
+
+Merging while loading takes processor time: a load of 400,000 documents took about a fifth longer and left half as many segments, which made most searches faster. To load as fast as possible and merge once at the end, use `NoMergePolicy.Instance` for the load, then open a writer with the default policy and call `ForceMerge(n)`.
 
 The default `TieredMergePolicy(10)` groups segments by size, each tier ten times larger than the one below, and merges ten segments of the lowest full tier. Each byte is therefore rewritten about once per tier, and an index settles at up to about ten segments per tier rather than one. A segment with at least `DeletesPctAllowed` (20%) of its documents deleted is merged with the smallest other segment of its tier or a lower one, so deletes in a small segment never rewrite a large one. Soft-deleted documents that must still be kept do not count as deleted. Before 4.2.2 the policy counted every segment together, so it merged the whole index whenever ten segments existed or any segment passed the deletion limit. Call `ForceMerge` to reach fewer segments.
 
@@ -187,7 +191,7 @@ writer.Commit();
 writer.Dispose();
 ```
 
-`WaitForMerges` returns when no background merge is running, including merges scheduled while it waits. Cancelling the wait does not cancel the merges.
+`WaitForMerges` returns when no background merge is running, including merges scheduled while it waits. If other threads keep adding documents, that can take as long as they do. Cancelling the wait does not cancel the merges. `PrepareCommit`, `ForceMerge` and `Compact` also wait for running merges, but no new one starts while they do.
 
 
 ## See also

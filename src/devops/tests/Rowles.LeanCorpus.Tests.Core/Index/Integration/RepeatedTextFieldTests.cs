@@ -172,12 +172,29 @@ public sealed class RepeatedTextFieldTests(TestDirectoryFixture fixture) : IClas
         Assert.Equal(int.MaxValue - 1, positions[1]);
     }
 
-    private sealed class SteppingAnalyser(int step) : IAnalyser, IThreadLocalAnalyser
+    [Fact(DisplayName = "Repeated Text Fields: The gap also keeps values apart past a billion positions")]
+    public void Gap_AppliesAtHighPositions()
+    {
+        using var directory = NewDirectory();
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { DefaultAnalyser = new SteppingAnalyser(1_100_000_000, "red") }))
+        {
+            writer.AddDocument(Document(0, "red", "apple"));
+            writer.Commit();
+        }
+
+        using var searcher = new IndexSearcher(directory);
+        Assert.Empty(Search(searcher, new PhraseQuery("body", "red", "apple")));
+        Assert.Empty(Search(searcher, new PhraseQuery("body", Gap - 1, "red", "apple")));
+        Assert.Equal([0], Search(searcher, new PhraseQuery("body", Gap, "red", "apple")));
+    }
+
+    /// <summary>One word for each value, a large step after the one before it. If a word is given, only that one takes the step.</summary>
+    private sealed class SteppingAnalyser(int step, string? only = null) : IAnalyser, IThreadLocalAnalyser
     {
         public IAnalyser CreateThreadLocalAnalyser() => this;
 
         public void Analyse(ReadOnlySpan<char> input, ISpanTokenSink sink)
-            => sink.Add(input, 0, input.Length, Token.DefaultType, step);
+            => sink.Add(input, 0, input.Length, Token.DefaultType, only is null || input.SequenceEqual(only) ? step : 1);
     }
 
     private static void Check(MMapDirectory directory, string[][] documents)

@@ -171,6 +171,64 @@ public sealed class PostingsEnumGapsTests : IDisposable
         copy.Dispose();
     }
 
+    [Theory(DisplayName = "PostingsEnum: Reading Positions Through A Copy Keeps The Original's Positions")]
+    [InlineData(1)]
+    [InlineData(400)]
+    public void GetCurrentPositions_AfterACopyMoved_StillBelongToTheDocument(int count)
+    {
+        // With many positions the shared buffer has to grow.
+        int[] second = Enumerable.Range(0, count).Select(static i => 9 + i * 3).ToArray();
+        var (path, offset) = WritePostingsWithPositions([3], second);
+        using var input = new IndexInput(path);
+        using var original = PostingsEnum.CreateWithPositions(input, offset);
+        Assert.True(original.MoveNext());
+        Assert.Equal([3], original.GetCurrentPositions().ToArray());
+
+        var copy = original;
+        Assert.True(copy.MoveNext());
+        Assert.Equal(second, copy.GetCurrentPositions().ToArray());
+
+        Assert.Equal(0, original.DocId);
+        Assert.Equal([3], original.GetCurrentPositions().ToArray());
+        Assert.Equal(1, copy.DocId);
+        Assert.Equal(second, copy.GetCurrentPositions().ToArray());
+    }
+
+    /// <summary>Writes a term of two documents, 0 and 1, with the given positions.</summary>
+    private (string Path, long Offset) WritePostingsWithPositions(int[] first, int[] second)
+    {
+        var path = Path.Combine(_dir, Guid.NewGuid().ToString("N") + ".pos");
+        using var writer = new BinaryWriter(File.Create(path));
+        writer.Write(CodecConstants.PostingsVersion);
+        // The last block: two documents, the steps between their numbers, and each frequency less one.
+        writer.Write7BitEncodedInt(2);
+        writer.Write7BitEncodedInt(0);
+        writer.Write7BitEncodedInt(1);
+        writer.Write7BitEncodedInt(first.Length - 1);
+        writer.Write7BitEncodedInt(second.Length - 1);
+        long skipOffset = writer.BaseStream.Position;
+        writer.Write(0);
+        foreach (int[] positions in (int[][])[first, second])
+        {
+            writer.Write7BitEncodedInt(positions.Length);
+            int previous = 0;
+            foreach (int position in positions)
+            {
+                writer.Write7BitEncodedInt(position - previous);
+                previous = position;
+            }
+        }
+
+        long offset = writer.BaseStream.Position;
+        writer.Write((long)sizeof(byte));
+        writer.Write(2);
+        writer.Write(skipOffset);
+        writer.Write(true);
+        writer.Write(true);
+        writer.Write(false);
+        return (path, offset);
+    }
+
     private (string Path, long Offset) WriteCurrentFormatPostings()
     {
         var path = Path.Combine(_dir, Guid.NewGuid().ToString("N") + ".pos");

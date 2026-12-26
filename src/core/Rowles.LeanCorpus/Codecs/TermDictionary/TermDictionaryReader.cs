@@ -17,6 +17,7 @@ namespace Rowles.LeanCorpus.Codecs.TermDictionary;
 internal sealed class TermDictionaryReader : IDisposable
 {
     private readonly FstReader _fst;
+    private readonly IndexInput _input;
     private ConcurrentDictionary<FuzzyCacheKey, List<(string Term, long Offset, int Distance)>> _fuzzyCache = new();
     private ConcurrentDictionary<string, Lazy<WildcardAutomaton?>> _wildcardCache = new(StringComparer.Ordinal);
     private const int MaxFuzzyCacheEntries = 128;
@@ -29,26 +30,36 @@ internal sealed class TermDictionaryReader : IDisposable
     private const int MaxWildcardStates = 1024;
     private bool _disposed;
 
-    private TermDictionaryReader(FstReader fst)
+    private TermDictionaryReader(FstReader fst, IndexInput input)
     {
         _fst = fst;
+        _input = input;
     }
 
     /// <summary>Opens a dictionary; throws with a clear "run migrate" hint for older versions.</summary>
     public static TermDictionaryReader Open(string filePath)
     {
-        using var input = new IndexInput(filePath);
-        return Open(input);
+        return Open(new IndexInput(filePath));
     }
 
+    /// <summary>
+    /// Opens a dictionary that reads from the mapped file, after its checksum was verified. The reader closes the input, so
+    /// nothing may read the dictionary while it is disposed: a segment's readers hold a lease, and everyone else is alone.
+    /// </summary>
     internal static TermDictionaryReader Open(IndexInput input)
     {
-        using var inputLifetime = input;
-
-        var descriptor = CodecCatalog.Default.GetFile("leancorpus.term-dictionary.data");
-        using var frame = CodecFileReader.OpenSupported(input, descriptor);
-        var fst = FstReader.Open(frame.ReadBody());
-        return new TermDictionaryReader(fst);
+        try
+        {
+            var descriptor = CodecCatalog.Default.GetFile("leancorpus.term-dictionary.data");
+            using var frame = CodecFileReader.OpenSupported(input, descriptor);
+            frame.ValidateChecksum();
+            return new TermDictionaryReader(FstReader.Open(input, frame.BodyStart, frame.BodyLength), input);
+        }
+        catch
+        {
+            input.Dispose();
+            throw;
+        }
     }
 
     /// <summary>Walks every term, and requires them to be in order and as many as the dictionary records.</summary>
@@ -542,6 +553,9 @@ internal sealed class TermDictionaryReader : IDisposable
             yield return (Encoding.UTF8.GetString(key), output);
     }
 
+    /// <summary>Lazily enumerates all terms as UTF-8 bytes, with their offsets, in sorted byte order.</summary>
+    internal IEnumerable<(byte[] Term, long Offset)> EnumerateEncodedTerms() => _fst.EnumerateAll();
+
     public List<(string Term, long Offset)> GetTermsInRange(
         string fieldPrefix, string? lower, string? upper, bool includeLower = true, bool includeUpper = true)
     {
@@ -658,5 +672,6 @@ internal sealed class TermDictionaryReader : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _input.Dispose();
     }
 }

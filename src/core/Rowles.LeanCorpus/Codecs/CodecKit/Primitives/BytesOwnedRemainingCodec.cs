@@ -15,14 +15,14 @@ internal sealed class BytesOwnedRemainingCodec : ICodec<byte[]>
             throw new InvalidScopeException(offset, context.CurrentPath,
                 "BytesOwnedRemaining requires a delimited scope.");
 
-        long remaining = context.RemainingInScope;
+        long remaining = context.GetRemainingInScope(ref reader);
         if (reader.Remaining < remaining)
             throw new InsufficientDataException(offset, context.CurrentPath, (int)remaining, (int)reader.Remaining);
 
         byte[] result = new byte[remaining];
         reader.TryCopyTo(result.AsSpan());
         reader.Advance(remaining);
-        context.ConsumeScope(remaining);
+        context.FinishScope();
         return result;
     }
 

@@ -27,6 +27,32 @@ public sealed class CharFilterOffsetReferenceTests
         ["pattern inserted"] = new PatternReplaceCharFilter("(?=<)", " "),
     };
 
+    [Theory(DisplayName = "Char filter offsets: replaced text points to whole characters")]
+    [InlineData("\U00010400", "\U00010400", "x y")]
+    [InlineData("a\U00010400b", "\U00010400", "xy")]
+    [InlineData("\U0001F600\U0001F600", "\U0001F600", "a long smile")]
+    [InlineData("so \U0001F600!", ".\U0001F600.", "-:-)")]
+    [InlineData("\U0001F600 and \U0001F600", ".", "ab")]
+    [InlineData("York", "or", "a b c d")]
+    public void ReplacedText_PointsToWholeCharacters(string text, string pattern, string replacement)
+    {
+        var result = new PatternReplaceCharFilter(pattern, replacement).Filter(text);
+        var map = result.OffsetCorrections;
+        int previousStart = 0, previousEnd = 0;
+        for (int i = 0; i < result.Text.Length; i++)
+        {
+            int start = map.CorrectStartOffset(i), end = map.CorrectEndOffset(i + 1);
+            string where = $"'{result.Text[i]}' at {i} came from {start} to {end}";
+            Assert.True(end > start, where);
+            Assert.True(start == 0 || !char.IsSurrogatePair(text[start - 1], text[start]), where);
+            Assert.True(end == text.Length || !char.IsSurrogatePair(text[end - 1], text[end]), where);
+            Assert.True(start >= previousStart && end >= previousEnd, where);
+            (previousStart, previousEnd) = (start, end);
+        }
+
+        Assert.Equal(text.Length, previousEnd);
+    }
+
     [Theory(DisplayName = "Char filter offsets: words left alone keep their source offsets in every chain")]
     [InlineData(1)]
     [InlineData(2)]

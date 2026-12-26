@@ -1,6 +1,9 @@
 ﻿namespace Rowles.LeanCorpus.Search.Queries;
 
-/// <summary>Matches documents that match any of the provided span sub-queries.</summary>
+/// <summary>
+/// Matches documents that match any of the provided span sub-queries. When every clause is a
+/// <see cref="SpanTermQuery"/>, a document's score is the sum over the words it has.
+/// </summary>
 public sealed class SpanOrQuery : SpanQuery
 {
     /// <summary>Gets the list of span sub-queries, any of which may match.</summary>
@@ -15,7 +18,7 @@ public sealed class SpanOrQuery : SpanQuery
     public SpanOrQuery(params SpanQuery[] clauses)
     {
         ArgumentNullException.ThrowIfNull(clauses);
-        Clauses = clauses;
+        Clauses = Array.AsReadOnly([.. clauses]);
     }
 
     /// <inheritdoc/>

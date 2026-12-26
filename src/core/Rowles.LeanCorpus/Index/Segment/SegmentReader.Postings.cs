@@ -46,6 +46,8 @@ internal sealed partial class SegmentReaderState
         return PostingsEnum.CreateWithPositions(PostingsInput, offset);
     }
 
+    internal PostingsEnum GetPostingsEnumWithPositionsAtOffset(long offset) => PostingsEnum.CreateWithPositions(PostingsInput, offset);
+
     /// <summary>Returns positional data for a term in a specific document, or null if unavailable.</summary>
     public int[]? GetPositions(string field, string term, int docId)
     {

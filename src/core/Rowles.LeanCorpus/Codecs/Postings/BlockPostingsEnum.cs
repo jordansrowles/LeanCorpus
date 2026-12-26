@@ -156,6 +156,23 @@ public struct BlockPostingsEnum : IDisposable
         return DocId;
     }
 
+    /// <summary>Reads every document and its frequency, from the first on.</summary>
+    internal void ReadAll(Span<int> docIds, Span<int> frequencies)
+    {
+        Reset();
+        while (_blockStart + _blockCount < _docFreq)
+        {
+            _blockStart += _blockCount;
+            DecodeBlockAt(_blockStart);
+            _docIdBlock.AsSpan(0, _blockCount).CopyTo(docIds[_blockStart..]);
+            var target = frequencies.Slice(_blockStart, _blockCount);
+            for (int i = 0; i < target.Length; i++)
+                target[i] = _freqBlock[i] + 1;
+        }
+
+        _exhausted = true;
+    }
+
     /// <summary>
     /// Advances to the first document with ID ≥ <paramref name="target"/>.
     /// Uses skip data for O(log N) seeking across blocks and branchless

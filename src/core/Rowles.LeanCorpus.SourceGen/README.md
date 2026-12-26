@@ -46,7 +46,7 @@ Build the project. The generator emits `ProductIndex` with:
 | `Map` | Exposes the generated `LeanDocumentMap<Product>` |
 
 > [!IMPORTANT]
-> Mapped models must be non-nested, non-generic partial classes or structs. Mapped properties need accessible instance getters and assignable setters or init accessors.
+> Mapped models must be partial classes or structs that are not nested, generic or file-local. Mapped properties need accessible instance getters and assignable setters or init accessors.
 
 ## Index with the generated map
 

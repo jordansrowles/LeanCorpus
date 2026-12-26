@@ -24,6 +24,22 @@ var hits = searcher.Search(rrf, topN: 10);
 root of a search. Using it as a Boolean clause, filter or block-join child
 throws `NotSupportedException`.
 
+## Which documents count
+
+A document's rank in a child query counts when it is within `WindowSize`, which
+is 1,000 unless you set it:
+
+```csharp
+var rrf = new RrfQuery(k: 60, windowSize: 200);
+```
+
+The order is the same for every page size, and `TotalHits` counts every document
+that any child query matches. Documents outside every window come last, with a
+score of zero. A larger window takes more time and memory for each child query.
+
+A `MultiReader` ranks each child query over all of its indexes before it fuses
+them, so the result is the same as for one index with the same scores.
+
 ## Tuning k
 
 Higher `k` flattens the contribution from top-ranked documents. Default `60` is from the original RRF paper.
@@ -33,6 +49,9 @@ Higher `k` flattens the contribution from top-ranked documents. Default `60` is 
 ```csharp
 var fused = RrfQuery.Combine(new[] { topDocsA, topDocsB }, topN: 10, k: 60);
 ```
+
+Every document in the lists counts, and `k` must be greater than zero. The
+result is partial when one of the lists is.
 
 ## See also
 

@@ -98,6 +98,7 @@ public sealed class ProviderPerformanceTests
 
         await RunPhaseAsync(state, () => WithHostAsync(state, async (_, http) =>
         {
+            HashSet<string> searchable = items.Select(static item => item.ContentItemId).ToHashSet(StringComparer.Ordinal);
             foreach (string provider in Providers)
             {
                 string profile = GetProfileName(provider);
@@ -114,7 +115,11 @@ public sealed class ProviderPerformanceTests
                             provider, queryKind, phase, iteration, snapshot.ElapsedMilliseconds,
                             snapshot.Success, snapshot.ContentItemIds.Length, snapshot.ReportedTotalCount));
                         Assert.True(snapshot.Success, $"{provider} {queryKind} search failed.");
-                        Assert.Equal(10, snapshot.ContentItemIds.Length);
+                        // Every seeded item has both words. Orchard's Lucene search reports no total.
+                        if (provider == "LeanCorpus")
+                            Assert.Equal(DocumentCount, snapshot.ReportedTotalCount);
+                        Assert.Equal(10, snapshot.ContentItemIds.Distinct(StringComparer.Ordinal).Count());
+                        Assert.Subset(searchable, snapshot.ContentItemIds.ToHashSet(StringComparer.Ordinal));
                     }
                 }
             }

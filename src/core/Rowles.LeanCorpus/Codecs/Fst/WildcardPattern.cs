@@ -91,6 +91,12 @@ internal static class WildcardPattern
         return false;
     }
 
+    /// <summary>Returns a pattern that matches <paramref name="text"/> itself.</summary>
+    internal static string Escape(string text)
+        => text.AsSpan().IndexOfAny('*', '?', '\\') < 0
+            ? text
+            : text.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("*", "\\*", StringComparison.Ordinal).Replace("?", "\\?", StringComparison.Ordinal);
+
     /// <summary>Encodes literal text as the UTF-8 bytes the term dictionary stores.</summary>
     internal static byte[] EncodeLiteral(string literal) => Encoding.UTF8.GetBytes(literal);
 

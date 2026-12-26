@@ -1,4 +1,3 @@
-using Rowles.LeanCorpus.Analysis.Analysers;
 using Rowles.LeanCorpus.Codecs.TermVectors;
 
 namespace Rowles.LeanCorpus.Search.Highlighting;
@@ -14,9 +13,10 @@ namespace Rowles.LeanCorpus.Search.Highlighting;
 /// to locate terms directly in the original text and validates phrase-position
 /// constraints against the term vector's position data.
 /// <para>
-/// When term vectors lack offsets (degraded mode), it falls back to the standard
-/// <see cref="Highlighter"/> using a <see cref="StandardAnalyser"/>.
+/// When term vectors lack offsets, it does the same as <see cref="Highlighter"/>, which looks for
+/// the query terms in the text.
 /// </para>
+/// <inheritdoc cref="IHighlighter" path="/remarks"/>
 /// </remarks>
 public sealed class TermVectorHighlighter : IHighlighter
 {
@@ -43,7 +43,7 @@ public sealed class TermVectorHighlighter : IHighlighter
     /// <param name="text">The stored field text to highlight.</param>
     /// <param name="fieldQuery">Pre-flattened query with per-field term and phrase-position data.</param>
     /// <param name="termVectors">Term vector entries for the document and field.</param>
-    /// <param name="maxSnippetLength">Maximum character length of the returned snippet.</param>
+    /// <param name="maxSnippetLength">Maximum number of characters taken from the text. Tags and ellipses are added to them.</param>
     /// <returns>A snippet of <paramref name="text"/> with matching terms wrapped in highlight tags.</returns>
     public string GetBestFragment(
         string text,
@@ -51,8 +51,9 @@ public sealed class TermVectorHighlighter : IHighlighter
         IReadOnlyList<TermVectorEntry> termVectors,
         int maxSnippetLength = 200)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(maxSnippetLength);
         if (string.IsNullOrEmpty(text) || termVectors.Count == 0)
-            return Truncate(text, maxSnippetLength);
+            return Snippet.Truncate(text, maxSnippetLength);
 
         // Build a combined view across all fields.
         var allTerms = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -60,27 +61,30 @@ public sealed class TermVectorHighlighter : IHighlighter
             allTerms.UnionWith(fieldQuery.GetTerms(field));
 
         if (allTerms.Count == 0)
-            return Truncate(text, maxSnippetLength);
+            return Snippet.Truncate(text, maxSnippetLength);
 
         // Collect matches from term vectors, leaving out phrase terms that are not part of their phrase.
-        var matches = CollectMatches(text, termVectors, allTerms, fieldQuery, out bool hasOffsets);
+        (int First, int Last)? value = TermVectorValues.Find(text, termVectors);
+        if (value is null)
+            return _fallback.GetBestFragment(text, allTerms, fieldQuery.Patterns, maxSnippetLength);
+        var matches = CollectMatches(text, termVectors, allTerms, fieldQuery, value.Value, out bool hasOffsets);
         if (!hasOffsets)
-            return Fallback(text, allTerms, maxSnippetLength);
+            return _fallback.GetBestFragment(text, allTerms, fieldQuery.Patterns, maxSnippetLength);
 
         if (matches.Count == 0)
-            return Truncate(text, maxSnippetLength);
+            return Snippet.Truncate(text, maxSnippetLength);
 
         // Sort by character start.
-        matches.Sort(static (a, b) => a.CharStart.CompareTo(b.CharStart));
+        matches.Sort(static (a, b) => a.Start.CompareTo(b.Start));
 
         // Scan text for natural boundaries.
         var boundaries = ScanBoundaries(text);
 
         // Score sliding windows.
-        (int bestStart, int bestEnd) = ScoreWindows(text, matches, boundaries, maxSnippetLength);
+        var window = ScoreWindows(text, matches, boundaries, maxSnippetLength);
 
         // Build the highlighted snippet.
-        return BuildSnippet(text, matches, bestStart, bestEnd);
+        return Snippet.Build(text, matches, window, _preTag, _postTag);
     }
 
     /// <inheritdoc />
@@ -89,21 +93,22 @@ public sealed class TermVectorHighlighter : IHighlighter
         int maxSnippetLength = 200)
     {
         if (termVectors is null || termVectors.Count == 0)
-            return _fallback.GetBestFragment(text, Highlighter.ExtractTerms(query), maxSnippetLength);
+            return _fallback.GetBestFragment(text, query, termVectors, maxSnippetLength);
         var fieldQuery = new FieldQuery(query);
         return GetBestFragment(text, fieldQuery, termVectors, maxSnippetLength);
     }
 
     // -- Step 1: Collect matches from term vectors --
 
-    private static List<Match> CollectMatches(
+    private static List<(int Start, int End)> CollectMatches(
         string text,
         IReadOnlyList<TermVectorEntry> termVectors,
         HashSet<string> allTerms,
         FieldQuery fieldQuery,
+        (int First, int Last) value,
         out bool hasOffsets)
     {
-        var matches = new List<Match>();
+        var matches = new List<(int Start, int End)>();
         hasOffsets = false;
         var phrasePositions = FindPhrasePositions(termVectors, fieldQuery);
         var standalone = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -112,7 +117,8 @@ public sealed class TermVectorHighlighter : IHighlighter
 
         foreach (var entry in termVectors)
         {
-            if (!allTerms.Contains(entry.Term))
+            bool isPatternMatch = TermPattern.AnyMatches(fieldQuery.Patterns, entry.Term);
+            if (!isPatternMatch && !allTerms.Contains(entry.Term))
                 continue;
 
             if (entry.StartOffsets is null || entry.EndOffsets is null)
@@ -126,7 +132,7 @@ public sealed class TermVectorHighlighter : IHighlighter
 
             // A term that is also searched on its own is marked everywhere.
             HashSet<int>? allowed = null;
-            bool everywhere = standalone.Contains(entry.Term) || !phrasePositions.TryGetValue(entry.Term, out allowed);
+            bool everywhere = isPatternMatch || standalone.Contains(entry.Term) || !phrasePositions.TryGetValue(entry.Term, out allowed);
 
             for (int p = 0; p < entry.StartOffsets.Length; p++)
             {
@@ -134,11 +140,13 @@ public sealed class TermVectorHighlighter : IHighlighter
                 int charEnd = entry.EndOffsets[p];
                 if (charStart < 0 || charEnd <= charStart || charEnd > text.Length)
                     continue;
+                if (entry.Positions[p] < value.First || entry.Positions[p] > value.Last)
+                    continue;
 
                 if (!everywhere && !allowed!.Contains(entry.Positions[p]))
                     continue;
 
-                matches.Add(new Match(charStart, charEnd));
+                matches.Add((charStart, charEnd));
             }
         }
 
@@ -170,11 +178,18 @@ public sealed class TermVectorHighlighter : IHighlighter
                         words.Add(new PhraseWord((long)position - phrase.Positions[place], place, position, entry.Term));
                 }
             }
+            if (phrase.InOrder)
+            {
+                foreach (var word in FindWordsInOrder(phrase, words))
+                    found[word.Term].Add(word.Position);
+                continue;
+            }
+
             words.Sort(static (a, b) => a.Start.CompareTo(b.Start));
-            // Only a loose phrase that repeats a term could count one word of the text for two places.
+            // Only a loose phrase could count one position of the text for two places: with the same term, or with two
+            // terms that stand there together.
             bool mayShareWords = phrase.Slop > 0
-                && phrase.Terms.Sum(static terms => terms.Length)
-                    > phrase.Terms.SelectMany(static terms => terms).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+                && words.GroupBy(static word => word.Position).Any(static at => at.Select(static word => word.Place).Distinct().Skip(1).Any());
 
             int first = 0;
             while (first < words.Count)
@@ -201,10 +216,61 @@ public sealed class TermVectorHighlighter : IHighlighter
         return found;
     }
 
+    /// <summary>
+    /// The words that are part of a <see cref="MultiPhraseQuery"/> match, by the rule of the search: no word stands before
+    /// the one of the place before it, and the distances between them differ from the phrase by no more than the slop.
+    /// </summary>
+    private static IEnumerable<PhraseWord> FindWordsInOrder(FieldQuery.Phrase phrase, List<PhraseWord> words)
+    {
+        int places = phrase.Terms.Length;
+        var byPlace = new List<PhraseWord>[places];
+        for (int place = 0; place < places; place++)
+            byPlace[place] = [.. words.Where(word => word.Place == place).OrderBy(static word => word.Position)];
+
+        // The smallest difference from the phrase with which the places before, or after, each word can be filled.
+        var before = Array.ConvertAll(byPlace, static at => new long[at.Count]);
+        var after = Array.ConvertAll(byPlace, static at => new long[at.Count]);
+        for (int place = 1; place < places; place++)
+            Extend(place - 1, place, before, forward: true);
+        for (int place = places - 2; place >= 0; place--)
+            Extend(place + 1, place, after, forward: false);
+
+        for (int place = 0; place < places; place++)
+        {
+            for (int i = 0; i < byPlace[place].Count; i++)
+            {
+                if (before[place][i] + after[place][i] <= phrase.Slop)
+                    yield return byPlace[place][i];
+            }
+        }
+
+        void Extend(int from, int to, long[][] totals, bool forward)
+        {
+            long expected = Math.Abs((long)phrase.Positions[to] - phrase.Positions[from]);
+            int first = 0;
+            for (int i = 0; i < byPlace[to].Count; i++)
+            {
+                // A word further off than the slop allows cannot be part of the same match.
+                long position = byPlace[to][i].Position;
+                long lowest = forward ? position - expected - phrase.Slop : Math.Max(position, position + expected - phrase.Slop);
+                long highest = forward ? Math.Min(position, position - expected + phrase.Slop) : position + expected + phrase.Slop;
+                while (first < byPlace[from].Count && byPlace[from][first].Position < lowest)
+                    first++;
+                long best = Unreachable;
+                for (int j = first; j < byPlace[from].Count && byPlace[from][j].Position <= highest; j++)
+                {
+                    long distance = Math.Abs(position - byPlace[from][j].Position);
+                    best = Math.Min(best, totals[from][j] + Math.Abs(distance - expected));
+                }
+                totals[to][i] = best;
+            }
+        }
+    }
+
     /// <summary>Whether every place of a phrase can have its own word when one word is given its place.</summary>
     private static bool CanFillEveryPlace(List<PhraseWord> window, PhraseWord given, int places)
     {
-        var placeOf = new Dictionary<(int Position, string Term), int> { [(given.Position, given.Term)] = given.Place };
+        var placeOf = new Dictionary<int, int> { [given.Position] = given.Place };
         for (int place = 0; place < places; place++)
         {
             if (place != given.Place && !TryFill(place, []))
@@ -213,11 +279,11 @@ public sealed class TermVectorHighlighter : IHighlighter
         return true;
 
         // Takes a free word, or one whose own place can be given another word instead.
-        bool TryFill(int place, HashSet<(int Position, string Term)> tried)
+        bool TryFill(int place, HashSet<int> tried)
         {
             foreach (var word in window)
             {
-                var key = (word.Position, word.Term);
+                int key = word.Position;
                 if (word.Place != place || !tried.Add(key))
                     continue;
                 if (!placeOf.TryGetValue(key, out int taken) || (taken != given.Place && TryFill(taken, tried)))
@@ -232,12 +298,7 @@ public sealed class TermVectorHighlighter : IHighlighter
 
     // -- Step 3: Boundary scan --
 
-    /// <summary>
-    /// Boundary characters where natural sentence/paragraph breaks occur.
-    /// </summary>
-    private static readonly char[] BoundaryChars =
-        ['.', '!', '?', '\n', ';'];
-
+    /// <summary>Finds where sentences and paragraphs break.</summary>
     private static List<int> ScanBoundaries(string text)
     {
         var boundaries = new List<int>();
@@ -261,9 +322,9 @@ public sealed class TermVectorHighlighter : IHighlighter
 
     // -- Step 4: Score windows --
 
-    private (int bestStart, int bestEnd) ScoreWindows(
+    private static (int Start, int End) ScoreWindows(
         string text,
-        List<Match> matches,
+        List<(int Start, int End)> matches,
         List<int> boundaries,
         int maxSnippetLength)
     {
@@ -273,7 +334,7 @@ public sealed class TermVectorHighlighter : IHighlighter
 
         for (int i = 0; i < matches.Count; i++)
         {
-            int windowStart = Math.Max(0, matches[i].CharStart - maxSnippetLength / 4);
+            int windowStart = Snippet.WindowStart(matches[i], maxSnippetLength);
             int windowEnd = Math.Min(text.Length, windowStart + maxSnippetLength);
 
             float score = 0.0f;
@@ -281,9 +342,9 @@ public sealed class TermVectorHighlighter : IHighlighter
             // Count matches within the window.
             for (int j = i; j < matches.Count; j++)
             {
-                if (matches[j].CharStart >= windowStart && matches[j].CharEnd <= windowEnd)
+                if (matches[j].Start >= windowStart && matches[j].End <= windowEnd)
                     score += 1.0f;
-                else if (matches[j].CharStart >= windowEnd)
+                else if (matches[j].Start >= windowEnd)
                     break;
             }
 
@@ -323,57 +384,11 @@ public sealed class TermVectorHighlighter : IHighlighter
         return best;
     }
 
-    // -- Step 5: Build snippet --
-
-    private string BuildSnippet(string text, List<Match> matches, int bestStart, int bestEnd)
-    {
-        var sb = new System.Text.StringBuilder(
-            bestEnd - bestStart + matches.Count * (_preTag.Length + _postTag.Length) + 6);
-
-        if (bestStart > 0)
-            sb.Append("...");
-
-        int lastEnd = bestStart;
-        foreach (var m in matches)
-        {
-            if (m.CharEnd <= bestStart)
-                continue;
-            if (m.CharStart >= bestEnd)
-                break;
-            if (m.CharStart < bestStart || m.CharEnd > bestEnd || m.CharStart < lastEnd)
-                continue;
-
-            sb.Append(text, lastEnd, m.CharStart - lastEnd);
-            sb.Append(_preTag);
-            sb.Append(text, m.CharStart, m.CharEnd - m.CharStart);
-            sb.Append(_postTag);
-            lastEnd = m.CharEnd;
-        }
-
-        sb.Append(text, lastEnd, bestEnd - lastEnd);
-        if (bestEnd < text.Length)
-            sb.Append("...");
-
-        return sb.ToString();
-    }
-
-    // -- Fallback: re-analyse using StandardAnalyser --
-
-    private string Fallback(string text, HashSet<string> terms, int maxSnippetLength)
-    {
-        return _fallback.GetBestFragment(text, terms, maxSnippetLength);
-    }
-
     // -- helpers --
 
-    private readonly record struct Match(int CharStart, int CharEnd);
-
     /// <summary>A word that can stand at one place of a phrase, and where that puts the start of the phrase.</summary>
-    private readonly record struct PhraseWord(long Start, int Place, int Position, string Term);
+    // More than any slop, and small enough to add up.
+    private const long Unreachable = 1L << 40;
 
-    private static string Truncate(string text, int maxLength)
-    {
-        if (text.Length <= maxLength) return text;
-        return text[..maxLength] + "...";
-    }
+    private readonly record struct PhraseWord(long Start, int Place, int Position, string Term);
 }

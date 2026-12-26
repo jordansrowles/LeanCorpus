@@ -39,7 +39,7 @@ internal static class SegmentStructureValidator
             }
         }
 
-        DeletionStateValidator.RequireFileIfSelected(info, source.EnumerateFiles());
+        DeletionStateValidator.RequireFileIfSelected(info, source);
     }
 
     /// <summary>

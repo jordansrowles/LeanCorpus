@@ -81,7 +81,7 @@ internal static class DiagnosticDescriptors
     public static readonly DiagnosticDescriptor UnsupportedDocumentTarget = new(
         id: "LCGEN010",
         title: "Unsupported document target",
-        messageFormat: "Type '{0}' cannot be mapped by LeanCorpus source generation; generic and nested document targets are not supported",
+        messageFormat: "Type '{0}' cannot be mapped by LeanCorpus source generation; generic, nested and file-local types are not supported",
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
@@ -106,6 +106,14 @@ internal static class DiagnosticDescriptors
         id: "LCGEN013",
         title: "Invalid decimal string storage",
         messageFormat: "Property '{0}' uses LeanNumericEncoding.DecimalAsString and must keep Stored = true",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor InvalidNumericEncoding = new(
+        id: "LCGEN014",
+        title: "Invalid numeric encoding",
+        messageFormat: "Property '{0}' of type '{1}' cannot use LeanNumericEncoding.{2}",
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);

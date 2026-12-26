@@ -13,6 +13,7 @@ using Rowles.LeanCorpus.Diagnostics;
 using Rowles.LeanCorpus.Codecs.TermDictionary;
 using Rowles.LeanCorpus.Index.Format;
 using Rowles.LeanCorpus.Index.Compatibility;
+using Rowles.LeanCorpus.Index.Indexer;
 using Rowles.LeanCorpus.Index.Segment;
 using Rowles.LeanCorpus.Serialisation;
 using Rowles.LeanCorpus.Store;
@@ -448,11 +449,14 @@ public static class IndexCodecMigrator
                     executed.Add(action);
                 }
 
+                HashSet<string> segmentsWithoutVersions = FindSegmentsWithoutVersions(targetDirectory, segmentIdMap);
                 MigrateSegmentSidecars(targetDirectory, segmentIdMap, rewrittenTargetPaths, options.Catalog);
                 RepackMigratedCompoundSegments(targetDirectory, plan.Actions, segmentIdMap, options.Catalog);
                 foreach (string segmentId in segmentIdMap.Values)
                 {
                     var segment = SegmentInfo.ReadFrom(Path.Combine(targetDirectory, segmentId + ".seg"));
+                    if (segmentsWithoutVersions.Contains(segmentId) && !IsOrderedAsSearched(targetDirectory, segment, options.Catalog))
+                        segment = segment.DeepCopy(keepIndexSort: false);
                     Indexer.SegmentFlusher.RefreshSegmentSize(segment, targetDirectory, options.Catalog);
                 }
 
@@ -913,6 +917,36 @@ public static class IndexCodecMigrator
             if (SegmentFileSet.IsTemporaryFileName(Path.GetFileName(tmpFile), catalog))
                 TryDeleteFile(tmpFile);
         }
+    }
+
+    /// <summary>Returns the new names of the segments that were written before 4.3, which recorded no format versions.</summary>
+    private static HashSet<string> FindSegmentsWithoutVersions(string targetDirectory, IReadOnlyDictionary<string, string> segmentIdMap)
+    {
+        var segments = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (oldSegmentId, newSegmentId) in segmentIdMap)
+        {
+            var path = Path.Combine(targetDirectory, oldSegmentId + ".seg");
+            if (FileOpenRetry.FileExists(path) && SegmentInfo.ReadFrom(path).FormatVersions is null)
+                segments.Add(newSegmentId);
+        }
+
+        return segments;
+    }
+
+    /// <summary>
+    /// Whether a segment's index sort is the order in which searches sort. Migration records format versions, and with
+    /// those a search trusts the order and stops early, so an older order that differs must not be kept (ADR067).
+    /// </summary>
+    private static bool IsOrderedAsSearched(string targetDirectory, SegmentInfo segment, CodecCatalog catalog)
+    {
+        if (segment.IndexSortFields is not { Count: 1 } fields
+            || !IndexSort.TryParseSerialisedField(fields[0], out var sort)
+            || sort.Type == Search.Scoring.SortFieldType.DocId)
+            return true;
+
+        using var directory = new MMapDirectory(targetDirectory);
+        using var reader = new SegmentReader(directory, segment, catalog);
+        return reader.IsOrderedAsSearched(sort);
     }
 
     private static void MigrateSegmentSidecars(
@@ -1587,7 +1621,7 @@ public static class IndexCodecMigrator
             if (values.Length > maxDocCount) maxDocCount = values.Length;
 
         var fields = new Dictionary<string, double[]>(allFields.Count, StringComparer.Ordinal);
-        var presence = new Dictionary<string, IReadOnlySet<int>>(allFields.Count, StringComparer.Ordinal);
+        var presence = new Dictionary<string, IReadOnlyCollection<int>>(allFields.Count, StringComparer.Ordinal);
         foreach (var (fieldName, fieldValues, fieldPresence) in allFields)
         {
             fields.Add(fieldName, fieldValues);
@@ -1706,7 +1740,7 @@ public static class IndexCodecMigrator
             return;
 
         int maxDocCount = fields.Values.Max(static values => values.Length);
-        var presence = new Dictionary<string, IReadOnlySet<int>>(bitmaps.Count, StringComparer.Ordinal);
+        var presence = new Dictionary<string, IReadOnlyCollection<int>>(bitmaps.Count, StringComparer.Ordinal);
         foreach (var (fieldName, bitmap) in bitmaps)
         {
             if (bitmap is not null)

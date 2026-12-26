@@ -110,6 +110,11 @@ internal static class SegmentContentValidator
                 RequireDocument(field, docId, documentCount);
                 RequireOrder(field, previous.CompareTo(value) <= 0);
                 previous = value;
+            }, split =>
+            {
+                // Searches go by these values, so one that is out of place hides points.
+                RequireOrder(field, previous.CompareTo(split) <= 0);
+                previous = split;
             });
         }
     }
@@ -125,6 +130,10 @@ internal static class SegmentContentValidator
                 RequireDocument(field, docId, documentCount);
                 RequireOrder(field, previous <= value);
                 previous = value;
+            }, split =>
+            {
+                RequireOrder(field, previous <= split);
+                previous = split;
             });
         }
     }

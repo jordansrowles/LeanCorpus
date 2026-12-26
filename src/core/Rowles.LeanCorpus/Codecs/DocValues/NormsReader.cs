@@ -113,8 +113,8 @@ internal static class NormsReader
     {
         if (frame is null)
             return;
-        if (input.Position > frame.BodyStart + frame.BodyLength)
-            throw new InvalidDataException("Invalid norms file: the last field extends beyond the data body.");
+        if (input.Position != frame.BodyStart + frame.BodyLength)
+            throw new InvalidDataException("Invalid norms file: the fields do not fill the data body.");
         frame.ValidateChecksum();
     }
 
