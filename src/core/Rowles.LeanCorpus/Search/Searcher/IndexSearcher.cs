@@ -1835,18 +1835,26 @@ public sealed partial class IndexSearcher : IDisposable
         buf.Clear();
         CollectTerms(query, buf);
 
-        var result = new Dictionary<(string Field, string Term), int>(buf.Count);
-        foreach (var (field, term) in buf)
+        var terms = buf.ToArray();
+        scratch.DocFreqTerms = buf;
+        var totals = CountDocuments(Array.ConvertAll(terms, static term => string.Concat(term.Field, "\x00", term.Term)));
+        var result = new Dictionary<(string Field, string Term), int>(terms.Length);
+        for (int i = 0; i < terms.Length; i++)
+            result[terms[i]] = totals[i];
+        return result;
+    }
+
+    /// <summary>Counts the documents that contain each term. Every segment is opened once for all of them.</summary>
+    private int[] CountDocuments(string[] qualifiedTerms)
+    {
+        int[] totals = new int[qualifiedTerms.Length];
+        if (qualifiedTerms.Length > 0)
         {
-            var qt = string.Concat(field, "\x00", term);
-            int total = 0;
             foreach (var reader in _readers)
-                total += reader.GetDocFreqByQualified(qt);
-            result[(field, term)] = total;
+                reader.AddDocFreqs(qualifiedTerms, totals);
         }
 
-        scratch.DocFreqTerms = buf;
-        return result;
+        return totals;
     }
 
     private Dictionary<(string Field, string Term), int> PrecomputeCombinedFieldUnionDocFreqs(CombinedFieldsQuery query)

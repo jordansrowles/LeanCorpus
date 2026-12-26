@@ -38,18 +38,20 @@ public sealed partial class IndexSearcher
     {
         var clauses = bq.Clauses;
 
-        // Compute global DFs inline, with one pass over readers per unique term.
-        var globalDFs = new Dictionary<(string Field, string Term), int>(clauses.Count);
-        foreach (var clause in clauses)
+        // A term that several clauses have is counted for each, which costs less than looking for repeats.
+        string[] qualifiedTerms = new string[clauses.Count];
+        for (int i = 0; i < qualifiedTerms.Length; i++)
         {
-            var tq = (TermQuery)clause.Query;
-            var key = (tq.Field, tq.Term);
-            if (globalDFs.ContainsKey(key)) continue;
-            var qt = tq.CachedQualifiedTerm ??= string.Concat(tq.Field, "\x00", tq.Term);
-            int total = 0;
-            for (int r = 0; r < _readers.Count; r++)
-                total += _readers[r].GetDocFreqByQualified(qt);
-            globalDFs[key] = total;
+            var tq = (TermQuery)clauses[i].Query;
+            qualifiedTerms[i] = tq.CachedQualifiedTerm ??= string.Concat(tq.Field, "\x00", tq.Term);
+        }
+
+        int[] totals = CountDocuments(qualifiedTerms);
+        var globalDFs = new Dictionary<(string Field, string Term), int>(clauses.Count);
+        for (int i = 0; i < totals.Length; i++)
+        {
+            var tq = (TermQuery)clauses[i].Query;
+            globalDFs[(tq.Field, tq.Term)] = totals[i];
         }
 
         var collector = new TopNCollector(topN, sideCollector);
