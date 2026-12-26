@@ -228,12 +228,13 @@ public sealed class MergeDuringLoadTests(TestDirectoryFixture fixture) : IClassF
             try
             {
                 Assert.True(SpinWait.SpinUntil(() => writer.MergeWaiterCount == 1, TimeSpan.FromSeconds(30)));
-                int started = Volatile.Read(ref merges);
+                // Scheduled ones: those may reach the point above only later. None can end before they are released.
+                int scheduled = Volatile.Read(ref writer.RunningMergeCount);
                 // Enough new segments for more merges, and there is room for them.
                 for (int i = 0; i < 300; i++)
                     writer.AddDocument(Document(next++));
                 Assert.True(SpinWait.SpinUntil(() => AllWritten(writer), TimeSpan.FromSeconds(30)));
-                Assert.Equal(started, Volatile.Read(ref merges));
+                Assert.Equal(scheduled, Volatile.Read(ref writer.RunningMergeCount));
             }
             finally
             {
