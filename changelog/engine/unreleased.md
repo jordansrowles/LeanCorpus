@@ -29,6 +29,7 @@
 - A `SpanOrQuery` over words adds up the scores of the words that a document has. Before, only the first listed word that matched counted, so the order of the words changed the ranking. ([7224b7473](https://github.com/jordansrowles/LeanCorpus/commit/7224b7473))
 - With `SearchOptions`, `MoreLikeThisQuery`, `RrfQuery` and `BlockJoinQuery` stop at the time limit or cancellation and mark their results as partial. Before, they ran to the end. ([7224b7473](https://github.com/jordansrowles/LeanCorpus/commit/7224b7473))
 - `SearcherManager` keeps what is loaded of unchanged segments when it refreshes, also when documents were deleted from them, and lists the index folder once instead of once for each segment. With 400,000 documents in about 50 segments, the first search after a refresh takes 7 ms instead of 58 ms. ([c650969cb](https://github.com/jordansrowles/LeanCorpus/commit/c650969cb))
+- Segments are merged while documents are added, not only after a commit, and merged segments that no commit uses are deleted at once. A load of 400,000 documents with one commit leaves 31 segments instead of 67, or 163 instead of 385 with four threads, and takes about a fifth longer. Use `NoMergePolicy` for the load to keep the old speed. ([57ba6d67d](https://github.com/jordansrowles/LeanCorpus/commit/57ba6d67d))
 
 ### Fixed
 
@@ -134,3 +135,4 @@
 - Opening an index while a writer commits cannot choose an older commit that the writer keeps. ([9bd2ef9aa](https://github.com/jordansrowles/LeanCorpus/commit/9bd2ef9aa))
 - Migrating a sorted segment from before 4.3 keeps its sort order only when searches sort in the same way. Before, a search after the migration could stop early and miss results. ([9bd2ef9aa](https://github.com/jordansrowles/LeanCorpus/commit/9bd2ef9aa))
 - A geographic centre at a pole no longer fails because of rounding. ([9bd2ef9aa](https://github.com/jordansrowles/LeanCorpus/commit/9bd2ef9aa))
+- `Commit`, `PrepareCommit`, `ForceMerge` and `Compact` wait only for documents that were added before the call. If other threads added documents faster than segments were written, they could wait without end. ([57ba6d67d](https://github.com/jordansrowles/LeanCorpus/commit/57ba6d67d))
