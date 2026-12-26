@@ -1270,7 +1270,7 @@ public sealed class CommandLineContractTests
         Assert.Equal(new UiCommandOptions(repository), Assert.IsType<UiCommandOptions>(Assert.Single(handler.Calls)));
     }
 
-    private static readonly string MissingCheckout = Path.Combine(Path.GetTempPath(), "no LeanCorpus checkout here");
+    private static readonly string MissingCheckout = RepositoryTemporaryStorage.NewPath("devops-tests", "no LeanCorpus checkout here ");
 
     private static int Invoke(string[] args, RecordingCommandHandler handler)
         => CommandLineApplication.Run(args, TextWriter.Null, TextWriter.Null, handler);
