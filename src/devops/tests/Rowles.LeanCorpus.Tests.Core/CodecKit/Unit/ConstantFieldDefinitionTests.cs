@@ -60,17 +60,13 @@ public sealed class ConstantFieldDefinitionTests
     [Fact(DisplayName = "ConstantFieldDefinition: Decode reads constant bytes and returns null")]
     public void Decode_ReadsConstantBytes_ReturnsNull()
     {
-        var def = new ConstantFieldDefinition<ValueOnlyRecord>("check", Codec.Magic(0xAA, 0xBB));
+        var definition = new ConstantFieldDefinition<ValueOnlyRecord>("check", Codec.Magic(0xAA, 0xBB));
+        var reader = new SequenceReader<byte>(new ReadOnlySequence<byte>([0xAA, 0xBB, 0x05]));
 
-        byte[] data = [0xAA, 0xBB, 0x05, 0x00, 0x00, 0x00]; // magic + Int32LE(5)
-        var result = Codec.Decode(
-            Codec.Record<ValueOnlyRecord>()
-                .Constant("check", Codec.Magic(0xAA, 0xBB))
-                .Field("value", r => r.Value, Codec.Int32LE)
-                .Build((int v) => new ValueOnlyRecord(v)),
-            data);
+        object? value = definition.Decode(ref reader, new CodecContext(CodecOptions.Default, CodecRegistry.Default), []);
 
-        Assert.Equal(5, result.Value);
+        Assert.Null(value);
+        Assert.Equal(2, reader.Consumed);
     }
 
     [Fact(DisplayName = "ConstantFieldDefinition: Decode advances the reader past the constant bytes")]
@@ -166,7 +162,11 @@ public sealed class ConstantFieldDefinitionTests
         var codec = Codec.Record<ValueOnlyRecord>()
             .Constant("hidden", Codec.Magic(0x00, 0x01))
             .Field("value", r => r.Value, Codec.Int32LE)
-            .Build(f => new ValueOnlyRecord((int)f["value"]!));
+            .Build(f =>
+            {
+                Assert.ThrowsAny<Exception>(() => f["hidden"]);
+                return new ValueOnlyRecord((int)f["value"]!);
+            });
 
         // The FieldValues index should contain only "value", not "hidden"
         byte[] data = [0x00, 0x01, 0x05, 0x00, 0x00, 0x00];
@@ -267,6 +267,9 @@ public sealed class ConstantFieldDefinitionTests
 
         var decoded = Codec.Decode(codec, encoded);
         Assert.Equal(original, decoded);
+
+        encoded[1] = 1;
+        Assert.ThrowsAny<CodecException>(() => Codec.Decode(codec, encoded));
     }
 
     // ═══════════════════════════════════════════════════

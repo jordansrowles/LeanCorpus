@@ -198,9 +198,9 @@ public sealed class PackedBkdPropertyTests
             byte[] queryMinimum = new byte[8];
             byte[] queryMaximum = new byte[8];
             XYEncodingUtils.Encode(-8, queryMinimum.AsSpan(0, 4));
-            XYEncodingUtils.Encode(-8, queryMinimum.AsSpan(4, 4));
-            XYEncodingUtils.Encode(8, queryMaximum.AsSpan(0, 4));
-            XYEncodingUtils.Encode(8, queryMaximum.AsSpan(4, 4));
+            XYEncodingUtils.Encode(-3, queryMinimum.AsSpan(4, 4));
+            XYEncodingUtils.Encode(5, queryMaximum.AsSpan(0, 4));
+            XYEncodingUtils.Encode(12, queryMaximum.AsSpan(4, 4));
             var visitor = new ReferenceVisitor(queryMinimum, queryMaximum);
             Assert.True(reader.Intersect("location", ref visitor));
             var expected = persistedModel
@@ -222,6 +222,7 @@ public sealed class PackedBkdPropertyTests
         {
             using var memory = new PackedBkdFieldBuffer(PackedBkdConfig.Shape7D4Indexed(3));
             using var spill = new PackedBkdFieldBuffer(PackedBkdConfig.Shape7D4Indexed(3));
+            var expected = new List<(int, string)>();
             for (int point = 0; point < count; point++)
             {
                 byte[] packed = new byte[28];
@@ -233,6 +234,7 @@ public sealed class PackedBkdPropertyTests
                 int docId = point % 7;
                 memory.Append(packed, docId);
                 spill.Append(packed, docId);
+                expected.Add((docId, Convert.ToHexString(packed)));
             }
 
             string memoryPath = Path.Combine(directory, "memory.pbkd");
@@ -243,9 +245,9 @@ public sealed class PackedBkdPropertyTests
             Assert.Equal(File.ReadAllBytes(memoryPath), File.ReadAllBytes(spillPath));
 
             using var reader = PackedBkdReader.Open(spillPath);
-            var visitor = new VisitAllVisitor();
+            var visitor = new ValueVisitor();
             Assert.True(reader.Intersect("shape", ref visitor));
-            Assert.Equal(Enumerable.Range(0, 7).Where(doc => Enumerable.Range(0, count).Any(point => point % 7 == doc)), visitor.Documents.Distinct().Order());
+            Assert.Equal(expected.Distinct().Order(), visitor.Values.Distinct().Order());
         }
         finally
         {
@@ -290,21 +292,15 @@ public sealed class PackedBkdPropertyTests
         }
     }
 
-    private struct VisitAllVisitor : IPackedBkdIntersectVisitor
+    /// <summary>Asks for every value.</summary>
+    private struct ValueVisitor() : IPackedBkdIntersectVisitor
     {
-        internal List<int> Documents { get; }
+        internal List<(int DocId, string Packed)> Values { get; } = [];
 
-        public VisitAllVisitor()
-        {
-            Documents = [];
-        }
+        public PackedBkdCellRelation Compare(ReadOnlySpan<byte> minimum, ReadOnlySpan<byte> maximum) => PackedBkdCellRelation.Crosses;
 
-        public PackedBkdCellRelation Compare(ReadOnlySpan<byte> minimum, ReadOnlySpan<byte> maximum)
-            => PackedBkdCellRelation.Inside;
+        public void Visit(int docId) => Values.Add((docId, "no value"));
 
-        public void Visit(int docId) => Documents.Add(docId);
-
-        public void Visit(int docId, ReadOnlySpan<byte> packedValue)
-            => Documents.Add(docId);
+        public void Visit(int docId, ReadOnlySpan<byte> packedValue) => Values.Add((docId, Convert.ToHexString(packedValue)));
     }
 }

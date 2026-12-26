@@ -264,7 +264,7 @@ public sealed class FormatCompatibilityTests : IDisposable
             .ToDictionary(static field => field.Name, static field => (byte)field.GetRawConstantValue()!);
 
         Assert.True(versions.Count >= 22, $"Only {versions.Count} versions were found.");
-        Assert.All(versions, static version => Assert.True(version.Value > 0, version.Key));
+        Assert.All(versions, static version => Assert.InRange(version.Value, 1, 127));
     }
 
     /// <summary>

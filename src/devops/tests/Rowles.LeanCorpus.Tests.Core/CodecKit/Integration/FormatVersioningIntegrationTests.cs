@@ -26,27 +26,6 @@ public sealed class FormatVersioningIntegrationTests : IClassFixture<TestDirecto
         return path;
     }
 
-    [Fact(DisplayName = "All format version constants are ≤ 127 (fit in signed byte)")]
-    public void AllVersionConstants_AreLessThanOrEqual127()
-    {
-        Assert.True(CodecConstants.TermDictionaryVersion <= 127);
-        Assert.True(CodecConstants.PostingsVersion <= 127);
-        Assert.True(CodecConstants.NormsVersion <= 127);
-        Assert.True(CodecConstants.VectorVersion <= 127);
-        Assert.True(CodecConstants.QuantisedVectorVersion <= 127);
-        Assert.True(CodecConstants.HnswVersion <= 127);
-        Assert.True(CodecConstants.StoredFieldsVersion <= 127);
-        Assert.True(CodecConstants.TermVectorsVersion <= 127);
-        Assert.True(CodecConstants.NumericDocValuesVersion <= 127);
-        Assert.True(CodecConstants.SortedDocValuesVersion <= 127);
-        Assert.True(CodecConstants.SortedSetDocValuesVersion <= 127);
-        Assert.True(CodecConstants.SortedNumericDocValuesVersion <= 127);
-        Assert.True(CodecConstants.BinaryDocValuesVersion <= 127);
-        Assert.True(CodecConstants.BKDVersion <= 127);
-        Assert.True(CodecConstants.FieldLengthVersion <= 127);
-        Assert.True(CodecConstants.RoaringBitmapVersion <= 127);
-    }
-
     [Fact(DisplayName = "VersionEnvelopeCodec handles version=0 (future old-format compat)")]
     public void VersionEnvelope_Version0_HandledByUnknown()
     {
@@ -68,6 +47,7 @@ public sealed class FormatVersioningIntegrationTests : IClassFixture<TestDirecto
         using var input = new IndexInput(path);
         var result = CodecFileHeader.Read(input, codec);
         // The unknown delegate for CodecFormats returns the raw body
+        Assert.Equal(0, result.Version);
         Assert.Equal(body.Length, result.Body.Length);
         Assert.Equal(body[0], result.Body[0]);
     }
@@ -102,26 +82,20 @@ public sealed class FormatVersioningIntegrationTests : IClassFixture<TestDirecto
     {
         var path = Path.Combine(_fixture.Path, $"br_allfmts_{Guid.NewGuid():N}.dat");
         byte[] body = [0x01, 0x02, 0x03];
+        var formats = typeof(CodecFormats).GetFields(System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)
+            .Where(static field => field.FieldType == typeof(ICodec<byte[]>)).ToArray();
+        Assert.Equal(18, formats.Length);
 
-        var formats = new[]
+        foreach (var field in formats)
         {
-            (CodecFormats.TermDictionary, CodecConstants.TermDictionaryVersion),
-            (CodecFormats.TermVectors, CodecConstants.TermVectorsVersion),
-        };
-
-        foreach (var (format, expectedVersion) in formats)
-        {
-            using (var fs = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None))
-            using (var writer = new BinaryWriter(fs, System.Text.Encoding.UTF8, leaveOpen: false))
+            var format = (ICodec<byte[]>)field.GetValue(null)!;
+            using (var writer = new BinaryWriter(File.Create(path)))
                 CodecFileHeader.Write(writer, format, body);
 
-            using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
-            using (var reader = new BinaryReader(fs, System.Text.Encoding.UTF8, leaveOpen: false))
-            {
-                var result = CodecFileHeader.Read(reader, format);
-                Assert.Equal(expectedVersion, result.Version);
-                Assert.Equal(body, result.Body);
-            }
+            using var reader = new BinaryReader(File.OpenRead(path));
+            var result = CodecFileHeader.Read(reader, format);
+            Assert.Equal(File.ReadAllBytes(path)[0], result.Version);
+            Assert.Equal(body, result.Body);
         }
     }
 

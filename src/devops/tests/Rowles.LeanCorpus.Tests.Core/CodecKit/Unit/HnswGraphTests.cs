@@ -160,19 +160,23 @@ public sealed class HnswGraphTests
     /// <summary>
     /// Verifies the Graph Invariant: All Nodes Reachable From Entry Point scenario.
     /// </summary>
-    [Fact(DisplayName = "Graph Invariant: All Nodes Reachable From Entry Point")]
-    public void GraphInvariant_AllNodesReachableFromEntryPoint()
+    [Theory(DisplayName = "Graph Invariant: All Nodes Reachable From Entry Point")]
+    [InlineData(50, 11)]
+    [InlineData(50, 12)]
+    [InlineData(200, 13)]
+    [InlineData(200, 14)]
+    [InlineData(1000, 15)]
+    public void GraphInvariant_AllNodesReachableFromEntryPoint(int n, int seed)
     {
-        const int n = 50;
         const int dim = 8;
-        var rng = new Random(321);
+        var rng = new Random(seed); // NOSONAR: S2245, repeatable test data.
         var vectors = new Dictionary<int, float[]>(n);
         for (int i = 0; i < n; i++)
             vectors[i] = Normalise(RandomVector(rng, dim));
 
         var source = MakeSource(vectors, dim);
         var graph = HnswGraphBuilder.Build(source, [.. Enumerable.Range(0, n)],
-            new HnswBuildConfig { M = 8, EfConstruction = 40 }, seed: 11);
+            new HnswBuildConfig { M = 8, EfConstruction = 40 }, seed);
 
         var visited = new HashSet<int> { graph.EntryPoint };
         var queue = new Queue<int>();
@@ -387,7 +391,7 @@ public sealed class HnswGraphTests
         var vectors = new Dictionary<int, ReadOnlyMemory<float>>
         {
             [0] = new float[] { 1f, 1f },
-            [1] = new float[] { 1f, -1f },
+            [1] = new float[] { 100f, -1f }, // its own dot product with the query is the largest, the metric only sees its signs
             [2] = new float[] { -1f, 1f },
             [3] = new float[] { -1f, -1f },
         };

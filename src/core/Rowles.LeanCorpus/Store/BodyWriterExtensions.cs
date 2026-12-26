@@ -100,4 +100,17 @@ internal static class BodyWriterExtensions
         int written = System.Text.Encoding.UTF8.GetBytes(chars, dest);
         writer.Advance(written);
     }
+
+    /// <summary>Writes a number with seven bits in each byte, the lowest first.</summary>
+    public static void WriteVarInt(this IBufferWriter<byte> writer, int value)
+    {
+        uint remaining = (uint)value;
+        while (remaining >= 0x80)
+        {
+            writer.WriteByte((byte)(remaining | 0x80));
+            remaining >>= 7;
+        }
+
+        writer.WriteByte((byte)remaining);
+    }
 }
