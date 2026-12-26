@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Text;
 
 using Rowles.LeanCorpus.Analysis;
@@ -221,8 +222,7 @@ public sealed class CJKTokeniserTests
         // 我的猫: 的 is a Chinese stop word but appears in bigrams 我的 and 的猫
         tokeniser.Tokenise("\u6211\u7684\u732B", sink); // 我的猫
         // With CJKBigramTokeniser, the 3 chars produce 2 bigrams: 我的, 的猫
-        Assert.Equal(2, sink.Tokens.Count);
-        Assert.Contains(sink.Tokens, t => t.Text.Contains('\u7684')); // 的 embedded in bigrams
+        Assert.Equal([("\u6211\u7684", 0, 2), ("\u7684\u732B", 1, 3)], sink.Tokens.Select(static token => (token.Text, token.StartOffset, token.EndOffset)));
     }
 
     [Fact(DisplayName = "ChineseLexiconTokeniser: OOV stop word is emitted before filtering")]
@@ -340,9 +340,9 @@ public sealed class CJKTokeniserTests
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(lexiconText));
         var tokeniser = ChineseLexiconTokeniser.FromStream(stream);
         var sink = new MaterialisingTokenSink();
-        tokeniser.Tokenise("\u4E2D\u56FD", sink); // 中国
-        Assert.Single(sink.Tokens);
-        Assert.Equal("\u4E2D\u56FD", sink.Tokens[0].Text);
+        // Both words of the list, and one that is not in it.
+        tokeniser.Tokenise("\u4E2D\u56FD\u4E2D\u6587\u4EBA\u6C11", sink); // 中国中文人民
+        Assert.Equal(["\u4E2D\u56FD", "\u4E2D\u6587", "\u4EBA", "\u6C11"], sink.Tokens.Select(static token => token.Text));
     }
 
     [Fact(DisplayName = "ChineseLexiconTokeniser: CJK tokens get 'cjk' type")]
@@ -424,7 +424,13 @@ public sealed class CJKTokeniserTests
                 sink.Tokens.Select(static token =>
                     (token.Text, token.StartOffset, token.EndOffset, token.PositionIncrement, token.PositionLength, token.Type)));
 
+            string Mappings() => OperatingSystem.IsLinux() ? File.ReadAllText("/proc/self/maps") : "";
+            if (OperatingSystem.IsLinux())
+                Assert.Contains(Path.GetFileName(path), Mappings(), StringComparison.Ordinal);
+
             dictionary.Dispose();
+            // Elsewhere, deleting the file below fails while it is mapped.
+            Assert.DoesNotContain(Path.GetFileName(path), Mappings(), StringComparison.Ordinal);
             Assert.Throws<ObjectDisposedException>(() => tokeniser.Tokenise("\u79C1", new MaterialisingTokenSink()));
             dictionary.Dispose();
         }
@@ -554,10 +560,8 @@ public sealed class CJKTokeniserTests
     {
         var tokeniser = new JapaneseTokeniser();
         var sink = new MaterialisingTokenSink();
-        tokeniser.Tokenise("hello world", sink);
-        Assert.Equal(2, sink.Tokens.Count);
-        Assert.Equal("hello", sink.Tokens[0].Text);
-        Assert.Equal("world", sink.Tokens[1].Text);
+        tokeniser.Tokenise("hello, world! (v2)", sink);
+        Assert.Equal([("hello", 0, 5), ("world", 7, 12), ("v", 15, 16), ("2", 16, 17)], sink.Tokens.Select(static token => (token.Text, token.StartOffset, token.EndOffset)));
     }
 
     [Fact(DisplayName = "JapaneseTokeniser: Missing dictionary throws FileNotFoundException")]
@@ -574,15 +578,34 @@ public sealed class CJKTokeniserTests
         try
         {
             File.Copy(JapaneseTokeniser.DefaultDictionaryPath, path);
-            using (var stream = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
+            var header = new byte[12];
+            stream.ReadExactly(header);
+            int sections = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(8));
+            Assert.InRange(sections, 2, 32);
+            var table = new byte[sections * 32];
+            stream.ReadExactly(table);
+
+            // One wrong byte in the middle of any section.
+            for (int section = 0; section < sections; section++)
             {
-                stream.Position = stream.Length - 1;
-                int value = stream.ReadByte();
-                stream.Position--;
-                stream.WriteByte((byte)(value ^ 0xFF));
+                var entry = table.AsSpan(section * 32);
+                long middle = BinaryPrimitives.ReadInt64LittleEndian(entry[8..]) + (BinaryPrimitives.ReadInt64LittleEndian(entry[16..]) / 2);
+                Flip(middle);
+                Assert.Throws<InvalidDataException>(() => new JapaneseDictionary(path));
+                Flip(middle);
             }
 
-            Assert.Throws<InvalidDataException>(() => new JapaneseDictionary(path));
+            new JapaneseDictionary(path).Dispose();
+
+            void Flip(long offset)
+            {
+                stream.Position = offset;
+                int value = stream.ReadByte();
+                stream.Position = offset;
+                stream.WriteByte((byte)(value ^ 0xFF));
+                stream.Flush();
+            }
         }
         finally
         {
@@ -635,32 +658,25 @@ public sealed class CJKTokeniserTests
     public void JapaneseTokeniser_ConcurrentCalls_AreIndependent()
     {
         var tokeniser = new JapaneseTokeniser();
-        var results = new string[16][];
+        // Different texts of different lengths, so that work shared between threads would show.
+        string[] parts = ["\u79C1\u306F\u5B66\u751F\u3067\u3059", "\u6771\u4EAC\u90FD\u306B\u4F4F\u3080", "\u3053\u308C\u306F\u30C6\u30B9\u30C8", "hello \u65E5\u672C\u8A9E"];
+        string[] texts = [.. Enumerable.Range(0, 64).Select(i => string.Concat(Enumerable.Range(0, 1 + (i % 9)).Select(j => parts[(i + j) % parts.Length])))];
+        string[] expected = [.. texts.Select(Tokenise)];
+        Assert.Equal("\u79C1 \u306F \u5B66\u751F \u3067\u3059", expected[0]);
 
-        Parallel.For(0, results.Length, i =>
+        Parallel.For(0, 40 * texts.Length, i => Assert.Equal(expected[i % texts.Length], Tokenise(texts[i % texts.Length])));
+
+        string Tokenise(string text)
         {
             var sink = new MaterialisingTokenSink();
-            tokeniser.Tokenise("\u79C1\u306F\u5B66\u751F\u3067\u3059", sink);
-            results[i] = sink.Tokens.Select(static token => token.Text).ToArray();
-        });
-
-        Assert.All(results, static tokens =>
-            Assert.Equal(new[] { "\u79C1", "\u306F", "\u5B66\u751F", "\u3067\u3059" }, tokens));
+            tokeniser.Tokenise(text, sink);
+            return string.Join(' ', sink.Tokens.Select(static token => token.Text));
+        }
     }
 
     #endregion
 
     #region AnalyserFactory wiring
-
-    [Fact(DisplayName = "AnalyserFactory: Chinese uses lexicon-based tokeniser with stop words")]
-    public void AnalyserFactory_Chinese_UsesChineseLexiconTokeniser()
-    {
-        var analyser = AnalyserFactory.Create("zh");
-        var sink = new MaterialisingTokenSink();
-        analyser.Analyse("\u6211\u7684\u732B", sink); // 我的猫
-        Assert.Single(sink.Tokens);
-        Assert.Equal("\u732B", sink.Tokens[0].Text);
-    }
 
     [Fact(DisplayName = "AnalyserFactory: Chinese has stop words configured")]
     public void AnalyserFactory_Chinese_HasStopWords()
@@ -669,26 +685,6 @@ public sealed class CJKTokeniserTests
         var sink = new MaterialisingTokenSink();
         analyser.Analyse("\u7684", sink); // 的 alone (Chinese stop word)
         Assert.Empty(sink.Tokens);
-    }
-
-    [Fact(DisplayName = "AnalyserFactory: Japanese uses JapaneseTokeniser")]
-    public void AnalyserFactory_Japanese_UsesJapaneseTokeniser()
-    {
-        var analyser = AnalyserFactory.Create("ja");
-        var sink = new MaterialisingTokenSink();
-        analyser.Analyse("\u79C1\u306F\u5B66\u751F\u3067\u3059", sink); // 私は学生です
-        Assert.Equal(new[] { "\u5B66\u751F" },
-            sink.Tokens.Select(static token => token.Text));
-    }
-
-    [Fact(DisplayName = "AnalyserFactory: Korean uses fixed CJKBigramTokeniser")]
-    public void AnalyserFactory_Korean_UsesFixedCJKBigramTokeniser()
-    {
-        var analyser = AnalyserFactory.Create("ko");
-        var sink = new MaterialisingTokenSink();
-        analyser.Analyse("\uD55C\uAD6D\uC5B4", sink); // 한국어 (Hangul)
-        Assert.Single(sink.Tokens);
-        Assert.Equal("\uD55C\uAD6D\uC5B4", sink.Tokens[0].Text); // 한국어
     }
 
     #endregion
@@ -725,5 +721,30 @@ public sealed class CJKTokeniserTests
             if (!release.Wait(TimeSpan.FromSeconds(5)))
                 throw new TimeoutException("The test did not release the Japanese token sink.");
         }
+    }
+
+    [Theory(DisplayName = "AnalyserFactory: Chinese, Japanese and Korean use their own tokenisers")]
+    [InlineData("zh", "\u6211\u7684\u732B\u5728\u4E2D\u534E\u4EBA\u6C11\u5171\u548C\u56FD, \u5317\u4EAC\u5927\u5B66 test", "\u732B")]
+    [InlineData("ja", "\u79C1\u306F\u5B66\u751F\u3067\u3059\u3002\u6771\u4EAC\u90FD\u306B\u4F4F\u3080\u30C6\u30B9\u30C8", "\u5B66\u751F")]
+    [InlineData("ko", "\uD55C\uAD6D\uC5B4 \uD14C\uC2A4\uD2B8 \u65E5\u672C\u8A9E test", "\uD55C\uAD6D\uC5B4")]
+    public void AnalyserFactory_Cjk_UsesItsOwnTokeniser(string language, string text, string word)
+    {
+#pragma warning disable CS0618 // The small built-in lexicon is what the factory uses until another is registered.
+        ISpanTokeniser tokeniser = language switch
+        {
+            "zh" => new ChineseLexiconTokeniser(ChineseLexicon.Default),
+            "ja" => new JapaneseTokeniser(),
+            _ => new CJKBigramTokeniser(),
+        };
+#pragma warning restore CS0618
+        var raw = new MaterialisingTokenSink();
+        tokeniser.Tokenise(text, raw);
+        var analysed = new MaterialisingTokenSink();
+        AnalyserFactory.Create(language).Analyse(text, analysed);
+
+        var stopWords = StopWords.ForLanguage(language)!;
+        Assert.Equal(raw.Tokens.Where(token => !stopWords.Contains(token.Text)).Select(static token => (token.Text, token.StartOffset, token.EndOffset)),
+            analysed.Tokens.Select(static token => (token.Text, token.StartOffset, token.EndOffset)));
+        Assert.Contains(word, analysed.Tokens.Select(static token => token.Text));
     }
 }

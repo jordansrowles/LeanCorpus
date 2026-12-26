@@ -51,7 +51,10 @@ public sealed class ReportServiceTests
         Assert.Equal(2, git["Overview"]!["Commits"]!.GetValue<int>());
         Assert.Equal(1, git["Overview"]!["BranchCount"]!.GetValue<int>());
         Assert.Equal("main", git["Overview"]!["Branch"]!.GetValue<string>());
-        Assert.Single(Assert.IsType<JsonArray>(git["Contributors"]));
+        var contributor = Assert.Single(Assert.IsType<JsonArray>(git["Contributors"]))!.ToJsonString();
+        Assert.Contains("Report Test", contributor, StringComparison.Ordinal);
+        Assert.Contains("report-test@example.invalid", contributor, StringComparison.Ordinal);
+        Assert.True(git["Overview"]!["HistoryComplete"]!.GetValue<bool>());
         Assert.Contains(Assert.IsType<JsonArray>(git["Churn"]!["TopAdded"]),
             item => item!["Path"]!.GetValue<string>() == "src/Feature/Alpha.cs");
     }
@@ -142,6 +145,15 @@ public sealed class ReportServiceTests
 
         Assert.Equal(OutcomeKind.Success, result.CommandResult.Outcome);
         Assert.False(result.Document!["sourceIdentity"]!["dirty"]!.GetValue<bool>());
+
+        // A real change does count.
+        await repository.WriteAsync("README.md", "changed input\n");
+        var changed = await new ReportService(new ProcessRunner()).GenerateAsync(new ReportRequest
+        {
+            Checkout = repository.Identity,
+            Group = "git"
+        }, TestContext.Current.CancellationToken);
+        Assert.True(changed.Document!["sourceIdentity"]!["dirty"]!.GetValue<bool>());
     }
 
     [Fact]
@@ -164,6 +176,17 @@ public sealed class ReportServiceTests
         var git = Assert.IsType<JsonObject>(result.Document["report"]!["Git"]);
         Assert.True(git["Status"]!["Clean"]!.GetValue<bool>());
         Assert.Empty(Assert.IsType<JsonArray>(git["Status"]!["Entries"]));
+
+        // A new file that is not ignored does count.
+        await repository.WriteAsync("notes.md", "new\n");
+        result = await new ReportService(new ProcessRunner()).GenerateAsync(new ReportRequest
+        {
+            Checkout = repository.Identity,
+            Group = "git"
+        }, TestContext.Current.CancellationToken);
+        var status = result.Document!["report"]!["Git"]!["Status"]!;
+        Assert.False(status["Clean"]!.GetValue<bool>());
+        Assert.Contains("notes.md", Assert.Single(Assert.IsType<JsonArray>(status["Entries"]))!.ToJsonString(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -229,6 +252,7 @@ public sealed class ReportServiceTests
         await repository.CommitTreeAsync(
             "feat: add a non-portable file name",
             DateTimeOffset.UtcNow,
+            ("src/core/Good-name_1.cs", "namespace Example; public sealed class GoodName { }\n"),
             ("src/core/Bad?.cs", "namespace Example; public sealed class BadName { }\n"));
 
         var result = await new ReportService(new ProcessRunner()).GenerateAsync(new ReportRequest
@@ -248,6 +272,7 @@ public sealed class ReportServiceTests
     {
         using var repository = await TemporaryGitRepository.CreateAsync();
         await repository.WriteAsync("src/core/Product.cs", "namespace Product; public partial class Product { public dynamic Create() => Activator.CreateInstance(typeof(Product))!; }\n");
+        await repository.WriteAsync("src/core/Plain.cs", "namespace Product; public sealed class Plain { }\n");
         await repository.WriteAsync("src/devops/tests/Rowles.LeanCorpus.Tests.Core/ProductTests.cs", "namespace Tests; public sealed class ProductTests { }\n");
         await repository.CommitAsync("feat: add product", DateTimeOffset.UtcNow);
 
@@ -261,10 +286,10 @@ public sealed class ReportServiceTests
         Assert.Equal(OutcomeKind.Success, result.CommandResult.Outcome);
         var code = Assert.IsType<JsonObject>(result.Document!["report"]!["Code"]);
         var syntax = Assert.IsType<JsonObject>(code["Syntax"]);
-        Assert.Equal(2, syntax["TypeCount"]!.GetValue<int>());
+        Assert.Equal(3, syntax["TypeCount"]!.GetValue<int>());
         Assert.Equal(1, syntax["PartialTypeCount"]!.GetValue<int>());
         var aotFiles = Assert.IsType<JsonArray>(code["AotHygiene"]!["AotFiles"]);
-        Assert.Contains(aotFiles, item => item!["Path"]!.GetValue<string>() == "src/core/Product.cs");
+        Assert.Equal("src/core/Product.cs", Assert.Single(aotFiles)!["Path"]!.GetValue<string>());
         Assert.Contains(Assert.IsType<JsonArray>(result.Document!["warnings"]), item =>
             item!.GetValue<string>().Contains("do not prove runtime or reflection behaviour", StringComparison.Ordinal));
     }

@@ -33,6 +33,16 @@ public class AnalysisParityTests
         Assert.Equal("again", tokens[2].Text);
         Assert.Equal(15, tokens[2].StartOffset);
         Assert.Equal(20, tokens[2].EndOffset);
+
+        // Every kind of space divides words.
+        for (int value = 0; value <= char.MaxValue; value++)
+        {
+            if (!char.IsWhiteSpace((char)value))
+                continue;
+            matSink = new MaterialisingTokenSink();
+            tokeniser.Tokenise($"a{(char)value}b", matSink);
+            Assert.Equal([("a", 0, 1), ("b", 2, 3)], matSink.Tokens.Select(static token => (token.Text, token.StartOffset, token.EndOffset)));
+        }
     }
 
     /// <summary>
@@ -87,6 +97,12 @@ public class AnalysisParityTests
         Assert.Equal("déf", tokens[1].Text);
         Assert.Equal(6, tokens[1].StartOffset);
         Assert.Equal(9, tokens[1].EndOffset);
+
+        // A letter that takes two chars, and an emoji, which is no letter.
+        matSink = new MaterialisingTokenSink();
+        tokeniser.Tokenise("a\U00010400b1\U00010401 c\U0001F600d", matSink);
+        Assert.Equal([("a\U00010400b", 0, 4), ("\U00010401", 5, 7), ("c", 8, 9), ("d", 11, 12)],
+            matSink.Tokens.Select(static token => (token.Text, token.StartOffset, token.EndOffset)));
     }
 
     /// <summary>
@@ -182,6 +198,13 @@ public class AnalysisParityTests
         Assert.Equal(16, tokens[0].EndOffset);
         Assert.Equal("xy", tokens[1].Text);
         Assert.Equal(22, tokens[1].EndOffset);
+
+        // A character that takes two chars is not cut in half.
+        matSink = new MaterialisingTokenSink();
+        filter.Apply("ab\U0001F600cd", 0, 6, "word", 1, null, matSink);
+        string text = Assert.Single(matSink.Tokens).Text;
+        Assert.StartsWith("ab", text, StringComparison.Ordinal);
+        Assert.False(char.IsHighSurrogate(text[^1]), text);
     }
 
     /// <summary>
@@ -191,6 +214,7 @@ public class AnalysisParityTests
     public void TruncateTokenFilter_RejectsInvalidLength()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new TruncateTokenFilter(0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new TruncateTokenFilter(-1));
     }
 
     /// <summary>
@@ -241,7 +265,7 @@ public class AnalysisParityTests
 
         // Position 0: "fast" (kept), "quick" (kept), "fast" (dup, dropped)
         // Position 1: "fast" (kept — different position)
-        Assert.Equal(["fast", "quick", "fast"], tokens.Select(t => t.Text));
+        Assert.Equal([("fast", 0, 1), ("quick", 0, 0), ("fast", 5, 1)], tokens.Select(static t => (t.Text, t.StartOffset, t.PositionIncrement)));
     }
 
     /// <summary>
@@ -261,6 +285,17 @@ public class AnalysisParityTests
         Assert.Equal("1234x", tokens[0].Text);
         Assert.Equal(0, tokens[0].StartOffset);
         Assert.Equal(5, tokens[0].EndOffset);
+
+        // Every decimal digit there is in one char.
+        for (int value = 0; value <= char.MaxValue; value++)
+        {
+            char digit = (char)value;
+            if (char.GetUnicodeCategory(digit) != System.Globalization.UnicodeCategory.DecimalDigitNumber)
+                continue;
+            matSink = new MaterialisingTokenSink();
+            filter.Apply($"x{digit}", 0, 2, "word", 1, null, matSink);
+            Assert.Equal((value, $"x{(int)char.GetNumericValue(digit)}"), (value, Assert.Single(matSink.Tokens).Text));
+        }
     }
 
     /// <summary>
@@ -446,5 +481,10 @@ public class AnalysisParityTests
         // CatenateAll: "abc123def"
         // PreserveOriginal: "abc-123-def"
         Assert.Equal(["abc", "123", "def", "abcdef", "abc123def", "abc-123-def"], tokens.Select(t => t.Text));
+
+        // Two numbers side by side are put together too.
+        matSink = new MaterialisingTokenSink();
+        filter.Apply("12-34-ab", 0, 8, "word", 1, null, matSink);
+        Assert.Equal(["12", "34", "ab", "1234", "1234ab", "12-34-ab"], matSink.Tokens.Select(static token => token.Text));
     }
 }
