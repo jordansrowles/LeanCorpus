@@ -1,4 +1,4 @@
-using System.Collections.Immutable;
+﻿using System.Collections.Immutable;
 using System.Runtime.InteropServices;
 using Rowles.LeanCorpus.DevOps.Configuration;
 using Rowles.LeanCorpus.DevOps.Testing;
@@ -7,6 +7,24 @@ namespace Rowles.LeanCorpus.DevOps.Tests.Testing;
 
 public sealed class TestTargetResolverTests
 {
+    [Theory]
+    [InlineData("nativeabi", "managed", "off")]
+    [InlineData("all", "managed", "off")]
+    [InlineData("abi", "native", "only")]
+    [InlineData("abi", "all", "on")]
+    public void SelectsAbiQualification(string suite, string mode, string expected)
+    {
+        var resolver = new TestTargetResolver(Suites(("abi", Suite(frameworks: ["net10.0"]))));
+        var target = Assert.Single(resolver.Resolve(new TestTargetRequest
+        {
+            Suites = [suite], AbiMode = mode, RuntimeIdentifier = "linux-arm64"
+        }));
+        Assert.Equal("abi", target.Suite);
+        Assert.Equal(mode == "managed" ? "" : "linux-arm64", target.RuntimeIdentifier);
+        var arguments = MtpTestArgumentBuilder.Build(target, new TestRunnerOptions("."), "").ToList();
+        Assert.Equal(expected, arguments[arguments.IndexOf("--explicit") + 1]);
+    }
+
     [Theory]
     [InlineData("Linux", Architecture.X64, "linux-x64")]
     [InlineData("Linux", Architecture.Arm64, "linux-arm64")]

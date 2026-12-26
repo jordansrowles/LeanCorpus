@@ -25,7 +25,7 @@
     "Server"
   ],
   "data": {
-    "nativeabi": {
+    "abi": {
       "Coverage": false,
       "Project": "src/devops/tests/Rowles.NativeABI.Tests/Rowles.NativeABI.Tests.csproj",
       "Runner": "Mtp",

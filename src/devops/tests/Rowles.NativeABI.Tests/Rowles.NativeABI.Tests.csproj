@@ -9,7 +9,18 @@
     <TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport>
     <NoWarn>$(NoWarn);CS0649</NoWarn>
   </PropertyGroup>
-  <ItemGroup>
+  <PropertyGroup Condition="'$(NativeABIBenchmarks)' == 'true'">
+    <IsTestProject>false</IsTestProject>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <OutputPath>$(ArtifactsPath)/native/benchmarks/$(TargetFramework)/</OutputPath>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(NativeABIBenchmarks)' == 'true'">
+    <Compile Include="Benchmarks/*.cs;NativeHooks.cs" />
+    <PackageReference Include="BenchmarkDotNet" />
+    <PackageReference Include="BenchmarkDotNet.Annotations" ExcludeAssets="buildTransitive" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(NativeABIBenchmarks)' != 'true'">
+    <Compile Remove="Benchmarks/*.cs" />
     <PackageReference Include="coverlet.MTP" />
     <PackageReference Include="Microsoft.Testing.Extensions.GitHubActionsReport" />
     <PackageReference Include="Microsoft.Testing.Extensions.CrashDump" />
@@ -17,10 +28,12 @@
     <Compile Include="../Rowles.LeanCorpus.Tests.Shared/Fixtures/RepositoryTemporaryStorage.cs" Link="Infrastructure/RepositoryTemporaryStorage.cs" />
     <PackageReference Include="xunit.v3.mtp-v2" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
-    <Compile Include="../../../native/Rowles.NativeABI/Attributes/*.cs;../../../native/Rowles.NativeABI/Runtime/*.cs" />
     <EmbeddedResource Include="../../../native/Rowles.NativeABI/Attributes/*.cs;../../../native/Rowles.NativeABI/Runtime/*.cs" />
     <ProjectReference Include="../../../native/Rowles.NativeABI.Generator/Rowles.NativeABI.Generator.csproj" />
     <ProjectReference Include="../../../native/Rowles.NativeABI.Tool/Rowles.NativeABI.Tool.csproj" />
     <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../../native/Rowles.NativeABI/Attributes/*.cs;../../../native/Rowles.NativeABI/Runtime/*.cs" />
   </ItemGroup>
 </Project>

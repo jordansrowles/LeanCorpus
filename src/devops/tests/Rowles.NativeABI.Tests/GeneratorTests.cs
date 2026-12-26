@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics;
+using Rowles.LeanCorpus.Tests.Shared.Fixtures;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Text;
@@ -52,12 +53,17 @@ public sealed partial class GeneratorTests
                 [NativeExport("test_remove")] public static Bits Remove(int delete, int friend) => Bits.High;
             }
             """);
+        using var directory = RepositoryTemporaryStorage.CreateDirectory("tests", "native-header-");
         foreach (var (compiler, language, standard) in new[] { ("cc", "c", "c11"), ("c++", "c++", "c++17") })
         {
-            using var process = Process.Start(new ProcessStartInfo(compiler, $"-x {language} -std={standard} -pedantic-errors -Werror -fsyntax-only -")
-                { RedirectStandardInput = true, RedirectStandardError = true })!;
-            process.StandardInput.Write(output.Header);
-            process.StandardInput.Close();
+            string file = Path.Combine(directory.Path, language == "c" ? "check.c" : "check.cpp");
+            File.WriteAllText(file, output.Header);
+            var start = OperatingSystem.IsWindows()
+                ? new ProcessStartInfo("cl", $"/nologo /std:{standard} /WX /Zs")
+                : new ProcessStartInfo(compiler, $"-x {language} -std={standard} -pedantic-errors -Werror -fsyntax-only");
+            start.Arguments += $" \"{file}\"";
+            start.RedirectStandardError = true;
+            using var process = Process.Start(start)!;
             string errors = process.StandardError.ReadToEnd();
             process.WaitForExit();
             Assert.True(process.ExitCode == 0, errors);
