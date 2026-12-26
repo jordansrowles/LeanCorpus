@@ -41,7 +41,7 @@ public sealed class IndexInputEdgeCaseTests : IDisposable
         return path;
     }
 
-    // ── ReadByte(ref) EOF ─────────────────────────────────────────────────────
+    #region ReadByte(ref) EOF
 
     [Fact(DisplayName = "IndexInput: ReadByte(ref) At EOF Throws EndOfStreamException")]
     public void ReadByte_Ref_AtEof_ThrowsEndOfStreamException()
@@ -53,7 +53,9 @@ public sealed class IndexInputEdgeCaseTests : IDisposable
         Assert.Throws<EndOfStreamException>(() => input.ReadByte(ref cursor));
     }
 
-    // ── ReadSpan EOF ──────────────────────────────────────────────────────────
+    #endregion
+
+    #region ReadSpan EOF
 
     [Fact(DisplayName = "IndexInput: ReadSpan At EOF Throws EndOfStreamException")]
     public void ReadSpan_AtEof_ThrowsEndOfStreamException()
@@ -74,7 +76,9 @@ public sealed class IndexInputEdgeCaseTests : IDisposable
         Assert.Throws<EndOfStreamException>(() => input.ReadSpan(3, ref cursor));
     }
 
-    // ── ReadInt32Array EOF ────────────────────────────────────────────────────
+    #endregion
+
+    #region ReadInt32Array EOF
 
     [Fact(DisplayName = "IndexInput: ReadInt32Array At EOF Throws EndOfStreamException")]
     public void ReadInt32Array_AtEof_ThrowsEndOfStreamException()
@@ -97,7 +101,9 @@ public sealed class IndexInputEdgeCaseTests : IDisposable
         Assert.Throws<EndOfStreamException>(() => input.ReadInt32Array(dest, 1, ref cursor));
     }
 
-    // ── ReadInt64 EOF ─────────────────────────────────────────────────────────
+    #endregion
+
+    #region ReadInt64 EOF
 
     [Fact(DisplayName = "IndexInput: ReadInt64 At EOF Throws EndOfStreamException")]
     public void ReadInt64_AtEof_ThrowsEndOfStreamException()
@@ -118,7 +124,9 @@ public sealed class IndexInputEdgeCaseTests : IDisposable
         Assert.Throws<EndOfStreamException>(() => input.ReadInt64(ref cursor));
     }
 
-    // ── ReadSingle EOF ────────────────────────────────────────────────────────
+    #endregion
+
+    #region ReadSingle EOF
 
     [Fact(DisplayName = "IndexInput: ReadSingle At EOF Throws EndOfStreamException")]
     public void ReadSingle_AtEof_ThrowsEndOfStreamException()
@@ -139,7 +147,9 @@ public sealed class IndexInputEdgeCaseTests : IDisposable
         Assert.Throws<EndOfStreamException>(() => input.ReadSingle(ref cursor));
     }
 
-    // ── ReadDouble EOF ────────────────────────────────────────────────────────
+    #endregion
+
+    #region ReadDouble EOF
 
     [Fact(DisplayName = "IndexInput: ReadDouble At EOF Throws EndOfStreamException")]
     public void ReadDouble_AtEof_ThrowsEndOfStreamException()
@@ -150,7 +160,9 @@ public sealed class IndexInputEdgeCaseTests : IDisposable
         Assert.Throws<EndOfStreamException>(() => input.ReadDouble());
     }
 
-    // ── ReadLengthPrefixedString EOF ──────────────────────────────────────────
+    #endregion
+
+    #region ReadLengthPrefixedString EOF
 
     [Fact(DisplayName = "IndexInput: ReadLengthPrefixedString With No Length Byte Throws EndOfStreamException")]
     public void ReadLengthPrefixedString_EmptyFile_ThrowsEndOfStreamException()
@@ -191,22 +203,27 @@ public sealed class IndexInputEdgeCaseTests : IDisposable
         Assert.Throws<EndOfStreamException>(() => input.ReadLengthPrefixedString(ref cursor));
     }
 
-    // ── ReadUtf8String heap-alloc path ────────────────────────────────────────
+    #endregion
 
-    [Fact(DisplayName = "IndexInput: ReadUtf8String With charCount Greater Than 256 Uses Heap Allocation")]
-    public void ReadUtf8String_CharCountOver256_UsesHeapAlloc()
+    #region ReadUtf8String
+
+    [Theory(DisplayName = "IndexInput: ReadUtf8String Reads Text Of Any Length")]
+    [InlineData(255)]
+    [InlineData(256)]
+    [InlineData(257)]
+    [InlineData(5_000)]
+    public void ReadUtf8String_ReadsTextOfAnyLength(int length)
     {
-        var text = new string('A', 257);
-        var bytes = System.Text.Encoding.UTF8.GetBytes(text);
-        var path = WriteBytes(bytes);
+        string text = string.Concat(Enumerable.Range(0, length).Select(static i => (char)('A' + (i % 26))));
+        using var input = new IndexInput(WriteBytes([.. System.Text.Encoding.UTF8.GetBytes(text), 0x7F]));
 
-        using var input = new IndexInput(path);
-        string result = input.ReadUtf8String(257);
-
-        Assert.Equal(text, result);
+        Assert.Equal(text, input.ReadUtf8String(length));
+        Assert.Equal(0x7F, input.ReadByte());
     }
 
-    // ── ReadUtf8String 3-byte and 4-byte UTF-8 sequences ─────────────────────
+    #endregion
+
+    #region ReadUtf8String 3-byte and 4-byte UTF-8 sequences
 
     [Fact(DisplayName = "IndexInput: ReadUtf8String Three-Byte UTF-8 Sequence Decodes Correctly")]
     public void ReadUtf8String_ThreeByteSequence_DecodesCorrectly()
@@ -230,22 +247,36 @@ public sealed class IndexInputEdgeCaseTests : IDisposable
         Assert.Equal("😀", result);
     }
 
-    // ── CompareCharsAndAdvance heap-alloc path ────────────────────────────────
+    #endregion
 
-    [Fact(DisplayName = "IndexInput: CompareCharsAndAdvance With charCount Greater Than 256 Uses Heap Allocation")]
-    public void CompareCharsAndAdvance_CharCountOver256_UsesHeapAlloc()
+    #region CompareCharsAndAdvance
+
+    [Theory(DisplayName = "IndexInput: CompareCharsAndAdvance Compares Text Of Any Length")]
+    [InlineData(255)]
+    [InlineData(256)]
+    [InlineData(257)]
+    [InlineData(5_000)]
+    public void CompareCharsAndAdvance_ComparesTextOfAnyLength(int length)
     {
-        var text = new string('Z', 257);
-        var bytes = System.Text.Encoding.UTF8.GetBytes(text);
-        var path = WriteBytes(bytes);
+        string text = string.Concat(Enumerable.Range(0, length).Select(static i => (char)('A' + (i % 26))));
+        var path = WriteBytes([.. System.Text.Encoding.UTF8.GetBytes(text), 0x7F]);
 
-        using var input = new IndexInput(path);
-        int result = input.CompareCharsAndAdvance(257, text.AsSpan());
+        Assert.Equal(0, Compare(text));
+        Assert.True(Compare(text[..^1] + '~') < 0, "The last character sorts before '~'.");
+        Assert.True(Compare(text[..^1] + ' ') > 0, "The last character sorts after a space.");
 
-        Assert.Equal(0, result);
+        int Compare(string other)
+        {
+            using var input = new IndexInput(path);
+            int result = input.CompareCharsAndAdvance(length, other);
+            Assert.Equal(0x7F, input.ReadByte());
+            return result;
+        }
     }
 
-    // ── Corrupt UTF-8 via Utf8ByteCount ───────────────────────────────────────
+    #endregion
+
+    #region Corrupt UTF-8 via Utf8ByteCount
 
     [Fact(DisplayName = "IndexInput: ReadUtf8String Truncated Two-Byte Sequence Throws InvalidDataException")]
     public void ReadUtf8String_TruncatedTwoByteSequence_ThrowsInvalidDataException()
@@ -278,7 +309,9 @@ public sealed class IndexInputEdgeCaseTests : IDisposable
         Assert.Throws<InvalidDataException>(() => input.ReadUtf8String(2));
     }
 
-    // ── ReadVarInt EOF and overflow ───────────────────────────────────────────
+    #endregion
+
+    #region ReadVarInt EOF and overflow
 
     [Fact(DisplayName = "IndexInput: ReadVarInt Mid-Decode EOF Throws EndOfStreamException")]
     public void ReadVarInt_MidDecodeEof_ThrowsEndOfStreamException()
@@ -321,130 +354,59 @@ public sealed class IndexInputEdgeCaseTests : IDisposable
         Assert.Throws<InvalidDataException>(() => input.ReadVarInt(ref cursor));
     }
 
-    // ── ReadVarIntFast – all 5 unrolled paths ─────────────────────────────────
+    #endregion
 
-    [Fact(DisplayName = "IndexInput: ReadVarIntFast 1-Byte Value Uses Unrolled Path")]
-    public void ReadVarIntFast_OneByte_UsesUnrolledPath()
+    #region ReadVarIntFast
+
+    [Theory(DisplayName = "IndexInput: ReadVarIntFast Reads What ReadVarInt Reads, Also At The End Of The File")]
+    [InlineData(0)]
+    [InlineData(42)]
+    [InlineData(127)]
+    [InlineData(128)]
+    [InlineData(300)]
+    [InlineData(16_383)]
+    [InlineData(16_384)]
+    [InlineData(2_097_151)]
+    [InlineData(2_097_152)]
+    [InlineData(268_435_455)]
+    [InlineData(268_435_456)]
+    [InlineData(int.MaxValue)]
+    public void ReadVarIntFast_ReadsWhatReadVarIntReads(int value)
     {
-        // value=42 (< 0x80); pad to 5 bytes so unrolled path is taken.
-        var path = WriteBytes([0x2A, 0x00, 0x00, 0x00, 0x00]);
-        using var input = new IndexInput(path);
+        byte[] encoded = EncodeVarInt(value);
+        foreach (int following in new[] { 0, 1, 4, 5 })
+        {
+            using var input = new IndexInput(WriteBytes([.. encoded, .. new byte[following]]));
+            long plain = 0;
+            long fast = 0;
 
-        Assert.Equal(42, input.ReadVarIntFast());
+            Assert.Equal(value, input.ReadVarInt(ref plain));
+            Assert.Equal(value, input.ReadVarIntFast(ref fast));
+            Assert.Equal(encoded.Length, plain);
+            Assert.Equal(encoded.Length, fast);
+
+            Assert.Equal(value, input.ReadVarIntFast());
+            Assert.Equal(encoded.Length, input.Position);
+        }
     }
 
-    [Fact(DisplayName = "IndexInput: ReadVarIntFast 2-Byte Value Uses Unrolled Path")]
-    public void ReadVarIntFast_TwoByte_UsesUnrolledPath()
+    [Theory(DisplayName = "IndexInput: ReadVarIntFast Cut Off At The End Of The File Throws")]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void ReadVarIntFast_CutOffAtTheEndOfTheFile_Throws(int bytes)
     {
-        // value=300: [0xAC, 0x02, ...] – p[0]=0xAC >= 0x80, p[1]=0x02 < 0x80.
-        var path = WriteBytes([0xAC, 0x02, 0x00, 0x00, 0x00]);
-        using var input = new IndexInput(path);
-
-        Assert.Equal(300, input.ReadVarIntFast());
-    }
-
-    [Fact(DisplayName = "IndexInput: ReadVarIntFast 3-Byte Value Uses Unrolled Path")]
-    public void ReadVarIntFast_ThreeByte_UsesUnrolledPath()
-    {
-        // value=16384=0x4000: [0x80, 0x80, 0x01, ...] – bit 14 set.
-        var path = WriteBytes([0x80, 0x80, 0x01, 0x00, 0x00]);
-        using var input = new IndexInput(path);
-
-        Assert.Equal(16384, input.ReadVarIntFast());
-    }
-
-    [Fact(DisplayName = "IndexInput: ReadVarIntFast 4-Byte Value Uses Unrolled Path")]
-    public void ReadVarIntFast_FourByte_UsesUnrolledPath()
-    {
-        // value=2097152=0x200000: bit 21 set.
-        var path = WriteBytes([0x80, 0x80, 0x80, 0x01, 0x00]);
-        using var input = new IndexInput(path);
-
-        Assert.Equal(2097152, input.ReadVarIntFast());
-    }
-
-    [Fact(DisplayName = "IndexInput: ReadVarIntFast 5-Byte Value Uses Unrolled Path")]
-    public void ReadVarIntFast_FiveByte_UsesUnrolledPath()
-    {
-        // value=268435456=0x10000000: bit 28 set; p[3]=0x80 >= 0x80, p[4]=0x01.
-        var path = WriteBytes([0x80, 0x80, 0x80, 0x80, 0x01]);
-        using var input = new IndexInput(path);
-
-        Assert.Equal(268435456, input.ReadVarIntFast());
-    }
-
-    [Fact(DisplayName = "IndexInput: ReadVarIntFast Falls Back To ReadVarInt For Short Files")]
-    public void ReadVarIntFast_FallbackPath_ShortFile()
-    {
-        // 4-byte file: position+5 > length, so falls back to ReadVarInt().
-        var path = WriteBytes([0x2A, 0x00, 0x00, 0x00]);
-        using var input = new IndexInput(path);
-
-        Assert.Equal(42, input.ReadVarIntFast());
-    }
-
-    // ── ReadVarIntFast(ref) – all 5 unrolled paths ───────────────────────────
-
-    [Fact(DisplayName = "IndexInput: ReadVarIntFast(ref) 1-Byte Value Uses Unrolled Path")]
-    public void ReadVarIntFast_Ref_OneByte_UsesUnrolledPath()
-    {
-        var path = WriteBytes([0x2A, 0x00, 0x00, 0x00, 0x00]);
-        using var input = new IndexInput(path);
+        using var input = new IndexInput(WriteBytes([.. Enumerable.Repeat((byte)0x80, bytes)]));
         long cursor = 0;
-        Assert.Equal(42, input.ReadVarIntFast(ref cursor));
-        Assert.Equal(1, cursor);
+
+        Assert.Throws<EndOfStreamException>(() => input.ReadVarIntFast(ref cursor));
+        Assert.Throws<EndOfStreamException>(() => input.ReadVarIntFast());
     }
 
-    [Fact(DisplayName = "IndexInput: ReadVarIntFast(ref) 2-Byte Value Uses Unrolled Path")]
-    public void ReadVarIntFast_Ref_TwoByte_UsesUnrolledPath()
-    {
-        var path = WriteBytes([0xAC, 0x02, 0x00, 0x00, 0x00]);
-        using var input = new IndexInput(path);
-        long cursor = 0;
-        Assert.Equal(300, input.ReadVarIntFast(ref cursor));
-        Assert.Equal(2, cursor);
-    }
+    #endregion
 
-    [Fact(DisplayName = "IndexInput: ReadVarIntFast(ref) 3-Byte Value Uses Unrolled Path")]
-    public void ReadVarIntFast_Ref_ThreeByte_UsesUnrolledPath()
-    {
-        var path = WriteBytes([0x80, 0x80, 0x01, 0x00, 0x00]);
-        using var input = new IndexInput(path);
-        long cursor = 0;
-        Assert.Equal(16384, input.ReadVarIntFast(ref cursor));
-        Assert.Equal(3, cursor);
-    }
-
-    [Fact(DisplayName = "IndexInput: ReadVarIntFast(ref) 4-Byte Value Uses Unrolled Path")]
-    public void ReadVarIntFast_Ref_FourByte_UsesUnrolledPath()
-    {
-        var path = WriteBytes([0x80, 0x80, 0x80, 0x01, 0x00]);
-        using var input = new IndexInput(path);
-        long cursor = 0;
-        Assert.Equal(2097152, input.ReadVarIntFast(ref cursor));
-        Assert.Equal(4, cursor);
-    }
-
-    [Fact(DisplayName = "IndexInput: ReadVarIntFast(ref) 5-Byte Value Uses Unrolled Path")]
-    public void ReadVarIntFast_Ref_FiveByte_UsesUnrolledPath()
-    {
-        var path = WriteBytes([0x80, 0x80, 0x80, 0x80, 0x01]);
-        using var input = new IndexInput(path);
-        long cursor = 0;
-        Assert.Equal(268435456, input.ReadVarIntFast(ref cursor));
-        Assert.Equal(5, cursor);
-    }
-
-    [Fact(DisplayName = "IndexInput: ReadVarIntFast(ref) Falls Back To ReadVarInt For Short Files")]
-    public void ReadVarIntFast_Ref_FallbackPath_ShortFile()
-    {
-        var path = WriteBytes([0x2A, 0x00, 0x00, 0x00]);
-        using var input = new IndexInput(path);
-        long cursor = 0;
-        Assert.Equal(42, input.ReadVarIntFast(ref cursor));
-    }
-
-    // ── Prefetch ──────────────────────────────────────────────────────────────
+    #region Prefetch
 
     [Fact(DisplayName = "IndexInput: Prefetch On Empty File Does Not Throw")]
     public void Prefetch_EmptyFile_DoesNotThrow()
@@ -461,4 +423,16 @@ public sealed class IndexInputEdgeCaseTests : IDisposable
         using var input = new IndexInput(path);
         input.Prefetch(); // exercises the OS-specific path
     }
+
+    private static byte[] EncodeVarInt(int value)
+    {
+        var bytes = new List<byte>();
+        uint rest = (uint)value;
+        for (; rest >= 0x80; rest >>= 7)
+            bytes.Add((byte)(rest | 0x80));
+        bytes.Add((byte)rest);
+        return [.. bytes];
+    }
+
+    #endregion
 }

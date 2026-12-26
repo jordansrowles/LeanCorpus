@@ -47,11 +47,19 @@ public sealed class NamespaceContractTests
             "Rowles.LeanCorpus.Search.Geo",
             typeof(IGeoGeometry), typeof(GeoPoint), typeof(GeoRectangle), typeof(GeoCircle),
             typeof(GeoLineString), typeof(GeoPolygon), typeof(GeoGeometryCollection),
-            typeof(GeoEncodingUtils), typeof(GeoBoundingBoxQuery), typeof(GeoDistanceQuery));
+            typeof(GeoEncodingUtils), typeof(GeoBoundingBoxQuery), typeof(GeoDistanceQuery), typeof(GeoShapeQuery));
         AssertPublicSpatialTypes(
             "Rowles.LeanCorpus.Search.XY",
             typeof(IXYGeometry), typeof(XYPoint), typeof(XYRectangle), typeof(XYCircle),
-            typeof(XYLineString), typeof(XYPolygon), typeof(XYGeometryCollection), typeof(XYEncodingUtils));
+            typeof(XYLineString), typeof(XYPolygon), typeof(XYGeometryCollection), typeof(XYEncodingUtils),
+            typeof(XYBoundingBoxQuery), typeof(XYDistanceQuery), typeof(XYShapeQuery));
+
+        // A new one belongs there too, unless it is a field of a document, an aggregation or a simplifier.
+        RuleAssert.Empty("Public spatial types outside the public spatial namespaces:", ArchitectureContext.CoreAssembly.GetExportedTypes()
+            .Where(static type => type.Name.TrimStart('I').StartsWith("Geo", StringComparison.Ordinal) || type.Name.TrimStart('I').StartsWith("XY", StringComparison.Ordinal))
+            .Where(static type => !typeof(IField).IsAssignableFrom(type))
+            .Where(static type => type.Namespace is not ("Rowles.LeanCorpus.Search.Geo" or "Rowles.LeanCorpus.Search.XY" or "Rowles.LeanCorpus.Search.Aggregations" or "Rowles.LeanCorpus.Search.Spatial"))
+            .Select(static type => type.FullName ?? type.Name));
     }
 
     [Fact]
