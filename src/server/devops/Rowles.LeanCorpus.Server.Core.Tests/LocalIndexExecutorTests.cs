@@ -783,8 +783,9 @@ public sealed class LocalIndexExecutorTests
         Directory.CreateDirectory(copy);
         try
         {
-            foreach (string file in Directory.GetFiles(source).Where(static file => !file.EndsWith(".lock", StringComparison.Ordinal)))
-                File.Copy(file, Path.Combine(copy, Path.GetFileName(file)));
+            // The writer may remove a file between the listing and its copy. Then the copy starts again.
+            for (int attempt = 1; !TryCopy(); attempt++)
+                Assert.True(attempt < 50, "The files kept changing.");
             using var directory = new MMapDirectory(copy);
             using var searcher = new IndexSearcher(directory);
             return searcher.Count(new TermQuery("content", word));
@@ -792,6 +793,30 @@ public sealed class LocalIndexExecutorTests
         finally
         {
             Directory.Delete(copy, true);
+        }
+
+        bool TryCopy()
+        {
+            foreach (string stale in Directory.GetFiles(copy))
+                File.Delete(stale);
+            foreach (string file in Directory.GetFiles(source).Where(static file => !file.EndsWith(".lock", StringComparison.Ordinal)))
+            {
+                string target = Path.Combine(copy, Path.GetFileName(file));
+                try
+                {
+                    File.Copy(file, target);
+                }
+                catch (FileNotFoundException)
+                {
+                    return false;
+                }
+                catch (IOException)
+                {
+                    // Still being written, so no commit has it. If one did, the copy could not be opened.
+                    File.Delete(target);
+                }
+            }
+            return true;
         }
     }
 }
