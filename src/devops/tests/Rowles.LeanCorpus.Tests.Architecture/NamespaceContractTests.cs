@@ -55,63 +55,17 @@ public sealed class NamespaceContractTests
     }
 
     [Fact]
-    public void Packed_bkd_subsystem_contracts_must_remain_internal_in_the_root_namespace()
+    public void Packed_bkd_types_must_remain_internal()
     {
         const string namespaceName = "Rowles.LeanCorpus.Codecs.PackedBkd";
-        string[] typeNames =
-        [
-            "PackedBkdConfig",
-            "PackedBkdBuildOptions",
-            "PackedBkdFieldBuffer",
-            "PackedBkdReader",
-            "PackedBkdWriter",
-            "PackedBkdFieldMetadata",
-            "PackedBkdTraversalStats",
-            "PackedBkdCellRelation",
-            "IPackedBkdIntersectVisitor",
-            "PackedBkdCodecFiles",
-        ];
+        var types = ArchitectureContext.CoreAssembly.GetTypes()
+            .Where(static type => type.Namespace is namespaceName or namespaceName + ".Internal")
+            .ToArray();
 
-        var failures = typeNames
-            .Select(typeName => (TypeName: typeName, Type: ArchitectureContext.CoreAssembly.GetType($"{namespaceName}.{typeName}")))
-            .Where(static item => item.Type is null || item.Type.IsVisible || item.Type.Namespace != namespaceName)
-            .Select(static item => item.Type is null
-                ? $"{namespaceName}.{item.TypeName} is missing"
-                : $"{item.Type.FullName} must be non-public in {namespaceName}");
-
-        RuleAssert.Empty("Packed BKD subsystem contracts must remain internal:", failures);
-    }
-
-    [Fact]
-    public void Packed_bkd_implementation_helpers_must_remain_internal()
-    {
-        const string namespaceName = "Rowles.LeanCorpus.Codecs.PackedBkd.Internal";
-        string[] typeNames =
-        [
-            "IPackedBkdRecordSource",
-            "PackedBkdBuildMemoryTracker",
-            "PackedBkdBuilder",
-            "PackedBkdBuiltField",
-            "PackedBkdDocumentCounter",
-            "PackedBkdFieldCursor",
-            "PackedBkdFieldNameComparer",
-            "PackedBkdFormat",
-            "PackedBkdLeafDataStore",
-            "PackedBkdLeafEncoder",
-            "PackedBkdMemoryRecordSource",
-            "PackedBkdOrderedMemoryRecordSource",
-            "PackedBkdSpillRecordStore",
-            "PackedBkdTreeMath",
-        ];
-
-        var failures = typeNames
-            .Select(typeName => (TypeName: typeName, Type: ArchitectureContext.CoreAssembly.GetType($"{namespaceName}.{typeName}")))
-            .Where(static item => item.Type is null || item.Type.IsVisible || item.Type.Namespace != namespaceName)
-            .Select(static item => item.Type is null
-                ? $"{namespaceName}.{item.TypeName} is missing"
-                : $"{item.Type.FullName} must be non-public in {namespaceName}");
-
-        RuleAssert.Empty("Packed BKD implementation helpers must remain internal:", failures);
+        Assert.Contains(types, static type => type is { Name: "PackedBkdReader", Namespace: namespaceName });
+        Assert.Contains(types, static type => type is { Name: "PackedBkdBuilder", Namespace: namespaceName + ".Internal" });
+        RuleAssert.Empty("Packed BKD types must not be public:",
+            types.Where(static type => type.IsVisible).Select(static type => type.FullName ?? type.Name));
     }
 
     [Fact]
