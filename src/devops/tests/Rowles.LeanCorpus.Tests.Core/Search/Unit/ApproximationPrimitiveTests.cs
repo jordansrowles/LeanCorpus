@@ -213,6 +213,27 @@ public sealed class ApproximationPrimitiveTests
         }
     }
 
+    [Theory(DisplayName = "HLL++: Merging small and large sketches gives the registers of the whole")]
+    [InlineData(50_000, 500)]
+    [InlineData(500, 50_000)]
+    [InlineData(50_000, 50_000)]
+    [InlineData(500, 500)]
+    public void HyperLogLogPlusPlus_MergeKeepsEveryRegister(int leftCount, int rightCount)
+    {
+        var left = new HyperLogLogPlusPlus();
+        var right = new HyperLogLogPlusPlus();
+        var whole = new HyperLogLogPlusPlus();
+        for (ulong i = 0; i < (ulong)leftCount; i++) { left.AddHash(Mix(i)); whole.AddHash(Mix(i)); }
+        for (ulong i = 0; i < (ulong)rightCount; i++) { ulong hash = Mix(i + 1_000_000); right.AddHash(hash); whole.AddHash(hash); }
+        Assert.Equal(leftCount == 500, left.IsSparse);
+        Assert.Equal(rightCount == 500, right.IsSparse);
+
+        left.MergeFrom(right);
+
+        for (int i = 0; i < whole.RegisterCount; i++)
+            Assert.Equal(whole.GetRegisterForTesting(i), left.GetRegisterForTesting(i));
+    }
+
     private static void AssertMergeEquivalent(int precision, int leftCount, int rightCount)
     {
         var left = new HyperLogLogPlusPlus(precision);
