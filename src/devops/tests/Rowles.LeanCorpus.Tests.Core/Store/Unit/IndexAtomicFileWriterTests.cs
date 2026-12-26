@@ -39,6 +39,42 @@ public sealed class IndexAtomicFileWriterTests : IDisposable
         DirtyFileTracker.Forget(target);
     }
 
+    [Fact(DisplayName = "IndexAtomicFileWriter: Two writes of one file at the same time do not meet")]
+    public void Write_DuringAnotherWrite_IsPublishedOnItsOwn()
+    {
+        var target = Path.Combine(_directory, "segments_3");
+
+        IndexAtomicFileWriter.Write(target, durable: false, stream =>
+        {
+            stream.Write("outer"u8);
+            IndexAtomicFileWriter.Write(target, durable: false, static inner => inner.Write("inner"u8));
+            Assert.Equal("inner", File.ReadAllText(target));
+        });
+
+        Assert.Equal("outer", File.ReadAllText(target));
+        Assert.Equal([target], Directory.GetFiles(_directory));
+        DirtyFileTracker.Forget(target);
+    }
+
+    [Fact(DisplayName = "Unsaved files: A file written again while it is saved stays unsaved")]
+    public void MarkSynced_OfAnOlderVersion_KeepsTheFile()
+    {
+        var path = Path.Combine(_directory, "seg_0.pos");
+        File.WriteAllText(path, "first");
+        DirtyFileTracker.MarkWritten(path);
+        var first = Assert.Single(DirtyFileTracker.Snapshot(_directory, static _ => true));
+
+        File.WriteAllText(path, "second");
+        DirtyFileTracker.MarkWritten(path);
+        DirtyFileTracker.MarkSynced(first);
+
+        var second = Assert.Single(DirtyFileTracker.Snapshot(_directory, static _ => true));
+        Assert.Equal(first.Path, second.Path);
+        Assert.NotEqual(first.Version, second.Version);
+        DirtyFileTracker.MarkSynced(second);
+        Assert.Empty(DirtyFileTracker.Snapshot(_directory, static _ => true));
+    }
+
     /// <summary>Verifies an already-synchronised atomic publication does not remain dirty.</summary>
     [Fact(DisplayName = "IndexAtomicFileWriter: Durable Publication Clears Exact Dirty Version")]
     public void Write_DurablePublication_ClearsDirtyVersion()

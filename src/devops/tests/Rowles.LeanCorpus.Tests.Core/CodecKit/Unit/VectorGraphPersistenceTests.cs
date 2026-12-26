@@ -132,6 +132,14 @@ public sealed class VectorGraphPersistenceTests : IClassFixture<TestDirectoryFix
         Assert.True(VectorGraphBuilder.CanBuild(1_000_000, Config));
         Assert.False(VectorGraphBuilder.CanBuild(int.MaxValue / 4, new HnswBuildConfig { M = 16 }));
         Assert.False(VectorGraphBuilder.CanBuild(20_000_000, new HnswBuildConfig { M = 100 }));
+
+        // Each node takes its neighbours and one count.
+        var widest = new HnswBuildConfig { M0 = 200 };
+        int largest = Array.MaxLength / 201;
+        Assert.True(VectorGraphBuilder.CanBuild(largest, widest));
+        Assert.False(VectorGraphBuilder.CanBuild(largest + 1, widest));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            VectorGraphBuilder.Build(new ArrayVectorSource([[1f, 0f]]), new int[largest + 1], widest, seed: 1, normalised: true));
     }
 
     [Fact(DisplayName = "Scratch: Large Graphs Borrow From Their Own Pool")]
