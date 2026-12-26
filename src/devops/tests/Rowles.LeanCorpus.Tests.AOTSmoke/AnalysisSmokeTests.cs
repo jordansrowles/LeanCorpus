@@ -32,9 +32,7 @@ public class AnalysisSmokeTests
         Assert.Equal("e", Assert.Single(sink.Tokens).Text);
     }
 
-    // =========================================================================
-    // Tokeniser smoke
-    // =========================================================================
+    #region Tokeniser smoke
 
     [Fact]
     public void IcuTokeniser_Parameterless()
@@ -331,9 +329,9 @@ public class AnalysisSmokeTests
         Assert.Equal("", sink.Words);
     }
 
-    // =========================================================================
-    // Filter smoke
-    // =========================================================================
+    #endregion
+
+    #region Filter smoke
 
     [Fact]
     public void PatternReplaceFilter_Regex()
@@ -663,9 +661,9 @@ public class AnalysisSmokeTests
         Assert.Equal(["hello", "world"], caching.Tokens.Select(static token => token.Text));
     }
 
-    // =========================================================================
-    // Stemmer smoke
-    // =========================================================================
+    #endregion
+
+    #region Stemmer smoke
 
     [Fact]
     public void KStemLexicon_FromWords()
@@ -703,9 +701,9 @@ public class AnalysisSmokeTests
         Assert.Equal("run", sink.Words);
     }
 
-    // =========================================================================
-    // Analyser factory smoke
-    // =========================================================================
+    #endregion
+
+    #region Analyser factory smoke
 
     [Fact]
     public void AnalyserFactory_CreatesAllSupportedLanguages()
@@ -725,9 +723,9 @@ public class AnalysisSmokeTests
         }
     }
 
-    // =========================================================================
-    // Custom analyser smoke
-    // =========================================================================
+    #endregion
+
+    #region Custom analyser smoke
 
     [Fact]
     public void StandardAnalyser()
@@ -816,9 +814,9 @@ public class AnalysisSmokeTests
         Assert.Equal("hello|world|testing|icu|tokenisation", sink.Words);
     }
 
-    // =========================================================================
-    // JsonDocumentMapper smoke
-    // =========================================================================
+    #endregion
+
+    #region JsonDocumentMapper smoke
 
     [Fact]
     public void JsonMapper_FromJsonString_Flat()
@@ -872,9 +870,9 @@ public class AnalysisSmokeTests
         Assert.Throws<InvalidOperationException>(() => JsonDocumentMapper.FromJson(jsonDoc.RootElement, new JsonMappingOptions { MaxDepth = 1 }));
     }
 
-    // =========================================================================
-    // Telemetry smoke
-    // =========================================================================
+    #endregion
+
+    #region Telemetry smoke
 
     [Fact]
     public void NullMetricsCollector_AllOpsAreNoOps()
@@ -961,9 +959,9 @@ public class AnalysisSmokeTests
         public void Dispose() => Meter.Dispose();
     }
 
-    // =========================================================================
-    // Source generator smoke
-    // =========================================================================
+    #endregion
+
+    #region Source generator smoke
 
     [Fact]
     public void SourceGen_CreateSchema()
@@ -1035,4 +1033,6 @@ public class AnalysisSmokeTests
             NumericField value => value.Value.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
             _ => field.GetType().Name,
         })];
+
+    #endregion
 }

@@ -34,7 +34,7 @@ public sealed class BoundaryAndStressTests : IClassFixture<TestDirectoryFixture>
         return path;
     }
 
-    // ── Empty field value ───────────────────────────────────────────────────
+    #region Empty field value
 
     /// <summary>
     /// Verifies the Empty Text Field: Index And Search No Crash Zero Hits scenario.
@@ -89,7 +89,9 @@ public sealed class BoundaryAndStressTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal([""], stored["tag"]);
     }
 
-    // ── Unicode / multi-byte UTF-8 stored fields ────────────────────────────
+    #endregion
+
+    #region Unicode / multi-byte UTF-8 stored fields
 
     /// <summary>
     /// Verifies the Unicode Stored Fields: Emoji Round Trips scenario.
@@ -170,7 +172,9 @@ public sealed class BoundaryAndStressTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(mixed, stored["greeting"][0]);
     }
 
-    // ── GetStoredFields out-of-range ────────────────────────────────────────
+    #endregion
+
+    #region GetStoredFields out-of-range
 
     /// <summary>
     /// Verifies the Get Stored Fields: Out Of Range Doc ID Returns Empty Or Throws scenario.
@@ -205,7 +209,9 @@ public sealed class BoundaryAndStressTests : IClassFixture<TestDirectoryFixture>
         }
     }
 
-    // ── Very long document (heap fallback paths) ────────────────────────────
+    #endregion
+
+    #region Very long document (heap fallback paths)
 
     /// <summary>
     /// Verifies the Very Long Document: 5000 Tokens Index And Search Correctly scenario.
@@ -244,7 +250,9 @@ public sealed class BoundaryAndStressTests : IClassFixture<TestDirectoryFixture>
         }
     }
 
-    // ── Concurrent readers ──────────────────────────────────────────────────
+    #endregion
+
+    #region Concurrent readers
 
     /// <summary>
     /// Verifies the Concurrent Readers: No Exception All Return Results scenario.
@@ -291,7 +299,9 @@ public sealed class BoundaryAndStressTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(200, hitCounts.Count);
     }
 
-    // ── IndexWriterConfig boundary values ───────────────────────────────────
+    #endregion
+
+    #region IndexWriterConfig boundary values
 
     /// <summary>
     /// Verifies the Index Writer Config: Max Buffered Docs 1 Flushes Every Doc scenario.
@@ -321,4 +331,6 @@ public sealed class BoundaryAndStressTests : IClassFixture<TestDirectoryFixture>
         Assert.All(searcher.GetSegmentReaders(), static reader => Assert.Equal(1, reader.MaxDoc));
         Assert.Equal(5, searcher.GetSegmentReaders().Count);
     }
+
+    #endregion
 }

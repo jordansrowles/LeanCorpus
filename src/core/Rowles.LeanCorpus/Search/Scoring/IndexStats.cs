@@ -105,7 +105,7 @@ public sealed class IndexStats
         return new IndexStats(totalDocCount, liveDocCount, avgFieldLengths, fieldDocCounts, fieldLengthSums);
     }
 
-    // --- Persistence ---
+    #region Persistence
 
     /// <summary>
     /// Serialises this <see cref="IndexStats"/> to a JSON file at the given path.
@@ -214,4 +214,6 @@ public sealed class IndexStats
     /// <summary>Builds the canonical stats file path for a given commit generation.</summary>
     public static string GetStatsPath(string directoryPath, int generation)
         => Path.Combine(directoryPath, $"stats_{generation}.json");
+
+    #endregion
 }

@@ -9,9 +9,7 @@ namespace Rowles.LeanCorpus.Tests.Core.Codecs.CodecKit.Primitives;
 [Area(TestArea.CodecKit)]
 public sealed class RemainingBytesCodecTests
 {
-    // ═══════════════════════════════════════════════════
-    //  Instance
-    // ═══════════════════════════════════════════════════
+    #region Instance
 
     [Fact(DisplayName = "RemainingBytesCodec: Instance is accessible and returns a RemainingBytesCodec")]
     public void Instance_IsAccessible()
@@ -27,9 +25,9 @@ public sealed class RemainingBytesCodecTests
         Assert.Same(RemainingBytesCodec.Instance, RemainingBytesCodec.Instance);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Round-trip
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Round-trip
 
     [Fact(DisplayName = "RemainingBytesCodec: Round-trip arbitrary byte array")]
     public void RoundTrip_ArbitraryBytes()
@@ -78,9 +76,9 @@ public sealed class RemainingBytesCodecTests
         Assert.Equal(value, decoded);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Decode behaviour
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Decode behaviour
 
     [Fact(DisplayName = "RemainingBytesCodec: Decode on empty sequence returns empty array")]
     public void Decode_EmptySequence_ReturnsEmptyArray()
@@ -111,9 +109,9 @@ public sealed class RemainingBytesCodecTests
         }
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Encode behaviour
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Encode behaviour
 
     [Fact(DisplayName = "RemainingBytesCodec: Encode null writes empty span")]
     public void Encode_Null_WritesEmptySpan()
@@ -126,9 +124,9 @@ public sealed class RemainingBytesCodecTests
         Assert.Equal(0, buffer.WrittenCount);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Public API equivalence
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Public API equivalence
 
     [Fact(DisplayName = "RemainingBytesCodec: Codec.Decode and Codec.EncodeToArray work with Instance")]
     public void StaticApi_WorksWithInstance()
@@ -146,4 +144,6 @@ public sealed class RemainingBytesCodecTests
         byte[] encoded = Codec.EncodeToArray(RemainingBytesCodec.Instance, value);
         Assert.Equal(value.Length, encoded.Length);
     }
+
+    #endregion
 }

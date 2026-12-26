@@ -10,9 +10,7 @@ namespace Rowles.LeanCorpus.Tests.Core.Codecs.CodecKit.Codecs;
 [Area(TestArea.CodecKit)]
 public sealed class CodecExtensionsTests
 {
-    // ═══════════════════════════════════════════════════
-    //  Decode from byte[]
-    // ═══════════════════════════════════════════════════
+    #region Decode from byte[]
 
     [Fact(DisplayName = "CodecExtensions: Decode from byte[] extension works (round-trip with Int32LE)")]
     public void Decode_ByteArray_RoundTripInt32()
@@ -39,9 +37,9 @@ public sealed class CodecExtensionsTests
         Assert.Equal(value, decoded, 10);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Decode from ReadOnlySequence
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Decode from ReadOnlySequence
 
     [Fact(DisplayName = "CodecExtensions: Decode from ReadOnlySequence extension works")]
     public void Decode_ReadOnlySequence_RoundTripInt32()
@@ -62,9 +60,9 @@ public sealed class CodecExtensionsTests
         Assert.Equal(0x12345678, decoded);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  EncodeToArray
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region EncodeToArray
 
     [Fact(DisplayName = "CodecExtensions: EncodeToArray extension works")]
     public void EncodeToArray_RoundTrip()
@@ -94,9 +92,9 @@ public sealed class CodecExtensionsTests
         Assert.Equal(value, decoded, 10);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Equivalence with static Codec methods
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Equivalence with static Codec methods
 
     [Fact(DisplayName = "CodecExtensions: Decode from byte[] is equivalent to Codec.Decode static method")]
     public void Decode_ByteArray_EquivalentToStatic()
@@ -133,9 +131,9 @@ public sealed class CodecExtensionsTests
         Assert.Equal(viaStatic, viaExtension);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Explicit options and registry parameters
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Explicit options and registry parameters
 
     [Fact(DisplayName = "CodecExtensions: Decode from byte[] with explicit options parameter works")]
     public void Decode_ByteArray_WithOptions()
@@ -174,9 +172,9 @@ public sealed class CodecExtensionsTests
         Assert.Equal([3], seen);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Error cases
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Error cases
 
     [Fact(DisplayName = "CodecExtensions: Decode empty array with Int32LE throws InsufficientDataException")]
     public void Decode_EmptyArray_ThrowsInsufficientData()
@@ -197,9 +195,9 @@ public sealed class CodecExtensionsTests
         Assert.Throws<InsufficientDataException>(() => Codec.Int32LE.Decode(seq));
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Multiple codec types
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Multiple codec types
 
     [Fact(DisplayName = "CodecExtensions: Works with Bool codec via all three extension methods")]
     public void AllMethods_Bool()
@@ -260,4 +258,6 @@ public sealed class CodecExtensionsTests
             Codec.UInt8.Encode(value, writer, context);
         }
     }
+
+    #endregion
 }

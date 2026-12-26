@@ -41,7 +41,7 @@ public sealed class SearcherManagerGapsTests : IDisposable
         return mmap;
     }
 
-    // ── UsingSearcher exception safety ────────────────────────────────────────
+    #region UsingSearcher exception safety
 
     [Fact(DisplayName = "SearcherManager: UsingSearcher Releases On Exception")]
     public void UsingSearcher_ReleasesOnException()
@@ -58,7 +58,9 @@ public sealed class SearcherManagerGapsTests : IDisposable
         Assert.NotNull(lease.Searcher);
     }
 
-    // ── MaybeRefreshAsync cancellation ────────────────────────────────────────
+    #endregion
+
+    #region MaybeRefreshAsync cancellation
 
     [Fact(DisplayName = "SearcherManager: MaybeRefreshAsync With Pre-Cancelled Token Throws")]
     public async Task MaybeRefreshAsync_PreCancelledToken_ThrowsOperationCancelled()
@@ -73,7 +75,9 @@ public sealed class SearcherManagerGapsTests : IDisposable
             () => mgr.MaybeRefreshAsync(cts.Token));
     }
 
-    // ── Disposed manager guards ───────────────────────────────────────────────
+    #endregion
+
+    #region Disposed manager guards
 
     [Fact(DisplayName = "SearcherManager: AcquireLease After Dispose Throws ObjectDisposed")]
     public void AcquireLease_AfterDispose_Throws()
@@ -93,7 +97,9 @@ public sealed class SearcherManagerGapsTests : IDisposable
         Assert.Throws<ObjectDisposedException>(() => mgr.MaybeRefresh());
     }
 
-    // ── Acquire / Release ─────────────────────────────────────────────────────
+    #endregion
+
+    #region Acquire / Release
 
     [Fact(DisplayName = "SearcherManager: Acquire And Release Works")]
     public void Acquire_And_Release_Works()
@@ -126,7 +132,9 @@ public sealed class SearcherManagerGapsTests : IDisposable
         Assert.Equal(1, mgr.UsingSearcher(static searcher => searcher.Search(new TermQuery("body", "doc"), 10).TotalHits));
     }
 
-    // ── LastRefreshError / LastRefreshErrorAt / ConsecutiveRefreshFailures ────
+    #endregion
+
+    #region LastRefreshError / LastRefreshErrorAt / ConsecutiveRefreshFailures
 
     [Fact(DisplayName = "SearcherManager: LastRefreshError is initially null")]
     public void LastRefreshError_InitiallyNull()
@@ -155,7 +163,9 @@ public sealed class SearcherManagerGapsTests : IDisposable
         Assert.Equal(0, mgr.ConsecutiveRefreshFailures);
     }
 
-    // ── Refresh failure recording ─────────────────────────────────────────────
+    #endregion
+
+    #region Refresh failure recording
 
     [Fact(DisplayName = "SearcherManager: LastRefreshError is non-null after corrupt commit")]
     public void LastRefreshError_AfterCorruptCommit_IsNonNull()
@@ -231,7 +241,9 @@ public sealed class SearcherManagerGapsTests : IDisposable
         Assert.Equal(1, calls);
     }
 
-    // ── Recovery after corruption ─────────────────────────────────────────────
+    #endregion
+
+    #region Recovery after corruption
 
     [Fact(DisplayName = "SearcherManager: ConsecutiveRefreshFailures resets after successful refresh")]
     public void ConsecutiveRefreshFailures_ResetsAfterRecovery()
@@ -256,7 +268,10 @@ public sealed class SearcherManagerGapsTests : IDisposable
         Assert.True(mgr.MaybeRefresh()); // succeeds → counter resets to 0
         Assert.Equal(0, mgr.ConsecutiveRefreshFailures);
     }
-    // ── Exception handling: transient caught, fatal propagated ─────────────────
+
+    #endregion
+
+    #region Exception handling: transient caught, fatal propagated
 
     [Fact(DisplayName = "SearcherManager: Non-transient exception propagates through MaybeRefresh")]
     public void MaybeRefresh_NonTransientException_Propagates()
@@ -274,8 +289,9 @@ public sealed class SearcherManagerGapsTests : IDisposable
         Assert.Throws<NullReferenceException>(() => mgr.MaybeRefresh());
     }
 
+    #endregion
 
-    // ── Helpers ───────────────────────────────────────────────────────────────
+    #region Helpers
 
     private static void CorruptAllCommitFiles(string directoryPath)
     {
@@ -295,4 +311,6 @@ public sealed class SearcherManagerGapsTests : IDisposable
         writer.AddDocument(doc);
         writer.Commit();
     }
+
+    #endregion
 }

@@ -34,7 +34,8 @@ public sealed partial class IndexWriter : IDisposable
     private readonly Dictionary<string, int> _vectorDimensions = new(StringComparer.Ordinal);
     private readonly HashSet<string> _documentVectorFields = new(StringComparer.Ordinal);
 
-    // --- Commit state ---
+    #region Commit state
+
     private long _nextSequenceNumber;
     private int _nextSegmentOrdinal;
     private int _publishedGeneration;
@@ -53,7 +54,9 @@ public sealed partial class IndexWriter : IDisposable
     private readonly SegmentDeleteFilters _segmentDeleteFilters = new();
     private readonly Dictionary<string, int> _fieldOrdinals = new(StringComparer.Ordinal);
 
-    // --- Backpressure state ---
+    #endregion
+
+    // Backpressure state
     private SemaphoreSlim? _backpressureSemaphore;
     private SemaphoreSlim? _blockAdmissionGate;
     private int _flushElection;
@@ -61,7 +64,8 @@ public sealed partial class IndexWriter : IDisposable
     private long _activeDwptBytes;
     private long _pendingFlushBytes;
 
-    // --- Merge state ---
+    #region Merge state
+
     private Task? _mergeTask;
     private readonly List<Task> _mergeTasks = [];
     private readonly HashSet<string> _reservedMergeSegments = new(StringComparer.Ordinal);
@@ -73,17 +77,20 @@ public sealed partial class IndexWriter : IDisposable
     private readonly Lock _mergeLock = new();
     private readonly Lock _mergeIoLock = new();
 
-    // --- Snapshot state ---
+    #endregion
+
+    // Snapshot state
     private readonly List<IndexSnapshot> _heldSnapshots = [];
 
-    // --- DWPT state ---
+    // DWPT state
     private DocumentsWriterPerThread[]? _dwptPool;
 
-    // --- Detached flush state ---
+    // Detached flush state
     private readonly FlushCoordinator _flushCoordinator;
     private int _activeFlushCount;
 
-    // --- Async write channel ---
+    #region Async write channel
+
     private readonly Lock _asyncWriteLock = new();
     private Channel<AsyncWriteCommand>? _asyncWriteChannel;
     private Task? _asyncWriteConsumer;
@@ -1040,7 +1047,10 @@ public sealed partial class IndexWriter : IDisposable
         return bytes;
     }
 
-    // --- Async write channel types and consumer ---
+    #endregion
+
+    #region Async write channel types and consumer
+
     private enum AsyncWriteKind { Single, Batch, ConcurrentBatch, Block }
     private readonly record struct AsyncWriteCommand(
         object Payload, AsyncWriteKind Kind, TaskCompletionSource Tcs)
@@ -1300,7 +1310,10 @@ public sealed partial class IndexWriter : IDisposable
     internal Lock MergeLock => _mergeLock;
     internal Lock MergeIoLock => _mergeIoLock;
 
-    // --- Internal accessors for mutable scalars (managers need ref access) ---
+    #endregion
+
+    #region Internal accessors for mutable scalars (managers need ref access)
+
     internal ref long NextSequenceNumberMut => ref _nextSequenceNumber;
     /// <summary>
     /// Reserves one globally unique segment ordinal. Every segment-producing
@@ -1411,4 +1424,6 @@ public sealed partial class IndexWriter : IDisposable
     }
     internal FlushCoordinator FlushCoordinator => _flushCoordinator;
     internal ref int ActiveFlushCount => ref _activeFlushCount;
+
+    #endregion
 }

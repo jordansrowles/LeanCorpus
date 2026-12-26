@@ -29,15 +29,14 @@ public sealed class NativeMethodsTests : IDisposable
         TestDirectoryFixture.TryDeleteDirectory(_dir);
     }
 
-    // ── Constants ──
-
+    // Constants
     [Fact(DisplayName = "NativeMethods: POSIX_FADV_DONTNEED equals 4")]
     public void PosixFadvDontneed_Equals4()
     {
         Assert.Equal(4, NativeMethods.POSIX_FADV_DONTNEED);
     }
 
-    // ── Struct layout ──
+    #region Struct layout
 
     [Fact(DisplayName = "NativeMethods: WIN32_MEMORY_RANGE_ENTRY has Sequential layout")]
     public void Win32MemoryRangeEntry_HasSequentialLayout()
@@ -80,7 +79,9 @@ public sealed class NativeMethodsTests : IDisposable
         Assert.Equal(4096, ((nint*)&entry)[1]);
     }
 
-    // ── P/Invoke signatures ──
+    #endregion
+
+    #region P/Invoke signatures
 
     [Fact(DisplayName = "NativeMethods: PrefetchVirtualMemory has correct signature and attributes")]
     public void PrefetchVirtualMemory_HasCorrectSignature()
@@ -148,7 +149,9 @@ public sealed class NativeMethodsTests : IDisposable
         AssertLibraryImport(method, "libc", setLastError: false);
     }
 
-    // ── Live-fire calls (platform-gated) ──
+    #endregion
+
+    #region Live-fire calls (platform-gated)
 
     [Fact(DisplayName = "NativeMethods: GetCurrentProcess returns non-zero on Windows")]
     public unsafe void GetCurrentProcess_ReturnsNonZeroOnWindows()
@@ -196,7 +199,9 @@ public sealed class NativeMethodsTests : IDisposable
         Assert.Equal(9, result); // EBADF
     }
 
-    // ── Integration via IndexInput.Prefetch ──
+    #endregion
+
+    #region Integration via IndexInput.Prefetch
 
     [Fact(DisplayName = "NativeMethods: IndexInput.Prefetch on small file does not throw")]
     public void IndexInput_PrefetchOnSmallFileDoesNotThrow()
@@ -217,7 +222,9 @@ public sealed class NativeMethodsTests : IDisposable
         input.Dispose();
     }
 
-    // ── Helpers ──
+    #endregion
+
+    #region Helpers
 
     private static MethodInfo GetStaticMethod(string name)
     {
@@ -234,4 +241,6 @@ public sealed class NativeMethodsTests : IDisposable
         if (setLastError.HasValue)
             Assert.Equal(setLastError.Value, attr.SetLastError);
     }
+
+    #endregion
 }

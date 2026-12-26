@@ -7,7 +7,7 @@ namespace Rowles.LeanCorpus.Tests.Core.Document;
 [Area(TestArea.Document)]
 public sealed class StoredFieldTests
 {
-    // ── string overload ──────────────────────────────────────────────────────
+    #region string overload
 
     /// <summary>
     /// Verifies the String Constructor: Sets Name And Value scenario.
@@ -41,7 +41,9 @@ public sealed class StoredFieldTests
         Assert.Equal(FieldType.Stored, f.FieldType);
     }
 
-    // ── int overload ─────────────────────────────────────────────────────────
+    #endregion
+
+    #region int overload
 
     /// <summary>
     /// Verifies the Int Constructor: Stores Formatted Value scenario.
@@ -76,7 +78,9 @@ public sealed class StoredFieldTests
         Assert.Equal("0", f.Value);
     }
 
-    // ── long overload ────────────────────────────────────────────────────────
+    #endregion
+
+    #region long overload
 
     /// <summary>
     /// Verifies the Long Constructor: Stores Formatted Value scenario.
@@ -101,7 +105,9 @@ public sealed class StoredFieldTests
         Assert.Equal(long.MinValue.ToString(), f.Value);
     }
 
-    // ── double overload ──────────────────────────────────────────────────────
+    #endregion
+
+    #region double overload
 
     /// <summary>
     /// Verifies the Double Constructor: Stores Formatted Value scenario.
@@ -125,4 +131,6 @@ public sealed class StoredFieldTests
         var f = new StoredField("val", 0.0);
         Assert.Equal("0", f.Value);
     }
+
+    #endregion
 }

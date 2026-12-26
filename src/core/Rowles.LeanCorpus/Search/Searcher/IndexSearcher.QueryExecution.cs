@@ -1316,7 +1316,7 @@ public sealed partial class IndexSearcher
         return true;
     }
 
-    // --- Should-only WAND for block-max skipping ---
+    #region Should-only WAND for block-max skipping
 
     private void ExecuteShouldOnlyWand(
         PostingsEnum[] shouldEnums,
@@ -1359,7 +1359,9 @@ public sealed partial class IndexSearcher
     /// <summary>How many postings blocks block-max WAND has skipped for this searcher.</summary>
     internal long BlockMaxWandBlocksSkipped => Interlocked.Read(ref _blockMaxWandBlocksSkipped);
 
-    // --- Should-only heap merge for large clause counts (MoreLikeThis, etc.) ---
+    #endregion
+
+    #region Should-only heap merge for large clause counts (MoreLikeThis, etc.)
 
     private void ExecuteShouldOnlyHeap(
         PostingsEnum[] se, ReadOnlyMemory<int>?[] sfl, float[]?[] sfb,
@@ -1433,7 +1435,9 @@ public sealed partial class IndexSearcher
         }
     }
 
-    // --- Binary min-heap helpers ---
+    #endregion
+
+    #region Binary min-heap helpers
 
     private static void SiftUp(Span<int> heapDocs, Span<int> heapIdx, int idx)
     {
@@ -1492,4 +1496,6 @@ public sealed partial class IndexSearcher
         SiftUp(heapDocs, heapIdx, heapSize);
         heapSize++;
     }
+
+    #endregion
 }

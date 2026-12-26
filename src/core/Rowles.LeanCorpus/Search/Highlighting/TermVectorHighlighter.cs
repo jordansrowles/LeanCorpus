@@ -98,7 +98,7 @@ public sealed class TermVectorHighlighter : IHighlighter
         return GetBestFragment(text, fieldQuery, termVectors, maxSnippetLength);
     }
 
-    // -- Step 1: Collect matches from term vectors --
+    #region Step 1: Collect matches from term vectors
 
     private static List<(int Start, int End)> CollectMatches(
         string text,
@@ -153,7 +153,9 @@ public sealed class TermVectorHighlighter : IHighlighter
         return matches;
     }
 
-    // -- Step 2: Find the phrases --
+    #endregion
+
+    #region Step 2: Find the phrases
 
     /// <summary>The positions at which each phrase term is part of a whole phrase.</summary>
     private static Dictionary<string, HashSet<int>> FindPhrasePositions(
@@ -296,7 +298,9 @@ public sealed class TermVectorHighlighter : IHighlighter
         }
     }
 
-    // -- Step 3: Boundary scan --
+    #endregion
+
+    #region Step 3: Boundary scan
 
     /// <summary>Finds where sentences and paragraphs break.</summary>
     private static List<int> ScanBoundaries(string text)
@@ -320,7 +324,9 @@ public sealed class TermVectorHighlighter : IHighlighter
         return boundaries;
     }
 
-    // -- Step 4: Score windows --
+    #endregion
+
+    #region Step 4: Score windows
 
     private static (int Start, int End) ScoreWindows(
         string text,
@@ -384,8 +390,9 @@ public sealed class TermVectorHighlighter : IHighlighter
         return best;
     }
 
-    // -- helpers --
+    #endregion
 
+    // Helpers
     /// <summary>A word that can stand at one place of a phrase, and where that puts the start of the phrase.</summary>
     // More than any slop, and small enough to add up.
     private const long Unreachable = 1L << 40;

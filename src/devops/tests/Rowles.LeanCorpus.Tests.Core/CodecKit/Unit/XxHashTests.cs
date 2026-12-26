@@ -11,7 +11,8 @@ namespace Rowles.LeanCorpus.Tests.Core.Codecs;
 [Area(TestArea.CodecKit)]
 public class XxHashTests
 {
-    // ─── Test vectors from the xxHash specification ─────────────
+    #region Test vectors from the xxHash specification
+
     // Source: https://github.com/Cyan4973/xxHash/blob/dev/doc/xxhash_spec.md
 
     public static TheoryData<string, uint> XxHash32Vectors => new()
@@ -36,7 +37,9 @@ public class XxHashTests
         { "12345678901234567890123456789012345678901234567890123456789012345678901234567890", 0xE04A477F19EE145Dul },
     };
 
-    // ─── XXH32 direct ───────────────────────────────────────────
+    #endregion
+
+    #region XXH32 direct
 
     [Theory(DisplayName = "XxHash32.Compute matches spec test vectors")]
     [MemberData(nameof(XxHash32Vectors))]
@@ -70,7 +73,9 @@ public class XxHashTests
     [Fact(DisplayName = "XxHash32 stripe boundary (16 bytes)")]
     public void XxHash32_StripeExact() => Assert.Equal(0x03BF5152u, XxHash32.Compute("1234567890123456"u8));
 
-    // ─── XXH64 direct ───────────────────────────────────────────
+    #endregion
+
+    #region XXH64 direct
 
     [Theory(DisplayName = "XxHash64.Compute matches spec test vectors")]
     [MemberData(nameof(XxHash64Vectors))]
@@ -95,7 +100,9 @@ public class XxHashTests
     [Fact(DisplayName = "XxHash64 empty input")]
     public void XxHash64_Empty() => Assert.Equal(0xEF46DB3751D8E999ul, XxHash64.Compute([]));
 
-    // ─── Cross-consistency: XXH32 output matches own bytes ──────
+    #endregion
+
+    #region Cross-consistency: XXH32 output matches own bytes
 
     [Theory(DisplayName = "XxHash32 round-trip: hash → LE bytes → hash")]
     [MemberData(nameof(XxHash32Vectors))]
@@ -148,7 +155,9 @@ public class XxHashTests
         }
     }
 
-    // ─── Provider integration ──────────────────────────────────
+    #endregion
+
+    #region Provider integration
 
     [Fact(DisplayName = "XxHash32 provider registered and returns 4-byte checksums")]
     public void XxHash32_Provider_Registered()
@@ -180,7 +189,9 @@ public class XxHashTests
         => Assert.Equal([0x99, 0x09, 0x77, 0xAD, 0xF5, 0x2C, 0xBC, 0x44],
             CodecRegistry.Default.GetChecksumProvider(ChecksumAlgorithms.XxHash64).Compute(new ReadOnlySequence<byte>("abc"u8.ToArray())));
 
-    // ─── Multi-segment (provider path) ──────────────────────────
+    #endregion
+
+    #region Multi-segment (provider path)
 
     [Fact(DisplayName = "XxHash32 provider: single vs multi-segment produce identical output")]
     public void XxHash32_Provider_SingleVsMultiSegment()
@@ -213,7 +224,9 @@ public class XxHashTests
         }
     }
 
-    // ─── Verify ─────────────────────────────────────────────────
+    #endregion
+
+    #region Verify
 
     [Fact(DisplayName = "XxHash32 provider.Verify returns true for correct checksum")]
     public void XxHash32_Provider_Verify_True()
@@ -263,7 +276,9 @@ public class XxHashTests
         Assert.False(provider.Verify(new ReadOnlySequence<byte>(data), new byte[8]));
     }
 
-    // ─── Determinism ────────────────────────────────────────────
+    #endregion
+
+    #region Determinism
 
     [Fact(DisplayName = "XxHash32 is deterministic across repeated calls")]
     public void XxHash32_Deterministic()
@@ -283,7 +298,9 @@ public class XxHashTests
         Assert.Equal(h1, h2);
     }
 
-    // ─── All-zero and all-0xFF payloads ─────────────────────────
+    #endregion
+
+    #region All-zero and all-0xFF payloads
 
     [Fact(DisplayName = "XxHash32 all-zero payload matches the reference value")]
     public void XxHash32_AllZero()
@@ -313,7 +330,9 @@ public class XxHashTests
         Assert.Equal(0x07E978883FE453A5ul, XxHash64.Compute(d));
     }
 
-    // ─── Thread safety for providers ────────────────────────────
+    #endregion
+
+    #region Thread safety for providers
 
     [Fact(DisplayName = "XxHash32 provider is thread-safe")]
     public void XxHash32_Provider_ThreadSafe()
@@ -349,7 +368,9 @@ public class XxHashTests
             Assert.Equal(expected[i % inputs.Length], provider.Compute(inputs[i % inputs.Length])));
     }
 
-    // ─── Helpers ─────────────────────────────────────────────────
+    #endregion
+
+    #region Helpers
 
     private static ReadOnlySequence<byte> MultiSegment(byte[] data, int chunkSize)
     {
@@ -376,4 +397,6 @@ public class XxHashTests
             return seg;
         }
     }
+
+    #endregion
 }

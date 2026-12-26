@@ -74,7 +74,7 @@ public sealed class SegmentReaderPatternTests: IDisposable
         }
     }
 
-    // ── Phase 5: Integration coverage ─────────────────────────────────────
+    #region Integration coverage
 
     [Fact(DisplayName = "SegmentReader: GetFuzzyMatches Returns Terms Within Edit Distance")]
     public void GetFuzzyMatches_ReturnsTermsWithinEditDistance()
@@ -141,4 +141,6 @@ public sealed class SegmentReaderPatternTests: IDisposable
             Assert.DoesNotContain(matches, m => m.Term.EndsWith("elderberry", StringComparison.Ordinal));
         }
     }
+
+    #endregion
 }

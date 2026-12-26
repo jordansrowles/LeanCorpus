@@ -394,7 +394,7 @@ public sealed partial class IndexSearcher
         return (results, sideCollector.GetResults());
     }
 
-    // --- Aggregations ---
+    #region Aggregations
 
     /// <summary>
     /// Executes a search query and computes numeric aggregations over matching documents.
@@ -440,7 +440,9 @@ public sealed partial class IndexSearcher
         return (results, sideCollector.GetResults(cancellationToken));
     }
 
-    // --- Result Collapsing ---
+    #endregion
+
+    #region Result Collapsing
 
     /// <summary>
     /// Executes a search and collapses results so only the best document per unique field value is returned.
@@ -479,7 +481,9 @@ public sealed partial class IndexSearcher
         return 0;
     }
 
-    // --- MoreLikeThis ---
+    #endregion
+
+    #region MoreLikeThis
 
     /// <summary>
     /// Convenience API: finds documents similar to the given document.
@@ -709,7 +713,9 @@ public sealed partial class IndexSearcher
         }
     }
 
-    // --- Side collectors (Phase 1a) ---
+    #endregion
+
+    #region Side collectors
 
     private sealed class AggregationSideCollector : ISideCollector
     {
@@ -1541,4 +1547,6 @@ public sealed partial class IndexSearcher
         /// <summary>Where each segment's columns are in the ordinal map, or -1 when a column is not read.</summary>
         private sealed record FlatFacetOrdinalPlan(OrdinalMap OrdinalMap, int[] SetSources, int[] SingleSources);
     }
+
+    #endregion
 }

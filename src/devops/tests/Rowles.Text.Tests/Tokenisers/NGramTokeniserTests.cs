@@ -97,7 +97,7 @@ public sealed class NGramTokeniserTests
         Assert.Equal(expected, fromEnum.Select(static token => (token.Text, token.StartOffset, token.EndOffset)));
     }
 
-    // ----- splitOnWhitespace = true -----
+    #region splitOnWhitespace = true
 
     /// <summary>
     /// Verifies that NGram with whitespace splitting does not produce cross-word grams.
@@ -213,4 +213,6 @@ public sealed class NGramTokeniserTests
             Tokens.Add(new Token(text.ToString(), startOffset, endOffset, type, positionIncrement, payload));
         }
     }
+
+    #endregion
 }

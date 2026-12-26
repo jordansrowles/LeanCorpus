@@ -115,7 +115,7 @@ public class IndexSmokeTests : IClassFixture<IndexSmokeFixture>
         Directory.CreateDirectory(indexPath);
         using var directory = new MMapDirectory(indexPath);
 
-        // --- Indexing ---
+        // Indexing
         using (var writer = new IndexWriter(directory, new IndexWriterConfig
         {
             CompressionPolicy = policy,
@@ -161,7 +161,7 @@ public class IndexSmokeTests : IClassFixture<IndexSmokeFixture>
                 SlowQueryLog = slowLog,
             });
 
-            // --- Core queries ---
+            // Core queries
             Assert.Equal(3, searcher.Search(new TermQuery("status", "active"), 10, TestContext.Current.CancellationToken).TotalHits);
             Assert.Equal(1, searcher.Search(new PhraseQuery("title", "native", "aot"), 10, TestContext.Current.CancellationToken).TotalHits);
             Assert.Equal(1, searcher.Search(new PrefixQuery("title", "nat"), 10, TestContext.Current.CancellationToken).TotalHits);
@@ -608,7 +608,7 @@ public class IndexSmokeTests : IClassFixture<IndexSmokeFixture>
                     $"span not query expected >=1 hit, got {result.TotalHits}");
             }
 
-            // --- Facets ---
+            // Facets
             {
                 var (results, facets) = searcher.SearchWithFacets(
                     new MatchAllDocsQuery(), 10, "category", "status");
@@ -641,13 +641,13 @@ public class IndexSmokeTests : IClassFixture<IndexSmokeFixture>
                     $"score sort returned {sorted.ScoreDocs.Length} doc(s), expected >=1.");
             }
 
-            // --- Collapse search ---
+            // Collapse search
             var collapsed = searcher.SearchWithCollapse(
                 new TermQuery("status", "active"), 10, new CollapseField("category"));
             Assert.True(collapsed.TotalHits == 2,
                 $"collapsed search returned {collapsed.TotalHits} group(s), expected 2.");
 
-            // --- Stored fields ---
+            // Stored fields
             var storedResult = searcher.Search(new TermQuery("id", "doc-1"), 1, TestContext.Current.CancellationToken);
             Assert.Equal(1, storedResult.TotalHits);
             var stored = searcher.GetStoredFields(storedResult.ScoreDocs[0].DocId);
@@ -667,7 +667,7 @@ public class IndexSmokeTests : IClassFixture<IndexSmokeFixture>
                     $"Highlighter snippet doesn't contain expected content: '{snippet}'");
             }
 
-            // --- LINQ queryable ---
+            // LINQ queryable
             var resolver = (string name) => name switch
             {
                 "Title"       => (IFieldDescriptor?)NativeSmokeFields.Title,
@@ -757,7 +757,7 @@ public class IndexSmokeTests : IClassFixture<IndexSmokeFixture>
                 $"Where+Select returned {projectedThenWhere.Count}, expected 1.");
         }
 
-        // --- Index backup ---
+        // Index backup
         {
             var backupPath = Path.Combine(rootPath, "backup-" + policy);
             Directory.CreateDirectory(backupPath);
@@ -767,7 +767,7 @@ public class IndexSmokeTests : IClassFixture<IndexSmokeFixture>
                 $"backup manifest has {manifest.Files.Count} files, expected >=1.");
         }
 
-        // --- Analytics export ---
+        // Analytics export
         using (var analyticsWriter = File.CreateText(analyticsPath))
             analytics.ExportJson(analyticsWriter);
 
@@ -775,9 +775,7 @@ public class IndexSmokeTests : IClassFixture<IndexSmokeFixture>
         Assert.True(new FileInfo(slowLogPath).Length > 0, "slow-query log was not written.");
     }
 
-    // =========================================================================
-    // Test data
-    // =========================================================================
+    #region Test data
 
     private static LeanDocument[] BuildDocuments()
     {
@@ -856,4 +854,6 @@ public class IndexSmokeTests : IClassFixture<IndexSmokeFixture>
         document.Add(new StringField("isPublished", isPublished ? "true" : "false", stored: true));
         return document;
     }
+
+    #endregion
 }

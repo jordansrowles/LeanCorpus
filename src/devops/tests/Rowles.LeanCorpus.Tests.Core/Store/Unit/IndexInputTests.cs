@@ -61,7 +61,7 @@ public sealed class IndexInputTests : IDisposable
         return buf;
     }
 
-    // ── Empty file ────────────────────────────────────────────────────────────
+    #region Empty file
 
     [Fact(DisplayName = "IndexInput: Empty File Has Length Zero")]
     public void EmptyFile_LengthIsZero()
@@ -80,7 +80,9 @@ public sealed class IndexInputTests : IDisposable
         Assert.Throws<EndOfStreamException>(() => input.ReadByte());
     }
 
-    // ── ReadByte ──────────────────────────────────────────────────────────────
+    #endregion
+
+    #region ReadByte
 
     [Fact(DisplayName = "IndexInput: ReadByte Returns Correct Value")]
     public void ReadByte_ReturnsValue()
@@ -113,7 +115,9 @@ public sealed class IndexInputTests : IDisposable
         Assert.Equal(0L, input.Position);
     }
 
-    // ── ReadBoolean ───────────────────────────────────────────────────────────
+    #endregion
+
+    #region ReadBoolean
 
     [Theory(DisplayName = "IndexInput: ReadBoolean Returns Correct Value")]
     [InlineData(0, false)]
@@ -126,7 +130,9 @@ public sealed class IndexInputTests : IDisposable
         Assert.Equal(expected, input.ReadBoolean());
     }
 
-    // ── ReadInt32 ─────────────────────────────────────────────────────────────
+    #endregion
+
+    #region ReadInt32
 
     [Fact(DisplayName = "IndexInput: ReadInt32 Decodes Little-Endian")]
     public void ReadInt32_DecodesLittleEndian()
@@ -156,7 +162,9 @@ public sealed class IndexInputTests : IDisposable
         Assert.Throws<EndOfStreamException>(() => input.ReadInt32());
     }
 
-    // ── ReadInt32Array ────────────────────────────────────────────────────────
+    #endregion
+
+    #region ReadInt32Array
 
     [Fact(DisplayName = "IndexInput: ReadInt32Array Reads Multiple Values")]
     public void ReadInt32Array_ReadsValues()
@@ -173,7 +181,9 @@ public sealed class IndexInputTests : IDisposable
         Assert.Equal([10, 20, 30], dest);
     }
 
-    // ── ReadInt64 ─────────────────────────────────────────────────────────────
+    #endregion
+
+    #region ReadInt64
 
     [Fact(DisplayName = "IndexInput: ReadInt64 Decodes Little-Endian")]
     public void ReadInt64_DecodesLittleEndian()
@@ -193,7 +203,9 @@ public sealed class IndexInputTests : IDisposable
         Assert.Equal(0L, input.Position);
     }
 
-    // ── ReadSingle ────────────────────────────────────────────────────────────
+    #endregion
+
+    #region ReadSingle
 
     [Fact(DisplayName = "IndexInput: ReadSingle Decodes Value")]
     public void ReadSingle_DecodesValue()
@@ -203,7 +215,9 @@ public sealed class IndexInputTests : IDisposable
         Assert.Equal(3.14f, input.ReadSingle(), 5);
     }
 
-    // ── ReadDouble ────────────────────────────────────────────────────────────
+    #endregion
+
+    #region ReadDouble
 
     [Fact(DisplayName = "IndexInput: ReadDouble Decodes Value")]
     public void ReadDouble_DecodesValue()
@@ -213,7 +227,9 @@ public sealed class IndexInputTests : IDisposable
         Assert.Equal(2.718281828, input.ReadDouble(), 9);
     }
 
-    // ── ReadBytes / ReadSpan ──────────────────────────────────────────────────
+    #endregion
+
+    #region ReadBytes / ReadSpan
 
     [Fact(DisplayName = "IndexInput: ReadBytes Returns Correct Bytes")]
     public void ReadBytes_ReturnsCorrectBytes()
@@ -242,7 +258,9 @@ public sealed class IndexInputTests : IDisposable
         Assert.Equal([5, 6], span.ToArray());
     }
 
-    // ── Seek / Position ───────────────────────────────────────────────────────
+    #endregion
+
+    #region Seek / Position
 
     [Fact(DisplayName = "IndexInput: Seek Changes Position")]
     public void Seek_ChangesPosition()
@@ -254,7 +272,9 @@ public sealed class IndexInputTests : IDisposable
         Assert.Equal(4, input.ReadByte());
     }
 
-    // ── VarInt ────────────────────────────────────────────────────────────────
+    #endregion
+
+    #region VarInt
 
     [Theory(DisplayName = "IndexInput: ReadVarInt Decodes Single-Byte Values")]
     [InlineData(0)]
@@ -296,7 +316,9 @@ public sealed class IndexInputTests : IDisposable
         }
     }
 
-    // ── ReadLengthPrefixedString ──────────────────────────────────────────────
+    #endregion
+
+    #region ReadLengthPrefixedString
 
     [Fact(DisplayName = "IndexInput: ReadLengthPrefixedString Decodes BinaryWriter String")]
     public void ReadLengthPrefixedString_DecodesString()
@@ -323,7 +345,9 @@ public sealed class IndexInputTests : IDisposable
         Assert.Equal(string.Empty, input.ReadLengthPrefixedString());
     }
 
-    // ── Dispose ───────────────────────────────────────────────────────────────
+    #endregion
+
+    #region Dispose
 
     [Fact(DisplayName = "IndexInput: Dispose Is Idempotent")]
     public void Dispose_IsIdempotent()
@@ -343,7 +367,9 @@ public sealed class IndexInputTests : IDisposable
         Assert.Throws<ObjectDisposedException>(() => input.ReadByte());
     }
 
-    // ── Prefetch ──────────────────────────────────────────────────────────────
+    #endregion
+
+    #region Prefetch
 
     [Fact(DisplayName = "IndexInput: Prefetch Does Not Throw")]
     public void Prefetch_DoesNotThrow()
@@ -352,4 +378,6 @@ public sealed class IndexInputTests : IDisposable
         using var input = new IndexInput(path);
         input.Prefetch(); // advisory only — must not throw
     }
+
+    #endregion
 }

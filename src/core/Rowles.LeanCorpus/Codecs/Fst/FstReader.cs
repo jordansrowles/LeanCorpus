@@ -246,7 +246,7 @@ public sealed class FstReader
             yield return hit;
     }
 
-    // -- internal traversal -------------------------------------------------
+    #region Internal traversal
 
     private IEnumerable<(byte[] Key, long Output)> EnumerateFromNode(long nodeAddr, byte[] prefix, long accumulatedOutput)
     {
@@ -386,7 +386,9 @@ public sealed class FstReader
         }
     }
 
-    // -- allocation-light outputs-only traversals -------------------------
+    #endregion
+
+    #region Allocation-light outputs-only traversals
 
     /// <summary>
     /// Collects all outputs whose key matches <paramref name="automaton"/> when applied to the
@@ -1268,4 +1270,6 @@ public sealed class FstReader
 
     private readonly record struct IntersectFrame(
         long NodeAddr, int ArcCursor, long AccumulatedOutput, int AutomatonState, int KeyLengthBeforeArc);
+
+    #endregion
 }

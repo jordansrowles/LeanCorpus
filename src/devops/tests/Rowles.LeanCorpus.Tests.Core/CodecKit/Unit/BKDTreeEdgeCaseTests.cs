@@ -34,7 +34,7 @@ public sealed class BKDTreeEdgeCaseTests : IClassFixture<TestDirectoryFixture>
         return path;
     }
 
-    // ── All same value ──────────────────────────────────────────────────────
+    #region All same value
 
     [Fact(DisplayName = "All Same Value: Range Query Finds All")]
     public void AllSameValue_RangeQueryFindsAll()
@@ -48,7 +48,9 @@ public sealed class BKDTreeEdgeCaseTests : IClassFixture<TestDirectoryFixture>
         searcher.AssertFinds(new RangeQuery("value", 40, 41.9));
     }
 
-    // ── Empty range ─────────────────────────────────────────────────────────
+    #endregion
+
+    #region Empty range
 
     [Fact(DisplayName = "Empty Range: Returns No Results")]
     public void EmptyRange_ReturnsNoResults()
@@ -89,7 +91,9 @@ public sealed class BKDTreeEdgeCaseTests : IClassFixture<TestDirectoryFixture>
         _output.WriteLine("✓ Range queries outside data range correctly return zero results");
     }
 
-    // ── Single point range ──────────────────────────────────────────────────
+    #endregion
+
+    #region Single point range
 
     [Fact(DisplayName = "Single Point Range: Finds Exact Match")]
     public void SinglePointRange_FindsExactMatch()
@@ -137,7 +141,9 @@ public sealed class BKDTreeEdgeCaseTests : IClassFixture<TestDirectoryFixture>
         _output.WriteLine("✓ Single-point range query works for exact matching");
     }
 
-    // ── Negative values ─────────────────────────────────────────────────────
+    #endregion
+
+    #region Negative values
 
     [Fact(DisplayName = "Negative Values: Handled Correctly")]
     public void NegativeValues_HandledCorrectly()
@@ -151,7 +157,9 @@ public sealed class BKDTreeEdgeCaseTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(["-20"], searcher.Stored(new RangeQuery("value", -100, -11), "value"));
     }
 
-    // ── Mixed precision values ──────────────────────────────────────────────
+    #endregion
+
+    #region Mixed precision values
 
     [Fact(DisplayName = "Mixed Precision Values: Range Query Correct")]
     public void MixedPrecisionValues_RangeQueryCorrect()
@@ -163,7 +171,9 @@ public sealed class BKDTreeEdgeCaseTests : IClassFixture<TestDirectoryFixture>
         searcher.AssertFinds(new RangeQuery("value", 10, 1000), 0, 2, 4);
     }
 
-    // ── Boundary inclusive behavior ─────────────────────────────────────────
+    #endregion
+
+    #region Inclusive boundaries
 
     [Fact(DisplayName = "Range Boundaries: Are Inclusive")]
     public void RangeBoundaries_AreInclusive()
@@ -225,4 +235,6 @@ public sealed class BKDTreeEdgeCaseTests : IClassFixture<TestDirectoryFixture>
 
         return new IndexSearcher(directory);
     }
+
+    #endregion
 }

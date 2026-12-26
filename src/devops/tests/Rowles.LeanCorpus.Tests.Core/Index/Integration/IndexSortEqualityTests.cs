@@ -7,7 +7,7 @@ namespace Rowles.LeanCorpus.Tests.Core.Index;
 [Area(TestArea.Index)]
 public sealed class IndexSortEqualityTests
 {
-    // ── Equals ───────────────────────────────────────────────────────────────
+    #region Equals
 
     /// <summary>
     /// Verifies the Equals: Same Fields Returns True scenario.
@@ -92,7 +92,9 @@ public sealed class IndexSortEqualityTests
         Assert.True(a.Equals(b));
     }
 
-    // ── GetHashCode ──────────────────────────────────────────────────────────
+    #endregion
+
+    #region GetHashCode
 
     /// <summary>
     /// Verifies the Get Hash Code: Equal Sorts Have Equal Hash Codes scenario.
@@ -117,7 +119,9 @@ public sealed class IndexSortEqualityTests
         Assert.True(distinct > 90, $"Only {distinct} of 100 sorts have their own hash code.");
     }
 
-    // ── ToString ─────────────────────────────────────────────────────────────
+    #endregion
+
+    #region ToString
 
     /// <summary>
     /// Verifies the To String: Contains Field Name scenario.
@@ -160,4 +164,6 @@ public sealed class IndexSortEqualityTests
         Assert.Equal("price:Numeric, name:String", str);
         Assert.Equal("price:Numeric DESC", new IndexSort(SortField.Numeric("price", descending: true)).ToString());
     }
+
+    #endregion
 }

@@ -4,7 +4,7 @@ using Rowles.LeanCorpus.Search.Highlighting;
 
 namespace Rowles.LeanCorpus.Tests.Core.Search.Highlighting;
 
-// -- FieldQuery tests --
+// FieldQuery tests
 
 [Category(TestCategory.Unit)]
 [Area(TestArea.Search)]
@@ -172,7 +172,7 @@ public sealed class FieldQueryTests
     }
 }
 
-// -- TermVectorHighlighter tests --
+// TermVectorHighlighter tests
 
 [Category(TestCategory.Unit)]
 [Area(TestArea.Search)]

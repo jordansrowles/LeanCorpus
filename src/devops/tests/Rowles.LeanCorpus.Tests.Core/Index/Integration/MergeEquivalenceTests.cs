@@ -92,7 +92,7 @@ public sealed class MergeEquivalenceTests : IClassFixture<TestDirectoryFixture>
 
     #endregion
 
-    // ---- deletions survive merge ----
+    #region Deletions survive merge
 
     /// <summary>
     /// Verifies the Deleted Documents: Are Still Excluded After Merge scenario.
@@ -293,6 +293,8 @@ public sealed class MergeEquivalenceTests : IClassFixture<TestDirectoryFixture>
         }
         return docs;
     }
+
+    #endregion
 
     #endregion
 }

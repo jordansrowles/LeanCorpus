@@ -9,19 +9,14 @@ namespace Rowles.LeanCorpus.Tests.Core.Codecs.CodecKit.Internal;
 [Area(TestArea.CodecKit)]
 public sealed class ConstantFieldDefinitionTests
 {
-    // ═══════════════════════════════════════════════════
-    //  Model for record-level tests
-    // ═══════════════════════════════════════════════════
-
+    // Model for record-level tests
     private sealed record TestRecord(int Value);
 
     private sealed record DoubleConstantRecord(int Value);
 
     private sealed record ValueOnlyRecord(int Value);
 
-    // ═══════════════════════════════════════════════════
-    //  IsConstant
-    // ═══════════════════════════════════════════════════
+    #region IsConstant
 
     [Fact(DisplayName = "ConstantFieldDefinition: IsConstant returns true")]
     public void IsConstant_ReturnsTrue()
@@ -41,10 +36,9 @@ public sealed class ConstantFieldDefinitionTests
         Assert.Equal(record, decoded);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Name property
-    // ═══════════════════════════════════════════════════
+    #endregion
 
+    // Name property
     [Fact(DisplayName = "ConstantFieldDefinition: Name returns the field name")]
     public void Name_ReturnsFieldName()
     {
@@ -53,9 +47,7 @@ public sealed class ConstantFieldDefinitionTests
         Assert.Equal("magicHeader", def.Name);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Decode behavior
-    // ═══════════════════════════════════════════════════
+    #region Decode behaviour
 
     [Fact(DisplayName = "ConstantFieldDefinition: Decode reads constant bytes and returns null")]
     public void Decode_ReadsConstantBytes_ReturnsNull()
@@ -86,9 +78,9 @@ public sealed class ConstantFieldDefinitionTests
         Assert.Equal(42, decoded.Value);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Encode behavior
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Encode behaviour
 
     [Fact(DisplayName = "ConstantFieldDefinition: Encode writes the constant bytes")]
     public void Encode_WritesConstantBytes()
@@ -106,9 +98,9 @@ public sealed class ConstantFieldDefinitionTests
         Assert.Equal(0x02, encoded[1]);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Encode + Decode round-trip: encoded bytes match constant value
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Encode + Decode round-trip: encoded bytes match constant value
 
     [Fact(DisplayName = "ConstantFieldDefinition: Encode + Decode round-trip preserves data")]
     public void EncodeDecode_RoundTrip_PreservesData()
@@ -132,9 +124,9 @@ public sealed class ConstantFieldDefinitionTests
         Assert.Equal(0xBE, encoded[3]);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Constant field used inside a RecordCodec (Build delegate)
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Constant field used inside a RecordCodec (Build delegate)
 
     [Fact(DisplayName = "ConstantFieldDefinition: Can be used inside a RecordCodec (not passed to Build delegate)")]
     public void InsideRecordCodec_NotPassedToBuildDelegate()
@@ -152,9 +144,9 @@ public sealed class ConstantFieldDefinitionTests
         Assert.Equal(42, result.Value);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Constant field does NOT appear in FieldValues after Build
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Constant field does NOT appear in FieldValues after Build
 
     [Fact(DisplayName = "ConstantFieldDefinition: Constant field does NOT appear in FieldValues after Build")]
     public void ConstantField_NotInFieldValues()
@@ -194,9 +186,9 @@ public sealed class ConstantFieldDefinitionTests
         Assert.Equal(7, result.Value);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Two constant fields in the same record
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Two constant fields in the same record
 
     [Fact(DisplayName = "ConstantFieldDefinition: Two constant fields can be in the same record")]
     public void TwoConstantFields_SameRecord()
@@ -244,9 +236,9 @@ public sealed class ConstantFieldDefinitionTests
         Assert.Equal(0x01, encoded[3]);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Constant field with padding
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Constant field with padding
 
     [Fact(DisplayName = "ConstantFieldDefinition: Padding constant writes and reads correctly")]
     public void PaddingConstant_WritesAndReads()
@@ -272,9 +264,9 @@ public sealed class ConstantFieldDefinitionTests
         Assert.ThrowsAny<CodecException>(() => Codec.Decode(codec, encoded));
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Constant field with skip
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Constant field with skip
 
     [Fact(DisplayName = "ConstantFieldDefinition: Skip constant advances reader without consuming bytes")]
     public void SkipConstant_AdvancesReader()
@@ -290,4 +282,6 @@ public sealed class ConstantFieldDefinitionTests
 
         Assert.Equal(42, decoded.Value);
     }
+
+    #endregion
 }

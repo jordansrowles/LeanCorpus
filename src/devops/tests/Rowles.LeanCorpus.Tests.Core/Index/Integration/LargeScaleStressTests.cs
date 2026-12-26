@@ -33,7 +33,7 @@ public sealed class LargeScaleStressTests : IClassFixture<TestDirectoryFixture>
         return path;
     }
 
-    // ── Index 100K documents ───────────────────────────────────────────────
+    #region Index 100K documents
 
     /// <summary>
     /// Verifies the Index 20 K Docs: All Searchable scenario.
@@ -72,7 +72,9 @@ public sealed class LargeScaleStressTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(Enumerable.Range(0, totalDocs), results.ScoreDocs.Select(hit => int.Parse(searcher.GetStoredFields(hit.DocId)["id"][0], System.Globalization.CultureInfo.InvariantCulture)).Order());
     }
 
-    // ── Merge after many small segments ────────────────────────────────────
+    #endregion
+
+    #region Merge after many small segments
 
     /// <summary>
     /// Verifies the Merge After Many Small Segments: Preserves All Docs scenario.
@@ -131,4 +133,6 @@ public sealed class LargeScaleStressTests : IClassFixture<TestDirectoryFixture>
         _output.WriteLine($"Sample doc id={sampleDoc["id"][0]}, sequence={sampleDoc["sequence"][0]}");
         _output.WriteLine("✓ All documents searchable after merge policy applied");
     }
+
+    #endregion
 }

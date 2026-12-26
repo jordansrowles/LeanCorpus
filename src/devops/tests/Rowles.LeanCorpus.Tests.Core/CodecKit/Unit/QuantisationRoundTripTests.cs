@@ -29,7 +29,7 @@ public sealed class QuantisationRoundTripTests : IClassFixture<TestDirectoryFixt
         frame.ValidateChecksum();
     }
 
-    // --------------- Historical Int8 scalar quantisation ---------------
+    #region Historical Int8 scalar quantisation
 
     [Theory(DisplayName = "Int8: New writes are rejected before output creation")]
     [InlineData(false)]
@@ -72,7 +72,9 @@ public sealed class QuantisationRoundTripTests : IClassFixture<TestDirectoryFixt
             Assert.InRange(MathF.Abs(decoded[component] - original[0].Span[component]), 0f, reader.Alpha * 0.51f);
     }
 
-    // --------------- BBQ binary quantisation ---------------
+    #endregion
+
+    #region BBQ binary quantisation
 
     [Fact(DisplayName = "BBQ: Random vectors round-trip with binary sign fidelity")]
     public void BBQ_RandomVectors_SignFidelity()
@@ -219,7 +221,9 @@ public sealed class QuantisationRoundTripTests : IClassFixture<TestDirectoryFixt
         }
     }
 
-    // --------------- Cross-type validation ---------------
+    #endregion
+
+    #region Cross-type validation
 
     [Fact(DisplayName = "Quantisation: New default output is Float32 and historical .vq remains readable")]
     public void DefaultConfig_WritesVecAndHistoricalVqRemainsReadable()
@@ -277,4 +281,6 @@ public sealed class QuantisationRoundTripTests : IClassFixture<TestDirectoryFixt
         Assert.Equal(canonical.ReadVector(0).ToArray(), reader.ReadVector(0).ToArray());
         Assert.All(reader.ReadVector(0).ToArray().Zip([-1f, 0f, 1f]), static pair => Assert.Equal(pair.Second, pair.First, 0.01f));
     }
+
+    #endregion
 }

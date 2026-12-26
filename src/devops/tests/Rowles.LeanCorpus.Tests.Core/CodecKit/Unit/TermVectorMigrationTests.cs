@@ -19,7 +19,7 @@ public sealed class TermVectorMigrationTests : IClassFixture<TestDirectoryFixtur
     {
         var basePath = Path.Combine(_fixture.Path, $"tv-migrate-{Guid.NewGuid():N}");
 
-        // ── Write v1 .tvd body ────────────────────────────────────────
+        // Write v1 .tvd body
         // Single document, one field "body", two terms: "hello" (pos 0), "world" (pos 1).
         // v1 format per term: [term][freq][posCount][positions][hasPayloads=0]
         var tvdBodyBuf = new ArrayBufferWriter<byte>(256);
@@ -45,7 +45,7 @@ public sealed class TermVectorMigrationTests : IClassFixture<TestDirectoryFixtur
 
         byte[] tvdBody = tvdBodyBuf.WrittenSpan.ToArray();
 
-        // ── Write v1 .tvx body ────────────────────────────────────────
+        // Write v1 .tvx body
         var tvxBodyBuf = new ArrayBufferWriter<byte>(64);
         // Offset of document 0 into .tvd body = 0
         long headerSize = 1 + VarIntSize(tvdBody.Length); // version byte + VarInt body length
@@ -53,11 +53,11 @@ public sealed class TermVectorMigrationTests : IClassFixture<TestDirectoryFixtur
         tvxBodyBuf.WriteInt64(headerSize + 0);             // offset of doc 0
         byte[] tvxBody = tvxBodyBuf.WrittenSpan.ToArray();
 
-        // ── Write files with v1 envelope ──────────────────────────────
+        // Write files with v1 envelope
         WriteV1Envelope(basePath + ".tvd", tvdBody);
         WriteV1Envelope(basePath + ".tvx", tvxBody);
 
-        // ── Read with v2-aware reader ─────────────────────────────────
+        // Read with v2-aware reader
         using var reader = TermVectorsReader.Open(basePath + ".tvd", basePath + ".tvx");
         var vectors = reader.GetTermVector(0);
 
@@ -115,7 +115,7 @@ public sealed class TermVectorMigrationTests : IClassFixture<TestDirectoryFixtur
         Assert.Equal([11], world.EndOffsets!);
     }
 
-    // ── helpers ───────────────────────────────────────────────────────
+    #region Helpers
 
     private static void WriteV1Envelope(string path, byte[] body)
     {
@@ -135,4 +135,6 @@ public sealed class TermVectorMigrationTests : IClassFixture<TestDirectoryFixtur
         }
         return size;
     }
+
+    #endregion
 }

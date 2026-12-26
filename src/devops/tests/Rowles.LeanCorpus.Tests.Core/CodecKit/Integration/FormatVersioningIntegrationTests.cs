@@ -73,9 +73,7 @@ public sealed class FormatVersioningIntegrationTests : IClassFixture<TestDirecto
             Assert.Equal(body, result.Body);
         }
     }
-    // ═══════════════════════════════════════════════════
-    //  Format round-trip
-    // ═══════════════════════════════════════════════════
+    #region Format round-trip
 
     [Fact(DisplayName = "All CodecFormats decode correctly with BinaryReader round-trip")]
     public void AllCodecFormats_BinaryReader_RoundTrip()
@@ -120,4 +118,6 @@ public sealed class FormatVersioningIntegrationTests : IClassFixture<TestDirecto
         }
         output.WriteByte((byte)zigzag);
     }
+
+    #endregion
 }

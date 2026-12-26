@@ -124,7 +124,7 @@ public class KStemmerParityBenchmarks
         return total;
     }
 
-    // --- Lucene.NET state ---
+    #region Lucene.NET state
 
     private Lucene.Net.Analysis.Analyzer _luceneAnalyser = null!;
 
@@ -147,4 +147,6 @@ public class KStemmerParityBenchmarks
             return _createComponents(fieldName, reader);
         }
     }
+
+    #endregion
 }

@@ -23,7 +23,7 @@ public sealed class StoredFieldCompressionTests
     private static readonly byte[] SampleData =
         System.Text.Encoding.UTF8.GetBytes("The quick brown fox jumps over the lazy dog.");
 
-    // ── None ──────────────────────────────────────────────────────────────────
+    #region None
 
     [Fact(DisplayName = "StoredFieldCompression: None Policy Round-Trips")]
     public void None_RoundTrips()
@@ -50,7 +50,9 @@ public sealed class StoredFieldCompressionTests
         Assert.Empty(restored);
     }
 
-    // ── Deflate ───────────────────────────────────────────────────────────────
+    #endregion
+
+    #region Deflate
 
     [Fact(DisplayName = "StoredFieldCompression: Deflate Policy Round-Trips")]
     public void Deflate_RoundTrips()
@@ -60,7 +62,9 @@ public sealed class StoredFieldCompressionTests
         Assert.Equal(SampleData, restored);
     }
 
-    // ── Lz4 ───────────────────────────────────────────────────────────────────
+    #endregion
+
+    #region Lz4
 
     [Fact(DisplayName = "StoredFieldCompression: Lz4 Policy Round-Trips")]
     public void Lz4_RoundTrips()
@@ -70,7 +74,9 @@ public sealed class StoredFieldCompressionTests
         Assert.Equal(SampleData, restored);
     }
 
-    // ── Zstandard ─────────────────────────────────────────────────────────────
+    #endregion
+
+    #region Zstandard
 
     [Fact(DisplayName = "StoredFieldCompression: Zstandard Policy Round-Trips")]
     public void Zstandard_RoundTrips()
@@ -80,7 +86,9 @@ public sealed class StoredFieldCompressionTests
         Assert.Equal(SampleData, restored);
     }
 
-    // ── Snappy ────────────────────────────────────────────────────────────────
+    #endregion
+
+    #region Snappy
 
     [Fact(DisplayName = "StoredFieldCompression: Snappy Policy Round-Trips")]
     public void Snappy_RoundTrips()
@@ -90,7 +98,9 @@ public sealed class StoredFieldCompressionTests
         Assert.Equal(SampleData, restored);
     }
 
-    // ── Brotli (legacy) ───────────────────────────────────────────────────────
+    #endregion
+
+    #region Brotli (legacy)
 
     [Fact(DisplayName = "StoredFieldCompression: Brotli Policy Round-Trips")]
     public void Brotli_RoundTrips()
@@ -100,7 +110,9 @@ public sealed class StoredFieldCompressionTests
         Assert.Equal(SampleData, restored);
     }
 
-    // ── Decompress: None shortcut for None policy only ────────────────────────
+    #endregion
+
+    #region Decompress: None shortcut for None policy only
 
     [Fact(DisplayName = "StoredFieldCompression: None Policy Shortcut On Empty Block")]
     public void Decompress_EmptyBlock_RoundTrips()
@@ -124,4 +136,6 @@ public sealed class StoredFieldCompressionTests
         Assert.Throws<InvalidDataException>(() =>
             StoredFieldCompression.Decompress([1], 2, FieldCompressionPolicy.None));
     }
+
+    #endregion
 }

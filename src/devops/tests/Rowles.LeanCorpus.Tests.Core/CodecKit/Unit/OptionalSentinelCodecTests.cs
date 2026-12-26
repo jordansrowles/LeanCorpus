@@ -121,10 +121,8 @@ public sealed class OptionalSentinelCodecTests
         Assert.Throws<InsufficientDataException>(() => Codec.Decode(codec, data));
     }
 
-    // ═══════════════════════════════════════════════════
     //  String inner with int sentinel — encode null produces
     //  just the sentinel bytes
-    // ═══════════════════════════════════════════════════
 
     [Fact(DisplayName = "OptionalSentinelCodec: String inner with int sentinel - encode null writes only absent sentinel")]
     public void StringInner_IntSentinel_Null_WritesOnlySentinel()
@@ -147,11 +145,9 @@ public sealed class OptionalSentinelCodecTests
         Assert.Equal("world", Codec.Decode(codec, encoded));
     }
 
-    // ═══════════════════════════════════════════════════
     //  Byte sentinel with int inner — can't exercise through
     //  ICodec<int?> due to value-type T? constraints, but we
     //  verify construction and sentinel equality
-    // ═══════════════════════════════════════════════════
 
     [Fact(DisplayName = "OptionalSentinelCodec: The first sentinel stands for no value, the second comes before a value")]
     public void ByteSentinel_IntInner_ConstructorStoresSentinels()

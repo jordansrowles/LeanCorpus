@@ -19,9 +19,7 @@ public sealed class IndexFileInspectorTests : IDisposable
             Directory.Delete(_dir, recursive: true);
     }
 
-    // -------------------------------------------------------------------------
-    // FindCommitFiles
-    // -------------------------------------------------------------------------
+    #region FindCommitFiles
 
     [Fact]
     public void FindCommitFiles_NonExistentDirectory_ReturnsEmptyList()
@@ -67,9 +65,9 @@ public sealed class IndexFileInspectorTests : IDisposable
         Assert.Equal([3, 2, 1], result.Select(static r => r.Generation));
     }
 
-    // -------------------------------------------------------------------------
-    // TryReadCommit
-    // -------------------------------------------------------------------------
+    #endregion
+
+    #region TryReadCommit
 
     [Fact]
     public void TryReadCommit_IOException_AddsCommitUnreadableIssue()
@@ -135,9 +133,9 @@ public sealed class IndexFileInspectorTests : IDisposable
         Assert.Equal(IndexCheckIssueCodes.CommitGenerationMismatch, result.DetailedIssues[0].Code);
     }
 
-    // -------------------------------------------------------------------------
-    // CheckCodecHeader
-    // -------------------------------------------------------------------------
+    #endregion
+
+    #region CheckCodecHeader
 
     [Fact]
     public void CheckCodecHeader_FileThatCannotBeOpened_AddsInvalidCodecMagicIssue()
@@ -168,4 +166,6 @@ public sealed class IndexFileInspectorTests : IDisposable
         Assert.Equal(IndexCheckIssueCodes.InvalidCodecMagic, result.DetailedIssues[0].Code);
         Assert.True(faults.HitCount(0) > 0);
     }
+
+    #endregion
 }

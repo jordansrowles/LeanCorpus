@@ -16,9 +16,7 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
 
     public IndexCodecMigratorResilienceTests(TestDirectoryFixture fixture) => _fixture = fixture;
 
-    // ═══════════════════════════════════════════════════
-    //  Coordination failure
-    // ═══════════════════════════════════════════════════
+    #region Coordination failure
 
     [Fact(DisplayName = "Migrate: Throwing family coordinator leaves the source intact and marks Failed")]
     public void Migrate_CoordinatorThrows_LeavesSourceIntactAndMarksFailed()
@@ -337,9 +335,9 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
         AssertIndexReadable(path);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Interrupted-migration resume
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Interrupted-migration resume
 
     [Theory(DisplayName = "Migrate: Resume recovers from a stale marker")]
     [InlineData(IndexMigrationState.Prepared)]
@@ -439,9 +437,9 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
         AssertIndexReadable(path);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Staging directory hygiene
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Staging directory hygiene
 
     [Fact(DisplayName = "Migrate: Staging directory excludes write.lock and the recovery marker")]
     public void Migrate_Staging_ExcludesWriteLockAndMarker()
@@ -474,9 +472,9 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
             file => Path.GetFileName(file) == IndexMigrationRecovery.MarkerFileName);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Validation-before with a legacy-envelope term dictionary
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Validation-before with a legacy-envelope term dictionary
 
     [Fact(DisplayName = "Migrate: Validation-before proceeds with a legacy-envelope term dictionary")]
     public void Migrate_ValidateBefore_LegacyEnvelopeTermDictionary()
@@ -501,9 +499,9 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
         Assert.Equal(before, Describe(path));
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Recovery marker edge states
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Recovery marker edge states
 
     [Fact(DisplayName = "Recovery: GetState with no marker returns the None defaults")]
     public void Recovery_GetState_NoMarker_ReturnsNoneDefaults()
@@ -554,9 +552,9 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
         Assert.True(File.Exists(Path.Combine(path, IndexMigrationRecovery.MarkerFileName)));
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Helpers
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Helpers
 
     private string CreateCurrentVersionIndex(string name, bool includeInt64DocValues = false)
     {
@@ -989,4 +987,6 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
         public void Migrate(IndexInput sourceBody, IndexOutput targetBody)
             => targetBody.WriteByte(checked((byte)(sourceBody.ReadByte() + 1)));
     }
+
+    #endregion
 }

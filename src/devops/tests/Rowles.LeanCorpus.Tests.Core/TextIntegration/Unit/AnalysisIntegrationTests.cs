@@ -37,7 +37,7 @@ public sealed class AnalysisIntegrationTests : IClassFixture<TestDirectoryFixtur
         return path;
     }
 
-    // ── NGramTokeniser end-to-end───────────────────────────────────────────
+    #region NGramTokeniser end-to-end
 
     /// <summary>
     /// Verifies the NGram Tokeniser: Index Partial Word Search Finds Document scenario.
@@ -152,8 +152,9 @@ public sealed class AnalysisIntegrationTests : IClassFixture<TestDirectoryFixtur
         Assert.Equal(1, results.TotalHits);
     }
 
+    #endregion
 
-    // ── EdgeNGramTokeniser end-to-end ───────────────────────────────────────
+    #region EdgeNGramTokeniser end-to-end
 
     /// <summary>
     /// Verifies the EdgeNGram Tokeniser: Prefix Autocomplete Term Query Finds Doc scenario.
@@ -216,7 +217,9 @@ public sealed class AnalysisIntegrationTests : IClassFixture<TestDirectoryFixtur
             Assert.Equal(0, searcher.Search(new TermQuery("body", other), 10, TestContext.Current.CancellationToken).TotalHits);
     }
 
-    // ── AccentFoldingFilter end-to-end ──────────────────────────────────────
+    #endregion
+
+    #region AccentFoldingFilter end-to-end
 
     /// <summary>
     /// Verifies the Accent Folding Filter: Index Accented Search Unaccented Finds Doc scenario.
@@ -295,4 +298,6 @@ public sealed class AnalysisIntegrationTests : IClassFixture<TestDirectoryFixtur
         public void Tokenise(ReadOnlySpan<char> input, ISpanTokenSink sink)
             => sink.Add("AB".AsSpan(), 0, 2);
     }
+
+    #endregion
 }

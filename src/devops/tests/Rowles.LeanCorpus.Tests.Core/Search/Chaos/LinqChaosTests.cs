@@ -22,7 +22,7 @@ public sealed class LinqChaosTests
     private static string CreatePath(string suffix) =>
         Path.Combine(RepositoryTemporaryStorage.GetAreaRoot("tests"), "LeanCorpusLinqChaos", $"{suffix}_{Guid.NewGuid():N}");
 
-    // ---- test model ----
+    #region Test model
 
     private sealed class Widget
     {
@@ -104,7 +104,9 @@ public sealed class LinqChaosTests
         return new WidgetMap().AsQueryable(searcher, Resolver);
     }
 
-    // ---- Determinism ----
+    #endregion
+
+    #region Determinism
 
     [Fact(DisplayName = "LINQ Chaos: repeated queries return identical results")]
     public void RepeatedQueries_ReturnIdenticalResults()
@@ -186,7 +188,9 @@ public sealed class LinqChaosTests
             [.. widgets.Select(static w => $"{w.Name}/{w.Colour}/{w.Quantity}").Order(StringComparer.Ordinal)];
     }
 
-    // ---- Edge cases ----
+    #endregion
+
+    #region Edge cases
 
     [Fact(DisplayName = "LINQ Chaos: empty result set does not throw")]
     public void EmptyResultSet_DoesNotThrow()
@@ -280,4 +284,6 @@ public sealed class LinqChaosTests
             IsRequired = isRequired;
         }
     }
+
+    #endregion
 }

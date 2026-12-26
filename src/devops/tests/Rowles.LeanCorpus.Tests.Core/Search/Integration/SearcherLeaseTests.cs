@@ -36,7 +36,7 @@ public sealed class SearcherLeaseTests : IClassFixture<TestDirectoryFixture>
         return mmap;
     }
 
-    // ── SearcherLease ────────────────────────────────────────────────────────
+    #region SearcherLease
 
     /// <summary>
     /// Verifies the Acquire Lease: Returns Searcher scenario.
@@ -132,7 +132,9 @@ public sealed class SearcherLeaseTests : IClassFixture<TestDirectoryFixture>
         Assert.Throws<ObjectDisposedException>(() => searcher.Search(query, 10, TestContext.Current.CancellationToken));
     }
 
-    // ── RefreshFailedEventArgs ────────────────────────────────────────────────
+    #endregion
+
+    #region RefreshFailedEventArgs
 
     /// <summary>
     /// Verifies the Refresh Failed Event Args: Constructor Sets Error scenario.
@@ -187,4 +189,6 @@ public sealed class SearcherLeaseTests : IClassFixture<TestDirectoryFixture>
         writer.AddDocument(document);
         writer.Commit();
     }
+
+    #endregion
 }

@@ -26,7 +26,7 @@ public sealed class SpellIndexTests : IClassFixture<TestDirectoryFixture>
         return dir;
     }
 
-    // ── Integration tests (via IndexSearcher) ───────────────────────────
+    #region Integration tests (via IndexSearcher)
 
     /// <summary>
     /// Verifies the Suggest: Returns Closest Term By Edit Distance scenario.
@@ -188,7 +188,9 @@ public sealed class SpellIndexTests : IClassFixture<TestDirectoryFixture>
         Assert.Contains(suggestions, s => s.Term == "search");
     }
 
-    // ── Unit tests via BuildFromTerms (no I/O) ─────────────────────────
+    #endregion
+
+    #region Unit tests via BuildFromTerms (no I/O)
 
     /// <summary>
     /// Verifies the Build From Terms: Handles Short Terms scenario.
@@ -273,4 +275,6 @@ public sealed class SpellIndexTests : IClassFixture<TestDirectoryFixture>
 
         Assert.Empty(suggestions);
     }
+
+    #endregion
 }

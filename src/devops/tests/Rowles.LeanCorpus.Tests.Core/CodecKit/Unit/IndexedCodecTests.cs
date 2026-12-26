@@ -31,9 +31,7 @@ public sealed class IndexedCodecTests : IDisposable
         return new IndexInput(path);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Constructor
-    // ═══════════════════════════════════════════════════
+    #region Constructor
 
     [Fact(DisplayName = "IndexedCodec: Uses the header codec and the cursor factory that it is given")]
     public void Constructor_SetsFields()
@@ -52,9 +50,9 @@ public sealed class IndexedCodecTests : IDisposable
         Assert.Equal((42, "header=42,next=7"), codec.Decode(input, ctx));
     }
 
-    // ═══════════════════════════════════════════════════
-    //  EncodeHeader
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region EncodeHeader
 
     [Fact(DisplayName = "IndexedCodec: EncodeHeader writes Int32LE header bytes correctly")]
     public void EncodeHeader_WritesCorrectBytes()
@@ -88,9 +86,9 @@ public sealed class IndexedCodecTests : IDisposable
         Assert.Equal(300u, Codec.Decode(Codec.VarUInt32, encoded));
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Decode
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Decode
 
     [Fact(DisplayName = "IndexedCodec: Decode returns correct header and cursor")]
     public void Decode_ReturnsCorrectHeaderAndCursor()
@@ -170,9 +168,9 @@ public sealed class IndexedCodecTests : IDisposable
         Assert.Equal("cursor:77", cursor);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Round-trip
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Round-trip
 
     [Fact(DisplayName = "IndexedCodec: Encode + Decode round-trip preserves header value")]
     public void EncodeDecode_RoundTripPreservesHeader()
@@ -202,9 +200,9 @@ public sealed class IndexedCodecTests : IDisposable
         Assert.Equal(bodyBytes, body);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Complex header types
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Complex header types
 
     [Fact(DisplayName = "IndexedCodec: Works with float header")]
     public void FloatHeader_Works()
@@ -247,9 +245,9 @@ public sealed class IndexedCodecTests : IDisposable
         Assert.Equal(string.Empty, context.CurrentPath);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  String header
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region String header
 
     [Fact(DisplayName = "IndexedCodec: Works with Utf8String header codec")]
     public void StringHeader_Works()
@@ -269,4 +267,6 @@ public sealed class IndexedCodecTests : IDisposable
         Assert.Equal("hello", header);
         Assert.Equal("cursor_for_hello", cursor);
     }
+
+    #endregion
 }

@@ -94,7 +94,7 @@ public class SynonymBenchmarks
         _luceneAnalyzer?.Dispose();
     }
 
-    // --- LeanCorpus benchmarks ---
+    #region LeanCorpus benchmarks
 
     private readonly ReadingTokenSink _readingSink = new();
 
@@ -122,7 +122,9 @@ public class SynonymBenchmarks
         return total;
     }
 
-    // --- Lucene.NET parity benchmarks ---
+    #endregion
+
+    #region Lucene.NET parity benchmarks
 
     [Benchmark]
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -154,7 +156,9 @@ public class SynonymBenchmarks
         return total;
     }
 
-    // --- Helper: build LeanCorpus synonym filter ---
+    #endregion
+
+    #region Helper: build LeanCorpus synonym filter
 
     private static LeanSynonymGraphFilter BuildLeanSynonymFilter(string[] sources)
     {
@@ -168,7 +172,9 @@ public class SynonymBenchmarks
         return new LeanSynonymGraphFilter(map);
     }
 
-    // --- Helper: build Lucene.NET FST-backed SynonymMap ---
+    #endregion
+
+    #region Helper: build Lucene.NET FST-backed SynonymMap
 
     private static Lucene.Net.Analysis.Synonym.SynonymMap BuildLuceneSynonymMap(string[] sources)
     {
@@ -190,7 +196,9 @@ public class SynonymBenchmarks
         return builder.Build();
     }
 
-    // --- Helper: extract frequent terms to use as synonym sources ---
+    #endregion
+
+    #region Helper: extract frequent terms to use as synonym sources
 
     private string[] BuildSynonymSources(string[] documents)
     {
@@ -230,4 +238,6 @@ public class SynonymBenchmarks
             string type = Analysis.Token.DefaultType, int positionIncrement = 1, byte[]? payload = null)
             => tokens.Add(new Analysis.Token(text.ToString(), startOffset, endOffset, type, positionIncrement, payload));
     }
+
+    #endregion
 }

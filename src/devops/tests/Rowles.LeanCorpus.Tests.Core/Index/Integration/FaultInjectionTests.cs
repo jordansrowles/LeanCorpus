@@ -28,7 +28,7 @@ public sealed class FaultInjectionTests : IDisposable
         TestDirectoryFixture.TryDeleteDirectory(_root);
     }
 
-    // ---- regression test: F2/N3 fix ----
+    #region Deletions after a failed commit
 
     /// <summary>
     /// After <see cref="IndexWriter.DeleteDocuments"/> and <see cref="IndexWriter.Commit"/>,
@@ -186,7 +186,9 @@ public sealed class FaultInjectionTests : IDisposable
         Assert.Equal(0, searcher.Search(new TermQuery("body", "beta"), 10, TestContext.Current.CancellationToken).TotalHits);
     }
 
-    // ---- crash window: .del present but .seg referencing stale del generation ----
+    #endregion
+
+    #region Crash window: .del present but .seg referencing stale del generation
 
     /// <summary>
     /// Simulates a crash that occurred after the <c>.del</c> file was written
@@ -231,7 +233,9 @@ public sealed class FaultInjectionTests : IDisposable
         Assert.Equal(1, searcher.Search(new TermQuery("body", "target"), 10, TestContext.Current.CancellationToken).TotalHits);
     }
 
-    // ---- crash window: .seg updated, .del missing ----
+    #endregion
+
+    #region Crash window: .seg updated, .del missing
 
     /// <summary>
     /// Simulates a scenario where the <c>.seg</c> file references a
@@ -269,7 +273,9 @@ public sealed class FaultInjectionTests : IDisposable
         Assert.Throws<InvalidDataException>(() => new IndexSearcher(new MMapDirectory(path)));
     }
 
-    // ---- crash window: truncated .del file ----
+    #endregion
+
+    #region Crash window: truncated .del file
 
     /// <summary>
     /// Simulates a crash that truncated the <c>.del</c> file mid-write.
@@ -303,7 +309,9 @@ public sealed class FaultInjectionTests : IDisposable
         Assert.Throws<InvalidDataException>(() => new IndexSearcher(directory));
     }
 
-    // ---- crash window: partial commit rename (temp file exists, final file absent) ----
+    #endregion
+
+    #region Crash window: partial commit rename (temp file exists, final file absent)
 
     /// <summary>
     /// Verifies that a <c>segments_N.tmp</c> file left by an interrupted commit
@@ -328,7 +336,9 @@ public sealed class FaultInjectionTests : IDisposable
         Assert.Equal(1, searcher.Search(new TermQuery("body", "committed"), 10, TestContext.Current.CancellationToken).TotalHits);
     }
 
-    // ---- durable mode: fsync errors propagate ----
+    #endregion
+
+    #region Durable mode: fsync errors propagate
 
     /// <summary>
     /// Verifies that durable mode is the default and that a normal commit cycle with
@@ -355,7 +365,9 @@ public sealed class FaultInjectionTests : IDisposable
             Assert.Equal(1, searcher.Search(new TermQuery("body", $"{i}"), 10, TestContext.Current.CancellationToken).TotalHits);
     }
 
-    // ---- del file present before any deletion ----
+    #endregion
+
+    #region Del file present before any deletion
 
     /// <summary>
     /// A legacy unversioned <c>.del</c> file with matching segment metadata must
@@ -404,7 +416,9 @@ public sealed class FaultInjectionTests : IDisposable
         Assert.Equal(2, searcher.Search(new TermQuery("body", "live"), 10, TestContext.Current.CancellationToken).TotalHits);
     }
 
-    // ---- helpers ----
+    #endregion
+
+    #region Helpers
 
     private string SubDir(string name)
     {
@@ -419,4 +433,6 @@ public sealed class FaultInjectionTests : IDisposable
         d.Add(new TextField("body", body));
         return d;
     }
+
+    #endregion
 }

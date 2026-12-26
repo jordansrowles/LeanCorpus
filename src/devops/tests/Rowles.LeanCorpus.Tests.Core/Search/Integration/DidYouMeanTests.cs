@@ -123,7 +123,7 @@ public sealed class DidYouMeanTests : IClassFixture<TestDirectoryFixture>
         Assert.Empty(suggestions);
     }
 
-    // ── New game-plan tests ─────────────────────────────────────────────
+    #region Edge cases
 
     /// <summary>
     /// Verifies the Suggest: Search Typo Inserted Letter scenario.
@@ -263,4 +263,6 @@ public sealed class DidYouMeanTests : IClassFixture<TestDirectoryFixture>
         Assert.True(suggestions.Count >= 2);
         Assert.Equal("help", suggestions[0].Term);
     }
+
+    #endregion
 }

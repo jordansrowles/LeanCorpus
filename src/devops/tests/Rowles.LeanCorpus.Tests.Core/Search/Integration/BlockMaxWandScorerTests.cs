@@ -369,7 +369,7 @@ public sealed class BlockMaxWandScorerTests
     }
 
 
-    // --- Absent-term segment-local tests for repaired WAND ---
+    #region Absent-term segment-local tests for repaired WAND
 
     private static LeanDocument Doc(string body)
     {
@@ -618,4 +618,6 @@ public sealed class BlockMaxWandScorerTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    #endregion
 }

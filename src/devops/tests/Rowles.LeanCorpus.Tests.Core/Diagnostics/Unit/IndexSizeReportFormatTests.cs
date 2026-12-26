@@ -12,7 +12,7 @@ namespace Rowles.LeanCorpus.Tests.Core.Diagnostics;
 [Area(TestArea.Diagnostics)]
 public sealed class IndexSizeReportFormatTests
 {
-    // ── FormatBytes branches ──────────────────────────────────────────────────
+    #region FormatBytes branches
 
     [Theory(DisplayName = "Total Size: Takes the largest unit that fits")]
     [InlineData(0L, "0 B")]
@@ -28,7 +28,9 @@ public sealed class IndexSizeReportFormatTests
     public void TotalSize_TakesTheLargestUnitThatFits(long bytes, string expected)
         => Assert.Equal(expected, new IndexSizeReport { DirectoryPath = "test", TotalSizeBytes = bytes }.TotalSizeFormatted);
 
-    // ── Computed properties ───────────────────────────────────────────────────
+    #endregion
+
+    #region Computed properties
 
     /// <summary>Verifies SegmentCount reflects the number of segments.</summary>
     [Fact(DisplayName = "IndexSizeReport: SegmentCount Reflects Segment List")]
@@ -66,7 +68,9 @@ public sealed class IndexSizeReportFormatTests
         Assert.Equal(3500, report.SegmentDataSizeBytes);
     }
 
-    // ── SegmentSizeReport.AddFile ─────────────────────────────────────────────
+    #endregion
+
+    #region SegmentSizeReport.AddFile
 
     /// <summary>Verifies AddFile accumulates size for the same extension.</summary>
     [Fact(DisplayName = "SegmentSizeReport: AddFile Accumulates Same Extension")]
@@ -101,4 +105,6 @@ public sealed class IndexSizeReportFormatTests
         Assert.Equal(0, seg.TotalSizeBytes);
         Assert.Empty(seg.FileSizes);
     }
+
+    #endregion
 }

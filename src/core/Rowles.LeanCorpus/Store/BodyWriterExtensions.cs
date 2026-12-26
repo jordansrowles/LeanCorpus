@@ -10,7 +10,7 @@ namespace Rowles.LeanCorpus.Store;
 /// </summary>
 internal static class BodyWriterExtensions
 {
-    // ── Fixed-size primitives ──────────────────────────────────────────
+    #region Fixed-size primitives
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void WriteByte(this IBufferWriter<byte> writer, byte value)
@@ -113,4 +113,6 @@ internal static class BodyWriterExtensions
 
         writer.WriteByte((byte)remaining);
     }
+
+    #endregion
 }

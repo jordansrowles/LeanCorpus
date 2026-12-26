@@ -78,7 +78,7 @@ internal sealed class TermDictionaryReader : IDisposable
             throw new InvalidDataException($"the term dictionary holds {count} terms but records {_fst.Count}.");
     }
 
-    // -- Exact lookups -----------------------------------------------------
+    #region Exact lookups
 
     public bool TryGetPostingsOffset(string term, out long offset) => TryGetPostingsOffset(term.AsSpan(), out offset);
 
@@ -111,7 +111,9 @@ internal sealed class TermDictionaryReader : IDisposable
     public bool TryGetPostingsOffset(ReadOnlySpan<byte> qualifiedUtf8, out long offset)
         => _fst.TryGetOutput(qualifiedUtf8, out offset);
 
-    // -- Prefix scans ------------------------------------------------------
+    #endregion
+
+    #region Prefix scans
 
     internal void VisitMatchingTerms(
         string field, string? literalPrefix, string? wildcardPattern, Regex? regex,
@@ -184,7 +186,9 @@ internal sealed class TermDictionaryReader : IDisposable
         return results;
     }
 
-    // -- Wildcard ---------------------------------------------------------
+    #endregion
+
+    #region Wildcard
 
     public List<(string Term, long Offset)> GetTermsMatching(string fieldPrefix, ReadOnlySpan<char> pattern)
     {
@@ -358,7 +362,9 @@ internal sealed class TermDictionaryReader : IDisposable
         return target.Slice(0, written);
     }
 
-    // -- Fuzzy ------------------------------------------------------------
+    #endregion
+
+    #region Fuzzy
 
     public List<(string Term, long Offset, int Distance)> GetFuzzyMatches(
         string fieldPrefix, ReadOnlySpan<char> queryTerm, int maxEdits, int maxExpansions = 64)
@@ -534,7 +540,9 @@ internal sealed class TermDictionaryReader : IDisposable
 
     private readonly record struct FuzzyCacheKey(string FieldPrefix, string QueryTerm, int MaxEdits, int MaxExpansions);
 
-    // -- Range / regex / contains / enumerate -----------------------------
+    #endregion
+
+    #region Range / regex / contains / enumerate
 
     public List<(string Term, long Offset)> GetAllTermsForField(string fieldPrefix) => GetTermsWithPrefix(fieldPrefix.AsSpan());
 
@@ -674,4 +682,6 @@ internal sealed class TermDictionaryReader : IDisposable
         _disposed = true;
         _input.Dispose();
     }
+
+    #endregion
 }
