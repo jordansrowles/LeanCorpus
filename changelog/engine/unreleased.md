@@ -62,3 +62,7 @@
 - An index merges after `NormaliseVectors` was changed. Before, every merge of its vector fields failed. ([f7ce604e4](https://github.com/jordansrowles/LeanCorpus/commit/f7ce604e4))
 - Int8 vector files from older versions are refused when their scale cannot give usable values. ([f7ce604e4](https://github.com/jordansrowles/LeanCorpus/commit/f7ce604e4))
 - A filter in a vector search takes much less memory. Before, it kept and sorted a score for every matching document. ([f7ce604e4](https://github.com/jordansrowles/LeanCorpus/commit/f7ce604e4))
+- `Within` and `Contains` shape searches notice small gaps. Before, a point could cover a tiny rectangle, and a line with a small gap in its cover counted as covered. ([48df81587](https://github.com/jordansrowles/LeanCorpus/commit/48df81587))
+- A shape over the whole world contains a circle around the whole world. ([48df81587](https://github.com/jordansrowles/LeanCorpus/commit/48df81587))
+- `GeoDistanceQuery` uses the point itself when a number field has the `_lat` or `_lon` name of its coordinates. Before, it could search at a place that was never stored. ([48df81587](https://github.com/jordansrowles/LeanCorpus/commit/48df81587))
+- Polygons with very many corners or holes are checked in seconds. Before, the time grew with the square of their number. ([48df81587](https://github.com/jordansrowles/LeanCorpus/commit/48df81587))
