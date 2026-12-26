@@ -77,16 +77,21 @@ public sealed class VectorProfileTests
         var profile = new LeanCorpusVectorProfile();
         var uniformOptions = Options(32, VectorDistribution.Uniform);
         var anisotropicOptions = Options(32, VectorDistribution.Anisotropic);
-        VectorRecord uniform = profile.Generate(uniformOptions).First();
-        VectorRecord anisotropic = profile.Generate(anisotropicOptions).First();
+        VectorRecord[] uniform = profile.Generate(uniformOptions).ToArray();
+        VectorRecord[] anisotropic = profile.Generate(anisotropicOptions).ToArray();
         VectorQueryCase uniformQuery = profile.GenerateQuery(uniformOptions, 0);
         VectorQueryCase anisotropicQuery = profile.GenerateQuery(anisotropicOptions, 0);
 
-        for (var dimension = 0; dimension < uniform.Vector.Length; dimension++)
+        Assert.Equal(32, anisotropic.Length);
+        for (var ordinal = 0; ordinal < uniform.Length; ordinal++)
+            AssertScaled(uniform[ordinal].Vector, anisotropic[ordinal].Vector);
+        AssertScaled(uniformQuery.Vector, anisotropicQuery.Vector);
+
+        static void AssertScaled(float[] plain, float[] scaled)
         {
-            float scale = 1f / MathF.Sqrt(dimension + 1f);
-            Assert.Equal(uniform.Vector[dimension] * scale, anisotropic.Vector[dimension], precision: 7);
-            Assert.Equal(uniformQuery.Vector[dimension] * scale, anisotropicQuery.Vector[dimension], precision: 7);
+            Assert.Equal(plain.Length, scaled.Length);
+            for (var dimension = 0; dimension < plain.Length; dimension++)
+                Assert.Equal(plain[dimension] * (1f / MathF.Sqrt(dimension + 1f)), scaled[dimension], precision: 7);
         }
     }
 
@@ -95,13 +100,17 @@ public sealed class VectorProfileTests
     {
         var profile = new LeanCorpusVectorProfile();
         var records = profile.Generate(Options(32, VectorDistribution.NearDuplicate)).ToArray();
-        for (var member = 1; member < 16; member++)
+        foreach (int first in new[] { 0, 16 })
         {
-            var changed = Enumerable.Range(0, 64)
-                .Where(dimension => records[0].Vector[dimension] != records[member].Vector[dimension])
-                .ToArray();
-            Assert.Equal([member], changed);
+            for (var member = 1; member < 16; member++)
+            {
+                var changed = Enumerable.Range(0, 64)
+                    .Where(dimension => records[first].Vector[dimension] != records[first + member].Vector[dimension])
+                    .ToArray();
+                Assert.Equal([member], changed);
+            }
         }
+        Assert.NotEqual(records[0].Vector, records[16].Vector);
     }
 
     [Fact]

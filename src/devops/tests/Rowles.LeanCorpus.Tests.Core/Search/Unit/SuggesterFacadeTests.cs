@@ -62,18 +62,17 @@ public sealed class SuggesterFacadeTests : IClassFixture<TestDirectoryFixture>
     }
 
     [Fact]
-    public void AnalysingSuggester_Suggest_ContextFilter_EmptyIndex_ReturnsEmpty()
+    public void AnalysingSuggester_Suggest_ContextFilter_KeepsOnlyTheTermsOfMatchingDocuments()
     {
-        using var searcher = CreateEmptySearcher();
+        using var searcher = CreateSearcher(("apple", "fruit"), ("apron", "clothing"));
 
-        var suggestions = AnalysingSuggester.Suggest(
-            searcher,
-            "ap",
-            "body",
-            new StandardAnalyser(),
-            contextFilter: new TermQuery("category", "fruit"));
+        IEnumerable<string> Suggest(Query? filter) => AnalysingSuggester
+            .Suggest(searcher, "ap", "body", new StandardAnalyser(), contextFilter: filter)
+            .Select(static suggestion => suggestion.Term).Order(StringComparer.Ordinal);
 
-        Assert.Empty(suggestions);
+        Assert.Equal(["apple", "apron"], Suggest(null));
+        Assert.Equal(["apple"], Suggest(new TermQuery("category", "fruit")));
+        Assert.Empty(Suggest(new TermQuery("category", "furniture")));
     }
 
     [Fact]
@@ -89,10 +88,28 @@ public sealed class SuggesterFacadeTests : IClassFixture<TestDirectoryFixture>
     [Fact]
     public void FreeTextSuggester_Suggest_NonPositiveTopN_ReturnsEmpty()
     {
-        using var searcher = CreateEmptySearcher();
+        using var searcher = CreateSearcher(("new york", "city"), ("new forest", "park"));
 
-        var suggestions = FreeTextSuggester.Suggest(searcher, "new ", "body", new StandardAnalyser(), topN: 0);
+        Assert.Equal(2, FreeTextSuggester.Suggest(searcher, "new ", "body", new StandardAnalyser(), topN: 5).Count);
+        Assert.Single(FreeTextSuggester.Suggest(searcher, "new ", "body", new StandardAnalyser(), topN: 1));
+        Assert.Empty(FreeTextSuggester.Suggest(searcher, "new ", "body", new StandardAnalyser(), topN: 0));
+        Assert.Empty(FreeTextSuggester.Suggest(searcher, "new ", "body", new StandardAnalyser(), topN: -1));
+    }
 
-        Assert.Empty(suggestions);
+    private IndexSearcher CreateSearcher(params (string Body, string Category)[] documents)
+    {
+        var directory = new MMapDirectory(Path.Combine(_fixture.Path, $"suggest_{Guid.NewGuid():N}"));
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        {
+            foreach (var (body, category) in documents)
+            {
+                var document = new LeanDocument();
+                document.Add(new TextField("body", body));
+                document.Add(new StringField("category", category));
+                writer.AddDocument(document);
+            }
+            writer.Commit();
+        }
+        return new IndexSearcher(directory);
     }
 }

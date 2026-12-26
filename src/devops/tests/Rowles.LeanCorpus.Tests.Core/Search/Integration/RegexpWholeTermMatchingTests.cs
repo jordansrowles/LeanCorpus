@@ -158,4 +158,30 @@ public sealed class RegexpWholeTermMatchingTests : IClassFixture<TestDirectoryFi
 
     private static string[] Split(string value)
         => value.Length == 0 ? [] : value.Split(',').Order(StringComparer.Ordinal).ToArray();
+
+    /// <summary>The patterns above are only a comparison of routes when each route is really taken by some of them.</summary>
+    [Theory(DisplayName = "Regexp: Patterns Choose Their Route")]
+    [InlineData("gov.*ment", "prefix", "gov")]
+    [InlineData("^gov.*$", "prefix", "gov")]
+    [InlineData("governments?", "prefix", "government")]
+    [InlineData("nation(al)?", "prefix", "nation")]
+    [InlineData(".*nation.*", "contains", "nation")]
+    [InlineData(".*\n.*", "every term", "")]
+    [InlineData(".*ment", "every term", "")]
+    [InlineData("[gm].*ment", "every term", "")]
+    [InlineData("car|cat", "every term", "")]
+    [InlineData("\\w+ment", "every term", "")]
+    public void Regexp_Patterns_ChooseTheirRoute(string pattern, string route, string literal)
+    {
+        object?[] contains = [pattern, null], prefix = [pattern, null];
+        (string Route, string Literal) chosen =
+            (bool)Route("TryGetSimpleContainsRegexLiteral").Invoke(null, contains)! ? ("contains", (string)contains[1]!)
+            : (bool)Route("TryGetRegexLiteralPrefix").Invoke(null, prefix)! && ((string)prefix[1]!).Length > 0 ? ("prefix", (string)prefix[1]!)
+            : ("every term", "");
+
+        Assert.Equal((route, literal), chosen);
+
+        static System.Reflection.MethodInfo Route(string name)
+            => typeof(IndexSearcher).GetMethod(name, System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+    }
 }

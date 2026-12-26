@@ -73,13 +73,7 @@ public sealed class SearcherLeaseTests : IClassFixture<TestDirectoryFixture>
         var query = new TermQuery("body", "test");
         var lease = mgr.AcquireLease();
 
-        using (var writer = new IndexWriter(dir, new IndexWriterConfig()))
-        {
-            var doc = new LeanDocument();
-            doc.Add(new TextField("body", "test again"));
-            writer.AddDocument(doc);
-            writer.Commit();
-        }
+        AddDocument(dir, "test again");
         Assert.True(mgr.MaybeRefresh());
 
         // The manager has moved on, so only the lease keeps the old searcher open.
@@ -96,18 +90,21 @@ public sealed class SearcherLeaseTests : IClassFixture<TestDirectoryFixture>
     [Fact(DisplayName = "Acquire Lease: Dispose Is Idempotent")]
     public void AcquireLease_Dispose_IsIdempotent()
     {
-        var dir = BuildIndex(SubDir(nameof(AcquireLease_Dispose_IsIdempotent)), "test");
+        using var dir = BuildIndex(SubDir(nameof(AcquireLease_Dispose_IsIdempotent)), "test");
         using var mgr = new SearcherManager(dir);
-
+        var query = new TermQuery("body", "test");
         var lease = mgr.AcquireLease();
+        var other = mgr.AcquireLease();
 
-        var exception = Record.Exception(() =>
-        {
-            lease.Dispose();
-            lease.Dispose();
-        });
+        lease.Dispose();
+        lease.Dispose();
+        lease.Dispose();
 
-        Assert.Null(exception);
+        // Only its own reference was given back: the manager and the other lease still hold the searcher.
+        Assert.Equal(1, mgr.AcquireLease().Searcher.Search(query, 10, TestContext.Current.CancellationToken).TotalHits);
+        AddDocument(dir, "test again");
+        Assert.True(mgr.MaybeRefresh());
+        Assert.Equal(1, other.Searcher.Search(query, 10, TestContext.Current.CancellationToken).TotalHits);
     }
 
     /// <summary>
@@ -116,16 +113,23 @@ public sealed class SearcherLeaseTests : IClassFixture<TestDirectoryFixture>
     [Fact(DisplayName = "Acquire Lease: Multiple Concurrent Leases Are Supported")]
     public void AcquireLease_MultipleConcurrentLeases_AreSupported()
     {
-        var dir = BuildIndex(SubDir(nameof(AcquireLease_MultipleConcurrentLeases_AreSupported)), "test");
+        using var dir = BuildIndex(SubDir(nameof(AcquireLease_MultipleConcurrentLeases_AreSupported)), "test");
         using var mgr = new SearcherManager(dir);
+        var query = new TermQuery("body", "test");
+        var leases = new[] { mgr.AcquireLease(), mgr.AcquireLease(), mgr.AcquireLease() };
+        var searcher = leases[0].Searcher;
+        Assert.All(leases, lease => Assert.Same(searcher, lease.Searcher));
 
-        using var lease1 = mgr.AcquireLease();
-        using var lease2 = mgr.AcquireLease();
-        using var lease3 = mgr.AcquireLease();
+        AddDocument(dir, "test again");
+        Assert.True(mgr.MaybeRefresh());
 
-        Assert.NotNull(lease1.Searcher);
-        Assert.NotNull(lease2.Searcher);
-        Assert.NotNull(lease3.Searcher);
+        // The searcher that was replaced lives until the last of the three is given back.
+        foreach (var lease in leases)
+        {
+            Assert.Equal(1, searcher.Search(query, 10, TestContext.Current.CancellationToken).TotalHits);
+            lease.Dispose();
+        }
+        Assert.Throws<ObjectDisposedException>(() => searcher.Search(query, 10, TestContext.Current.CancellationToken));
     }
 
     // ── RefreshFailedEventArgs ────────────────────────────────────────────────
@@ -173,5 +177,14 @@ public sealed class SearcherLeaseTests : IClassFixture<TestDirectoryFixture>
     {
         var args = new RefreshFailedEventArgs(new Exception(), 0);
         Assert.IsAssignableFrom<EventArgs>(args);
+    }
+
+    private static void AddDocument(MMapDirectory directory, string text)
+    {
+        using var writer = new IndexWriter(directory, new IndexWriterConfig());
+        var document = new LeanDocument();
+        document.Add(new TextField("body", text));
+        writer.AddDocument(document);
+        writer.Commit();
     }
 }

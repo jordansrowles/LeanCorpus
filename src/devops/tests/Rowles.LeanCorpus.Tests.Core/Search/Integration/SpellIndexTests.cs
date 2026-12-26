@@ -38,7 +38,7 @@ public sealed class SpellIndexTests : IClassFixture<TestDirectoryFixture>
 
         using (var writer = new IndexWriter(mmap, new IndexWriterConfig()))
         {
-            foreach (var word in new[] { "hello", "help", "hero", "world" })
+            foreach (var word in new[] { "hello", "help", "hero", "jello", "world" })
             {
                 var doc = new LeanDocument();
                 doc.Add(new TextField("body", word));
@@ -51,8 +51,7 @@ public sealed class SpellIndexTests : IClassFixture<TestDirectoryFixture>
         var spellIndex = SpellIndex.Build(searcher, "body");
         var suggestions = spellIndex.Suggest("helo", maxEdits: 2, topN: 5);
 
-        Assert.NotEmpty(suggestions);
-        Assert.Contains(suggestions, s => s.Term == "hello");
+        Assert.Equal([("hello", 1), ("help", 1), ("hero", 1), ("jello", 2)], suggestions.Select(static s => (s.Term, s.EditDistance)));
     }
 
     /// <summary>
@@ -244,7 +243,7 @@ public sealed class SpellIndexTests : IClassFixture<TestDirectoryFixture>
     [Fact(DisplayName = "Build From Terms: Edit Distance 2 Finds Match")]
     public void BuildFromTerms_EditDistance2_FindsMatch()
     {
-        // "languge" should suggest "language" (edit distance 2)
+        // "langge" lacks two letters of "language".
         var index = SpellIndex.BuildFromTerms([
             ("language", 10),
             ("luggage", 5),
@@ -252,10 +251,10 @@ public sealed class SpellIndexTests : IClassFixture<TestDirectoryFixture>
             ("sausage", 1)
         ]);
 
-        var suggestions = index.Suggest("languge", maxEdits: 2);
+        var suggestion = Assert.Single(index.Suggest("langge", maxEdits: 2));
 
-        Assert.NotEmpty(suggestions);
-        Assert.Contains(suggestions, s => s.Term == "language");
+        Assert.Equal(("language", 2), (suggestion.Term, suggestion.EditDistance));
+        Assert.Empty(index.Suggest("langge", maxEdits: 1));
     }
 
     /// <summary>
