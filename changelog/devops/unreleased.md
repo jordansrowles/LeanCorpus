@@ -9,6 +9,8 @@
 
 - Run managed ABI tests with `./devops test abi`. Use `--native` for published Zoo clients or `--all` for both. The `nativeabi` alias remains available. ([1055eb41f](https://github.com/jordansrowles/LeanCorpus/commit/1055eb41f))
 
+- CI publishes the native example and runs its C, C++ and Python clients on Linux x64, Linux ARM64 and Windows x64 when the native library changes. ([d7e1408c5](https://github.com/jordansrowles/LeanCorpus/commit/d7e1408c52d6a7f492393b274a4bcdd3878bf7e1))
+
 - Mutate a whole part of Core, or `Rowles.Text`, with `./devops stryker run --area <name>`. Narrow it to files or folders with `--file`, set the number of workers with `--concurrency`, and include the chaos tests with `--chaos`. (#124)
 
 - Compare published releases with `./devops benchmark release`. It runs the same scenarios against each selected LeanCorpus and Rowles.Text package, with Lucene.NET first and last as a drift control, and resumes after an interruption. Scenarios that a package is known to fail are listed in `release-matrix.json` and reported with their reason, and a cell stops after an hour.
