@@ -80,6 +80,8 @@ var technique = new SpanOrQuery(
     new SpanTermQuery("body", "training"));
 ```
 
+Each of these words that a document has adds to its score, so their order does not matter.
+
 ## `SpanNearQuery`
 
 Compose nested spans with an explicit order rule:
