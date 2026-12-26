@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Buffers.Binary;
 using System.Text;
 using Rowles.LeanCorpus.Store;
 
@@ -127,6 +128,58 @@ internal static class StoredFieldsBlockEncoder
         }
     }
 
+    /// <summary>Replaces the field numbers in an encoded document.</summary>
+    /// <param name="document">The encoded document, which is changed.</param>
+    /// <param name="fieldIds">The new number for each old one, or -1 where none was needed yet.</param>
+    /// <param name="sourceNames">The field names, in the order of the old numbers.</param>
+    /// <param name="fieldNameToId">The new number of each field name.</param>
+    /// <param name="fieldNames">The field names, in the order of the new numbers.</param>
+    internal static void ReplaceFieldIds(
+        Span<byte> document,
+        int[] fieldIds,
+        ReadOnlySpan<string> sourceNames,
+        Dictionary<string, int> fieldNameToId,
+        List<string> fieldNames)
+    {
+        int position = 0;
+        int fieldCount = ReadLength(document, ref position);
+        for (int field = 0; field < fieldCount; field++)
+        {
+            int fieldIdPosition = position;
+            int fieldId = ReadLength(document, ref position);
+            if (fieldId >= fieldIds.Length)
+                throw new InvalidDataException(
+                    $"Stored fields document field ID {fieldId} is outside the {fieldIds.Length}-entry name table.");
+            if (fieldIds[fieldId] < 0)
+                fieldIds[fieldId] = GetOrAddFieldId(sourceNames[fieldId], fieldNameToId, fieldNames);
+            BinaryPrimitives.WriteInt32LittleEndian(document[fieldIdPosition..], fieldIds[fieldId]);
+
+            int valueCount = ReadLength(document, ref position);
+            for (int value = 0; value < valueCount; value++)
+            {
+                position++; // The kind of value.
+                int length = ReadLength(document, ref position);
+                if (length > document.Length - position)
+                    throw new InvalidDataException("Stored fields document value extends beyond its document boundary.");
+                position += length;
+            }
+        }
+
+        if (position != document.Length)
+            throw new InvalidDataException($"Stored fields document has {document.Length - position} unconsumed trailing bytes.");
+    }
+
+    private static int ReadLength(ReadOnlySpan<byte> document, ref int position)
+    {
+        if (document.Length - position < sizeof(int))
+            throw new InvalidDataException("Stored fields document metadata extends beyond its document boundary.");
+        int value = BinaryPrimitives.ReadInt32LittleEndian(document[position..]);
+        if (value < 0)
+            throw new InvalidDataException($"Stored fields document contains the negative length {value}.");
+        position += sizeof(int);
+        return value;
+    }
+
     internal static void WriteIndexBody(
         ISequentialIndexOutput output,
         int blockSize,
@@ -225,7 +278,7 @@ internal static class StoredFieldsBlockEncoder
         {
             writer.WriteInt32(sizeof(long));
             Span<byte> bytes = stackalloc byte[sizeof(long)];
-            System.Buffers.Binary.BinaryPrimitives.WriteInt64LittleEndian(bytes, value.LongValue);
+            BinaryPrimitives.WriteInt64LittleEndian(bytes, value.LongValue);
             writer.WriteBytes(bytes);
             return;
         }

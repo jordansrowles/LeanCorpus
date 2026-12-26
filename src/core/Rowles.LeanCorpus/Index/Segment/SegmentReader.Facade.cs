@@ -584,6 +584,7 @@ public sealed partial class SegmentReader : IDisposable
     internal List<long> GetTermOffsetsContaining(string fieldPrefix, ReadOnlySpan<char> literal, bool skipLineFeedTerms = false) { using var lease = AcquireReadLease(); return lease.State.GetTermOffsetsContaining(fieldPrefix, literal, skipLineFeedTerms); }
     internal List<(string Term, long Offset)> GetTermsContaining(string fieldPrefix, ReadOnlySpan<char> literal) { using var lease = AcquireReadLease(); return lease.State.GetTermsContaining(fieldPrefix, literal); }
 
+    internal int CopyStoredFields(StoredFieldsStreamWriter writer, int docId, int available) { using var lease = AcquireReadLease(); return lease.State.CopyStoredFields(writer, docId, available); }
     internal IReadOnlyDictionary<string, IReadOnlyList<StoredFieldValue>> GetStoredFieldValues(int docId) { using var lease = AcquireReadLease(); return lease.State.GetStoredFieldValues(docId); }
     internal IReadOnlyDictionary<string, IReadOnlyList<StoredFieldValue>> GetStoredFieldValues(int docId, ISet<string>? fieldsToLoad) { using var lease = AcquireReadLease(); return lease.State.GetStoredFieldValues(docId, fieldsToLoad); }
     public IReadOnlyDictionary<string, IReadOnlyList<string>> GetStoredFields(int docId) { using var lease = AcquireReadLease(); return lease.State.GetStoredFields(docId); }

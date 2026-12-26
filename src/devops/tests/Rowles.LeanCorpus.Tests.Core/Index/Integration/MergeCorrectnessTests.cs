@@ -60,6 +60,54 @@ public sealed class MergeCorrectnessTests : IClassFixture<TestDirectoryFixture>
         int Hits(Query query) => searcher.Search(query, 20, TestContext.Current.CancellationToken).TotalHits;
     }
 
+    [Theory(DisplayName = "Merge: Every document keeps its own stored fields, also after deletions and in a sorted index")]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Merge_KeepsStoredFieldsWithTheirDocuments(bool sorted, bool deletes)
+    {
+        const int perSegment = 320;
+        using var dir = new MMapDirectory(SubDir($"merge_stored_{sorted}_{deletes}"));
+        var config = new IndexWriterConfig { MaxBufferedDocs = perSegment, MergePolicy = NoMergePolicy.Instance };
+        if (sorted)
+            config.IndexSort = new IndexSort(SortField.Numeric("rank"));
+        var kept = new List<string>();
+        using (var writer = new IndexWriter(dir, config))
+        {
+            for (int i = 0; i < perSegment * 2; i++)
+            {
+                // Sorting takes eight documents of the second segment, then eight of the first, and so on. So a document
+                // is often followed by one of the other segment that has the next number.
+                int segment = i / perSegment;
+                var document = MakeDoc($"doc{i}", $"body of {i}");
+                document.Add(new NumericField("rank", (((i % perSegment) / 8) * 2) + 1 - segment));
+                writer.AddDocument(document);
+            }
+
+            writer.Commit();
+            Assert.Equal(2, writer.CommittedSegments.Count);
+            for (int i = 0; i < perSegment * 2; i++)
+            {
+                if (deletes && i % 45 == 20)
+                    writer.DeleteDocuments(new TermQuery("id", $"doc{i}"));
+                else
+                    kept.Add($"doc{i}");
+            }
+
+            writer.ForceMerge(1);
+            Assert.Equal(kept.Count, Assert.Single(writer.CommittedSegments).DocCount);
+        }
+
+        using var searcher = new IndexSearcher(dir);
+        foreach (string id in kept)
+        {
+            var hit = Assert.Single(searcher.Search(new TermQuery("id", id), 2, TestContext.Current.CancellationToken).ScoreDocs);
+            var stored = searcher.GetStoredFields(hit.DocId);
+            Assert.Equal((id, $"body of {id[3..]}"), (stored["id"][0], stored["body"][0]));
+        }
+    }
+
     /// <summary>
     /// Verifies the Delete All Docs In One Group: After Merge Only Kept Docs Remain scenario.
     /// </summary>
