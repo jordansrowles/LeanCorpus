@@ -891,9 +891,8 @@ internal sealed class DocumentsWriterPerThread : IDisposable
         FieldNames.Add(fieldName);
     }
 
-    // Past a billion positions the gap is left out, so that it can never be what makes a position overflow.
     private int AddPositionGap(int position)
-        => position > 1_000_000_000 ? position : position + _config.RepeatedValuePositionGap;
+        => (int)Math.Min((long)position + _config.RepeatedValuePositionGap, SpanPostingTokenSink.MaxPosition);
 
     private CharFilterResult ApplyCharFilters(string source)
     {
@@ -1127,7 +1126,7 @@ internal sealed class DocumentsWriterPerThread : IDisposable
     private sealed class SpanPostingTokenSink : ISpanTokenSink
     {
         // The end of a word is one past its position.
-        private const int MaxPosition = int.MaxValue - 1;
+        internal const int MaxPosition = int.MaxValue - 1;
 
         private readonly DocumentsWriterPerThread _owner;
         private string _fieldName = string.Empty;

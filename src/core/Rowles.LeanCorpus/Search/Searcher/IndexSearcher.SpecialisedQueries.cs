@@ -453,12 +453,10 @@ public sealed partial class IndexSearcher
                 continue;
 
             var stored = reader.GetStoredFields(docId, fieldSet);
-            if (stored.TryGetValue(query.Field, out var values) && values.Count > 0 && double.TryParse(
-                values[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var val))
-            {
-                if (IsWithinRange(val, query.Min, query.Max, query.IncludeMin, query.IncludeMax))
-                    localCollector.Collect(docBase + docId, ApplyFieldBoost(fieldBoosts, docId, score));
-            }
+            if (stored.TryGetValue(query.Field, out var values) && values.Any(text => double.TryParse(
+                    text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var val)
+                && IsWithinRange(val, query.Min, query.Max, query.IncludeMin, query.IncludeMax)))
+                localCollector.Collect(docBase + docId, ApplyFieldBoost(fieldBoosts, docId, score));
         }
 
         collector = localCollector;
@@ -488,12 +486,10 @@ public sealed partial class IndexSearcher
                 continue;
 
             var stored = reader.GetStoredFields(docId, intFieldSet);
-            if (stored.TryGetValue(query.Field, out var values) && values.Count > 0 && long.TryParse(
-                values[0], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var val))
-            {
-                if (IsWithinRange(val, query.Min, query.Max, query.IncludeMin, query.IncludeMax))
-                    localCollector.Collect(docBase + docId, ApplyFieldBoost(reader, docId, query.Field, score));
-            }
+            if (stored.TryGetValue(query.Field, out var values) && values.Any(text => long.TryParse(
+                    text, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var val)
+                && IsWithinRange(val, query.Min, query.Max, query.IncludeMin, query.IncludeMax)))
+                localCollector.Collect(docBase + docId, ApplyFieldBoost(reader, docId, query.Field, score));
         }
 
         collector = localCollector;

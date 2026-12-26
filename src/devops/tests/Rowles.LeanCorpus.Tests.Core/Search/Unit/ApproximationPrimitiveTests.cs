@@ -263,6 +263,21 @@ public sealed class ApproximationPrimitiveTests
         identical.Add(42); identical.Add(42); Assert.Equal(42, identical.Quantile(.5));
     }
 
+    [Fact(DisplayName = "t-digest: The largest numbers do not overflow")]
+    public void TDigest_LargestNumbers_DoNotOverflow()
+    {
+        var opposite = new TDigest();
+        opposite.Add(-double.MaxValue);
+        opposite.Add(double.MaxValue);
+        Assert.Equal(0, opposite.Quantile(.5));
+
+        var same = new TDigest(20);
+        for (int i = 0; i < 10_000; i++)
+            same.Add(double.MaxValue);
+        foreach (double part in new[] { 0, .3, .5, 1 })
+            Assert.InRange(same.Quantile(part), double.MaxValue * .999999, double.MaxValue);
+    }
+
     [Fact(DisplayName = "HDR Histogram: Relative Buckets Percentiles And Merge")]
     public void HdrHistogram_CoversCoreContracts()
     {
