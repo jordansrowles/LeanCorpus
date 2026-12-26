@@ -94,6 +94,7 @@
 - A session closed during a search counts towards `MaximumRetainedGenerations` and `MaximumRetainedBytes` until that search ends. ([ec6f63714](https://github.com/jordansrowles/LeanCorpus/commit/ec6f63714))
 - `MaxTokensPerDocument` covers all values of a field together, as documented. Before, each value had the whole limit to itself. ([ec6f63714](https://github.com/jordansrowles/LeanCorpus/commit/ec6f63714))
 - The writer counts the memory of columns that few documents have a value in, and flushes in time. ([ec6f63714](https://github.com/jordansrowles/LeanCorpus/commit/ec6f63714))
+- One thread buffers at most 1,945 MB, also when `RamPerThreadHardLimitMB` is `0` or larger. Before, a document could fail once the buffers of a thread passed 2 GB, and adding new words became very slow past 1 GB. ([5659162de](https://github.com/jordansrowles/LeanCorpus/commit/5659162def7efc6e8d8174e16f001cd61a3c1ae9))
 - `SlowQueryLog` goes on after a failed write and closes its file. `Dispose` still throws that failure. ([ec6f63714](https://github.com/jordansrowles/LeanCorpus/commit/ec6f63714))
 - A cancelled `CancellationToken` stops term, Boolean, function score, more-like-this and combined searches between segments. Before, they ran to the end and returned their results. ([7224b7473](https://github.com/jordansrowles/LeanCorpus/commit/7224b7473))
 - A `Scorer` can search while it scores. Before, that search could spoil the outer one or keep it running for ever. ([7224b7473](https://github.com/jordansrowles/LeanCorpus/commit/7224b7473))
