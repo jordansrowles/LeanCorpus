@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Tests.Core.Fixtures;
 using Rowles.LeanCorpus.Search.Queries;
 
 namespace Rowles.LeanCorpus.Tests.Core.Search;
@@ -11,7 +12,7 @@ namespace Rowles.LeanCorpus.Tests.Core.Search;
 [Area(TestArea.Search)]
 public sealed class QueryEqualityGapsTests
 {
-    // ── FuzzyQuery ────────────────────────────────────────────────────────────
+    #region FuzzyQuery
 
     /// <summary>Verifies FuzzyQuery exposes Field, Term, MaxEdits, and MaxExpansions.</summary>
     [Fact(DisplayName = "FuzzyQuery: Properties Reflect Constructor Arguments")]
@@ -125,16 +126,20 @@ public sealed class QueryEqualityGapsTests
     }
 
     /// <summary>Verifies FuzzyQuery rejects a nonpositive expansion limit.</summary>
-    [Fact(DisplayName = "FuzzyQuery: Rejects Nonpositive MaxExpansions")]
-    public void FuzzyQuery_NonpositiveMaxExpansions_Throws()
+    [Theory(DisplayName = "FuzzyQuery: Rejects Nonpositive MaxExpansions")]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void FuzzyQuery_NonpositiveMaxExpansions_Throws(int maxExpansions)
     {
         var exception = Assert.Throws<ArgumentOutOfRangeException>(
-            () => new FuzzyQuery("body", "term", maxExpansions: 0));
+            () => new FuzzyQuery("body", "term", maxExpansions: maxExpansions));
 
         Assert.Equal("maxExpansions", exception.ParamName);
     }
 
-    // ── PrefixQuery ───────────────────────────────────────────────────────────
+    #endregion
+
+    #region PrefixQuery
 
     /// <summary>Verifies PrefixQuery exposes Field and Prefix.</summary>
     [Fact(DisplayName = "PrefixQuery: Properties Reflect Constructor Arguments")]
@@ -171,7 +176,9 @@ public sealed class QueryEqualityGapsTests
         Assert.False(q.Equals("not a query"));
     }
 
-    // ── RegexpQuery ───────────────────────────────────────────────────────────
+    #endregion
+
+    #region RegexpQuery
 
     /// <summary>Verifies RegexpQuery exposes Field and Pattern.</summary>
     [Fact(DisplayName = "RegexpQuery: Properties Reflect Constructor Arguments")]
@@ -199,7 +206,9 @@ public sealed class QueryEqualityGapsTests
         Assert.Equal("^abc", q.Pattern);
     }
 
-    // ── RangeQuery ────────────────────────────────────────────────────────────
+    #endregion
+
+    #region RangeQuery
 
     /// <summary>Verifies RangeQuery exposes Field, Min, and Max.</summary>
     [Fact(DisplayName = "RangeQuery: Properties Reflect Constructor Arguments")]
@@ -215,10 +224,12 @@ public sealed class QueryEqualityGapsTests
     [Fact(DisplayName = "RangeQuery: Equal Instances Are Equal")]
     public void RangeQuery_EqualInstances_AreEqual()
     {
-        var a = new RangeQuery("f", 1.0, 5.0);
-        var b = new RangeQuery("f", 1.0, 5.0);
-        Assert.Equal(a, b);
-        Assert.Equal(a.GetHashCode(), b.GetHashCode());
+        QueryIdentity.AssertEquality(
+            static () => new RangeQuery("f", 1.0, 5.0),
+            new RangeQuery("g", 1.0, 5.0),
+            new RangeQuery("f", 1.0, 5.0, includeMin: false),
+            new RangeQuery("f", 1.0, 5.0, includeMax: false),
+            new RangeQuery("f", 1.0, 5.0) { Boost = 2f });
     }
 
     /// <summary>Verifies RangeQuery instances differ when Min differs.</summary>
@@ -247,7 +258,9 @@ public sealed class QueryEqualityGapsTests
         Assert.False(q.Equals((object?)null));
     }
 
-    // ── TermRangeQuery ────────────────────────────────────────────────────────
+    #endregion
+
+    #region TermRangeQuery
 
     /// <summary>Verifies TermRangeQuery exposes all properties.</summary>
     [Fact(DisplayName = "TermRangeQuery: Properties Reflect Constructor Arguments")]
@@ -265,19 +278,25 @@ public sealed class QueryEqualityGapsTests
     [Fact(DisplayName = "TermRangeQuery: Equal Instances Are Equal")]
     public void TermRangeQuery_EqualInstances_AreEqual()
     {
-        var a = new TermRangeQuery("f", "a", "z");
-        var b = new TermRangeQuery("f", "a", "z");
-        Assert.Equal(a, b);
-        Assert.Equal(a.GetHashCode(), b.GetHashCode());
+        QueryIdentity.AssertEquality(
+            static () => new TermRangeQuery("f", "a", "z"),
+            new TermRangeQuery("g", "a", "z"),
+            new TermRangeQuery("f", "b", "z"),
+            new TermRangeQuery("f", "a", "y"),
+            new TermRangeQuery("f", "a", "z") { Boost = 2f });
     }
 
     /// <summary>Verifies TermRangeQuery handles null bounds in equality check.</summary>
     [Fact(DisplayName = "TermRangeQuery: Null Bounds Equal")]
     public void TermRangeQuery_NullBounds_Equal()
     {
-        var a = new TermRangeQuery("f", null, null);
-        var b = new TermRangeQuery("f", null, null);
-        Assert.Equal(a, b);
+        QueryIdentity.AssertEquality(
+            static () => new TermRangeQuery("f", null, null),
+            new TermRangeQuery("g", null, null),
+            new TermRangeQuery("f", "a", null),
+            new TermRangeQuery("f", null, "z"),
+            new TermRangeQuery("f", string.Empty, null),
+            new TermRangeQuery("f", null, null, includeLower: false));
     }
 
     /// <summary>Verifies TermRangeQuery instances differ when IncludeLower differs.</summary>
@@ -298,7 +317,9 @@ public sealed class QueryEqualityGapsTests
         Assert.NotEqual(a, b);
     }
 
-    // ── GeoBoundingBoxQuery ───────────────────────────────────────────────────
+    #endregion
+
+    #region GeoBoundingBoxQuery
 
     /// <summary>Verifies GeoBoundingBoxQuery exposes all coordinate properties.</summary>
     [Fact(DisplayName = "GeoBoundingBoxQuery: Properties Reflect Constructor Arguments")]
@@ -316,19 +337,22 @@ public sealed class QueryEqualityGapsTests
     [Fact(DisplayName = "GeoBoundingBoxQuery: Equal Instances Are Equal")]
     public void GeoBoundingBoxQuery_EqualInstances_AreEqual()
     {
-        var a = new GeoBoundingBoxQuery("f", 1, 2, 3, 4);
-        var b = new GeoBoundingBoxQuery("f", 1, 2, 3, 4);
-        Assert.Equal(a, b);
-        Assert.Equal(a.GetHashCode(), b.GetHashCode());
+        QueryIdentity.AssertEquality(
+            static () => new GeoBoundingBoxQuery("f", 1, 2, 3, 4),
+            new GeoBoundingBoxQuery("g", 1, 2, 3, 4),
+            new GeoBoundingBoxQuery("f", 1, 2, 3, 4) { Boost = 2f });
     }
 
     /// <summary>Verifies GeoBoundingBoxQuery instances differ when any coordinate differs.</summary>
     [Fact(DisplayName = "GeoBoundingBoxQuery: Differ By Coordinate")]
     public void GeoBoundingBoxQuery_DifferByCoordinate_NotEqual()
     {
-        var a = new GeoBoundingBoxQuery("f", 1, 2, 3, 4);
-        var b = new GeoBoundingBoxQuery("f", 1, 2, 3, 5);
-        Assert.NotEqual(a, b);
+        QueryIdentity.AssertEquality(
+            static () => new GeoBoundingBoxQuery("f", 1, 2, 3, 4),
+            new GeoBoundingBoxQuery("f", 0, 2, 3, 4),
+            new GeoBoundingBoxQuery("f", 1, 5, 3, 4),
+            new GeoBoundingBoxQuery("f", 1, 2, 0, 4),
+            new GeoBoundingBoxQuery("f", 1, 2, 3, 5));
     }
 
     /// <summary>Verifies GeoBoundingBoxQuery throws when field is null.</summary>
@@ -338,7 +362,9 @@ public sealed class QueryEqualityGapsTests
         Assert.Throws<ArgumentNullException>(() => new GeoBoundingBoxQuery(null!, 1, 2, 3, 4));
     }
 
-    // ── GeoDistanceQuery ──────────────────────────────────────────────────────
+    #endregion
+
+    #region GeoDistanceQuery
 
     /// <summary>Verifies GeoDistanceQuery exposes all coordinate and radius properties.</summary>
     [Fact(DisplayName = "GeoDistanceQuery: Properties Reflect Constructor Arguments")]
@@ -355,10 +381,9 @@ public sealed class QueryEqualityGapsTests
     [Fact(DisplayName = "GeoDistanceQuery: Equal Instances Are Equal")]
     public void GeoDistanceQuery_EqualInstances_AreEqual()
     {
-        var a = new GeoDistanceQuery("f", 51.5, -0.1, 1000.0);
-        var b = new GeoDistanceQuery("f", 51.5, -0.1, 1000.0);
-        Assert.Equal(a, b);
-        Assert.Equal(a.GetHashCode(), b.GetHashCode());
+        QueryIdentity.AssertEquality(
+            static () => new GeoDistanceQuery("f", 51.5, -0.1, 1000.0),
+            new GeoDistanceQuery("f", 51.5, -0.1, 1000.0) { Boost = 2f });
     }
 
     /// <summary>Verifies GeoDistanceQuery instances differ when radius differs.</summary>
@@ -420,7 +445,9 @@ public sealed class QueryEqualityGapsTests
         Assert.False(q.Equals("not a query"));
     }
 
-    // ── FunctionScoreQuery ────────────────────────────────────────────────────
+    #endregion
+
+    #region FunctionScoreQuery
 
     /// <summary>Verifies FunctionScoreQuery exposes Inner, NumericField, Mode, and Field.</summary>
     [Fact(DisplayName = "FunctionScoreQuery: Properties Reflect Constructor Arguments")]
@@ -438,10 +465,11 @@ public sealed class QueryEqualityGapsTests
     [Fact(DisplayName = "FunctionScoreQuery: Equal Instances Are Equal")]
     public void FunctionScoreQuery_EqualInstances_AreEqual()
     {
-        var a = new FunctionScoreQuery(new TermQuery("f", "t"), "score");
-        var b = new FunctionScoreQuery(new TermQuery("f", "t"), "score");
-        Assert.Equal(a, b);
-        Assert.Equal(a.GetHashCode(), b.GetHashCode());
+        QueryIdentity.AssertEquality(
+            static () => new FunctionScoreQuery(new TermQuery("f", "t"), "score"),
+            new FunctionScoreQuery(new TermQuery("f", "u"), "score"),
+            new FunctionScoreQuery(new TermQuery("f", "t"), "views"),
+            new FunctionScoreQuery(new TermQuery("f", "t"), "score") { Boost = 2f });
     }
 
     /// <summary>Verifies FunctionScoreQuery instances differ when Mode differs.</summary>
@@ -499,4 +527,6 @@ public sealed class QueryEqualityGapsTests
         float result = FunctionScoreQuery.Combine(2.0f, 99.0, (ScoreMode)999);
         Assert.Equal(2.0f, result, precision: 5);
     }
+
+    #endregion
 }

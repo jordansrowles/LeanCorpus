@@ -14,9 +14,6 @@ namespace Rowles.LeanCorpus.Tests.Core.Search;
 [Area(TestArea.Search)]
 public sealed class QueryBuilderTests
 {
-    /// <summary>
-    /// Verifies the Term: Creates Term Query scenario.
-    /// </summary>
     [Fact(DisplayName = "Term: Creates Term Query")]
     public void Term_CreatesTermQuery()
     {
@@ -25,9 +22,6 @@ public sealed class QueryBuilderTests
         Assert.Equal("hello", q.Term);
     }
 
-    /// <summary>
-    /// Verifies the Phrase: Creates Phrase Query scenario.
-    /// </summary>
     [Fact(DisplayName = "Phrase: Creates Phrase Query")]
     public void Phrase_CreatesPhraseQuery()
     {
@@ -48,102 +42,77 @@ public sealed class QueryBuilderTests
         Assert.Equal(
             typeof(Action<BooleanQuery.Builder>),
             method!.GetParameters()[0].ParameterType);
+
+        BooleanQuery.Builder? given = null;
+        QueryBuilder.Bool(builder => given = builder);
+        Assert.NotNull(given);
     }
 
-    /// <summary>
-    /// Verifies the Bool: Builder Creates Valid Boolean Query scenario.
-    /// </summary>
     [Fact(DisplayName = "Bool: Builder Creates Valid Boolean Query")]
     public void Bool_Builder_CreatesValidBooleanQuery()
     {
-        var q = QueryBuilder.Bool(b => b
-            .Add(QueryBuilder.Term("title", "hello"), Occur.Must)
-            .Add(QueryBuilder.Term("body", "world"), Occur.Should)
-            .Add(QueryBuilder.Term("status", "deleted"), Occur.MustNot));
+        var title = QueryBuilder.Term("title", "hello");
+        var body = QueryBuilder.Term("body", "world");
+        var status = QueryBuilder.Term("status", "deleted");
 
-        Assert.Equal(3, q.Clauses.Count);
-        Assert.Equal(Occur.Must, q.Clauses[0].Occur);
-        Assert.Equal(Occur.Should, q.Clauses[1].Occur);
-        Assert.Equal(Occur.MustNot, q.Clauses[2].Occur);
+        var q = QueryBuilder.Bool(b => b.Add(title, Occur.Must).Add(body, Occur.Should).Add(status, Occur.MustNot));
+
+        AssertClauses(q, (title, Occur.Must), (body, Occur.Should), (status, Occur.MustNot));
     }
 
-    /// <summary>
-    /// Verifies the With Boost: Sets Boost And Returns Same Query scenario.
-    /// </summary>
     [Fact(DisplayName = "With Boost: Sets Boost And Returns Same Query")]
     public void WithBoost_SetsBoostAndReturnsSameQuery()
     {
-        var q = QueryBuilder.Term("body", "hello").WithBoost(2.5f);
+        var q = QueryBuilder.Term("body", "hello");
+        Assert.Same(q, q.WithBoost(2.5f));
         Assert.Equal(2.5f, q.Boost);
-        Assert.IsType<TermQuery>(q);
     }
 
-    /// <summary>
-    /// Verifies the And: Combines Queries With Must scenario.
-    /// </summary>
     [Fact(DisplayName = "And: Combines Queries With Must")]
     public void And_CombinesQueriesWithMust()
     {
         var left = QueryBuilder.Term("body", "hello");
         var right = QueryBuilder.Term("body", "world");
-        var combined = left.And(right);
 
-        Assert.Equal(2, combined.Clauses.Count);
-        Assert.All(combined.Clauses, c => Assert.Equal(Occur.Must, c.Occur));
+        AssertClauses(left.And(right), (left, Occur.Must), (right, Occur.Must));
     }
 
-    /// <summary>
-    /// Verifies the Or: Combines Queries With Should scenario.
-    /// </summary>
     [Fact(DisplayName = "Or: Combines Queries With Should")]
     public void Or_CombinesQueriesWithShould()
     {
         var left = QueryBuilder.Term("body", "hello");
         var right = QueryBuilder.Term("body", "world");
-        var combined = left.Or(right);
 
-        Assert.Equal(2, combined.Clauses.Count);
-        Assert.All(combined.Clauses, c => Assert.Equal(Occur.Should, c.Occur));
+        AssertClauses(left.Or(right), (left, Occur.Should), (right, Occur.Should));
     }
 
-    /// <summary>
-    /// Verifies the Not: Creates Must And Must Not Clauses scenario.
-    /// </summary>
     [Fact(DisplayName = "Not: Creates Must And Must Not Clauses")]
     public void Not_CreatesMustAndMustNotClauses()
     {
         var main = QueryBuilder.Term("body", "hello");
         var excluded = QueryBuilder.Term("status", "deleted");
-        var combined = main.Not(excluded);
 
-        Assert.Equal(2, combined.Clauses.Count);
-        Assert.Equal(Occur.Must, combined.Clauses[0].Occur);
-        Assert.Equal(Occur.MustNot, combined.Clauses[1].Occur);
+        AssertClauses(main.Not(excluded), (main, Occur.Must), (excluded, Occur.MustNot));
     }
 
-    /// <summary>
-    /// Verifies the Dis Max: Combines Disjuncts scenario.
-    /// </summary>
     [Fact(DisplayName = "Dis Max: Combines Disjuncts")]
     public void DisMax_CombinesDisjuncts()
     {
-        var q = QueryBuilder.DisMax(0.1f,
-            QueryBuilder.Term("title", "hello"),
-            QueryBuilder.Term("body", "hello"));
+        var title = QueryBuilder.Term("title", "hello");
+        var body = QueryBuilder.Term("body", "hello");
 
-        Assert.Equal(2, q.Disjuncts.Count);
+        var q = QueryBuilder.DisMax(0.1f, title, body);
+
+        Assert.Equal([title, body], q.Disjuncts);
         Assert.Equal(0.1f, q.TieBreakerMultiplier);
     }
 
-    /// <summary>
-    /// Verifies the Range: Creates Range Query scenario.
-    /// </summary>
     [Fact(DisplayName = "Range: Creates Range Query")]
     public void Range_CreatesRangeQuery()
     {
-        var q = QueryBuilder.Range("price", 10, 100);
-        Assert.Equal("price", q.Field);
-        Assert.Equal(10, q.Min);
-        Assert.Equal(100, q.Max);
+        Assert.Equal(new RangeQuery("price", 10, 100, includeMin: true, includeMax: true), QueryBuilder.Range("price", 10, 100));
     }
+
+    private static void AssertClauses(BooleanQuery query, params (Query Query, Occur Occur)[] expected)
+        => Assert.Equal(expected, query.Clauses.Select(static clause => (clause.Query, clause.Occur)));
 }

@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Tests.Core.Fixtures;
 using Rowles.LeanCorpus.Analysis;
 using Rowles.LeanCorpus.Analysis.Analysers;
 using Rowles.LeanCorpus.Document;
@@ -34,120 +35,57 @@ public sealed class NewQueryTypesTests : IClassFixture<TestDirectoryFixture>
         return path;
     }
 
-    // ── TermRangeQuery ──────────────────────────────────────────────────────
+    #region TermRangeQuery
 
-    /// <summary>
-    /// Verifies the Term Range Query: Inclusive Both Bounds Returns Matching Terms scenario.
-    /// </summary>
     [Fact(DisplayName = "Term Range Query: Inclusive Both Bounds Returns Matching Terms")]
     public void TermRangeQuery_InclusiveBothBounds_ReturnsMatchingTerms()
     {
-        var dir = new MMapDirectory(SubDir("trq_inclusive"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
-        foreach (var term in new[] { "apple", "banana", "cherry", "date", "elderberry" })
-        {
-            var doc = new LeanDocument();
-            doc.Add(new StringField("fruit", term));
-            writer.AddDocument(doc);
-        }
-        writer.Commit();
+        using var index = SearchIndex.OfValues("fruit", "elderberry", "apple", "banana", "cherry", "date");
 
-        using var searcher = new IndexSearcher(dir);
-        var results = searcher.Search(new TermRangeQuery("fruit", "banana", "date"), 10, TestContext.Current.CancellationToken);
-        Assert.Equal(3, results.TotalHits); // banana, cherry, date
+        index.AssertFinds(new TermRangeQuery("fruit", "banana", "date"), 2, 3, 4);
     }
 
-    /// <summary>
-    /// Verifies the Term Range Query: Exclusive Bounds Excludes Boundary Terms scenario.
-    /// </summary>
     [Fact(DisplayName = "Term Range Query: Exclusive Bounds Excludes Boundary Terms")]
     public void TermRangeQuery_ExclusiveBounds_ExcludesBoundaryTerms()
     {
-        var dir = new MMapDirectory(SubDir("trq_exclusive"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
-        foreach (var term in new[] { "apple", "banana", "cherry", "date" })
-        {
-            var doc = new LeanDocument();
-            doc.Add(new StringField("fruit", term));
-            writer.AddDocument(doc);
-        }
-        writer.Commit();
+        using var index = SearchIndex.OfValues("fruit", "elderberry", "apple", "banana", "cherry", "date");
 
-        using var searcher = new IndexSearcher(dir);
-        var results = searcher.Search(new TermRangeQuery("fruit", "banana", "date", includeLower: false, includeUpper: false), 10, TestContext.Current.CancellationToken);
-        Assert.Equal(1, results.TotalHits); // only cherry
+        index.AssertFinds(new TermRangeQuery("fruit", "banana", "date", includeLower: false, includeUpper: false), 3);
+        index.AssertFinds(new TermRangeQuery("fruit", "banana", "date", includeLower: false), 3, 4);
+        index.AssertFinds(new TermRangeQuery("fruit", "banana", "date", includeUpper: false), 2, 3);
     }
 
-    /// <summary>
-    /// Verifies the Term Range Query: Null Lower Start From Beginning scenario.
-    /// </summary>
     [Fact(DisplayName = "Term Range Query: Null Lower Start From Beginning")]
     public void TermRangeQuery_NullLower_StartFromBeginning()
     {
-        var dir = new MMapDirectory(SubDir("trq_nulllower"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
-        foreach (var term in new[] { "apple", "banana", "cherry" })
-        {
-            var doc = new LeanDocument();
-            doc.Add(new StringField("fruit", term));
-            writer.AddDocument(doc);
-        }
-        writer.Commit();
+        using var index = SearchIndex.OfValues("fruit", "elderberry", "apple", "banana", "cherry", "date");
 
-        using var searcher = new IndexSearcher(dir);
-        var results = searcher.Search(new TermRangeQuery("fruit", null, "banana"), 10, TestContext.Current.CancellationToken);
-        Assert.Equal(2, results.TotalHits); // apple, banana
+        index.AssertFinds(new TermRangeQuery("fruit", null, "banana"), 1, 2);
     }
 
-    /// <summary>
-    /// Verifies the Term Range Query: Null Upper Goes To End scenario.
-    /// </summary>
     [Fact(DisplayName = "Term Range Query: Null Upper Goes To End")]
     public void TermRangeQuery_NullUpper_GoesToEnd()
     {
-        var dir = new MMapDirectory(SubDir("trq_nullupper"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
-        foreach (var term in new[] { "apple", "banana", "cherry" })
-        {
-            var doc = new LeanDocument();
-            doc.Add(new StringField("fruit", term));
-            writer.AddDocument(doc);
-        }
-        writer.Commit();
+        using var index = SearchIndex.OfValues("fruit", "elderberry", "apple", "banana", "cherry", "date");
 
-        using var searcher = new IndexSearcher(dir);
-        var results = searcher.Search(new TermRangeQuery("fruit", "banana", null), 10, TestContext.Current.CancellationToken);
-        Assert.Equal(2, results.TotalHits); // banana, cherry
+        index.AssertFinds(new TermRangeQuery("fruit", "date", null), 0, 4);
     }
 
-    // ── ConstantScoreQuery ──────────────────────────────────────────────────
+    #endregion
 
-    /// <summary>
-    /// Verifies the Constant Score Query: All Matches Have Same Score scenario.
-    /// </summary>
+    #region ConstantScoreQuery
+
     [Fact(DisplayName = "Constant Score Query: All Matches Have Same Score")]
     public void ConstantScoreQuery_AllMatchesHaveSameScore()
     {
-        var dir = new MMapDirectory(SubDir("csq_scores"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
-        foreach (var text in new[] { "hello world", "hello hello hello", "hello" })
-        {
-            var doc = new LeanDocument();
-            doc.Add(new TextField("body", text));
-            writer.AddDocument(doc);
-        }
-        writer.Commit();
+        using var index = SearchIndex.OfTexts("hello world", "goodbye", "hello hello hello", "hello");
 
-        using var searcher = new IndexSearcher(dir);
-        var results = searcher.Search(new ConstantScoreQuery(new TermQuery("body", "hello"), 5.0f), 10, TestContext.Current.CancellationToken);
+        var results = index.Search(new ConstantScoreQuery(new TermQuery("body", "hello"), 5.0f));
 
-        Assert.Equal(3, results.TotalHits);
-        Assert.All(results.ScoreDocs, sd => Assert.Equal(5.0f, sd.Score));
+        results.AssertDocuments(0, 2, 3);
+        Assert.All(results.ScoreDocs, static hit => Assert.Equal(5.0f, hit.Score));
     }
 
-    /// <summary>
-    /// Verifies the Constant Score Query: Empty Inner Query Returns Empty scenario.
-    /// </summary>
     [Fact(DisplayName = "Constant Score Query: Empty Inner Query Returns Empty")]
     public void ConstantScoreQuery_EmptyInnerQuery_ReturnsEmpty()
     {
@@ -163,9 +101,6 @@ public sealed class NewQueryTypesTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(0, results.TotalHits);
     }
 
-    /// <summary>
-    /// Verifies the Constant Score Query: Does Not Drop Matches Above Ten Thousand scenario.
-    /// </summary>
     [Fact(DisplayName = "Constant Score Query: Does Not Drop Matches Above Ten Thousand")]
     public void ConstantScoreQuery_DoesNotDropMatchesAboveTenThousand()
     {
@@ -185,75 +120,39 @@ public sealed class NewQueryTypesTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(10_025, results.TotalHits);
     }
 
-    // ── DisjunctionMaxQuery ─────────────────────────────────────────────────
+    #endregion
 
-    /// <summary>
-    /// Verifies the Disjunction Max Query: Score Is Max Of Matching Clauses scenario.
-    /// </summary>
+    #region DisjunctionMaxQuery
+
     [Fact(DisplayName = "Disjunction Max Query: Score Is Max Of Matching Clauses")]
     public void DisjunctionMaxQuery_ScoreIsMaxOfMatchingClauses()
     {
-        var dir = new MMapDirectory(SubDir("dmq_max"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
-        // Doc 0: only matches "title" term
-        // Doc 1: matches both "title" and "body" terms
-        var doc0 = new LeanDocument();
-        doc0.Add(new TextField("title", "corpus search engine"));
-        writer.AddDocument(doc0);
+        using var index = SearchIndex.Of(
+            SearchIndex.Document(new TextField("title", "corpus search engine")),
+            SearchIndex.Document(new TextField("title", "corpus"), new TextField("body", "corpus")),
+            SearchIndex.Document(new TextField("title", "other"), new TextField("body", "other words")));
+        var title = new TermQuery("title", "corpus");
+        var body = new TermQuery("body", "corpus");
+        var either = new DisjunctionMaxQuery().Add(title).Add(body);
 
-        var doc1 = new LeanDocument();
-        doc1.Add(new TextField("title", "corpus"));
-        doc1.Add(new TextField("body", "corpus"));
-        writer.AddDocument(doc1);
-
-        writer.Commit();
-
-        using var searcher = new IndexSearcher(dir);
-        var dmq = new DisjunctionMaxQuery(tieBreakerMultiplier: 0.0f);
-        dmq.Add(new TermQuery("title", "corpus"));
-        dmq.Add(new TermQuery("body", "corpus"));
-
-        var results = searcher.Search(dmq, 10, TestContext.Current.CancellationToken);
-        Assert.Equal(2, results.TotalHits);
+        index.AssertFinds(either, 0, 1);
+        Assert.Equal(index.Score(title, 0), index.Score(either, 0));
+        Assert.Equal(Math.Max(index.Score(title, 1), index.Score(body, 1)), index.Score(either, 1));
     }
 
-    /// <summary>
-    /// Verifies the Disjunction Max Query: Tie Breaker Applied scenario.
-    /// </summary>
     [Fact(DisplayName = "Disjunction Max Query: Tie Breaker Applied")]
     public void DisjunctionMaxQuery_TieBreakerApplied()
     {
-        var dir = new MMapDirectory(SubDir("dmq_tiebreaker"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
-        var doc = new LeanDocument();
-        doc.Add(new TextField("title", "corpus"));
-        doc.Add(new TextField("body", "corpus"));
-        writer.AddDocument(doc);
-        writer.Commit();
+        using var index = SearchIndex.Of(SearchIndex.Document(new TextField("title", "corpus"), new TextField("body", "corpus corpus words")));
+        var title = new TermQuery("title", "corpus");
+        var body = new TermQuery("body", "corpus");
+        float best = Math.Max(index.Score(title, 0), index.Score(body, 0));
+        float other = Math.Min(index.Score(title, 0), index.Score(body, 0));
 
-        using var searcher = new IndexSearcher(dir);
-
-        // With tiebreaker = 0: score = max
-        var dmq0 = new DisjunctionMaxQuery(0.0f);
-        dmq0.Add(new TermQuery("title", "corpus"));
-        dmq0.Add(new TermQuery("body", "corpus"));
-        var r0 = searcher.Search(dmq0, 10, TestContext.Current.CancellationToken);
-
-        // With tiebreaker = 0.5: score = max + 0.5 * sum(rest)
-        var dmq5 = new DisjunctionMaxQuery(0.5f);
-        dmq5.Add(new TermQuery("title", "corpus"));
-        dmq5.Add(new TermQuery("body", "corpus"));
-        var r5 = searcher.Search(dmq5, 10, TestContext.Current.CancellationToken);
-
-        Assert.Equal(1, r0.TotalHits);
-        Assert.Equal(1, r5.TotalHits);
-        // Score with tiebreaker must be >= score without
-        Assert.True(r5.ScoreDocs[0].Score >= r0.ScoreDocs[0].Score);
+        Assert.Equal(best, index.Score(new DisjunctionMaxQuery(0.0f).Add(title).Add(body), 0));
+        Assert.Equal(best + (0.5f * other), index.Score(new DisjunctionMaxQuery(0.5f).Add(title).Add(body), 0), 1e-5f);
     }
 
-    /// <summary>
-    /// Verifies the Disjunction Max Query: Does Not Drop Matches Above Ten Thousand scenario.
-    /// </summary>
     [Fact(DisplayName = "Disjunction Max Query: Does Not Drop Matches Above Ten Thousand")]
     public void DisjunctionMaxQuery_DoesNotDropMatchesAboveTenThousand()
     {
@@ -275,35 +174,20 @@ public sealed class NewQueryTypesTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(10_025, results.TotalHits);
     }
 
-    // ── RegexpQuery ─────────────────────────────────────────────────────────
+    #endregion
 
-    /// <summary>
-    /// Verifies the Regexp Query: Matches Terms By Pattern scenario.
-    /// </summary>
+    #region RegexpQuery
+
     [Fact(DisplayName = "Regexp Query: Matches Terms By Pattern")]
     public void RegexpQuery_MatchesTermsByPattern()
     {
-        var dir = new MMapDirectory(SubDir("rxq_basic"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
-        foreach (var word in new[] { "cat", "car", "card", "dog", "cargo" })
-        {
-            var doc = new LeanDocument();
-            doc.Add(new StringField("word", word));
-            writer.AddDocument(doc);
-        }
-        writer.Commit();
+        using var index = SearchIndex.OfValues("word", "cat", "car", "card", "dog", "cargo");
 
-        using var searcher = new IndexSearcher(dir);
-        // Whole-term matching (ADR048): "^car" matches only "car"; "car.*" matches every term starting with it.
-        var exact = searcher.Search(new RegexpQuery("word", "^car"), 10, TestContext.Current.CancellationToken);
-        Assert.Equal(1, exact.TotalHits);
-        var results = searcher.Search(new RegexpQuery("word", "car.*"), 10, TestContext.Current.CancellationToken);
-        Assert.Equal(3, results.TotalHits);
+        // The pattern has to fit the whole term (ADR048).
+        index.AssertFinds(new RegexpQuery("word", "^car"), 1);
+        index.AssertFinds(new RegexpQuery("word", "car.*"), 1, 2, 4);
     }
 
-    /// <summary>
-    /// Verifies the Regexp Query: No Match Returns Empty scenario.
-    /// </summary>
     [Fact(DisplayName = "Regexp Query: No Match Returns Empty")]
     public void RegexpQuery_NoMatch_ReturnsEmpty()
     {
@@ -319,11 +203,10 @@ public sealed class NewQueryTypesTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(0, results.TotalHits);
     }
 
-    // ── CancellationToken ───────────────────────────────────────────────────
+    #endregion
 
-    /// <summary>
-    /// Verifies the Search: With Cancellation Token Uncancelled Returns Results scenario.
-    /// </summary>
+    #region CancellationToken
+
     [Fact(DisplayName = "Search: With Cancellation Token Uncancelled Returns Results")]
     public void Search_WithCancellationToken_Uncancelled_ReturnsResults()
     {
@@ -340,9 +223,6 @@ public sealed class NewQueryTypesTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(1, results.TotalHits);
     }
 
-    /// <summary>
-    /// Verifies the Search: With Cancellation Token Already Cancelled Throws scenario.
-    /// </summary>
     [Fact(DisplayName = "Search: With Cancellation Token Already Cancelled Throws")]
     public void Search_WithCancellationToken_AlreadyCancelled_Throws()
     {
@@ -366,41 +246,22 @@ public sealed class NewQueryTypesTests : IClassFixture<TestDirectoryFixture>
         });
     }
 
-    // ── Suggest ─────────────────────────────────────────────────────────────
+    #endregion
 
-    /// <summary>
-    /// Verifies the Suggest: Returns Top N Matching Prefixes scenario.
-    /// </summary>
+    #region Suggest
+
     [Fact(DisplayName = "Suggest: Returns Top N Matching Prefixes")]
     public void Suggest_ReturnsTopNMatchingPrefixes()
     {
-        var dir = new MMapDirectory(SubDir("suggest_basic"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var index = SearchIndex.OfValues("word",
+            "searcher", "other", "searching", "search", "other", "search", "searching", "search", "other", "other");
 
-        // "search" in 3 docs, "searching" in 2 docs, "searcher" in 1 doc, "other" in 5 docs
-        foreach (var (text, count) in new[] { ("search", 3), ("searching", 2), ("searcher", 1) })
-        {
-            for (int i = 0; i < count; i++)
-            {
-                var doc = new LeanDocument();
-                doc.Add(new StringField("word", text));
-                writer.AddDocument(doc);
-            }
-        }
-        writer.Commit();
-
-        using var searcher = new IndexSearcher(dir);
-        var suggestions = searcher.Suggest("search", "word", 10);
-
-        Assert.Equal(3, suggestions.Count);
-        // Ranked by docFreq descending: search (3), searching (2), searcher (1)
-        Assert.Equal("search", suggestions[0].Term);
-        Assert.Equal(3, suggestions[0].DocFreq);
+        Assert.Equal(
+            [("search", 3), ("searching", 2), ("searcher", 1)],
+            index.Searcher.Suggest("search", "word", 10).Select(static suggestion => (suggestion.Term, suggestion.DocFreq)));
+        Assert.Equal(["search", "searching"], index.Searcher.Suggest("search", "word", 2).Select(static suggestion => suggestion.Term));
     }
 
-    /// <summary>
-    /// Verifies the Suggest: No Prefix Returns Empty scenario.
-    /// </summary>
     [Fact(DisplayName = "Suggest: No Prefix Returns Empty")]
     public void Suggest_NoPrefix_ReturnsEmpty()
     {
@@ -416,9 +277,6 @@ public sealed class NewQueryTypesTests : IClassFixture<TestDirectoryFixture>
         Assert.Empty(suggestions);
     }
 
-    /// <summary>
-    /// Verifies the Suggest: Top N Limit Honoured scenario.
-    /// </summary>
     [Fact(DisplayName = "Suggest: Top N Limit Honoured")]
     public void Suggest_TopNLimit_Honoured()
     {
@@ -436,4 +294,6 @@ public sealed class NewQueryTypesTests : IClassFixture<TestDirectoryFixture>
         var suggestions = searcher.Suggest("ap", "word", 2);
         Assert.Equal(2, suggestions.Count);
     }
+
+    #endregion
 }
