@@ -25,6 +25,7 @@
 - Ranges in a range facet count towards `MaxExactFacetBuckets`, as other buckets do. ([60774d84c](https://github.com/jordansrowles/LeanCorpus/commit/60774d84c))
 - Sorting by a number that is only stored as text no longer reads commas as digits: `1,5` counted as 15. An index sort already ignored such text, so the two could disagree. ([60774d84c](https://github.com/jordansrowles/LeanCorpus/commit/60774d84c))
 - `RrfQuery` has a `WindowSize`: how many of each child query's best documents count, 1,000 by default. ([e563b8c91](https://github.com/jordansrowles/LeanCorpus/commit/e563b8c91))
+- In query text, a boost outside brackets multiplies the one inside: `(york^2)^3` has a boost of 6. Before, the outer one replaced it. ([71ad55261](https://github.com/jordansrowles/LeanCorpus/commit/71ad55261))
 
 ### Fixed
 
@@ -66,3 +67,7 @@
 - A shape over the whole world contains a circle around the whole world. ([48df81587](https://github.com/jordansrowles/LeanCorpus/commit/48df81587))
 - `GeoDistanceQuery` uses the point itself when a number field has the `_lat` or `_lon` name of its coordinates. Before, it could search at a place that was never stored. ([48df81587](https://github.com/jordansrowles/LeanCorpus/commit/48df81587))
 - Polygons with very many corners or holes are checked in seconds. Before, the time grew with the square of their number. ([48df81587](https://github.com/jordansrowles/LeanCorpus/commit/48df81587))
+- Cached results are kept apart for patterns with `(?i)` under different cultures. Before, a Turkish search could get the result of an English one. ([71ad55261](https://github.com/jordansrowles/LeanCorpus/commit/71ad55261))
+- The `Terms` of `TermsQuery`, `TermInSetQuery` and `SynonymQuery` cannot be changed through a cast, and `SegmentReader.GetFuzzyMatches` returns a copy. Before, such a change gave later searches wrong results. ([71ad55261](https://github.com/jordansrowles/LeanCorpus/commit/71ad55261))
+- `FunctionScoreQuery` prepares its value source with `DoubleValuesSource.Rewrite`, as `FunctionQuery` does. It is prepared once for each searcher. ([71ad55261](https://github.com/jordansrowles/LeanCorpus/commit/71ad55261))
+- `Int64RangeQuery` and `Int64PointInSetQuery` compare boosts exactly, and a boost very close to 1 counts in every query. ([71ad55261](https://github.com/jordansrowles/LeanCorpus/commit/71ad55261))
