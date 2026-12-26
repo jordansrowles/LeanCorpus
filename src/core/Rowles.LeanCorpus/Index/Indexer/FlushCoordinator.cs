@@ -328,10 +328,14 @@ internal sealed class FlushCoordinator
     /// <summary>
     /// Publishes the finished flushes to the writer and starts a merge if the policy finds one, so that a long load without
     /// commits does not end with every segment it wrote. This never waits for the write lock, because a commit that holds it
-    /// may be waiting for flushes. A later flush or that commit does it then.
+    /// may be waiting for flushes. A later flush or that commit does it then. <see cref="IndexWriter.GetNrtSegments"/> calls
+    /// this too, because the flushes that it waits for find the lock held.
     /// </summary>
-    private void OfferForMerging()
+    internal void OfferForMerging()
     {
+        // There, a merge would run on the caller's thread.
+        if (OperatingSystem.IsBrowser())
+            return;
         if (_writer.HasIndexingFailed || _writer.WriteLock.IsHeldByCurrentThread || !_writer.WriteLock.TryEnter())
             return;
         try

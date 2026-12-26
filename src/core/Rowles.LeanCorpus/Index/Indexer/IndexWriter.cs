@@ -540,6 +540,11 @@ public sealed partial class IndexWriter : IDisposable
         }
     }
 
+    /// <summary>
+    /// Publishes the buffered documents and queued deletes to this writer, without committing, and returns its segments.
+    /// Their files stay until the next commit, so open a searcher on the list before then. Use <see cref="CreateSnapshot"/>
+    /// to keep them for longer.
+    /// </summary>
     public IReadOnlyList<SegmentInfo> GetNrtSegments()
     {
         ThrowIfClosingOrDisposed();
@@ -548,7 +553,9 @@ public sealed partial class IndexWriter : IDisposable
         EnterIndexingOperation();
         try
         {
-            return SnapshotManager.GetNrtSegments(this);
+            var segments = SnapshotManager.GetNrtSegments(this);
+            FlushCoordinator.OfferForMerging();
+            return segments;
         }
         finally
         {
@@ -1340,6 +1347,9 @@ public sealed partial class IndexWriter : IDisposable
     /// <summary>Operations that wait until no merge is running. Guarded by <see cref="MergeLock"/>; no merge starts while there are any.</summary>
     internal int MergeWaiterCount;
     internal HashSet<string> ObsoleteMergeSegments => _obsoleteMergeSegments;
+
+    /// <summary>The segments that <see cref="GetNrtSegments"/> returned since the last commit. The write lock guards it.</summary>
+    internal HashSet<string> HandedOutSegments { get; } = new(StringComparer.Ordinal);
     /// <summary>Merge outputs adopted since the last published commit; guarded by the write lock.</summary>
     internal HashSet<string> UnpublishedMergeOutputs => _unpublishedMergeOutputs;
     internal int ResolvedIndexingConcurrency => _resolvedIndexingConcurrency;

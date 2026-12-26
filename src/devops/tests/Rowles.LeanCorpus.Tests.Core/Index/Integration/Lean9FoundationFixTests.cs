@@ -81,19 +81,22 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
             PhysicalFlushCompleted = physicalCompleted.Set
         };
 
-        writer.AddDocument(Document("completed", "retained"));
-        Assert.True(physicalCompleted.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
-        Assert.True(SpinWait.SpinUntil(
-            () => writer.FlushCoordinator.PendingCount == 1
-                && writer.FlushCoordinator.RetainedSnapshotCountForTests == 0
-                && Volatile.Read(ref writer.PendingFlushBytes) == 0,
-            TimeSpan.FromSeconds(10)));
-        while (writer.FlushCoordinator.WaitForPhysicalProgress())
-        {
-        }
-
+        // A finished flush publishes itself when it gets the write lock, so hold that to look at it before.
         lock (writer.WriteLock)
+        {
+            writer.AddDocument(Document("completed", "retained"));
+            Assert.True(physicalCompleted.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+            Assert.True(SpinWait.SpinUntil(
+                () => writer.FlushCoordinator.PendingCount == 1
+                    && writer.FlushCoordinator.RetainedSnapshotCountForTests == 0
+                    && Volatile.Read(ref writer.PendingFlushBytes) == 0,
+                TimeSpan.FromSeconds(10)));
+            while (writer.FlushCoordinator.WaitForPhysicalProgress())
+            {
+            }
+
             writer.FlushCoordinator.PublishCompletedPrefix();
+        }
 
         Assert.Equal(0, writer.FlushCoordinator.PendingCount);
         Assert.Equal(0, writer.FlushCoordinator.RetainedSnapshotCountForTests);

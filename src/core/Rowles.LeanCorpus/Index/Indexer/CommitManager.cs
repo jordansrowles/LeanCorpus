@@ -1224,13 +1224,22 @@ internal static class CommitManager
         }
     }
 
-    internal static void CleanupObsoleteMergeSegments(IndexWriter writer)
+    /// <summary>Deletes merged segments that nothing refers to.</summary>
+    /// <param name="writer">The writer, whose write lock the caller holds.</param>
+    /// <param name="duringLoad">
+    /// Whether this follows a merge and not a commit or rollback. A caller may then still be opening the segments that
+    /// <see cref="IndexWriter.GetNrtSegments"/> returned.
+    /// </param>
+    internal static void CleanupObsoleteMergeSegments(IndexWriter writer, bool duringLoad = false)
     {
+        if (!duringLoad)
+            writer.HandedOutSegments.Clear();
         if (writer.ObsoleteMergeSegments.Count == 0)
             return;
 
         var retainedSegments = IndexRecovery.GetRetainedSegmentIds(writer.Directory.DirectoryPath);
         var protectedSegments = SnapshotManager.GetSnapshotProtectedSegments(writer);
+        protectedSegments.UnionWith(writer.HandedOutSegments);
         var stillObsolete = new List<string>();
         foreach (string segmentId in writer.ObsoleteMergeSegments)
         {

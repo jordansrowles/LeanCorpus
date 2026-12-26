@@ -52,9 +52,10 @@ Issue #139 and its follow-up #145 found four lifecycle faults in `IndexWriter`:
    back first, as `Rollback()` would; reopen recovery discards any pending marker left by a crash. Flushed but uncommitted segments remain reopen
    recovery's responsibility, as before.
    A background merge does the same for its own sources as soon as its output is adopted, so a long load without
-   commits does not keep every segment it wrote.
+   commits does not keep every segment it wrote. It leaves the segments that `GetNrtSegments` returned since the last
+   commit, because the caller opens those files later.
 5. **Merges start while documents are added.** The end of each flush publishes the finished segments to the writer and
-   asks the merge policy. It only tries to take the write lock, because a commit that holds the lock may be waiting for
+   asks the merge policy, and so does `GetNrtSegments`. A flush only tries to take the write lock, because a commit that holds the lock may be waiting for
    that flush. In a browser, where a merge would run on the caller's thread, only commits schedule merges. No merge
    starts while `PrepareCommit`, `ForceMerge` or `Compact` waits for the running ones to end, or a steady load could
    keep them waiting.

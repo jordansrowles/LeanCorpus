@@ -175,9 +175,9 @@ Documents can be deleted while a background merge runs. The merge is kept and th
 
 ## Background merges and disposal
 
-Background merges run while documents are added, after each segment is written, and after commits. They continue on their own: when a merge's output is adopted, the merge policy is consulted again. Merged output is not durable until the next `Commit()`, `ForceMerge` or `Compact`. In a browser, merges only run at a commit. Before 4.4 that was so everywhere, so a large load with one commit at the end kept every segment it had written.
+Background merges run while documents are added, after each segment is written, and after commits and `GetNrtSegments()`. They continue on their own: when a merge's output is adopted, the merge policy is consulted again. Merged output is not durable until the next `Commit()`, `ForceMerge` or `Compact`. In a browser, merges only run at a commit. Before 4.4 that was so everywhere, so a large load with one commit at the end kept every segment it had written.
 
-A merge deletes its sources at once if no commit and no held snapshot uses them. Otherwise they go after a later commit.
+A merge deletes its sources at once if no commit and no held snapshot uses them. Otherwise they go after a later commit. Segments returned by `GetNrtSegments()` also keep their files until the next commit, so open a searcher on them before that, or hold a snapshot.
 
 Merging while loading takes processor time: a load of 400,000 documents took about a fifth longer and left half as many segments, which made most searches faster. To load as fast as possible and merge once at the end, use `NoMergePolicy.Instance` for the load, then open a writer with the default policy and call `ForceMerge(n)`.
 

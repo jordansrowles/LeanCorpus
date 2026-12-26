@@ -78,6 +78,72 @@ public sealed class MergeDuringLoadTests(TestDirectoryFixture fixture) : IClassF
         writer.ReleaseSnapshot(snapshot);
     }
 
+    [Theory(DisplayName = "Merge During Load: Segments handed out keep their files until the next commit")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SegmentsHandedOut_KeepTheirFiles(bool compound)
+    {
+        using var directory = NewDirectory();
+        using var writer = new IndexWriter(directory, Config(compound));
+        using var release = new ManualResetEventSlim();
+        int merges = 0;
+        using (writer.RegisterSyncSink((in WriterSyncContext context) =>
+        {
+            if (context.Point != WriterSyncPoint.MergeStarting)
+                return;
+            Interlocked.Increment(ref merges);
+            release.Wait(TimeSpan.FromSeconds(30));
+        }))
+        {
+            // One at a time, so that a merge starts however slowly the first flushes run.
+            int next = 0;
+            while (Volatile.Read(ref merges) == 0 && next < 5_000)
+            {
+                writer.AddDocument(Document(next++));
+                SpinWait.SpinUntil(() => writer.FlushCoordinator.PendingCount == 0, TimeSpan.FromSeconds(5));
+            }
+
+            // The searcher opens the files itself, so the merge can end between the two calls.
+            var segments = writer.GetNrtSegments();
+            release.Set();
+            writer.WaitForMerges(TestContext.Current.CancellationToken);
+            var current = writer.GetNrtSegments().Select(static segment => segment.SegmentId).ToHashSet();
+            string[] merged = [.. segments.Select(static segment => segment.SegmentId).Where(id => !current.Contains(id))];
+            Assert.NotEmpty(merged);
+            using (var searcher = new IndexSearcher(directory, segments))
+                Assert.Equal(Enumerable.Range(0, next), Ids(searcher));
+
+            writer.Commit();
+            Assert.Empty(SegmentsOnDisk(directory).Intersect(merged));
+        }
+    }
+
+    [Fact(DisplayName = "Merge During Load: Asking for the segments after every few documents does not pile them up")]
+    public void SegmentsAskedForOften_AreMerged()
+    {
+        using var directory = NewDirectory();
+        using var writer = new IndexWriter(directory, Config(compound: false));
+        int most = 0;
+        for (int id = 0; id < 400; id++)
+        {
+            writer.AddDocument(Document(id));
+            if (id % 4 != 3)
+                continue;
+            // Each call writes these four documents as a segment of their own.
+            var segments = writer.GetNrtSegments();
+            most = Math.Max(most, segments.Count);
+            if (id % 40 == 39)
+            {
+                using var searcher = new IndexSearcher(directory, segments);
+                Assert.Equal(Enumerable.Range(0, id + 1), Ids(searcher));
+                writer.WaitForMerges(TestContext.Current.CancellationToken);
+            }
+        }
+
+        Assert.InRange(most, 2, 50);
+        Assert.Empty(Directory.GetFiles(directory.DirectoryPath, "segments_*"));
+    }
+
     [Theory(DisplayName = "Merge During Load: Preparing, merging everything and compacting end while other threads add documents")]
     [InlineData("prepare")]
     [InlineData("force")]

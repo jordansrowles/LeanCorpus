@@ -221,7 +221,8 @@ internal static class MergeScheduler
 
     /// <summary>
     /// Deletes merged segments that no commit on disk and no held snapshot uses. Without this, a load without commits keeps
-    /// every segment that it wrote. What a commit still uses goes after the next one.
+    /// every segment that it wrote. What a commit still uses, or <see cref="IndexWriter.GetNrtSegments"/> returned, goes after
+    /// the next one.
     /// </summary>
     private static void ReclaimSources(IndexWriter writer)
     {
@@ -230,7 +231,7 @@ internal static class MergeScheduler
             lock (writer.WriteLock)
             {
                 if (writer.PreparedGeneration < 0)
-                    CommitManager.CleanupObsoleteMergeSegments(writer);
+                    CommitManager.CleanupObsoleteMergeSegments(writer, duringLoad: true);
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)

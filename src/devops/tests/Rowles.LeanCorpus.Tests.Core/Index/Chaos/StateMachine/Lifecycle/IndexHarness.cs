@@ -130,9 +130,9 @@ internal sealed class IndexHarness : IDisposable
         // Only the latest commit's files: a background flush may still be writing others.
         string commit = IndexFileInspector.FindCommitFiles(_indexPath)[0].FilePath;
         File.Copy(commit, Path.Combine(copy, Path.GetFileName(commit)));
-        foreach (var segment in Writer.CommittedSegments)
+        foreach (string segment in IndexRecovery.RecoverLatestCommit(_indexPath, cleanupOrphans: false)?.SegmentIds ?? [])
         {
-            foreach (string file in Directory.GetFiles(_indexPath, segment.SegmentId + ".*"))
+            foreach (string file in Directory.GetFiles(_indexPath, segment + ".*"))
                 File.Copy(file, Path.Combine(copy, Path.GetFileName(file)));
         }
 
