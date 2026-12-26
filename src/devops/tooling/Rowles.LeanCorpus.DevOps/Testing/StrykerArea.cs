@@ -22,7 +22,7 @@ internal sealed record StrykerArea(string Name, string TestProject, string Proje
     [
         "BackgroundFileCheckTests.ChangedBit_Anywhere_IsFound",
         "LazySegmentReaderTests.Constructor_ManyMinimalSegments_LoadsNoHeavyReaderStates",
-        "MetadataClassificationTests.Test_namespace_primary_area_and_category_match_its_metadata",
+        "MetadataClassificationTests.Test_source_folder_matches_its_area_and_category",
         "SegmentMergerTests.ForceMerge_KeepsTermsMatchingMoreThan4096Blocks",
         "BkdSearchBench.NumericRange_Versus_LinearScan",
         "MergeConcurrencyTests.Cascade_DoesNotDeadlockWithFrequentCommits",

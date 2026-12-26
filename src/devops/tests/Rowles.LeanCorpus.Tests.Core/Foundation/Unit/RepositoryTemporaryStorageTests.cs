@@ -36,6 +36,8 @@ public sealed class RepositoryTemporaryStorageTests
         using var second = RepositoryTemporaryStorage.CreateDirectory("tests");
 
         Assert.NotEqual(first.Path, second.Path);
+        Assert.True(Directory.Exists(first.Path));
+        Assert.True(Directory.Exists(second.Path));
     }
 
     [Fact]
@@ -103,7 +105,8 @@ public sealed class RepositoryTemporaryStorageTests
         string second = RepositoryTemporaryStorage.NewPath("tests", "new_");
 
         Assert.NotEqual(first, second);
-        Assert.False(Directory.Exists(first));
+        Assert.False(Path.Exists(first));
+        Assert.False(Path.Exists(second));
         Assert.Equal(RepositoryTemporaryStorage.GetAreaRoot("tests"), Path.GetDirectoryName(first));
     }
 

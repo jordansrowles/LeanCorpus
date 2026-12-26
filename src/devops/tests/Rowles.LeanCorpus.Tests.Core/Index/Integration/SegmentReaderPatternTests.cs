@@ -70,9 +70,7 @@ public sealed class SegmentReaderPatternTests: IDisposable
             var reader = searcher.GetSegmentReaders()[0];
             var automaton = new PrefixAutomaton("ap");
             var matches = reader.IntersectAutomaton("body\0", automaton);
-            Assert.NotEmpty(matches);
-            Assert.All(matches, t => Assert.Contains("ap", t.Term, StringComparison.Ordinal));
-            Assert.DoesNotContain(matches, t => t.Term.EndsWith("banana", StringComparison.Ordinal));
+            Assert.Equal(["body\0apple", "body\0apricot"], matches.Select(static match => match.Term));
         }
     }
 
@@ -117,10 +115,7 @@ public sealed class SegmentReaderPatternTests: IDisposable
             var regex = new System.Text.RegularExpressions.Regex("^ca");
             var matches = reader.GetTermsMatchingRegex("body\0", regex);
 
-            Assert.Contains(matches, m => m.Term.EndsWith("cat", StringComparison.Ordinal));
-            Assert.Contains(matches, m => m.Term.EndsWith("cart", StringComparison.Ordinal));
-            Assert.DoesNotContain(matches, m => m.Term.EndsWith("cost", StringComparison.Ordinal));
-            Assert.DoesNotContain(matches, m => m.Term.EndsWith("coffee", StringComparison.Ordinal));
+            Assert.Equal(["body\0cart", "body\0cast", "body\0cat"], matches.Select(static match => match.Term));
         }
     }
 

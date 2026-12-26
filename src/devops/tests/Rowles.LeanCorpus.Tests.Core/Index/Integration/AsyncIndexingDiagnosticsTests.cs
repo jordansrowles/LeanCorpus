@@ -40,10 +40,16 @@ public sealed class AsyncIndexingDiagnosticsTests : IClassFixture<TestDirectoryF
         }).ToArray();
 
     [Fact(DisplayName = "Async Indexing Diagnostics: Disabled By Default")]
-    public void Diagnostics_AreDisabledWithoutScope()
+    public async Task Diagnostics_WithoutScopeRecordNothing()
     {
         Assert.False(AsyncIndexingDiagnostics.IsEnabled);
         Assert.Equal(0, AsyncIndexingDiagnostics.TimestampIfEnabled());
+        AsyncIndexingDiagnosticsSnapshot before = AsyncIndexingDiagnostics.GetSnapshot();
+        using var dir = new MMapDirectory(SubDir(nameof(Diagnostics_WithoutScopeRecordNothing)));
+        using var writer = new IndexWriter(dir, new IndexWriterConfig { MaxBufferedDocs = 10, DurableCommits = false });
+        await writer.AddDocumentsAsync(MakeDocs(25), TestContext.Current.CancellationToken);
+        writer.Commit();
+        Assert.Equal(before, AsyncIndexingDiagnostics.GetSnapshot());
     }
 
     [Fact(DisplayName = "Async Indexing Diagnostics: Scope Counts Admissions, Snapshots And Commits")]
@@ -63,14 +69,9 @@ public sealed class AsyncIndexingDiagnosticsTests : IClassFixture<TestDirectoryF
             writer.Commit();
 
             var snapshot = AsyncIndexingDiagnostics.GetSnapshot();
-            Assert.True(snapshot.QueueAdmissions >= 2, snapshot.ToString());
-            Assert.True(snapshot.AdmittedDocuments >= 25, snapshot.ToString());
-            Assert.True(snapshot.MaximumCommandDocuments >= 24, snapshot.ToString());
-            Assert.True(snapshot.CompletedCommands >= 2, snapshot.ToString());
-            Assert.True(snapshot.FlushSnapshots >= 3, snapshot.ToString());
-            Assert.True(snapshot.FlushSnapshotDocuments >= 25, snapshot.ToString());
-            Assert.True(snapshot.PublishedSegments >= 3, snapshot.ToString());
-            Assert.True(snapshot.Commits >= 1, snapshot.ToString());
+            Assert.Equal((2L, 25L, 24L, 2L), (snapshot.QueueAdmissions, snapshot.AdmittedDocuments, snapshot.MaximumCommandDocuments, snapshot.CompletedCommands));
+            Assert.Equal((3L, 25L, 3L, 1L, 3L),
+                (snapshot.FlushSnapshots, snapshot.FlushSnapshotDocuments, snapshot.PublishedSegments, snapshot.Commits, snapshot.LastCommittedSegmentCount));
         }
 
         Assert.False(AsyncIndexingDiagnostics.IsEnabled);

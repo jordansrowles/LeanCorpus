@@ -32,7 +32,7 @@ public sealed class MetadataClassificationTests
     }
 
     [Fact]
-    public void Test_namespace_primary_area_matches_its_metadata()
+    public void Test_source_folder_matches_its_area()
     {
         var offenders = new List<string>();
         foreach (var type in typeof(MetadataClassificationTests).Assembly.GetTypes())
@@ -49,7 +49,12 @@ public sealed class MetadataClassificationTests
 
             string relativePath = Path.GetRelativePath(GetProjectDirectory(), sourcePath);
             if (!relativePath.Contains(Path.DirectorySeparatorChar))
+            {
+                // Tests of the whole package have no area folder.
+                if (relativePath is not ("MetadataClassificationTests.cs" or "StandalonePackageTests.cs" or "UnicodeScalarTests.cs"))
+                    offenders.Add($"{type.FullName}: source file must be in the folder of its area.");
                 continue;
+            }
 
             string areaName = relativePath.Split(Path.DirectorySeparatorChar)[0];
             if (!Enum.TryParse<TestArea>(areaName, ignoreCase: false, out var expectedArea))

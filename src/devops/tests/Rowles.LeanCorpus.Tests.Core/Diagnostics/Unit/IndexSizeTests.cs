@@ -118,6 +118,13 @@ public class IndexSizeTests : IDisposable
 
         var report = IndexSizeCalculator.Calculate(_dir);
         Assert.False(string.IsNullOrEmpty(report.TotalSizeFormatted));
+        Assert.Equal(Directory.GetFiles(_dir).Sum(static file => new FileInfo(file).Length), report.TotalSizeBytes);
+        foreach (var (bytes, text) in new (long, string)[]
+        {
+            (0, "0 B"), (1023, "1023 B"), (1024, "1.0 KB"), (1536, "1.5 KB"), (1024 * 1024, "1.0 MB"),
+            (5L * 1024 * 1024 / 2, "2.5 MB"), (1024L * 1024 * 1024, "1.00 GB"), (5L * 1024 * 1024 * 1024 / 4, "1.25 GB"),
+        })
+            Assert.Equal(text, new IndexSizeReport { DirectoryPath = _dir, TotalSizeBytes = bytes }.TotalSizeFormatted);
     }
 
     /// <summary>
@@ -146,7 +153,10 @@ public class IndexSizeTests : IDisposable
         using var searcher = new IndexSearcher(new MMapDirectory(_dir));
         var report = searcher.GetIndexSize();
 
-        Assert.True(report.TotalSizeBytes > 0);
+        IndexSizeReport calculated = IndexSizeCalculator.Calculate(_dir);
+        Assert.Equal(Directory.GetFiles(_dir).Sum(static file => new FileInfo(file).Length), report.TotalSizeBytes);
+        Assert.Equal((calculated.TotalSizeBytes, calculated.CommitFileSizeBytes, calculated.StatsFileSizeBytes, 1),
+            (report.TotalSizeBytes, report.CommitFileSizeBytes, report.StatsFileSizeBytes, report.SegmentCount));
         Assert.Equal(_dir, report.DirectoryPath);
     }
 }

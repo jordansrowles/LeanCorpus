@@ -31,7 +31,16 @@ public sealed class IndexAtomicFileWriterTests : IDisposable
         var legacyTemp = target + ".tmp";
         File.WriteAllText(legacyTemp, "sentinel");
 
-        IndexAtomicFileWriter.WriteText(target, "published", durable: false);
+        var temporary = new List<string>();
+        for (int i = 0; i < 3; i++)
+        {
+            IndexAtomicFileWriter.Write(target, durable: false, stream =>
+            {
+                temporary.Add(Assert.Single(Directory.GetFiles(_directory, "segments_1.*.tmp")));
+                stream.Write("published"u8);
+            });
+        }
+        Assert.Equal(3, temporary.Distinct(StringComparer.Ordinal).Count());
 
         Assert.Equal("published", File.ReadAllText(target));
         Assert.Equal("sentinel", File.ReadAllText(legacyTemp));
@@ -91,5 +100,14 @@ public sealed class IndexAtomicFileWriterTests : IDisposable
         Assert.Equal(1, after.DirectorySyncAttemptCount - before.DirectorySyncAttemptCount);
         Assert.Equal(2, after.SyncOperationCount - before.SyncOperationCount);
         Assert.True(after.SyncElapsedMilliseconds >= before.SyncElapsedMilliseconds);
+        // A write that comes after the flushed one is still to be flushed.
+        DirtyFileTracker.MarkWritten(target);
+        var flushed = Assert.Single(DirtyFileTracker.Snapshot(_directory, static _ => true));
+        DirtyFileTracker.MarkWritten(target);
+        DirtyFileTracker.MarkSynced(flushed);
+        var later = Assert.Single(DirtyFileTracker.Snapshot(_directory, static _ => true));
+        Assert.True(later.Version > flushed.Version);
+        DirtyFileTracker.MarkSynced(later);
+        Assert.Empty(DirtyFileTracker.Snapshot(_directory, static _ => true));
     }
 }

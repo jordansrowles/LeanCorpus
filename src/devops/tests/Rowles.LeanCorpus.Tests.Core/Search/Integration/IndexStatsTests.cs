@@ -126,6 +126,9 @@ public sealed class IndexStatsTests : IDisposable
         Assert.Equal(1.0f, e.GetAvgFieldLength("any"));
         Assert.Equal(0, e.GetFieldDocCount("any"));
         Assert.Equal(0L, e.GetFieldLengthSum("any"));
+        Assert.Empty(e.GetAvgFieldLengths());
+        Assert.Empty(e.GetFieldDocCounts());
+        Assert.Empty(e.GetFieldLengthSums());
     }
 
     // ── WriteTo / TryLoadFrom ─────────────────────────────────────────────────
@@ -171,7 +174,9 @@ public sealed class IndexStatsTests : IDisposable
         var path = Path.Combine(_dir, "stats_over.json");
         File.WriteAllText(path, "old content");
         Build().WriteTo(path);
-        Assert.NotNull(IndexStats.TryLoadFrom(path));
+        IndexStats loaded = Assert.IsType<IndexStats>(IndexStats.TryLoadFrom(path));
+        Assert.Equal((100, 90, 12.5f, 85, 12_500L),
+            (loaded.TotalDocCount, loaded.LiveDocCount, loaded.GetAvgFieldLength("body"), loaded.GetFieldDocCount("body"), loaded.GetFieldLengthSum("body")));
     }
 
     [Fact(DisplayName = "IndexStats: TryLoadFrom Returns Null For JSON Null Literal")]

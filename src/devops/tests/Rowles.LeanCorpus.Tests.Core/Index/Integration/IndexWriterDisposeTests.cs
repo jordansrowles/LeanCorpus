@@ -187,6 +187,7 @@ public sealed class IndexWriterDisposeTests : IClassFixture<TestDirectoryFixture
 
             Assert.False(writer.AsyncWriteConsumerStartedForTests);
             writer.Dispose();
+            Assert.False(writer.AsyncWriteConsumerStartedForTests);
         }
         finally
         {
@@ -441,8 +442,8 @@ public sealed class IndexWriterDisposeTests : IClassFixture<TestDirectoryFixture
         }
     }
 
-    [Fact(DisplayName = "Dispose: Concurrent Retry Finalises Resources Once", Timeout = 30_000)]
-    public async Task Dispose_ConcurrentRetries_FinaliseResourcesOnce()
+    [Fact(DisplayName = "Dispose: Concurrent Retries Finish And Leave A Later Writer Alone", Timeout = 30_000)]
+    public async Task Dispose_ConcurrentRetries_FinishAndLeaveALaterWriterAlone()
     {
         var dir = SubDir("dispose_concurrent_retry");
         var writer = new IndexWriter(
@@ -479,6 +480,13 @@ public sealed class IndexWriterDisposeTests : IClassFixture<TestDirectoryFixture
             using var reopened = new IndexWriter(
                 new MMapDirectory(dir),
                 new IndexWriterConfig { DurableCommits = false });
+
+            // The lock is now that of the new writer, and another call of the first one doesn't touch it.
+            Assert.True(writer.DisposalCompleted);
+            writer.Dispose();
+            Assert.True(File.Exists(Path.Combine(dir, "write.lock")));
+            reopened.AddDocument(new LeanDocument());
+            reopened.Commit();
         }
         finally
         {

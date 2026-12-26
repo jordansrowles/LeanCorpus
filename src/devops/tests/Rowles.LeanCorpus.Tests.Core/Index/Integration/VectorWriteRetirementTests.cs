@@ -27,6 +27,9 @@ public sealed class VectorWriteRetirementTests
             using var searcher = new IndexSearcher(directory);
             var reader = Assert.Single(searcher.GetSegmentReaders());
             Assert.Null(reader.GetHnswGraph("embedding"));
+            Assert.False(reader.TryValidateVectorGraph("embedding", out _, out _));
+            Assert.False(Assert.Single(reader.Info.VectorFields).HasGraph);
+            Assert.Empty(Directory.EnumerateFiles(path, "*.vgr"));
             var result = searcher.Search(new VectorQuery("embedding", [1f, 0f], topK: 2), 2);
             Assert.Equal(new[] { 0, 1 }, result.ScoreDocs.Select(static hit => hit.DocId));
             Assert.Equal(1f, result.ScoreDocs[0].Score);
@@ -191,6 +194,9 @@ public sealed class VectorWriteRetirementTests
             var field = Assert.Single(Assert.Single(searcher.GetSegmentReaders()).Info.VectorFields);
             Assert.True(field.HasGraph);
             Assert.False(field.HasHnsw);
+            Assert.True(searcher.GetSegmentReaders()[0].TryValidateVectorGraph("embedding", out int nodes, out string? unavailable), unavailable);
+            Assert.Equal(3, nodes);
+            Assert.Equal([0, 2, 1], searcher.Search(new VectorQuery("embedding", [1f, 0f], topK: 3), 3).ScoreDocs.Select(static hit => hit.DocId));
         }
         finally
         {

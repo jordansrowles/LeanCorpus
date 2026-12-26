@@ -17,7 +17,7 @@ public sealed class SegmentFlusherFieldProcessingTests
     [Fact]
     public void SelectNumericValue_Max_ReturnsHighest()
     {
-        Assert.Equal(3.5, SegmentFlusher.SelectNumericValue(new double[] { 3.5, 1.5, 2.5 }, SortValueSelector.Max));
+        Assert.Equal(3.5, SegmentFlusher.SelectNumericValue(new double[] { 1.5, 3.5, 2.5 }, SortValueSelector.Max));
     }
 
     [Fact]
@@ -29,7 +29,7 @@ public sealed class SegmentFlusherFieldProcessingTests
     [Fact]
     public void SelectInt64Value_Max_ReturnsHighest()
     {
-        Assert.Equal(30L, SegmentFlusher.SelectInt64Value(new long[] { 30L, 10L, 20L }, SortValueSelector.Max));
+        Assert.Equal(30L, SegmentFlusher.SelectInt64Value(new long[] { 10L, 30L, 20L }, SortValueSelector.Max));
     }
 
     [Fact]

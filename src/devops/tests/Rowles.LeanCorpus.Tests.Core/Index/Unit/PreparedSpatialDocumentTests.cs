@@ -109,7 +109,7 @@ public sealed class PreparedSpatialDocumentTests
         Assert.Empty(dwpt.PackedBkdFields);
     }
 
-    [Fact(DisplayName = "Large shape preparation owns encoded capacity without primitive objects")]
+    [Fact(DisplayName = "Large shape preparation owns at most twice its encoded size")]
     public void PrepareSpatialShapes_LargeLineUsesBoundedEncodedStorage()
     {
         using var dwpt = CreateDwpt(ArrayPool<byte>.Shared);
@@ -147,6 +147,9 @@ public sealed class PreparedSpatialDocumentTests
         conflicting.Add(new LatLonShapeField("geo", new GeoPoint(3, 4), storeDocValues: false));
         Assert.Throws<InvalidOperationException>(() => dwpt.ValidateDocument(conflicting));
         Assert.Empty(dwpt.PackedBkdFields);
+        Assert.Empty(dwpt.ShapeDocValuesFields);
+        Assert.Equal(0, dwpt.ShapeDocValuesAllocatedBytes);
+        Assert.Equal(prepared.AllocatedBytes, dwpt.PreparedSpatialAllocatedBytes);
     }
 
     private static DocumentsWriterPerThread CreateDwpt(

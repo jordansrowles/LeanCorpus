@@ -122,7 +122,9 @@ public sealed class MaintenancePublicationTests : IClassFixture<TestDirectoryFix
         int before = LatestGeneration(path);
         var diagnostics = writer.LastCommitDiagnostics;
 
+        string[] files = Files();
         Maintain(writer, forceMerge);
+        Assert.Equal(files, Files());
         Assert.Equal(before, LatestGeneration(path));
         Assert.Same(diagnostics, writer.LastCommitDiagnostics);
 
@@ -134,9 +136,14 @@ public sealed class MaintenancePublicationTests : IClassFixture<TestDirectoryFix
 
         int published = LatestGeneration(path);
         diagnostics = writer.LastCommitDiagnostics;
+        files = Files();
         Maintain(writer, forceMerge);
+        Assert.Equal(files, Files());
         Assert.Equal(published, LatestGeneration(path));
         Assert.Same(diagnostics, writer.LastCommitDiagnostics);
+
+        string[] Files() => [.. Directory.GetFiles(path).Where(static file => Path.GetFileName(file) != "write.lock").Order(StringComparer.Ordinal)
+            .Select(static file => $"{Path.GetFileName(file)} {File.GetLastWriteTimeUtc(file):O} {Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(file)))}")];
     }
 
     [Theory(DisplayName = "Maintenance: Buffered Documents Become Durable And Cannot Be Rolled Back")]
@@ -293,6 +300,10 @@ public sealed class MaintenancePublicationTests : IClassFixture<TestDirectoryFix
             writer.Commit();
             WaitForMerges(writer);
         }
+
+        // Background merges ran and were adopted: fewer segments than batches, one of them with documents of several batches.
+        Assert.True(writer.CommittedSegments.Count < 4);
+        Assert.Contains(writer.CommittedSegments, static segment => segment.DocCount > BatchSize);
 
         Maintain(writer, forceMerge);
 
