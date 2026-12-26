@@ -215,7 +215,9 @@ public sealed class DiagnosticTests
                 [LeanString("id", Required = true)] public string Id { get; init; }
             }
             """;
-        Assert.True(Has(GeneratorTestHarness.Run(source), "LCGEN012"));
+        var result = GeneratorTestHarness.Run(source);
+        Assert.True(Has(result, "LCGEN012"));
+        Assert.Contains("throw new NotSupportedException(\"FromStoredDocument is not available", result.CombinedSource);
     }
 
     [Fact]
@@ -230,7 +232,9 @@ public sealed class DiagnosticTests
                 [LeanString("id", Required = true)] public string Id { get; } = "1";
             }
             """;
-        Assert.True(Has(GeneratorTestHarness.Run(source), "LCGEN012"));
+        var result = GeneratorTestHarness.Run(source);
+        Assert.True(Has(result, "LCGEN012"));
+        Assert.Contains("throw new NotSupportedException(\"FromStoredDocument is not available", result.CombinedSource);
     }
 
     [Fact]
@@ -246,7 +250,9 @@ public sealed class DiagnosticTests
                 public required string Name { get; init; }
             }
             """;
-        Assert.True(Has(GeneratorTestHarness.Run(source), "LCGEN012"));
+        var result = GeneratorTestHarness.Run(source);
+        Assert.True(Has(result, "LCGEN012"));
+        Assert.Contains("throw new NotSupportedException(\"FromStoredDocument is not available", result.CombinedSource);
     }
 
     [Fact]
@@ -263,6 +269,7 @@ public sealed class DiagnosticTests
                 [LeanNumeric("amount", Encoding = LeanNumericEncoding.DecimalAsString, Stored = false)] public decimal Amount { get; init; }
             }
             """;
-        Assert.True(Has(GeneratorTestHarness.Run(source), "LCGEN013"));
+        var error = Assert.Single(GeneratorTestHarness.Run(source).GeneratorDiagnostics, static diagnostic => diagnostic.Id == "LCGEN013");
+        Assert.Equal(Microsoft.CodeAnalysis.DiagnosticSeverity.Error, error.Severity);
     }
 }

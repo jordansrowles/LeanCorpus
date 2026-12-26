@@ -44,15 +44,11 @@ public sealed class MapRoundTripTests
         };
 
         var doc = ProductIndex.ToDocument(p);
-        var allFields = doc.Fields.ToList();
-
-        Assert.Contains(allFields, f => f.Name == "id");
-        Assert.Equal(2, allFields.Count(f => f.Name == "tag"));
-        Assert.Contains(allFields, f => f.Name == "price");
-        Assert.Contains(allFields, f => f.Name == "count");
-        Assert.Contains(allFields, f => f.Name == "at");
-        Assert.Contains(allFields, f => f.Name == "amount");
-        Assert.Contains(allFields, f => f.Name == "blob");
+        Assert.Equal(["id", "title", "tag", "tag", "price", "count", "at", "amount", "blob"], doc.Fields.Select(static field => field.Name));
+        Assert.Equal("p-1", Assert.IsType<StringField>(doc.GetField("id")).Value);
+        Assert.Equal("Widget", Assert.IsType<TextField>(doc.GetField("title")).Value);
+        Assert.Equal(["red", "blue"], doc.GetFields("tag").Select(static field => Assert.IsType<TextField>(field).Value));
+        Assert.Equal("100.50", Assert.IsType<StoredField>(doc.GetField("amount")).Value);
     }
 
     [Fact]
@@ -73,13 +69,7 @@ public sealed class MapRoundTripTests
     {
         var schema = ProductIndex.CreateSchema(strict: true);
         Assert.True(schema.StrictMode);
-        Assert.True(schema.Mappings.ContainsKey("id"));
-        Assert.True(schema.Mappings.ContainsKey("title"));
-        Assert.True(schema.Mappings.ContainsKey("tag"));
-        Assert.True(schema.Mappings.ContainsKey("price"));
-        Assert.True(schema.Mappings.ContainsKey("at"));
-        Assert.True(schema.Mappings.ContainsKey("amount"));
-        Assert.True(schema.Mappings.ContainsKey("blob"));
+        Assert.Equal(["amount", "at", "blob", "count", "id", "price", "tag", "title"], schema.Mappings.Keys.Order(StringComparer.Ordinal));
     }
 
     [Fact]

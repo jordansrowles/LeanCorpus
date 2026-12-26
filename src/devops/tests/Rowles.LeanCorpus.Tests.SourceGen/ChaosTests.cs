@@ -156,6 +156,14 @@ public sealed class ChaosTests
         var result = GeneratorTestHarness.Run(source);
         Assert.Empty(result.GeneratorDiagnostics);
         Assert.Contains("default(int?)", result.CombinedSource);
+
+        var values = new Dictionary<string, IReadOnlyList<string>>
+        {
+            ["id"] = ["p-1"], ["title"] = ["test"], ["price"] = ["0"], ["at"] = ["0"], ["amount"] = ["0"],
+        };
+        Assert.Null(ProductIndex.FromStoredDocument(StoredDocument.Create(values, null)).Count);
+        values["count"] = ["7"];
+        Assert.Equal(7, ProductIndex.FromStoredDocument(StoredDocument.Create(values, null)).Count);
     }
 
     [Fact]
@@ -222,21 +230,6 @@ public sealed class ChaosTests
     }
 
     [Fact]
-    public void ToDocument_creates_document_with_all_string_representations_present_in_fields()
-    {
-        var fields = ProductIndex.Map.Fields;
-        Assert.Equal(8, fields.Count);
-        Assert.Equal("id", fields[0].Name);
-        Assert.Equal("title", fields[1].Name);
-        Assert.Equal("tag", fields[2].Name);
-        Assert.Equal("price", fields[3].Name);
-        Assert.Equal("count", fields[4].Name);
-        Assert.Equal("at", fields[5].Name);
-        Assert.Equal("amount", fields[6].Name);
-        Assert.Equal("blob", fields[7].Name);
-    }
-
-    [Fact]
     public void Schema_uses_correct_field_type_for_each_kind()
     {
         var schema = ProductIndex.CreateSchema(strict: false);
@@ -264,6 +257,7 @@ public sealed class ChaosTests
         var snapshot = StoredDocument.Create(stored, null);
         var revived = ProductIndex.FromStoredDocument(snapshot);
 
+        Assert.Null(revived.Blob);
         Assert.Null(revived.Tags);
         Assert.Null(revived.Count);
         Assert.Equal(0m, revived.Amount);
