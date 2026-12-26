@@ -38,7 +38,8 @@ public sealed class LostDocumentTests : IDisposable
             // The checks before the block is added read it too.
             if (waiting is not null || writer.DwptPool![0].DocCount != 1)
                 return;
-            waiting = Task.Run(() =>
+            // On its own thread: the pool can be busy with other tests for longer than the wait below.
+            waiting = Task.Factory.StartNew(() =>
             {
                 if (way == "commit")
                     writer.Commit();
@@ -46,7 +47,7 @@ public sealed class LostDocumentTests : IDisposable
                     writer.PrepareCommit();
                 else
                     writer.GetNrtSegments();
-            }, TestContext.Current.CancellationToken);
+            }, TestContext.Current.CancellationToken, TaskCreationOptions.LongRunning, TaskScheduler.Default);
             Assert.True(SpinWait.SpinUntil(() => IsWriteLockHeld(writer), TimeSpan.FromSeconds(10)));
             Thread.Sleep(50);
             throw new IOException("The parent is unavailable.");
