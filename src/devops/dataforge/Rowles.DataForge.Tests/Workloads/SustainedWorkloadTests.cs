@@ -104,15 +104,16 @@ public sealed class SustainedWorkloadTests
     {
         var request = Request("lucenenet", "ingest-throughput") with
         {
-            Concurrency = 1, RefreshEveryDocuments = 1, DurationMilliseconds = 500
+            Concurrency = 1, RefreshEveryDocuments = 1, DurationMilliseconds = 2000
         };
         try
         {
-            var result = await new WorkloadRunner(value => new EngineWrapper(new LuceneWorkloadEngine(value), sleepOnAdd: true))
+            var result = await new WorkloadRunner(value => new EngineWrapper(new LuceneWorkloadEngine(value),
+                onAdd: static count => { if (count == 5) Thread.Sleep(2500); }))
                 .RunAsync(request, cancellationToken: TestContext.Current.CancellationToken);
             Assert.Equal("TimedOut", result.Outcome);
-            // One document takes at least 25 ms, so there is time for some and not for all 32.
-            Assert.InRange(result.CommittedDocuments, 1, 20);
+            // The fifth document takes longer than the whole run may.
+            Assert.Equal(4, result.CommittedDocuments);
             Assert.Equal(Enumerable.Range(0, result.CommittedDocuments).Select(static i => $"search-{i:D8}"), result.CommittedLogicalIds.Order(StringComparer.Ordinal));
             Assert.True(result.CancelledOperations > 0);
             Assert.Empty(result.VerifiedLogicalIds);
@@ -195,12 +196,11 @@ public sealed class SustainedWorkloadTests
     }
 
     private sealed class EngineWrapper(IWorkloadEngine inner, Action<int>? onAdd = null,
-        bool wrongSearchResult = false, bool sleepOnAdd = false) : IWorkloadEngine
+        bool wrongSearchResult = false) : IWorkloadEngine
     {
         private int added;
         public void Add(WorkloadDocument document)
         {
-            if (sleepOnAdd) Thread.Sleep(25);
             inner.Add(document);
             onAdd?.Invoke(Interlocked.Increment(ref added));
         }

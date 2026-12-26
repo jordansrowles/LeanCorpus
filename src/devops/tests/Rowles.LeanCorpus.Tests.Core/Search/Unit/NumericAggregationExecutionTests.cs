@@ -37,16 +37,31 @@ public sealed class NumericAggregationExecutionTests
 
         var result = state.Finish();
         Assert.Equal(3, result.Count);
-        Assert.Equal([1L, 2L], result.Buckets!.Select(bucket => bucket.Count));
+        Assert.Equal([new HistogramBucket(0, 10, 1), new HistogramBucket(10, 20, 2)], result.Buckets!);
     }
 
     [Fact(DisplayName = "Numeric aggregation states: Merge Rejects Incompatible Configuration")]
     public void Merge_RejectsIncompatibleConfiguration()
     {
-        var left = new StatsAggregationState(new AggregationRequest("left", "price"));
-        var right = new StatsAggregationState(new AggregationRequest("right", "rating"));
+        var request = new AggregationRequest("one", "price", AggregationType.Histogram);
+        AggregationRequest[] others =
+        [
+            new("one", "rating", AggregationType.Histogram), new("one", "price"),
+            new("one", "price", AggregationType.Histogram) { HistogramInterval = request.HistogramInterval + 1 },
+            new("one", "price", AggregationType.Histogram) { CardinalityPrecision = request.CardinalityPrecision + 1 },
+            new("one", "price", AggregationType.Histogram) { TDigestCompression = request.TDigestCompression + 1 },
+            new("one", "price", AggregationType.Histogram) { HdrHighestTrackableValue = request.HdrHighestTrackableValue + 1 },
+            new("one", "price", AggregationType.Histogram) { HdrSignificantDigits = request.HdrSignificantDigits == 3 ? 2 : 3 },
+            new("one", "price", AggregationType.Histogram) { Percentiles = [12] },
+        ];
+        foreach (var other in others)
+            Assert.Throws<ArgumentException>(() => AggregationMergeCompatibility.EnsureCompatible(request, other));
+        AggregationMergeCompatibility.EnsureCompatible(request, new("another", "price", AggregationType.Histogram));
 
-        Assert.Throws<ArgumentException>(() => left.MergeFrom(right));
+        var left = new StatsAggregationState(new AggregationRequest("one", "price"));
+        left.Collect(NumericDocumentValues.Multiple(new double[] { 1, 2 }));
+        Assert.Throws<ArgumentException>(() => left.MergeFrom(new StatsAggregationState(new AggregationRequest("one", "rating"))));
+        Assert.Equal(2, left.Finish().Count);
     }
 
     [Fact(DisplayName = "Numeric aggregation states: Cardinality And Percentiles Consume Numeric Values")]
@@ -64,7 +79,13 @@ public sealed class NumericAggregationExecutionTests
         hdr.Collect(NumericDocumentValues.Multiple(new long[] { 1, 10, 100, 1_000 }));
 
         Assert.InRange(((CardinalityAggregationResult)cardinality.Finish()).EstimatedCardinality, 2.5, 3.5);
-        Assert.Equal([50d, 99d], ((PercentileAggregationResult)digest.Finish()).Percentiles.Select(value => value.Percentile));
-        Assert.Equal(4, ((PercentileAggregationResult)hdr.Finish()).Count);
+        var digested = (PercentileAggregationResult)digest.Finish();
+        Assert.Equal([50d, 99d], digested.Percentiles.Select(value => value.Percentile));
+        Assert.Equal(5, digested.Count);
+        Assert.InRange(digested.Percentiles[0].Value, 2.5, 3.5);
+        Assert.InRange(digested.Percentiles[1].Value, 4.5, 5);
+        var recorded = (PercentileAggregationResult)hdr.Finish();
+        Assert.Equal(4, recorded.Count);
+        Assert.All(recorded.Percentiles, static value => Assert.InRange(value.Value, value.Percentile <= 50 ? 9.9 : 990, value.Percentile <= 50 ? 10.1 : 1010));
     }
 }

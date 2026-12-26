@@ -55,11 +55,7 @@ public sealed class TwoPhaseCommitTests : IClassFixture<TestDirectoryFixture>
         Assert.Empty(DirtyFileTracker.Snapshot(SubDir("twophase_pub"),
             static fileName => fileName.StartsWith("segments_", StringComparison.Ordinal)));
 
-        // Reader should see the data.
-        using var reader = new Rowles.LeanCorpus.Index.Segment.SegmentReader(dir,
-            Rowles.LeanCorpus.Index.Segment.SegmentInfo.ReadFrom(
-                System.IO.Directory.GetFiles(SubDir("twophase_pub"), "*.seg")[0]));
-        Assert.True(reader.MaxDoc >= 1);
+        AssertHolds(dir, "hello", "world");
     }
 
     [Fact(DisplayName = "Two-phase: PrepareCommit then Rollback discards data")]
@@ -103,6 +99,7 @@ public sealed class TwoPhaseCommitTests : IClassFixture<TestDirectoryFixture>
         var segFiles = System.IO.Directory.GetFiles(SubDir("twophase_noprep_rollback"), "segments_*")
             .Where(f => !f.EndsWith(".pending", StringComparison.Ordinal)).ToArray();
         Assert.NotEmpty(segFiles);
+        AssertHolds(dir, "test");
     }
 
     [Fact(DisplayName = "Two-phase: Commit without PrepareCommit still works (backward compat)")]
@@ -117,6 +114,7 @@ public sealed class TwoPhaseCommitTests : IClassFixture<TestDirectoryFixture>
         var segFiles = System.IO.Directory.GetFiles(SubDir("twophase_normal"), "segments_*")
             .Where(f => !f.EndsWith(".pending", StringComparison.Ordinal)).ToArray();
         Assert.NotEmpty(segFiles);
+        AssertHolds(dir, "normal", "commit");
     }
 
     [Fact(DisplayName = "Two-phase: Closing the writer after PrepareCommit abandons the batch")]
@@ -364,5 +362,14 @@ public sealed class TwoPhaseCommitTests : IClassFixture<TestDirectoryFixture>
         for (int i = 0; i < fieldPairs.Length; i += 2)
             doc.Add(new TextField(fieldPairs[i], fieldPairs[i + 1]));
         return doc;
+    }
+
+    /// <summary>A new searcher finds one document, with each of the words.</summary>
+    private static void AssertHolds(MMapDirectory directory, params string[] words)
+    {
+        using var searcher = new Rowles.LeanCorpus.Search.Searcher.IndexSearcher(directory);
+        Assert.Equal(1, searcher.Stats.TotalDocCount);
+        foreach (string word in words)
+            Assert.Equal(1, searcher.Search(new Rowles.LeanCorpus.Search.Queries.TermQuery("body", word), 10, TestContext.Current.CancellationToken).TotalHits);
     }
 }

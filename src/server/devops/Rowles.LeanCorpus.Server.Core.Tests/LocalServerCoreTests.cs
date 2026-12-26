@@ -382,7 +382,13 @@ public sealed class LocalServerCoreTests
                 Consistency: RequestedConsistency.ReadYourWrites,
                 ReadToken: write.Value.WriteToken));
             Assert.True(search.IsSuccess);
-            Assert.Single(search.Value!.Hits);
+            Assert.Equal("one", Assert.Single(search.Value!.Hits).DocumentId);
+
+            // It is on the disk: a second server that starts there finds it.
+            await scope.DisposeAsync();
+            await using LocalServerCoreScope restarted = await LocalServerCoreScope.OpenAsync(new ServerCoreOptions { DataRoot = root });
+            ServiceResult<SearchResponse> after = await restarted.Server.SearchAsync("books", new SearchRequest(new TermQueryDefinition("content", "durable")));
+            Assert.Equal("one", Assert.Single(after.Value!.Hits).DocumentId);
         }
         finally
         {
@@ -536,6 +542,11 @@ public sealed class LocalServerCoreTests
             Assert.True(search.IsSuccess);
             Assert.Single(search.Value!.Hits);
             Assert.Equal("one", search.Value.Hits[0].DocumentId);
+            foreach (string word in new[] { "practical", "search" })
+            {
+                var byContent = await scope.Server.SearchAsync("books", new SearchRequest(new TermQueryDefinition("content", word)));
+                Assert.Equal("one", Assert.Single(byContent.Value!.Hits).DocumentId);
+            }
         }
         finally
         {
@@ -658,6 +669,14 @@ public sealed class LocalServerCoreTests
             Assert.True(first.IsSuccess);
             Assert.True(replay.IsSuccess);
             Assert.Equal(first.Value, replay.Value);
+
+            // The replay only gives the answer again. Another request in between shows that nothing was written twice.
+            using JsonDocument later = JsonDocument.Parse("{\"content\":\"later\"}");
+            Assert.True((await scope.Server.BulkAsync(new BulkDocumentsRequest("books",
+                [new BulkDocumentOperation(DocumentOperationKind.Index, "one", later.RootElement.Clone())], Refresh: true))).IsSuccess);
+            Assert.Equal(first.Value, (await scope.Server.BulkAsync(request)).Value);
+            ServiceResult<SearchResponse> kept = await scope.Server.SearchAsync("books", new SearchRequest(new TermQueryDefinition("content", "later")));
+            Assert.Equal("one", Assert.Single(kept.Value!.Hits).DocumentId);
 
             using JsonDocument changed = JsonDocument.Parse("{\"content\":\"different\"}");
             ServiceResult<BulkDocumentsResponse> conflict = await scope.Server.BulkAsync(request with

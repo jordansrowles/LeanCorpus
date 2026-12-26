@@ -109,6 +109,15 @@ public sealed class IndexLifecycleStateMachineTests
         model = model.Add(uncommitted);
         harness.AssertSearch(new SearchSpec(SearchKind.MatchAll), model.Committed);
 
+        harness.AddAsync(ModelDocument.Create(100));
+        model = model.Add(ModelDocument.Create(100));
+        harness.AddBatchAsync([ModelDocument.Create(101), ModelDocument.Create(102)]);
+        model = model.AddBatch([ModelDocument.Create(101), ModelDocument.Create(102)]);
+        var byQuery = model.Working[batch[0].Id].Replacement();
+        harness.UpdateByQuery(byQuery);
+        model = model.Update(byQuery);
+        harness.AssertCommitted(model.Committed);
+
         harness.Reopen();
         model = model.Reopen();
         harness.AssertCommitted(model.Committed);

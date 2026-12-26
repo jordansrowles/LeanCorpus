@@ -16,7 +16,11 @@ public sealed class ContractArtefactTests
         using JsonDocument document = JsonDocument.Parse(File.ReadAllText(path));
 
         Assert.Equal("3.1.0", document.RootElement.GetProperty("openapi").GetString());
-        Assert.True(document.RootElement.GetProperty("paths").TryGetProperty("/v1/indices/{name}/search", out _));
+        // Every Community endpoint of the server and no other.
+        Assert.Equal(
+            ServerEndpointCatalog.All.Where(static endpoint => endpoint.Edition == ApiEdition.Community).Select(static endpoint => $"{endpoint.Method} {endpoint.Route}").Order(StringComparer.Ordinal),
+            document.RootElement.GetProperty("paths").EnumerateObject()
+                .SelectMany(static path => path.Value.EnumerateObject().Select(method => $"{method.Name.ToUpperInvariant()} {path.Name}")).Order(StringComparer.Ordinal));
         Assert.False(document.RootElement.GetProperty("paths").TryGetProperty("/v1/admin/snapshots/{id}:restore", out _));
         JsonElement schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
         Assert.True(schemas.TryGetProperty("WriteToken", out _));
@@ -30,8 +34,15 @@ public sealed class ContractArtefactTests
         string path = Path.Combine(AppContext.BaseDirectory, "Contracts", "Grpc", "lean-corpus-server.v1.proto");
         string contract = File.ReadAllText(path);
 
-        Assert.Contains("service SearchService", contract, StringComparison.Ordinal);
-        Assert.Contains("service IndexService", contract, StringComparison.Ordinal);
+        var services = System.Text.RegularExpressions.Regex.Matches(contract, @"service (\w+) \{(.*?)\n?\}(?=\s*(?:service|$))", System.Text.RegularExpressions.RegexOptions.Singleline, TimeSpan.FromSeconds(5))
+            .Select(static service => $"{service.Groups[1].Value}: {string.Join(' ', System.Text.RegularExpressions.Regex.Matches(service.Groups[2].Value, @"rpc (\w+)", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(5)).Select(static rpc => rpc.Groups[1].Value))}");
+        Assert.Equal(
+            [
+                "SearchService: Search Explain",
+                "IndexService: ListIndexes CreateIndex DeleteIndex UpdateSettings GetSchema GetStatistics BulkDocuments RefreshIndex",
+                "InspectionService: Inspect",
+                "HealthService: GetHealth GetReadiness",
+            ], services);
         Assert.Contains("message SearchRequest", contract, StringComparison.Ordinal);
         Assert.Contains("message BulkDocumentsRequest", contract, StringComparison.Ordinal);
         Assert.Contains("service InspectionService", contract, StringComparison.Ordinal);
@@ -80,6 +91,26 @@ public sealed class ContractArtefactTests
         Assert.Contains("string consistency = 7;", proto, StringComparison.Ordinal);
         Assert.Contains("WriteToken read_token = 10;", proto, StringComparison.Ordinal);
         Assert.Contains("google.protobuf.Struct query = 2;", proto, StringComparison.Ordinal);
+
+        // Every field of the four contracts, by name. In protobuf and in OpenAPI's address the search also has the name of the index.
+        Assert.Equal(["indexName", .. Names<SearchRequest>()], ProtoFields("SearchRequest"));
+        Assert.Equal(Names<BulkDocumentsRequest>(), ProtoFields("BulkDocumentsRequest"));
+        Assert.Equal(Names<BulkDocumentOperation>(), ProtoFields("BulkDocumentOperation"));
+        Assert.Equal(Names<WriteToken>(), ProtoFields("WriteToken"));
+        Assert.Equal(Names<SearchRequest>().Order(StringComparer.Ordinal), OpenApiFields("SearchRequest"));
+        Assert.Equal(Names<BulkDocumentsRequest>().Order(StringComparer.Ordinal), OpenApiFields("BulkDocumentsRequest"));
+        Assert.Equal(Names<WriteToken>().Order(StringComparer.Ordinal), OpenApiFields("WriteToken"));
+
+        static string[] Names<T>() => [.. typeof(T).GetConstructors().MaxBy(static constructor => constructor.GetParameters().Length)!.GetParameters()
+            .Select(static parameter => JsonNamingPolicy.CamelCase.ConvertName(parameter.Name!))];
+        IEnumerable<string> OpenApiFields(string schema) => schemas.GetProperty(schema).GetProperty("properties").EnumerateObject().Select(static field => field.Name).Order(StringComparer.Ordinal);
+        string[] ProtoFields(string message)
+        {
+            string body = proto[(proto.IndexOf($"message {message} {{", StringComparison.Ordinal) + message.Length + 10)..];
+            var fields = System.Text.RegularExpressions.Regex.Matches(body[..body.IndexOf('}')], @"(\w+) = (\d+);", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(5));
+            Assert.Equal(Enumerable.Range(1, fields.Count), fields.Select(static field => int.Parse(field.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture)));
+            return [.. fields.Select(static field => string.Concat(field.Groups[1].Value.Split('_').Select(static (part, i) => i == 0 ? part : char.ToUpperInvariant(part[0]) + part[1..])))];
+        }
     }
 
     [Fact]

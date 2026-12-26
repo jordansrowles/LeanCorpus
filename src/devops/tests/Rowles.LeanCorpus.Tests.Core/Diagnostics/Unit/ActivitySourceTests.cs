@@ -131,11 +131,12 @@ public sealed class ActivitySourceTests : IDisposable
         doc.Add(new TextField("body", "commit activity test"));
         writer.AddDocument(doc);
         writer.Commit();
+        writer.AddDocument(doc);
+        writer.Commit();
         writer.Dispose();
 
-        var activity = Scoped(scope).FirstOrDefault(a => a.OperationName == "leancorpus.index.commit");
-        Assert.NotNull(activity);
-        Assert.NotNull(activity!.GetTagItem("index.segment_count"));
+        var commits = Scoped(scope).Where(a => a.OperationName == "leancorpus.index.commit").OrderBy(static a => a.StartTimeUtc);
+        Assert.Equal([1, 2], commits.Select(static a => a.GetTagItem("index.segment_count")));
     }
 
     /// <summary>
@@ -181,7 +182,8 @@ public sealed class ActivitySourceTests : IDisposable
         Assert.Equal(true, activity.GetTagItem("index.merge.succeeded"));
         Assert.NotNull(activity.GetTagItem("index.segment_id"));
         var snapshot = metrics.GetSnapshot();
-        Assert.Equal(1, snapshot.MergeCount);
+        Assert.Equal((1L, 2L), (snapshot.MergeCount, snapshot.MergeSegments));
+        Assert.InRange(snapshot.MergeTotalMs, 0, (long)scope.Duration.TotalMilliseconds + 60_000);
     }
 
     /// <summary>
@@ -190,11 +192,23 @@ public sealed class ActivitySourceTests : IDisposable
     [Fact(DisplayName = "Activities: Have Correct Source Name")]
     public void Activities_HaveCorrectSourceName()
     {
+        // Listens to every source of LeanCorpus, so an activity from another one would be seen.
+        var all = new ConcurrentBag<Activity>();
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = static source => source.Name.StartsWith("Rowles", StringComparison.Ordinal),
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = all.Add
+        };
+        ActivitySource.AddActivityListener(listener);
         using var scope = StartScope();
         using var writer = CreateAndPopulateIndex();
         writer.Dispose();
 
-        var snapshot = Scoped(scope).ToList();
+        var snapshot = all.Where(a => a.RootId == scope.RootId && a != scope
+            && !a.OperationName.StartsWith("leancorpus.store.", StringComparison.Ordinal)).ToList();
+        Assert.Contains(snapshot, static a => a.OperationName == "leancorpus.index.commit");
+        Assert.Contains(snapshot, static a => a.OperationName == "leancorpus.index.flush");
         Assert.NotEmpty(snapshot);
         Assert.All(snapshot, a =>
         {

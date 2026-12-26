@@ -95,6 +95,7 @@
 - Background refresh goes on after any failure and reports it in `RefreshFailed`. Before, a searcher that failed to close ended it for good, without a word. ([ec6f63714](https://github.com/jordansrowles/LeanCorpus/commit/ec6f63714))
 - A refresh interval of more than 49 days works. Before, the index was never refreshed. ([ec6f63714](https://github.com/jordansrowles/LeanCorpus/commit/ec6f63714))
 - A search session that fails to open gives its searcher back, and `MaximumLifetime` can be `TimeSpan.MaxValue`. ([ec6f63714](https://github.com/jordansrowles/LeanCorpus/commit/ec6f63714))
+- A search session refuses a cursor that names a document outside its snapshot with `SearchSessionException`. Before, such a changed cursor gave an `ArgumentOutOfRangeException`. ([de58f8531](https://github.com/jordansrowles/LeanCorpus/commit/de58f853121e2b31f2c91e404c053e4a04bd84f5))
 - A session closed during a search counts towards `MaximumRetainedGenerations` and `MaximumRetainedBytes` until that search ends. ([ec6f63714](https://github.com/jordansrowles/LeanCorpus/commit/ec6f63714))
 - `MaxTokensPerDocument` covers all values of a field together, as documented. Before, each value had the whole limit to itself. ([ec6f63714](https://github.com/jordansrowles/LeanCorpus/commit/ec6f63714))
 - The writer counts the memory of columns that few documents have a value in, and flushes in time. ([ec6f63714](https://github.com/jordansrowles/LeanCorpus/commit/ec6f63714))

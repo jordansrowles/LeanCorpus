@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Search.Searcher;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -67,7 +68,12 @@ public sealed class LeanCorpusOptionsTests
         Assert.False(audit.CreateProfile().CreateSearcherConfig().EnableQueryCache);
         Assert.False(productsWriter.DurableCommits);
         Assert.Equal(16, auditWriter.RamBufferSizeMB);
-        Assert.NotEqual(3, auditWriter.IndexingConcurrency);
+        Assert.False(auditWriter.DurableCommits);
+        var untouched = new IndexWriterConfig();
+        Assert.Equal((untouched.IndexingConcurrency, untouched.HnswBuildConfig.M), (auditWriter.IndexingConcurrency, auditWriter.HnswBuildConfig.M));
+        Assert.Equal(new IndexSearcherConfig().QueryCacheMaxEntries, audit.CreateProfile().CreateSearcherConfig().QueryCacheMaxEntries);
+        Assert.Equal(new IndexSearcherConfig().EnableQueryCache, products.CreateProfile().CreateSearcherConfig().EnableQueryCache);
+        Assert.Equal(TimeSpan.FromSeconds(2), products.CreateProfile().CreateSearcherManagerConfig().RefreshInterval);
         Assert.Equal(TimeSpan.FromSeconds(2), audit.CreateProfile().CreateSearcherManagerConfig().RefreshInterval);
 
         LeanCorpusIndexOpenOptions open = audit.CreateOpenOptions();
@@ -323,6 +329,9 @@ public sealed class LeanCorpusOptionsTests
 
         configuration["LeanCorpus:Indices:one:Writer:IndexingConcurrency"] = "5";
         configuration["LeanCorpus:Indices:two:Writer:IndexingConcurrency"] = "6";
+        configuration["LeanCorpus:Indices:one:Path"] = "data/moved";
+        configuration["LeanCorpus:Indices:one:Searcher:QueryCacheMaxEntries"] = "77";
+        configuration["LeanCorpus:Defaults:SearcherManager:RefreshInterval"] = "00:00:09";
         configuration.Reload();
 
         Assert.Equal([5], notifications);
@@ -332,6 +341,11 @@ public sealed class LeanCorpusOptionsTests
         Assert.Equal(5, catalogue.Get("one").Writer.IndexingConcurrency);
         Assert.Equal(["one", "two"], catalogue.IndexNames);
         Assert.Equal(6, catalogue.Get("two").Writer.IndexingConcurrency);
+        LeanCorpusIndexOptions after = catalogue.Get("one");
+        Assert.NotEqual("data/moved", before.Path);
+        Assert.Equal("data/moved", after.Path);
+        Assert.Equal(77, after.CreateProfile().CreateSearcherConfig().QueryCacheMaxEntries);
+        Assert.Equal(TimeSpan.FromSeconds(9), after.CreateProfile().CreateSearcherManagerConfig().RefreshInterval);
     }
 
     [Fact]
@@ -371,10 +385,21 @@ public sealed class LeanCorpusOptionsTests
         collection.AddLeanCorpusOptions(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["LeanCorpus:Indices:products:Path"] = "configured",
+            ["LeanCorpus:Indices:products:Writer:IndexingConcurrency"] = "3",
+            ["LeanCorpus:Indices:products:Writer:RamBufferSizeMB"] = "16",
         }).Build().GetSection("LeanCorpus"));
-        collection.Configure<LeanCorpusIndexOptions>("products", static options => options.Path = "from-code");
+        collection.Configure<LeanCorpusIndexOptions>("products", static options =>
+        {
+            // The bound values are there already.
+            Assert.Equal(("configured", 3), (options.Path, options.Writer.IndexingConcurrency));
+            options.Path = "from-code";
+            options.Writer.IndexingConcurrency = 4;
+        });
         using ServiceProvider services = collection.BuildServiceProvider();
-        Assert.Equal("from-code", services.GetRequiredService<ILeanCorpusIndexOptionsCatalogue>().Get("products").Path);
+        LeanCorpusIndexOptions products = services.GetRequiredService<ILeanCorpusIndexOptionsCatalogue>().Get("products");
+        Assert.Equal("from-code", products.Path);
+        IndexWriterConfig writer = products.CreateProfile().CreateWriterConfig();
+        Assert.Equal((4, 16d), (writer.IndexingConcurrency, writer.RamBufferSizeMB));
     }
 
     private static ServiceProvider Build(Dictionary<string, string?> values)

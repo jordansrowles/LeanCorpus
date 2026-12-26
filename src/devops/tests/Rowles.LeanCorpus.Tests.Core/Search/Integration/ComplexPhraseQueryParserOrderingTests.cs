@@ -26,6 +26,9 @@ public sealed class ComplexPhraseQueryParserOrderingTests : IClassFixture<TestDi
         ("partial-swap", "fast quick brown"),
         ("missing-slot", "quick brown"),
         ("far-apart", "quick one two fast brown"),
+        ("too-far", "quick one two three fast brown"),
+        ("too-far-in-two-places", "quick one two swift three brown"),
+        ("too-far-reversed", "brown one two fast three quick"),
     ];
 
     private readonly TestDirectoryFixture _fixture;
@@ -94,7 +97,9 @@ public sealed class ComplexPhraseQueryParserOrderingTests : IClassFixture<TestDi
 
         Query query = parser.Parse("\"quick brown\"");
 
-        Assert.IsType<PhraseQuery>(query);
+        PhraseQuery phrase = Assert.IsType<PhraseQuery>(query);
+        Assert.Equal(("body", 0), (phrase.Field, phrase.Slop));
+        Assert.Equal(["quick", "brown"], phrase.Terms);
     }
 
     [Fact]

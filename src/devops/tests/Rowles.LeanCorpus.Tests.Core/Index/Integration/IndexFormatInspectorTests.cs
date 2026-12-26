@@ -42,6 +42,17 @@ public sealed class IndexFormatInspectorTests : IClassFixture<TestDirectoryFixtu
             file.ChecksumAlgorithm == CodecFileChecksumAlgorithm.XxHash64 &&
             file.ChecksumStatus == CodecChecksumStatus.NotVerified &&
             file.IsCurrent);
+        Assert.All(segment.Files.Where(static file => file.FrameKind == CodecFileFrameKind.Canonical), static file =>
+        {
+            Assert.True(file.IsCurrent, file.FileName);
+            Assert.Equal((file.CurrentVersion, CodecMagicStatus.Valid), (file.Version, file.MagicStatus));
+        });
+        Assert.Equal(CodecConstants.PostingsVersion, Assert.Single(segment.Files, static file => file.Extension == ".pos").Version);
+        Assert.Equal(CodecConstants.NormsVersion, Assert.Single(segment.Files, static file => file.Extension == ".nrm").Version);
+        Assert.Equal(CodecConstants.StoredFieldsVersion, Assert.Single(segment.Files, static file => file.Extension == ".fdt").Version);
+        // Every file of the segment is listed, and no other.
+        Assert.Equal(Directory.GetFiles(directory.DirectoryPath, segment.SegmentId + "*").Select(Path.GetFileName).Order(StringComparer.Ordinal),
+            segment.Files.Select(static file => file.FileName).Order(StringComparer.Ordinal));
         Assert.Contains(segment.Files, file =>
             file.Extension == ".seg" &&
             file.FrameKind == CodecFileFrameKind.External &&
@@ -343,6 +354,9 @@ public sealed class IndexFormatInspectorTests : IClassFixture<TestDirectoryFixtu
             file.Extension == ".fdt" &&
             file.Version == CodecConstants.StoredFieldsVersion &&
             file.IsSupported);
+        // Packed or not, a segment has the same members.
+        using var loose = CreateIndex("format_loose");
+        Assert.Equal(GetLogicalFormats(Assert.Single(IndexFormatInspector.Inspect(loose).Segments)), GetLogicalFormats(segment));
     }
 
     [Fact]

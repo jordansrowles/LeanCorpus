@@ -349,6 +349,7 @@ public sealed class SearcherManagerTests : IDisposable
             }
         })).ToArray();
 
+        int committed = 1, refreshed = 0;
         // Refresh thread: commits a new document then calls MaybeRefresh every ~10 ms
         var refreshTask = Task.Run(async () =>
         {
@@ -361,8 +362,10 @@ public sealed class SearcherManagerTests : IDisposable
                     {
                         w.AddDocument(Doc($"refresh{i++}"));
                         w.Commit();
+                        committed++;
                     }
-                    mgr.MaybeRefresh();
+                    if (mgr.MaybeRefresh())
+                        refreshed++;
                     await Task.Delay(10, cts.Token);
                 }
                 catch (OperationCanceledException) { return; }
@@ -374,15 +377,16 @@ public sealed class SearcherManagerTests : IDisposable
         await Task.WhenAll(workers.Append(refreshTask));
 
         Assert.Empty(errors);
-        var finalCount = mgr.UsingSearcher(s => s.Stats.TotalDocCount);
-        Assert.True(finalCount >= 1, $"Expected at least 1 document; got {finalCount}");
+        Assert.True(refreshed > 1, $"The searcher was replaced {refreshed} times.");
+        mgr.MaybeRefresh();
+        Assert.Equal(committed, mgr.UsingSearcher(static s => s.Stats.TotalDocCount));
     }
 
     /// <summary>
     /// Verifies the query cache survives searcher refreshes when content hasn't changed.
     /// </summary>
-    [Fact(DisplayName = "QueryCache: Survives Searcher Refresh With Same Content")]
-    public void QueryCache_SurvivesSearcherRefresh_WithSameContent()
+    [Fact(DisplayName = "QueryCache: A Refresh That Finds Nothing New Keeps The Cache")]
+    public void QueryCache_RefreshWithoutChanges_KeepsTheCache()
     {
         var dir = new MMapDirectory(_dir);
         using (var w = new IndexWriter(dir, new IndexWriterConfig()))
@@ -410,8 +414,9 @@ public sealed class SearcherManagerTests : IDisposable
         Assert.True(missesAfterFirst > 0,
             $"Cache should have recorded at least one miss after the first search. Misses: {missesAfterFirst}");
 
-        // Force a refresh attempt — no content change, searcher stays the same, cache is not invalidated.
-        mgr.MaybeRefresh();
+        // Nothing was committed, so the searcher stays the same and so does its cache.
+        Assert.False(mgr.MaybeRefresh());
+        Assert.Same(searcher1, mgr.UsingSearcher(static s => s));
 
         // Same query on a searcher acquired after refresh — should be a cache hit
         // because the cache survived the refresh.
@@ -455,7 +460,7 @@ public sealed class SearcherManagerTests : IDisposable
         // Add a document and commit, changing content.
         using (var w = new IndexWriter(dir, new IndexWriterConfig()))
         {
-            w.AddDocument(Doc("new document"));
+            w.AddDocument(Doc("initial and new"));
             w.Commit();
         }
 
@@ -465,8 +470,8 @@ public sealed class SearcherManagerTests : IDisposable
         // next call for the same query from the new searcher).
         mgr.UsingSearcher<object?>(s =>
         {
-            s.Search(new TermQuery("body", "initial"), 10);
-            s.Search(new TermQuery("body", "initial"), 10);
+            Assert.Equal(2, s.Search(new TermQuery("body", "initial"), 10).TotalHits);
+            Assert.Equal(2, s.Search(new TermQuery("body", "initial"), 10).TotalHits);
             return null;
         });
 

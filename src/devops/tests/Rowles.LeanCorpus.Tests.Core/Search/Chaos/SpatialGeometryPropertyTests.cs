@@ -122,7 +122,7 @@ public sealed class SpatialGeometryPropertyTests
         // Both sides cross the line half way.
         double[] crossings = [(south + 10 + south) / 2, (south + 10 + north) / 2];
         foreach (double side in new[] { -180.0, 180.0 })
-            Assert.Equal(crossings, first.Shell.Where(point => point.Longitude.Equals(side)).Select(static point => Math.Round(point.Latitude, 9)).Distinct().Order());
+            Assert.Equal(crossings, first.Shell.Where(point => Math.Abs(point.Longitude - side) < 1e-9).Select(static point => Math.Round(point.Latitude, 9)).Distinct().Order());
     }
 
     [Property(DisplayName = "Generated XY simplification returns valid deterministic lines and polygons", MaxTest = 200, StartSize = 1, EndSize = 128)]

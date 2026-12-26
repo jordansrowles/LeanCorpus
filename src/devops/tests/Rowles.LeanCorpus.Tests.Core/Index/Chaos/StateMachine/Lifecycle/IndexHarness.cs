@@ -21,6 +21,7 @@ internal sealed class IndexHarness : IDisposable
     private IndexSearcher? _checkedSearcher;
     private string[] _checkedIds = [];
     private int _damagedCopies;
+    private IndexModel? _last;
     private bool _disposed;
 
     public IndexHarness()
@@ -180,7 +181,19 @@ internal sealed class IndexHarness : IDisposable
         => AssertCommittedDocuments(expected);
 
     public void AssertCommitted(IndexModel model)
-        => AssertCommittedDocuments(model.Committed);
+    {
+        _last = model;
+        AssertCommittedDocuments(model.Committed);
+    }
+
+    /// <summary>Commits what the last steps left, so that a wrong change shows even when no later step commits it.</summary>
+    public void CommitTheRest()
+    {
+        if (_last is null)
+            return;
+        Commit();
+        AssertCommittedDocuments(_last.Commit().Committed);
+    }
 
     private void AssertCommittedDocuments(IReadOnlyDictionary<string, ModelDocument> expected)
     {

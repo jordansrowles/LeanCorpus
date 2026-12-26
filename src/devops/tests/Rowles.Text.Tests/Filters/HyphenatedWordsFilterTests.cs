@@ -28,6 +28,7 @@ public class HyphenatedWordsFilterTests
         Assert.Equal("state-of-the-art", tokens[0].Text);
         Assert.Equal(0, tokens[0].StartOffset);
         Assert.Equal(16, tokens[0].EndOffset);
+        Assert.Equal([("state-of-the-art", 0, 16, "term", 1, 1)], tokens.Select(static token => (token.Text, token.StartOffset, token.EndOffset, token.Type, token.PositionIncrement, token.PositionLength)));
     }
 
     [Theory(DisplayName = "HyphenatedWordsFilter: tokens keep the number of positions they cover")]
@@ -69,12 +70,13 @@ public class HyphenatedWordsFilterTests
         var filter = new HyphenatedWordsFilter();
         var sink = new MaterialisingTokenSink();
 
-        filter.Apply("word", 0, 4, "term", 1, null, sink);
+        filter.Apply("word", 3, 7, "custom", 2, [7], sink);
         filter.Finish(sink);
 
         var tokens = sink.Tokens;
         Assert.Single(tokens);
-        Assert.Equal("word", tokens[0].Text);
+        Assert.Equal([("word", 3, 7, "custom", 2, 1)], tokens.Select(static token => (token.Text, token.StartOffset, token.EndOffset, token.Type, token.PositionIncrement, token.PositionLength)));
+        Assert.Equal([7], tokens[0].Payload!);
     }
 
     [Fact(DisplayName = "HyphenatedWordsFilter: empty input produces nothing")]
@@ -117,5 +119,6 @@ public class HyphenatedWordsFilterTests
         Assert.Equal(2, tokens.Count);
         Assert.Equal("one-two", tokens[0].Text);
         Assert.Equal("three-four", tokens[1].Text);
+        Assert.Equal([("one-two", 0, 6, "term", 1, 1), ("three-four", 6, 15, "term", 1, 1)], tokens.Select(static token => (token.Text, token.StartOffset, token.EndOffset, token.Type, token.PositionIncrement, token.PositionLength)));
     }
 }

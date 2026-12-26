@@ -289,9 +289,10 @@ public sealed class LanguagePackIntegrationTests : IClassFixture<TestDirectoryFi
             => throw new InvalidOperationException("Test sink failure.");
     }
 
-    [Fact(DisplayName = "Language packs: the compiler gives Core and Rowles.Text the same bytes")]
+    [Fact(DisplayName = "Language packs: the compiler in Core gives the bytes that Rowles.Text gives")]
     public void Compiler_GivesTheSameBytesInBothBuilds()
     {
+        // Compiler_IsDeterministic in the tests of Rowles.Text checks its build against the same two values.
         Assert.Equal(LexiconFixtures.JapaneseFixtureCodecSha256, Convert.ToHexStringLower(SHA256.HashData(LexiconFixtures.Codec("ja"))));
         Assert.Equal(LexiconFixtures.KoreanFixtureCodecSha256, Convert.ToHexStringLower(SHA256.HashData(LexiconFixtures.Codec("ko"))));
     }
@@ -311,6 +312,12 @@ public sealed class LanguagePackIntegrationTests : IClassFixture<TestDirectoryFi
         AnalyserFactory.CreateWithLexicon("ja", lexicon).Analyse("日本語の窓から", sink);
 
         Assert.Equal(["日本語", "窓"], sink.Tokens.Select(static token => token.Text));
+
+        // The row leaves nothing behind: without it only the recorded hash of the sources differs, which has a fixed length.
+        File.Delete(Path.Combine(temporary, "empty.csv"));
+        using var without = new MemoryStream();
+        MeCabDictionaryCompiler.Compile(temporary, without, LexiconFixtures.CompilerOptions("ja"));
+        Assert.Equal(without.Length, output.Length);
     }
 
     [Fact(DisplayName = "Language packs: a codec file is read through the Store")]

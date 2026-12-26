@@ -13,9 +13,6 @@ public sealed class LogByteSizeMergePolicy : IMergePolicy
     private readonly int _mergeThreshold;
     private readonly long _minMergeBytes;
 
-    // Per-segment file extensions included in the size estimate.
-    private static readonly string[] SegmentExtensions = [".seg", ".dic", ".pos", ".nrm", ".fdt", ".fdx"];
-
     /// <summary>
     /// Initialises a log-byte-size merge policy.
     /// </summary>
@@ -81,15 +78,9 @@ public sealed class LogByteSizeMergePolicy : IMergePolicy
         return result;
     }
 
-    /// <summary>
-    /// Estimates the on-disk size of a segment by summing the file sizes of its
-    /// required sidecar files. Uses cached <see cref="FileInfo.Length"/> values
-    /// from the OS file-system cache — no IO reads.
-    /// </summary>
+    /// <summary>Estimates the size of a segment from its number of documents, because a segment does not know its directory.</summary>
     private static long EstimateByteSize(SegmentInfo seg)
     {
-        // SegmentInfo doesn't carry a directory path — for policy-only use,
-        // estimate from doc counts as a proxy when directory is unavailable.
         if (seg.DocCount == 0)
             return 0;
 

@@ -52,6 +52,8 @@ public sealed class TokenBudgetTests : IClassFixture<TestDirectoryFixture>
         // Assert
         Assert.Equal(0, hitsFour.TotalHits);
         Assert.Equal(1, hitsOne.TotalHits);
+        Assert.Equal(["one", "two", "three"], "one two three four five six".Split(' ')
+            .Where(word => searcher.Search(new TermQuery("body", word), 10, TestContext.Current.CancellationToken).TotalHits == 1));
     }
 
     /// <summary>
@@ -207,6 +209,7 @@ public sealed class TokenBudgetTests : IClassFixture<TestDirectoryFixture>
 
         // Assert
         Assert.Equal(1, hits.TotalHits);
+        Assert.All("one two three four".Split(' '), word => Assert.Equal(1, searcher.Search(new TermQuery("body", word), 10, TestContext.Current.CancellationToken).TotalHits));
     }
 
     /// <summary>
@@ -234,6 +237,8 @@ public sealed class TokenBudgetTests : IClassFixture<TestDirectoryFixture>
 
         // Assert — all tokens indexed
         Assert.Equal(1, hits.TotalHits);
+        // "a" and "i" are stop words.
+        Assert.All("bcdefghj", letter => Assert.Equal(1, searcher.Search(new TermQuery("body", letter.ToString()), 10, TestContext.Current.CancellationToken).TotalHits));
     }
 
     /// <summary>
