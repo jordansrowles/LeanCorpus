@@ -1,3 +1,8 @@
+using Rowles.LeanCorpus.Index.Inspection;
+using Rowles.LeanCorpus.Cli.TestLab;
+using Rowles.LeanCorpus.Cli.Rendering;
+using Rowles.LeanCorpus.Cli.Creation;
+using System.Text.Json;
 using Rowles.LeanCorpus.Cli;
 using Rowles.LeanCorpus.Codecs;
 using Rowles.LeanCorpus.Document;
@@ -56,11 +61,12 @@ public sealed class IndexCheckerCliTests : IClassFixture<TestDirectoryFixture>
         int exitCode = IndexCheckerCli.Run(["check", path, "--json"], output, error);
 
         Assert.Equal(1, exitCode);
-        var json = output.ToString();
-        Assert.Contains("\"isHealthy\":false", json);
-        Assert.Contains("\"issues\"", json);
-        Assert.Contains("\"suggestedActions\"", json);
-        Assert.Contains(IndexCheckIssueCodes.RequiredFileMissing, json);
+        using var result = JsonDocument.Parse(output.ToString());
+        Assert.False(result.RootElement.GetProperty("isHealthy").GetBoolean());
+        var missing = Assert.Single(result.RootElement.GetProperty("issues").EnumerateArray(),
+            static issue => issue.GetProperty("code").GetString() == IndexCheckIssueCodes.RequiredFileMissing);
+        Assert.Equal("seg_0.dic", missing.GetProperty("fileName").GetString());
+        Assert.NotEmpty(missing.GetProperty("suggestedActions").EnumerateArray());
         Assert.Equal(string.Empty, error.ToString());
     }
 
@@ -102,8 +108,11 @@ public sealed class IndexCheckerCliTests : IClassFixture<TestDirectoryFixture>
         int exitCode = IndexCheckerCli.Run(["inspect", path, "--json"], output, error);
 
         Assert.Equal(0, exitCode);
-        Assert.Contains("\"commitGeneration\":1", output.ToString());
-        Assert.Contains("\"segments\"", output.ToString());
+        using var result = JsonDocument.Parse(output.ToString());
+        Assert.Equal(1, result.RootElement.GetProperty("commitGeneration").GetInt32());
+        var segment = Assert.Single(result.RootElement.GetProperty("segments").EnumerateArray());
+        Assert.Equal(("seg_0", 1), (segment.GetProperty("segmentId").GetString(), segment.GetProperty("docCount").GetInt32()));
+        Assert.Contains("seg_0.pos", segment.GetProperty("files").EnumerateArray().Select(static file => file.GetProperty("fileName").GetString()));
         Assert.Equal(string.Empty, error.ToString());
     }
 
@@ -132,53 +141,70 @@ public sealed class IndexCheckerCliTests : IClassFixture<TestDirectoryFixture>
         int exitCode = IndexCheckerCli.Run(["compat", path, "--json"], output, error);
 
         Assert.Equal(1, exitCode);
-        var json = output.ToString();
-        Assert.Contains($"\"status\":\"{IndexCompatibilityStatus.UnsupportedFutureFormat}\"", json);
-        Assert.Contains("\"canValidate\":false", json);
-        Assert.Contains("\"mustReject\":true", json);
+        using var result = JsonDocument.Parse(output.ToString());
+        Assert.Equal(nameof(IndexCompatibilityStatus.UnsupportedFutureFormat), result.RootElement.GetProperty("status").GetString());
+        Assert.False(result.RootElement.GetProperty("canRead").GetBoolean());
+        Assert.False(result.RootElement.GetProperty("canWrite").GetBoolean());
+        Assert.False(result.RootElement.GetProperty("canValidate").GetBoolean());
+        Assert.False(result.RootElement.GetProperty("canMigrate").GetBoolean());
+        Assert.True(result.RootElement.GetProperty("mustReject").GetBoolean());
         Assert.Equal(string.Empty, error.ToString());
     }
 
     [Fact(DisplayName = "IndexCheckerCli: Migrate Dry Run Returns Plan")]
     public void IndexCheckerCli_MigrateDryRun_ReturnsPlan()
     {
-        var path = CreateIndex("cli_migrate");
+        var path = Path.Combine(_fixture.Path, "cli_migrate");
+        IndexCreator.CreatePreset("codec-migration-required", path, 42, null, 32, "Clustered", "en");
+        string before = IndexFingerprinter.Calculate(path).PhysicalFingerprint;
         using var output = new StringWriter();
         using var error = new StringWriter();
 
         int exitCode = IndexCheckerCli.Run(["migrate", path, "--dry-run"], output, error);
 
         Assert.Equal(0, exitCode);
-        Assert.Contains("Migration dry-run", output.ToString());
+        string text = output.ToString();
+        Assert.StartsWith("Migration dry-run", text, StringComparison.Ordinal);
+        Assert.Contains("Rewrite seg_0.dvs Rewrite seg_0.dvs from Sorted DocValues v2 to v3.", text, StringComparison.Ordinal);
+        Assert.Equal(before, IndexFingerprinter.Calculate(path).PhysicalFingerprint);
         Assert.Equal(string.Empty, error.ToString());
     }
 
     [Fact(DisplayName = "IndexCheckerCli: Migrate Dry Run Overrides Execute")]
     public void IndexCheckerCli_MigrateDryRun_OverridesExecute()
     {
-        var path = CreateIndex("cli_migrate_dry_run_wins");
+        var path = Path.Combine(_fixture.Path, "cli_migrate_dry_run_wins");
+        IndexCreator.CreatePreset("codec-migration-required", path, 42, null, 32, "Clustered", "en");
+        string before = IndexFingerprinter.Calculate(path).PhysicalFingerprint;
         using var output = new StringWriter();
         using var error = new StringWriter();
 
         int exitCode = IndexCheckerCli.Run(["migrate", path, "--execute", "--dry-run"], output, error);
 
         Assert.Equal(0, exitCode);
-        Assert.Contains("Migration dry-run", output.ToString());
+        string text = output.ToString();
+        Assert.StartsWith("Migration dry-run", text, StringComparison.Ordinal);
+        Assert.Contains("Rewrite seg_0.dvs Rewrite seg_0.dvs from Sorted DocValues v2 to v3.", text, StringComparison.Ordinal);
+        Assert.Equal(before, IndexFingerprinter.Calculate(path).PhysicalFingerprint);
         Assert.Equal(string.Empty, error.ToString());
     }
 
     [Fact(DisplayName = "IndexCheckerCli: Migrate Execute Runs Migration")]
     public void IndexCheckerCli_MigrateExecute_RunsMigration()
     {
-        var path = CreateIndex("cli_migrate_execute");
+        var path = Path.Combine(_fixture.Path, "cli_migrate_execute");
+        IndexCreator.CreatePreset("codec-migration-required", path, 42, null, 32, "Clustered", "en");
         using var output = new StringWriter();
         using var error = new StringWriter();
 
         int exitCode = IndexCheckerCli.Run(["migrate", path, "--execute"], output, error);
 
         Assert.Equal(0, exitCode);
-        Assert.Contains("Migration", output.ToString());
-        Assert.DoesNotContain("Migration dry-run", output.ToString());
+        Assert.StartsWith($"Migration{Environment.NewLine}Succeeded: True{Environment.NewLine}", output.ToString(), StringComparison.Ordinal);
+        using var directory = new MMapDirectory(path);
+        Assert.Empty(IndexCompatibility.Check(directory, new IndexCompatibilityOptions()).MigrationActions);
+        using var searcher = new IndexSearcher(directory);
+        Assert.Equal(6, searcher.Count(new MatchAllDocsQuery()));
         Assert.Equal(string.Empty, error.ToString());
     }
 
@@ -209,8 +235,13 @@ public sealed class IndexCheckerCliTests : IClassFixture<TestDirectoryFixture>
         int exitCode = IndexCheckerCli.Run(["backup", path, backupPath, "--json"], output, error);
 
         Assert.Equal(0, exitCode);
-        Assert.Contains("\"commitGeneration\":1", output.ToString());
-        Assert.Contains("\"files\"", output.ToString());
+        using var result = JsonDocument.Parse(output.ToString());
+        Assert.Equal(1, result.RootElement.GetProperty("commitGeneration").GetInt32());
+        var files = result.RootElement.GetProperty("files").EnumerateArray().ToArray();
+        Assert.Contains("segments_1", files.Select(static file => file.GetProperty("fileName").GetString()));
+        Assert.Contains("seg_0.pos", files.Select(static file => file.GetProperty("fileName").GetString()));
+        Assert.All(files, file => Assert.Equal(
+            new FileInfo(Path.Combine(backupPath, file.GetProperty("fileName").GetString()!)).Length, file.GetProperty("length").GetInt64()));
         Assert.Equal(string.Empty, error.ToString());
     }
 
@@ -230,8 +261,12 @@ public sealed class IndexCheckerCliTests : IClassFixture<TestDirectoryFixture>
 
         Assert.Equal(0, backupExitCode);
         Assert.Equal(0, restoreExitCode);
-        Assert.Contains("\"isHealthy\":true", restoreOutput.ToString());
+        using var result = JsonDocument.Parse(restoreOutput.ToString());
+        Assert.True(result.RootElement.GetProperty("isHealthy").GetBoolean());
         Assert.True(File.Exists(Path.Combine(restorePath, "segments_1")));
+        Assert.Equal(IndexFingerprinter.Calculate(path).LogicalFingerprint, IndexFingerprinter.Calculate(restorePath).LogicalFingerprint);
+        using var searcher = new IndexSearcher(new MMapDirectory(restorePath));
+        Assert.Equal(1, searcher.Count(new TermQuery("body", "hello")));
         Assert.Equal(string.Empty, restoreError.ToString());
     }
 
