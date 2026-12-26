@@ -3,7 +3,8 @@ namespace Rowles.LeanCorpus.Search.Queries;
 /// <summary>Matches documents containing any exact UTF-8 term in the supplied set.</summary>
 public sealed class TermsQuery : Query
 {
-    private readonly byte[][] _terms;
+    // The field name, a zero byte and the term. Everything reads the terms from here, so that a query always finds
+    // what it says it looks for.
     private readonly byte[][] _qualifiedTerms;
 
     /// <inheritdoc/>
@@ -51,19 +52,11 @@ public sealed class TermsQuery : Query
                 $"TermsQuery supports at most {TermInSetQuery.MaxTermCount} distinct terms.",
                 nameof(terms));
 
-        _terms = new byte[distinctCount][];
-        values.CopyTo(0, _terms, 0, distinctCount);
-        Terms = Array.ConvertAll(_terms, static term => (ReadOnlyMemory<byte>)term);
-
         byte[] fieldBytes = System.Text.Encoding.UTF8.GetBytes(field);
-        _qualifiedTerms = new byte[_terms.Length][];
-        for (int i = 0; i < _terms.Length; i++)
-        {
-            var qualified = new byte[fieldBytes.Length + 1 + _terms[i].Length];
-            fieldBytes.CopyTo(qualified, 0);
-            _terms[i].CopyTo(qualified, fieldBytes.Length + 1);
-            _qualifiedTerms[i] = qualified;
-        }
+        _qualifiedTerms = new byte[distinctCount][];
+        for (int i = 0; i < _qualifiedTerms.Length; i++)
+            _qualifiedTerms[i] = [.. fieldBytes, 0, .. values[i]];
+        Terms = Array.AsReadOnly(Array.ConvertAll(_qualifiedTerms, term => (ReadOnlyMemory<byte>)term.AsMemory(fieldBytes.Length + 1)));
     }
 
     /// <inheritdoc/>
@@ -72,12 +65,12 @@ public sealed class TermsQuery : Query
         if (obj is not TermsQuery other ||
             !string.Equals(Field, other.Field, StringComparison.Ordinal) ||
             Boost != other.Boost ||
-            _terms.Length != other._terms.Length)
+            _qualifiedTerms.Length != other._qualifiedTerms.Length)
             return false;
 
-        for (int i = 0; i < _terms.Length; i++)
+        for (int i = 0; i < _qualifiedTerms.Length; i++)
         {
-            if (!_terms[i].AsSpan().SequenceEqual(other._terms[i]))
+            if (!_qualifiedTerms[i].AsSpan().SequenceEqual(other._qualifiedTerms[i]))
                 return false;
         }
         return true;
@@ -89,9 +82,8 @@ public sealed class TermsQuery : Query
         var hash = new HashCode();
         hash.Add(nameof(TermsQuery));
         hash.Add(Field);
-        foreach (var term in _terms)
-            foreach (byte value in term)
-                hash.Add(value);
+        foreach (var term in _qualifiedTerms)
+            hash.AddBytes(term);
         return CombineBoost(hash.ToHashCode());
     }
 

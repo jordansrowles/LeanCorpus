@@ -473,7 +473,7 @@ public sealed partial class IndexSearcher
     private void ExecuteInt64RangeQuery(Int64RangeQuery query, SegmentReader reader, ref TopNCollector collector)
     {
         int docBase = reader.DocBase;
-        float score = Math.Abs(query.Boost - 1.0f) > 1e-6f ? query.Boost : 1.0f;
+        float score = query.Boost;
         var localCollector = collector;
         HashSet<int>? collected = reader.HasInt64CompanionPoints(query.Field) ? [] : null;
         if (reader.VisitInt64Range(query.Field, query.Min, query.Max, (docId, value) =>
@@ -1635,10 +1635,10 @@ public sealed partial class IndexSearcher
         ExecuteQuery(query.Inner, reader, globalDFs, ref innerCollector);
         var innerDocs = innerCollector.ToTopDocs();
 
-        int docBase = reader.DocBase;
+        var source = PrepareValuesSource(query.ValuesSource);
         foreach (var sd in innerDocs.ScoreDocs)
         {
-            if (query.ValuesSource.TryGetValue(this, sd.DocId, sd.Score, out double value))
+            if (source.TryGetValue(this, sd.DocId, sd.Score, out double value))
             {
                 float combined = FunctionScoreQuery.Combine(sd.Score, value, query.Mode);
                 collector.Collect(sd.DocId, combined * query.Boost);
@@ -1647,6 +1647,25 @@ public sealed partial class IndexSearcher
             {
                 collector.Collect(sd.DocId, sd.Score * query.Boost);
             }
+        }
+    }
+
+    // A source is prepared once for this searcher, not for every segment. What it depends on never changes here.
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<Scoring.DoubleValuesSource, Lazy<Scoring.DoubleValuesSource>> _preparedSources = [];
+
+    private Scoring.DoubleValuesSource PrepareValuesSource(Scoring.DoubleValuesSource source)
+    {
+        var prepared = _preparedSources.GetValue(source, original => new Lazy<Scoring.DoubleValuesSource>(() => original.Rewrite(this)
+            ?? throw new InvalidOperationException("DoubleValuesSource.Rewrite() returned null.")));
+        try
+        {
+            return prepared.Value;
+        }
+        catch
+        {
+            // The next search may try again.
+            _preparedSources.Remove(source);
+            throw;
         }
     }
 
@@ -1674,6 +1693,7 @@ public sealed partial class IndexSearcher
         NumericDocValuesColumn? numericValues = null;
         bool hasNumericDocValues = fsq.IsSimpleNumericField
             && reader.TryGetNumericDocValues(fsq.NumericField, out numericValues);
+        var source = fsq.IsSimpleNumericField ? null : PrepareValuesSource(fsq.ValuesSource);
 
         while (postings.MoveNextUnchecked(out int docId, out int tf))
         {
@@ -1697,7 +1717,7 @@ public sealed partial class IndexSearcher
                 score = FunctionScoreQuery.Combine(score, fieldValue, fsq.Mode);
             }
             else if (!fsq.IsSimpleNumericField
-                && fsq.ValuesSource.TryGetValue(
+                && source!.TryGetValue(
                     this,
                     docBase + docId,
                     score,

@@ -519,7 +519,7 @@ public sealed partial class IndexSearcher
                         var (f1, f2, f3) = termFactors[i];
                         score += ScoreTerm(f1, f2, f3, phraseFrequency, docLength, query.Field);
                     }
-                    if (Math.Abs(boost - 1.0f) > 1e-6f) score *= boost;
+                    score *= boost;
                     collector.Collect(docBase + docId, ApplyFieldBoost(fieldBoosts, docId, score));
                 }
                 // No fallback to stored fields — positions are required for phrase matching

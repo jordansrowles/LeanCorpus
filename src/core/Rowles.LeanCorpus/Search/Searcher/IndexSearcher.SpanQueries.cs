@@ -199,7 +199,7 @@ public sealed partial class IndexSearcher
                         score += ScoreTerm(
                             f1, f2, f3, clauseTfs[i], docLength, query.Field);
                     }
-                    if (Math.Abs(boost - 1.0f) > 1e-6f) score *= boost;
+                    score *= boost;
                     collector.Collect(docBase + docId, ApplyFieldBoost(fieldBoosts, docId, score));
                 }
             }
@@ -256,7 +256,7 @@ public sealed partial class IndexSearcher
                         ? fieldLengths.Value.Span[docId] : 1;
                     float score = ScoreTerm(
                         f1, f2, f3, frequency, docLength, query.Field);
-                    if (Math.Abs(boost - 1.0f) > 1e-6f) score *= boost;
+                    score *= boost;
                     collector.Collect(docBase + docId, ApplyFieldBoost(fieldBoosts, docId, score));
                 }
             }

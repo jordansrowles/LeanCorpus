@@ -709,7 +709,10 @@ internal sealed class QueryCompiler
             return null;
         if (syntax.ConstantScore)
             return new ConstantScoreQuery(inner, syntax.Boost);
-        inner.Boost = syntax.Boost;
+        float boost = inner.Boost * syntax.Boost;
+        if (!float.IsFinite(boost))
+            throw new QueryParseException("The boosts of nested groups multiply to a number that is too large.", syntax.SourceSpan.Start);
+        inner.Boost = boost;
         return inner;
     }
 

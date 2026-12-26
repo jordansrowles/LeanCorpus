@@ -46,7 +46,7 @@ public sealed class Int64RangeQuery : Query
         string.Equals(Field, other.Field, StringComparison.Ordinal) &&
         Min == other.Min && Max == other.Max &&
         IncludeMin == other.IncludeMin && IncludeMax == other.IncludeMax &&
-        Math.Abs(Boost - other.Boost) < 1e-6f;
+        Boost.Equals(other.Boost);
 
     /// <inheritdoc/>
     public override int GetHashCode() =>

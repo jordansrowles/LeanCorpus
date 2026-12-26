@@ -235,10 +235,7 @@ internal sealed class BlockMaxWandScorer
             float score = _scoreFunc(tf, dl);
 
             if (_fieldBoosts is not null && (uint)docId < (uint)_fieldBoosts.Length)
-            {
-                float boost = _fieldBoosts[docId];
-                if (Math.Abs(boost - 1.0f) > 1e-6f) score *= boost;
-            }
+                score *= _fieldBoosts[docId];
 
             return score;
         }
