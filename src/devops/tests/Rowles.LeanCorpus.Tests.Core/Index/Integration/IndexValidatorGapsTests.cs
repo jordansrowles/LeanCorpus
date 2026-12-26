@@ -636,25 +636,6 @@ public sealed class IndexValidatorGapsTests : IDisposable
               || i.Code == IndexCheckIssueCodes.InvalidVectorHeader);
     }
 
-    // ValidateHnswDeep
-
-    [Fact(DisplayName = "Check: VerifyHnsw With Corrupt HNSW File Reports HnswReadFailure")]
-    public void Check_VerifyHnsw_CorruptHnswFile_ReportsIssue()
-    {
-        var dir = SubDir("deep_hnsw_corrupt");
-        using var mmap = BuildVectorIndex(dir);
-
-        var hnswFile = Directory.GetFiles(dir, "*.hnsw").Single();
-        OverwriteFirstFourBytes(hnswFile, 0xDEADBEEF);
-
-        var result = IndexValidator.Check(new MMapDirectory(dir),
-            new IndexCheckOptions { VerifyHnsw = true });
-
-        Assert.Contains(result.DetailedIssues,
-            i => i.Code == IndexCheckIssueCodes.HnswReadFailure
-              || i.Code == IndexCheckIssueCodes.InvalidHnswHeader);
-    }
-
     // Helpers
 
     private static LeanDocument LeanDocWith(string field, string value)

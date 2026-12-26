@@ -125,45 +125,40 @@ public sealed class AsyncIndexingTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(1, searcher.Search(new TermQuery("id", "3"), 10, TestContext.Current.CancellationToken).TotalHits);
     }
 
-    [Fact(DisplayName = "Async Indexing: Async Enumerable Batches Clamp To MaxQueuedDocs")]
-    public async Task AsyncEnumerable_BatchesClampToMaxQueuedDocs()
+    [Theory(DisplayName = "Async Indexing: A source that fails keeps the batches before it, of at most MaxQueuedDocs documents")]
+    [InlineData(false, 256, 4)]
+    [InlineData(true, 256, 4)]
+    [InlineData(false, 1, 5)]
+    [InlineData(true, 1, 5)]
+    public async Task AsyncEnumerable_SourceFailure_KeepsCompletedBatches(bool concurrent, int batchSize, int kept)
     {
-        var dir = new MMapDirectory(SubDir(nameof(AsyncEnumerable_BatchesClampToMaxQueuedDocs)));
-        var config = new IndexWriterConfig { MaxQueuedDocs = 2 };
-        using var writer = new IndexWriter(dir, config);
-        var docs = new[] { MakeDoc("1", "first doc"), MakeDoc("2", "second doc"), MakeDoc("3", "third doc") };
-        // batchSize=256 but MaxQueuedDocs=2 clamps it — smaller batches go through the channel.
-        await writer.AddDocumentsAsync(ToAsyncEnumerable(docs), batchSize: 256, cancellationToken: TestContext.Current.CancellationToken);
-        await writer.CommitAsync(TestContext.Current.CancellationToken);
+        var token = TestContext.Current.CancellationToken;
+        using var dir = new MMapDirectory(SubDir($"{nameof(AsyncEnumerable_SourceFailure_KeepsCompletedBatches)}-{concurrent}-{batchSize}"));
+        using var writer = new IndexWriter(dir, new IndexWriterConfig { MaxQueuedDocs = 2 });
+
+        var failure = await Assert.ThrowsAsync<IOException>(async () =>
+        {
+            if (concurrent) await writer.AddDocumentsConcurrentAsync(FiveThenFail(), batchSize, token);
+            else await writer.AddDocumentsAsync(FiveThenFail(), batchSize, token);
+        });
+        Assert.Equal("The source ended early.", failure.Message);
+        await writer.AddDocumentAsync(MakeDoc("after", "text"), token);
+        await writer.CommitAsync(token);
 
         using var searcher = new IndexSearcher(dir);
-        Assert.Equal(3, searcher.Search(new TermQuery("id", "1"), 10, TestContext.Current.CancellationToken).TotalHits
-                         + searcher.Search(new TermQuery("id", "2"), 10, TestContext.Current.CancellationToken).TotalHits
-                         + searcher.Search(new TermQuery("id", "3"), 10, TestContext.Current.CancellationToken).TotalHits);
-    }
+        for (int id = 1; id <= 5; id++)
+            Assert.Equal(id <= kept ? 1 : 0, searcher.Search(new TermQuery("id", $"{id}"), 10, token).TotalHits);
+        Assert.Equal(1, searcher.Search(new TermQuery("id", "after"), 10, token).TotalHits);
 
-    [Fact(DisplayName = "Async Indexing: Async Enumerable Source Failure Keeps Completed Batches")]
-    public async Task AsyncEnumerable_SourceFailure_KeepsCompletedBatches()
-    {
-        var dir = new MMapDirectory(SubDir(nameof(AsyncEnumerable_SourceFailure_KeepsCompletedBatches)));
-
-        // First batch
-        using (var writer = new IndexWriter(dir, new IndexWriterConfig()))
+        static async IAsyncEnumerable<LeanDocument> FiveThenFail()
         {
-            await writer.AddDocumentsAsync(ToAsyncEnumerable(new[] { MakeDoc("1", "batch1") }), batchSize: 1, cancellationToken: TestContext.Current.CancellationToken);
-            await writer.CommitAsync(TestContext.Current.CancellationToken);
+            for (int id = 1; id <= 5; id++)
+            {
+                await Task.Yield();
+                yield return MakeDoc($"{id}", "text");
+            }
+            throw new IOException("The source ended early.");
         }
-
-        // Second batch — reopen
-        using (var writer2 = new IndexWriter(dir, new IndexWriterConfig()))
-        {
-            await writer2.AddDocumentsAsync(ToAsyncEnumerable(new[] { MakeDoc("2", "batch2") }), batchSize: 1, cancellationToken: TestContext.Current.CancellationToken);
-            await writer2.CommitAsync(TestContext.Current.CancellationToken);
-        }
-
-        using var searcher = new IndexSearcher(dir);
-        Assert.Equal(1, searcher.Search(new TermQuery("id", "1"), 10, TestContext.Current.CancellationToken).TotalHits);
-        Assert.Equal(1, searcher.Search(new TermQuery("id", "2"), 10, TestContext.Current.CancellationToken).TotalHits);
     }
 
     [Fact(DisplayName = "Async Indexing: AddDocumentBlockAsync Writes Parent Bit Set")]
