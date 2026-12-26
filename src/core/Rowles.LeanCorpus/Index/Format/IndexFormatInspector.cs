@@ -179,7 +179,9 @@ public static class IndexFormatInspector
             }
         }
 
-        var orphanFiles = InspectOrphanFiles(directory, referencedFiles, options, issues);
+        var orphanIssues = new List<IndexCheckIssue>();
+        var orphanFiles = InspectOrphanFiles(directory, referencedFiles, options, orphanIssues);
+        issues.AddRange(WithoutErrorsOfUnusedSegments(orphanIssues, directoryPath, options.Catalog));
         return new IndexFormatInventory
         {
             DirectoryPath = directoryPath,
@@ -368,6 +370,25 @@ public static class IndexFormatInspector
             .ToList();
         result.Sort(StringComparer.OrdinalIgnoreCase);
         return result;
+    }
+
+    // An interrupted flush or merge leaves files that no commit names. They may be incomplete, and the index is sound without them.
+    private static IEnumerable<IndexCheckIssue> WithoutErrorsOfUnusedSegments(
+        List<IndexCheckIssue> issues, string directoryPath, CodecCatalog catalog)
+    {
+        if (issues.Count == 0)
+            return issues;
+        var usedSegmentIds = IndexRecovery.GetRetainedSegmentIds(directoryPath);
+        return issues.Select(issue => issue.Severity == IndexCheckSeverity.Error && issue.FileName is { } fileName &&
+            Segment.SegmentFileSet.TryGetSegmentId(fileName, catalog, out _) &&
+            !Segment.SegmentFileSet.IsOwnedByAnySegment(fileName, usedSegmentIds)
+                ? issue with
+                {
+                    Severity = IndexCheckSeverity.Warning,
+                    Message = issue.Message + " No readable commit uses this file.",
+                    IsRepairable = true
+                }
+                : issue);
     }
 
     private static IReadOnlyList<CodecFileInventory> InspectOrphanFiles(

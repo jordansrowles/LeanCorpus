@@ -120,15 +120,15 @@ public static class IndexCodecMigrator
 
     private static IndexCodecMigrationPlan PlanCore(IndexFormatInventory inventory, CodecCatalog catalog)
     {
-        var lifecycleIssues = InspectQuantisedLifecycle(inventory, catalog);
+        // A file of a segment that no commit names is deleted after the migration and may be incomplete,
+        // so it is neither converted nor allowed to stop the conversion of the rest.
+        var retainedSegmentIds = IndexRecovery.GetRetainedSegmentIds(inventory.DirectoryPath);
+        var retained = inventory.OrphanFiles.ToLookup(file => SegmentFileSet.IsOwnedByAnySegment(file.FileName, retainedSegmentIds));
+        var lifecycleIssues = InspectQuantisedLifecycle(
+            inventory.Segments.SelectMany(static segment => segment.Files).Concat(retained[true]), inventory.DirectoryPath, catalog);
         var actions = new List<IndexCodecMigrationAction>();
         AddActions(inventory.Segments.SelectMany(static segment => segment.Files), catalog, actions);
-        var retainedSegmentIds = IndexRecovery.GetRetainedSegmentIds(inventory.DirectoryPath);
-        AddActions(
-            inventory.OrphanFiles.Where(file =>
-                !SegmentFileSet.IsOwnedByAnySegment(file.FileName, retainedSegmentIds)),
-            catalog,
-            actions);
+        AddActions(retained[false].Where(file => !SegmentFileSet.TryGetSegmentId(file.FileName, catalog, out _)), catalog, actions);
 
         for (int i = 0; i < actions.Count; i++)
         {
@@ -165,19 +165,19 @@ public static class IndexCodecMigrator
         };
     }
 
-    private static List<IndexCheckIssue> InspectQuantisedLifecycle(IndexFormatInventory inventory, CodecCatalog catalog)
+    private static List<IndexCheckIssue> InspectQuantisedLifecycle(
+        IEnumerable<CodecFileInventory> files, string directoryPath, CodecCatalog catalog)
     {
         var issues = new List<IndexCheckIssue>();
-        foreach (var file in inventory.Segments.SelectMany(static segment => segment.Files)
-            .Concat(inventory.OrphanFiles).Where(static file => file.FormatId == "leancorpus.vectors.quantised"))
+        foreach (var file in files.Where(static file => file.FormatId == "leancorpus.vectors.quantised"))
         {
             try
             {
-                using var directory = new MMapDirectory(inventory.DirectoryPath);
+                using var directory = new MMapDirectory(directoryPath);
                 using ISegmentFileSource? source = file.CompoundFileName is null ? null
                     : new CompoundSegmentFileSource(directory, file.SegmentId!);
                 using var reader = QuantisedVectorReader.Open(source is null
-                    ? new IndexInput(Path.Combine(inventory.DirectoryPath, file.FileName))
+                    ? new IndexInput(Path.Combine(directoryPath, file.FileName))
                     : source.OpenInput(file.FileName));
                 var descriptor = catalog.GetFile(file.FormatId!);
                 var target = QuantisedVectorLifecyclePolicy.Identity(descriptor.WritableFormatVersion ?? 0,

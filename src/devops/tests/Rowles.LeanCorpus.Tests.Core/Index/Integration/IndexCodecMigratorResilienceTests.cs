@@ -234,6 +234,7 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
     {
         var path = CreateCurrentVersionIndex("resilience_partial");
         DowngradeVersionByte(path, "*.fln", 0);
+        string segmentId = Assert.Single(IndexRecovery.RecoverLatestCommit(path, cleanupOrphans: false)!.SegmentIds);
 
         var handlerDescriptor = CreateHandlerDescriptor(
             "unit-test.handler.throw", "unit-test.handler.family", ".zzfail",
@@ -242,7 +243,7 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
             .AddBuiltIns()
             .Add(new CodecFamilyDescriptor("unit-test.handler.family", "handler family", [handlerDescriptor]))
             .Build();
-        WriteLegacyEnvelope(Path.Combine(path, "orphan.zzfail"), 1, [42]);
+        WriteLegacyEnvelope(Path.Combine(path, segmentId + ".zzfail"), 1, [42]);
 
         var sourceBefore = SnapshotSourceFiles(path);
         var originalCommit = IndexFileInspector.FindCommitFiles(path)[0];
@@ -258,7 +259,7 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
             });
 
         Assert.False(result.Succeeded);
-        // The segment-file .fln Reframe executed before the orphan handler threw, so it is
+        // The .fln Reframe executed before the handler threw, so it is
         // recorded in ExecutedActions while the .zzfail action is not.
         Assert.Contains(result.ExecutedActions, action => action.FileName!.EndsWith(".fln", StringComparison.Ordinal));
         Assert.DoesNotContain(result.ExecutedActions, action => action.FileName!.EndsWith(".zzfail", StringComparison.Ordinal));
@@ -304,6 +305,36 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
             string.Join("; ", result.Issues.Select(issue => $"{issue.Code}: {issue.Message}")));
         var migratedSegmentId = IndexRecovery.RecoverLatestCommit(path, cleanupOrphans: false)!.SegmentIds.Single();
         Assert.Equal((byte)11, ReadSingleBodyByte(Path.Combine(path, migratedSegmentId + ".hnd"), handlerDescriptor));
+    }
+
+    [Theory(DisplayName = "Migrate: Files of a segment that no commit uses do not stop a migration")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Migrate_FilesOfAnUnusedSegment_DoNotStopIt(bool damaged)
+    {
+        var path = CreateCurrentVersionIndex("resilience_unused_" + damaged);
+        DowngradeVersionByte(path, "*.fln", 0);
+        string segmentId = Assert.Single(IndexRecovery.RecoverLatestCommit(path, cleanupOrphans: false)!.SegmentIds);
+        foreach (string file in Directory.GetFiles(path, segmentId + ".*"))
+        {
+            // As an interrupted merge leaves them: no commit names the segment, and its metadata was not written yet.
+            if (Path.GetExtension(file) is ".seg")
+                continue;
+            byte[] content = File.ReadAllBytes(file);
+            File.WriteAllBytes(Path.Combine(path, "seg_77" + Path.GetExtension(file)), damaged ? content[..(content.Length / 2)] : content);
+        }
+
+        using var directory = new MMapDirectory(path);
+        var check = IndexValidator.Check(directory, new IndexCheckOptions { Deep = true });
+        Assert.DoesNotContain(check.DetailedIssues, static issue => issue.Severity == IndexCheckSeverity.Error);
+        Assert.Equal(damaged, check.DetailedIssues.Any(static issue => issue.Severity == IndexCheckSeverity.Warning && issue.FileName!.StartsWith("seg_77", StringComparison.Ordinal)));
+        Assert.DoesNotContain(IndexCodecMigrator.Plan(directory).Actions, static action => action.FileName!.StartsWith("seg_77", StringComparison.Ordinal));
+        var result = IndexCodecMigrator.Migrate(directory, new IndexCodecMigrationOptions { DryRun = false });
+
+        Assert.True(result.Succeeded, string.Join("; ", result.Issues.Select(static issue => issue.Message)));
+        Assert.Contains(result.ExecutedActions, static action => action.FileName!.EndsWith(".fln", StringComparison.Ordinal));
+        Assert.Empty(Directory.GetFiles(path, "seg_77*"));
+        AssertIndexReadable(path);
     }
 
     // ═══════════════════════════════════════════════════
