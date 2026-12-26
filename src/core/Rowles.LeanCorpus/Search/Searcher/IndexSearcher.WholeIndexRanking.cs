@@ -26,6 +26,8 @@ internal sealed class MatchedDocuments(int documentCount) : ISideCollector
     public void Collect(int globalDocId, float score, SegmentReader reader, int localDocId)
         => Interlocked.Or(ref _words[globalDocId >> 6], 1L << (globalDocId & 63));
 
+    internal bool Contains(int globalDocId) => (_words[globalDocId >> 6] & (1L << (globalDocId & 63))) != 0;
+
     internal int Count
     {
         get

@@ -3,29 +3,32 @@
 namespace Rowles.LeanCorpus.Search.Suggestions;
 
 /// <summary>
-/// Pre-built character-trigram inverted index for fast spelling correction.
+/// The sorted terms of a field, for spelling correction.
 /// Build once via <see cref="Build"/>, then call <see cref="Suggest"/> per query.
-/// This mirrors the external benchmark baseline's SpellChecker pattern: amortise the dictionary
-/// scan at build time, achieve near-constant-time lookups at query time.
 /// </summary>
+/// <remarks>
+/// A lookup finds every term within the edit distance. Terms that start alike share the work for that start, and all
+/// terms with a start that is already too different are passed over at once, so it looks at a small part of the terms.
+/// Larger edit distances take longer.
+/// </remarks>
 public sealed class SpellIndex
 {
     private readonly string[] _terms;
     private readonly int[] _docFreqs;
-    private readonly Dictionary<string, int[]> _trigramIndex;
+    private readonly int _longestTerm;
 
-    private SpellIndex(string[] terms, int[] docFreqs, Dictionary<string, int[]> trigramIndex)
+    private SpellIndex(string[] terms, int[] docFreqs)
     {
+        Array.Sort(terms, docFreqs, StringComparer.Ordinal);
         _terms = terms;
         _docFreqs = docFreqs;
-        _trigramIndex = trigramIndex;
+        _longestTerm = terms.Length == 0 ? 0 : terms.Max(static term => term.Length);
     }
 
     /// <summary>
     /// Builds a <see cref="SpellIndex"/> for the given field by extracting all unique
-    /// terms from the segment readers and constructing a trigram inverted index.
-    /// This is an O(T * L) operation where T is the unique term count and L is
-    /// average term length. Call once and reuse for multiple <see cref="Suggest"/> calls.
+    /// terms from the segment readers and sorting them.
+    /// Call once and reuse for multiple <see cref="Suggest"/> calls.
     /// </summary>
     public static SpellIndex Build(Searcher.IndexSearcher searcher, string field)
     {
@@ -54,9 +57,6 @@ public sealed class SpellIndex
             }
         }
 
-        if (termDocFreqs.Count == 0)
-            return new SpellIndex([], [], new Dictionary<string, int[]>());
-
         // Materialise into arrays.
         var terms = new string[termDocFreqs.Count];
         var docFreqs = new int[termDocFreqs.Count];
@@ -68,7 +68,7 @@ public sealed class SpellIndex
             ordinal++;
         }
 
-        return new SpellIndex(terms, docFreqs, BuildTrigramIndex(terms));
+        return new SpellIndex(terms, docFreqs);
     }
 
     private static int CountLiveDocuments(Index.Segment.SegmentReader reader, long postingsOffset)
@@ -90,9 +90,6 @@ public sealed class SpellIndex
     internal static SpellIndex BuildFromTerms(IEnumerable<(string Term, int DocFreq)> termDocFreqs)
     {
         var list = termDocFreqs.ToList();
-        if (list.Count == 0)
-            return new SpellIndex([], [], new Dictionary<string, int[]>());
-
         var terms = new string[list.Count];
         var docFreqs = new int[list.Count];
         for (int i = 0; i < list.Count; i++)
@@ -101,169 +98,151 @@ public sealed class SpellIndex
             docFreqs[i] = list[i].DocFreq;
         }
 
-        return new SpellIndex(terms, docFreqs, BuildTrigramIndex(terms));
+        return new SpellIndex(terms, docFreqs);
     }
 
-    /// <summary>
-    /// Suggests corrections for the given query term. The overlap counts array
-    /// is rented from <see cref="ArrayPool{T}"/> so repeated calls allocate
-    /// only the small result list.
-    /// </summary>
+    /// <summary>Suggests the best corrections among all terms within the edit distance of the query term.</summary>
     public List<Suggestion> Suggest(string queryTerm, int maxEdits = 2, int topN = 5)
     {
         ArgumentException.ThrowIfNullOrEmpty(queryTerm);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(topN);
 
-        if (_terms.Length == 0)
+        if (_terms.Length == 0 || maxEdits <= 0)
             return [];
 
-        // Rent from the pool instead of allocating per query.
-        int[] overlapCounts = ArrayPool<int>.Shared.Rent(_terms.Length);
-        int[] touchedOrdinals = ArrayPool<int>.Shared.Rent(_terms.Length);
-        int touchedCount = 0;
-        try
+        // No two terms are further apart than the length of the longest.
+        maxEdits = Math.Min(maxEdits, Math.Max(queryTerm.Length, _longestTerm));
+        var best = new BestList<Suggestion>(topN, static (a, b) =>
         {
-            overlapCounts.AsSpan(0, _terms.Length).Clear();
+            int order = b.Score.CompareTo(a.Score);
+            if (order == 0)
+                order = a.EditDistance.CompareTo(b.EditDistance);
+            return order != 0 ? order : string.CompareOrdinal(a.Term, b.Term);
+        });
 
-            // Use AlternateLookup for span-based trigram matching (avoids Substring allocation).
-            var lookup = _trigramIndex.GetAlternateLookup<ReadOnlySpan<char>>();
-            ReadOnlySpan<char> querySpan = queryTerm.AsSpan();
-            int maxTrigrams = Math.Max(0, queryTerm.Length - 2);
-
-            // Deduplicate query trigrams via packed char keys on the stack.
-            // Each edit can destroy at most 3 trigrams, so the overlap
-            // threshold is distinctCount - 3 * maxEdits.
-            int distinctCount = 0;
-            Span<long> seen = maxTrigrams <= 64
-                ? stackalloc long[Math.Max(maxTrigrams, 1)]
-                : new long[maxTrigrams];
-
-            for (int i = 0; i <= queryTerm.Length - 3; i++)
-            {
-                var tri = querySpan.Slice(i, 3);
-                long packed = ((long)tri[0] << 32) | ((long)tri[1] << 16) | tri[2];
-
-                bool dup = false;
-                for (int j = 0; j < distinctCount; j++)
-                {
-                    if (seen[j] == packed) { dup = true; break; }
-                }
-                if (dup) continue;
-                seen[distinctCount++] = packed;
-
-                if (lookup.TryGetValue(tri, out int[]? ordinals))
-                {
-                    foreach (int ord in ordinals)
-                    {
-                        if (overlapCounts[ord] == 0)
-                            touchedOrdinals[touchedCount++] = ord;
-                        overlapCounts[ord]++;
-                    }
-                }
-            }
-
-            int minOverlap = Math.Max(1, distinctCount - (3 * maxEdits));
-
-            var results = new List<Suggestion>(Math.Min(topN * 2, 16));
-            int queryLen = queryTerm.Length;
-
-            if (distinctCount > 0)
-            {
-                // Iterate only terms touched by at least one query trigram
-                for (int t = 0; t < touchedCount; t++)
-                {
-                    int i = touchedOrdinals[t];
-                    if (overlapCounts[i] < minOverlap)
-                        continue;
-
-                    var candidate = _terms[i];
-
-                    if (string.Equals(candidate, queryTerm, StringComparison.Ordinal))
-                        continue;
-
-                    if (Math.Abs(candidate.Length - queryLen) > maxEdits)
-                        continue;
-
-                    int distance = LevenshteinDistance.ComputeBounded(querySpan, candidate.AsSpan(), maxEdits);
-                    if (distance > maxEdits)
-                        continue;
-
-                    float score = _docFreqs[i] / (1f + distance);
-                    results.Add(new Suggestion(candidate, distance, _docFreqs[i], score));
-                }
-            }
-            else
-            {
-                // No trigrams (short query): fall back to full scan with length filter
-                for (int i = 0; i < _terms.Length; i++)
-                {
-                    var candidate = _terms[i];
-
-                    if (string.Equals(candidate, queryTerm, StringComparison.Ordinal))
-                        continue;
-
-                    if (Math.Abs(candidate.Length - queryLen) > maxEdits)
-                        continue;
-
-                    int distance = LevenshteinDistance.ComputeBounded(querySpan, candidate.AsSpan(), maxEdits);
-                    if (distance > maxEdits)
-                        continue;
-
-                    float score = _docFreqs[i] / (1f + distance);
-                    results.Add(new Suggestion(candidate, distance, _docFreqs[i], score));
-                }
-            }
-
-            results.Sort(static (a, b) =>
-            {
-                int order = b.Score.CompareTo(a.Score);
-                if (order == 0)
-                    order = a.EditDistance.CompareTo(b.EditDistance);
-                return order != 0 ? order : string.CompareOrdinal(a.Term, b.Term);
-            });
-            if (results.Count > topN)
-                results.RemoveRange(topN, results.Count - topN);
-
-            return results;
-        }
-        finally
-        {
-            ArrayPool<int>.Shared.Return(overlapCounts);
-            ArrayPool<int>.Shared.Return(touchedOrdinals);
-        }
+        int rows = Math.Min(_longestTerm, queryTerm.Length + maxEdits) + 1;
+        if ((long)rows * (queryTerm.Length + 1) <= MaximumTableSize)
+            FindBySharedStarts(queryTerm, maxEdits, rows, best);
+        else
+            FindOneByOne(queryTerm, maxEdits, best);
+        return best.ToSortedList();
     }
 
     /// <summary>The number of unique terms in this index.</summary>
     public int TermCount => _terms.Length;
 
-    /// <summary>
-    /// Builds a trigram inverted index from the given term array.
-    /// Each trigram maps to a compacted <c>int[]</c> of term ordinals.
-    /// </summary>
-    private static Dictionary<string, int[]> BuildTrigramIndex(string[] terms)
-    {
-        var builder = new Dictionary<string, List<int>>(terms.Length * 3, StringComparer.Ordinal);
+    // Enough for words of about 250 characters. Longer ones are compared with each term in turn.
+    private const int MaximumTableSize = 1 << 16;
 
-        for (int i = 0; i < terms.Length; i++)
+    /// <summary>
+    /// Compares all terms with the query in one pass over the sorted terms. Row n of the table has the edits between the
+    /// first n characters of a term and each start of the query, so terms that start alike share those rows.
+    /// </summary>
+    private void FindBySharedStarts(string queryTerm, int maxEdits, int rows, BestList<Suggestion> best)
+    {
+        int width = queryTerm.Length + 1;
+        int tooMany = maxEdits + 1;
+        int[] table = ArrayPool<int>.Shared.Rent(rows * width);
+        try
         {
-            var term = terms[i];
-            for (int j = 0; j <= term.Length - 3; j++)
+            for (int column = 0; column < width; column++)
+                table[column] = Math.Min(column, tooMany);
+
+            // The characters whose rows are in the table.
+            ReadOnlySpan<char> done = default;
+            int index = 0;
+            while (index < _terms.Length)
             {
-                var trigram = term.Substring(j, 3);
-                if (!builder.TryGetValue(trigram, out var ordinals))
+                ReadOnlySpan<char> term = _terms[index];
+                int length = term.CommonPrefixLength(done);
+                int end = Math.Min(term.Length, rows - 1);
+                bool isTooDifferent = false;
+                while (length < end && !isTooDifferent)
                 {
-                    ordinals = new List<int>();
-                    builder[trigram] = ordinals;
+                    length++;
+                    isTooDifferent = FillRow(table.AsSpan((length - 1) * width, width), table.AsSpan(length * width, width),
+                        queryTerm, term[length - 1], length, maxEdits) > maxEdits;
                 }
-                ordinals.Add(i);
+
+                done = term[..length];
+                if (isTooDifferent || term.Length > end)
+                {
+                    index = SkipTermsStartingWith(done, index);
+                    continue;
+                }
+
+                int distance = table[(length * width) + queryTerm.Length];
+                if (distance <= maxEdits && Math.Abs(term.Length - queryTerm.Length) <= maxEdits)
+                    AddCandidate(index, queryTerm, distance, best);
+                index++;
             }
         }
+        finally
+        {
+            ArrayPool<int>.Shared.Return(table);
+        }
+    }
 
-        // Compact List<int> to int[] to shed per-list overhead.
-        var index = new Dictionary<string, int[]>(builder.Count, StringComparer.Ordinal);
-        foreach (var (trigram, ordinals) in builder)
-            index[trigram] = [.. ordinals];
+    /// <summary>Fills one row, as far as it can stay within the edits, and returns its smallest number.</summary>
+    private static int FillRow(ReadOnlySpan<int> above, Span<int> row, string queryTerm, char character, int number, int maxEdits)
+    {
+        int tooMany = maxEdits + 1;
+        int first = Math.Max(1, number - maxEdits);
+        int last = Math.Min(queryTerm.Length, number + maxEdits);
+        row[first - 1] = first == 1 ? Math.Min(number, tooMany) : tooMany;
+        int smallest = row[first - 1];
+        for (int column = first; column <= last; column++)
+        {
+            int edits = above[column - 1] + (queryTerm[column - 1] == character ? 0 : 1);
+            edits = Math.Min(edits, Math.Min(above[column], row[column - 1]) + 1);
+            row[column] = Math.Min(edits, tooMany);
+            smallest = Math.Min(smallest, edits);
+        }
 
-        return index;
+        // The next row reads one column further.
+        if (last < queryTerm.Length)
+            row[last + 1] = tooMany;
+        return smallest;
+    }
+
+    /// <summary>The first term after an index that does not start in the given way.</summary>
+    private int SkipTermsStartingWith(ReadOnlySpan<char> start, int index)
+    {
+        int step = 1;
+        while (index + step < _terms.Length && _terms[index + step].AsSpan().StartsWith(start, StringComparison.Ordinal))
+        {
+            index += step;
+            step *= 2;
+        }
+
+        int end = Math.Min(index + step, _terms.Length);
+        while (index + 1 < end)
+        {
+            int middle = index + ((end - index) / 2);
+            if (_terms[middle].AsSpan().StartsWith(start, StringComparison.Ordinal))
+                index = middle;
+            else
+                end = middle;
+        }
+
+        return end;
+    }
+
+    private void FindOneByOne(string queryTerm, int maxEdits, BestList<Suggestion> best)
+    {
+        for (int i = 0; i < _terms.Length; i++)
+        {
+            if (Math.Abs(_terms[i].Length - queryTerm.Length) > maxEdits)
+                continue;
+            int distance = LevenshteinDistance.ComputeBounded(queryTerm, _terms[i], maxEdits);
+            if (distance <= maxEdits)
+                AddCandidate(i, queryTerm, distance, best);
+        }
+    }
+
+    private void AddCandidate(int index, string queryTerm, int distance, BestList<Suggestion> best)
+    {
+        if (!string.Equals(_terms[index], queryTerm, StringComparison.Ordinal))
+            best.Add(new Suggestion(_terms[index], distance, _docFreqs[index], _docFreqs[index] / (1f + distance)));
     }
 }
