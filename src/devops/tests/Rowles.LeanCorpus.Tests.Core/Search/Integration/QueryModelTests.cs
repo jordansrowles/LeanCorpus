@@ -31,9 +31,6 @@ public sealed class QueryModelTests
 
     #region DisjunctionMaxQuery
 
-    /// <summary>
-    /// Verifies the Disjunction Max Query: Field Is Empty When No Disjuncts Added scenario.
-    /// </summary>
     [Fact(DisplayName = "Disjunction Max Query: Field Is Empty When No Disjuncts Added")]
     public void DisjunctionMaxQuery_Field_IsEmpty_WhenNoDisjunctsAdded()
     {
@@ -41,9 +38,6 @@ public sealed class QueryModelTests
         Assert.Equal(string.Empty, q.Field);
     }
 
-    /// <summary>
-    /// Verifies the Disjunction Max Query: Field Returns First Disjunct Field scenario.
-    /// </summary>
     [Fact(DisplayName = "Disjunction Max Query: Field Returns First Disjunct Field")]
     public void DisjunctionMaxQuery_Field_ReturnsFirstDisjunctField()
     {
@@ -53,9 +47,6 @@ public sealed class QueryModelTests
         Assert.Equal("title", q.Field);
     }
 
-    /// <summary>
-    /// Verifies the Disjunction Max Query: Add Returns This For Chaining scenario.
-    /// </summary>
     [Fact(DisplayName = "Disjunction Max Query: Add Returns This For Chaining")]
     public void DisjunctionMaxQuery_Add_ReturnsThisForChaining()
     {
@@ -64,9 +55,6 @@ public sealed class QueryModelTests
         Assert.Same(q, returned);
     }
 
-    /// <summary>
-    /// Verifies the Disjunction Max Query: Add Throws On Null Query scenario.
-    /// </summary>
     [Fact(DisplayName = "Disjunction Max Query: Add Throws On Null Query")]
     public void DisjunctionMaxQuery_Add_ThrowsOnNullQuery()
     {
@@ -74,9 +62,6 @@ public sealed class QueryModelTests
         Assert.Throws<ArgumentNullException>(() => q.Add(null!));
     }
 
-    /// <summary>
-    /// Verifies the Disjunction Max Query: Freeze Prevents Further Adds scenario.
-    /// </summary>
     [Fact(DisplayName = "Disjunction Max Query: Freeze Prevents Further Adds")]
     public void DisjunctionMaxQuery_Freeze_PreventsFurtherAdds()
     {
@@ -86,9 +71,6 @@ public sealed class QueryModelTests
         Assert.Throws<InvalidOperationException>(() => q.Add(new TermQuery("f", "x")));
     }
 
-    /// <summary>
-    /// Verifies the Disjunction Max Query: Freeze Returns This scenario.
-    /// </summary>
     [Fact(DisplayName = "Disjunction Max Query: Freeze Returns This")]
     public void DisjunctionMaxQuery_Freeze_ReturnsThis()
     {
@@ -97,9 +79,6 @@ public sealed class QueryModelTests
         Assert.Same(q, returned);
     }
 
-    /// <summary>
-    /// Verifies the Disjunction Max Query: Equals Same Disjuncts And Tie Breaker scenario.
-    /// </summary>
     [Fact(DisplayName = "Disjunction Max Query: Equals Same Disjuncts And Tie Breaker")]
     public void DisjunctionMaxQuery_Equals_SameDisjunctsAndTieBreaker()
     {
@@ -117,9 +96,6 @@ public sealed class QueryModelTests
         }
     }
 
-    /// <summary>
-    /// Verifies the Disjunction Max Query: Not Equals Different Tie Breaker scenario.
-    /// </summary>
     [Fact(DisplayName = "Disjunction Max Query: Not Equals Different Tie Breaker")]
     public void DisjunctionMaxQuery_NotEquals_DifferentTieBreaker()
     {
@@ -131,9 +107,6 @@ public sealed class QueryModelTests
         Assert.NotEqual(a, b);
     }
 
-    /// <summary>
-    /// Verifies the Disjunction Max Query: Not Equals Different Number Of Disjuncts scenario.
-    /// </summary>
     [Fact(DisplayName = "Disjunction Max Query: Not Equals Different Number Of Disjuncts")]
     public void DisjunctionMaxQuery_NotEquals_DifferentNumberOfDisjuncts()
     {
@@ -147,9 +120,6 @@ public sealed class QueryModelTests
         Assert.NotEqual(a, b);
     }
 
-    /// <summary>
-    /// Verifies the Disjunction Max Query: Builder Produces Correct Query scenario.
-    /// </summary>
     [Fact(DisplayName = "Disjunction Max Query: Builder Produces Correct Query")]
     public void DisjunctionMaxQuery_Builder_ProducesCorrectQuery()
     {
@@ -163,9 +133,6 @@ public sealed class QueryModelTests
         Assert.Equal<Query>([new TermQuery("title", "foo"), new TermQuery("body", "bar")], q.Disjuncts);
     }
 
-    /// <summary>
-    /// Verifies the Disjunction Max Query: Builder Add Throws On Null scenario.
-    /// </summary>
     [Fact(DisplayName = "Disjunction Max Query: Builder Add Throws On Null")]
     public void DisjunctionMaxQuery_Builder_AddThrowsOnNull()
     {
@@ -177,18 +144,12 @@ public sealed class QueryModelTests
 
     #region ConstantScoreQuery
 
-    /// <summary>
-    /// Verifies the Constant Score Query: Field Delegates To Inner scenario.
-    /// </summary>
     [Theory(DisplayName = "Constant Score Query: Field Delegates To Inner")]
     [InlineData("body")]
     [InlineData("title")]
     public void ConstantScoreQuery_Field_DelegatesToInner(string field)
         => Assert.Equal(field, new ConstantScoreQuery(new TermQuery(field, "hello"), 2.5f).Field);
 
-    /// <summary>
-    /// Verifies the Constant Score Query: Constructor Throws On Null Inner scenario.
-    /// </summary>
     [Fact(DisplayName = "Constant Score Query: Constructor Throws On Null Inner")]
     public void ConstantScoreQuery_Constructor_ThrowsOnNullInner()
     {
@@ -205,9 +166,6 @@ public sealed class QueryModelTests
             () => new ConstantScoreQuery(new TermQuery("body", "hello"), score));
     }
 
-    /// <summary>
-    /// Verifies the Constant Score Query: Equals Same Inner And Score scenario.
-    /// </summary>
     [Fact(DisplayName = "Constant Score Query: Equals Same Inner And Score")]
     public void ConstantScoreQuery_Equals_SameInnerAndScore()
     {
@@ -218,9 +176,6 @@ public sealed class QueryModelTests
         Assert.NotEqual(query, new ConstantScoreQuery(new TermQuery("f", "t"), 3.5f));
     }
 
-    /// <summary>
-    /// Verifies the Constant Score Query: Not Equals Different Score scenario.
-    /// </summary>
     [Fact(DisplayName = "Constant Score Query: Not Equals Different Score")]
     public void ConstantScoreQuery_NotEquals_DifferentScore()
     {
@@ -230,9 +185,6 @@ public sealed class QueryModelTests
         Assert.NotEqual(a, b);
     }
 
-    /// <summary>
-    /// Verifies the Constant Score Query: Not Equals Different Boost scenario.
-    /// </summary>
     [Fact(DisplayName = "Constant Score Query: Not Equals Different Boost")]
     public void ConstantScoreQuery_NotEquals_DifferentBoost()
     {
@@ -246,27 +198,18 @@ public sealed class QueryModelTests
 
     #region BlockJoinQuery
 
-    /// <summary>
-    /// Verifies the Block Join Query: Field Delegates To Child Query scenario.
-    /// </summary>
     [Theory(DisplayName = "Block Join Query: Field Delegates To Child Query")]
     [InlineData("category")]
     [InlineData("colour")]
     public void BlockJoinQuery_Field_DelegatesToChildQuery(string field)
         => Assert.Equal(field, new BlockJoinQuery(new TermQuery(field, "shoes")).Field);
 
-    /// <summary>
-    /// Verifies the Block Join Query: Constructor Throws On Null Child scenario.
-    /// </summary>
     [Fact(DisplayName = "Block Join Query: Constructor Throws On Null Child")]
     public void BlockJoinQuery_Constructor_ThrowsOnNullChild()
     {
         Assert.Throws<ArgumentNullException>(() => new BlockJoinQuery(null!));
     }
 
-    /// <summary>
-    /// Verifies the Block Join Query: Equals Same Child Query scenario.
-    /// </summary>
     [Fact(DisplayName = "Block Join Query: Equals Same Child Query")]
     public void BlockJoinQuery_Equals_SameChildQuery()
     {
@@ -277,9 +220,6 @@ public sealed class QueryModelTests
         Assert.NotEqual(query, new BlockJoinQuery(new TermQuery("dog", "shoes")));
     }
 
-    /// <summary>
-    /// Verifies the Block Join Query: Not Equals Different Child scenario.
-    /// </summary>
     [Fact(DisplayName = "Block Join Query: Not Equals Different Child")]
     public void BlockJoinQuery_NotEquals_DifferentChild()
     {
@@ -289,9 +229,6 @@ public sealed class QueryModelTests
         Assert.NotEqual(a, b);
     }
 
-    /// <summary>
-    /// Verifies the Block Join Query: ToString Contains Child Query scenario.
-    /// </summary>
     [Fact(DisplayName = "Block Join Query: ToString names the kind of child query and the boost")]
     public void BlockJoinQuery_ToString_ContainsChildQuery()
     {
@@ -307,9 +244,6 @@ public sealed class QueryModelTests
 
     #region MoreLikeThisQuery
 
-    /// <summary>
-    /// Verifies the More Like This Query: Field Is Empty When No Fields scenario.
-    /// </summary>
     [Fact(DisplayName = "More Like This Query: Field Is Empty When No Fields")]
     public void MoreLikeThisQuery_Field_IsEmpty_WhenNoFields()
     {
@@ -317,9 +251,6 @@ public sealed class QueryModelTests
         Assert.Equal(string.Empty, q.Field);
     }
 
-    /// <summary>
-    /// Verifies the More Like This Query: Field Returns First Field scenario.
-    /// </summary>
     [Fact(DisplayName = "More Like This Query: Field Returns First Field")]
     public void MoreLikeThisQuery_Field_ReturnsFirstField()
     {
@@ -327,9 +258,6 @@ public sealed class QueryModelTests
         Assert.Equal("body", q.Field);
     }
 
-    /// <summary>
-    /// Verifies the More Like This Query: Default Parameters When Null scenario.
-    /// </summary>
     [Fact(DisplayName = "More Like This Query: Default Parameters When Null")]
     public void MoreLikeThisQuery_DefaultParameters_WhenNull()
     {
@@ -348,9 +276,6 @@ public sealed class QueryModelTests
             parameters);
     }
 
-    /// <summary>
-    /// Verifies the More Like This Query: Equals Same Doc And Fields scenario.
-    /// </summary>
     [Fact(DisplayName = "More Like This Query: Equals Same Doc And Fields")]
     public void MoreLikeThisQuery_Equals_SameDocAndFields()
     {
@@ -363,9 +288,6 @@ public sealed class QueryModelTests
         Assert.NotEqual(query, new MoreLikeThisQuery(42, ["body", "title"], new MoreLikeThisParameters { MinTermFreq = 2 }));
     }
 
-    /// <summary>
-    /// Verifies the More Like This Query: Not Equals Different Doc Id scenario.
-    /// </summary>
     [Fact(DisplayName = "More Like This Query: Not Equals Different Doc Id")]
     public void MoreLikeThisQuery_NotEquals_DifferentDocId()
     {
@@ -375,9 +297,6 @@ public sealed class QueryModelTests
         Assert.NotEqual(a, b);
     }
 
-    /// <summary>
-    /// Verifies the More Like This Query: Not Equals Different Fields scenario.
-    /// </summary>
     [Fact(DisplayName = "More Like This Query: Not Equals Different Fields")]
     public void MoreLikeThisQuery_NotEquals_DifferentFields()
     {
@@ -391,9 +310,6 @@ public sealed class QueryModelTests
 
     #region SpanTermQuery
 
-    /// <summary>
-    /// Verifies the Span Term Query: Properties Set Correctly scenario.
-    /// </summary>
     [Fact(DisplayName = "Span Term Query: Properties Set Correctly")]
     public void SpanTermQuery_Properties_SetCorrectly()
     {
@@ -402,9 +318,6 @@ public sealed class QueryModelTests
         Assert.Equal("elastic", q.Term);
     }
 
-    /// <summary>
-    /// Verifies the Span Term Query: Not Equals Different Term scenario.
-    /// </summary>
     [Fact(DisplayName = "Span Term Query: Not Equals Different Term")]
     public void SpanTermQuery_NotEquals_DifferentTerm()
     {
@@ -414,9 +327,6 @@ public sealed class QueryModelTests
         Assert.NotEqual(a, b);
     }
 
-    /// <summary>
-    /// Verifies the Span Term Query: Not Equals Different Field scenario.
-    /// </summary>
     [Fact(DisplayName = "Span Term Query: Not Equals Different Field")]
     public void SpanTermQuery_NotEquals_DifferentField()
     {
@@ -426,9 +336,6 @@ public sealed class QueryModelTests
         Assert.NotEqual(a, b);
     }
 
-    /// <summary>
-    /// Verifies the Span Term Query: Not Equals Different Boost scenario.
-    /// </summary>
     [Fact(DisplayName = "Span Term Query: Not Equals Different Boost")]
     public void SpanTermQuery_NotEquals_DifferentBoost()
     {
@@ -442,9 +349,6 @@ public sealed class QueryModelTests
 
     #region SpanOrQuery
 
-    /// <summary>
-    /// Verifies the Span Or Query: Field Is Empty With No Clauses scenario.
-    /// </summary>
     [Fact(DisplayName = "Span Or Query: Field Is Empty With No Clauses")]
     public void SpanOrQuery_Field_IsEmpty_WithNoClauses()
     {
@@ -452,27 +356,18 @@ public sealed class QueryModelTests
         Assert.Equal(string.Empty, q.Field);
     }
 
-    /// <summary>
-    /// Verifies the Span Or Query: Field Returns First Clause Field scenario.
-    /// </summary>
     [Theory(DisplayName = "Span Or Query: Field is that of its clauses")]
     [InlineData("content")]
     [InlineData("title")]
     public void SpanOrQuery_Field_ReturnsFirstClauseField(string field)
         => Assert.Equal(field, new SpanOrQuery(new SpanTermQuery(field, "foo"), new SpanTermQuery(field, "bar")).Field);
 
-    /// <summary>
-    /// Verifies the Span Or Query: Constructor Throws On Null Clauses scenario.
-    /// </summary>
     [Fact(DisplayName = "Span Or Query: Constructor Throws On Null Clauses")]
     public void SpanOrQuery_Constructor_ThrowsOnNullClauses()
     {
         Assert.Throws<ArgumentNullException>(() => new SpanOrQuery(null!));
     }
 
-    /// <summary>
-    /// Verifies the Span Or Query: Not Equals Different Clauses scenario.
-    /// </summary>
     [Fact(DisplayName = "Span Or Query: Not Equals Different Clauses")]
     public void SpanOrQuery_NotEquals_DifferentClauses()
     {
@@ -486,9 +381,6 @@ public sealed class QueryModelTests
 
     #region SpanNearQuery
 
-    /// <summary>
-    /// Verifies the Span Near Query: Properties Set Correctly scenario.
-    /// </summary>
     [Fact(DisplayName = "Span Near Query: Properties Set Correctly")]
     public void SpanNearQuery_Properties_SetCorrectly()
     {
@@ -499,9 +391,6 @@ public sealed class QueryModelTests
         Assert.Equal<SpanQuery>([new SpanTermQuery("f", "a"), new SpanTermQuery("f", "b")], q.Clauses);
     }
 
-    /// <summary>
-    /// Verifies the Span Near Query: Field Is Empty When No Clauses scenario.
-    /// </summary>
     [Fact(DisplayName = "Span Near Query: Field Is Empty When No Clauses")]
     public void SpanNearQuery_Field_IsEmpty_WhenNoClauses()
     {
@@ -509,27 +398,18 @@ public sealed class QueryModelTests
         Assert.Equal(string.Empty, q.Field);
     }
 
-    /// <summary>
-    /// Verifies the Span Near Query: Constructor Throws On Null Clauses scenario.
-    /// </summary>
     [Fact(DisplayName = "Span Near Query: Constructor Throws On Null Clauses")]
     public void SpanNearQuery_Constructor_ThrowsOnNullClauses()
     {
         Assert.Throws<ArgumentNullException>(() => new SpanNearQuery(null!, 1));
     }
 
-    /// <summary>
-    /// Verifies the Span Near Query: Constructor Throws On Negative Slop scenario.
-    /// </summary>
     [Fact(DisplayName = "Span Near Query: Constructor Throws On Negative Slop")]
     public void SpanNearQuery_Constructor_ThrowsOnNegativeSlop()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new SpanNearQuery([], slop: -1));
     }
 
-    /// <summary>
-    /// Verifies the Span Near Query: Equals Same Clauses Slop And Order scenario.
-    /// </summary>
     [Fact(DisplayName = "Span Near Query: Equals Same Clauses Slop And Order")]
     public void SpanNearQuery_Equals_SameClausesSlopAndOrder()
     {
@@ -542,9 +422,6 @@ public sealed class QueryModelTests
             => new([.. terms.Select(static term => new SpanTermQuery("f", term))], slop, inOrder);
     }
 
-    /// <summary>
-    /// Verifies the Span Near Query: Not Equals Different Slop scenario.
-    /// </summary>
     [Fact(DisplayName = "Span Near Query: Not Equals Different Slop")]
     public void SpanNearQuery_NotEquals_DifferentSlop()
     {
@@ -555,9 +432,6 @@ public sealed class QueryModelTests
         Assert.NotEqual(a, b);
     }
 
-    /// <summary>
-    /// Verifies the Span Near Query: Not Equals Different In Order scenario.
-    /// </summary>
     [Fact(DisplayName = "Span Near Query: Not Equals Different In Order")]
     public void SpanNearQuery_NotEquals_DifferentInOrder()
     {
@@ -572,18 +446,12 @@ public sealed class QueryModelTests
 
     #region SpanNotQuery
 
-    /// <summary>
-    /// Verifies the Span Not Query: Field Delegates To Include scenario.
-    /// </summary>
     [Theory(DisplayName = "Span Not Query: Field Delegates To Include")]
     [InlineData("body")]
     [InlineData("title")]
     public void SpanNotQuery_Field_DelegatesToInclude(string field)
         => Assert.Equal(field, new SpanNotQuery(new SpanTermQuery(field, "hello"), new SpanTermQuery(field, "world")).Field);
 
-    /// <summary>
-    /// Verifies the Span Not Query: Constructor Throws On Null Include scenario.
-    /// </summary>
     [Fact(DisplayName = "Span Not Query: Constructor Throws On Null Include")]
     public void SpanNotQuery_Constructor_ThrowsOnNullInclude()
     {
@@ -591,9 +459,6 @@ public sealed class QueryModelTests
             new SpanNotQuery(null!, new SpanTermQuery("f", "x")));
     }
 
-    /// <summary>
-    /// Verifies the Span Not Query: Constructor Throws On Null Exclude scenario.
-    /// </summary>
     [Fact(DisplayName = "Span Not Query: Constructor Throws On Null Exclude")]
     public void SpanNotQuery_Constructor_ThrowsOnNullExclude()
     {
@@ -601,9 +466,6 @@ public sealed class QueryModelTests
             new SpanNotQuery(new SpanTermQuery("f", "x"), null!));
     }
 
-    /// <summary>
-    /// Verifies the Span Not Query: Not Equals Different Exclude scenario.
-    /// </summary>
     [Fact(DisplayName = "Span Not Query: Not Equals Different Exclude")]
     public void SpanNotQuery_NotEquals_DifferentExclude()
     {
@@ -617,9 +479,6 @@ public sealed class QueryModelTests
 
     #region QueryParseException
 
-    /// <summary>
-    /// Verifies the Query Parse Exception: Constructor With Message Only Sets Message scenario.
-    /// </summary>
     [Fact(DisplayName = "Query Parse Exception: Constructor With Message Only Sets Message")]
     public void QueryParseException_ConstructorMessageOnly_SetsMessage()
     {
@@ -628,9 +487,6 @@ public sealed class QueryModelTests
         Assert.Equal(0, ex.Offset);
     }
 
-    /// <summary>
-    /// Verifies the Query Parse Exception: Constructor With Offset Sets Both Properties scenario.
-    /// </summary>
     [Fact(DisplayName = "Query Parse Exception: Constructor With Offset Sets Both Properties")]
     public void QueryParseException_ConstructorWithOffset_SetsBothProperties()
     {
@@ -639,9 +495,6 @@ public sealed class QueryModelTests
         Assert.Equal(12, ex.Offset);
     }
 
-    /// <summary>
-    /// Verifies the Query Parse Exception: Is Format Exception scenario.
-    /// </summary>
     [Fact(DisplayName = "Query Parse Exception: Is Format Exception")]
     public void QueryParseException_IsFormatException()
     {
@@ -653,9 +506,6 @@ public sealed class QueryModelTests
 
     #region QueryBuilder static factory methods
 
-    /// <summary>
-    /// Verifies the Query Builder: Term Creates Term Query scenario.
-    /// </summary>
     [Fact(DisplayName = "Query Builder: Term Creates Term Query")]
     public void QueryBuilder_Term_CreatesTermQuery()
     {
@@ -665,16 +515,10 @@ public sealed class QueryModelTests
         Assert.Equal("hello", q.Term);
     }
 
-    /// <summary>
-    /// Verifies the Query Builder: Phrase Creates Phrase Query scenario.
-    /// </summary>
     [Fact(DisplayName = "Query Builder: Phrase Creates Phrase Query")]
     public void QueryBuilder_Phrase_CreatesPhraseQuery()
         => AssertEqual(new PhraseQuery("body", "hello", "world"), QueryBuilder.Phrase("body", "hello", "world"));
 
-    /// <summary>
-    /// Verifies the Query Builder: Phrase With Slop Sets Slop scenario.
-    /// </summary>
     [Fact(DisplayName = "Query Builder: Phrase With Slop Sets Slop")]
     public void QueryBuilder_PhraseWithSlop_SetsSlop()
     {
@@ -682,16 +526,10 @@ public sealed class QueryModelTests
         Assert.Equal(3, q.Slop);
     }
 
-    /// <summary>
-    /// Verifies the Query Builder: Prefix Creates Prefix Query scenario.
-    /// </summary>
     [Fact(DisplayName = "Query Builder: Prefix Creates Prefix Query")]
     public void QueryBuilder_Prefix_CreatesPrefixQuery()
         => AssertEqual(new PrefixQuery("body", "hel"), QueryBuilder.Prefix("body", "hel"));
 
-    /// <summary>
-    /// Verifies the Query Builder: Fuzzy Creates Fuzzy Query With Default Max Edits scenario.
-    /// </summary>
     [Fact(DisplayName = "Query Builder: Fuzzy Creates Fuzzy Query With Default Max Edits")]
     public void QueryBuilder_Fuzzy_CreatesFuzzyQueryWithDefaultMaxEdits()
     {
@@ -700,9 +538,6 @@ public sealed class QueryModelTests
         Assert.Equal(2, q.MaxEdits);
     }
 
-    /// <summary>
-    /// Verifies the Query Builder: Fuzzy Rejects Unsupported Edit Distance scenario.
-    /// </summary>
     [Fact(DisplayName = "Query Builder: Fuzzy Rejects Unsupported Edit Distance")]
     public void QueryBuilder_Fuzzy_UnsupportedMaxEdits_Throws()
     {
@@ -712,16 +547,10 @@ public sealed class QueryModelTests
         Assert.Equal("maxEdits", exception.ParamName);
     }
 
-    /// <summary>
-    /// Verifies the Query Builder: Wildcard Creates Wildcard Query scenario.
-    /// </summary>
     [Fact(DisplayName = "Query Builder: Wildcard Creates Wildcard Query")]
     public void QueryBuilder_Wildcard_CreatesWildcardQuery()
         => AssertEqual(new WildcardQuery("body", "hel*"), QueryBuilder.Wildcard("body", "hel*"));
 
-    /// <summary>
-    /// Verifies the Query Builder: Range Creates Range Query scenario.
-    /// </summary>
     [Fact(DisplayName = "Query Builder: Range Creates Range Query")]
     public void QueryBuilder_Range_CreatesRangeQuery()
     {
@@ -730,9 +559,6 @@ public sealed class QueryModelTests
         Assert.Equal(("price", 10.0, 50.0, true, true), (q.Field, q.Min, q.Max, q.IncludeMin, q.IncludeMax));
     }
 
-    /// <summary>
-    /// Verifies the Query Builder: Term Range Creates Term Range Query scenario.
-    /// </summary>
     [Fact(DisplayName = "Query Builder: Term Range Creates Term Range Query")]
     public void QueryBuilder_TermRange_CreatesTermRangeQuery()
     {
@@ -741,9 +567,6 @@ public sealed class QueryModelTests
         Assert.Equal(("category", "apple", "cherry", true, true), (q.Field, q.LowerTerm, q.UpperTerm, q.IncludeLower, q.IncludeUpper));
     }
 
-    /// <summary>
-    /// Verifies the Query Builder: Regexp Creates Regexp Query scenario.
-    /// </summary>
     [Fact(DisplayName = "Query Builder: Regexp Creates Regexp Query")]
     public void QueryBuilder_Regexp_CreatesRegexpQuery()
         => AssertEqual(new RegexpQuery("body", "hel+o"), QueryBuilder.Regexp("body", "hel+o"));
@@ -759,9 +582,6 @@ public sealed class QueryModelTests
             query);
     }
 
-    /// <summary>
-    /// Verifies the Query Builder: Constant Score Creates Constant Score Query scenario.
-    /// </summary>
     [Fact(DisplayName = "Query Builder: Constant Score Creates Constant Score Query")]
     public void QueryBuilder_ConstantScore_CreatesConstantScoreQuery()
     {
@@ -772,9 +592,6 @@ public sealed class QueryModelTests
         Assert.Equal(5.0f, q.ConstantScore);
     }
 
-    /// <summary>
-    /// Verifies the Query Builder: Vector Creates Vector Query scenario.
-    /// </summary>
     [Fact(DisplayName = "Query Builder: Vector Creates Vector Query")]
     public void QueryBuilder_Vector_CreatesVectorQuery()
     {
@@ -786,9 +603,6 @@ public sealed class QueryModelTests
         Assert.Null(q.Filter);
     }
 
-    /// <summary>
-    /// Verifies the Query Builder: Dis Max Creates Disjunction Max Query scenario.
-    /// </summary>
     [Fact(DisplayName = "Query Builder: Dis Max Creates Disjunction Max Query")]
     public void QueryBuilder_DisMax_CreatesDisjunctionMaxQuery()
     {
@@ -798,9 +612,6 @@ public sealed class QueryModelTests
         Assert.Equal<Query>([new TermQuery("title", "foo"), new TermQuery("body", "bar")], q.Disjuncts);
     }
 
-    /// <summary>
-    /// Verifies the Query Builder: Bool Builds Boolean Query scenario.
-    /// </summary>
     [Fact(DisplayName = "Query Builder: Bool Builds Boolean Query")]
     public void QueryBuilder_Bool_BuildsBooleanQuery()
     {

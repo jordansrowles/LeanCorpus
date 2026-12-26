@@ -48,9 +48,6 @@ public sealed class FSTAutomatonTests : IClassFixture<TestDirectoryFixture>
 
     #region Prefix Automaton
 
-    /// <summary>
-    /// Verifies the Prefix Automaton: Matches Correct Terms scenario.
-    /// </summary>
     [Fact(DisplayName = "Prefix Automaton: Matches Correct Terms")]
     public void PrefixAutomaton_MatchesCorrectTerms()
     {
@@ -69,9 +66,6 @@ public sealed class FSTAutomatonTests : IClassFixture<TestDirectoryFixture>
         Assert.DoesNotContain("zebra", terms);
     }
 
-    /// <summary>
-    /// Verifies the Prefix Automaton: Empty Prefix Matches All scenario.
-    /// </summary>
     [Fact(DisplayName = "Prefix Automaton: Empty Prefix Matches All")]
     public void PrefixAutomaton_EmptyPrefix_MatchesAll()
     {
@@ -84,9 +78,6 @@ public sealed class FSTAutomatonTests : IClassFixture<TestDirectoryFixture>
 
     #region Wildcard Automaton
 
-    /// <summary>
-    /// Verifies the Wildcard Automaton: Star Pattern Matches Correctly scenario.
-    /// </summary>
     [Fact(DisplayName = "Wildcard Automaton: Star Pattern Matches Correctly")]
     public void WildcardAutomaton_StarPattern_MatchesCorrectly()
     {
@@ -95,9 +86,6 @@ public sealed class FSTAutomatonTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(["sch", "scratch", "search", "stitch", "such"], Terms(reader, new WildcardAutomaton("s*ch")));
     }
 
-    /// <summary>
-    /// Verifies the Wildcard Automaton: Question Mark Matches Single Char scenario.
-    /// </summary>
     [Fact(DisplayName = "Wildcard Automaton: Question Mark Matches Single Char")]
     public void WildcardAutomaton_QuestionMark_MatchesSingleChar()
     {
@@ -106,9 +94,6 @@ public sealed class FSTAutomatonTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(["cat", "cot", "cut", "cét", "c🙂t"], Terms(reader, new WildcardAutomaton("c?t")));
     }
 
-    /// <summary>
-    /// Verifies the Wildcard Automaton: Star Only Matches All scenario.
-    /// </summary>
     [Fact(DisplayName = "Wildcard Automaton: Star Only Matches All")]
     public void WildcardAutomaton_StarOnly_MatchesAll()
     {
@@ -121,9 +106,6 @@ public sealed class FSTAutomatonTests : IClassFixture<TestDirectoryFixture>
 
     #region Levenshtein Automaton
 
-    /// <summary>
-    /// Verifies the Levenshtein Automaton: Edit 1 Matches Insertion Only scenario.
-    /// </summary>
     [Fact(DisplayName = "Levenshtein Automaton: One edit adds, removes or changes one character")]
     public void LevenshteinAutomaton_Edit1_MatchesOneEdit()
     {
@@ -133,9 +115,6 @@ public sealed class FSTAutomatonTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(["search", "serc", "serch", "zerch"], Terms(reader, new LevenshteinAutomaton("serch", 1)));
     }
 
-    /// <summary>
-    /// Verifies the Levenshtein Automaton: Edit 2 Matches Substitution And Insertion scenario.
-    /// </summary>
     [Fact(DisplayName = "Levenshtein Automaton: Edit 2 Matches Substitution And Insertion")]
     public void LevenshteinAutomaton_Edit2_MatchesSubstitutionAndInsertion()
     {
@@ -145,9 +124,6 @@ public sealed class FSTAutomatonTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(["vectir", "vector", "victor"], Terms(reader, new LevenshteinAutomaton("vectr", 2)));
     }
 
-    /// <summary>
-    /// Verifies the Levenshtein Automaton: Exact Match Edit 0 scenario.
-    /// </summary>
     [Fact(DisplayName = "Levenshtein Automaton: Exact Match Edit 0")]
     public void LevenshteinAutomaton_ExactMatch_Edit0()
     {
@@ -263,9 +239,6 @@ public sealed class FSTAutomatonTests : IClassFixture<TestDirectoryFixture>
 
     #region Integration: Large Dictionary
 
-    /// <summary>
-    /// Verifies the Large Dictionary: Prefix Intersect Matches Brute Force scenario.
-    /// </summary>
     [Fact(DisplayName = "Large Dictionary: Prefix Intersect Matches Brute Force")]
     public void LargeDictionary_PrefixIntersect_MatchesBruteForce()
     {
@@ -275,9 +248,6 @@ public sealed class FSTAutomatonTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(bareTerms.Where(t => t.StartsWith("term00", StringComparison.Ordinal)), Terms(reader, new PrefixAutomaton("term00")));
     }
 
-    /// <summary>
-    /// Verifies the Large Dictionary: Wildcard Intersect Matches Brute Force scenario.
-    /// </summary>
     [Fact(DisplayName = "Large Dictionary: Wildcard Intersect Matches Brute Force")]
     public void LargeDictionary_WildcardIntersect_MatchesBruteForce()
     {
@@ -302,9 +272,6 @@ public sealed class FSTAutomatonTests : IClassFixture<TestDirectoryFixture>
 
     #region Edge Cases
 
-    /// <summary>
-    /// Verifies the Empty Dictionary: Intersect Returns Empty scenario.
-    /// </summary>
     [Fact(DisplayName = "Empty Dictionary: Intersect Returns Empty")]
     public void EmptyDictionary_IntersectReturnsEmpty()
     {
@@ -317,9 +284,6 @@ public sealed class FSTAutomatonTests : IClassFixture<TestDirectoryFixture>
         Assert.Empty(results);
     }
 
-    /// <summary>
-    /// Verifies the Prefix Automaton: No Matches Returns Empty scenario.
-    /// </summary>
     [Fact(DisplayName = "Prefix Automaton: No Matches Returns Empty")]
     public void PrefixAutomaton_NoMatches_ReturnsEmpty()
     {

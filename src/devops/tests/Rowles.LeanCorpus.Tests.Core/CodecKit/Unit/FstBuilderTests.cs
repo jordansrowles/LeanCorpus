@@ -53,9 +53,6 @@ public sealed class FstBuilderTests
 
     #region Tests
 
-    /// <summary>
-    /// Verifies the Build: Empty FST Produces Valid Output scenario.
-    /// </summary>
     [Fact(DisplayName = "Build: Empty FST Produces Valid Output")]
     public void Build_EmptyFST_ProducesValidOutput()
     {
@@ -69,9 +66,6 @@ public sealed class FstBuilderTests
         Assert.False(FstReader.Open(data).TryGetOutput([], out _));
     }
 
-    /// <summary>
-    /// Verifies the Build: Single Key Round Trips scenario.
-    /// </summary>
     [Fact(DisplayName = "Build: Single Key Round Trips")]
     public void Build_SingleKey_RoundTrips()
     {
@@ -81,9 +75,6 @@ public sealed class FstBuilderTests
         AssertHolds(data, [("hello", 42L)]);
     }
 
-    /// <summary>
-    /// Verifies the Build: Multiple Keys Count Is Correct scenario.
-    /// </summary>
     [Fact(DisplayName = "Build: Multiple Keys Count Is Correct")]
     public void Build_MultipleKeys_CountIsCorrect()
     {
@@ -100,9 +91,6 @@ public sealed class FstBuilderTests
         Assert.NotNull(data);
     }
 
-    /// <summary>
-    /// Verifies the Build: Unsorted Keys Throws scenario.
-    /// </summary>
     [Fact(DisplayName = "Build: Unsorted Keys Throws")]
     public void Build_UnsortedKeys_Throws()
     {
@@ -113,9 +101,6 @@ public sealed class FstBuilderTests
         Assert.Contains("sorted order", ex.Message, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>
-    /// Verifies the Build: Duplicate Keys Throws scenario.
-    /// </summary>
     [Fact(DisplayName = "Build: Duplicate Keys Throws")]
     public void Build_DuplicateKeys_Throws()
     {
@@ -126,9 +111,6 @@ public sealed class FstBuilderTests
         Assert.Contains("Duplicate", ex.Message, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>
-    /// Verifies the Build: Output Distribution No Data Loss scenario.
-    /// </summary>
     [Fact(DisplayName = "Build: Output Distribution No Data Loss")]
     public void Build_OutputDistribution_NoDataLoss()
     {
@@ -138,9 +120,6 @@ public sealed class FstBuilderTests
         AssertHolds(data, [("abc", 100L), ("abd", 200L)]);
     }
 
-    /// <summary>
-    /// Verifies the Build: Suffix Sharing Compresses Output scenario.
-    /// </summary>
     [Fact(DisplayName = "Build: Suffix Sharing Compresses Output")]
     public void Build_SuffixSharing_CompressesOutput()
     {
@@ -155,9 +134,6 @@ public sealed class FstBuilderTests
         AssertHolds(data, entries);
     }
 
-    /// <summary>
-    /// Verifies the Build: Large Scale 10 K Terms scenario.
-    /// </summary>
     [Fact(DisplayName = "Build: Large Scale 10 K Terms")]
     public void Build_LargeScale_10KTerms()
     {
@@ -170,9 +146,6 @@ public sealed class FstBuilderTests
         AssertHolds(data, entries);
     }
 
-    /// <summary>
-    /// Verifies the Build: Single Byte Keys scenario.
-    /// </summary>
     [Fact(DisplayName = "Build: Single Byte Keys")]
     public void Build_SingleByteKeys()
     {
@@ -184,9 +157,6 @@ public sealed class FstBuilderTests
         AssertHolds(builder.Finish(), entries);
     }
 
-    /// <summary>
-    /// Verifies the Build: Empty Key scenario.
-    /// </summary>
     [Theory(DisplayName = "Build: Empty Key")]
     [InlineData(99L)]
     [InlineData(0L)]
@@ -203,9 +173,6 @@ public sealed class FstBuilderTests
         AssertHolds(builder.Finish(), ([], output), ("a"u8.ToArray(), 7L));
     }
 
-    /// <summary>
-    /// Verifies the Build: Long Keys scenario.
-    /// </summary>
     [Fact(DisplayName = "Build: Long Keys")]
     public void Build_LongKeys()
     {
@@ -216,9 +183,6 @@ public sealed class FstBuilderTests
         AssertHolds(data, entries);
     }
 
-    /// <summary>
-    /// Verifies the Build: Binary Keys scenario.
-    /// </summary>
     [Theory(DisplayName = "Build: Binary Keys")]
     [InlineData(1, 2, 3, 4, 5, 6)]
     [InlineData(6, 5, 4, 3, 2, 1)]
@@ -240,9 +204,6 @@ public sealed class FstBuilderTests
 
     #region Additional edge-case tests
 
-    /// <summary>
-    /// Verifies the Build: Cannot Add After Finish scenario.
-    /// </summary>
     [Fact(DisplayName = "Build: Cannot Add After Finish")]
     public void Build_CannotAddAfterFinish()
     {
@@ -254,9 +215,6 @@ public sealed class FstBuilderTests
             builder.Add(Utf8("b"), 2L));
     }
 
-    /// <summary>
-    /// Verifies the Build: Cannot Finish Twice scenario.
-    /// </summary>
     [Fact(DisplayName = "Build: Cannot Finish Twice")]
     public void Build_CannotFinishTwice()
     {
@@ -266,9 +224,6 @@ public sealed class FstBuilderTests
         Assert.Throws<InvalidOperationException>(() => builder.Finish());
     }
 
-    /// <summary>
-    /// Verifies the Build: Shared Prefixes Compresses Output scenario.
-    /// </summary>
     [Fact(DisplayName = "Build: Shared Prefixes Compresses Output")]
     public void Build_SharedPrefixes_CompressesOutput()
     {
@@ -282,9 +237,6 @@ public sealed class FstBuilderTests
         AssertHolds(data, entries);
     }
 
-    /// <summary>
-    /// Verifies the Build: Zero Outputs Succeeds scenario.
-    /// </summary>
     [Fact(DisplayName = "Build: Zero Outputs Succeeds")]
     public void Build_ZeroOutputs_Succeeds()
     {
@@ -295,9 +247,6 @@ public sealed class FstBuilderTests
         AssertHolds(data, entries);
     }
 
-    /// <summary>
-    /// Verifies the Build: Large Output Values Succeeds scenario.
-    /// </summary>
     [Fact(DisplayName = "Build: Large Output Values Succeeds")]
     public void Build_LargeOutputValues_Succeeds()
     {
@@ -308,9 +257,6 @@ public sealed class FstBuilderTests
         AssertHolds(data, entries);
     }
 
-    /// <summary>
-    /// Verifies the Build: Header Contains Magic scenario.
-    /// </summary>
     [Fact(DisplayName = "Build: Header Contains Magic")]
     public void Build_HeaderContainsMagic()
     {
@@ -320,9 +266,6 @@ public sealed class FstBuilderTests
         Assert.Equal("FST1", Encoding.ASCII.GetString(data, 0, 4));
     }
 
-    /// <summary>
-    /// Verifies the Build: Monotonically Increasing Outputs Succeeds scenario.
-    /// </summary>
     [Fact(DisplayName = "Build: Monotonically Increasing Outputs Succeeds")]
     public void Build_MonotonicallyIncreasingOutputs_Succeeds()
     {
@@ -335,9 +278,6 @@ public sealed class FstBuilderTests
         AssertHolds(data, entries);
     }
 
-    /// <summary>
-    /// Verifies the Build: VarInt Round Trips scenario.
-    /// </summary>
     [Fact(DisplayName = "Build: VarInt Round Trips")]
     public void Build_VarInt_RoundTrips()
     {
@@ -358,9 +298,6 @@ public sealed class FstBuilderTests
         }
     }
 
-    /// <summary>
-    /// Verifies the Build: Small Initial Capacity Grows Correctly scenario.
-    /// </summary>
     [Fact(DisplayName = "Build: Small Initial Capacity Grows Correctly")]
     public void Build_SmallInitialCapacity_GrowsCorrectly()
     {

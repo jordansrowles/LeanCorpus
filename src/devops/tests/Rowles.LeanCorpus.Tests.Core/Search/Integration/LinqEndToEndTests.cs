@@ -49,7 +49,7 @@ public sealed class LinqEndToEndTests : IClassFixture<TestDirectoryFixture>, IDi
         ("geo spatial queries",      "active",   2024),
         ("hnsw vector search",       "draft",    2025),
         ("linq query overview",      "active",   2025),
-        
+
     ];
 
     private static void AssertTitles(IQueryable<Article> query, params string[] titles)

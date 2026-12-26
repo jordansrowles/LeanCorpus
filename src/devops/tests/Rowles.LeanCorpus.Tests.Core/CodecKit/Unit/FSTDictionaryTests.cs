@@ -37,9 +37,6 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
 
     #region Empty dictionary
 
-    /// <summary>
-    /// Verifies the Empty Dictionary: Exact Lookup Returns False scenario.
-    /// </summary>
     [Fact(DisplayName = "Empty Dictionary: Exact Lookup Returns False")]
     public void EmptyDictionary_ExactLookupReturnsFalse()
     {
@@ -49,9 +46,6 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
         Assert.False(reader.TryGetPostingsOffset("anything", out _));
     }
 
-    /// <summary>
-    /// Verifies the Empty Dictionary: Prefix Returns Empty scenario.
-    /// </summary>
     [Fact(DisplayName = "Empty Dictionary: Prefix Returns Empty")]
     public void EmptyDictionary_PrefixReturnsEmpty()
     {
@@ -65,9 +59,6 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
 
     #region Single term
 
-    /// <summary>
-    /// Verifies the Single Term: Exact Lookup Succeeds scenario.
-    /// </summary>
     [Fact(DisplayName = "Single Term: Exact Lookup Succeeds")]
     public void SingleTerm_ExactLookupSucceeds()
     {
@@ -86,9 +77,6 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
 
     #region Multi-term round-trip
 
-    /// <summary>
-    /// Verifies the Multi Term: All Terms Round-trip scenario.
-    /// </summary>
     [Fact(DisplayName = "Multi Term: All Terms Round-trip")]
     public void MultiTerm_AllTermsRoundTrip()
     {
@@ -119,9 +107,6 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
 
     #region Unicode terms (CJK, emoji)
 
-    /// <summary>
-    /// Verifies the Unicode: CJK And Emoji Round-trip scenario.
-    /// </summary>
     [Fact(DisplayName = "Unicode: CJK And Emoji Round-trip")]
     public void Unicode_CJKAndEmoji_RoundTrip()
     {
@@ -151,9 +136,6 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
 
     #region Prefix scan
 
-    /// <summary>
-    /// Verifies the Prefix Scan: Returns Matching Terms scenario.
-    /// </summary>
     [Fact(DisplayName = "Prefix Scan: Returns Matching Terms")]
     public void PrefixScan_ReturnsMatchingTerms()
     {
@@ -181,9 +163,6 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
 
     #region Wildcard matching
 
-    /// <summary>
-    /// Verifies the Wildcard Scan: Matches Pattern scenario.
-    /// </summary>
     [Fact(DisplayName = "Wildcard Scan: Matches Pattern")]
     public void WildcardScan_MatchesPattern()
     {
@@ -205,9 +184,6 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(["body\0car", "body\0cart", "body\0cat"], matches.Select(match => match.Term).Order(StringComparer.Ordinal));
     }
 
-    /// <summary>
-    /// Verifies the Wildcard Scan: Mid Pattern Short Prefix Returns Expected Matches scenario.
-    /// </summary>
     [Fact(DisplayName = "Wildcard Scan: Mid Pattern Short Prefix Returns Expected Matches")]
     public void WildcardScan_MidPatternShortPrefix_ReturnsExpectedMatches()
     {
@@ -257,9 +233,6 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
 
     #region Fuzzy matching
 
-    /// <summary>
-    /// Verifies the Fuzzy Matches: Finds Within Edit Distance scenario.
-    /// </summary>
     [Fact(DisplayName = "Fuzzy Matches: Finds Within Edit Distance")]
     public void FuzzyMatches_FindsWithinEditDistance()
     {
@@ -375,9 +348,6 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
         }
     }
 
-    /// <summary>
-    /// Verifies the Fuzzy Matches: Max Edits 2 Correct Distances scenario.
-    /// </summary>
     [Fact(DisplayName = "Fuzzy Matches: Max Edits 2 Correct Distances")]
     public void FuzzyMatches_MaxEdits2_CorrectDistances()
     {
@@ -413,9 +383,6 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
 
     #region Range scan
 
-    /// <summary>
-    /// Verifies the Range Scan: Returns Terms In Range scenario.
-    /// </summary>
     [Fact(DisplayName = "Range Scan: Returns Terms In Range")]
     public void RangeScan_ReturnsTermsInRange()
     {
@@ -442,9 +409,6 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
 
     #region Regex matching
 
-    /// <summary>
-    /// Verifies the Regex Scan: Matches Pattern scenario.
-    /// </summary>
     [Fact(DisplayName = "Regex Scan: Matches Pattern")]
     public void RegexScan_MatchesPattern()
     {
@@ -470,9 +434,6 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
 
     #region Field enumeration
 
-    /// <summary>
-    /// Verifies the Get All Terms For Field: Returns All Field Terms scenario.
-    /// </summary>
     [Fact(DisplayName = "Get All Terms For Field: Returns All Field Terms")]
     public void GetAllTermsForField_ReturnsAllFieldTerms()
     {
@@ -500,9 +461,6 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
 
     #region Large-scale (10K terms)
 
-    /// <summary>
-    /// Verifies the Large Scale: 10 K Terms All Lookup Succeeds scenario.
-    /// </summary>
     [Fact(DisplayName = "Large Scale: 10 K Terms All Lookup Succeeds")]
     public void LargeScale_10KTerms_AllLookupSucceeds()
     {
