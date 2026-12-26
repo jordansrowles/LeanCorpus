@@ -1,3 +1,5 @@
+using Rowles.LeanCorpus.Search.Spatial.Internal;
+
 namespace Rowles.LeanCorpus.Search.XY.Internal;
 
 internal static class XYGeometryValidation
@@ -32,16 +34,20 @@ internal static class XYGeometryValidation
 
     internal static void ValidateHoles(XYPoint[] shell, IReadOnlyList<XYPoint[]> holes)
     {
-        var shellOpen = shell[..^1];
+        if (holes.Count == 0)
+            return;
+        var shellSides = Sides(shell[..^1]);
+        BoxTree[] holeSides = [.. holes.Select(static hole => Sides(hole[..^1]))];
         for (int i = 0; i < holes.Count; i++)
         {
-            var holeOpen = holes[i][..^1];
-            if (!PointInRing(holeOpen[0], shellOpen) || RingsIntersect(shellOpen, holeOpen))
+            if (!IsInside(holes[i][0], shell, shellSides) || RingsIntersect(shell, shellSides, holes[i], holeSides[i]))
                 throw new ArgumentException("A polygon hole must lie inside and not intersect the shell.", nameof(holes));
-            for (int j = 0; j < i; j++)
-                if (RingsIntersect(holeOpen, holes[j][..^1]) || PointInRing(holeOpen[0], holes[j][..^1]) || PointInRing(holes[j][0], holeOpen))
-                    throw new ArgumentException("Polygon holes must not overlap.", nameof(holes));
         }
+
+        if (new BoxTree(holes.Count, i => holeSides[i].Bounds).AnyPair((i, j) =>
+                RingsIntersect(holes[i], holeSides[i], holes[j], holeSides[j])
+                || IsInside(holes[i][0], holes[j], holeSides[j]) || IsInside(holes[j][0], holes[i], holeSides[i])))
+            throw new ArgumentException("Polygon holes must not overlap.", nameof(holes));
     }
 
     internal static int SequenceHash<T>(IEnumerable<T> values)
@@ -65,37 +71,25 @@ internal static class XYGeometryValidation
     private static void ValidateRingTopology(IReadOnlyList<XYPoint> ring, string parameterName)
     {
         if (Math.Abs(SignedArea(ring)) <= 1e-12) throw new ArgumentException("A polygon ring must have non-zero area.", parameterName);
-        for (int i = 0; i < ring.Count; i++)
-        {
-            for (int j = i + 1; j < ring.Count; j++)
-            {
-                if (i == j || (i + 1) % ring.Count == j || (j + 1) % ring.Count == i) continue;
-                if (SegmentsIntersect(ring[i], ring[(i + 1) % ring.Count], ring[j], ring[(j + 1) % ring.Count]))
-                    throw new ArgumentException("A polygon ring must not self-intersect.", parameterName);
-            }
-        }
+        if (Sides(ring).AnyPair((i, j) => j != i + 1 && (j + 1) % ring.Count != i
+                && SegmentsIntersect(ring[i], ring[i + 1], ring[j], ring[(j + 1) % ring.Count])))
+            throw new ArgumentException("A polygon ring must not self-intersect.", parameterName);
     }
 
-    private static bool RingsIntersect(IReadOnlyList<XYPoint> first, IReadOnlyList<XYPoint> second)
-    {
-        for (int i = 0; i < first.Count; i++)
-            for (int j = 0; j < second.Count; j++)
-                if (SegmentsIntersect(first[i], first[(i + 1) % first.Count], second[j], second[(j + 1) % second.Count])) return true;
-        return false;
-    }
+    private static BoxTree Sides(IReadOnlyList<XYPoint> ring)
+        => BoxTree.OfSides(ring.Count, i => (ring[i].X, ring[i].Y));
 
-    private static bool PointInRing(XYPoint point, IReadOnlyList<XYPoint> ring)
-    {
-        bool inside = false;
-        for (int i = 0, j = ring.Count - 1; i < ring.Count; j = i++)
+    /// <summary>Whether two closed rings, whose last point repeats the first, have a place in common.</summary>
+    private static bool RingsIntersect(XYPoint[] first, BoxTree firstSides, XYPoint[] second, BoxTree secondSides)
+        => firstSides.AnyPair(secondSides, (i, j) => SegmentsIntersect(first[i], first[i + 1], second[j], second[j + 1]));
+
+    private static bool IsInside(XYPoint point, XYPoint[] ring, BoxTree sides)
+        => sides.IsInside(point.X, point.Y, i =>
         {
-            var a = ring[i]; var b = ring[j];
-            if (((a.Y > point.Y) != (b.Y > point.Y)) &&
-                (double)point.X < ((double)b.X - a.X) * ((double)point.Y - a.Y) / ((double)b.Y - a.Y) + a.X)
-                inside = !inside;
-        }
-        return inside;
-    }
+            var a = ring[i + 1]; var b = ring[i];
+            return (a.Y > point.Y) != (b.Y > point.Y)
+                && (double)point.X < ((double)b.X - a.X) * ((double)point.Y - a.Y) / ((double)b.Y - a.Y) + a.X;
+        });
 
     private static bool SegmentsIntersect(XYPoint a, XYPoint b, XYPoint c, XYPoint d)
     {

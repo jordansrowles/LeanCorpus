@@ -1,3 +1,5 @@
+using Rowles.LeanCorpus.Search.Spatial.Internal;
+
 namespace Rowles.LeanCorpus.Search.Geo.Internal;
 
 internal static class GeoGeometryValidation
@@ -227,67 +229,49 @@ internal static class GeoGeometryValidation
     {
         if (Math.Abs(SignedArea(ring)) <= 1e-12)
             throw new ArgumentException("A polygon ring must have non-zero area.", parameterName);
-        for (int i = 0; i < ring.Count; i++)
-        {
-            var a1 = ring[i];
-            var a2 = ring[(i + 1) % ring.Count];
-            for (int j = i + 1; j < ring.Count; j++)
-            {
-                int next = (j + 1) % ring.Count;
-                if (i == j || (i + 1) % ring.Count == j || next == i)
-                    continue;
-                if (SegmentsIntersect(a1, a2, ring[j], ring[next]))
-                    throw new ArgumentException("A polygon ring must not self-intersect.", parameterName);
-            }
-        }
+        if (Sides(ring).AnyPair((i, j) => j != i + 1 && (j + 1) % ring.Count != i
+                && SegmentsIntersect(ring[i], ring[i + 1], ring[j], ring[(j + 1) % ring.Count])))
+            throw new ArgumentException("A polygon ring must not self-intersect.", parameterName);
     }
 
     private static void ValidateLogicalHoles(
         IReadOnlyList<GeoCoordinate> shell,
         IReadOnlyList<List<GeoCoordinate>> holes)
     {
+        if (holes.Count == 0)
+            return;
+        var shellSides = Sides(shell);
+        BoxTree[] holeSides = [.. holes.Select(static hole => Sides(hole))];
         for (int i = 0; i < holes.Count; i++)
         {
-            var hole = holes[i];
-            if (!PointInRing(hole[0], shell))
+            if (!IsInside(holes[i][0], shell, shellSides))
                 throw new ArgumentException("A polygon hole must lie inside the shell.", nameof(holes));
-            if (RingsIntersect(shell, hole))
+            if (RingsIntersect(shell, shellSides, holes[i], holeSides[i]))
                 throw new ArgumentException("A polygon hole must not intersect the shell.", nameof(holes));
-            for (int j = 0; j < i; j++)
-            {
-                var previousHole = holes[j];
-                if (RingsIntersect(hole, previousHole) || PointInRing(hole[0], previousHole) || PointInRing(previousHole[0], hole))
-                    throw new ArgumentException("Polygon holes must not overlap.", nameof(holes));
-            }
         }
+
+        if (new BoxTree(holes.Count, i => holeSides[i].Bounds).AnyPair((i, j) =>
+                RingsIntersect(holes[i], holeSides[i], holes[j], holeSides[j])
+                || IsInside(holes[i][0], holes[j], holeSides[j]) || IsInside(holes[j][0], holes[i], holeSides[i])))
+            throw new ArgumentException("Polygon holes must not overlap.", nameof(holes));
     }
 
-    private static bool RingsIntersect(IReadOnlyList<GeoCoordinate> first, IReadOnlyList<GeoCoordinate> second)
-    {
-        for (int i = 0; i < first.Count; i++)
-        {
-            var a1 = first[i];
-            var a2 = first[(i + 1) % first.Count];
-            for (int j = 0; j < second.Count; j++)
-                if (SegmentsIntersect(a1, a2, second[j], second[(j + 1) % second.Count]))
-                    return true;
-        }
-        return false;
-    }
+    private static BoxTree Sides(IReadOnlyList<GeoCoordinate> ring)
+        => BoxTree.OfSides(ring.Count, i => (ring[i].Longitude, ring[i].Latitude));
 
-    private static bool PointInRing(GeoCoordinate point, IReadOnlyList<GeoCoordinate> ring)
-    {
-        bool inside = false;
-        for (int i = 0, j = ring.Count - 1; i < ring.Count; j = i++)
+    private static bool RingsIntersect(
+        IReadOnlyList<GeoCoordinate> first, BoxTree firstSides, IReadOnlyList<GeoCoordinate> second, BoxTree secondSides)
+        => firstSides.AnyPair(secondSides, (i, j) => SegmentsIntersect(
+            first[i], first[(i + 1) % first.Count], second[j], second[(j + 1) % second.Count]));
+
+    private static bool IsInside(GeoCoordinate point, IReadOnlyList<GeoCoordinate> ring, BoxTree sides)
+        => sides.IsInside(point.Longitude, point.Latitude, i =>
         {
-            var a = ring[i];
-            var b = ring[j];
-            if (((a.Latitude > point.Latitude) != (b.Latitude > point.Latitude)) &&
-                point.Longitude < (b.Longitude - a.Longitude) * (point.Latitude - a.Latitude) / (b.Latitude - a.Latitude) + a.Longitude)
-                inside = !inside;
-        }
-        return inside;
-    }
+            var a = ring[(i + 1) % ring.Count];
+            var b = ring[i];
+            return (a.Latitude > point.Latitude) != (b.Latitude > point.Latitude)
+                && point.Longitude < (b.Longitude - a.Longitude) * (point.Latitude - a.Latitude) / (b.Latitude - a.Latitude) + a.Longitude;
+        });
 
     private static bool SegmentsIntersect(GeoCoordinate a, GeoCoordinate b, GeoCoordinate c, GeoCoordinate d)
     {
@@ -366,18 +350,22 @@ internal static class GeoGeometryValidation
             encodedHoles.Add(encodedHole);
         }
 
+        if (encodedHoles.Count == 0)
+            return;
+        var shellSides = Sides(encodedShell);
+        BoxTree[] holeSides = [.. encodedHoles.Select(static hole => Sides(hole))];
         for (int i = 0; i < encodedHoles.Count; i++)
         {
-            var hole = encodedHoles[i];
-            if (!PointInRing(hole[0], encodedShell) || RingsIntersect(encodedShell, hole))
+            if (!IsInside(encodedHoles[i][0], encodedShell, shellSides)
+                || RingsIntersect(encodedShell, shellSides, encodedHoles[i], holeSides[i]))
                 throw new ArgumentException("A polygon hole must remain inside and not intersect the shell after coordinate encoding.", parameterName);
-            for (int j = 0; j < i; j++)
-            {
-                var previousHole = encodedHoles[j];
-                if (RingsIntersect(hole, previousHole) || PointInRing(hole[0], previousHole) || PointInRing(previousHole[0], hole))
-                    throw new ArgumentException("Polygon holes must not overlap after coordinate encoding.", parameterName);
-            }
         }
+
+        if (new BoxTree(encodedHoles.Count, i => holeSides[i].Bounds).AnyPair((i, j) =>
+                RingsIntersect(encodedHoles[i], holeSides[i], encodedHoles[j], holeSides[j])
+                || IsInside(encodedHoles[i][0], encodedHoles[j], holeSides[j])
+                || IsInside(encodedHoles[j][0], encodedHoles[i], holeSides[i])))
+            throw new ArgumentException("Polygon holes must not overlap after coordinate encoding.", parameterName);
     }
 
     private static List<EncodedCoordinate> ToEncodedRing(
@@ -422,50 +410,32 @@ internal static class GeoGeometryValidation
         if (area == 0)
             throw new ArgumentException("A polygon ring must retain non-zero encoded area.", parameterName);
 
-        for (int i = 0; i < ring.Count; i++)
-        {
-            for (int j = i + 1; j < ring.Count; j++)
-            {
-                int next = (j + 1) % ring.Count;
-                if ((i + 1) % ring.Count == j || next == i)
-                    continue;
-                if (EncodedSegmentsIntersect(ring[i], ring[(i + 1) % ring.Count], ring[j], ring[next]))
-                    throw new ArgumentException("A polygon ring must not self-intersect after coordinate encoding.", parameterName);
-            }
-        }
+        if (Sides(ring).AnyPair((i, j) => j != i + 1 && (j + 1) % ring.Count != i
+                && EncodedSegmentsIntersect(ring[i], ring[i + 1], ring[j], ring[(j + 1) % ring.Count])))
+            throw new ArgumentException("A polygon ring must not self-intersect after coordinate encoding.", parameterName);
     }
 
-    private static bool RingsIntersect(IReadOnlyList<EncodedCoordinate> first, IReadOnlyList<EncodedCoordinate> second)
-    {
-        for (int i = 0; i < first.Count; i++)
-        {
-            var firstStart = first[i];
-            var firstEnd = first[(i + 1) % first.Count];
-            for (int j = 0; j < second.Count; j++)
-                if (EncodedSegmentsIntersect(firstStart, firstEnd, second[j], second[(j + 1) % second.Count]))
-                    return true;
-        }
-        return false;
-    }
+    // Encoded coordinates are whole numbers far below 2^53, so a double holds them exactly.
+    private static BoxTree Sides(IReadOnlyList<EncodedCoordinate> ring)
+        => BoxTree.OfSides(ring.Count, i => (ring[i].Longitude, ring[i].Latitude));
 
-    private static bool PointInRing(EncodedCoordinate point, IReadOnlyList<EncodedCoordinate> ring)
-    {
-        bool inside = false;
-        for (int i = 0, j = ring.Count - 1; i < ring.Count; j = i++)
+    private static bool RingsIntersect(
+        IReadOnlyList<EncodedCoordinate> first, BoxTree firstSides, IReadOnlyList<EncodedCoordinate> second, BoxTree secondSides)
+        => firstSides.AnyPair(secondSides, (i, j) => EncodedSegmentsIntersect(
+            first[i], first[(i + 1) % first.Count], second[j], second[(j + 1) % second.Count]));
+
+    private static bool IsInside(EncodedCoordinate point, IReadOnlyList<EncodedCoordinate> ring, BoxTree sides)
+        => sides.IsInside(point.Longitude, point.Latitude, i =>
         {
-            var a = ring[i];
-            var b = ring[j];
+            var a = ring[(i + 1) % ring.Count];
+            var b = ring[i];
             if ((a.Latitude > point.Latitude) == (b.Latitude > point.Latitude))
-                continue;
+                return false;
 
             Int128 left = (Int128)(point.Longitude - a.Longitude) * (b.Latitude - a.Latitude);
             Int128 right = (Int128)(b.Longitude - a.Longitude) * (point.Latitude - a.Latitude);
-            bool crossesToRight = b.Latitude > a.Latitude ? left < right : left > right;
-            if (crossesToRight)
-                inside = !inside;
-        }
-        return inside;
-    }
+            return b.Latitude > a.Latitude ? left < right : left > right;
+        });
 
     private static bool EncodedSegmentsIntersect(
         EncodedCoordinate first,

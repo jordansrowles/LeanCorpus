@@ -1754,55 +1754,33 @@ public sealed partial class IndexSearcher
 
         string latField = query.Field + "_lat";
         string lonField = query.Field + "_lon";
-        if (HasSingleValuedPackedGeoField(reader, query.Field)
-            && reader.HasNumericField(latField)
-            && reader.HasNumericField(lonField))
-        {
-            int fastDocBase = reader.DocBase;
-            float fastScore = query.Boost;
-            foreach (var (docId, latitude) in reader.GetNumericRange(
-                         latField, bounds.MinimumLatitude, bounds.MaximumLatitude))
-            {
-                if (!reader.IsLive(docId)
-                    || !reader.TryGetNumericValue(lonField, docId, out double longitude)
-                    || !bounds.ContainsLongitude(longitude)
-                    || GeoEncodingUtils.HaversineDistance(
-                        query.CentreLat, query.CentreLon, latitude, longitude) > query.RadiusMetres)
-                    continue;
-
-                collector.Collect(
-                    fastDocBase + docId,
-                    ApplyFieldBoost(reader, docId, query.Field, fastScore));
-            }
-
-            return;
-        }
-
         bool hasPackedField = SpatialPointFieldCompatibility.TryGetCompatiblePackedField(
-            reader, query.Field, SpatialFieldKind.GeoPoint, out _);
+            reader, query.Field, SpatialFieldKind.GeoPoint, out PackedBkdFieldMetadata metadata);
         var matched = new RoaringBitmap();
         var documentIds = new List<int>();
-
-        if (hasPackedField)
-            CollectPackedGeoBounds(reader, query.Field, bounds, matched, documentIds);
-
         bool hasLegacyGeoDocuments = resolution == SpatialPointFieldResolution.LegacyGeo
             || !hasPackedField
             || !reader.HasBinaryDocValuesForEveryDocument(GeoPointDocValues.GetFieldName(query.Field));
+
+        if (hasPackedField)
+        {
+            bool canRepeat = hasLegacyGeoDocuments || bounds.LongitudeRangeCount > 1 || metadata.PointCount != metadata.DocumentCount;
+            CollectPackedGeoBounds(reader, query.Field, bounds, canRepeat ? matched : null, documentIds);
+        }
+
         if (hasLegacyGeoDocuments)
             CollectLegacyGeoBounds(reader, query.Field, bounds, matched, documentIds, hasPackedField);
 
         int docBase = reader.DocBase;
         float score = query.Boost;
         string exactField = GeoPointDocValues.GetFieldName(query.Field);
-        bool singleValuedPackedField = hasPackedField
-            && reader.TryGetPackedBkdFieldMetadata(query.Field, out PackedBkdFieldMetadata metadata)
-            && metadata.PointCount == metadata.DocumentCount;
-        bool useNumericDocValues = singleValuedPackedField && !hasLegacyGeoDocuments;
         // This pin (nested under the caller's segment query lease when there is one) keeps the
-        // column and its mapped input valid for the loop.
+        // column and its mapped input valid for the loop. Another field can use the names of the
+        // coordinate fields, so the exact pair is used whenever there is one.
         using var columnPin = reader.AcquireQueryLease();
         reader.TryGetPinnedBinaryDocValuesColumn(exactField, out var exactColumn);
+        // The tree gives the documents by place. The points are stored by document, so read them in that order.
+        documentIds.Sort();
         foreach (int docId in documentIds)
         {
             if (!reader.IsLive(docId))
@@ -1815,14 +1793,6 @@ public sealed partial class IndexSearcher
             {
                 minimumDistance = GeoEncodingUtils.HaversineDistance(
                     query.CentreLat, query.CentreLon, legacyLatitude, legacyLongitude);
-            }
-            else if (resolution == SpatialPointFieldResolution.GeoPoint
-                && useNumericDocValues
-                && reader.TryGetNumericValue(latField, docId, out double numericLatitude)
-                && reader.TryGetNumericValue(lonField, docId, out double numericLongitude))
-            {
-                minimumDistance = GeoEncodingUtils.HaversineDistance(
-                    query.CentreLat, query.CentreLon, numericLatitude, numericLongitude);
             }
             else if (resolution == SpatialPointFieldResolution.GeoPoint
                 && exactColumn is not null
@@ -1969,17 +1939,11 @@ public sealed partial class IndexSearcher
         return rounded < value ? MathF.BitIncrement(rounded) : rounded;
     }
 
-    private static bool HasSingleValuedPackedGeoField(SegmentReader reader, string field)
-        => SpatialPointFieldCompatibility.TryGetCompatiblePackedField(
-                reader, field, SpatialFieldKind.GeoPoint, out PackedBkdFieldMetadata metadata)
-            && metadata.PointCount == metadata.DocumentCount
-            && reader.HasBinaryDocValuesForEveryDocument(GeoPointDocValues.GetFieldName(field));
-
     private static void CollectPackedGeoBounds(
         SegmentReader reader,
         string field,
         GeoQueryBounds bounds,
-        RoaringBitmap matched,
+        RoaringBitmap? matched,
         List<int> documentIds)
     {
         Span<byte> minimum = stackalloc byte[2 * PackedBkdConfig.FixedBytesPerDimension];

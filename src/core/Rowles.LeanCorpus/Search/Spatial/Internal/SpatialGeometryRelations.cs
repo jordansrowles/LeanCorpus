@@ -10,7 +10,11 @@ namespace Rowles.LeanCorpus.Search.Spatial.Internal;
 /// </summary>
 internal static class SpatialGeometryRelations
 {
+    // How exactly the edge of a circle is found, as a part of the line that crosses it.
     private const double CoverageTolerance = 1e-10;
+
+    // The rounding of a few steps in a row, as a part of the numbers in them.
+    private const double RoundingError = 64 * 2.220446049250313e-16;
 
     internal static bool ContainsPoint(ShapePrimitive primitive, ShapeVertex point)
     {
@@ -182,6 +186,7 @@ internal static class SpatialGeometryRelations
         {
             new() { triangle.A, triangle.B, triangle.C },
         };
+        double largest = LargestCoordinate(triangle);
         foreach (ShapePrimitive cover in primitives)
         {
             if (cover.Kind != ShapePrimitiveKind.Triangle)
@@ -192,6 +197,10 @@ internal static class SpatialGeometryRelations
             double targetMaxX = Math.Max(triangle.A.X, Math.Max(triangle.B.X, triangle.C.X));
             if (maxX < targetMinX || minX > targetMaxX)
                 continue;
+            if (Math.Max(cover.A.Y, Math.Max(cover.B.Y, cover.C.Y)) < Math.Min(triangle.A.Y, Math.Min(triangle.B.Y, triangle.C.Y))
+                || Math.Min(cover.A.Y, Math.Min(cover.B.Y, cover.C.Y)) > Math.Max(triangle.A.Y, Math.Max(triangle.B.Y, triangle.C.Y)))
+                continue;
+            largest = Math.Max(largest, LargestCoordinate(cover));
 
             var uncovered = new List<List<ShapeVertex>>();
             foreach (List<ShapeVertex> polygon in remaining)
@@ -201,10 +210,19 @@ internal static class SpatialGeometryRelations
                 return remaining;
         }
 
-        double tolerance = Math.Max(CoverageTolerance, targetArea * CoverageTolerance);
-        remaining.RemoveAll(polygon => PolygonArea(polygon) <= tolerance);
+        // Cutting along shared sides can leave slivers, as wide as the coordinates are rounded. Anything more is a gap.
+        remaining.RemoveAll(polygon => PolygonArea(polygon) <= Math.Min(RoundingError * largest * Extent(polygon), targetArea * 1e-6));
         return remaining;
     }
+
+    private static double LargestCoordinate(ShapePrimitive triangle)
+        => Math.Max(LargestCoordinate(triangle.A), Math.Max(LargestCoordinate(triangle.B), LargestCoordinate(triangle.C)));
+
+    private static double LargestCoordinate(ShapeVertex vertex) => Math.Max(Math.Abs(vertex.X), Math.Abs(vertex.Y));
+
+    private static double Extent(List<ShapeVertex> polygon)
+        => polygon.Max(static vertex => vertex.X) - polygon.Min(static vertex => vertex.X)
+            + polygon.Max(static vertex => vertex.Y) - polygon.Min(static vertex => vertex.Y);
 
     private static bool XYCircleUnionCoversPolygon(
         IReadOnlyList<ShapeVertex> polygon,
@@ -678,8 +696,10 @@ internal static class SpatialGeometryRelations
             return false;
         if (circle.RadiusMetres == 0)
             return true;
+        // Nothing is outside such a circle, so the triangles must cover the whole world.
         if (circle.RadiusMetres >= Math.PI * 6_371_000d)
-            return false;
+            return ShapeTessellator.PrepareGeo(new GeoRectangle(-90, -180, 90, 180), 0)
+                .TrueForAll(half => TriangleCoveredByPrimitives(half, primitives));
 
         return IsInsideOutline(primitives, centre, isGeo: true,
             (a, b) => MinimumGeoDistanceToSegment(circle, a, b) < circle.RadiusMetres);
@@ -799,7 +819,8 @@ internal static class SpatialGeometryRelations
         {
             ShapeVertex a = polygon[i];
             ShapeVertex b = polygon[(i + 1) % polygon.Count];
-            area += a.X * b.Y - b.X * a.Y;
+            // Measured from one corner, or a small polygon far from zero would be lost in rounding.
+            area += Cross(polygon[0], a, b);
         }
         return Math.Abs(area) / 2;
     }
@@ -855,10 +876,18 @@ internal static class SpatialGeometryRelations
             double endSide = Cross(edgeStart, edgeEnd, b);
             if (startSide < 0 && endSide < 0)
                 return;
+            if (startSide >= 0 && endSide >= 0)
+                continue;
+
+            // The nearer the line is to being parallel to the side, the less exactly the place where they cross is known.
+            double crossing = startSide / (startSide - endSide);
+            double error = RoundingError * ((Math.Abs(edgeEnd.X - edgeStart.X) * Math.Max(Math.Abs(a.Y - edgeStart.Y), Math.Abs(b.Y - edgeStart.Y)))
+                + (Math.Abs(edgeEnd.Y - edgeStart.Y) * Math.Max(Math.Abs(a.X - edgeStart.X), Math.Abs(b.X - edgeStart.X))))
+                / Math.Abs(startSide - endSide);
             if (startSide < 0)
-                minimum = Math.Max(minimum, startSide / (startSide - endSide));
-            else if (endSide < 0)
-                maximum = Math.Min(maximum, startSide / (startSide - endSide));
+                minimum = Math.Max(minimum, crossing - error);
+            else
+                maximum = Math.Min(maximum, crossing + error);
             if (minimum > maximum)
                 return;
         }
@@ -884,8 +913,8 @@ internal static class SpatialGeometryRelations
         if (discriminant < 0)
             return;
         double root = Math.Sqrt(discriminant);
-        double minimum = Math.Max(0, (-bb - root) / (2 * aa));
-        double maximum = Math.Min(1, (-bb + root) / (2 * aa));
+        double minimum = Math.Max(0, (-bb - root) / (2 * aa) - CoverageTolerance);
+        double maximum = Math.Min(1, (-bb + root) / (2 * aa) + CoverageTolerance);
         if (minimum <= maximum)
             intervals.Add(new ParameterInterval(minimum, maximum));
     }
@@ -961,8 +990,8 @@ internal static class SpatialGeometryRelations
             {
                 double boundary = BisectGeoCircleBoundary(circle, a, b, start, end);
                 intervals.Add(startInside
-                    ? new ParameterInterval(start, boundary)
-                    : new ParameterInterval(boundary, end));
+                    ? new ParameterInterval(start, Math.Min(1, boundary + CoverageTolerance))
+                    : new ParameterInterval(Math.Max(0, boundary - CoverageTolerance), end));
             }
         }
     }
@@ -975,10 +1004,11 @@ internal static class SpatialGeometryRelations
         double coveredUntil = 0;
         foreach (ParameterInterval interval in intervals)
         {
-            if (interval.Minimum > coveredUntil + CoverageTolerance)
+            // Every interval already allows for its own error.
+            if (interval.Minimum > coveredUntil)
                 return false;
             coveredUntil = Math.Max(coveredUntil, interval.Maximum);
-            if (coveredUntil >= 1 - CoverageTolerance)
+            if (coveredUntil >= 1)
                 return true;
         }
         return false;
@@ -997,8 +1027,8 @@ internal static class SpatialGeometryRelations
         double denominator = (b.X - a.X) * (b.X - a.X) + (b.Y - a.Y) * (b.Y - a.Y);
         double first = ((c.X - a.X) * (b.X - a.X) + (c.Y - a.Y) * (b.Y - a.Y)) / denominator;
         double second = ((d.X - a.X) * (b.X - a.X) + (d.Y - a.Y) * (b.Y - a.Y)) / denominator;
-        double minimum = Math.Max(0, Math.Min(first, second));
-        double maximum = Math.Min(1, Math.Max(first, second));
+        double minimum = Math.Max(0, Math.Min(first, second) - RoundingError);
+        double maximum = Math.Min(1, Math.Max(first, second) + RoundingError);
         if (minimum <= maximum)
             intervals.Add(new ParameterInterval(minimum, maximum));
     }
