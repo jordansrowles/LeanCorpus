@@ -67,7 +67,7 @@ public sealed class NativeABIGenerator : IIncrementalGenerator
             throw new InvalidDataException("Unknown NativeABIMode " + mode);
         var original = (lockTexts.FirstOrDefault() ?? "").Replace("\r\n", "\n");
         var baseline = frozen || original.StartsWith(Manifest.Marker, StringComparison.Ordinal) ? Manifest.Parse(original) : null;
-        if (frozen && baseline == null) throw new InvalidDataException("Frozen mode needs a manifest.");
+        var approved = baseline?.Entries ?? new SortedDictionary<string, ContractEntry>(StringComparer.Ordinal);
         if (Setting("NativeABIExpectedLibraryVersion") is { Length: > 0 } release && release != Setting("Version"))
             throw new InvalidDataException("Unexpected library version " + Setting("Version"));
         if (baseline != null && Setting("NativeABIExpectedVersion") is { Length: > 0 } expected && baseline.Abi.ToString() != expected)
@@ -139,7 +139,7 @@ public sealed class NativeABIGenerator : IIncrementalGenerator
             if (s != null)
             {
                 var name = Named(s.ConstructorArguments[0].Value);
-                if (!frozen || baseline.Entries.ContainsKey(name))
+                if (!frozen || approved.ContainsKey(name))
                 {
                     structs[type] = (name, s.NamedArguments.Any(x => x.Key == "Sized" && (bool)x.Value.Value));
                     structTypes.Add((type, name));
@@ -160,7 +160,7 @@ public sealed class NativeABIGenerator : IIncrementalGenerator
 
         var mapper = new TypeMapper(library, handles, structs) { RequireOwnership = !undecided, Strip = strip };
         if (frozen)
-            foreach (var entry in baseline.Entries.Values.Where(e => e.Kind == "enum"))
+            foreach (var entry in approved.Values.Where(e => e.Kind == "enum"))
                 mapper.PinnedEnums[entry.Identity] = entry.Symbol;
         foreach (var assembly in compilation.SourceModule.ReferencedAssemblySymbols.Where(a => !a.Name.StartsWith("System", StringComparison.Ordinal) && !a.Name.StartsWith("Microsoft", StringComparison.Ordinal)).Concat(new[] { compilation.Assembly }))
             foreach (var type in AllTypes(assembly.GlobalNamespace, publicOnly: false).Where(TypeMapper.Disposes))
@@ -171,7 +171,7 @@ public sealed class NativeABIGenerator : IIncrementalGenerator
         foreach (var a in compilation.Assembly.GetAttributes().Where(x => x.AttributeClass?.ToDisplayString() == "Rowles.NativeABI.Attributes.NativeContractAttribute"))
         {
             var name = Named(a.ConstructorArguments[0].Value);
-            if (frozen && !baseline.Entries.ContainsKey(name)) continue;
+            if (frozen && !approved.ContainsKey(name)) continue;
             if (mapper.Contracts.ContainsKey(name))
                 context.ReportDiagnostic(Diagnostic.Create(Unsupported, null, name, "duplicate contract"));
             mapper.Contracts[name] = (a.NamedArguments.FirstOrDefault(x => x.Key == "Owns").Value.Value as bool?,
@@ -206,7 +206,7 @@ public sealed class NativeABIGenerator : IIncrementalGenerator
         if (frozen)
         {
             foreach (var item in metadata)
-                if (!baseline.Entries.TryGetValue(item.Symbol, out var entry) || entry.Kind != "runtime" || entry.Target != item.Target)
+                if (!approved.TryGetValue(item.Symbol, out var entry) || entry.Kind != "runtime" || entry.Target != item.Target)
                     throw new InvalidDataException("Missing or conflicting runtime binding " + item.Symbol);
             exports.AddRange(metadata);
         }
