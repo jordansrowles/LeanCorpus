@@ -48,6 +48,10 @@ public sealed class PreparedSpatialDocumentTests
                 packedBuffer.Records.Slice(recordOffset, ShapePrimitiveCodec.PackedValueLength).ToArray());
         }
         Assert.Equal(0, dwpt.PreparedSpatialAllocatedBytes);
+        // Only the tree's own buffer is still in use.
+        Assert.Equal(pool.Rented.Count - 1, pool.Returned.Count);
+        dwpt.ClearAll();
+        Assert.Equal(pool.Rented.ToHashSet(), pool.Returned.ToHashSet());
         Assert.Equal(pool.Rented.Count, pool.Returned.Count);
     }
 
@@ -71,6 +75,10 @@ public sealed class PreparedSpatialDocumentTests
         Assert.Equal(encoded, docValues.GetPrimitives(record).ToArray());
         Assert.Equal(docValues.AllocatedBytes, dwpt.ShapeDocValuesAllocatedBytes);
         Assert.Equal(0, dwpt.PreparedSpatialAllocatedBytes);
+        // Only the buffers of the tree and of the doc values are still in use.
+        Assert.Equal(pool.Rented.Count - 2, pool.Returned.Count);
+        dwpt.ClearAll();
+        Assert.Equal(pool.Rented.ToHashSet(), pool.Returned.ToHashSet());
         Assert.Equal(pool.Rented.Count, pool.Returned.Count);
     }
 

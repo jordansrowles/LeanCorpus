@@ -210,11 +210,18 @@ public sealed class MeasuredBufferMemoryTests
     public void CountedBytes_AreTheMemoryHeld(string kind)
     {
         Fill(kind, 10); // Loads and compiles what the measurement needs.
+        // Memory of earlier tests can be freed while one is measured, so the middle one of three counts.
+        double[] parts = [Measure(kind), Measure(kind), Measure(kind)];
+        Array.Sort(parts);
+        Assert.InRange(parts[1], 0.9, 1.1);
+    }
+
+    private static double Measure(string kind)
+    {
         long before = GC.GetTotalMemory(forceFullCollection: true);
         var buffer = Fill(kind, 40_000);
         long held = GC.GetTotalMemory(forceFullCollection: true) - before;
-
-        Assert.InRange((double)held / buffer.EstimatedRamBytes, 0.9, 1.1);
+        return (double)held / buffer.EstimatedRamBytes;
     }
 
     private static DocumentsWriterPerThread Fill(string kind, int documents)
