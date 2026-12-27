@@ -119,9 +119,14 @@ public sealed partial class IndexSearcher
         ranked ??= rrf.Fuse(parts);
         int total = matched.Count;
         var page = new ScoreDoc[Math.Min(topN, total)];
-        int filled = Math.Min(page.Length, ranked.Length);
-        Array.Copy(ranked, page, filled);
+        int next = 0;
+        while (next < page.Length && next < ranked.Length && ranked[next].Score > 0)
+        {
+            page[next] = ranked[next];
+            next++;
+        }
 
+        int filled = next;
         if (filled < page.Length || sideCollector is not null)
         {
             var scores = new Dictionary<int, float>(ranked.Length);
@@ -131,12 +136,23 @@ public sealed partial class IndexSearcher
             {
                 bool hasScore = scores.TryGetValue(docId, out float score);
                 if (!hasScore && filled < page.Length)
-                    page[filled++] = new ScoreDoc(docId, 0);
+                {
+                    // A boost of zero gives ranked documents the same score, so document order decides between them.
+                    while (filled < page.Length && next < ranked.Length && ranked[next].Score >= 0 && ranked[next].DocId < docId)
+                        page[filled++] = ranked[next++];
+                    if (filled < page.Length)
+                        page[filled++] = new ScoreDoc(docId, 0);
+                }
+
                 if (sideCollector is null)
                     continue;
                 int readerIndex = ResolveReaderIndex(docId);
                 sideCollector.Collect(docId, score, _readers[readerIndex], docId - _docBases[readerIndex]);
             }
+
+            // A negative boost puts them behind the documents without a score.
+            while (filled < page.Length)
+                page[filled++] = ranked[next++];
         }
 
         return new TopDocs(total, page, isPartial);

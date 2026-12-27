@@ -56,6 +56,33 @@ public sealed class RankingAcrossIndexesTests : IDisposable
         }
     }
 
+    [Theory(DisplayName = "Combined rankings: turning the pages finds every document once, whatever the boost")]
+    [InlineData(1f)]
+    [InlineData(0f)]
+    [InlineData(-2f)]
+    public void Fusion_Boost_KeepsPagesInOrder(float boost)
+    {
+        var numbers = Numbers(6, 60);
+        ScoreDoc[] expected = [.. Fuse(numbers, 60, 5)
+            .Select(hit => new ScoreDoc(hit.DocId, hit.Score * boost))
+            .OrderByDescending(static hit => hit.Score).ThenBy(static hit => hit.DocId)];
+        var query = Fusion(60, 5);
+        query.Boost = boost;
+
+        using var single = Search(numbers, 6);
+        AssertPage(expected, expected.Length, single.Search(query, expected.Length));
+        var found = new List<ScoreDoc>(single.Search(query, 4).ScoreDocs);
+        while (found.Count < expected.Length)
+        {
+            var page = single.SearchAfter(found[^1], query, 4).ScoreDocs;
+            Assert.NotEmpty(page);
+            found.AddRange(page);
+        }
+
+        Assert.Equal(expected, found);
+        AssertPage(expected, 20, SearchSeveral(numbers, 3).Search(query, 20));
+    }
+
     [Fact(DisplayName = "Combined rankings: a document that is second in both lists comes before those that are first in one")]
     public void Fusion_SecondInBothLists_ComesFirst()
     {

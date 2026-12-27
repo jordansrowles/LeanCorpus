@@ -85,10 +85,12 @@ public sealed partial class IndexSearcher
         internal bool Check()
         {
             Cancellation.ThrowIfCancellationRequested();
-            if (!_stopped && _options is not null)
+            // Only ever set, so a thread that checked just before the end cannot undo what another has seen since.
+            if (!_stopped && _options is not null
+                && (_options.CancellationToken.IsCancellationRequested
+                    || (_deadlineTicks.HasValue && _stopwatch!.ElapsedTicks > _deadlineTicks.Value)))
             {
-                _stopped = _options.CancellationToken.IsCancellationRequested
-                    || (_deadlineTicks.HasValue && _stopwatch!.ElapsedTicks > _deadlineTicks.Value);
+                _stopped = true;
             }
 
             return _stopped;
