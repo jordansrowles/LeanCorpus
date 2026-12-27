@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Diagnostics;
 using System.Net;
 using System.Security.Claims;
 using System.Text.RegularExpressions;
@@ -306,6 +307,63 @@ public sealed partial class StudioTests
         IHostEnvironmentAuthenticationStateProvider state = (IHostEnvironmentAuthenticationStateProvider)scope.ServiceProvider.GetRequiredService<AuthenticationStateProvider>();
         state.SetAuthenticationState(Task.FromResult(new AuthenticationState(principal)));
         return scope;
+    }
+
+    [Fact]
+    public async Task ASessionCannotMakeChangesForAnotherOrigin()
+    {
+        await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http1, secured: true);
+        await host.CreateUserAsync("admin", AdministratorPassword, LeanCorpusRoles.Administrator);
+        using HttpClient browser = CreateBrowser(host);
+        Assert.Equal(HttpStatusCode.Redirect, await PostSignInAsync(browser, await FormTokenAsync(browser, "/studio/sign-in"), "admin", AdministratorPassword));
+        string own = host.Address.GetLeftPart(UriPartial.Authority);
+        const string change = "/v1/diagnostics/telemetry:disable";
+
+        // Another port of this host is the same site to a browser, so it sends the cookie.
+        Assert.Equal(HttpStatusCode.Forbidden, await SendAsync(browser, change, ("Sec-Fetch-Site", "same-site"), ("Origin", "http://127.0.0.1:9")));
+        Assert.Equal(HttpStatusCode.Forbidden, await SendAsync(browser, change, ("Sec-Fetch-Site", "cross-site")));
+        // Browsers leave the first header out for plain HTTP addresses other than loopback.
+        Assert.Equal(HttpStatusCode.Forbidden, await SendAsync(browser, change, ("Origin", "http://127.0.0.1:9")));
+        Assert.Equal(HttpStatusCode.Forbidden, await SendAsync(browser, change, ("Origin", "null")));
+
+        Assert.Equal(HttpStatusCode.OK, await SendAsync(browser, change, ("Sec-Fetch-Site", "same-origin"), ("Origin", own)));
+        Assert.Equal(HttpStatusCode.OK, await SendAsync(browser, change, ("Origin", own)));
+        Assert.Equal(HttpStatusCode.OK, await SendAsync(browser, change));
+        using HttpClient program = host.CreateHttpClient(LeanCorpusRoles.Administrator);
+        Assert.Equal(HttpStatusCode.OK, await SendAsync(program, change, ("Sec-Fetch-Site", "cross-site"), ("Origin", "http://127.0.0.1:9")));
+
+        static async Task<HttpStatusCode> SendAsync(HttpClient client, string path, params (string Name, string Value)[] headers)
+        {
+            using HttpRequestMessage request = new(HttpMethod.Post, path);
+            foreach ((string name, string value) in headers)
+                request.Headers.TryAddWithoutValidation(name, value);
+            using HttpResponseMessage response = await client.SendAsync(request, Ct);
+            return response.StatusCode;
+        }
+    }
+
+    [Fact]
+    public async Task ARevokedKeyIsFlushedWithItsDirectory()
+    {
+        await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http1, secured: true);
+        (CreatedApiKey? created, _) = host.Security.CreateApiKey("reader", LeanCorpusRoles.Viewer, "test");
+        using System.Diagnostics.Activity revocation = new System.Diagnostics.Activity("revocation").SetIdFormat(System.Diagnostics.ActivityIdFormat.W3C).Start();
+        int flushed = 0;
+        using System.Diagnostics.ActivityListener listener = new()
+        {
+            ShouldListenTo = static source => source.Name == LeanCorpusTelemetry.InvestigationActivitySourceName,
+            Sample = static (ref System.Diagnostics.ActivityCreationOptions<System.Diagnostics.ActivityContext> _) => System.Diagnostics.ActivitySamplingResult.AllData,
+            ActivityStopped = activity =>
+            {
+                if (activity.OperationName == "leancorpus.store.directory.sync" && activity.TraceId == revocation.TraceId)
+                    Interlocked.Increment(ref flushed);
+            },
+        };
+        System.Diagnostics.ActivitySource.AddActivityListener(listener);
+
+        Assert.True(host.Security.RevokeApiKey(created!.Summary.Id).Succeeded);
+
+        Assert.Equal(1, flushed);
     }
 
     #endregion

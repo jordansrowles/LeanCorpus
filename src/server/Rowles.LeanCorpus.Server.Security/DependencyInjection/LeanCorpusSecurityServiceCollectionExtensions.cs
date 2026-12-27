@@ -133,6 +133,7 @@ public static class LeanCorpusSecurityServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(application);
         application.UseAuthentication();
+        application.UseMiddleware<Hosting.CrossOriginSessionGuard>();
         application.UseAuthorization();
         return application;
     }

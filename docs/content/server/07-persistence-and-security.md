@@ -22,6 +22,8 @@ Committed engine files and registrations are reopened after a clean stop and res
 
 The reference host is secure by default. `system/security.json` holds users, API keys (secret hashes only) and their roles. Users are ASP.NET Core Identity users: Identity hashes passwords, applies lockout and issues the security stamp that ends sessions. It is written atomically and, on Unix, readable only by the owner; `system`, `system/keys` (Data Protection keys for sign-in cookies) and `system/audit` are owner-only directories. Back up `system/` with the indexes, and treat it as a secret. The Data Protection keys are stored unencrypted at rest, protected only by those file permissions; that is acceptable for a loopback host. When hosting for other machines, protect the key ring with an encryptor in the host (for example `ProtectKeysWithCertificate`), or keep the data root on an encrypted volume.
 
+A Studio sign-in also works on the REST API from the same address. It cannot make changes that a page on another address asks for, including another port on the same host or a sibling domain: those get `403` with `forbidden`. Programs should use an API key, which has no such limit.
+
 Each user and key holds one role, and each role includes the ones above it. REST, gRPC and Studio apply the same table because all three call the server core:
 
 | Role | Allows |
