@@ -95,9 +95,9 @@ public sealed class NativeABIGenerator : IIncrementalGenerator
             {
                 var type = (INamedTypeSymbol)a.ConstructorArguments[0].Value;
                 if (frozen && !selection.Includes(type)) continue;
-                if (type.IsValueType && !type.IsReadOnly || type.IsUnboundGenericType)
+                if (type.IsValueType && !type.IsReadOnly || type.IsUnboundGenericType || !CanBeArgument(type))
                 {
-                    context.ReportDiagnostic(Diagnostic.Create(Unsupported, null, type.Name, "use a closed reference type or readonly struct"));
+                    context.ReportDiagnostic(Diagnostic.Create(Unsupported, null, type.Name, "use a closed reference type or readonly struct, and no interface with static abstract members"));
                     continue;
                 }
                 var only = a.NamedArguments.FirstOrDefault(x => x.Key == "Only").Value;
@@ -121,7 +121,7 @@ public sealed class NativeABIGenerator : IIncrementalGenerator
                     var space = type.ContainingNamespace.ToDisplayString();
                     if (hidden.Any(x => space == x || space.StartsWith(x + ".", StringComparison.Ordinal))) continue;
                     if (type.IsValueType && !type.IsReadOnly || type.TypeKind == TypeKind.Enum || type.TypeKind == TypeKind.Delegate || type.IsGenericType || type.IsRefLikeType || type.IsStatic && type.GetMembers().Length == 0) continue;
-                    if (typeof(Attribute).Name == type.BaseType?.Name || IsObsolete(type)) continue;
+                    if (typeof(Attribute).Name == type.BaseType?.Name || IsObsolete(type) || !CanBeArgument(type)) continue;
                     var name = library + "_" + TypeMapper.Snake(TypeMapper.Plain(type, strip));
                     if (frozen) name = selection.Handle(type) ?? name;
                     if (!used.Add(name)) { name = library + "_" + TypeMapper.Snake(type.ContainingNamespace.Name) + "_" + TypeMapper.Snake(TypeMapper.Nested(type)); if (!used.Add(name)) continue; }
@@ -303,6 +303,10 @@ public sealed class NativeABIGenerator : IIncrementalGenerator
             foreach (var key in handles.Where(pair => !mapper.UsedHandles.Contains(pair.Value)).Select(pair => pair.Key).ToArray())
                 handles.Remove(key);
         }
+        // Both rules become a switch, and C# refuses a case that an earlier one for a base type already covers.
+        closedBy = closedBy.OrderByDescending(rule => Depth(rule.Type)).ToList();
+        var classified = statuses.OrderByDescending(rule => Depth(rule.Type)).ToList();
+
         // C has one namespace for functions and types.
         foreach (var name in exports.Select(e => e.Symbol).Concat(handles.Values).Concat(structTypes.Select(x => x.Name)).Concat(mapper.UsedEnums.Keys))
             if (!TypeMapper.Valid(name)) context.ReportDiagnostic(Diagnostic.Create(Unsupported, null, name, "invalid C identifier"));
@@ -379,7 +383,7 @@ public sealed class NativeABIGenerator : IIncrementalGenerator
         context.Files["NativeExports"] = preamble + cs + "}\n";
         cs.Clear().Append("internal static class NativeEnums\n{\n" + string.Concat(enums.Select(e => e.Conversions())) + "}\n\n");
         context.Files["NativeEnums"] = preamble + cs;
-        cs.Clear().Append("internal static partial class NativeHooks\n{\n    public static partial int Classify(global::System.Exception exception) => exception switch { " + string.Concat(statuses.Select(x => TypeMapper.Cs(x.Type) + " => " + x.Status + ", ")) + "_ => 0 };\n");
+        cs.Clear().Append("internal static partial class NativeHooks\n{\n    public static partial int Classify(global::System.Exception exception) => exception switch { " + string.Concat(classified.Select(x => TypeMapper.Cs(x.Type) + " => " + x.Status + ", ")) + "_ => 0 };\n");
         cs.Append("    public static partial string ClosedBy(object target) => target switch { " + string.Concat(closedBy.Select(x => TypeMapper.Cs(x.Type) + " => \"" + x.Function + "\", ")) + "_ => null };\n");
         var abi = frozen ? manifest.Abi : new Version(0, 1, 0);
         cs.Append("    internal static (int,int,int) AbiVersion => (" + abi.Major + "," + abi.Minor + "," + abi.Build +
@@ -396,7 +400,22 @@ public sealed class NativeABIGenerator : IIncrementalGenerator
         context.Files["NativeABIText"] = preamble + cs;
     }
 
+    /// <summary>More for a derived type than for its base types and interfaces.</summary>
+    private static int Depth(INamedTypeSymbol type)
+    {
+        int depth = type.AllInterfaces.Length;
+        for (var t = type; t != null; t = t.BaseType) depth++;
+        return depth;
+    }
+
     private static void Count(IDictionary<string, int> d, string key) { d.TryGetValue(key, out var n); d[key] = n + 1; }
+    /// <summary>C# can call a static member of an interface that types implement only through a type parameter.</summary>
+    private static bool IsStaticVirtual(ISymbol member) => member.IsStatic && (member.IsAbstract || member.IsVirtual);
+
+    /// <summary>Whether the type can be a type argument, which every handle needs.</summary>
+    private static bool CanBeArgument(INamedTypeSymbol type) => type.TypeKind != TypeKind.Interface ||
+        !type.AllInterfaces.Add(type).Any(i => i.GetMembers().Any(m => m.IsStatic && m.IsAbstract));
+
     private static bool IsObsolete(ISymbol s) => s.GetAttributes().Any(a => a.AttributeClass?.Name == "ObsoleteAttribute" || a.AttributeClass?.Name == "ExperimentalAttribute");
 
     private static IEnumerable<INamedTypeSymbol> AllTypes(INamespaceOrTypeSymbol root, bool publicOnly = true)
@@ -422,7 +441,7 @@ public sealed class NativeABIGenerator : IIncrementalGenerator
             if (t.ContainingNamespace.ToDisplayString().StartsWith("System", StringComparison.Ordinal)) yield break;
             foreach (var m in t.GetMembers())
             {
-                if (m.DeclaredAccessibility != Accessibility.Public || IsObsolete(m)) continue;
+                if (m.DeclaredAccessibility != Accessibility.Public || IsObsolete(m) || IsStaticVirtual(m)) continue;
                 if (m is IPropertySymbol p) { if (!p.IsIndexer && !p.IsOverride) yield return p; continue; }
                 if (!(m is IMethodSymbol x) || x.IsOverride) continue;
                 if (x.MethodKind == MethodKind.Constructor) { if (!type.IsAbstract && SymbolEqualityComparer.Default.Equals(t, type) && !(type.IsValueType && x.Parameters.Length == 0) && !(x.Parameters.Length == 1 && SymbolEqualityComparer.Default.Equals(x.Parameters[0].Type, type))) yield return x; continue; }

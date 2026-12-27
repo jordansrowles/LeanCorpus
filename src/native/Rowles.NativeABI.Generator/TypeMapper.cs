@@ -328,7 +328,7 @@ internal sealed class TypeMapper
                     array = "global::System.Array.ConvertAll(global::Rowles.NativeABI.Runtime.NativeMarshal.Values<" + elementCs + ">" + arguments + ", static item_ => " + ToManaged(element, "item_") + ")";
                 m.Argument = shape == "list" ? "new global::System.Collections.Generic.List<" + Cs(element) + ">(" + array + ")"
                     : shape == "set" ? "new global::System.Collections.Generic.HashSet<" + Cs(element) + ">(" + array + ")" : array;
-                if (nullable) m.Argument = "(" + name + " == null ? null : " + m.Argument + ")";
+                if (nullable) m.Argument = "(" + name + " == null && " + name + "_count == 0 ? null : " + m.Argument + ")";
             }
             return null;
         }
