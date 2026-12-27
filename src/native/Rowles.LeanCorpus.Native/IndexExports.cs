@@ -1,4 +1,6 @@
-﻿using System.Text.Json;
+﻿using System.Text;
+using System.Text.Json;
+using System.Text.Unicode;
 using Rowles.LeanCorpus.Analysis.Analysers;
 using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Document.Json;
@@ -57,9 +59,7 @@ internal static class IndexExports
         {
             var line = json[range].Trim(" \r\t"u8);
             if (line.IsEmpty) continue;
-            var reader = new Utf8JsonReader(line);
-            using var parsed = JsonDocument.ParseValue(ref reader);
-            operation.Writer.AddDocument(JsonDocumentMapper.FromJson(parsed.RootElement, mapping));
+            AddJsonLine(operation.Writer, line, mapping);
             added++;
         }
     }
@@ -69,15 +69,28 @@ internal static class IndexExports
     public static Task<int> ImportAsync(LeanCorpusIndexHandle index, string path, CancellationToken cancel) => Task.Run(async () =>
     {
         int added = 0;
-        await foreach (var line in File.ReadLinesAsync(path, cancel))
+        var mapping = new JsonMappingOptions { StringFieldMaxLength = 0 };
+        // Strict, so damaged text is an error, as it is for lc_index_add_json_lines, and is not replaced.
+        await foreach (var line in File.ReadLinesAsync(path, new UTF8Encoding(false, throwOnInvalidBytes: true), cancel))
         {
-            using var parsed = JsonDocument.Parse(line);
+            if (string.IsNullOrWhiteSpace(line)) continue;
             using var operation = index.EnterOperation();
-            operation.Writer.AddDocument(JsonDocumentMapper.FromJson(parsed.RootElement, new JsonMappingOptions { StringFieldMaxLength = 0 }));
+            AddJsonLine(operation.Writer, Encoding.UTF8.GetBytes(line), mapping);
             added++;
         }
         return added;
     }, cancel);
+
+    private static void AddJsonLine(IndexWriter writer, ReadOnlySpan<byte> line, JsonMappingOptions mapping)
+    {
+        if (!Utf8.IsValid(line)) throw new JsonException("A line is not valid UTF-8.");
+        var reader = new Utf8JsonReader(line);
+        using var parsed = JsonDocument.ParseValue(ref reader);
+        if (reader.Read()) throw new JsonException("A line holds more than one JSON value.");
+        // The mapper would merge the objects of an array into one document.
+        if (parsed.RootElement.ValueKind != JsonValueKind.Object) throw new JsonException("Every line must be a JSON object.");
+        writer.AddDocument(JsonDocumentMapper.FromJson(parsed.RootElement, mapping));
+    }
 
     /// <summary>Checks a background import without waiting. Returns its failure once it has failed.</summary>
     [NativeExport("lc_import_poll")]

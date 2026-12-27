@@ -235,10 +235,13 @@ def test_changes(index, documents):
 def test_json_and_imports(work):
     """A failed bulk add reports its progress. A background import finishes, fails and stops as asked."""
     index = lc.index_open(os.path.join(work, "json"), lc.INDEX_CREATION_CREATE_NEW, READ_WRITE, None)
-    rows = b'{"body":"one"}\n\n{"body":"two"}\n{broken\n{"body":"three"}\n'
-    data, added, error = c.create_string_buffer(rows, len(rows)), c.c_int64(-1), c.c_void_p()
-    status = lc.native.lc_index_add_json_lines(index, c.addressof(data), len(rows), 0, c.addressof(added), c.byref(error))
-    assert (status, added.value) == (lc.STATUS_INVALID_ARGUMENT, 2) and lc._message(error)
+    bad_lines = (b'{broken', b'{"body":"first"}{"body":"second"}', b'{"body":"first"} rest',
+                 b'[{"body":"apple"},{"body":"orange"}]', b'"text"', b'{"body":"ab\xffcd"}')
+    for bad in bad_lines:
+        rows = b'{"body":"one"}\n\n{"body":"two"}\n' + bad + b'\n{"body":"three"}\n'
+        data, added, error = c.create_string_buffer(rows, len(rows)), c.c_int64(-1), c.c_void_p()
+        status = lc.native.lc_index_add_json_lines(index, c.addressof(data), len(rows), 0, c.addressof(added), c.byref(error))
+        assert (status, added.value) == (lc.STATUS_INVALID_ARGUMENT, 2) and lc._message(error), bad
 
     def run(file, cancel=None):
         job = lc.index_import_async(index, file, cancel)
@@ -257,7 +260,17 @@ def test_json_and_imports(work):
     lc.index_commit(index, True)
     searcher = lc.index_acquire_searcher(index)
     assert lc.searcher_count(searcher, lc.term_query_new("body", "imported")) == 1000
+    assert lc.searcher_count(searcher, lc.match_all_docs_query_new()) == 1000 + 2 * len(bad_lines)
     lc.free(searcher)
+    for bad in bad_lines:
+        with open(file + ".bad", "wb") as rows:
+            rows.write(b'{"body":"four"}\n\n' + bad + b'\n')
+        try:
+            run(file + ".bad")
+        except LeanCorpusError as error:
+            assert error.status == lc.STATUS_INVALID_ARGUMENT, (bad, error)
+        else:
+            raise AssertionError(bad)
     cancel = lc.cancel_new()
     lc.cancel_trigger(cancel)
     for name, arguments in (("CANCELLED", (file, cancel)), ("NOT_FOUND", (file + ".missing",))):
