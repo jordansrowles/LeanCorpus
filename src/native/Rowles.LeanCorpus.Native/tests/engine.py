@@ -74,6 +74,10 @@ def test_open():
     config = lc.writer_config_new()
     lc.writer_config_set_max_buffered_docs(config, 1000)
     assert lc.writer_config_get_max_buffered_docs(config) == 1000
+    schema = lc.index_schema_new()
+    lc.index_schema_add_field(schema, "section", lc.FIELD_TYPE_STRING, True, True, lc.FIELD_USAGE_SORT | lc.FIELD_USAGE_FACET)
+    lc.index_schema_add_field(schema, "length", lc.FIELD_TYPE_NUMERIC, True, True, lc.FIELD_USAGE_SORT)
+    lc.writer_config_set_schema(config, schema)
     index = lc.index_open(path, lc.INDEX_CREATION_CREATE_NEW, READ_WRITE, config)
     lc.fails("LOCKED", "index_open", path, lc.INDEX_CREATION_OPEN_OR_CREATE, READ_WRITE, None)
     assert lc.index_get_path(index) == path and lc.index_exists(path)
