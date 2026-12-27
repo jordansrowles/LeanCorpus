@@ -20,3 +20,5 @@
 
 - Release async-only resources, roll back failed result conversions and reject incomplete struct fields and unsupported explicit selections. Init-only properties expose getters only. ([4e18bb619](https://github.com/jordansrowles/LeanCorpus/commit/4e18bb619))
 - `verify` accepts the Brotli functions that .NET exports from Windows libraries that use compression.
+- A result with a list of disposable items needs `Owns = false`, because the list never disposes them. Before, objects made for the list were never released. ([a641b7456](https://github.com/jordansrowles/LeanCorpus/commit/a641b74565df3b87ee981338608d373b2a75a7f8))
+- A frozen contract that only selects a derived type keeps the `ClosedBy` function of its base type. Before, the ordinary free function skipped it. ([a641b7456](https://github.com/jordansrowles/LeanCorpus/commit/a641b74565df3b87ee981338608d373b2a75a7f8))
