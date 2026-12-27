@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Text;
 using System.Text.Json;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Documents;
@@ -35,14 +36,32 @@ public static class NdjsonBatches
         ArgumentException.ThrowIfNullOrWhiteSpace(identifierField);
         ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, 1);
 
-        using StreamReader reader = new(input, leaveOpen: true);
+        // Damaged text is refused. Replacing its bytes could give two documents one identifier.
+        using StreamReader reader = new(input, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true, throwOnInvalidBytes: true), leaveOpen: true);
         BoundedLineReader lines = new(reader, MaximumLineCharacters);
         List<BulkDocumentOperation> operations = new(batchSize);
         long lineNumber = 0;
         long firstLine = 0;
         int batchNumber = 0;
-        while (await lines.ReadAsync(cancellationToken).ConfigureAwait(false) is { } line)
+        while (true)
         {
+            NdjsonLine? next = null;
+            bool damaged = false;
+            try
+            {
+                next = await lines.ReadAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (DecoderFallbackException)
+            {
+                damaged = true;
+            }
+            if (damaged)
+            {
+                yield return (null, new ApiFailure("invalid_request", $"The file is not valid UTF-8, somewhere after line {lineNumber}."));
+                yield break;
+            }
+            if (next is not { } line)
+                break;
             lineNumber++;
             if (line.TooLong)
             {

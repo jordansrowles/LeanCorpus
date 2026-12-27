@@ -60,6 +60,8 @@ public sealed class AdminUIDIAdapterTests
             var term = SearchActions.Parse("""{ "query": { "kind": "term", "field": "body", "value": "kettle" }, "size": 10 }""").Value!;
             var hit = Assert.Single((await search.SearchAsync("products", term, Ct)).Value!.Hits);
             Assert.Equal("k1", hit.DocumentId);
+            Assert.Equal("feature_unavailable", (await search.SearchAsync("products", term with { Consistency = RequestedConsistency.ReadYourWrites }, Ct)).Failure?.Code);
+            Assert.Null((await search.SearchAsync("products", term with { Consistency = RequestedConsistency.Primary }, Ct)).Failure);
             Assert.True((await search.ExplainAsync("products", "k1", term.Query, Ct)).Value!.IsMatch);
             Assert.Equal(1, (await search.CountAsync("products", term.Query, Ct)).Value!.Count);
 

@@ -173,32 +173,29 @@ public sealed class LeanCorpusClient : IDisposable
 
         async Task SendAsync()
         {
-            IAsyncEnumerator<IngestBatch> producer = batches.GetAsyncEnumerator(stop.Token);
+            bool serverFailed = false;
             try
             {
-                while (true)
+                await foreach (IngestBatch batch in batches.WithCancellation(stop.Token).ConfigureAwait(false))
                 {
-                    bool more;
                     try
                     {
-                        more = await producer.MoveNextAsync().ConfigureAwait(false);
+                        await window.WaitAsync(stop.Token).ConfigureAwait(false);
+                        await call.RequestStream.WriteAsync(batch, stop.Token).ConfigureAwait(false);
                     }
-                    catch (Exception) when (!stop.IsCancellationRequested)
+                    catch
                     {
-                        // The request stream would never complete: the server would wait for another batch and the
-                        // reader for another acknowledgement. Cancelling the call ends both.
-                        await stop.CancelAsync().ConfigureAwait(false);
+                        serverFailed = true;
                         throw;
                     }
-                    if (!more)
-                        break;
-                    await window.WaitAsync(stop.Token).ConfigureAwait(false);
-                    await call.RequestStream.WriteAsync(producer.Current, stop.Token).ConfigureAwait(false);
                 }
             }
-            finally
+            catch (Exception) when (!serverFailed && !stop.IsCancellationRequested)
             {
-                await producer.DisposeAsync().ConfigureAwait(false);
+                // The producer failed, perhaps while it was opened or closed. The request stream would never complete: the
+                // server would wait for another batch and the reader for another acknowledgement. Cancelling ends both.
+                await stop.CancelAsync().ConfigureAwait(false);
+                throw;
             }
             await call.RequestStream.CompleteAsync().ConfigureAwait(false);
         }

@@ -248,6 +248,11 @@ public sealed partial class StudioTests
         DocumentActions documents = administrator.ServiceProvider.GetRequiredService<DocumentActions>();
         var indexed = await documents.IndexAsync("studio-books", "one", """{"title":"Fluent pages in practice","id":"one"}""", true, RequestedWriteDurability.Memory, "studio-key-1", Ct);
         Assert.Null(indexed.Failure);
+        // Spaces are part of an identifier, so this names another document.
+        Assert.Null((await documents.IndexAsync("studio-books", " one", """{"title":"Spaced","id":" one"}""", true, RequestedWriteDurability.Memory, "studio-key-2", Ct)).Failure);
+        Assert.Equal(" one", (await documents.GetAsync("studio-books", " one", Ct)).Value?.DocumentId);
+        Assert.Null((await documents.DeleteAsync("studio-books", " one", true, "studio-key-3", Ct)).Failure);
+        Assert.Null((await documents.GetAsync("studio-books", "one", Ct)).Failure);
         SearchActions search = reader.ServiceProvider.GetRequiredService<SearchActions>();
         var request = SearchActions.Parse("""{ "query": { "kind": "match", "field": "title", "text": "fluent" }, "highlight": { "fields": ["title"] } }""").Value!;
         var found = await search.SearchAsync("studio-books", request, Ct);

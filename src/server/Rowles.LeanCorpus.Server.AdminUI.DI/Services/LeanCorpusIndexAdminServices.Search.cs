@@ -22,6 +22,8 @@ public sealed partial class LeanCorpusIndexAdminServices
         if (request.Sort is { Count: > 0 } || request.SearchAfter is not null || request.Facets is { Count: > 0 } || request.Aggregations is { Count: > 0 }
             || request.Collapse is not null || request.Rescore is not null || request.SessionId is not null || request.IncludeHighlights || request.Highlight is not null)
             return Failed<SearchResponse>(new ApiFailure(Unavailable, "Code-registered indexes support relevance-ordered searches only: no sorting, paging cursors, facets, aggregations, collapse, rescoring, sessions or highlights."));
+        if (request.Consistency is RequestedConsistency.Replica or RequestedConsistency.ReadYourWrites || request.ReadToken is not null)
+            return Failed<SearchResponse>(new ApiFailure(Unavailable, "Code-registered indexes search what the application last refreshed: they cannot wait for a write or read from a replica."));
         (LeanCorpusIndexReference? index, ApiFailure? failure) = await AcquireAsync(indexName, cancellationToken).ConfigureAwait(false);
         if (failure is not null)
             return Failed<SearchResponse>(failure);

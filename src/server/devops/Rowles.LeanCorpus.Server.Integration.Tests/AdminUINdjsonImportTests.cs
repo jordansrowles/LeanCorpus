@@ -42,6 +42,21 @@ public sealed class AdminUINdjsonImportTests
         Assert.StartsWith(expected, failure.Message, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DamagedTextIsRefused(bool withMark)
+    {
+        byte[] damaged = [.. withMark ? Encoding.UTF8.Preamble : [], .. "{\"id\":\"tea"u8, 0x80, .. "\"}\n"u8];
+        using MemoryStream stream = new(damaged);
+        List<(NdjsonBatch? Batch, ApiFailure? Failure)> read = await NdjsonBatches.ReadAsync(stream, "id", 10, Ct).ToListAsync(Ct);
+        Assert.Contains("not valid UTF-8", Assert.Single(read).Failure!.Message, StringComparison.Ordinal);
+
+        using MemoryStream whole = new([.. withMark ? Encoding.UTF8.Preamble : [], .. "{\"id\":\"caf\u00e9\"}\n"u8]);
+        read = await NdjsonBatches.ReadAsync(whole, "id", 10, Ct).ToListAsync(Ct);
+        Assert.Equal("café", Assert.Single(Assert.Single(read).Batch!.Operations).DocumentId);
+    }
+
     [Fact]
     public async Task ALineOfExactlyTheLimitIsReadAndALongerOneIsRefused()
     {

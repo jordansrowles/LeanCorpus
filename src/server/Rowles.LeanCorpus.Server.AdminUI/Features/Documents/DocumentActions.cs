@@ -29,7 +29,7 @@ public sealed class DocumentActions(LeanCorpusAdminAccess access, IDocumentServi
     public ValueTask<ServiceResult<DocumentResponse>> GetAsync(string indexName, string documentId, CancellationToken cancellationToken = default) =>
         string.IsNullOrWhiteSpace(documentId)
             ? ValueTask.FromResult(AdminResults.Invalid<DocumentResponse>("invalid_request", "Enter a document identifier."))
-            : access.RunAsync(AdminPermission.View, token => documents.GetAsync(indexName, documentId.Trim(), token), cancellationToken);
+            : access.RunAsync(AdminPermission.View, token => documents.GetAsync(indexName, documentId, token), cancellationToken);
 
     /// <summary>Indexes or replaces one JSON document.</summary>
     /// <param name="indexName">Index to write to.</param>
@@ -52,7 +52,7 @@ public sealed class DocumentActions(LeanCorpusAdminAccess access, IDocumentServi
             return ValueTask.FromResult(AdminResults.Invalid<BulkDocumentsResponse>("invalid_request", "Enter a document identifier."));
         if (!AdminResults.TryParseObject(documentJson, "document", out JsonElement document, out ApiFailure? invalid))
             return ValueTask.FromResult(AdminResults.Invalid<BulkDocumentsResponse>(invalid!));
-        BulkDocumentsRequest request = new(indexName, [new BulkDocumentOperation(DocumentOperationKind.Index, documentId.Trim(), document)], refresh, idempotencyKey, durability);
+        BulkDocumentsRequest request = new(indexName, [new BulkDocumentOperation(DocumentOperationKind.Index, documentId, document)], refresh, idempotencyKey, durability);
         return access.RunAsync(AdminPermission.Operate, token => documents.BulkAsync(request, token), cancellationToken);
     }
 
@@ -61,7 +61,7 @@ public sealed class DocumentActions(LeanCorpusAdminAccess access, IDocumentServi
     {
         if (string.IsNullOrWhiteSpace(documentId))
             return ValueTask.FromResult(AdminResults.Invalid<BulkDocumentsResponse>("invalid_request", "Enter a document identifier."));
-        BulkDocumentsRequest request = new(indexName, [new BulkDocumentOperation(DocumentOperationKind.Delete, documentId.Trim())], refresh, idempotencyKey);
+        BulkDocumentsRequest request = new(indexName, [new BulkDocumentOperation(DocumentOperationKind.Delete, documentId)], refresh, idempotencyKey);
         return access.RunAsync(AdminPermission.Operate, token => documents.BulkAsync(request, token), cancellationToken);
     }
 

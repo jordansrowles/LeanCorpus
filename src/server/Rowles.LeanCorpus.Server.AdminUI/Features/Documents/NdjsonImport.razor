@@ -93,6 +93,8 @@
             return;
         CancellationToken token = _gate.Next();
         string importKey = Guid.NewGuid().ToString("N");
+        // The page can move on to another index while this runs. The documents still belong in this one.
+        string indexName = IndexName;
         _running = true;
         _imported = 0;
         _batches = 0;
@@ -111,7 +113,7 @@
                     _failureSummary = $"The import stopped. Batches before the bad line were imported ({DisplayFormat.Count(_imported)} documents).";
                     break;
                 }
-                ServiceResult<BulkDocumentsResponse> sent = await Documents.ImportBatchAsync(IndexName, batch!, importKey, _refresh, token);
+                ServiceResult<BulkDocumentsResponse> sent = await Documents.ImportBatchAsync(indexName, batch!, importKey, _refresh, token);
                 if (sent.Value is not { } response)
                 {
                     _failure = sent.Failure;
@@ -134,7 +136,7 @@
 #pragma warning restore BL0012
             }
             if (_failure is null && !token.IsCancellationRequested)
-                _message = $"Imported {DisplayFormat.Count(_imported)} documents in {_batches} batches.";
+                _message = $"Imported {DisplayFormat.Count(_imported)} documents in {_batches} batches into {indexName}.";
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
