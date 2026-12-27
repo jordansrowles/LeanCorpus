@@ -9,6 +9,8 @@ namespace Rowles.LeanCorpus.Server.Grpc.Services;
 /// <summary>Implements search, explain, count, query validation, search sessions and point-in-time scans.</summary>
 public sealed class LeanCorpusSearchGrpcService(ISearchService search, IScanService scans) : V1.SearchService.SearchServiceBase
 {
+    private const long MaximumMilliseconds = long.MaxValue / TimeSpan.TicksPerMillisecond;
+
     /// <inheritdoc />
     public override async Task<V1.SearchResponse> Search(V1.SearchRequest request, ServerCallContext context)
     {
@@ -30,7 +32,12 @@ public sealed class LeanCorpusSearchGrpcService(ISearchService search, IScanServ
         SuggestRequest contract = new(
             request.Text,
             request.Field,
-            request.Mode == V1.SuggestMode.Completion ? SuggestMode.Completion : SuggestMode.Term,
+            request.Mode switch
+            {
+                V1.SuggestMode.Term => SuggestMode.Term,
+                V1.SuggestMode.Completion => SuggestMode.Completion,
+                _ => throw GrpcContractMapper.InvalidArgument($"'{request.Mode}' is not a suggest mode."),
+            },
             request.Size == 0 ? 5 : request.Size,
             request.MaxEdits == 0 ? 2 : request.MaxEdits);
         ServiceResult<SuggestResponse> result = await search.SuggestAsync(request.IndexName, contract, context.CancellationToken).ConfigureAwait(false);
@@ -55,7 +62,7 @@ public sealed class LeanCorpusSearchGrpcService(ISearchService search, IScanServ
     {
         RankEvaluationRequest contract = new(
             request.Requests.Select(rated => new RatedQuery(rated.Id, GrpcContractMapper.ToContract(rated.Query), rated.Ratings.Select(rating => new RatedDocument(rating.DocumentId, rating.Rating)).ToArray())).ToArray(),
-            (RankMetric)(int)request.Metric,
+            Enum.IsDefined((RankMetric)(int)request.Metric) ? (RankMetric)(int)request.Metric : throw GrpcContractMapper.InvalidArgument($"'{request.Metric}' is not a ranking metric."),
             request.K == 0 ? 10 : request.K,
             request.RelevantRatingThreshold == 0 ? 1 : request.RelevantRatingThreshold);
         ServiceResult<RankEvaluationResponse> result = await search.EvaluateRankingAsync(request.IndexName, contract, context.CancellationToken).ConfigureAwait(false);
@@ -96,12 +103,17 @@ public sealed class LeanCorpusSearchGrpcService(ISearchService search, IScanServ
     /// <inheritdoc />
     public override async Task<V1.SearchSessionResponse> OpenSession(V1.OpenSearchSessionRequest request, ServerCallContext context)
     {
-        OpenSearchSessionRequest contract = new(request.HasKeepAliveMilliseconds ? TimeSpan.FromMilliseconds(request.KeepAliveMilliseconds) : null);
+        OpenSearchSessionRequest contract = new(request.HasKeepAliveMilliseconds ? KeepAlive(request.KeepAliveMilliseconds) : null);
         ServiceResult<SearchSessionResponse> result = await search.OpenSearchSessionAsync(request.IndexName, contract, context.CancellationToken).ConfigureAwait(false);
         return GrpcContractMapper.ToGrpc(result.Metadata, GrpcContractMapper.Unwrap(result));
     }
 
     /// <inheritdoc />
+    private static TimeSpan KeepAlive(long milliseconds) =>
+        Math.Clamp(milliseconds, 0, MaximumMilliseconds) == milliseconds
+            ? TimeSpan.FromTicks(milliseconds * TimeSpan.TicksPerMillisecond)
+            : throw GrpcContractMapper.InvalidArgument("keep_alive_milliseconds is negative or too large.");
+
     public override async Task<V1.SearchSessionResponse> CloseSession(V1.CloseSearchSessionRequest request, ServerCallContext context)
     {
         ServiceResult<SearchSessionResponse> result = await search.CloseSearchSessionAsync(request.IndexName, request.SessionId, context.CancellationToken).ConfigureAwait(false);

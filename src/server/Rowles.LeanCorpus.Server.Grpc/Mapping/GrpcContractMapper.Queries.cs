@@ -46,7 +46,12 @@ internal static partial class GrpcContractMapper
             V1.Query.KindOneofCase.MultiMatch => new MultiMatchQueryDefinition(
                 query.MultiMatch.Fields.ToArray(),
                 query.MultiMatch.Text,
-                query.MultiMatch.Type == V1.MultiMatchType.CombinedFields ? MultiMatchType.CombinedFields : MultiMatchType.BestFields,
+                query.MultiMatch.Type switch
+                {
+                    V1.MultiMatchType.BestFields => MultiMatchType.BestFields,
+                    V1.MultiMatchType.CombinedFields => MultiMatchType.CombinedFields,
+                    _ => throw InvalidArgument($"'{query.MultiMatch.Type}' is not a multi-match type."),
+                },
                 ToContract(query.MultiMatch.Operator),
                 query.MultiMatch.TieBreaker),
             V1.Query.KindOneofCase.Range => new RangeQueryDefinition(
@@ -143,7 +148,12 @@ internal static partial class GrpcContractMapper
     };
 
     internal static SortDefinition ToContract(V1.SortDefinition value) =>
-        new(value.Field, value.Direction == V1.SortDirection.Ascending ? SortDirection.Ascending : SortDirection.Descending);
+        new(value.Field, value.Direction switch
+        {
+            V1.SortDirection.Descending => SortDirection.Descending,
+            V1.SortDirection.Ascending => SortDirection.Ascending,
+            _ => throw InvalidArgument($"'{value.Direction}' is not a sort direction."),
+        });
 
     internal static FacetDefinition ToContract(V1.FacetDefinition value) =>
         new(

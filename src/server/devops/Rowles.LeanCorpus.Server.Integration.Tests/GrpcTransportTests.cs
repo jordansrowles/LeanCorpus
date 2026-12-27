@@ -439,6 +439,33 @@ public sealed class GrpcTransportTests
     }
 
     [Fact]
+    public async Task IngestSurfacesAProducerThatFailsWhileItIsClosed()
+    {
+        await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http2);
+        using LeanCorpusClient client = host.CreateGrpcClient();
+        await client.Indices.CreateIndexAsync(BooksIndex(), cancellationToken: Ct);
+        IngestBatch message = new() { BatchId = "batch-0", IndexName = "books", IdempotencyKey = "closing-0" };
+        message.Operations.Add(Book(1));
+
+        InvalidOperationException failure = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await client.IngestAsync(new FailsWhenClosed(message), cancellationToken: Ct).ToListAsync(cancellationToken: Ct).AsTask().WaitAsync(TimeSpan.FromSeconds(30), Ct));
+        Assert.Equal("controlled close failure", failure.Message);
+    }
+
+    private sealed class FailsWhenClosed(IngestBatch only) : IAsyncEnumerable<IngestBatch>, IAsyncEnumerator<IngestBatch>
+    {
+        private int _moves;
+
+        public IngestBatch Current => only;
+
+        public IAsyncEnumerator<IngestBatch> GetAsyncEnumerator(CancellationToken cancellationToken = default) => this;
+
+        public ValueTask<bool> MoveNextAsync() => ValueTask.FromResult(_moves++ == 0);
+
+        public ValueTask DisposeAsync() => ValueTask.FromException(new InvalidOperationException("controlled close failure"));
+    }
+
+    [Fact]
     public async Task GrpcCallsAuthenticateWithApiKeysAndReportFailuresInTrailers()
     {
         await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http2, secured: true);
@@ -852,6 +879,72 @@ public sealed class GrpcTransportTests
         Assert.True(merged.SegmentsBefore > 1);
         Assert.Equal(1, merged.SegmentsAfter);
         Assert.Equal(60, (await client.Indices.GetStatisticsAsync(new IndexRequest { IndexName = "books" }, cancellationToken: Ct)).DocumentCount);
+    }
+
+    [Fact]
+    public async Task ValuesOutsideTheContractAreRefusedOverGrpc()
+    {
+        await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http2);
+        using LeanCorpusClient client = host.CreateGrpcClient();
+        await client.Indices.CreateIndexAsync(BooksIndex(), cancellationToken: Ct);
+        await IndexBooksAsync(client, 0, 1);
+
+        List<string> accepted = [];
+        // A newer client's enum value must not turn into the nearest thing this server knows.
+        await AssertInvalidAsync(client.Indices.UpdateAliasesAsync(new UpdateAliasesRequest { Actions = { new AliasAction { Kind = (AliasActionKind)99, Alias = "library", IndexName = "books" } } }, cancellationToken: Ct).ResponseAsync);
+        await AssertInvalidAsync(client.Search.SearchAsync(new SearchRequest { IndexName = "books", Query = Queries.MatchAll(), Sort = { new SortDefinition { Field = "serial", Direction = (SortDirection)99 } } }, cancellationToken: Ct).ResponseAsync);
+        await AssertInvalidAsync(client.Search.SuggestAsync(new SuggestRequest { IndexName = "books", Field = "title", Text = "bok", Mode = (SuggestMode)99 }, cancellationToken: Ct).ResponseAsync);
+        await AssertInvalidAsync(client.Search.SearchAsync(new SearchRequest { IndexName = "books", Query = new Query { MultiMatch = new MultiMatchQuery { Fields = { "title" }, Text = "book", Type = (MultiMatchType)99 } } }, cancellationToken: Ct).ResponseAsync);
+        RankEvaluationRequest ranking = new() { IndexName = "books", Metric = (RankMetric)99 };
+        ranking.Requests.Add(new RatedQuery { Id = "one", Query = Queries.MatchAll(), Ratings = { new RatedDocument { DocumentId = "book-0000", Rating = 1 } } });
+        await AssertInvalidAsync(client.Search.EvaluateRankingAsync(ranking, cancellationToken: Ct).ResponseAsync);
+
+        // Durations that no TimeSpan holds, and a message left out.
+        await AssertInvalidAsync(client.Search.OpenSessionAsync(new OpenSearchSessionRequest { IndexName = "books", KeepAliveMilliseconds = long.MaxValue }, cancellationToken: Ct).ResponseAsync);
+        CreateIndexRequest endless = BooksIndex("endless");
+        endless.Settings.CommitInterval = new Duration { Seconds = long.MaxValue };
+        await AssertInvalidAsync(client.Indices.CreateIndexAsync(endless, cancellationToken: Ct).ResponseAsync);
+        await AssertInvalidAsync(client.Indices.CreateIndexAsync(new CreateIndexRequest { IndexName = "shapeless" }, cancellationToken: Ct).ResponseAsync);
+        await AssertInvalidAsync(client.Indices.CheckSchemaAsync(new UpdateSchemaRequest { IndexName = "books" }, cancellationToken: Ct).ResponseAsync);
+
+        Assert.Empty(accepted);
+
+        async Task AssertInvalidAsync(Task call, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
+        {
+            Exception? outcome = await Record.ExceptionAsync(() => call);
+            if (outcome is not RpcException { StatusCode: StatusCode.InvalidArgument } refused || !Failure(refused).Code.StartsWith("invalid_", StringComparison.Ordinal))
+                accepted.Add($"line {line}: {(outcome as RpcException)?.Status.ToString() ?? "accepted"}");
+        }
+    }
+
+    [Fact]
+    public async Task SortValuesOfDocumentsWithoutTheFieldPageOverGrpc()
+    {
+        await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http2);
+        using LeanCorpusClient client = host.CreateGrpcClient();
+        CreateIndexRequest create = BooksIndex();
+        create.Schema.Fields.Add(new FieldDefinition { Name = "price", Type = FieldType.Double, Indexed = true, Stored = true });
+        await client.Indices.CreateIndexAsync(create, cancellationToken: Ct);
+        BulkDocumentsRequest bulk = new() { IndexName = "books", Refresh = true };
+        bulk.Operations.Add(DocumentJson.Index("priced", """{"title":"Priced","price":5.5}"""));
+        bulk.Operations.Add(DocumentJson.Index("free-1", """{"title":"Free"}"""));
+        bulk.Operations.Add(DocumentJson.Index("free-2", """{"title":"Free"}"""));
+        await client.Documents.BulkDocumentsAsync(bulk, cancellationToken: Ct);
+
+        foreach (SortDirection direction in new[] { SortDirection.Ascending, SortDirection.Descending })
+        {
+            List<string> seen = [];
+            SearchRequest search = new() { IndexName = "books", Query = Queries.MatchAll(), Size = 1, Sort = { new SortDefinition { Field = "price", Direction = direction } } };
+            for (int page = 0; page < 4; page++)
+            {
+                SearchResponse response = await client.Search.SearchAsync(search, cancellationToken: Ct);
+                seen.AddRange(response.Hits.Select(hit => hit.DocumentId));
+                if (response.NextSearchAfterJson.IsEmpty)
+                    break;
+                search.SearchAfterJson = response.NextSearchAfterJson;
+            }
+            Assert.Equal(["free-1", "free-2", "priced"], seen.Order(StringComparer.Ordinal));
+        }
     }
 
     [Fact]

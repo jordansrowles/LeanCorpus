@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
+using Rowles.LeanCorpus.Server.Abstractions.Ports;
 using Rowles.LeanCorpus.Server.Security;
 using Rowles.LeanCorpus.Server.Security.Audit;
 
@@ -37,6 +38,36 @@ public sealed class AuditPublisherTests
             string[] lines = await File.ReadAllLinesAsync(active, Ct);
             Assert.Equal(3, lines.Length);
             Assert.Contains("attempt 2", lines[^1], StringComparison.Ordinal);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task LongTextFromACallerIsCutBeforeItReachesTheLog()
+    {
+        string root = RepositoryTemporaryStorage.NewPath("server-tests", "audit-");
+        try
+        {
+            LeanCorpusSecurityOptions options = new() { SystemRoot = root };
+            await using JsonlAuditPublisher publisher = new(options);
+            // The names and the detail come from callers, who need not be signed in. Uncut, a few dozen large
+            // requests would rotate every older record out of the log. A pair at the cut must not be split.
+            string text = new string('n', 255) + string.Concat(Enumerable.Repeat("\U0001F600", 200_000));
+            OperationContext context = new("request", OperationKind.Search, new CallerIdentity(text, null, [], false), DateTimeOffset.UtcNow, text);
+            await publisher.PublishAsync(new AuditEvent(context, false, "unauthenticated"), Ct);
+            await publisher.PublishSecurityEventAsync(OperationKind.SignIn, new CallerIdentity(text, null, [], false), false, "invalid_credentials", text, Ct);
+
+            string log = await File.ReadAllTextAsync(Path.Combine(root, "audit", "audit.jsonl"), Ct);
+            Assert.InRange(log.Length, 1, 16_384);
+            IReadOnlyList<AuditRecord> records = new AuditLogReader(options).ReadRecent(10);
+            Assert.Equal(2, records.Count);
+            Assert.Equal(new string('n', 255), records[1].IndexName);
+            Assert.Equal(new string('n', 255), records[0].Subject);
+            Assert.StartsWith(new string('n', 255), records[0].Detail, StringComparison.Ordinal);
         }
         finally
         {

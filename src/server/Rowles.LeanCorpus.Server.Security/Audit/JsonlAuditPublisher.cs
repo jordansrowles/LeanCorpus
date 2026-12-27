@@ -29,6 +29,8 @@ public sealed class JsonlAuditPublisher : IAuditPublisher, IHostedService, IAsyn
 {
     internal const string ActiveFileName = "audit.jsonl";
     internal const string CorrelationHeader = "X-Correlation-ID";
+    private const int MaximumNameLength = 256;
+    private const int MaximumDetailLength = 1024;
     private readonly LeanCorpusSecurityOptions _options;
     private readonly IHttpContextAccessor? _httpContextAccessor;
     private readonly ILogger<JsonlAuditPublisher>? _logger;
@@ -163,22 +165,32 @@ public sealed class JsonlAuditPublisher : IAuditPublisher, IHostedService, IAsyn
             ?? invocation?.CorrelationId
             ?? http?.Request.Headers[CorrelationHeader].FirstOrDefault()
             ?? Activity.Current?.TraceId.ToString();
-        if (correlation is { Length: > 128 })
-            correlation = correlation[..128];
         return new AuditRecord(
             _time.GetUtcNow(),
             context.RequestId,
-            correlation,
+            Cut(correlation, 128),
             context.Operation.ToString(),
-            context.IndexName,
-            context.Caller.SubjectId,
+            Cut(context.IndexName, MaximumNameLength),
+            Cut(context.Caller.SubjectId, MaximumNameLength),
             context.Caller.AuthenticationScheme,
             context.Caller.Roles,
             invocation?.Transport ?? Transport(http),
             invocation is null ? http?.Connection.RemoteIpAddress?.ToString() : invocation.RemoteAddress,
             succeeded,
             failureCode,
-            detail ?? (succeeded ? null : http?.Items[LeanCorpusAuthenticationDefaults.ApiKeyRejectionItem] as string));
+            Cut(detail ?? (succeeded ? null : http?.Items[LeanCorpusAuthenticationDefaults.ApiKeyRejectionItem] as string), MaximumDetailLength));
+    }
+
+    /// <summary>
+    /// Shortens text that a caller supplied. Callers need not be signed in to be recorded, so without a limit a few
+    /// large requests could rotate every older record out of the log.
+    /// </summary>
+    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(text))]
+    private static string? Cut(string? text, int maximum)
+    {
+        if (text is null || text.Length <= maximum)
+            return text;
+        return text[..(char.IsHighSurrogate(text[maximum - 1]) ? maximum - 1 : maximum)];
     }
 
     internal static string Transport(HttpContext? http)

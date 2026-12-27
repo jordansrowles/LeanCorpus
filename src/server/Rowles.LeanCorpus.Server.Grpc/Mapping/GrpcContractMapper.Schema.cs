@@ -43,10 +43,22 @@ internal static partial class GrpcContractMapper
     internal static MutableIndexSettings ToContract(V1.IndexSettings? settings) => settings is null
         ? new MutableIndexSettings(null, null, null, null)
         : new MutableIndexSettings(
-            settings.RefreshInterval?.ToTimeSpan(),
-            settings.CommitInterval?.ToTimeSpan(),
+            ToTimeSpan(settings.RefreshInterval, "refresh_interval"),
+            ToTimeSpan(settings.CommitInterval, "commit_interval"),
             settings.HasDefaultField ? settings.DefaultField : null,
             settings.HasMaximumQueryClauses ? settings.MaximumQueryClauses : null);
+
+    private static TimeSpan? ToTimeSpan(Duration? value, string name)
+    {
+        try
+        {
+            return value?.ToTimeSpan();
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or OverflowException)
+        {
+            throw InvalidArgument($"{name} is not a duration the server can hold.");
+        }
+    }
 
     private static DateResolution ToContract(V1.DateResolution resolution) => resolution switch
     {

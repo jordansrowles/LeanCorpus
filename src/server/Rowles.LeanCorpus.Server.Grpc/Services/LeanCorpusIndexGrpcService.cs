@@ -91,7 +91,12 @@ public sealed class LeanCorpusIndexGrpcService(IIndexService indices, IIndexMain
     public override async Task<V1.AliasesResponse> UpdateAliases(V1.UpdateAliasesRequest request, ServerCallContext context)
     {
         AliasAction[] actions = request.Actions
-            .Select(action => new AliasAction(action.Kind == V1.AliasActionKind.AliasActionRemove ? AliasActionKind.Remove : AliasActionKind.Add, action.Alias, action.IndexName))
+            .Select(action => new AliasAction(action.Kind switch
+            {
+                V1.AliasActionKind.AliasActionAdd => AliasActionKind.Add,
+                V1.AliasActionKind.AliasActionRemove => AliasActionKind.Remove,
+                _ => throw GrpcContractMapper.InvalidArgument($"'{action.Kind}' is not an alias action."),
+            }, action.Alias, action.IndexName))
             .ToArray();
         return ToGrpc(await indices.UpdateAliasesAsync(new UpdateAliasesRequest(actions), context.CancellationToken).ConfigureAwait(false));
     }
