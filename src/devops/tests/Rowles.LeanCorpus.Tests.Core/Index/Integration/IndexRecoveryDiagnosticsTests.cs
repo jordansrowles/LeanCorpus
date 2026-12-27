@@ -239,7 +239,8 @@ public sealed class IndexRecoveryDiagnosticsTests : IDisposable
 
         var recovered = IndexRecovery.RecoverLatestCommit(path, cleanupOrphans: false);
 
-        Assert.True(recovered?.WasFallback);
+        Assert.NotNull(recovered);
+        Assert.True(recovered.WasFallback);
         Assert.Equal(1, recovered.Generation);
     }
 
