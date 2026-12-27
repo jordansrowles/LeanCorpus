@@ -244,9 +244,43 @@ public sealed class OperationSafetyTests
         Assert.Equal(3, (await scope.Server.CountAsync("target", new CountRequest(new MatchAllQueryDefinition()))).Value!.Count);
     }
 
+    [Fact]
+    public async Task AReindexWhoseScansEndBeforeTheirFirstBatchFails()
+    {
+        await using IndexScope scope = await OpenAsync(static options => options.MaximumScanDuration = TimeSpan.FromTicks(1));
+        await CreateAsync(scope.Server, "target");
+        ServiceResult<OperationStatus> started = await scope.Server.StartReindexAsync(new StartReindexRequest(IndexScope.IndexName, "target"));
+        Assert.True(started.IsSuccess, started.Failure?.Message);
+        OperationStatus final = (await WatchAsync(scope.Server, started.Value!.OperationId).WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken))[^1];
+        Assert.Equal((OperationState.Failed, "scan_expired"), (final.State, final.Failure?.Code));
+    }
+
     #endregion
 
     #region Restore and aliases
+
+    [Fact]
+    public async Task ABackupThatCouldNotBeRestoredIsRefused()
+    {
+        await using IndexScope scope = await OpenAsync();
+        await RunAsync(scope.Server, await scope.Server.StartBackupAsync(new StartBackupRequest(IndexScope.IndexName, "b0")));
+        await RunAsync(scope.Server, await scope.Server.StartBackupAsync(new StartBackupRequest(IndexScope.IndexName, "b1", "b0")));
+
+        // The check reads only the descriptions of the backups, so the other 62 are copies of the second one.
+        string second = Directory.GetDirectories(scope.Root, "b1", SearchOption.AllDirectories).Single();
+        string description = Directory.GetFiles(second).Single();
+        for (int i = 2; i < 64; i++)
+        {
+            string copy = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(second)!, $"b{i}")).FullName;
+            string text = await File.ReadAllTextAsync(description, TestContext.Current.CancellationToken);
+            text = text.Replace("\"b0\"", $"\"b{i - 1}\"", StringComparison.Ordinal);
+            int name = text.IndexOf("\"b1\"", StringComparison.Ordinal);
+            await File.WriteAllTextAsync(Path.Combine(copy, Path.GetFileName(description)), text[..name] + $"\"b{i}\"" + text[(name + 4)..], TestContext.Current.CancellationToken);
+        }
+
+        Assert.Equal("invalid_backup_chain", (await scope.Server.StartBackupAsync(new StartBackupRequest(IndexScope.IndexName, "last", "b63"))).Failure?.Code);
+        await RunAsync(scope.Server, await scope.Server.StartBackupAsync(new StartBackupRequest(IndexScope.IndexName, "third", "b1")));
+    }
 
     [Fact]
     public async Task ARestoringIndexStaysUnreachableUntilItIsPublished()

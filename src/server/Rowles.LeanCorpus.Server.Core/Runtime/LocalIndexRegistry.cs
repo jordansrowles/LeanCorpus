@@ -1,6 +1,7 @@
 ﻿using Rowles.LeanCorpus.DependencyInjection;
 using Rowles.LeanCorpus.Diagnostics;
 using Rowles.LeanCorpus.Server.Core.Storage;
+using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
 using Rowles.LeanCorpus.Server.Core.Configuration;
 using Rowles.LeanCorpus.Server.Core.Execution;
@@ -377,8 +378,11 @@ internal sealed class LocalIndexRegistry : IDisposable
         }
     }
 
-    /// <summary>Applies a compatible schema: the runtime reopens with it first, then the registry records it.</summary>
-    internal async ValueTask<IndexRuntimeEntry?> UpdateSchemaAsync(string name, IndexSchema schema, string schemaHash, CancellationToken cancellationToken)
+    /// <summary>
+    /// Applies a schema that is compatible with the one <paramref name="expectedSchemaHash"/> names, and refuses if another
+    /// change came first. The runtime reopens with it first, then the registry records it.
+    /// </summary>
+    internal async ValueTask<IndexRuntimeEntry?> UpdateSchemaAsync(string name, string expectedSchemaHash, IndexSchema schema, string schemaHash, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -391,6 +395,8 @@ internal sealed class LocalIndexRegistry : IDisposable
             }
 
             IndexRegistration previous = entry.Registration;
+            if (!string.Equals(previous.SchemaHash, expectedSchemaHash, StringComparison.Ordinal))
+                throw new LocalExecutionException(new ApiFailure("schema_incompatible", "The schema changed while this change was checked. Read the current schema and send the change again."));
             await entry.Handle.ReplaceSchemaAsync(schema, schemaHash, cancellationToken).ConfigureAwait(false);
             lock (_entries)
                 entry.Registration = previous with { Schema = schema, SchemaHash = schemaHash };

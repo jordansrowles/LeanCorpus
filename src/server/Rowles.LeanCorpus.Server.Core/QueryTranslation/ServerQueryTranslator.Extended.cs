@@ -174,7 +174,11 @@ internal static partial class ServerQueryTranslator
                 : new TermQuery(field, term);
 
             if (terms.Length == 1)
-                return TermFor(terms[0]);
+            {
+                return matchOperator == MatchOperator.Or && minimumShouldMatch > 1
+                    ? new MatchNoDocsQuery("The text has fewer terms than must match.")
+                    : TermFor(terms[0]);
+            }
             BooleanQuery.Builder builder = new();
             Occur occur = matchOperator == MatchOperator.And ? Occur.Must : Occur.Should;
             foreach (string term in terms)

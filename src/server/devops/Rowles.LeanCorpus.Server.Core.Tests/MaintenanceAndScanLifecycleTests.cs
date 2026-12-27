@@ -182,6 +182,37 @@ public sealed class MaintenanceAndScanLifecycleTests
         }
     }
 
+    [Fact]
+    public async Task AScanCancelledWhileItIsAuditedReleasesItsSearcherLeaseAndSlot()
+    {
+        string root = RepositoryTemporaryStorage.NewPath("server-tests", "server-scan-audit-");
+        try
+        {
+            ServerCoreOptions options = new() { DataRoot = root, MaximumConcurrentScans = 1 };
+            BlockingScanAudit audit = new();
+            await using LocalServerCoreScope scope = new(await LocalServerCore.OpenAsync(options, ServerPortSet.Community with { Audit = audit }, Ct));
+            Assert.True((await scope.Server.CreateAsync(CreateRequest(), Ct)).IsSuccess);
+            await WriteAsync(scope.Server, "one", "scanned words", refresh: true);
+            LocalIndexHandle handle = scope.Server.GetHandleForTesting("books")!;
+
+            using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+            Task<ServiceResult<IScanCursor>> scan = scope.Server.OpenScanAsync("books", ScanAll(), stop.Token).AsTask();
+            await audit.Reached.Task.WaitAsync(Bound, Ct);
+            await stop.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => scan);
+            Assert.Equal(0, handle.GetLifecycleDiagnostics().Physical.ActiveSearcherLeases);
+
+            audit.Blocks = false;
+            ServiceResult<IScanCursor> next = await scope.Server.OpenScanAsync("books", ScanAll(), Ct);
+            Assert.True(next.IsSuccess, next.Failure?.Code);
+            await next.Value!.DisposeAsync();
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
+
     private static ScanRequest ScanAll() => new(new TermQueryDefinition("content", "scanned"), BatchSize: 2);
 
     private static CreateIndexRequest CreateRequest() => new(
@@ -198,6 +229,22 @@ public sealed class MaintenanceAndScanLifecycleTests
             [new BulkDocumentOperation(DocumentOperationKind.Index, id, document.RootElement.Clone())],
             Refresh: refresh), Ct);
         Assert.True(result.IsSuccess, result.Failure?.Code);
+    }
+
+    /// <summary>Waits when a scan is recorded, as a full queue does.</summary>
+    private sealed class BlockingScanAudit : IAuditPublisher
+    {
+        internal TaskCompletionSource Reached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        internal volatile bool Blocks = true;
+
+        public async ValueTask PublishAsync(AuditEvent auditEvent, CancellationToken cancellationToken = default)
+        {
+            if (!Blocks || auditEvent.Context.Operation != OperationKind.Scan)
+                return;
+            Reached.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+        }
     }
 
     private sealed class RecordingAudit : IAuditPublisher

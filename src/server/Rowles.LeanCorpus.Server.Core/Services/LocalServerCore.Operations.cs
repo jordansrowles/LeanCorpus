@@ -62,6 +62,15 @@ public sealed partial class LocalServerCore
                 return Failure<OperationStatus>(start.Context, new ApiFailure("backup_not_found", $"The parent backup '{parentName}' does not exist."));
             if (parent.Registration.Id != entry!.Registration.Id)
                 return Failure<OperationStatus>(start.Context, new ApiFailure("invalid_backup_parent", "An incremental backup's parent must be a backup of the same index."));
+            try
+            {
+                if (ResolveBackupChain(parent).Count >= MaximumBackupChainDepth)
+                    return Failure<OperationStatus>(start.Context, new ApiFailure("invalid_backup_chain", $"The parent backup is the last of {MaximumBackupChainDepth} backups in a chain, and a longer chain cannot be restored. Make a full backup."));
+            }
+            catch (LocalExecutionException exception)
+            {
+                return Failure<OperationStatus>(start.Context, exception.Failure);
+            }
         }
         return await StartOperationAsync(start, OperationType.Backup, request.IndexName, [TargetKey(entry!)],
             (run, token) => Task.Run(() => RunBackup(run, entry!, request, token), token)).ConfigureAwait(false);
@@ -395,6 +404,7 @@ public sealed partial class LocalServerCore
         {
             // A scan is bounded by the maximum scan duration; a long copy resumes from its cursor on a fresh snapshot.
             IScanCursor cursor;
+            bool progressed = false;
             try
             {
                 cursor = await local.OpenScanAsync(Current(source).Handle, new ScanRequest(query, request.BatchSize, SearchAfter: after), static () => { }, cancellationToken).ConfigureAwait(false);
@@ -431,13 +441,16 @@ public sealed partial class LocalServerCore
                             }
                         }
                         after = batch.Cursor;
+                        progressed = true;
                         run.Report(copied + failed, total, "copying");
                     }
                     finished = true;
                 }
                 catch (ScanExpiredException)
                 {
-                    // Resume from the last cursor.
+                    // Resume from the last cursor. A scan that ended before its first batch would end there every time.
+                    if (!progressed)
+                        throw new LocalExecutionException(new ApiFailure("scan_expired", "The maximum scan duration is too short to read one batch of this index. Raise it, or lower the batch size."));
                 }
             }
         }

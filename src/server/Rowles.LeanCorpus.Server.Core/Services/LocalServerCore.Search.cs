@@ -128,12 +128,13 @@ public sealed partial class LocalServerCore
             return Failure<IScanCursor>(start.Context, new ApiFailure("scan_limit_reached", "Too many scans are open. Retry after one completes.", true));
         }
 
-        bool opened = false;
+        IScanCursor? cursor = null;
+        bool returned = false;
         try
         {
-            IScanCursor cursor = await local.OpenScanAsync(entry!.Handle, request, () => Interlocked.Decrement(ref _openScans), cancellationToken).ConfigureAwait(false);
-            opened = true;
+            cursor = await local.OpenScanAsync(entry!.Handle, request, () => Interlocked.Decrement(ref _openScans), cancellationToken).ConfigureAwait(false);
             await PublishAuditAsync(start.Context, true, null, cancellationToken).ConfigureAwait(false);
+            returned = true;
             return Success(start.Context, cursor);
         }
         catch (LocalExecutionException exception)
@@ -146,8 +147,11 @@ public sealed partial class LocalServerCore
         }
         finally
         {
-            if (!opened)
+            // The cursor gives its place back when it closes, which nobody else does unless the caller has it.
+            if (cursor is null)
                 Interlocked.Decrement(ref _openScans);
+            else if (!returned)
+                await cursor.DisposeAsync().ConfigureAwait(false);
         }
     }
 

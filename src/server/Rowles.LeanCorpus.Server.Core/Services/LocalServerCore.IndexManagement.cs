@@ -3,6 +3,7 @@ using Rowles.LeanCorpus.Search.Searcher;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
 using Rowles.LeanCorpus.Server.Abstractions.Ports;
+using Rowles.LeanCorpus.Server.Core.Execution;
 using Rowles.LeanCorpus.Server.Core.Runtime;
 using Rowles.LeanCorpus.Server.Core.Schema;
 using Rowles.LeanCorpus.Server.Core.Storage;
@@ -189,7 +190,8 @@ public sealed partial class LocalServerCore
             return Failure<SchemaCompatibilityResponse>(start.Context, ConfirmationRequired("update-schema", request.IndexName, "Changing an index schema requires a valid confirmation token."));
         if (!TryGetEntry(request.IndexName, out IndexRuntimeEntry? entry))
             return Failure<SchemaCompatibilityResponse>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
-        if (CompareSchema(entry!.Registration, request.Schema, out SchemaCompatibilityResponse? comparison) is { } invalid)
+        IndexRegistration current = entry!.Registration;
+        if (CompareSchema(current, request.Schema, out SchemaCompatibilityResponse? comparison) is { } invalid)
             return Failure<SchemaCompatibilityResponse>(start.Context, invalid);
         if (!comparison!.Compatible)
         {
@@ -202,10 +204,15 @@ public sealed partial class LocalServerCore
 
         try
         {
-            if (await _registry.UpdateSchemaAsync(request.IndexName, request.Schema, comparison.ProposedSchemaHash, cancellationToken).ConfigureAwait(false) is null)
+            if (await _registry.UpdateSchemaAsync(request.IndexName, current.SchemaHash, request.Schema, comparison.ProposedSchemaHash, cancellationToken).ConfigureAwait(false) is null)
                 return Failure<SchemaCompatibilityResponse>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
             await PublishAuditAsync(start.Context, true, null, cancellationToken).ConfigureAwait(false);
             return Success(start.Context, comparison with { Applied = true });
+        }
+        catch (LocalExecutionException exception)
+        {
+            await PublishAuditAsync(start.Context, false, exception.Failure.Code, cancellationToken).ConfigureAwait(false);
+            return Failure<SchemaCompatibilityResponse>(start.Context, exception.Failure);
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException)
         {

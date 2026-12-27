@@ -18,6 +18,9 @@ public sealed class QueryLanguageTests
         Assert.Equal(["a"], await library.IdsAsync(new MatchQueryDefinition("title", "quick fox", MatchOperator.And)));
         Assert.Equal(["a", "d"], await library.IdsAsync(new MatchQueryDefinition("title", "quik", Fuzziness: 1)));
         Assert.Equal(["a"], await library.IdsAsync(new MatchQueryDefinition("title", "quick brown fox", MinimumShouldMatch: 3)));
+        Assert.Empty(await library.IdsAsync(new MatchQueryDefinition("title", "quick", MinimumShouldMatch: 2)));
+        Assert.Empty(await library.IdsAsync(new MatchQueryDefinition("title", "quik", Fuzziness: 1, MinimumShouldMatch: 2)));
+        Assert.Equal(["a", "d"], await library.IdsAsync(new MatchQueryDefinition("title", "quick", MinimumShouldMatch: 1)));
         Assert.Empty(await library.IdsAsync(new MatchQueryDefinition("title", "!!!")));
         Assert.Equal(["c", "d"], await library.IdsAsync(new MatchQueryDefinition("category", "tech")));
 

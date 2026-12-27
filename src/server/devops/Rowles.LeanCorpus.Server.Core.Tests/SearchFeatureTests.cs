@@ -1,6 +1,7 @@
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Search;
+using Rowles.LeanCorpus.Server.Abstractions.Services;
 using Rowles.LeanCorpus.Server.Core.Configuration;
 
 namespace Rowles.LeanCorpus.Server.Core.Tests;
@@ -249,6 +250,29 @@ public sealed class SearchFeatureTests
         Assert.Same(update, await Task.WhenAny(update, Task.Delay(TimeSpan.FromSeconds(30))));
         Assert.True((await update).IsSuccess);
         Assert.Equal("search_session_not_found", (await scope.Server.SearchAsync(IndexScope.IndexName, new SearchRequest(new MatchAllQueryDefinition(), SessionId: session.SessionId))).Failure?.Code);
+    }
+
+    [Fact]
+    public async Task ASchemaChangeCheckedAgainstAnOlderSchemaIsRefused()
+    {
+        await using IndexScope scope = await OpenCatalogueAsync();
+        IndexSchema current = (await scope.Server.GetSchemaAsync(IndexScope.IndexName)).Value!.Schema;
+        Task<ServiceResult<SchemaCompatibilityResponse>> Add(string field) => scope.Server.UpdateSchemaAsync(new UpdateIndexSchemaRequest(
+            IndexScope.IndexName, current with { Fields = [.. current.Fields, new IndexFieldDefinition(field, IndexFieldType.Keyword, true, true)] },
+            ConfirmationTokens.Create("update-schema", IndexScope.IndexName))).AsTask();
+
+        // An open scan holds the first change back after its check, so that the second is checked against the same schema.
+        IScanCursor cursor = (await scope.Server.OpenScanAsync(IndexScope.IndexName, new ScanRequest(new MatchAllQueryDefinition()))).Value!;
+        Task<ServiceResult<SchemaCompatibilityResponse>> first = Add("isbn");
+        Task<ServiceResult<SchemaCompatibilityResponse>> second = Add("shelf");
+        await Task.Delay(200);
+        Assert.False(first.IsCompleted);
+        await cursor.DisposeAsync();
+        ServiceResult<SchemaCompatibilityResponse>[] results = await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Equal("schema_incompatible", Assert.Single(results, static result => !result.IsSuccess).Failure!.Code);
+        string kept = results[0].IsSuccess ? "isbn" : "shelf";
+        Assert.Contains((await scope.Server.GetSchemaAsync(IndexScope.IndexName)).Value!.Schema.Fields, field => field.Name == kept);
     }
 
     #endregion
