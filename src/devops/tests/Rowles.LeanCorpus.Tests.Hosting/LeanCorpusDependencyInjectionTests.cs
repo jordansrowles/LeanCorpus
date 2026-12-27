@@ -275,11 +275,38 @@ public sealed class LeanCorpusDependencyInjectionTests : IDisposable
 
         Assert.Equal(LeanCorpusIndexState.Closed, first.GetDiagnostics().State);
         LeanCorpusIndexReference second = await factory.OpenAsync(linked, Ct);
-        Assert.Equal(linked.Path, second.Path);
+        Assert.Equal(PathOf(Path.Combine("real", "shelf")), second.Path);
         var both = new ServiceCollection();
         Assert.Throws<ArgumentException>(() => both.AddLeanCorpus(indexes => indexes
             .Add(Dynamic("one", LeanCorpusIndexCreation.OpenOrCreate, "real"))
             .Add(Dynamic("two", LeanCorpusIndexCreation.OpenOrCreate, "link"))));
+    }
+
+    [Fact]
+    public async Task ALinkThatMovesWhileAnIndexOpensDoesNotMixTwoIndexes()
+    {
+        await using var services = new ServiceCollection().AddLeanCorpus().BuildServiceProvider();
+        var factory = services.GetRequiredService<ILeanCorpusIndexFactory>();
+        foreach (string directory in new[] { "blue", "green" })
+        {
+            Write(await factory.OpenAsync(Dynamic("shop", LeanCorpusIndexCreation.CreateNew, directory), Ct), directory);
+            await factory.CloseAsync(PathOf(directory), Ct);
+        }
+
+        LinkDirectory("current", "blue");
+        LeanCorpusIndexDefinition current = Dynamic("shop", LeanCorpusIndexCreation.OpenExisting, "current");
+        LeanCorpusIndexReference opened = await factory.OpenAsync(
+            Dynamic("shop", LeanCorpusIndexCreation.OpenExisting, "current").ConfigureWriter(_ =>
+            {
+                Directory.Delete(PathOf("current"));
+                LinkDirectory("current", "green");
+            }), Ct);
+
+        Assert.Equal(1, Count(opened, "blue"));
+        Assert.Same(opened, await factory.OpenAsync(Dynamic("shop", LeanCorpusIndexCreation.OpenExisting, "blue"), Ct));
+        Assert.Equal(1, Count(await factory.OpenAsync(current, Ct), "green"));
+        await factory.CloseAsync(opened.Path, Ct);
+        Assert.Equal(LeanCorpusIndexState.Closed, opened.GetDiagnostics().State);
     }
 
     // A symbolic link needs a privilege on Windows, and a junction does not. A junction has no relative target.
