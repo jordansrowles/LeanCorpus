@@ -52,21 +52,26 @@ internal static class FieldUsages
 
     /// <summary>
     /// The usages a merged segment can serve: for each field, only the usages every input segment that
-    /// contains the field was written with. <see langword="null"/> when any input predates usage records.
+    /// contains the field was written with. Numbers declared for sorting and for facets have the same values,
+    /// so a number field keeps both.
     /// </summary>
-    internal static Dictionary<string, FieldUsage>? Intersect(IEnumerable<IReadOnlyDictionary<string, FieldUsage>?> segments)
+    internal static Dictionary<string, FieldUsage> Intersect(IEnumerable<IReadOnlyDictionary<string, FieldUsage>> segments, Func<string, bool> isNumeric)
     {
-        Dictionary<string, FieldUsage>? merged = null;
+        var merged = new Dictionary<string, FieldUsage>(StringComparer.Ordinal);
         foreach (var segment in segments)
         {
-            if (segment is null)
-                return null;
-            merged ??= new Dictionary<string, FieldUsage>(StringComparer.Ordinal);
             foreach (var (field, usage) in segment)
-                merged[field] = merged.TryGetValue(field, out FieldUsage existing) ? existing & usage : usage;
+            {
+                if (!merged.TryGetValue(field, out FieldUsage existing))
+                    merged[field] = usage;
+                else if (existing != FieldUsage.None && usage != FieldUsage.None && (existing & usage) == FieldUsage.None && isNumeric(field))
+                    merged[field] = existing | usage;
+                else
+                    merged[field] = existing & usage;
+            }
         }
 
-        return merged ?? new Dictionary<string, FieldUsage>(StringComparer.Ordinal);
+        return merged;
     }
 
     #endregion
@@ -87,17 +92,19 @@ internal static class FieldUsages
                 usage |= FieldUsage.Sort;
             if (reader.HasSortedSetDocValues(field))
                 usage |= FieldUsage.Facet;
-            if (reader.HasNumericDocValues(field) || reader.HasInt64DocValues(field)
-                || reader.HasSortedNumericDocValues(field) || reader.HasSortedInt64DocValues(field))
-            {
+            if (HasNumbers(reader, field))
                 usage |= FieldUsage.Sort | FieldUsage.Facet;
-            }
 
             usages[field] = usage;
         }
 
         return usages;
     }
+
+    /// <summary>Whether a segment holds doc values of a number field.</summary>
+    internal static bool HasNumbers(Segment.SegmentReader reader, string field)
+        => reader.HasNumericDocValues(field) || reader.HasInt64DocValues(field)
+            || reader.HasSortedNumericDocValues(field) || reader.HasSortedInt64DocValues(field);
 
     /// <summary>The index-wide declaration for migrated segments: every usage any segment serves.</summary>
     internal static Dictionary<string, FieldUsage> Union(IEnumerable<IReadOnlyDictionary<string, FieldUsage>> segments)

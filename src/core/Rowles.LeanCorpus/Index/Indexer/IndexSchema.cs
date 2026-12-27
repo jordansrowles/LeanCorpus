@@ -57,8 +57,14 @@ public sealed class IndexSchema
         // Check for required fields
         foreach (var (name, mapping) in _mappings)
         {
-            if (mapping.IsRequired && document.GetField(name) is null)
+            if (!mapping.IsRequired)
+                continue;
+            if (document.GetField(name) is null)
                 throw new SchemaValidationException($"Required field '{name}' is missing.");
+            // A stored copy alone cannot be searched.
+            if (mapping.IsIndexed && mapping.FieldType != FieldType.Stored
+                && !document.Fields.Any(field => field.Name == name && field.FieldType != FieldType.Stored))
+                throw new SchemaValidationException($"Required field '{name}' only has a stored copy, and the schema says that it is indexed.");
         }
 
         // Check each field in the document

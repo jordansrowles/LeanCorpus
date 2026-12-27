@@ -34,9 +34,12 @@ internal static class SegmentMergeFinaliser
             // Children in an older segment may be documents added on their own, and still may be after merging.
             MarksEveryBlock = plan.Segments.All(segment => segment.MarksEveryBlock || plan.Readers[segment.SegmentId].GetParentBitSet() is null),
             FieldNames = plan.FieldNames.ToList(),
-            // A merged segment serves a usage for a field only when every source holding the field did.
+            // A merged segment serves a usage for a field only when every source holding the field did. An imported
+            // segment from before usages were recorded serves what its doc values allow.
             FieldUsages = Rowles.LeanCorpus.Index.Indexer.FieldUsages.Intersect(
-                plan.Segments.Select(static segment => (IReadOnlyDictionary<string, Rowles.LeanCorpus.Index.Indexer.FieldUsage>?)segment.FieldUsages)),
+                plan.Segments.Select(segment => (IReadOnlyDictionary<string, Rowles.LeanCorpus.Index.Indexer.FieldUsage>?)segment.FieldUsages
+                    ?? Rowles.LeanCorpus.Index.Indexer.FieldUsages.Infer(plan.Readers[segment.SegmentId], segment.FieldNames)),
+                field => plan.Readers.Values.Any(reader => Rowles.LeanCorpus.Index.Indexer.FieldUsages.HasNumbers(reader, field))),
             IndexSortFields = plan.IndexSortFields?.ToList(),
             VectorFields = mergedVectorFields,
             SpatialFields = plan.SpatialFields.ToList(),

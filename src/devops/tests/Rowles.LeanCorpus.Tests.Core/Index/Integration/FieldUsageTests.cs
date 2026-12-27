@@ -198,9 +198,78 @@ public sealed class FieldUsageTests : IDisposable
             searcher.Search(new MatchAllDocsQuery(), 10, SortField.String("tag")));
     }
 
+    [Fact(DisplayName = "Field usage: a merge keeps aggregations on numbers declared for sorting in one segment and facets in another")]
+    public void Merge_KeepsBothUsagesOfANumber()
+    {
+        string path = NewDirectory(nameof(Merge_KeepsBothUsagesOfANumber));
+        foreach (var (usage, id) in new[] { (FieldUsage.Sort, 1), (FieldUsage.Facet, 2) })
+        {
+            var schema = new IndexSchema();
+            schema.Add(new FieldMapping("price", FieldType.Numeric) { Usage = usage });
+            using var writer = new IndexWriter(new MMapDirectory(path), new IndexWriterConfig { Schema = schema });
+            writer.AddDocument(Document($"{id}", "blue", id));
+            writer.Commit();
+            if (id == 2)
+            {
+                writer.ForceMerge(1);
+                writer.Commit();
+            }
+        }
+
+        using var searcher = new IndexSearcher(new MMapDirectory(path));
+        Assert.Single(searcher.GetSegmentReaders());
+        var (readers, docBases, total) = Segments(searcher);
+        TopDocs hits = searcher.Search(new MatchAllDocsQuery(), 10);
+        AggregationResult prices = Assert.Single(NumericAggregator.Aggregate(hits.ScoreDocs.AsSpan(), [new AggregationRequest("prices", "price")], readers, docBases, total));
+        Assert.Equal((2, 3d), (prices.Count, prices.Sum));
+        Assert.Equal(["2", "1"], StoredIds(searcher, searcher.Search(new MatchAllDocsQuery(), 10, SortField.Numeric("price", descending: true))));
+    }
+
+    [Fact(DisplayName = "Field usage: merging an imported segment without usage records keeps the limits of the others")]
+    public void Merge_WithAnOlderSegment_KeepsTheLimits()
+    {
+        string source = Write("import-older-source", SortTagFacetColour());
+        OldIndexFormat.RemoveFileRecords(source);
+        string segment = Directory.GetFiles(source, "*.seg").Single();
+        var json = JsonNode.Parse(File.ReadAllText(segment))!.AsObject();
+        Assert.True(json.Remove(json.Select(static pair => pair.Key).Single(static key => key.Equals("FieldUsages", StringComparison.OrdinalIgnoreCase))));
+        File.WriteAllText(segment, json.ToJsonString());
+
+        string target = NewDirectory("import-older-target");
+        var none = new IndexSchema();
+        none.Add(new FieldMapping("tag", FieldType.String) { Usage = FieldUsage.None });
+        using (var writer = new IndexWriter(new MMapDirectory(target), new IndexWriterConfig { Schema = none }))
+        {
+            writer.AddIndexes(new MMapDirectory(source));
+            writer.AddDocument(Document("4", "zinc", 4));
+            writer.Commit();
+            writer.ForceMerge(1);
+            writer.Commit();
+        }
+
+        using var searcher = new IndexSearcher(new MMapDirectory(target));
+        Assert.Single(searcher.GetSegmentReaders());
+        Assert.Throws<FieldUsageException>(() => searcher.Search(new MatchAllDocsQuery(), 10, SortField.String("tag")));
+    }
+
     #endregion
 
     #region Schema
+
+    [Fact(DisplayName = "Field usage: a stored copy alone does not satisfy a required indexed field")]
+    public void StoredCopyAlone_DoesNotSatisfyARequiredIndexedField()
+    {
+        var schema = new IndexSchema();
+        schema.Add(new FieldMapping("id", FieldType.String) { IsRequired = true, IsStored = true });
+        schema.Add(new FieldMapping("label", FieldType.String) { IsRequired = true, IsStored = true, IsIndexed = false });
+        var document = new LeanDocument();
+        document.Add(new StoredField("id", "123"));
+        document.Add(new StoredField("label", "tea"));
+        Assert.Contains("'id'", Assert.Throws<SchemaValidationException>(() => schema.Validate(document)).Message, StringComparison.Ordinal);
+
+        document.Add(new StringField("id", "123"));
+        schema.Validate(document);
+    }
 
     [Fact(DisplayName = "Field usage: a stored display copy is accepted under a stored mapping")]
     public void StoredDisplayCopy_IsAcceptedUnderStoredMapping()
