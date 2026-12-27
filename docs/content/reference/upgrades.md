@@ -30,6 +30,17 @@ Some searches return different results or scores, because they were wrong before
 - Sorting by a number that is only stored as text no longer reads commas as
   digits.
 
+Index these fields again to get the corrected results:
+
+- Fields that use `KStemmer`. An index from before 4.4 kept words such as
+  `children` and `feet`, and searches now look for their stems.
+- Fields that use `MetaphoneFilter`.
+- Fields that use `HtmlStripCharFilter`, if their text has entities such as
+  `&eacute;` or a `<` that starts no tag.
+- Fields whose schema mapping names an analyser. It was ignored before, so the
+  writer now refuses the index. Index the documents again, or remove the analyser
+  from the mapping.
+
 A load with few commits takes somewhat longer, because segments are merged while
 documents are added. It leaves far fewer segments.
 
