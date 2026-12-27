@@ -333,6 +333,22 @@ public sealed class WorkbenchCommandsTests : IClassFixture<TestDirectoryFixture>
         }
     }
 
+    [Fact(DisplayName = "Workbench: a custom field keeps its facets when its type has spaces around it")]
+    public void CustomFieldTypeWithSpaces_KeepsItsUsage()
+    {
+        string schema = Path.Combine(_fixture.Path, "workbench-spaced-schema.json");
+        string index = Path.Combine(_fixture.Path, "workbench-spaced-index");
+        File.WriteAllText(schema, """{ "schemaVersion": 1, "fields": [ { "name": "category", "type": " keyword ", "source": "category", "facet": true } ] }""");
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+
+        Assert.Equal(CliExitCodes.Success, IndexCheckerCli.Run(["create", "custom", index, "--schema", schema, "--seed", "321", "--count", "8"], output, error));
+
+        using var searcher = new Rowles.LeanCorpus.Search.Searcher.IndexSearcher(new Rowles.LeanCorpus.Store.MMapDirectory(index));
+        var (_, facets) = searcher.SearchWithFacets(new Rowles.LeanCorpus.Search.Queries.MatchAllDocsQuery(), 10, "category");
+        Assert.NotEmpty(Assert.Single(facets).Buckets);
+    }
+
     [Fact(DisplayName = "Workbench: custom schema recipe reproduces logical content")]
     public void CustomSchemaCreationAndReproduction_PreservesLogicalFingerprint()
     {

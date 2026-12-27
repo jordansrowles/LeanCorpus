@@ -119,7 +119,7 @@ internal static partial class IndexCreator
         var engine = new IndexSchema();
         foreach (CustomIndexSchemaField field in schema.Fields)
         {
-            string type = field.Type.ToLowerInvariant();
+            string type = field.Type.Trim().ToLowerInvariant();
             FieldUsage usage = type switch
             {
                 "keyword" when field.Facet => FieldUsage.Facet,
