@@ -1,4 +1,4 @@
-using Rowles.LeanCorpus.DevOps.Documentation;
+﻿using Rowles.LeanCorpus.DevOps.Documentation;
 
 namespace Rowles.LeanCorpus.DevOps.Tests.Documentation;
 
@@ -36,7 +36,7 @@ public sealed class DocumentationSectionCatalogWriterTests
     {
         using var directory = new TemporaryDirectory();
         var changelog = Path.Combine(directory.Path, "changelog");
-        foreach (var stream in new[] { "engine", "text", "di", "options", "server", "devops" })
+        foreach (var stream in new[] { "engine", "text", "di", "options", "native", "server", "devops" })
             Directory.CreateDirectory(Path.Combine(changelog, stream));
         File.WriteAllText(Path.Combine(changelog, "engine", "unreleased.md"), "# LeanCorpus unreleased\n");
         File.WriteAllText(Path.Combine(changelog, "engine", "3.1.1 - 2026-09-13.md"), "# LeanCorpus 3.1.1\n");
@@ -45,6 +45,7 @@ public sealed class DocumentationSectionCatalogWriterTests
         File.WriteAllText(Path.Combine(changelog, "text", "1.0.0 - 2026-08-08.md"), "# Rowles.Text 1.0.0\n");
         File.WriteAllText(Path.Combine(changelog, "di", "1.0.0-preview.1 - unreleased.md"), "# LeanCorpus.DI preview\n");
         File.WriteAllText(Path.Combine(changelog, "options", "1.0.0-preview.1 - unreleased.md"), "# LeanCorpus.Options preview\n");
+        File.WriteAllText(Path.Combine(changelog, "native", "unreleased.md"), "# Rowles.NativeABI 0.1.0\n");
         File.WriteAllText(Path.Combine(changelog, "server", "0.9.0 - 2026-01-01.md"), "# Community Server 0.9.0\n");
         File.WriteAllText(Path.Combine(changelog, "server", "1.0.0-preview.1 - unreleased.md"), "# Community Server preview\n");
         File.WriteAllText(Path.Combine(changelog, "devops", "unreleased.md"), "# DevOps unreleased\n");
@@ -55,7 +56,7 @@ public sealed class DocumentationSectionCatalogWriterTests
         var toc = File.ReadAllText(Path.Combine(changelog, "toc.yml"));
         // The writer uses platform line endings; compare headings independently of them.
         var index = File.ReadAllText(Path.Combine(changelog, "index.md")).ReplaceLineEndings("\n");
-        string[] streams = ["LeanCorpus", "Rowles.Text", "LeanCorpus.DI", "LeanCorpus.Options", "Community Server", "LeanCorpus DevOps"];
+        string[] streams = ["LeanCorpus", "Rowles.Text", "LeanCorpus.DI", "LeanCorpus.Options", "Rowles.NativeABI", "Community Server", "LeanCorpus DevOps"];
         foreach (var stream in streams)
         {
             Assert.Contains($"name: '{stream}'", toc, StringComparison.Ordinal);
@@ -63,6 +64,7 @@ public sealed class DocumentationSectionCatalogWriterTests
         }
 
         Assert.True(index.IndexOf("## LeanCorpus\n", StringComparison.Ordinal) < index.IndexOf("## Rowles.Text\n", StringComparison.Ordinal));
+        Assert.Contains("href: 'native/unreleased.md'", toc, StringComparison.Ordinal);
         Assert.Contains("href: 'engine/unreleased.md'", toc, StringComparison.Ordinal);
         Assert.Contains("href: 'text/1.0.0 - 2026-08-08.md'", toc, StringComparison.Ordinal);
         Assert.Contains("name: 'Unreleased'", toc, StringComparison.Ordinal);
@@ -131,6 +133,7 @@ public sealed class DocumentationSectionCatalogWriterTests
         Page("engine/4.1.0 - 2026-12-04.md", "LeanCorpus 4.1.0");
         Page("di/1.0.0-preview.1 - unreleased.md", "LeanCorpus.DI preview");
         Page("options/1.0.0-preview.1 - unreleased.md", "LeanCorpus.Options preview");
+        Page("native/unreleased.md", "Rowles.NativeABI unreleased");
         Page("text/2.1.0 - 2026-12-04.md", "Rowles.Text 2.1.0");
         Page("text/1.0.0 - 2026-08-08.md", "Rowles.Text 1.0.0");
         Page("text/langs/zh/1.0.0 - 2026-12-04.md", "LeanCorpus.Chinese 1.0.0");
@@ -153,7 +156,7 @@ public sealed class DocumentationSectionCatalogWriterTests
         foreach (var page in new[] { "LeanCorpus.Japanese 1.0.0", "Rowles.Text 1.0.0", "LeanCorpus.DI preview" })
             Assert.Equal(1, CountOccurrences(index, $"[{page}]"));
 
-        AssertInOrder(index, "## LeanCorpus\n", "## LeanCorpus.DI\n", "## LeanCorpus.Options\n", "## Rowles.Text\n",
+        AssertInOrder(index, "## LeanCorpus\n", "## LeanCorpus.DI\n", "## LeanCorpus.Options\n", "## Rowles.NativeABI\n", "## Rowles.Text\n",
             "### 2.x\n", "[Rowles.Text 2.1.0]", "### 1.x\n", "[Rowles.Text 1.0.0]", "### Language packs\n",
             "#### LeanCorpus.Chinese\n", "##### 1.x\n", "[LeanCorpus.Chinese 1.0.0]",
             "#### LeanCorpus.Japanese\n", "##### 1.x\n", "[LeanCorpus.Japanese 1.0.0](text/langs/ja/1.0.0%20-%202026-12-04.md)",

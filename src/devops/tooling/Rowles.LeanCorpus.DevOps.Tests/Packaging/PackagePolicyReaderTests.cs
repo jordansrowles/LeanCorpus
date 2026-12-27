@@ -14,11 +14,12 @@ public sealed class PackagePolicyReaderTests
             repositoryRoot);
 
         Assert.Equal(2, policy.SchemaVersion);
-        Assert.Equal(23, policy.Packages.Count);
+        Assert.Equal(24, policy.Packages.Count);
         Assert.Equal("LeanCorpus", policy.Packages[0].PackageId);
         Assert.Equal(["net10.0", "net11.0"], policy.Packages[0].ExpectedFrameworks);
         Assert.Contains(policy.Packages, package => package.PackageId == "LeanCorpus.SourceGen" && package.Kind == "analyzer");
-        Assert.Equal(23, policy.ReleaseContract.RequiredPackageIds.Count);
+        Assert.Equal(24, policy.ReleaseContract.RequiredPackageIds.Count);
+        Assert.Contains(policy.Packages, package => package.PackageId == "Rowles.NativeABI" && package.Kind == "analyzer");
         Assert.Equal(4, policy.CompressionContract.RequiredPackageIds.Count);
         Assert.Equal("[5.0.0,6.0.0)", policy.CompressionContract.CoreDependencyVersionRange);
         Assert.Equal("4.1.0", policy.CompressionContract.IncompatibleCoreVersion);

@@ -214,6 +214,18 @@ When adding a test project:
 
 Do not bypass the central map with a second list in another script.
 
+### Native ABI
+
+`./devops test abi` and `./devops test abi --managed` select the managed tests.
+These run under `test all` too. The alias `nativeabi` remains available.
+Select `--native` for the published libraries or `--all` for both modes.
+Choose one mode per invocation. Use `--framework`, `--configuration` and a host
+`--rid` as needed. With `--ci`, prebuild the test project for the selected
+framework and configuration. Native qualification still packs the generator and publishes the libraries.
+A change to the public API of the engine changes `native-abi.lock` in
+`src/native/Rowles.LeanCorpus.Native`. Accept it with the packaged tool.
+See [Generating a C ABI](../reference/native-abi.md).
+
 ### Replay a Core chaos failure
 
 Save the JSON attachment and run `./devops test core --replay ./case.json --framework net10.0`.

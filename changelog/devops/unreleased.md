@@ -2,6 +2,10 @@
 
 ## Added
 
+- Run managed ABI tests with `./devops test abi` or `--managed`. The managed tests also run under `test all`. Use `--native` to publish and exercise the LineIndex example and engine wrapper, or `--all` for both suites. The `nativeabi` alias remains available. ([1055eb41f](https://github.com/jordansrowles/LeanCorpus/commit/1055eb41f))
+
+- The native ABI job runs C11, C++17 and Python clients on Linux x64, Linux ARM64 and Windows x64 with .NET 10 and 11. ([d7e1408c5](https://github.com/jordansrowles/LeanCorpus/commit/d7e1408c52d6a7f492393b274a4bcdd3878bf7e1))
+
 - Mutate a whole part of Core, or `Rowles.Text`, with `./devops stryker run --area <name>`. Narrow it to files or folders with `--file`, set the number of workers with `--concurrency`, and include the chaos tests with `--chaos`. (#124)
 
 - Compare published releases with `./devops benchmark release`. It runs the same scenarios against each selected LeanCorpus and Rowles.Text package, with Lucene.NET first and last as a drift control, and resumes after an interruption. Scenarios that a package is known to fail are listed in `release-matrix.json` and reported with their reason, and a cell stops after an hour.
@@ -51,6 +55,8 @@
 
 ## Changed
 
+- Native qualification verifies the published symbols and header against a frozen LineIndex manifest. It checks the ABI version and contract hash from C, then runs the original executable against a library with an extended result struct.
+- CI also runs the native ABI job when LeanCorpus or Rowles.Text changes. The engine wrapper exercises the full projection and compares native searches with managed results. The wrapper is a test fixture in 4.4. ([c46b094ca](https://github.com/jordansrowles/LeanCorpus/commit/c46b094caf25b3dde34ed5ba862d25673eb81cb6))
 - The macOS jobs in Build and Release qualification are off by default, because hosted macOS runners are often not allocated. Tick `macos` when dispatching, or set the repository variable `LEANCORPUS_MACOS_CI` to `true`.
 
 - Chinese benchmark setup supplies the existing historical dictionary explicitly after removal of the factory fallback; the recorded input file and hash are unchanged.

@@ -18,6 +18,7 @@ internal static class ChangelogStreams
         new("engine/", "LeanCorpus"),
         new("di/", "LeanCorpus.DI"),
         new("options/", "LeanCorpus.Options"),
+        new("native/", "Rowles.NativeABI"),
         new("text/", "Rowles.Text"),
         new("text/langs/zh/", "LeanCorpus.Chinese", "text/"),
         new("text/langs/ja/", "LeanCorpus.Japanese", "text/"),

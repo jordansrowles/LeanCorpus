@@ -7,7 +7,7 @@ public sealed class ManagedCliWorkflowContractTests
 {
     private static readonly HashSet<string> TestOptions = new(StringComparer.Ordinal)
     {
-        "--ci", "--range", "--framework", "--hang-timeout", "--count", "--profile", "--diagnostics",
+        "--native", "--ci", "--range", "--framework", "--hang-timeout", "--count", "--profile", "--diagnostics",
         "--area", "--category", "--filter", "--fail-fast", "--timeout", "--rid", "--runtime-identifier"
     };
 

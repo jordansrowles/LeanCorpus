@@ -11,7 +11,7 @@ public sealed class ConsumerScenarioCatalogTests
         var policy = PackagePolicyReader.Read(Path.Combine(repositoryRoot, ".config/devops/package-policy.json"), repositoryRoot);
         var scenarios = ConsumerScenarioCatalog.Create(policy, "all", repositoryRoot);
 
-        Assert.Equal(46, scenarios.Count);
+        Assert.Equal(48, scenarios.Count);
         Assert.Equal(2, scenarios.Count(static scenario => scenario.Kind == "client" && scenario.Sdk == "Microsoft.NET.Sdk"));
         Assert.Equal(2, scenarios.Count(static scenario => scenario.Kind == "admin-ui"));
         Assert.All(scenarios.Where(static scenario => scenario.Kind == "admin-ui-di"),
@@ -24,6 +24,7 @@ public sealed class ConsumerScenarioCatalogTests
         Assert.Equal(2, scenarios.Count(static scenario => scenario.RuntimeKind == "core"));
         Assert.Equal(6, scenarios.Count(static scenario => scenario.RuntimeKind == "compression"));
         Assert.Equal(2, scenarios.Count(static scenario => scenario.Kind == "sourcegen"));
+        Assert.Equal(2, scenarios.Count(static scenario => scenario.Kind == "nativeabi" && scenario.PackageIds.SequenceEqual(new[] { "Rowles.NativeABI" })));
         // Each language pack is restored with LeanCorpus, registered and used (ADR056).
         Assert.Equal(8, scenarios.Count(static scenario => scenario.Kind.StartsWith("lexicon-", StringComparison.Ordinal)));
         Assert.All(scenarios.Where(static scenario => scenario.Kind.StartsWith("lexicon-", StringComparison.Ordinal)),
