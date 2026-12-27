@@ -27,12 +27,13 @@ internal sealed partial class StoredFieldsReader : IDisposable
     private readonly long _bodyEnd;
     private readonly IDisposable _fdtFrame;
 
-    // The cache holds at most 16 blocks and 16 MiB. Eight blocks evicted cyclic working sets of small
-    // blocks long before the byte budget was reached (#145); with no count cap, random reads over
-    // a large segment kept up to 16 MiB of blocks alive long enough to reach generation 1.
+    // The cache holds at most 64 blocks and 16 MiB. Every segment has its own, and merging while documents
+    // are added leaves a third of the segments: with 16 blocks each, results that used to stay in the cache
+    // were decompressed again for every search. With no count cap, random reads over a large segment kept
+    // up to 16 MiB of small blocks alive (#145).
     internal const int MaxCachedBlockBytes = 2 * 1024 * 1024;
     internal const int MaxCachedBytes = 16 * 1024 * 1024;
-    internal const int MaxCachedBlocks = 16;
+    internal const int MaxCachedBlocks = 64;
     internal const int MaxRememberedFields = 16;
     private const int MaxInitialFieldCapacity = 16;
     private const int MaxInitialValueCapacity = 8;
