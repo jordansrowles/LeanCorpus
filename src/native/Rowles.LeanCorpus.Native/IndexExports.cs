@@ -25,7 +25,7 @@ internal static class IndexExports
         return LeanCorpusIndexHandle.Open(path, new LeanCorpusIndexOpenOptions { Creation = creation, Mode = mode, WriterConfig = config });
     }
 
-    /// <summary>Closes an index after its calls and searchers finish. Returns LC_STATUS_TIMEOUT if they are still open, and then the call can be repeated.</summary>
+    /// <summary>Closes an index after its calls and searchers finish. Documents added since the last commit are lost. Returns LC_STATUS_TIMEOUT if they are still open, and then the call can be repeated. Any other result frees the handle, also when closing failed.</summary>
     [NativeExport("lc_index_close")]
     public static void Close(nint index, int timeoutMs)
     {
@@ -37,7 +37,19 @@ internal static class IndexExports
         {
             throw new TimeoutException("The index is still in use. Free its searchers and call lc_index_close again.");
         }
-        NativeHandles.Release(index, dispose: false);
+        catch
+        {
+            // A close happens once and would fail alike for every later call, so the handle could never be freed.
+            Forget(index);
+            throw;
+        }
+        Forget(index);
+    }
+
+    private static void Forget(nint index)
+    {
+        try { NativeHandles.Release(index, dispose: false); }
+        catch (NativeHandleException) { /* Another thread that closed the index at the same time freed the handle. */ }
     }
 
     /// <summary>Adds one document.</summary>

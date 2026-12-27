@@ -294,6 +294,35 @@ def test_close(index):
     lc.fails("INVALID_HANDLE", "index_refresh", index)
 
 
+def test_failed_close(work):
+    """A close that fails reports it once and frees the handle, because it cannot be repeated."""
+    if os.name == "nt" or os.geteuid() == 0:
+        return  # Neither can take away its own right to write by changing a mode.
+    path = os.path.join(work, "failed-close")
+    index = lc.index_open(path, lc.INDEX_CREATION_CREATE_NEW, READ_WRITE, None)
+    before = lc.live_handles()
+    os.chmod(path, 0o500)
+    try:
+        try:
+            for _ in range(200):
+                lc.index_add_json_lines(index, b'{"body":"common"}\n' * 1000, 0)
+        except LeanCorpusError:
+            pass  # The segment could not be written.
+        else:
+            raise AssertionError("no segment was written")
+        try:
+            lc.index_close(index, -1)
+        except LeanCorpusError as error:
+            assert error.status == lc.constants["STATUS_IO"], error
+        else:
+            raise AssertionError("the close succeeded")
+    finally:
+        os.chmod(path, 0o700)
+    lc.opened.remove(index)
+    assert lc.live_handles() == before - 1
+    lc.fails("INVALID_HANDLE", "index_close", index, -1)
+
+
 def test_threads(work):
     """Searchers are freed while other threads use them. Every search is right or is refused as stale."""
     index = lc.index_open(os.path.join(work, "threads"), lc.INDEX_CREATION_CREATE_NEW, READ_WRITE, None)
@@ -380,6 +409,7 @@ lc.free(searcher)
 lc.close(index)
 test_backup(documents)
 test_json_and_imports(work)
+test_failed_close(work)
 test_threads(work)
 lc.free_all()
 assert lc.live_handles() == 0, lc.live_handles()
