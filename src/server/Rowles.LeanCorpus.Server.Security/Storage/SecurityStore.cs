@@ -72,7 +72,7 @@ internal sealed class SecurityStore
                 JsonSerializer.Serialize(stream, document, SecurityJsonContext.Default.SecurityDocument);
                 stream.Flush(flushToDisk: true);
             }
-            File.Move(temporary, _path, overwrite: true);
+            Core.Storage.StateFile.Replace(temporary, _path);
         }
         finally
         {

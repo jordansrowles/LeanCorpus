@@ -22,6 +22,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Rowles.LeanCorpus.Server.Core.Tests" />
+    <InternalsVisibleTo Include="Rowles.LeanCorpus.Server.Security" />
   </ItemGroup>
 
   <ItemGroup>

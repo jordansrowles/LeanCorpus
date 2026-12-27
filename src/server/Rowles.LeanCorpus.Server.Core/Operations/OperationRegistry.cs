@@ -388,7 +388,7 @@ internal sealed class OperationRegistry : IDisposable
                 snapshot = _entries.Values.Select(entry => entry.Status with { Progress = entry.Status.IsTerminal ? entry.Status.Progress : null }).ToArray();
             await using (FileStream stream = new(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
                 await JsonSerializer.SerializeAsync(stream, new OperationStoreFile(FormatVersion, snapshot), RegistryJsonSerialiserContext.Default.OperationStoreFile, cancellationToken).ConfigureAwait(false);
-            File.Move(temporary, _path, overwrite: true);
+            Storage.StateFile.Replace(temporary, _path);
         }
         finally
         {

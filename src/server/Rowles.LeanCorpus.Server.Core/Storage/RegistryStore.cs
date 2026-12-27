@@ -56,7 +56,7 @@ internal sealed class RegistryStore
                 await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
             }
 
-            File.Move(temporaryPath, _registryPath, true);
+            StateFile.Replace(temporaryPath, _registryPath);
         }
         finally
         {

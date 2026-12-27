@@ -58,7 +58,7 @@ internal sealed class TelemetryStateStore
                 await JsonSerializer.SerializeAsync(stream, new TelemetryStateFile(CurrentFormatVersion, enabled), RegistryJsonSerialiserContext.Default.TelemetryStateFile, cancellationToken).ConfigureAwait(false);
                 await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
             }
-            File.Move(temporaryPath, _path, true);
+            Storage.StateFile.Replace(temporaryPath, _path);
         }
         finally
         {
