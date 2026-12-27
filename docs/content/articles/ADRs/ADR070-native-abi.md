@@ -2,6 +2,7 @@
 adr: ADR070
 title: "Compile native ABI support into each wrapper"
 date: 2026-12-25
+last-updated: 2026-12-27
 status: Accepted
 version-added: v4.4.0
 summary: "A source package keeps the exports, marshalling helpers and handle table private to each Native AOT library."
@@ -35,6 +36,25 @@ Each wrapper compiles its own version of the support and its own handle table. L
 can upgrade independently. Use a distinct C prefix per library. Handle numbers can
 coincide, so callers must always use the originating library.
 
+## Where the exports go
+
+The attributes work in the library itself and in a separate wrapper project. The generator and the C
+functions are the same. Choose by who uses the managed library.
+
+| | In the library itself | In a separate wrapper |
+| --- | --- | --- |
+| Use it when | The library exists to be called from C | The library is also used from .NET |
+| .NET users | Get the exports and support code in their assembly, and cannot call them | See no difference |
+| Changes to the library | Checked against the C contract in every build | Checked when the wrapper is built |
+| Internal members | Can be exported through adapters | Only public members can |
+
+Native AOT exports only the functions of the project that is published. A project that references a library
+with exports inside does not export them, so such a library must be published itself.
+
+LeanCorpus uses a wrapper. With about 2,640 exports the managed wrapper is 8.1 MB and the engine 3.4 MB.
+Inside the engine, every .NET user would download the exports, and every new public member would touch the C
+contract. The wrapper also lets the C API have a version of its own.
+
 ## Consequences
 
 Consumers compile unsafe source and pay for a copy of the support. Use one package
@@ -54,3 +74,4 @@ See [Generating a C ABI](../../reference/native-abi.md).
 | Date | Type | Change | Reference |
 | --- | --- | --- | --- |
 | 2026-12-25 | Accepted | Compile runtime support and attributes into each native wrapper. | [3313e4dab](https://github.com/jordansrowles/LeanCorpus/commit/3313e4dab) |
+| 2026-12-27 | Amended | Say when exports belong in the library and when in a wrapper, and why LeanCorpus has a wrapper. | 4.4.0 |

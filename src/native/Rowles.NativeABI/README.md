@@ -17,7 +17,9 @@ Add these settings to a class library with implicit usings enabled.
 </ItemGroup>
 ```
 
-Select the public surface to expose. Use a separate wrapper project when the API already lives in another assembly.
+Select the public surface to expose. Put the attributes in the library itself if it exists to be
+called from C. Use a separate wrapper project if .NET programs use the library too, so that they do not get the exports.
+Publish the project that has the attributes: a project that references it does not export its functions.
 
 ```csharp
 using Rowles.NativeABI.Attributes;

@@ -36,6 +36,16 @@ own enums. A newer version can add a value, and then one lock cannot match every
 Export an adapter with an enum of your own. `RegexExports.cs` in
 `src/native/Rowles.LeanCorpus.Native` does this for `RegexOptions`.
 
+## Choose where the exports go
+
+Put the attributes in the library itself if it exists to be called from C, as the
+example `src/examples/Rowles.NativeABI.Example.LineIndex` does. If .NET programs use the
+library too, put them in a separate project that references it. Then .NET users do not
+download exports that they cannot call. `src/native/Rowles.LeanCorpus.Native` does this.
+
+Publish the project that has the attributes. Native AOT does not export the functions of
+a referenced project or package. See [ADR070](../articles/ADRs/ADR070-native-abi.md).
+
 ## Build and review
 
 Build the managed wrapper in Release. Run the tool in the matching package directory

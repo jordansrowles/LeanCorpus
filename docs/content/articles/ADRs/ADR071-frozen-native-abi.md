@@ -2,7 +2,8 @@
 adr: ADR071
 title: "Freeze the approved native surface before generation"
 date: 2026-12-26
-status: Proposed
+last-updated: 2026-12-27
+status: Accepted
 version-added: v4.4.0
 summary: "An optional manifest selects exact bindings and checks the generated native contract."
 areas: [interop, compatibility]
@@ -54,3 +55,4 @@ extensions. See [Generating a C ABI](../../reference/native-abi.md).
 | Date | Type | Change | Reference |
 | --- | --- | --- | --- |
 | 2026-12-26 | Proposed | Select approved bindings before generation. | [Native ABI](../../reference/native-abi.md) |
+| 2026-12-27 | Accepted | Decision accepted as built. | 4.4.0 |
