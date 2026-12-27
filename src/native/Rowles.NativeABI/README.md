@@ -62,6 +62,8 @@ changes and possible dispatch targets. Keep behavioural tests for units and othe
   using that handle to finish. A late disposal failure cannot be reported to the earlier caller.
 - Declare `Owns` on a `NativeContract` for disposable results. Keep owners alive while using
   borrowed results, including list items. Release borrowed handles too. A list copies its elements.
+  It never disposes them, so a result with a list of disposable items needs `Owns = false` and
+  another owner for the items. Return new disposable objects one at a time.
 - Use `NativeExport` on an accessible static adapter to choose an exact C name or bridge an
   unsupported signature. Prefer concrete generic types. Open generic methods are skipped.
   Use a reference type for mutable state. Map async results explicitly, for example with a poll method.

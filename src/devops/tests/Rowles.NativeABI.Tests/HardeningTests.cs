@@ -79,6 +79,24 @@ public sealed partial class GeneratorTests
     }
 
     [Fact]
+    public void ListOfDisposablesNeedsAnotherOwner()
+    {
+        const string api = """
+            [NativeHandle("test_ticket")] public class Ticket : IDisposable { public void Dispose() {} }
+            [NativeHandle("test_plain")] public class Plain {}
+            public static class Desk {
+                [NativeExport("test_tickets")] public static Ticket[] Tickets() => [new()];
+                [NativeExport("test_plains")] public static Plain[] Plains() => [new()];
+            }
+            """;
+        Generate(api, expected: "NABI001");
+        Generate("[assembly: NativeContract(\"test_tickets\", Owns = true)]\n" + api, expected: "NABI001");
+        var borrowed = Generate("[assembly: NativeContract(\"test_tickets\", Owns = false)]\n" + api);
+        Assert.Contains("borrowed items", Assert.Single(borrowed.Lock.Split('\n'), static line => line.StartsWith("test_tickets\t", StringComparison.Ordinal)));
+        Assert.DoesNotContain("borrowed items", Assert.Single(borrowed.Lock.Split('\n'), static line => line.StartsWith("test_plains\t", StringComparison.Ordinal)));
+    }
+
+    [Fact]
     public void EnumAllocationStaysInRangeAndRejectsUnknownResults()
     {
         var original = Api.Replace("Diet { Plants, Meat, Both", "Diet : byte { Plants, Meat, Both = 255");

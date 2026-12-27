@@ -30,7 +30,7 @@ internal static class ManifestBuilder
         foreach (var name in mapper.UsedHandles)
         {
             var type = handles.FirstOrDefault(pair => pair.Value == name).Key;
-            var release = closedBy.FirstOrDefault(pair => SymbolEqualityComparer.Default.Equals(pair.Type, type)).Function ?? library + "_free";
+            var release = closedBy.FirstOrDefault(pair => IsOrInherits(type, pair.Type)).Function ?? library + "_free";
             var dependencies = support[name].Select(e => e.Symbol).Concat(new[] { release });
             rows.Add(new ContractEntry(name, "H:" + name, "handle", "handle", type == null ? name : Target(type), dependencies.ToArray()));
         }
@@ -43,5 +43,13 @@ internal static class ManifestBuilder
             rows.Add(new ContractEntry(export.Symbol, export.Identity, signature, export.Kind, export.Target, dependencies.ToArray()));
         }
         return new Manifest(library, baseline?.Abi.ToString() ?? "0.1.0", rows);
+    }
+
+    /// <summary>The generated ClosedBy switch matches in this way, and takes the first rule that fits.</summary>
+    private static bool IsOrInherits(ITypeSymbol type, ITypeSymbol closed)
+    {
+        for (var t = type; t != null; t = t.BaseType)
+            if (SymbolEqualityComparer.Default.Equals(t, closed)) return true;
+        return type != null && type.AllInterfaces.Any(i => SymbolEqualityComparer.Default.Equals(i, closed));
     }
 }

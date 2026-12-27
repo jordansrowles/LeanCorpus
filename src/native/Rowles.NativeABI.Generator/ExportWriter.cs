@@ -76,10 +76,14 @@ internal static class ExportWriter
         // Only ask where the answer matters. If the type becomes disposable later, this fails until someone decides.
         bool undecided = r.Handle && method.MethodKind != MethodKind.Constructor && !contract.Owns.HasValue;
         if (undecided && Handles(returns ?? method.ReturnType).Any(t => mapper.IsHandle(t) && mapper.CanDispose(t))) return "declare handle ownership";
-        if (contract.Owns.HasValue && (!r.Handle || method.MethodKind == MethodKind.Constructor))
+        bool disposableItems = method.MethodKind != MethodKind.Constructor && Handles(returns ?? method.ReturnType).Any(mapper.IsListOfDisposables);
+        if (disposableItems && !contract.Owns.HasValue) return "declare who owns the disposable items of the list";
+        if (disposableItems && owns) return "a list cannot own its disposable items";
+        if (contract.Owns.HasValue && (!r.Handle && !disposableItems || method.MethodKind == MethodKind.Constructor))
             return "ownership applies only to non-constructor handle results";
         var terms = new List<string>();
         if (r.Handle && !undecided) terms.Add(owns ? "owned" : "borrowed");
+        if (disposableItems) terms.Add("borrowed items");
         if (contract.Meaning != null) terms.Add("meaning=" + SymbolDisplay.FormatLiteral(contract.Meaning, true));
         foreach (var p in method.Parameters)
         {

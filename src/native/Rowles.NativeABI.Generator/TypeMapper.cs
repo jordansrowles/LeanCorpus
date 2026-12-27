@@ -138,6 +138,10 @@ internal sealed class TypeMapper
     /// <summary>Lists are always copied into a list handle of their own, so only these can alias a managed object.</summary>
     public bool IsHandle(ITypeSymbol t) => t.SpecialType == SpecialType.System_Object || _handles.ContainsKey(t);
 
+    /// <summary>A list handle owns only its own copy of the list. Nobody would dispose items that have no other owner.</summary>
+    public bool IsListOfDisposables(ITypeSymbol t) =>
+        !_handles.ContainsKey(t) && TryElement(t, out var element, out _) && IsHandle(element) && CanDispose(element);
+
     private static bool TryElement(ITypeSymbol t, out ITypeSymbol element, out string shape)
     {
         element = null; shape = null;

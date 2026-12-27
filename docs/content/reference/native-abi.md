@@ -85,7 +85,8 @@ int main(void) {
 Use valid memory and lengths. Free returned buffers with the matching buffer function.
 Free all handles, including borrowed ones, exactly once through the library that
 issued them. Declare ownership for disposable results. Keep an owner alive for every
-borrowed use. Freeing an owned handle during a call closes it to new calls and defers
+borrowed use. A list never disposes its items, so a list of disposable items needs
+`Owns = false` and another owner for the items. Freeing an owned handle during a call closes it to new calls and defers
 disposal until its last active call ends.
 
 Keep the library loaded. Prefer starting a fresh process to reusing a runtime after

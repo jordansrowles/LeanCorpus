@@ -49,6 +49,26 @@ public sealed partial class GeneratorTests
         Assert.Contains("=> (0,2,0)", second.Source);
     }
 
+    [Theory]
+    [InlineData("class", "")]
+    [InlineData("interface", "")]
+    [InlineData("class", "public class Middle : Park {}")]
+    public void FrozenDerivedHandleKeepsTheCloseFunctionOfItsBase(string kind, string middle)
+    {
+        string api = $$"""
+            [assembly: NativeProject(typeof(Park), "test_park", ClosedBy = "test_close")]
+            [assembly: NativeProject(typeof(Garden), "test_garden")]
+            public {{kind}} Park {}
+            {{middle}}
+            public class Garden : {{(middle.Length > 0 ? "Middle" : "Park")}} {}
+            public static class Operations { [NativeExport("test_close")] public static void Close(Park park) {} }
+            """;
+        var result = Generate(api, Candidate(Generate(api), "test_garden_new"), frozen: true);
+        Assert.Contains("test_garden_new(", result.Header);
+        Assert.Contains("test_close(", result.Header);
+        Assert.Contains("global::Park => \"test_close\"", result.Source);
+    }
+
     [Fact]
     public void FrozenWholeAssemblyIgnoresNewTypesAndUnsupportedMembers()
     {
