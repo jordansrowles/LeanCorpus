@@ -98,7 +98,7 @@ The comparison is made with the value as it was stored. With `UnixSeconds`, a do
 | `First`, `Single`, `Last`, `ElementAt` and their `OrDefault` forms | Read only the documents they need |
 | `Count`, `LongCount`, `Any` | Count matches without reading documents |
 
-`First`, `Single`, `Last`, `Count`, `LongCount` and `Any` also take a predicate. `Where` and `OrderBy` can follow a `Select` when they use a mapped field that it passes on, as in `.Select(a => new { a.Title, a.Year }).Where(x => x.Year > 2023)`.
+`First`, `Single`, `Last`, `Count`, `LongCount` and `Any` also take a predicate. `Where` and `OrderBy` can follow a `Select` when they use a mapped field that it passes on, as in `.Select(a => new { a.Title, a.Year }).Where(x => x.Year > 2023)`. They then use the value in the index, so code in the property's own setter or getter has no effect on them.
 
 Any other operator, such as `Distinct`, `GroupBy` or `Sum`, is refused. Call `.AsEnumerable()` before it:
 

@@ -121,7 +121,7 @@ internal sealed class LeanCorpusIndexRegistry : ILeanCorpusIndexProvider, ILeanC
     {
         try
         {
-            LeanCorpusIndexHandle handle = LeanCorpusIndexHandle.Open(entry.Definition.CanonicalPath, entry.Definition.CreateOpenOptions());
+            LeanCorpusIndexHandle handle = LeanCorpusIndexHandle.Open(entry.Key, entry.Definition.CreateOpenOptions());
             var reference = new LeanCorpusIndexReference(entry.Definition.Name, handle);
             lock (_gate)
             {

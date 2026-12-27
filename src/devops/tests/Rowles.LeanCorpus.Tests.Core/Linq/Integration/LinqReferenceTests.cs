@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Globalization;
 using System.Linq.Expressions;
 using Rowles.LeanCorpus.Document;
@@ -406,6 +407,8 @@ public sealed class LinqReferenceTests : IClassFixture<LinqReferenceTests.Shelf>
         ["A number stored as text"] = books => books.Where(book => book.Weight == 1.5m).ToList(),
         ["A list with a missing value"] = books => books.Where(book => s_withNull.Contains(book.Discount)).ToList(),
         ["A set that ignores case"] = books => books.Where(book => s_ignoringCase.Contains(book.Status)).ToList(),
+        ["Whole numbers with a comparer of their own"] = books => books.Where(book => s_sameParity.Contains(book.Id)).ToList(),
+        ["Frozen numbers with a comparer of their own"] = books => books.Where(book => s_sameParity.ToFrozenSet(s_sameParity.Comparer).Contains(book.Id)).ToList(),
         ["A cast that changes the number"] = books => books.Where(book => (int)book.Price == 2).ToList(),
         ["A long compared as a double"] = books => books.Where(book => book.Id > 2.5).ToList(),
         ["Another query"] = books => books.Where(book => books.Any()).ToList(),
@@ -415,6 +418,7 @@ public sealed class LinqReferenceTests : IClassFixture<LinqReferenceTests.Shelf>
 
     private static readonly List<double?> s_withNull = [0, null];
     private static readonly HashSet<string> s_ignoringCase = new(StringComparer.OrdinalIgnoreCase) { "DRAFT" };
+    private static readonly HashSet<long> s_sameParity = new(EqualityComparer<long>.Create(static (a, b) => a % 2 == b % 2, static a => (int)(a % 2))) { 1 };
     private static readonly Book s_other = new() { Status = "draft" };
 
     [Theory(DisplayName = "LINQ reference: An operator that cannot be answered is refused, not ignored")]

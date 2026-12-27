@@ -361,6 +361,28 @@ public readonly struct LeanExpressionVisitor
             "Contains requires a member access on the document on one side, e.g. d.Tags.Contains(value) or ids.Contains(d.Field).");
     }
 
+    /// <summary>
+    /// Whether a set of numbers or dates decides in its own way which of them are equal. A sorted set is not
+    /// checked, because its comparer is nearly always there for the order.
+    /// </summary>
+    private static bool HasOwnEquality(object collection)
+        => Differs<int>(collection) || Differs<long>(collection) || Differs<double>(collection) || Differs<float>(collection)
+            || Differs<decimal>(collection) || Differs<short>(collection) || Differs<ushort>(collection) || Differs<byte>(collection)
+            || Differs<sbyte>(collection) || Differs<uint>(collection) || Differs<ulong>(collection) || Differs<bool>(collection)
+            || Differs<DateOnly>(collection) || Differs<TimeOnly>(collection) || Differs<DateTimeOffset>(collection);
+
+    private static bool Differs<T>(object collection)
+    {
+        IEqualityComparer<T>? comparer = collection switch
+        {
+            HashSet<T> set => set.Comparer,
+            FrozenSet<T> set => set.Comparer,
+            ImmutableHashSet<T> set => set.KeyComparer,
+            _ => null,
+        };
+        return comparer?.Equals(EqualityComparer<T>.Default) == false;
+    }
+
     private static Query CreateSetQuery(IFieldDescriptor field, object? collection)
     {
         // HashSet<T> is the one common collection without the non-generic interface.
@@ -383,6 +405,10 @@ public readonly struct LeanExpressionVisitor
         if (comparer is not null && !ReferenceEquals(comparer, StringComparer.Ordinal) && !comparer.Equals(EqualityComparer<string>.Default))
             throw new NotSupportedException(
                 "Contains() compares text ordinally in an index. Use a set with StringComparer.Ordinal.");
+
+        if (HasOwnEquality(collection!))
+            throw new NotSupportedException(
+                "Contains() compares numbers and dates by value in an index. Use a set without a comparer of its own.");
 
         var terms = new List<string>();
         var numbers = new List<double>();
