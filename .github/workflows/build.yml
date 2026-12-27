@@ -739,7 +739,7 @@ jobs:
 
   verify:
     if: always()
-    needs: [managed-devops-foundation, linux-tests, orchard-browser-linux, engine-browser-linux, coverage, windows-tests, orchard-browser-windows, package-validation, package-consumer, platform-smoke, docs-site]
+    needs: [managed-devops-foundation, linux-tests, native-abi, orchard-browser-linux, engine-browser-linux, coverage, windows-tests, orchard-browser-windows, package-validation, package-consumer, platform-smoke, docs-site]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

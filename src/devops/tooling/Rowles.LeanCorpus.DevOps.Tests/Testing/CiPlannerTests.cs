@@ -30,6 +30,22 @@ public sealed class CiPlannerTests
     }
 
     [Fact]
+    public void TheVerifyJobWaitsForEveryJobAPlanCanChoose()
+    {
+        string root = RepositoryPaths.Resolve(null, Directory.GetCurrentDirectory(), AppContext.BaseDirectory).RepositoryRoot;
+        string[] workflow = File.ReadAllLines(Path.Combine(root, ".github", "workflows", "build.yml"));
+        const string needs = "    needs: [";
+        string line = workflow.SkipWhile(static line => line != "  verify:").First(static line => line.StartsWith(needs, StringComparison.Ordinal));
+        string[] awaited = line[needs.Length..].TrimEnd(']').Split(", ");
+
+        // A change to a shared file chooses every job.
+        string[] planned = Items(Plan("pr", "Directory.Packages.props"), "jobs");
+
+        Assert.Contains("linux-tests", planned);
+        Assert.Empty(planned.Except(awaited));
+    }
+
+    [Fact]
     public void SharedTextSourceSelectsBothConsumers()
     {
         var plan = Plan("pr", "src/core/Rowles.Text/Analysis/Filters/Example.cs");
