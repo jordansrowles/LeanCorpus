@@ -210,7 +210,18 @@ public sealed class CommitDiagnosticsTests : IDisposable
     [Fact(DisplayName = "Commit Diagnostics: Prepared Commit Publishes Only On The Second Phase")]
     public void PreparedCommit_PublishesOnlyOnTheSecondPhase()
     {
-        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { DurableCommits = true });
+        using (var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { DurableCommits = true }))
+            PrepareAndPublish(writer);
+
+        // The published commit is known to be on disk, so the next writer has nothing to flush again.
+        using var next = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { DurableCommits = true });
+        AddDocuments(next, 1);
+        next.Commit();
+        Assert.False(next.LastCommitDiagnostics!.DurabilityBaseline.Required);
+    }
+
+    private void PrepareAndPublish(IndexWriter writer)
+    {
         AddDocuments(writer, 2);
 
         writer.PrepareCommit();
@@ -231,6 +242,8 @@ public sealed class CommitDiagnosticsTests : IDisposable
         Assert.Equal(prepared.Generation, published.Generation);
         Assert.Equal(CommitPhaseStatus.NotApplicable, published.GetPhase(CommitPhase.Flush).Status);
         Assert.Equal(CommitPhaseStatus.Completed, published.GetPhase(CommitPhase.Publication).Status);
+        Assert.Equal(CommitPhaseStatus.Completed, published.GetPhase(CommitPhase.Cleanup).Status);
+        Assert.Empty(DirtyFileTracker.Snapshot(_dir, static name => name.StartsWith("segments_", StringComparison.Ordinal)));
         Assert.Equal(
         [
             StoreCheckpoint.BeforeCommitPublication,
