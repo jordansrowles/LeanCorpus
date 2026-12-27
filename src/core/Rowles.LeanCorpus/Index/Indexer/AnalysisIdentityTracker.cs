@@ -43,7 +43,8 @@ internal sealed class AnalysisIdentityTracker
         IReadOnlyDictionary<string, string>? recorded,
         bool hasCommittedSegments)
     {
-        var map = recorded is null
+        // An index without segments has no term that was analysed in any way.
+        var map = recorded is null || !hasCommittedSegments
             ? new Dictionary<string, string>(StringComparer.Ordinal)
             : new Dictionary<string, string>(recorded, StringComparer.Ordinal);
 
@@ -177,9 +178,17 @@ internal sealed class AnalysisIdentityTracker
         }
     }
 
+    /// <summary>Checks the recorded fields without counting them as used by this writer, for <see cref="OnCommitted"/>.</summary>
     private void VerifyRecordedFields()
     {
-        foreach (var field in _recorded.Keys.ToArray())
-            EnsureField(field);
+        foreach (var (field, recorded) in _recorded.ToArray())
+        {
+            string current = _currentIdentity(field);
+            if (string.Equals(recorded, current, StringComparison.Ordinal))
+                continue;
+            if (!_acceptChanges)
+                throw new AnalysisIdentityMismatchException(field, recorded, current);
+            _recorded[field] = current;
+        }
     }
 }

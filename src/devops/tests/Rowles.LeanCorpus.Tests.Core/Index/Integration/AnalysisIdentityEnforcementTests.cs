@@ -177,6 +177,51 @@ public sealed class AnalysisIdentityEnforcementTests : IClassFixture<TestDirecto
         Assert.Equal(German, IndexAnalysisIdentities.Read(directory)!["body"]);
     }
 
+    [Theory(DisplayName = "Analysis identity: once every document has gone, a field may be analysed differently")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RemovingEveryDocument_LiftsTheRestriction(bool addAnother)
+    {
+        using var directory = Directory("emptied" + addAnother);
+        Write(directory, GermanBody(), Doc("1", body: "Tomaten"));
+        using (var writer = new IndexWriter(directory, GermanBody()))
+        {
+            RemoveEverything(writer);
+            if (addAnother)
+            {
+                writer.AddDocument(Doc("2", title: "Suppe"));
+                writer.Commit();
+            }
+        }
+
+        Write(directory, Config(("body", AnalyserFactory.Create("fr"))), Doc("3", body: "tomates"));
+        Assert.Equal(French, IndexAnalysisIdentities.Read(directory)!["body"]);
+        Assert.Equal(addAnother, IndexAnalysisIdentities.Read(directory)!.ContainsKey("title"));
+        Assert.Throws<AnalysisIdentityMismatchException>(() => new IndexWriter(directory, GermanBody()));
+    }
+
+    [Fact(DisplayName = "Analysis identity: removing content from before identities were recorded lifts its restriction")]
+    public void RemovingLegacyContent_LiftsItsRestriction()
+    {
+        using var directory = Directory("legacy-emptied");
+        Write(directory, GermanBody(), Doc("1", body: "Tomaten"));
+        RemoveRecordedIdentities(directory);
+
+        using var writer = new IndexWriter(directory, GermanBody());
+        Assert.Throws<AnalysisIdentityMismatchException>(() => writer.AddDocument(Doc("2", body: "Tomate")));
+        RemoveEverything(writer);
+        writer.AddDocument(Doc("2", body: "Tomate"));
+        writer.Commit();
+        Assert.Equal(German, IndexAnalysisIdentities.Read(directory)!["body"]);
+    }
+
+    private static void RemoveEverything(IndexWriter writer)
+    {
+        writer.DeleteDocuments(new MatchAllDocsQuery());
+        writer.ForceMerge(1);
+        Assert.Empty(writer.CommittedSegments);
+    }
+
     [Fact(DisplayName = "Analysis identity: a query analyser is checked against the recorded identity")]
     public void EnsureCompatible_ChecksAQueryAnalyser()
     {

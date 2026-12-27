@@ -1,9 +1,14 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
+using System.Text.Json;
+using Rowles.LeanCorpus.Codecs.CodecKit;
 using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Document.Fields;
 using Rowles.LeanCorpus.Index;
+using Rowles.LeanCorpus.Index.Backup;
+using Rowles.LeanCorpus.Index.Segment;
+using Rowles.LeanCorpus.Serialisation;
 using Rowles.LeanCorpus.Store;
 
 namespace Rowles.LeanCorpus.Tests.Core.Index.Integration;
@@ -114,8 +119,10 @@ public sealed class IndexRecoveryDiagnosticsTests : IDisposable
         Assert.Contains(rejected.Tags, tag => tag.Key == "index.file_name" && Equals(tag.Value, newSegment + ".seg"));
     }
 
-    [Fact(DisplayName = "Index Recovery: a mapping failure stops recovery without falling back or deleting files")]
-    public void MappingFailure_StopsWithoutFallbackOrCleanup()
+    [Theory(DisplayName = "Index Recovery: a mapping failure stops recovery without falling back or deleting files")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void MappingFailure_StopsWithoutFallbackOrCleanup(bool forWriting)
     {
         var (path, newSegment) = CreateIndexWithTwoCommits();
         string[] newSegmentFiles = Directory.GetFiles(path, newSegment + ".*");
@@ -126,7 +133,7 @@ public sealed class IndexRecoveryDiagnosticsTests : IDisposable
                 : null;
         try
         {
-            var error = Assert.Throws<IOException>(() => IndexRecovery.RecoverLatestCommit(path, cleanupOrphans: true));
+            var error = Assert.Throws<IOException>(() => IndexRecovery.RecoverLatestCommit(path, cleanupOrphans: forWriting));
 
             Assert.IsNotType<InvalidDataException>(error);
             Assert.Contains("could not be validated", error.Message, StringComparison.Ordinal);
@@ -149,6 +156,91 @@ public sealed class IndexRecoveryDiagnosticsTests : IDisposable
         var recovered = IndexRecovery.RecoverLatestCommit(path, cleanupOrphans: false);
         Assert.NotNull(recovered);
         Assert.False(recovered.WasFallback);
+    }
+
+    [Fact(DisplayName = "Index Recovery: a prepared commit that cannot be read, or that the caller refuses, stays as it is")]
+    public void PreparedCommit_ThatCannotBeJudged_IsLeftAlone()
+    {
+        var (path, newSegment) = CreateIndexWithTwoCommits();
+        File.Move(Path.Combine(path, "segments_2"), Path.Combine(path, "segments_2.pending"));
+        string[] files = [.. Directory.GetFiles(path).Order(StringComparer.Ordinal)];
+        IndexInput.MappingFaultForTesting.Value = file =>
+            Path.GetFileName(file).StartsWith(newSegment + ".", StringComparison.Ordinal)
+                ? new IOException("Out of memory", 48)
+                : null;
+        try
+        {
+            var error = Assert.Throws<IOException>(() => IndexRecovery.RecoverLatestCommit(path, cleanupOrphans: true));
+            Assert.Contains("mapping_failed", error.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            IndexInput.MappingFaultForTesting.Value = null;
+        }
+
+        Assert.Equal(files, Directory.GetFiles(path).Order(StringComparer.Ordinal));
+
+        var seen = new List<int>();
+        Assert.Throws<NotSupportedException>(() => IndexRecovery.RecoverLatestCommit(path, cleanupOrphans: true, CodecCatalog.Default, commit =>
+        {
+            seen.Add(commit.Generation);
+            if (commit.Generation == 2)
+                throw new NotSupportedException("This commit cannot be changed.");
+        }));
+        Assert.Equal([1, 2], seen);
+        Assert.Equal(files, Directory.GetFiles(path).Order(StringComparer.Ordinal));
+    }
+
+    [Theory(DisplayName = "Index Recovery: a file that has lost its beginning is damage, whichever file it is")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FileWithoutItsBeginning_IsDamage(bool versionsRecorded)
+    {
+        var (path, newSegment) = CreateIndexWithTwoCommits();
+        if (!versionsRecorded)
+        {
+            // Segments from before their files' versions were recorded.
+            string information = Path.Combine(path, newSegment + ".seg");
+            var segment = SegmentInfo.ReadFrom(information);
+            segment.FormatVersions = null;
+            segment.WriteTo(information);
+            // Nor did commits have the checksum of the segment information then.
+            RewriteCommit(path, static commit => commit.SegmentStates = null);
+        }
+
+        // A query does without these when they are damaged, and the segment information is not a codec file.
+        string[] others = [".seg", ".bkd", ".bkdl", ".hnsw", ".json"];
+        string[] files = [.. Directory.GetFiles(path, newSegment + "*").Where(file => !others.Contains(Path.GetExtension(file)))];
+        Assert.InRange(files.Length, 12, int.MaxValue);
+        var missed = new List<string>();
+        foreach (string file in files)
+        {
+            byte[] bytes = File.ReadAllBytes(file);
+            byte[] damaged = [.. bytes];
+            damaged.AsSpan(0, Math.Min(8, damaged.Length)).Clear();
+            File.WriteAllBytes(file, damaged);
+
+            if (IndexRecovery.RecoverLatestCommit(path, cleanupOrphans: false) is not { WasFallback: true })
+                missed.Add("recovery " + Path.GetExtension(file));
+            if (Record.Exception(() => IndexBackup.Backup(path, path + "-backup")) is not InvalidDataException)
+                missed.Add("backup " + Path.GetExtension(file));
+            File.WriteAllBytes(file, bytes);
+        }
+
+        Assert.Empty(missed);
+        Assert.False(IndexRecovery.RecoverLatestCommit(path, cleanupOrphans: false)!.WasFallback);
+    }
+
+    [Fact(DisplayName = "Index Recovery: a commit whose record contradicts itself is not selected")]
+    public void CommitWithAFault_FallsBack()
+    {
+        var (path, _) = CreateIndexWithTwoCommits();
+        RewriteCommit(path, static commit => commit.FieldAnalysisIdentities!["body"] = "");
+
+        var recovered = IndexRecovery.RecoverLatestCommit(path, cleanupOrphans: false);
+
+        Assert.True(recovered?.WasFallback);
+        Assert.Equal(1, recovered.Generation);
     }
 
     [Fact(DisplayName = "Index Recovery: when every commit is rejected the corruption message names each reason")]
@@ -191,6 +283,15 @@ public sealed class IndexRecoveryDiagnosticsTests : IDisposable
 
         using var input = new IndexInput(file);
         Assert.Equal(4096, input.Length);
+    }
+
+    /// <summary>Changes the second commit of an index.</summary>
+    private static void RewriteCommit(string path, Action<CommitData> change)
+    {
+        string file = Path.Combine(path, "segments_2");
+        var commit = JsonSerializer.Deserialize(CommitFileFormat.ReadJson(file), LeanCorpusJsonContext.Default.CommitData)!;
+        change(commit);
+        File.WriteAllText(file, CommitFileFormat.Wrap(JsonSerializer.Serialize(commit, LeanCorpusJsonContext.Default.CommitData)));
     }
 
     private (string Path, string NewSegment) CreateIndexWithTwoCommits()
@@ -236,6 +337,11 @@ public sealed class IndexRecoveryDiagnosticsTests : IDisposable
         var document = new LeanDocument();
         document.Add(new StringField("id", id));
         document.Add(new TextField("body", "recovery diagnostics body text for " + id));
+        document.Add(new NumericField("weight", id.Length, stored: true));
+        document.Add(new Int64Field("count", id.Length, stored: true));
+        document.Add(new BinaryField("raw", new byte[] { 1, 2, 3 }));
+        document.Add(new GeoPointField("place", 53.8, -1.55));
+        document.Add(new VectorField("embedding", new ReadOnlyMemory<float>([1f, 0f, 0f, 0f])));
         return document;
     }
 }
