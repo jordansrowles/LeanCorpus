@@ -51,7 +51,7 @@
                             <th scope="row">@user.UserName</th>
                             <td>
                                 <label class="st-visually-hidden" for="@($"role-{user.UserName}")">Role of @user.UserName</label>
-                                <select id="@($"role-{user.UserName}")" class="st-select" value="@user.Role" @onchange="args => SetRoleAsync(user.UserName, args.Value as string)" disabled="@_busy" data-field="role">
+                                <select id="@($"role-{user.UserName}")" class="st-select" @bind:get="user.Role" @bind:set="role => SetRoleAsync(user.UserName, role)" disabled="@_busy" data-field="role">
                                     @foreach (string role in LeanCorpusRoles.All)
                                     {
                                         <option value="@role" selected="@(role == user.Role)">@role</option>

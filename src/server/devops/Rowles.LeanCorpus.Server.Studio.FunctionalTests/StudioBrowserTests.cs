@@ -86,6 +86,26 @@ public sealed class StudioBrowserTests
         await operatorPage.AssertCleanAsync();
     }
 
+    [Fact]
+    public async Task ARefusedRoleChangeShowsTheRoleTheUserStillHas()
+    {
+        await using StudioBrowserHost host = await StudioBrowserHost.StartAsync();
+        using IPlaywright playwright = await Playwright.CreateAsync();
+        await using IBrowser browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = true });
+        await using StudioPage page = await host.SignInAsync(browser, "admin", StudioBrowserHost.AdministratorPassword);
+
+        await page.GotoAsync("studio/users");
+        await page.Page.Locator("#role-viewer").SelectOptionAsync("Operator");
+        await Assertions.Expect(page.Page.Locator("[data-status='success']")).ToContainTextAsync("viewer is now Operator");
+        await Assertions.Expect(page.Page.Locator("#role-viewer")).ToHaveValueAsync("Operator");
+
+        // The only administrator cannot be demoted.
+        await page.Page.Locator("#role-admin").SelectOptionAsync("Viewer");
+        await Assertions.Expect(page.Page.Locator("[data-failure='users']")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Page.Locator("#role-admin")).ToHaveValueAsync("Administrator");
+        await page.AssertCleanAsync();
+    }
+
     #endregion
 
     #region Data and operations
@@ -129,6 +149,32 @@ public sealed class StudioBrowserTests
         await page.GotoAsync("studio/diagnostics");
         await Assertions.Expect(page.Page.Locator("[data-limit='MaximumBulkOperations'] td").Last).ToHaveTextAsync("100");
 
+        await page.AssertCleanAsync();
+    }
+
+    [Fact]
+    public async Task AnImportKeepsItsIndexWhenThePageMovesToAnother()
+    {
+        await using StudioBrowserHost host = await StudioBrowserHost.StartAsync();
+        using IPlaywright playwright = await Playwright.CreateAsync();
+        await using IBrowser browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = true });
+        await using StudioPage page = await host.SignInAsync(browser, "admin", StudioBrowserHost.AdministratorPassword);
+        await CreateIndexAsync(page, "first");
+        await CreateIndexAsync(page, "second");
+
+        await page.GotoAsync("studio/indices/first/documents");
+        string ndjson = string.Join('\n', Enumerable.Range(1, 6_000).Select(static i => $$"""{"id":"doc-{{i}}","title":"kettle number {{i}}"}"""));
+        await page.Page.Locator("[data-field='import-file']").SetInputFilesAsync(new FilePayload { Name = "books.ndjson", MimeType = "application/x-ndjson", Buffer = System.Text.Encoding.UTF8.GetBytes(ndjson) });
+        await page.Page.Locator("[data-field='import-refresh']").ClickAsync();
+        await page.Page.Locator("[data-action='import']").ClickAsync();
+        await Assertions.Expect(page.Page.Locator("[data-import-progress]")).ToBeVisibleAsync();
+        await page.Page.EvaluateAsync("() => Blazor.navigateTo('/studio/indices/second/documents')");
+        await page.Page.WaitForURLAsync(url => new Uri(url).AbsolutePath == "/studio/indices/second/documents");
+        await Assertions.Expect(page.Page.Locator("[data-action='cancel-import']")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Page.Locator("[data-status='success']").Filter(new() { HasText = "6,000 documents in 60 batches into first" })).ToBeVisibleAsync(new() { Timeout = 60_000 });
+
+        await RunToolAsync(page, "documents", "delete-preview", """{ "query": { "kind": "matchAll" } }""");
+        await Assertions.Expect(page.Page.Locator("[data-workbench='documents'] .lc-json")).ToContainTextAsync("\"count\": 0");
         await page.AssertCleanAsync();
     }
 
