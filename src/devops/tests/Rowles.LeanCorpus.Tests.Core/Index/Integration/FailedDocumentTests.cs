@@ -244,6 +244,45 @@ public sealed class FailedDocumentTests : IDisposable
         Assert.Equal(10, searcher.Count(new TermQuery("id", "good")));
     }
 
+    [Theory(DisplayName = "Failed Documents: Failures that stay in the buffer count towards its limits")]
+    [InlineData("documents", 1)]
+    [InlineData("documents", 2)]
+    [InlineData("memory", 1)]
+    [InlineData("memory", 2)]
+    public void FailuresBesideAGoodDocument_AreFlushedInTime(string limit, int blockSize)
+    {
+        string path = NewPath();
+        using var directory = new MMapDirectory(path);
+        var config = Config(limit == "documents" ? 10 : 100_000);
+        config.MaxQueuedDocs = 0;
+        config.RamPerThreadHardLimitMB = limit == "memory" ? 1 : 0;
+        using var writer = new IndexWriter(directory, config);
+        for (int round = 0; round < 3; round++)
+        {
+            writer.AddDocument(Page("good", "quick"));
+            for (int i = 0; i < 12; i++)
+            {
+                LeanDocument bad = Page("bad", "quick");
+                bad.Add(new BinaryField("bytes", new byte[200_000]));
+                bad.Add(new TextField("body", Failing));
+                Assert.Throws<FormatException>(() =>
+                {
+                    if (blockSize == 1)
+                        writer.AddDocument(bad);
+                    else
+                        writer.AddDocumentBlock([Page("bad", "quick"), bad]);
+                });
+                var buffer = Assert.Single(writer.DwptPool!);
+                Assert.True(limit == "documents" ? buffer.DocCount < 10 : buffer.EstimatedRamBytes < 1024 * 1024,
+                    $"{buffer.DocCount} documents and {buffer.EstimatedRamBytes} bytes are still buffered.");
+            }
+        }
+
+        writer.Commit();
+        using var searcher = new IndexSearcher(directory);
+        Assert.Equal(3, searcher.Count(new TermQuery("body", "quick")));
+    }
+
     [Fact(DisplayName = "Failed Documents: Slots of a failed block beside other documents come back with their flush")]
     public void FailedBlockBesideOthers_KeepsSlotsOfBufferedDocuments()
     {

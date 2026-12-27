@@ -74,6 +74,7 @@ internal static class DwptManager
     {
         bool acquired = false;
         mutationStarted = false;
+        DocumentsWriterPerThread? failedIn = null;
         try
         {
             writer.ValidateDocument(doc);
@@ -113,6 +114,7 @@ internal static class DwptManager
                     mutationStarted = false;
                     ReleaseFailedDocuments(writer, dwpt, docsBefore, acquired ? 1 : 0);
                     acquired = false;
+                    failedIn = dwpt;
                     throw;
                 }
                 catch (Exception ex) when (mutationStarted)
@@ -150,6 +152,8 @@ internal static class DwptManager
             }
             else if (acquired)
                 ReleaseBackpressure(writer, 1);
+            else if (failedIn is not null)
+                FlushAfterFailedDocuments(writer, failedIn);
             throw;
         }
     }
@@ -160,6 +164,7 @@ internal static class DwptManager
         int acquired = 0;
         bool addedToHeldSlots = false;
         bool mutationStarted = false;
+        DocumentsWriterPerThread? failedIn = null;
         try
         {
             ArgumentNullException.ThrowIfNull(block);
@@ -224,6 +229,7 @@ internal static class DwptManager
                     mutationStarted = false;
                     ReleaseFailedDocuments(writer, dwpt, docsBefore, acquired);
                     acquired = 0;
+                    failedIn = dwpt;
                     throw;
                 }
                 catch (Exception ex) when (mutationStarted)
@@ -257,6 +263,8 @@ internal static class DwptManager
             else
             {
                 BackpressureController.ReleaseFailedBackpressureSlots(writer, acquired, addedToHeldSlots);
+                if (failedIn is not null)
+                    FlushAfterFailedDocuments(writer, failedIn);
             }
             throw;
         }
@@ -375,6 +383,13 @@ internal static class DwptManager
     /// </summary>
     private static void ReleaseFailedDocuments(IndexWriter writer, DocumentsWriterPerThread dwpt, int docsBefore, int acquired)
         => ReleaseBackpressure(writer, docsBefore + acquired - dwpt.DocCount);
+
+    /// <summary>
+    /// Failed documents that stay in the buffer take room like any other, so they have to count towards its limits.
+    /// Otherwise a run of failures would fill the memory.
+    /// </summary>
+    private static void FlushAfterFailedDocuments(IndexWriter writer, DocumentsWriterPerThread dwpt)
+        => EvaluateAutomaticFlush(writer, dwpt, dwpt.EstimatedRamBytes, dwpt.DocCount);
 
     private static void ReleaseBackpressure(IndexWriter writer, int count)
     {
