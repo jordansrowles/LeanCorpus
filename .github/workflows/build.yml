@@ -367,6 +367,10 @@ jobs:
     if: inputs.selection == '' || contains(fromJSON(inputs.selection || '{}').jobs, 'windows-tests')
     runs-on: windows-2025
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        framework: [net10.0, net11.0]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -409,7 +413,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: windows-build-diagnostics
+          name: windows-${{ matrix.framework }}-build-diagnostics
           path: artifacts/build/runs
           if-no-files-found: warn
       - name: Run complete Windows test suite
@@ -418,18 +422,15 @@ jobs:
           CHAOS_ITERATIONS: 25
         run: |
           if ($env:CI_RANGE) {
-            foreach ($framework in @("net10.0", "net11.0")) {
-              ./devops.exe test affected --range $env:CI_RANGE --framework $framework --hang-timeout 100s
-              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            }
+            ./devops.exe test affected --range $env:CI_RANGE --framework '${{ matrix.framework }}' --hang-timeout 100s
           } else {
-            ./devops.exe test all --ci --hang-timeout 100s
+            ./devops.exe test all --ci --framework '${{ matrix.framework }}' --hang-timeout 100s
           }
       - name: Upload test run artefacts
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: windows-test-results
+          name: windows-${{ matrix.framework }}-test-results
           path: artifacts/test/runs
           if-no-files-found: warn
 
