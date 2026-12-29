@@ -46,6 +46,17 @@ public sealed class BenchmarkManifestValidatorTests
     }
 
     [Fact]
+    public void RejectsCoreWorkloadExcludedFromTheDefaultSelection()
+    {
+        var manifests = CreateManifests();
+        manifests["core"] = manifests["core"].Replace("\"includeInAll\":true", "\"includeInAll\":false", StringComparison.Ordinal);
+
+        var error = Assert.Throws<InvalidDataException>(() => BenchmarkManifestValidator.Validate(CreateConfiguration(), manifests));
+
+        Assert.Contains("inclusion policy for suite 'query' differs", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void RejectsSuiteAliasDriftBetweenConfigurationAndCoreHost()
     {
         var configuration = CreateConfiguration();

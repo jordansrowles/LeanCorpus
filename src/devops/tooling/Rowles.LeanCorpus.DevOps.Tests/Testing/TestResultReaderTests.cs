@@ -84,6 +84,28 @@ public sealed class TestResultReaderTests
     }
 
     [Fact]
+    public async Task RejectsContradictoryCountersBeforePendingExecution()
+    {
+        using var directory = TemporaryDirectory.Create();
+        var path = Path.Combine(directory.Path, "results.trx");
+        var token = TestContext.Current.CancellationToken;
+        const string trx = """
+            <TestRun><Results><UnitTestResult testId="one" testName="Example.One" outcome="Passed" /></Results>
+            <ResultSummary outcome="Completed"><Counters total="1" passed="0" pending="1" /></ResultSummary></TestRun>
+            """;
+        await File.WriteAllTextAsync(path, trx, token);
+
+        var mismatch = await TestResultReader.ReadAsync(path, token);
+        Assert.False(mismatch.Valid);
+        Assert.Equal("TRX counter mismatch: 'passed' reports 0 but test results contain 1.", mismatch.Error);
+
+        await File.WriteAllTextAsync(path, trx.Replace("passed=\"0\"", "passed=\"1\"", StringComparison.Ordinal), token);
+        var pending = await TestResultReader.ReadAsync(path, token);
+        Assert.False(pending.Valid);
+        Assert.Equal("TRX counter 'pending' indicates incomplete execution evidence.", pending.Error);
+    }
+
+    [Fact]
     public async Task AcceptsTerminalFailedSummaryWhenTheIndividualResultsAndCountersAgree()
     {
         using var directory = TemporaryDirectory.Create();

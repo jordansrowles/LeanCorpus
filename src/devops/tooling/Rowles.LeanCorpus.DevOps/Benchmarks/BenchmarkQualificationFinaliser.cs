@@ -63,24 +63,7 @@ internal static class BenchmarkQualificationFinaliser
         var pairs = new List<(BenchmarkComparisonPairAssessment Source, string State, SortedSet<string> Reasons)>();
         foreach (var pair in comparison.Comparisons)
         {
-            var reasons = new SortedSet<string>(pair.ReasonCodes, StringComparer.Ordinal);
-            string state = pair.QualificationState;
-            if (state == "Qualified" && (!pair.EligibleForRatio || pair.MeanRatio is null || reasons.Count != 0))
-            {
-                state = "Unqualified";
-                reasons.Add("PairEvidenceInconsistent");
-            }
-            else if (state is not ("Qualified" or "Directional" or "Unqualified"))
-            {
-                state = "Unqualified";
-                reasons.Add("PairStateUnknown");
-            }
-            if (!identity.Validated)
-            {
-                state = "Unqualified";
-                reasons.Add("RunIdentityRejected");
-            }
-            pairs.Add((pair, state, reasons));
+            pairs.Add(AssessPair(pair, identity));
         }
 
         int qualified = pairs.Count(static pair => pair.State == "Qualified");
@@ -118,5 +101,28 @@ internal static class BenchmarkQualificationFinaliser
             directional,
             runReasons.ToArray(),
             finalPairs);
+    }
+
+    private static (BenchmarkComparisonPairAssessment Source, string State, SortedSet<string> Reasons) AssessPair(
+        BenchmarkComparisonPairAssessment pair, BenchmarkRunIdentityAssessment identity)
+    {
+        var reasons = new SortedSet<string>(pair.ReasonCodes, StringComparer.Ordinal);
+        string state = pair.QualificationState;
+        if (state == "Qualified" && (!pair.EligibleForRatio || pair.MeanRatio is null || reasons.Count != 0))
+        {
+            state = "Unqualified";
+            reasons.Add("PairEvidenceInconsistent");
+        }
+        else if (state is not ("Qualified" or "Directional" or "Unqualified"))
+        {
+            state = "Unqualified";
+            reasons.Add("PairStateUnknown");
+        }
+        if (!identity.Validated)
+        {
+            state = "Unqualified";
+            reasons.Add("RunIdentityRejected");
+        }
+        return (pair, state, reasons);
     }
 }

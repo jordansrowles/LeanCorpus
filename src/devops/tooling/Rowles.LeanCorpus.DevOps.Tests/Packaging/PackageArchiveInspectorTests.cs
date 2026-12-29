@@ -14,6 +14,34 @@ public sealed class PackageArchiveInspectorTests
     }
 
     [Fact]
+    public void ChecksApplicationAndAnalyserAssetsBeforeRepositoryMetadata()
+    {
+        using var package = CreatePackage(addUnexpectedAsset: false);
+        var project = package.Project with { RepositoryUrl = null };
+        var application = package.Policy with { Kind = "application" };
+        var analyser = package.Policy with { Kind = "analyzer" };
+
+        var missing = Assert.Throws<InvalidDataException>(() =>
+            PackageArchiveInspector.Validate(package.Path, null, application, project, []));
+        Assert.Contains("lib/net10.0/Example.runtimeconfig.json", missing.Message, StringComparison.Ordinal);
+
+        using (var archive = ZipFile.Open(package.Path, ZipArchiveMode.Update))
+        {
+            archive.GetEntry("lib/net10.0/Example.xml")!.Delete();
+            AddEntry(archive, "lib/net10.0/Example.runtimeconfig.json", "{}");
+        }
+        PackageArchiveInspector.Validate(package.Path, null, application, package.Project, []);
+
+        using (var archive = ZipFile.Open(package.Path, ZipArchiveMode.Update))
+        {
+            AddEntry(archive, "analyzers/dotnet/cs/Example.dll", "binary");
+        }
+        var mixed = Assert.Throws<InvalidDataException>(() =>
+            PackageArchiveInspector.Validate(package.Path, null, analyser, project, []));
+        Assert.Contains("must not contain a lib implementation assembly", mixed.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void RejectsUnexpectedLibraryAssets()
     {
         using var package = CreatePackage(addUnexpectedAsset: true);

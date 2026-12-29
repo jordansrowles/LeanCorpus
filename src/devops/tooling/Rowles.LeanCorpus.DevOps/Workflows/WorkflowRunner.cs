@@ -154,6 +154,11 @@ internal sealed class WorkflowRunner
             }
         }
 
+        CheckForCycles(definitions, requested);
+    }
+
+    private static void CheckForCycles(Dictionary<string, WorkflowTarget> definitions, IReadOnlyList<string> requested)
+    {
         var visiting = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         void Visit(string name)

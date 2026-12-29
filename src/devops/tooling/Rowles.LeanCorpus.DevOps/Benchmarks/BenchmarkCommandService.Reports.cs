@@ -30,30 +30,32 @@ internal sealed partial class BenchmarkCommandService
                 return $"BenchmarkDotNet result file '{Path.GetFileName(resultJson)}' is truncated or invalid: {exception.Message}";
             }
         }
-        if (BenchmarkCanonicalReports.IsCanonical(project))
+        return BenchmarkCanonicalReports.IsCanonical(project) ? ValidateCanonicalReport(project, projectDirectory) : null;
+    }
+
+    private static string? ValidateCanonicalReport(string project, string projectDirectory)
+    {
+        var reportPath = Path.Combine(projectDirectory, "report.json");
+        if (!File.Exists(reportPath))
+            return $"The {project} benchmark runner did not produce its required report.json.";
+        try
         {
-            var reportPath = Path.Combine(projectDirectory, "report.json");
-            if (!File.Exists(reportPath))
-                return $"The {project} benchmark runner did not produce its required report.json.";
-            try
+            using var report = JsonDocument.Parse(File.ReadAllBytes(reportPath));
+            var root = report.RootElement;
+            if (root.GetProperty("schemaVersion").GetInt32() != BenchmarkRunIdentityValidator.QualifiableCoreReportSchemaVersion ||
+                root.GetProperty("totalBenchmarkCount").GetInt32() < 1)
+                return "The core benchmark report is incomplete or uses an unsupported schema.";
+            foreach (var suite in root.GetProperty("suites").EnumerateArray())
             {
-                using var report = JsonDocument.Parse(File.ReadAllBytes(reportPath));
-                var root = report.RootElement;
-                if (root.GetProperty("schemaVersion").GetInt32() != BenchmarkRunIdentityValidator.QualifiableCoreReportSchemaVersion ||
-                    root.GetProperty("totalBenchmarkCount").GetInt32() < 1)
-                    return "The core benchmark report is incomplete or uses an unsupported schema.";
-                foreach (var suite in root.GetProperty("suites").EnumerateArray())
-                {
-                    if (suite.GetProperty("failedBenchmarkCount").GetInt32() != 0 ||
-                        suite.GetProperty("intermediateBenchmarkCount").GetInt32() != 0 ||
-                        suite.GetProperty("missingBenchmarkCount").GetInt32() != 0)
-                        return "The core benchmark report contains failed, intermediate or missing benchmark results.";
-                }
+                if (suite.GetProperty("failedBenchmarkCount").GetInt32() != 0 ||
+                    suite.GetProperty("intermediateBenchmarkCount").GetInt32() != 0 ||
+                    suite.GetProperty("missingBenchmarkCount").GetInt32() != 0)
+                    return "The core benchmark report contains failed, intermediate or missing benchmark results.";
             }
-            catch (Exception exception) when (exception is IOException or JsonException or InvalidOperationException or KeyNotFoundException)
-            {
-                return $"The core benchmark report is invalid: {exception.Message}";
-            }
+        }
+        catch (Exception exception) when (exception is IOException or JsonException or InvalidOperationException or KeyNotFoundException)
+        {
+            return $"The core benchmark report is invalid: {exception.Message}";
         }
         return null;
     }

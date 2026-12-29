@@ -77,6 +77,7 @@ public sealed class BenchmarkQualificationFinaliserTests
     [InlineData("identity")]
     [InlineData("execution")]
     [InlineData("no-pairs")]
+    [InlineData("unknown")]
     [InlineData("inconsistent")]
     public void NoRouteToAQualifiedRunWithMissingEvidence(string missing)
     {
@@ -85,6 +86,7 @@ public sealed class BenchmarkQualificationFinaliserTests
         BenchmarkComparisonAssessment comparison = missing switch
         {
             "no-pairs" => new BenchmarkComparisonAssessment("Unqualified", false, ["NoPairedRows"], []),
+            "unknown" => Comparison(QualifiedPair() with { QualificationState = "Unknown" }),
             // A pair claiming Qualified without a ratio is evidence the finaliser must not trust.
             "inconsistent" => Comparison(QualifiedPair() with { MeanRatio = null }),
             _ => Comparison(QualifiedPair())

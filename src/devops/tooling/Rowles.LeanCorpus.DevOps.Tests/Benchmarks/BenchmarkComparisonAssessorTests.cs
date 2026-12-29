@@ -73,6 +73,10 @@ public sealed class BenchmarkComparisonAssessorTests
         Assert.False(result.EligibleForRatio);
         Assert.Contains("MissingCaseRows", Assert.Single(result.Comparisons).ReasonCodes);
         Assert.Null(Assert.Single(result.Comparisons).MeanRatio);
+
+        var evidence = CreateEvidence();
+        var singleEngine = BenchmarkComparisonAssessor.Assess(evidence with { CaseFamilies = [evidence.CaseFamilies[0]] });
+        Assert.Contains("ComparisonGroupMustHaveTwoEngines", Assert.Single(singleEngine.Comparisons).ReasonCodes);
     }
 
     [Theory]

@@ -459,44 +459,50 @@ internal static class BenchmarkRunIdentityValidator
 
         foreach (var report in input.CoreReports)
         {
-            if (!string.IsNullOrWhiteSpace(report.ReadFailure))
-                reasons.Add("CoreReportInvalid");
-
-            if (string.IsNullOrWhiteSpace(report.SourceCommit))
-                reasons.Add("ChildSourceIdentityMissing");
-            else if (!IsGitCommit(report.SourceCommit))
-                reasons.Add("ChildSourceIdentityInvalid");
-            else if (!string.Equals(input.SourceCommit, report.SourceCommit, StringComparison.OrdinalIgnoreCase))
-                reasons.Add("ChildSourceMismatch");
-
-            if (report.SourceDirty is null)
-                reasons.Add("ChildDirtyStateMissing");
-            else if (report.SourceDirty.Value)
-                reasons.Add("ChildSourceDirty");
-
-            ValidateHost(report, input.Host, reasons);
-            ValidateDataset(report, reasons);
-
-            if (report.SchemaVersion is null)
-                reasons.Add("CoreReportIdentityMissing");
-            else if (report.SchemaVersion is 4 or 5)
-                reasons.Add("HistoricalResultSchema");
-            else if (report.SchemaVersion != QualifiableCoreReportSchemaVersion)
-                reasons.Add("UnsupportedResultSchema");
-            else if (!report.ResultRowsValid)
-                reasons.Add("BenchmarkRowsInvalid");
-
-            if (report.GeneratedAtUtc is { Year: 2026, Month: 8 })
-                reasons.Add("HistoricalAugust2026Result");
-
-            if (string.IsNullOrWhiteSpace(report.BenchmarkDotNetVersion))
-                reasons.Add("BenchmarkDotNetVersionMissing");
-            else if (!BenchmarkToolchainPolicy.IsAcceptedBenchmarkDotNetVersion(report.BenchmarkDotNetVersion))
-                reasons.Add("BenchmarkDotNetVersionMismatch");
+            ValidateChildReport(input, report, reasons);
         }
 
         var identityStatus = reasons.Count == 0 ? "Validated" : "Rejected";
         return new BenchmarkRunIdentityAssessment(identityStatus, reasons.ToArray());
+    }
+
+    private static void ValidateChildReport(
+        BenchmarkRunIdentityInput input, BenchmarkCoreReportIdentity report, SortedSet<string> reasons)
+    {
+        if (!string.IsNullOrWhiteSpace(report.ReadFailure))
+            reasons.Add("CoreReportInvalid");
+
+        if (string.IsNullOrWhiteSpace(report.SourceCommit))
+            reasons.Add("ChildSourceIdentityMissing");
+        else if (!IsGitCommit(report.SourceCommit))
+            reasons.Add("ChildSourceIdentityInvalid");
+        else if (!string.Equals(input.SourceCommit, report.SourceCommit, StringComparison.OrdinalIgnoreCase))
+            reasons.Add("ChildSourceMismatch");
+
+        if (report.SourceDirty is null)
+            reasons.Add("ChildDirtyStateMissing");
+        else if (report.SourceDirty.Value)
+            reasons.Add("ChildSourceDirty");
+
+        ValidateHost(report, input.Host, reasons);
+        ValidateDataset(report, reasons);
+
+        if (report.SchemaVersion is null)
+            reasons.Add("CoreReportIdentityMissing");
+        else if (report.SchemaVersion is 4 or 5)
+            reasons.Add("HistoricalResultSchema");
+        else if (report.SchemaVersion != QualifiableCoreReportSchemaVersion)
+            reasons.Add("UnsupportedResultSchema");
+        else if (!report.ResultRowsValid)
+            reasons.Add("BenchmarkRowsInvalid");
+
+        if (report.GeneratedAtUtc is { Year: 2026, Month: 8 })
+            reasons.Add("HistoricalAugust2026Result");
+
+        if (string.IsNullOrWhiteSpace(report.BenchmarkDotNetVersion))
+            reasons.Add("BenchmarkDotNetVersionMissing");
+        else if (!BenchmarkToolchainPolicy.IsAcceptedBenchmarkDotNetVersion(report.BenchmarkDotNetVersion))
+            reasons.Add("BenchmarkDotNetVersionMismatch");
     }
 
     internal static bool IsSha256(string? value)
