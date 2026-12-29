@@ -677,7 +677,7 @@ public sealed class ConfigurationLoaderTests
 
         var ordered = resolver.GetOrderedSuiteKeys(includeExplicitOnly: false);
         // The last two have no order of their own.
-        Assert.Equal(["text", "architecture", "sourcegen", "analysers", "core", "hosting", "server-abstractions", "server-core",
+        Assert.Equal(["text", "architecture", "sourcegen", "analysers", "core", "hosting", "server-abstractions", "abi", "server-core",
             "server-integration", "aot", "dataforge", "server-orchard"], ordered);
     }
 

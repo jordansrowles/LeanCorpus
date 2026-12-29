@@ -24,6 +24,7 @@ internal static class ConsumerScenarioCatalog
             ["compression"] = new("compression", "compression", "Microsoft.NET.Sdk", string.Empty, [], "compression", true, false),
             ["text"] = new("text", "text", "Microsoft.NET.Sdk", string.Empty, [], "single", false, false),
             ["sourcegen"] = new("sourcegen", "sourcegen", "Microsoft.NET.Sdk", string.Empty, [], "single", true, true),
+            ["nativeabi"] = new("nativeabi", "nativeabi", "Microsoft.NET.Sdk", string.Empty, [], "single", false, true),
             ["server-abstractions"] = new("server-abstractions", "abstractions", "Microsoft.NET.Sdk", string.Empty,
                 [], "single", false, false),
             ["server-core"] = new("server-core", "server-core", "Microsoft.NET.Sdk", string.Empty,

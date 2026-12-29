@@ -244,6 +244,8 @@
           href: reference/upgrades.md
         - name: Native AOT and trimming
           href: reference/native-aot.md
+        - name: Generating a C ABI
+          href: reference/native-abi.md
         - name: Errors and recovery
           href: reference/errors-and-recovery.md
         - name: Security and data handling
@@ -332,6 +334,8 @@
           href: changelog/di/1.0.0-preview.2 - 2026-12-29.md
         - name: LeanCorpus.Options
           href: changelog/options/1.0.0-preview.2 - 2026-12-25.md
+        - name: Rowles.NativeABI
+          href: changelog/native/unreleased.md
         - name: LeanCorpus.OrchardCore.Search
           href: changelog/orchard/1.0.0-preview.2 - 2026-12-20.md
         - name: Community Server
