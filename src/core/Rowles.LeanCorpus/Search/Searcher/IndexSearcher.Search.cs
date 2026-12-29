@@ -505,18 +505,24 @@ public sealed partial class IndexSearcher
     {
         ArgumentNullException.ThrowIfNull(query);
         ValidateQueryComposition(query);
-        if (perSegmentTopN <= 0 || _readers.Count == 0)
-            yield break;
+        return perSegmentTopN <= 0 || _readers.Count == 0
+            ? []
+            : StreamSegments(query, perSegmentTopN, options ?? SearchOptions.Default);
+    }
 
-        using var fuzzyExecutionScope = PushFuzzyQueryExecutionContext();
-
-        options ??= SearchOptions.Default;
+    private IEnumerable<ScoreDoc> StreamSegments(Query query, int perSegmentTopN, SearchOptions options)
+    {
+        // One context for the whole search, entered only around work between results. The caller may read
+        // each result from another asynchronous step, or read two streams in turns.
+        var executionContext = CreateFuzzyQueryExecutionContext();
         var sw = System.Diagnostics.Stopwatch.StartNew();
         long? deadlineTicks = options.Timeout.HasValue
             ? (long)(options.Timeout.Value.TotalSeconds * System.Diagnostics.Stopwatch.Frequency)
             : null;
 
-        var globalDFs = PrecomputeWithResourceChecks(query, options, sw, deadlineTicks); // NOSONAR: S8949, the checks before each step read the token in the options.
+        Dictionary<(string Field, string Term), int>? globalDFs;
+        using (EnterFuzzyQueryExecutionContext(executionContext))
+            globalDFs = PrecomputeWithResourceChecks(query, options, sw, deadlineTicks); // NOSONAR: S8949, the checks before each step read the token in the options.
         if (globalDFs is null) yield break;
         long emittedBytes = 0;
 
@@ -527,9 +533,13 @@ public sealed partial class IndexSearcher
             int segmentTopN = Math.Min(perSegmentTopN, reader.MaxDoc);
             if (emittedBytes + ((long)segmentTopN * Scoring.ScoreDoc.EstimatedBytes) > options.MaxResultBytes) yield break;
 
-            var segmentCollector = new TopNCollector(segmentTopN);
-            ExecuteQuery(query, reader, globalDFs, ref segmentCollector);
-            var segmentDocs = segmentCollector.ToTopDocs();
+            TopDocs segmentDocs;
+            using (EnterFuzzyQueryExecutionContext(executionContext))
+            {
+                var segmentCollector = new TopNCollector(segmentTopN);
+                ExecuteQuery(query, reader, globalDFs, ref segmentCollector);
+                segmentDocs = segmentCollector.ToTopDocs();
+            }
             emittedBytes += (long)segmentDocs.ScoreDocs.Length * Scoring.ScoreDoc.EstimatedBytes;
             foreach (var sd in segmentDocs.ScoreDocs)
                 yield return sd;
@@ -553,22 +563,18 @@ public sealed partial class IndexSearcher
         ValidateQueryComposition(query);
 
         if (_readers.Count == 0)
-            yield break;
+            return [];
 
-        using var fuzzyExecutionScope = PushFuzzyQueryExecutionContext();
-
-        if (options.StreamResults)
-        {
-            int perSegment = DerivePerSegmentTopN(options);
-            foreach (var sd in SearchStreaming(query, perSegment, options))
-                yield return sd;
-            yield break;
-        }
-
-        // Non-streaming: materialise a global top-N then yield results.
         int topN = DerivePerSegmentTopN(options);
-        var result = Search(query, topN, options);
-        foreach (var sd in result.ScoreDocs)
+        return options.StreamResults
+            ? SearchStreaming(query, topN, options)
+            : SearchWhenRead(query, topN, options);
+    }
+
+    /// <summary>Finds the global top results when the first one is read, not before.</summary>
+    private IEnumerable<ScoreDoc> SearchWhenRead(Query query, int topN, SearchOptions options)
+    {
+        foreach (var sd in Search(query, topN, options).ScoreDocs)
             yield return sd;
     }
 
@@ -582,15 +588,22 @@ public sealed partial class IndexSearcher
     /// <param name="options">Per-query resource controls.</param>
     /// <param name="cancellationToken">A cancellation token combined with
     /// <see cref="SearchOptions.CancellationToken"/>.</param>
-    public async IAsyncEnumerable<ScoreDoc> SearchAsync(
+    public IAsyncEnumerable<ScoreDoc> SearchAsync(
         Query query,
         SearchOptions options,
-        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(query);
         ArgumentNullException.ThrowIfNull(options);
         ValidateQueryComposition(query);
+        return StreamSegmentsAsync(query, options, cancellationToken);
+    }
 
+    private async IAsyncEnumerable<ScoreDoc> StreamSegmentsAsync(
+        Query query,
+        SearchOptions options,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
         if (_readers.Count == 0)
             yield break;
 
